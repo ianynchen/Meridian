@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from meridian.application.ports import ScanRow
+from meridian.application.ports import RepoRow, ScanRow
 from meridian.application.systems.model import (
     Need,
     check_branch,
@@ -13,6 +13,7 @@ from meridian.application.systems.model import (
     need_scan,
     short,
     strip_userinfo,
+    systems_text,
 )
 
 SCHEME = "A repo URL must start with https://, ssh:// or git@"
@@ -154,3 +155,18 @@ def test_repo_name_accepts_and_refuses():
             match="^A repo name is lower-case letters, digits and -, and starts with a letter or digit$",
         ):
             check_repo_name(bad)
+
+
+def repo(name: str, url: str) -> RepoRow:
+    return RepoRow(uuid4(), uuid4(), name, url, "main", None, 0)
+
+
+def test_systems_text_gives_one_line_for_each_system_with_its_repos() -> None:
+    shop = [repo("orders", "git@github.com:acme/orders.git"), repo("web", "https://x.io/web")]
+    assert systems_text([("shop", shop), ("ops", [])]) == (
+        "shop: orders (git@github.com:acme/orders.git), web (https://x.io/web)\nops: no repos"
+    )
+
+
+def test_systems_text_with_no_system_asks_for_a_proposal() -> None:
+    assert systems_text([]) == "No systems in Meridian yet: propose a system name and new repos"

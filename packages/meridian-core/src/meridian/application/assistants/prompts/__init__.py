@@ -430,6 +430,13 @@ def design_note() -> str:
     return _text("design.md") + "\n\n" + _text("research-use.md")
 
 
+def systems_part(systems: str) -> str:
+    """The part that each revise run on a TDD adds to its first prompt: the Systems list
+    (`systems`, one line for each system with its repos) and how to name the system and the
+    repo of each component (MERIDIAN-144)."""
+    return Template(_text("systems.md")).substitute(systems=systems)
+
+
 def review_web_note() -> str:
     """The part a review with web search adds to its first prompt (tdd-decide-first §2.2)."""
     return _text("review-web.md")

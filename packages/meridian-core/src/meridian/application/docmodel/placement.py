@@ -55,6 +55,11 @@ def _found(
     return where, parts, Placement(_text(first, _SYSTEM), components)
 
 
+def has_placement(doc_type: DocumentType) -> bool:
+    """Whether the type names the system that it changes (a TDD under v27 and later)."""
+    return _section(doc_type, _SYSTEM) is not None
+
+
 def placement(declaration: Declaration, content: DocumentContent) -> Placement:
     """The system and the components of `content`; empty under a declaration without them."""
     return _found(declaration, content)[2]

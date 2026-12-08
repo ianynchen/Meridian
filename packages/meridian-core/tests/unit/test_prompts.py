@@ -524,3 +524,24 @@ def test_the_plan_fix_rules_name_only_fields_of_the_plan() -> None:
     for field in ("an item of Clarifications", "`builds`", "`no_proof`", "3 modules"):
         assert field not in integration
     assert "`waits`" in integration
+
+
+def test_the_systems_part_gives_the_list_verbatim_and_the_v27_rule() -> None:
+    # MERIDIAN-144: the TDD names its system and each component's repo from the Systems list
+    from meridian.application.docmodel import load_declaration
+
+    listed = "shop: orders (git@github.com:acme/orders.git), web (https://x.io/web)\nops: no repos"
+    part = prompts.systems_part(listed)
+    assert part.startswith("# The Systems\n") and f"\n\n{listed}\n\n" in part
+    guidance = load_declaration().document_type("tdd").section("components").guidance
+    text = " ".join(part.split())
+    assert guidance[guidance.index("`repo` is the repo") :] in text
+    assert "the Design Summary's `system` names the system that this design changes" in text
+
+
+def test_the_design_phase_names_the_system_and_each_repo_from_the_systems_part() -> None:
+    text = " ".join(prompts.design_note().split())
+    assert (
+        'Its `system` names the system that this design changes, as the part "The Systems"' in text
+    )
+    assert 'Give each component its `repo` and `repo_op`, as the part "The Systems" says.' in text

@@ -33,6 +33,7 @@ from meridian.application.systems.model import (
     need_scan,
     short,
     strip_userinfo,
+    systems_text,
 )
 from meridian.application.systems.scan import ScanFailed, scan_repo, sextant_version
 
@@ -222,6 +223,15 @@ class SystemsService:
             if system.name == system_name:
                 return [repo.name for repo in await self._store.repos(system.id)]
         return None
+
+    async def systems_text(self) -> str:
+        """Each system with its repos, as the runs on a TDD get it (`model.systems_text`)."""
+        return systems_text(
+            [
+                (system.name, await self._store.repos(system.id))
+                for system in await self._store.systems()
+            ]
+        )
 
     async def remove_repo(self, system_id: UUID, repo_id: UUID) -> None:
         await self._repo(system_id, repo_id)

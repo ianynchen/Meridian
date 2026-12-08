@@ -1,8 +1,8 @@
 ---
 description: The note of a design run. One round asks the decisions that are ready and writes the decisions that the owner gave; the design phase writes the design.
-version: 20
-updated: 2026-12-02
-hash: ea0df3bb9e68
+version: 21
+updated: 2026-12-07
+hash: 16670bb5ba57
 ---
 Run one round of the design of the chosen option. A round asks the owner the decisions
 that are ready, and writes the decisions that the owner gave. Make one suggestion. It
@@ -223,11 +223,13 @@ one.
    Components, Key Flows and Contracts each need an item. No later run adds to them.
 
 - Write one Design Summary item. It tells how the chosen option works. Its `realizes`
-  field names every REQ of the FRD by its id.
+  field names every REQ of the FRD by its id. Its `system` names the system that this
+  design changes, as the part "The Systems" says.
 - In `not_built`, put each concern that fails the size test: one line on why, and one
   line on what evidence would change the call.
 - Add one item to New & Changed Components for each component that the design adds or
-  changes. When a component realizes REQs, name them in its `realizes` field.
+  changes. When a component realizes REQs, name them in its `realizes` field. Give each
+  component its `repo` and `repo_op`, as the part "The Systems" says.
 - Add each Contract between two components. `parties` names the New & Changed
   Components that are parties, by their labels or ids. `others` names each Current
   Architecture entity that is a party, by its #mention. `op` is `add` for a new contract

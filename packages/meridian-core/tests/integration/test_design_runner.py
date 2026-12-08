@@ -3,6 +3,7 @@ engine (TDD slice 3, Task 4): availability, the scope check through the repair l
 advisory finding, the ancestors in the prompts and the migration."""
 
 import asyncio
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -28,6 +29,7 @@ from meridian.application.assistants.runner import DraftRunner, can_design, can_
 from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
+from meridian.application.systems.service import SystemsService
 from meridian.domain.docmodel import ReviewItem
 
 
@@ -1111,3 +1113,30 @@ async def test_an_open_advisory_research_question_is_not_the_rounds_frontier(
     listed = fake.sessions[0][3].prompts[0].split("Open questions with their refs")[1]
     assert "Which store?" in listed
     assert "Which log level does the owner want?" not in listed
+
+
+async def test_a_run_on_a_tdd_sees_the_systems_list(
+    service: AuthoringService, meridian_store: MeridianStore, tmp_path: Path
+):
+    # MERIDIAN-144: the design agent names the system and each repo from the Systems list
+    systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
+    _, frd_id, _ = await chain(service, meridian_store)
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    fake = FakeEngine([answer(DECISION_CHANGE), answer(DECISION_CHANGE), answer()])
+    runs = DraftRunner(
+        service, load_declaration(), fake, consistency_pass=False,
+        systems_text=systems.systems_text,
+    )  # fmt: skip
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    shop = await systems.create_system("shop", None)
+    await systems.add_repo(shop.id, "git@github.com:acme/orders.git", "main", None)
+    run = await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert "systems.md" in await prompts_used(service, run.id)
+    await runs.start_revise(frd_id, "Do it.")
+    await runs.wait_idle()
+    none, listed, frd = (session.prompts[0] for *_, session in fake.sessions)
+    assert "\n\nNo systems in Meridian yet: propose a system name and new repos\n" in none
+    assert "\n\nshop: orders (git@github.com:acme/orders.git)\n" in listed
+    assert "# The Systems" not in frd  # only a type that names its system gets the part

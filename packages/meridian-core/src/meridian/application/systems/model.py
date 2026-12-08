@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from meridian.application.ports import ScanRow
+from meridian.application.ports import RepoRow, ScanRow
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,17 @@ def check_repo_name(name: str) -> str:
             "A repo name is lower-case letters, digits and -, and starts with a letter or digit"
         )
     return name
+
+
+def systems_text(systems: Sequence[tuple[str, Sequence[RepoRow]]]) -> str:
+    """The Systems list that a run on a TDD gets: one line for each system, its name and each
+    repo as `<name> (<url>)` (MERIDIAN-144)."""
+    if not systems:
+        return "No systems in Meridian yet: propose a system name and new repos"
+    return "\n".join(
+        f"{name}: " + (", ".join(f"{r.name} ({r.url})" for r in repos) or "no repos")
+        for name, repos in systems
+    )
 
 
 def check_branch(branch: str) -> str:

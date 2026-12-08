@@ -19,6 +19,7 @@ modules (which do not use each other), `runner`; a module uses only the modules 
 import asyncio
 import logging
 from collections.abc import (
+    Awaitable,
     Callable,
     Collection,
     Coroutine,
@@ -442,7 +443,8 @@ def consistency_due(
 
 class DraftRunner:
     """Runs the PRD draft, revise, review, extract, detail, describe and options verbs through an
-    `AgentEngine`; `sources` are the configured source repositories a describe run reads.
+    `AgentEngine`; `sources` are the configured source repositories a describe run reads;
+    `systems_text` gives the Systems list that each revise run on a TDD gets (MERIDIAN-144).
 
     Concurrency: one instance serves the whole process. The store's run lock, not this
     class, keeps one run per document; `start_prd_draft` schedules the work on the running
@@ -467,6 +469,7 @@ class DraftRunner:
         completeness_pass: bool = False,
         owner_brief_pass: bool = False,
         research_skip: str = "ask",
+        systems_text: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._limits = limits or {}
         self._read_chars = read_chars
@@ -512,6 +515,7 @@ class DraftRunner:
             self._limits,
             prompt_chars,
             explain_pass,
+            systems_text,
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
         self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep)
