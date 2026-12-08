@@ -2016,6 +2016,12 @@ button.solid:disabled {
   font-size: var(--step-0);
 }
 
+/* a proposed value (a repo's name from its URL) is read as the value it becomes */
+.sys-form input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 .sys-form.settings input.wide {
   max-width: 52ch;
 }
@@ -2084,8 +2090,11 @@ button.small:last-child {
   width: 9.5rem;
 }
 
-.repo-table .url {
+.repo-table .name {
   font-weight: 600;
+}
+
+.repo-table .url {
   overflow-wrap: anywhere;
 }
 

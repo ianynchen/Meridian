@@ -8,6 +8,7 @@ import {
   listTags,
   metaLine,
   pollWhile,
+  proposedName,
   runningLine,
   scanTime,
   stateTag,
@@ -174,6 +175,21 @@ describe("displayUrl", () => {
     expect(displayUrl("ssh://git@host/acme/web.git")).toBe(
       "ssh://git@host/acme/web.git",
     );
+  });
+});
+
+describe("proposedName", () => {
+  it("is the last part of the URL, lower-case, without .git, as the API makes it", () => {
+    expect(proposedName("git@github.com:acme/orders.git")).toBe("orders");
+    expect(proposedName("https://github.com/acme/orders")).toBe("orders");
+    expect(proposedName("https://github.com/acme/Orders.git")).toBe("orders");
+    expect(proposedName("ssh://host/o/my_repo.v2.git")).toBe("my-repo-v2");
+    expect(proposedName("https://github.com/acme/Orders.GIT")).toBe("orders");
+    expect(proposedName("https://github.com/acme/orders/")).toBe("orders");
+  });
+
+  it("is empty until a URL is typed", () => {
+    expect(proposedName("")).toBe("");
   });
 });
 

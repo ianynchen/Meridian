@@ -139,6 +139,7 @@ def test_need_main_unknown_is_quiet():
         ("https://github.com/acme/orders", "orders"),
         ("https://github.com/acme/Orders.git", "orders"),
         ("ssh://host/o/my_repo.v2.git", "my-repo-v2"),
+        ("https://github.com/acme/Orders.GIT", "orders"),
     ],
 )
 def test_name_from_url(url, name):

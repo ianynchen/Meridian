@@ -20,6 +20,15 @@ export function displayUrl(url: string): string {
     : url;
 }
 
+/** The name a new repo takes when its Name is left empty: the API's `name_from_url` (the
+ * URL's last part, lower-case, without `.git`); empty while there is no URL. */
+export function proposedName(url: string): string {
+  if (!url) return "";
+  const last = url.replace(/\/+$/, "").toLowerCase().split(/[/:]/).pop() ?? "";
+  const name = last.replace(/\.git$/, "").replace(/[^a-z0-9-]+/g, "-");
+  return name.replace(/^-+|-+$/g, "") || "repo";
+}
+
 /** The visible text of a link: whole when short ("github.com/acme/orders/issues"), else
  * the host and its last meaningful part ("plane.acme.dev/…/BILL"). */
 export function linkText(url: string): string {

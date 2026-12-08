@@ -41,8 +41,8 @@ _REPO_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 def name_from_url(url: str) -> str:
     """The default repo name: the last part of the URL without `.git`, made to fit the shape."""
-    last = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
-    return _NAME_BAD.sub("-", last.lower()).strip("-") or "repo"
+    last = re.split(r"[/:]", url.rstrip("/").lower())[-1].removesuffix(".git")
+    return _NAME_BAD.sub("-", last).strip("-") or "repo"
 
 
 def check_repo_name(name: str) -> str:

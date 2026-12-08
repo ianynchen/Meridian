@@ -53,7 +53,8 @@ export function RepoTable({
           return (
             <tr key={r.id}>
               <th scope="row">
-                <span className="url">{displayUrl(r.url)}</span>
+                <span className="name">{r.name}</span>
+                <span className="sub url">{displayUrl(r.url)}</span>
                 <span className="sub">
                   {r.branch} · issues:{" "}
                   {r.issues_url ? (
@@ -114,7 +115,7 @@ export function RepoTable({
                   disabled={busy}
                   onClick={(e) => onEdit(r, e.currentTarget)}
                 >
-                  Edit<span className="sr-only"> {r.url}</span>
+                  Edit<span className="sr-only"> {r.name}</span>
                 </button>
                 <button
                   type="button"
@@ -122,7 +123,7 @@ export function RepoTable({
                   disabled={busy}
                   onClick={(e) => onRemove(r, e.currentTarget)}
                 >
-                  Remove<span className="sr-only"> {r.url}</span>
+                  Remove<span className="sr-only"> {r.name}</span>
                 </button>
               </td>
             </tr>
