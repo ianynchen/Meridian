@@ -1,0 +1,457 @@
+"""The ticket service (docs/superpowers/specs/2026-12-07-tickets-design.md, Part 2): where each
+work order of a TDD's work queue goes, and the run that makes its tickets (a background task,
+one run at a time for a TDD, as scans are).
+
+The run (each work order on its own: one failure does not stop the others):
+1. read the queue (wave entries only) and the plans; work out the targets;
+2. a ticket for each work order with no `made` link at its target (`find` first, then
+   `create`; the row is `pending` before the call, `failed` with one line after an error);
+3. the blocked-by links: native in one tracker, else the text "Blocked by <url>";
+4. moved: the old ticket of a work order whose target changed is closed or commented;
+5. removed and changed: one comment each.
+"""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date
+from typing import Literal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from meridian.application.authoring import AuthoringService, QueueView
+from meridian.application.docmodel.placement import Placement
+from meridian.application.docmodel.queue import INTEGRATION, Entry
+from meridian.application.docmodel.work_orders import refs, with_ids
+from meridian.application.ports import RepoRow, RevisionRow, SystemRow, TicketLinkRow, TicketStore
+from meridian.application.systems.service import SystemsService
+from meridian.application.tickets.model import IssuesTarget, TrackerSettings, parse_issues_link
+from meridian.application.tickets.ports import (
+    IssueTracker,
+    TicketBody,
+    TicketHandle,
+    TrackerError,
+    WorkOrderRef,
+)
+from meridian.domain.authoring import StoredContent
+
+logger = logging.getLogger(__name__)
+
+OUT_OF_DATE = "The queue is out of date: rebuild it first"
+RUNNING = "Tickets are being made"
+NO_QUEUE = "No work queue yet"
+NOTHING = "No work order can get a ticket"
+_NEW = "new"
+#: The fields of a work order that its ticket shows.
+_GOAL, _BUILDS, _PROOF = "goal", "builds", "proof"
+
+
+class TicketsRefused(Exception):
+    """ "Make tickets" is off; the message is its reason."""
+
+
+@dataclass(frozen=True)
+class WaveTicket:
+    """A wave work order with a target, and its ticket there (`state` None: none yet). An old
+    ticket that stayed open when the work order moved is at `old_url`."""
+
+    plan_id: UUID
+    component: str
+    work_order: str
+    title: str
+    target: str  # "GitHub acme/orders", "Plane <project id>"
+    state: Literal["pending", "made", "failed", "moved"] | None
+    number: str | None
+    url: str | None
+    error: str | None
+    left_open: bool
+    old_url: str | None
+
+
+@dataclass(frozen=True)
+class SkippedOrder:
+    plan_id: UUID
+    component: str
+    work_order: str
+    title: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class TargetCount:
+    """How many tickets a press would make at one target."""
+
+    name: str
+    count: int
+
+
+@dataclass(frozen=True)
+class TicketsView:
+    tickets: tuple[WaveTicket, ...]
+    skipped: tuple[SkippedOrder, ...]
+    counts: tuple[TargetCount, ...]
+    running: bool
+    off_reason: str | None
+
+
+def ticket_target(
+    component: str,
+    place: Placement,
+    found: tuple[SystemRow, Sequence[RepoRow]] | None,
+    trackers: Mapping[str, TrackerSettings],
+) -> IssuesTarget | str:
+    """Where the tickets of `component`'s work orders go, or why they get none: the repo's
+    issues link, else the system's; an integration work order: the system's."""
+    if place.system is None:
+        return "the TDD names no system"
+    system, repos = found if found is not None else (None, ())
+    system_url = system.issues_url if system is not None else None
+    if component == INTEGRATION:
+        url, where = system_url, place.system
+    else:
+        name, repo, repo_op = next(
+            ((n, r, op) for item_id, n, r, op in place.components if item_id == component),
+            (component, None, None),
+        )
+        if repo is None:
+            return f"{name} names no repo"
+        row = next((r for r in repos if r.name == repo), None)
+        if row is None and repo_op == _NEW:
+            return f"the repo {repo} of {name} is new and not yet in {place.system}"
+        url, where = (row.issues_url if row else None) or system_url, repo
+    if url is None:
+        return f"no issues link for {where}"
+    try:
+        target = parse_issues_link(url, trackers)
+    except ValueError as error:  # the tracker's kind changed after the link was saved
+        return str(error)
+    return target or f"no tracker for {urlsplit(url).hostname} in meridian.toml"
+
+
+def _name(target: IssuesTarget) -> str:
+    if target.kind == "github":
+        return f"GitHub {target.owner}/{target.repo}"
+    return f"Plane {target.project}"
+
+
+def _handle(row: TicketLinkRow) -> TicketHandle:
+    assert row.external_id and row.number and row.url  # a made row has them
+    return TicketHandle(row.tracker_host, row.target, row.external_id, row.number, row.url)
+
+
+def _one_line(error: Exception) -> str:
+    text = str(error) if isinstance(error, TrackerError) else f"{type(error).__name__}: {error}"
+    return (text.splitlines() or [""])[0][:200]
+
+
+#: The tracker of a stored row (one adapter for each target in a run).
+type _Trackers = Callable[[TicketLinkRow], IssueTracker]
+
+
+@dataclass(frozen=True)
+class _Order:
+    entry: Entry
+    plan_id: UUID
+    target: IssuesTarget | str  # or the skip reason
+
+
+@dataclass(frozen=True)
+class _Read:
+    queue: QueueView
+    orders: list[_Order]  # the wave entries, in queue order
+    links: list[TicketLinkRow]
+
+
+class TicketService:
+    def __init__(
+        self,
+        store: TicketStore,
+        authoring: AuthoringService,
+        systems: SystemsService,
+        trackers: Mapping[str, TrackerSettings],
+        tracker_for: Callable[[IssuesTarget], IssueTracker],
+        portal_origin: str,
+    ) -> None:
+        self._store = store
+        self._authoring = authoring
+        self._systems = systems
+        self._trackers = trackers
+        self._tracker_for = tracker_for
+        self._origin = portal_origin.rstrip("/")
+        self._running: set[UUID] = set()
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    async def tickets_view(self, tdd_id: UUID) -> TicketsView | None:
+        """The ticket of each wave work order, the skipped ones, and whether a press is on;
+        None before the queue is built. Raises `ValueError` ("not a TDD")."""
+        read = await self._read(tdd_id)
+        if read is None:
+            return None
+        rows = {(r.plan_id, r.work_order, r.target): r for r in read.links}
+        tickets, skipped = [], []
+        for order in read.orders:
+            wo, entry = order.entry.ref[1], order.entry
+            if isinstance(order.target, str):
+                skipped.append(
+                    SkippedOrder(order.plan_id, entry.ref[0], wo, entry.title, order.target)
+                )
+                continue
+            row = rows.get((order.plan_id, wo, order.target.target))
+            old = next(
+                (
+                    r.url
+                    for r in read.links
+                    if (r.plan_id, r.work_order) == (order.plan_id, wo) and r.left_open
+                ),
+                None,
+            )
+            tickets.append(
+                WaveTicket(
+                    order.plan_id, entry.ref[0], wo, entry.title, _name(order.target),
+                    row.state if row else None, row.number if row else None,
+                    row.url if row else None, row.error if row else None, old is not None, old,
+                )
+            )  # fmt: skip
+        counts: dict[str, int] = {}
+        for ticket in tickets:
+            if ticket.state != "made":
+                counts[ticket.target] = counts.get(ticket.target, 0) + 1
+        running = tdd_id in self._running
+        reasons = ((read.queue.notices, OUT_OF_DATE), (running, RUNNING), (not tickets, NOTHING))
+        off = next((text for when, text in reasons if when), None)
+        return TicketsView(
+            tuple(tickets),
+            tuple(skipped),
+            tuple(TargetCount(name, n) for name, n in counts.items()),
+            running,
+            off,
+        )
+
+    async def start(self, tdd_id: UUID) -> None:
+        """Start a run in the background. `TicketsRefused` with the reason when it is off."""
+        view = await self.tickets_view(tdd_id)
+        if view is None:
+            raise TicketsRefused(NO_QUEUE)
+        if view.off_reason is not None:
+            raise TicketsRefused(view.off_reason)
+        if not await self._store.start_ticket_run(tdd_id):
+            raise TicketsRefused(RUNNING)
+        self._running.add(tdd_id)
+        task = asyncio.create_task(self._run(tdd_id))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def wait_idle(self) -> None:
+        """Wait until every run this instance started has ended (tests, shutdown)."""
+        while self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+            await asyncio.sleep(0)  # let the discard callbacks run
+
+    async def aclose(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+        await self.wait_idle()
+
+    # -- inside
+
+    async def _read(self, tdd_id: UUID) -> _Read | None:
+        queue = await self._authoring.queue_view(tdd_id)
+        if queue is None:
+            return None
+        place = await self._authoring.ratified_placement(tdd_id)
+        found = await self._systems.system_named(place.system) if place.system else None
+        orders = [
+            _Order(
+                entry,
+                queue.plan_ids[entry.ref[0]],
+                ticket_target(entry.ref[0], place, found, self._trackers),
+            )
+            for entry in queue.entries
+            if entry.wave is not None
+        ]
+        return _Read(queue, orders, await self._store.ticket_links(tdd_id))
+
+    async def _run(self, tdd_id: UUID) -> None:
+        try:
+            await self._make(tdd_id)
+        except Exception:  # a store error: the run ends, the next press goes on
+            logger.exception("the ticket run of %s failed", tdd_id)
+        finally:
+            self._running.discard(tdd_id)
+            await self._store.end_ticket_run(tdd_id)
+
+    async def _make(self, tdd_id: UUID) -> None:
+        read = await self._read(tdd_id)
+        if read is None or read.queue.notices:
+            return  # rebuilt or changed since the press
+        queue = read.queue
+        # a queued plan's latest revision: the one the queue was built from
+        plans: dict[UUID, RevisionRow] = {}
+        for plan_id in dict.fromkeys(queue.plan_ids.values()):
+            latest = (await self._authoring.document_view(plan_id)).latest_revision
+            assert latest is not None  # a queued plan is ratified
+            plans[plan_id] = latest
+        trackers: dict[str, IssueTracker] = {}
+
+        def tracker(row: TicketLinkRow) -> IssueTracker:
+            if row.target not in trackers:
+                trackers[row.target] = self._tracker_for(self._target_of(row.target))
+            return trackers[row.target]
+
+        # 2. the tickets
+        made: dict[tuple[UUID, str], TicketLinkRow] = {}
+        for order in read.orders:
+            if isinstance(order.target, str):
+                continue
+            wo, revision = order.entry.ref[1], plans[order.plan_id]
+            row = await self._store.begin_ticket(
+                tdd_id, order.plan_id, wo, order.target.target, order.target.host
+            )
+            if row.state != "made":
+                try:
+                    to = tracker(row)
+                    body = self._body(order, revision, row.dedupe_key, made, queue)
+                    ref = WorkOrderRef(str(tdd_id), str(order.plan_id), wo)
+                    handle = await to.find(row.dedupe_key) or await to.create(
+                        ref, body, dedupe_key=row.dedupe_key
+                    )
+                except Exception as error:  # noqa: BLE001 - this work order only
+                    await self._store.ticket_failed(row.dedupe_key, _one_line(error))
+                    continue
+                await self._store.ticket_made(
+                    row.dedupe_key, handle.external_id, handle.number, handle.url, revision.id
+                )
+                row = replace(
+                    row, state="made", external_id=handle.external_id, number=handle.number,
+                    url=handle.url, plan_revision_id=revision.id,
+                )  # fmt: skip
+            made[(order.plan_id, wo)] = row
+
+        # 3. blocked by
+        for order in read.orders:
+            ticket = made.get((order.plan_id, order.entry.ref[1]))
+            if ticket is None:
+                continue
+            for component, need in order.entry.needs:  # a wave entry's needs are queued
+                blocker = made.get((queue.plan_ids[component], need))
+                if blocker is None or blocker.dedupe_key in ticket.blocked_by_done:
+                    continue  # no ticket yet: linked on a later press
+                await self._guard(ticket, self._block(tracker, ticket, blocker))
+
+        # 4. moved
+        for old in read.links:
+            new = made.get((old.plan_id, old.work_order))
+            if old.state == "made" and new is not None and new.target != old.target:
+                await self._guard(old, self._move(tracker, old, new))
+
+        # 5. removed and changed: a plan that is not queued now (back in draft) is neither
+        in_queue = {(queue.plan_ids[e.ref[0]], e.ref[1]) for e in queue.entries}
+        for link in await self._store.ticket_links(tdd_id):
+            now = plans.get(link.plan_id)
+            if link.state != "made" or now is None:
+                continue
+            if (link.plan_id, link.work_order) not in in_queue:
+                if link.removed_noted_at is None:
+                    await self._guard(link, self._removed(tracker, link))
+            elif link.plan_revision_id != now.id:
+                await self._guard(link, self._changed(tracker, link, now.id, now.seq))
+
+    async def _guard(self, row: TicketLinkRow, step: Awaitable[None]) -> None:
+        """Run one step of one ticket; an error is logged and the next press tries again."""
+        try:
+            await step
+        except Exception:
+            logger.warning("ticket %s: a step failed", row.dedupe_key, exc_info=True)
+
+    async def _block(self, tracker: _Trackers, row: TicketLinkRow, blocker: TicketLinkRow) -> None:
+        to, linked = tracker(row), False
+        if blocker.tracker_host == row.tracker_host:
+            try:
+                linked = await to.block(_handle(row), _handle(blocker))
+            except TrackerError:  # e.g. GitHub refuses a link across repos: the text link
+                linked = False
+        if not linked:
+            await to.comment(_handle(row), f"Blocked by {blocker.url}")
+        await self._store.ticket_blocked(row.dedupe_key, blocker.dedupe_key)
+
+    async def _move(self, tracker: _Trackers, old: TicketLinkRow, new: TicketLinkRow) -> None:
+        to, handle, text = tracker(old), _handle(old), f"This work order moved to {new.url}."
+        status = await to.read_status(handle)
+        if status == "not_started":
+            await to.close(handle, text)
+        elif status == "started":
+            await to.comment(
+                handle,
+                f"{text} Work has started here, so this ticket stays open: close it when the"
+                " work moves.",
+            )
+        else:
+            await to.comment(handle, text)
+        await self._store.ticket_moved(old.dedupe_key, status == "started")
+
+    async def _removed(self, tracker: _Trackers, row: TicketLinkRow) -> None:
+        today = date.today().isoformat()
+        await tracker(row).comment(
+            _handle(row), f"This work order left the plan on {today}. See Meridian."
+        )
+        await self._store.ticket_removed_noted(row.dedupe_key)
+
+    async def _changed(
+        self, tracker: _Trackers, row: TicketLinkRow, revision: UUID, seq: int
+    ) -> None:
+        await tracker(row).comment(
+            _handle(row), f"The work order changed (plan revision {seq}). See Meridian."
+        )
+        await self._store.ticket_revision(row.dedupe_key, revision)
+
+    def _body(
+        self,
+        order: _Order,
+        revision: RevisionRow,
+        key: str,
+        made: Mapping[tuple[UUID, str], TicketLinkRow],
+        queue: QueueView,
+    ) -> TicketBody:
+        wo = order.entry.ref[1]
+        content = StoredContent.model_validate(revision.content)
+        item = next(
+            (i for items in content.structured.values() for i_id, i in with_ids(items).items()
+             if i_id == wo),
+            {},
+        )  # fmt: skip
+        needs = []
+        for component, need in order.entry.needs:
+            blocker = made.get((queue.plan_ids[component], need))
+            needs.append(f"{need} ({blocker.url})" if blocker else need)
+        goal = item.get(_GOAL)
+        lines = [
+            f"{label}: {', '.join(ids)}"
+            for label, ids in (
+                ("Builds", refs(item, _BUILDS)),
+                ("Proof", refs(item, _PROOF)),
+                ("Depends on", needs),
+            )
+            if ids
+        ]
+        return TicketBody(
+            order.entry.title,
+            "\n".join(
+                [
+                    str(goal) if goal else "",
+                    "",
+                    *lines,
+                    f"In Meridian: {self._origin}/documents/{order.plan_id}#{wo}",
+                    "",
+                    f"meridian-key: {key}",
+                ]
+            ),
+        )
+
+    def _target_of(self, target: str) -> IssuesTarget:
+        """The target of a stored row (`<host>/<owner>/<repo>`, `<host>/<workspace>/<id>`).
+        `KeyError` when no tracker has the host now."""
+        host, first, second = target.split("/")
+        if self._trackers[host].kind == "github":
+            return IssuesTarget("github", host, target, owner=first, repo=second)
+        return IssuesTarget("plane", host, target, workspace=first, project=second)

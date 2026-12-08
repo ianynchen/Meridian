@@ -236,12 +236,17 @@ class SystemsService:
         except NameTaken:
             raise await self._taken(system, url, name, repo_id) from None
 
+    async def system_named(self, name: str) -> tuple[SystemRow, list[RepoRow]] | None:
+        """The system with that name and its repos, or None when there is none."""
+        for system in await self._store.systems():
+            if system.name == name:
+                return system, await self._store.repos(system.id)
+        return None
+
     async def repo_names(self, system_name: str) -> list[str] | None:
         """The repo names of the system with that name, or None when there is none."""
-        for system in await self._store.systems():
-            if system.name == system_name:
-                return [repo.name for repo in await self._store.repos(system.id)]
-        return None
+        found = await self.system_named(system_name)
+        return None if found is None else [repo.name for repo in found[1]]
 
     async def systems_text(self) -> str:
         """Each system with its repos, as the runs on a TDD get it (`model.systems_text`)."""

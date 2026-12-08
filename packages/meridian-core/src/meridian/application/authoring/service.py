@@ -37,7 +37,7 @@ from meridian.application.docmodel.dependencies import (
     check_across_components,
 )
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
-from meridian.application.docmodel.placement import check_systems, placement
+from meridian.application.docmodel.placement import Placement, check_systems, placement
 from meridian.application.docmodel.queue import (
     INTEGRATION,
     Direction,
@@ -2717,6 +2717,19 @@ class AuthoringService:
         await self._document(document_id)
         ratified = await self._store.ratifications(document_id)
         return ratified[-1] if ratified else None
+
+    async def ratified_placement(self, tdd_id: UUID) -> Placement:
+        """The system and components of the TDD's latest ratified revision (none before one)."""
+        ratification = await self.latest_ratification(tdd_id)
+        row = (
+            None
+            if ratification is None
+            else await self._store.get_revision(ratification.revision_id)
+        )
+        if row is None:
+            return Placement(None, [])
+        content = StoredContent.model_validate(row.content).as_document_content()
+        return placement(load_declaration(row.declaration_version), content)
 
     async def stored_revision(self, revision_id: UUID) -> StoredContent:
         """The content of revision `revision_id`. Raises `LookupError` for an unknown one."""
