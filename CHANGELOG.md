@@ -20,7 +20,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   system named <name> in Systems", "<component>: no repo named <repo> in <system>; add it to
   the system or mark it new" and "<component>: <repo> exists in <system>; mark it existing".
   A v26 TDD has none of these checks.
-- The design runs on a TDD see the Systems list (each system with its repos) and how to name
+- The design, design-details, answer and fix runs on a TDD, and the owner's revise, see the Systems list (each system with its repos) and how to name
   the system and the repo of each component (`systems.md`; `design.md` version 21).
 
 ## [0.7.0] - 2026-12-07

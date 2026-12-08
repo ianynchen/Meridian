@@ -325,7 +325,6 @@ block-diff revision format are piece 3.
 - v25 gives a TDD contract its `provider`, the one component that provides it; the
   checks `provider-missing`, `provider-not-party` and `component-cycle` read it
   (spec 2026-12-03-component-dependencies-design).
-
 - v27 gives a TDD the `system` (the Design Summary: the system that the design changes), and
   each of its components `repo` and `repo_op` (`existing` or `new`). The low-level TDD's Parent
   TDD link gets `repo`, copied from the component at Start. The checks `system-missing`,
