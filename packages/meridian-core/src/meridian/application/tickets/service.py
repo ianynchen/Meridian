@@ -45,6 +45,8 @@ NOTHING = "No work order can get a ticket"
 _NEW = "new"
 #: The fields of a work order that its ticket shows.
 _GOAL, _BUILDS, _PROOF = "goal", "builds", "proof"
+#: The fields of a stored item that a save sets.
+_SAVED = frozenset({"block_id", "authored_by"})
 
 
 class TicketsRefused(Exception):
@@ -129,6 +131,34 @@ def ticket_target(
     return target or f"no tracker for {urlsplit(url).hostname} in meridian.toml"
 
 
+def ticket_markdown(item: Mapping[str, object], needs: Sequence[str], link: str, key: str) -> str:
+    """The ticket's body: the goal; Builds, Proof and Depends on (each when it has ids); the
+    work order in Meridian; the last line `meridian-key: <key>`."""
+    goal = item.get(_GOAL)
+    lines = [f"{goal}", ""] if isinstance(goal, str) and goal.strip() else []
+    lines += [
+        f"{label}: {', '.join(ids)}"
+        for label, ids in (
+            ("Builds", refs(item, _BUILDS)),
+            ("Proof", refs(item, _PROOF)),
+            ("Depends on", needs),
+        )
+        if ids
+    ]
+    return "\n".join([*lines, f"In Meridian: {link}", "", f"meridian-key: {key}"])
+
+
+def _item(content: StoredContent, wo: str) -> Mapping[str, object]:
+    """The item with id `wo` in `content` (ids are unique in a document), or {}."""
+    return next((with_ids(items)[wo] for items in content.structured.values()
+                 if wo in with_ids(items)), {})  # fmt: skip
+
+
+def _bare(item: Mapping[str, object]) -> dict[str, object]:
+    """The item without the fields that a save sets (not the owner's text)."""
+    return {k: v for k, v in item.items() if k not in _SAVED}
+
+
 def _name(target: IssuesTarget) -> str:
     if target.kind == "github":
         return f"GitHub {target.owner}/{target.repo}"
@@ -208,11 +238,19 @@ class TicketService:
             )
             tickets.append(
                 WaveTicket(
-                    order.plan_id, entry.ref[0], wo, entry.title, _name(order.target),
-                    row.state if row else None, row.number if row else None,
-                    row.url if row else None, row.error if row else None, old is not None, old,
+                    plan_id=order.plan_id,
+                    component=entry.ref[0],
+                    work_order=wo,
+                    title=entry.title,
+                    target=_name(order.target),
+                    state=row.state if row else None,
+                    number=row.number if row else None,
+                    url=row.url if row else None,
+                    error=row.error if row else None,
+                    left_open=old is not None,
+                    old_url=old,
                 )
-            )  # fmt: skip
+            )
         counts: dict[str, int] = {}
         for ticket in tickets:
             if ticket.state != "made":
@@ -355,7 +393,7 @@ class TicketService:
                 if link.removed_noted_at is None:
                     await self._guard(link, self._removed(tracker, link))
             elif link.plan_revision_id != now.id:
-                await self._guard(link, self._changed(tracker, link, now.id, now.seq))
+                await self._guard(link, self._changed(tracker, link, now))
 
     async def _guard(self, row: TicketLinkRow, step: Awaitable[None]) -> None:
         """Run one step of one ticket; an error is logged and the next press tries again."""
@@ -397,13 +435,17 @@ class TicketService:
         )
         await self._store.ticket_removed_noted(row.dedupe_key)
 
-    async def _changed(
-        self, tracker: _Trackers, row: TicketLinkRow, revision: UUID, seq: int
-    ) -> None:
-        await tracker(row).comment(
-            _handle(row), f"The work order changed (plan revision {seq}). See Meridian."
-        )
-        await self._store.ticket_revision(row.dedupe_key, revision)
+    async def _changed(self, tracker: _Trackers, row: TicketLinkRow, now: RevisionRow) -> None:
+        """A comment only when the work order's own item changed (ruling R4); the new revision
+        is stored either way, so a later press does not compare again."""
+        assert row.plan_revision_id is not None  # a made row has it
+        before = _item(await self._authoring.stored_revision(row.plan_revision_id), row.work_order)
+        after = _item(StoredContent.model_validate(now.content), row.work_order)
+        if _bare(before) != _bare(after):
+            await tracker(row).comment(
+                _handle(row), f"The work order changed (plan revision {now.seq}). See Meridian."
+            )
+        await self._store.ticket_revision(row.dedupe_key, now.id)
 
     def _body(
         self,
@@ -414,39 +456,13 @@ class TicketService:
         queue: QueueView,
     ) -> TicketBody:
         wo = order.entry.ref[1]
-        content = StoredContent.model_validate(revision.content)
-        item = next(
-            (i for items in content.structured.values() for i_id, i in with_ids(items).items()
-             if i_id == wo),
-            {},
-        )  # fmt: skip
+        item = _item(StoredContent.model_validate(revision.content), wo)
         needs = []
         for component, need in order.entry.needs:
             blocker = made.get((queue.plan_ids[component], need))
             needs.append(f"{need} ({blocker.url})" if blocker else need)
-        goal = item.get(_GOAL)
-        lines = [
-            f"{label}: {', '.join(ids)}"
-            for label, ids in (
-                ("Builds", refs(item, _BUILDS)),
-                ("Proof", refs(item, _PROOF)),
-                ("Depends on", needs),
-            )
-            if ids
-        ]
-        return TicketBody(
-            order.entry.title,
-            "\n".join(
-                [
-                    str(goal) if goal else "",
-                    "",
-                    *lines,
-                    f"In Meridian: {self._origin}/documents/{order.plan_id}#{wo}",
-                    "",
-                    f"meridian-key: {key}",
-                ]
-            ),
-        )
+        link = f"{self._origin}/documents/{order.plan_id}#{wo}"
+        return TicketBody(order.entry.title, ticket_markdown(item, needs, link, key))
 
     def _target_of(self, target: str) -> IssuesTarget:
         """The target of a stored row (`<host>/<owner>/<repo>`, `<host>/<workspace>/<id>`).

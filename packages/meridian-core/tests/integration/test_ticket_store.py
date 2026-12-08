@@ -42,6 +42,9 @@ async def test_state_changes(meridian_store: MeridianStore, tdd_id: UUID) -> Non
     [got] = await meridian_store.ticket_links(tdd_id)
     assert (got.state, got.error) == ("failed", "boom")
 
+    retry = await meridian_store.begin_ticket(tdd_id, row.plan_id, "WO-1", TARGET, "github.com")
+    assert (retry.state, retry.error) == ("pending", None)  # a failed row is retried
+
     await meridian_store.ticket_made(key, "991", "#12", "https://x/12", rev)
     [got] = await meridian_store.ticket_links(tdd_id)
     assert (got.state, got.error, got.external_id, got.number, got.url) == (
@@ -59,6 +62,14 @@ async def test_state_changes(meridian_store: MeridianStore, tdd_id: UUID) -> Non
     assert got.blocked_by_done == ["WO-0", "WO-2"] and got.plan_revision_id == new_rev
     assert got.removed_noted_at is not None
     assert (got.state, got.left_open) == ("moved", True)
+    assert (
+        await meridian_store.begin_ticket(tdd_id, row.plan_id, "WO-1", TARGET, "x")
+    ).state == "moved"
+
+    # the work order moves back to this target: its ticket is made here again
+    await meridian_store.ticket_made(key, "991", "#12", "https://x/12", rev)
+    [got] = await meridian_store.ticket_links(tdd_id)
+    assert (got.state, got.left_open) == ("made", False)
 
 
 async def test_one_run_per_tdd_and_restart_clears(

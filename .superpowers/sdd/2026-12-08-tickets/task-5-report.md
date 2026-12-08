@@ -105,3 +105,48 @@ is refused (RF2) and the guard is released; waiting work orders get nothing; "No
   text did not change (the spec's literal rule).
 - When a rebuild puts a ticketed work order back into waiting, it keeps its ticket. Removed
   and changed still apply to it.
+
+## Fix round 1
+
+What I changed:
+1. Ruling R4. `_changed(tracker, row, now)` now reads the stored revision
+   (`authoring.stored_revision(row.plan_revision_id)`) and the new one. It finds the work
+   order's item in each with `_item` (the same `with_ids` lookup that `_body` now uses). It
+   compares them without the fields that a save sets (`_SAVED = {"block_id", "authored_by"}`:
+   the same two fields as `domain/authoring/model.py` `_ITEM_META`, which is private). When
+   they differ: the comment, then `ticket_revision`. When they are the same: only
+   `ticket_revision`, so a later press does not compare again.
+   Tests: `test_a_removed_work_order_comments_once` (dropping W1B gives W1 no "changed"
+   comment; W1's row now holds the plan's new revision id; a second press makes no calls) and
+   the new `test_a_changed_work_order_comments_once` (W1's goal is edited and the plan is
+   ratified again: W1 gets one comment, W1B in the same plan gets none, a second press makes no
+   calls). `test_a_plan_back_in_draft_is_not_a_removal` still gets its one "changed" comment,
+   because W3's title changed.
+2. `begin_ticket` (store) on conflict: `DO UPDATE SET state = 'pending', error = NULL WHERE
+   ticket_link.state = 'failed'`. The service still calls `find` first for a row that is not
+   `made`. The port docstring says it. Test: `test_state_changes` (a failed row, then begin →
+   `pending`, no error; a `moved` row is not changed).
+3. The body comes from the new pure function `ticket_markdown(item, needs, link, key)`. With no
+   goal, the goal line and its blank line are left out. Test:
+   `test_a_body_with_no_goal_starts_with_its_ids`.
+4. `ticket_made` sets `left_open = false`. Test: `test_state_changes` (moved with
+   left_open, then made again → `("made", False)`).
+5. `WaveTicket` is built with keyword arguments; the `# fmt: skip` is gone.
+
+RED (before the fix):
+- I stashed the source changes and ran
+  `withdb.sh uv run pytest packages/meridian-core/tests/integration/test_ticket_store.py -q`:
+  `AssertionError: assert ('failed', 'boom') == ('pending', None)`.
+- I set `_changed` back to "always comment" and ran
+  `withdb.sh uv run pytest .../test_ticket_service.py -q -k "removed or changed"`: the removed
+  test fails, because W1 gets the comment
+  `('comment', 'https://github.com/acme/api/1', 'The work order changed (plan revision 5). See Meridian.')`.
+  Then I put the file back.
+- The no-goal body test could not import `ticket_markdown` before the fix.
+
+GREEN:
+- `withdb.sh uv run pytest packages/meridian-core/tests/integration/test_ticket_service.py
+  packages/meridian-core/tests/integration/test_ticket_store.py packages/meridian-core/tests/architecture -q`
+  → `44 passed`.
+- ruff format and check, and mypy strict on core src: clean.
+- Full gate: `withdb.sh bash scripts/check.sh` exits 0 (core: 3091 passed, 16 skipped; api: 163; cli: 280; web: 294; lint, mypy strict and the build are clean).

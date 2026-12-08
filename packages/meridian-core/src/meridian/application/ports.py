@@ -643,7 +643,8 @@ class TicketStore(Protocol):
     async def begin_ticket(
         self, tdd_id: UUID, plan_id: UUID, work_order: str, target: str, tracker_host: str
     ) -> TicketLinkRow:
-        """Insert the row `pending` under its dedupe key, or return the row already there."""
+        """Insert the row `pending` under its dedupe key, or return the row already there (a
+        `failed` row is set `pending` again, without its error, for the retry)."""
         ...
 
     async def ticket_made(

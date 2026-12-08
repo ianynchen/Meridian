@@ -35,6 +35,7 @@ from meridian.application.tickets.service import (
     TicketService,
     TicketsRefused,
     TicketsView,
+    ticket_markdown,
     ticket_target,
 )
 
@@ -269,6 +270,16 @@ async def test_each_wave_work_order_has_its_target(
 # -- the run
 
 
+def test_a_body_with_no_goal_starts_with_its_ids() -> None:
+    item = {"id": "WO-1", "builds": ["FLOW-1"], "proof": []}
+    assert ticket_markdown(item, [], "https://m/documents/p#WO-1", "k").splitlines() == [
+        "Builds: FLOW-1",
+        "In Meridian: https://m/documents/p#WO-1",
+        "",
+        "meridian-key: k",
+    ]
+
+
 async def test_a_press_makes_one_ticket_for_each_wave_work_order(
     tickets: TicketService,
     queued: Integration,
@@ -372,7 +383,7 @@ async def test_a_lost_reply_is_found_on_the_next_press(
     assert [c[1] for c in hub.of("create")].count(W3) == 1
 
 
-async def test_a_removed_work_order_and_a_changed_plan_comment_once(
+async def test_a_removed_work_order_comments_once(
     tickets: TicketService,
     queued: Integration,
     hub: Hub,
@@ -384,12 +395,37 @@ async def test_a_removed_work_order_and_a_changed_plan_comment_once(
     await service.build_queue(queued.tdd, operator())
     hub.calls.clear()
     await press(tickets, queued.tdd)
-    seq = (await meridian_store.latest_revision(queued.api_plan)).seq  # type: ignore[union-attr]
     today = datetime.now().date().isoformat()
-    assert set(hub.calls) == {
-        ("comment", url[W1B], f"This work order left the plan on {today}. See Meridian."),
-        ("comment", url[W1], f"The work order changed (plan revision {seq}). See Meridian."),
-    }
+    # W1's plan changed, but not W1 itself (ruling R4): no comment, the new revision is kept
+    assert hub.calls == [
+        ("comment", url[W1B], f"This work order left the plan on {today}. See Meridian.")
+    ]
+    latest_api = await meridian_store.latest_revision(queued.api_plan)
+    [w1] = [r for r in await meridian_store.ticket_links(queued.tdd) if r.work_order == W1]
+    assert latest_api is not None and w1.plan_revision_id == latest_api.id
+    hub.calls.clear()
+    await press(tickets, queued.tdd)
+    assert hub.calls == []
+
+
+async def test_a_changed_work_order_comments_once(
+    tickets: TicketService,
+    queued: Integration,
+    hub: Hub,
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+) -> None:
+    url = urls(await press(tickets, queued.tdd))
+    await edit(service, meridian_store, queued.api_plan, "work-orders", 0, goal="It serves all.")
+    await ratify(service, meridian_store, queued.api_plan)
+    await service.build_queue(queued.tdd, operator())
+    hub.calls.clear()
+    await press(tickets, queued.tdd)
+    seq = (await meridian_store.latest_revision(queued.api_plan)).seq  # type: ignore[union-attr]
+    # W1B is in the same plan and did not change: no comment on it
+    assert hub.calls == [
+        ("comment", url[W1], f"The work order changed (plan revision {seq}). See Meridian.")
+    ]
     hub.calls.clear()
     await press(tickets, queued.tdd)
     assert hub.calls == []

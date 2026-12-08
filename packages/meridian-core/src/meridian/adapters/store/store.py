@@ -1730,7 +1730,8 @@ class MeridianStore:
                 self._q(
                     "INSERT INTO {s}.ticket_link (tdd_id, plan_id, work_order, target, dedupe_key,"
                     " tracker_host) VALUES (%s, %s, %s, %s, %s, %s)"
-                    " ON CONFLICT (dedupe_key) DO NOTHING"
+                    " ON CONFLICT (dedupe_key) DO UPDATE SET state = 'pending', error = NULL"
+                    " WHERE {s}.ticket_link.state = 'failed'"
                 ),
                 (tdd_id, plan_id, work_order, target, key, tracker_host),
             )
@@ -1752,8 +1753,8 @@ class MeridianStore:
     ) -> None:
         await self._set_ticket(
             dedupe_key,
-            "state = 'made', error = NULL, made_at = now(), external_id = %s, number = %s,"
-            " url = %s, plan_revision_id = %s",
+            "state = 'made', error = NULL, left_open = false, made_at = now(), external_id = %s,"
+            " number = %s, url = %s, plan_revision_id = %s",
             (external_id, number, url, plan_revision_id),
         )
 
