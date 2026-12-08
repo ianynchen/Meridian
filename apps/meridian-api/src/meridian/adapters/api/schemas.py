@@ -743,6 +743,43 @@ class ScanQueuedOut(BaseModel):
     queued: list[str]  # the repo URLs, in scan order
 
 
+class WaveTicketOut(BaseModel):
+    """A wave work order with a target, and its ticket there (`state` None: none yet)."""
+
+    plan_id: UUID
+    component: str
+    work_order: str
+    title: str
+    target: str  # "GitHub acme/orders", "Plane <project id>"
+    state: Literal["pending", "made", "failed", "moved"] | None
+    number: str | None
+    url: str | None
+    error: str | None
+    left_open: bool  # an old ticket stayed open when the work order moved; it is at `old_url`
+    old_url: str | None
+
+
+class SkippedOrderOut(BaseModel):
+    plan_id: UUID
+    component: str
+    work_order: str
+    title: str
+    reason: str
+
+
+class TargetCountOut(BaseModel):
+    name: str
+    count: int  # the tickets a press would make there
+
+
+class TicketsOut(BaseModel):
+    tickets: list[WaveTicketOut]
+    skipped: list[SkippedOrderOut]
+    counts: list[TargetCountOut]
+    running: bool
+    off_reason: str | None  # why "Make tickets" is off
+
+
 class SystemDocumentOut(BaseModel):
     name: str
     markdown: str

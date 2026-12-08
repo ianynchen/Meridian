@@ -18,8 +18,10 @@ from meridian.adapters.api.settings import (
     settings_router,
 )
 from meridian.adapters.api.systems import systems_router
+from meridian.adapters.api.tickets import tickets_router
 from meridian.application.ports import ScanActive
 from meridian.application.systems.service import ScanRefused
+from meridian.application.tickets.service import TicketsRefused
 
 
 class Health(BaseModel):
@@ -101,11 +103,13 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         # ScanActive is a ValueError: the handler of the nearest class wins, so it is a 409
         @app.exception_handler(ScanActive)
         @app.exception_handler(ScanRefused)
-        async def _scan_conflict(_: Request, exc: Exception) -> Response:
+        @app.exception_handler(TicketsRefused)
+        async def _conflict(_: Request, exc: Exception) -> Response:
             return JSONResponse({"detail": str(exc)}, status_code=409)
 
         app.include_router(settings_router(deps.settings))
         app.include_router(systems_router(deps.systems))
+        app.include_router(tickets_router(deps.tickets))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     return app

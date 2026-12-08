@@ -551,6 +551,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ticket of each wave work order, and the skipped ones */
+        get: operations["get_tickets_documents__document_id__tickets_get"];
+        put?: never;
+        /** Make the tickets that are not made yet */
+        post: operations["make_tickets_documents__document_id__tickets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -2074,6 +2092,22 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** SkippedOrderOut */
+        SkippedOrderOut: {
+            /** Component */
+            component: string;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Work Order */
+            work_order: string;
+        };
         /** SourceBody */
         SourceBody: {
             /** Name */
@@ -2269,6 +2303,26 @@ export interface components {
             /** Why */
             why: string | null;
         };
+        /** TargetCountOut */
+        TargetCountOut: {
+            /** Count */
+            count: number;
+            /** Name */
+            name: string;
+        };
+        /** TicketsOut */
+        TicketsOut: {
+            /** Counts */
+            counts: components["schemas"]["TargetCountOut"][];
+            /** Off Reason */
+            off_reason: string | null;
+            /** Running */
+            running: boolean;
+            /** Skipped */
+            skipped: components["schemas"]["SkippedOrderOut"][];
+            /** Tickets */
+            tickets: components["schemas"]["WaveTicketOut"][];
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -2337,6 +2391,37 @@ export interface components {
             entries: components["schemas"]["QueueEntryOut"][];
             /** Wave */
             wave: number;
+        };
+        /**
+         * WaveTicketOut
+         * @description A wave work order with a target, and its ticket there (`state` None: none yet).
+         */
+        WaveTicketOut: {
+            /** Component */
+            component: string;
+            /** Error */
+            error: string | null;
+            /** Left Open */
+            left_open: boolean;
+            /** Number */
+            number: string | null;
+            /** Old Url */
+            old_url: string | null;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** State */
+            state: ("pending" | "made" | "failed" | "moved") | null;
+            /** Target */
+            target: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
+            /** Work Order */
+            work_order: string;
         };
     };
     responses: never;
@@ -4373,6 +4458,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tickets_documents__document_id__tickets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    make_tickets_documents__document_id__tickets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

@@ -16,6 +16,7 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Protocol
 
+import httpx
 import uvicorn
 from fastapi import FastAPI
 
@@ -24,6 +25,8 @@ from meridian.adapters.cli.config import MeridianConfig
 from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
+from meridian.adapters.integrations.github import GitHubTracker
+from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.coordinator import Close, RunCoordinator
@@ -36,6 +39,9 @@ from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
+from meridian.application.tickets.model import IssuesTarget
+from meridian.application.tickets.ports import IssueTracker
+from meridian.application.tickets.service import TicketService
 from meridian.domain.docmodel.model import Declaration
 
 logger = logging.getLogger(__name__)
@@ -145,6 +151,8 @@ async def prepare(
     await systems.refresh_version()
     stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
     service.use_systems(systems.repo_names)
+    await store.clear_ticket_runs()  # the guard of a run that a restart interrupted
+    tickets = _tickets(config, store, service, systems, stack)
     runner, close = build_runner(config, service, declaration, sweep, make_engine, systems)
     coordinator = RunCoordinator(runner, close)
     # LIFO: runs finish first, then the engines close, then the store.
@@ -176,7 +184,30 @@ async def prepare(
         sweep=sweep,
         settings=SettingsFile(config_path, apply) if config_path else None,
         systems=systems,
+        tickets=tickets,
     )
+
+
+def _tickets(
+    config: MeridianConfig,
+    store: MeridianStore,
+    service: AuthoringService,
+    systems: SystemsService,
+    stack: AsyncExitStack,
+) -> TicketService:
+    """The ticket service, its trackers on one HTTP client. The trackers and their tokens are
+    those of the start: a settings save parses without running `token_command`."""
+    trackers = config.trackers
+    client = httpx.AsyncClient()
+    stack.push_async_callback(client.aclose)  # LIFO: after the runs end, before the store
+
+    def tracker_for(target: IssuesTarget) -> IssueTracker:
+        kind = GitHubTracker if target.kind == "github" else PlaneTracker
+        return kind(trackers[target.host], target, client)
+
+    tickets = TicketService(store, service, systems, trackers, tracker_for, config.portal_origin)
+    stack.push_async_callback(tickets.aclose)
+    return tickets
 
 
 def _scan_cap(config: MeridianConfig) -> float:
