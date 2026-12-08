@@ -139,7 +139,9 @@ async def prepare(
     sweep = DecisionSweep(binnacle)
     failed = await store.fail_active_scans(RESTART_REASON)
     logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
-    systems = SystemsService(store, config.sextant, config.scratch_dir, _scan_cap(config))
+    systems = SystemsService(
+        store, config.sextant, config.scratch_dir, _scan_cap(config), config.trackers
+    )
     await systems.refresh_version()
     stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
     service.use_systems(systems.repo_names)

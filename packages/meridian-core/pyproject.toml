@@ -13,6 +13,7 @@ dependencies = [
   "binnacle-core",
   "psycopg[binary,pool]==3.3.5",
   "yoyo-migrations==9.0.0",
+  "httpx",
 ]
 
 [project.optional-dependencies]

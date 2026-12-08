@@ -1,5 +1,6 @@
 """`meridian.toml`: what `meridian serve` reads (journey slice 1, Task 7)."""
 
+import subprocess
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -15,6 +16,7 @@ from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile
 from meridian.application.assistants.sources import SOURCE_NAME
 from meridian.application.identity import operator as parse_operator
 from meridian.application.systems.model import SextantSettings
+from meridian.application.tickets.model import TrackerSettings
 
 DEFAULT_CONFIG_PATH = Path("~/.config/meridian/meridian.toml")
 DEFAULT_PORTAL_ORIGIN = "http://localhost:3000"
@@ -135,6 +137,7 @@ class MeridianConfig:
     owner_brief_pass: bool = True
     research_skip: str = "ask"
     sextant: SextantSettings | None = None
+    trackers: dict[str, TrackerSettings] = field(default_factory=dict)  # by host
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -420,6 +423,86 @@ def _sextant(raw: object, profiles: dict[str, AgentProfile]) -> SextantSettings 
     )
 
 
+TOKEN_COMMAND_SECONDS = 10
+TRACKER_KEYS = {"host", "kind", "token_file", "token_command", "api_url"}
+
+
+def _token(where: str, entry: dict[str, object]) -> str:
+    """The token of a tracker, from `token_file` or `token_command`. An error names the host
+    and never holds the token or the command output."""
+    file, command = entry.get("token_file"), entry.get("token_command")
+    if (file is None) == (command is None):
+        raise ConfigError(f"{where}: exactly one of token_file or token_command is required")
+    if file is not None:
+        if not isinstance(file, str) or not file.strip():
+            raise ConfigError(f"{where}: token_file must be a path")
+        path = Path(file).expanduser()
+        try:
+            token = path.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeDecodeError) as error:
+            raise ConfigError(f"{where}: cannot read {str(path)!r}") from error
+        if not token:
+            raise ConfigError(f"{where}: {str(path)!r} is empty")
+        return token
+    if (
+        not isinstance(command, list)
+        or not command
+        or not all(isinstance(c, str) and c for c in command)
+    ):
+        raise ConfigError(f"{where} token_command: a non-empty list of strings is required")
+    try:
+        done = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=TOKEN_COMMAND_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ConfigError(f"{where}: token_command cannot run ({type(error).__name__})") from None
+    if done.returncode != 0:
+        raise ConfigError(f"{where}: token_command failed (exit code {done.returncode})")
+    if not done.stdout.strip():
+        raise ConfigError(f"{where}: token_command output is empty")
+    return done.stdout.strip()
+
+
+def _trackers(raw: object) -> dict[str, TrackerSettings]:
+    """`[[trackers]]`: the Plane and GitHub hosts that Meridian files tickets in."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, list) or not all(isinstance(e, dict) for e in raw):
+        raise ConfigError("[[trackers]]: an array of tables is required")
+    trackers: dict[str, TrackerSettings] = {}
+    for entry in raw:
+        for key in entry.keys() - TRACKER_KEYS:
+            raise ConfigError(f"[[trackers]]: unknown key {key!r}")
+        host = entry.get("host")
+        if not isinstance(host, str) or not host.strip():
+            raise ConfigError("[[trackers]] host: a non-empty string is required")
+        host = host.strip().lower()
+        where = f"[[trackers]] {host}"
+        kind = entry.get("kind")
+        if kind not in ("plane", "github"):
+            raise ConfigError(f"{where} kind: plane or github is required")
+        if host in trackers:
+            raise ConfigError(f"{where}: the host is listed twice")
+        api_url = entry.get("api_url")
+        if api_url is None:
+            api_url = (
+                "https://api.github.com"
+                if kind == "github"
+                else "https://api.plane.so"
+                if host == "app.plane.so"
+                else f"https://{host}"
+            )
+        elif not isinstance(api_url, str) or not api_url.startswith("https://"):
+            raise ConfigError(f"{where} api_url: a link that starts with https:// is required")
+        trackers[host] = TrackerSettings(host, kind, api_url.rstrip("/"), _token(where, entry))
+    return trackers
+
+
 def load_config(path: Path) -> MeridianConfig:
     path = path.expanduser()
     try:
@@ -498,6 +581,7 @@ def parse_config(text: str, where: str) -> MeridianConfig:
         raise ConfigError("portal_origin: a non-empty string is required")
     sources, source_refs = _sources(data.get("sources", []))
     sextant = _sextant(data.get("sextant"), profiles)
+    trackers = _trackers(data.get("trackers"))
     return MeridianConfig(
         dsn,
         operator,
@@ -519,4 +603,5 @@ def parse_config(text: str, where: str) -> MeridianConfig:
         owner_brief_pass,
         research_skip,
         sextant,
+        trackers,
     )

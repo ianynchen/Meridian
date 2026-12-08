@@ -31,6 +31,23 @@ command = ["uv", "run", "--project", "~/programming/ai/sextant", "sextant"]
 profile = "sonnet"                        # optional; a claude profile, or a langchain profile
                                           # with an Anthropic model; with none, no AI descriptions
 
+# --- Trackers: where Meridian files tickets (Plane and GitHub) -------------------------
+# One table per host. The token comes from `token_file` (a file with the token) or from
+# `token_command` (a list: run once at start, no shell; its output is the token). A missing
+# or empty token stops `meridian serve`. `api_url` is optional (default: GitHub
+# https://api.github.com, Plane on app.plane.so https://api.plane.so, else https://<host>).
+# A system's or repo's issues link must then look like https://github.com/<owner>/<repo>/issues
+# or https://app.plane.so/<workspace>/projects/<id>/issues.
+# [[trackers]]
+# host = "github.com"
+# kind = "github"
+# token_command = ["gh", "auth", "token"]
+#
+# [[trackers]]
+# host = "app.plane.so"
+# kind = "plane"
+# token_file = "~/.config/meridian/plane.token"
+
 # --- Profiles: one model each ----------------------------------------------------------
 # backend: "claude" (the Claude subscription), "codex" (the Codex subscription) or
 #          "langchain" (an Anthropic model that bills by API key; it needs `api_key_file`).
