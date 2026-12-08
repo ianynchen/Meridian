@@ -2678,6 +2678,17 @@
             ],
             "title": "Issues Url"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -2721,6 +2732,10 @@
               }
             ]
           },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -2728,6 +2743,7 @@
         },
         "required": [
           "id",
+          "name",
           "url",
           "branch",
           "issues_url",
@@ -2829,6 +2845,10 @@
             ],
             "title": "Main Now"
           },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
           "need": {
             "anyOf": [
               {
@@ -2885,6 +2905,7 @@
         },
         "required": [
           "id",
+          "name",
           "url",
           "branch",
           "issues_url",
@@ -2926,6 +2947,10 @@
             ],
             "title": "Issues Url"
           },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -2933,6 +2958,7 @@
         },
         "required": [
           "id",
+          "name",
           "url",
           "branch",
           "issues_url"

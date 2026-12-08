@@ -1,14 +1,20 @@
-"""Systems, repos, scans and scanned documents (migration 0034)."""
+"""Systems, repos, scans and scanned documents (migrations 0034, 0035)."""
+
+import asyncio
+from uuid import uuid4
 
 import pytest
+from psycopg.errors import CheckViolation
+from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.ports import NameTaken, RepoRow, ScanActive, SystemRow
 
 
 async def _repo(store: MeridianStore, name: str = "core", url: str = "git@h:o/a.git") -> RepoRow:
     system = await store.create_system(name, None)
-    return await store.add_repo(system.id, url, "main", None)
+    return await store.add_repo(system.id, url, "main", None, "a")
 
 
 async def _scan(store: MeridianStore, repo: RepoRow):
@@ -34,15 +40,17 @@ async def test_system_crud_and_unique_name(meridian_store: MeridianStore) -> Non
 async def test_repo_url_unique_in_its_system(meridian_store: MeridianStore) -> None:
     a = await meridian_store.create_system("a", None)
     b = await meridian_store.create_system("b", None)
-    first = await meridian_store.add_repo(a.id, "git@h:o/r.git", "main", None)
-    second = await meridian_store.add_repo(a.id, "git@h:o/s.git", "dev", None)
+    first = await meridian_store.add_repo(a.id, "git@h:o/r.git", "main", None, "r")
+    second = await meridian_store.add_repo(a.id, "git@h:o/s.git", "dev", None, "s")
     assert (first.position, second.position) == (0, 1)
     with pytest.raises(NameTaken):
-        await meridian_store.add_repo(a.id, "git@h:o/r.git", "main", None)
+        await meridian_store.add_repo(a.id, "git@h:o/r.git", "main", None, "r3")
     with pytest.raises(NameTaken):
-        await meridian_store.update_repo(second.id, "git@h:o/r.git", "dev", None)
-    await meridian_store.add_repo(b.id, "git@h:o/r.git", "main", None)
-    moved = await meridian_store.update_repo(second.id, "git@h:o/t.git", "main", "https://i.test")
+        await meridian_store.update_repo(second.id, "git@h:o/r.git", "dev", None, "s")
+    await meridian_store.add_repo(b.id, "git@h:o/r.git", "main", None, "r")
+    moved = await meridian_store.update_repo(
+        second.id, "git@h:o/t.git", "main", "https://i.test", "s"
+    )
     assert (moved.url, moved.branch, moved.issues_url) == (
         "git@h:o/t.git", "main", "https://i.test",
     )  # fmt: skip
@@ -167,3 +175,54 @@ async def test_documents_lists_sizes_without_text(meridian_store: MeridianStore)
     )  # fmt: skip
     assert found.finished_at is not None
     assert await meridian_store.document(scan.id) is None
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0035_fills_repo_names_and_rolls_back(
+    meridian_store: MeridianStore,
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0035-repo-names")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    await asyncio.to_thread(run, "rollback")
+    a = await meridian_store.create_system("a", None)
+    b = await meridian_store.create_system("b", None)
+    urls = [
+        (a.id, "git@github.com:acme/orders.git"),
+        (a.id, "https://github.com/acme/orders"),
+        (a.id, "https://gitlab.com/other/orders.git"),
+        (b.id, "https://github.com/acme/orders"),
+    ]
+    async with meridian_store._tx() as conn:
+        for position, (system_id, url) in enumerate(urls):
+            await conn.execute(
+                meridian_store._q(
+                    "INSERT INTO {s}.system_repo (id, system_id, url, position)"
+                    " VALUES (%s, %s, %s, %s)"
+                ),
+                (uuid4(), system_id, url, position),
+            )
+    await asyncio.to_thread(run, "apply")
+    assert [r.name for r in await meridian_store.repos(a.id)] == ["orders", "orders-2", "orders-3"]
+    assert [r.name for r in await meridian_store.repos(b.id)] == ["orders"]
+
+
+async def test_repo_name_unique_in_its_system_and_changeable(meridian_store: MeridianStore) -> None:
+    a = await meridian_store.create_system("a", None)
+    b = await meridian_store.create_system("b", None)
+    first = await meridian_store.add_repo(a.id, "git@h:o/r.git", "main", None, "r")
+    second = await meridian_store.add_repo(a.id, "git@h:o/s.git", "main", None, "s")
+    with pytest.raises(NameTaken):
+        await meridian_store.add_repo(a.id, "git@h:o/t.git", "main", None, "r")
+    with pytest.raises(NameTaken):
+        await meridian_store.update_repo(second.id, second.url, "main", None, "r")
+    await meridian_store.add_repo(b.id, "git@h:o/r.git", "main", None, "r")
+    assert (await meridian_store.update_repo(first.id, first.url, "main", None, "r2")).name == "r2"
+    with pytest.raises(CheckViolation):
+        await meridian_store.update_repo(first.id, first.url, "main", None, "Bad")

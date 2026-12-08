@@ -1500,33 +1500,34 @@ class MeridianStore:
             return None if found is None else SystemRow(**found)
 
     async def add_repo(
-        self, system_id: UUID, url: str, branch: str, issues_url: str | None
+        self, system_id: UUID, url: str, branch: str, issues_url: str | None, name: str
     ) -> RepoRow:
         async with self._tx() as conn:
             try:
                 cur = await conn.execute(
                     self._q(
                         "INSERT INTO {s}.system_repo (id, system_id, url, branch, issues_url,"
-                        " position) SELECT %s, %s, %s, %s, %s, coalesce(max(position) + 1, 0)"
+                        " name, position) SELECT %s, %s, %s, %s, %s, %s,"
+                        " coalesce(max(position) + 1, 0)"
                         " FROM {s}.system_repo WHERE system_id = %s RETURNING " + _REPO_COLS
                     ),
-                    (uuid4(), system_id, url, branch, issues_url, system_id),
+                    (uuid4(), system_id, url, branch, issues_url, name, system_id),
                 )
             except psycopg.errors.UniqueViolation as exc:
                 raise NameTaken(url) from exc
             return RepoRow(**await _one(cur))
 
     async def update_repo(
-        self, repo_id: UUID, url: str, branch: str, issues_url: str | None
+        self, repo_id: UUID, url: str, branch: str, issues_url: str | None, name: str
     ) -> RepoRow:
         async with self._tx() as conn:
             try:
                 cur = await conn.execute(
                     self._q(
-                        "UPDATE {s}.system_repo SET url = %s, branch = %s, issues_url = %s"
+                        "UPDATE {s}.system_repo SET url = %s, branch = %s, issues_url = %s, name = %s"
                         " WHERE id = %s RETURNING " + _REPO_COLS
                     ),
-                    (url, branch, issues_url, repo_id),
+                    (url, branch, issues_url, name, repo_id),
                 )
             except psycopg.errors.UniqueViolation as exc:
                 raise NameTaken(url) from exc
@@ -1708,7 +1709,7 @@ class MeridianStore:
 
 
 _SYSTEM_COLS = "id, name, issues_url, created_at"
-_REPO_COLS = "id, system_id, url, branch, issues_url, position"
+_REPO_COLS = "id, system_id, name, url, branch, issues_url, position"
 _SCAN_COLS = (
     "id, repo_id, state, commit, sextant_version, started_at, finished_at, error, modules,"
     " enrich, install_error"

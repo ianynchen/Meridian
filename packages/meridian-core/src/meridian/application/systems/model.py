@@ -35,6 +35,24 @@ def check_repo_url(url: str) -> str:
     return url.rstrip("/")
 
 
+_NAME_BAD = re.compile(r"[^a-z0-9-]+")
+_REPO_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def name_from_url(url: str) -> str:
+    """The default repo name: the last part of the URL without `.git`, made to fit the shape."""
+    last = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
+    return _NAME_BAD.sub("-", last.lower()).strip("-") or "repo"
+
+
+def check_repo_name(name: str) -> str:
+    if not _REPO_NAME.fullmatch(name):
+        raise ValueError(
+            "A repo name is lower-case letters, digits and -, and starts with a letter or digit"
+        )
+    return name
+
+
 def check_branch(branch: str) -> str:
     if not branch:
         return "main"

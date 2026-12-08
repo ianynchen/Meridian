@@ -69,18 +69,18 @@ async def test_detail_states(
     system = await service.create_system("core", None)
     urls = {name: bare(tmp_path, name) for name in ("never", "current", "moved", "version")}
     repos = {
-        name: await meridian_store.add_repo(system.id, url, "main", None)
+        name: await meridian_store.add_repo(system.id, url, "main", None, name)
         for name, (url, _) in urls.items()
     }
     await scanned(meridian_store, repos["current"], urls["current"][1])
     await scanned(meridian_store, repos["moved"], OLD)
     await scanned(meridian_store, repos["version"], urls["version"][1], version="0.2.0")
     failed_url, _ = bare(tmp_path, "failed")
-    failed = await meridian_store.add_repo(system.id, failed_url, "main", None)
+    failed = await meridian_store.add_repo(system.id, failed_url, "main", None, "failed")
     (scan,) = await meridian_store.queue_scans([failed.id])
     await meridian_store.fail_scan(scan.id, "Error: mvn is not on the PATH")
     missing = (tmp_path / "missing.git").as_uri()
-    await meridian_store.add_repo(system.id, missing, "main", None)
+    await meridian_store.add_repo(system.id, missing, "main", None, "missing")
 
     detail = await service.system_detail(system.id)
 
@@ -129,8 +129,8 @@ async def test_start_scan_runs_repos_one_after_the_other_and_saves_documents(
 ) -> None:
     system = await service.create_system("core", None)
     a, b = bare(tmp_path, "a"), bare(tmp_path, "b")
-    for url, _ in (a, b):
-        await meridian_store.add_repo(system.id, url, "main", None)
+    for name, (url, _) in (("a", a), ("b", b)):
+        await meridian_store.add_repo(system.id, url, "main", None, name)
 
     queued = await service.start_scan(system.id)
     assert [repo.url for repo in queued] == [a[0], b[0]]
@@ -166,9 +166,9 @@ async def test_second_start_while_running_is_refused(
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "sleep")
     first = await service.create_system("core", None)
     second = await service.create_system("edge", None)
-    await meridian_store.add_repo(first.id, bare(tmp_path, "a")[0], "main", None)
-    await meridian_store.add_repo(first.id, bare(tmp_path, "b")[0], "main", None)
-    await meridian_store.add_repo(second.id, bare(tmp_path, "c")[0], "main", None)
+    await meridian_store.add_repo(first.id, bare(tmp_path, "a")[0], "main", None, "a")
+    await meridian_store.add_repo(first.id, bare(tmp_path, "b")[0], "main", None, "b")
+    await meridian_store.add_repo(second.id, bare(tmp_path, "c")[0], "main", None, "c")
 
     await service.start_scan(first.id)
     with pytest.raises(ScanRefused, match="^A scan of core is running$"):
@@ -193,7 +193,7 @@ async def test_scan_failure_keeps_old_documents_and_shows_failed(
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "analyze-fails")
     system = await service.create_system("core", None)
     url, commit = bare(tmp_path, "a")
-    repo = await meridian_store.add_repo(system.id, url, "main", None)
+    repo = await meridian_store.add_repo(system.id, url, "main", None, "a")
     await scanned(meridian_store, repo, OLD)
 
     await service.start_scan(system.id)
@@ -234,8 +234,8 @@ async def test_unexpected_error_fails_the_scan_and_the_queue_goes_on(
 
     monkeypatch.setattr(service_module, "scan_repo", first_breaks)
     system = await service.create_system("core", None)
-    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None)
-    await meridian_store.add_repo(system.id, bare(tmp_path, "b")[0], "main", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None, "a")
+    await meridian_store.add_repo(system.id, bare(tmp_path, "b")[0], "main", None, "b")
 
     await service.start_scan(system.id)
     await service.wait_idle()
@@ -251,7 +251,7 @@ async def test_no_sextant_settings_turns_the_button_off(
     service = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
     await service.refresh_version()
     system = await service.create_system("core", None)
-    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None, "a")
     detail = await service.system_detail(system.id)
     text = "Sextant is not set up in meridian.toml"
     assert (detail.sextant_version, detail.scan_button.on, detail.scan_button.why) == (
@@ -330,7 +330,7 @@ async def test_two_presses_at_the_same_moment_start_one_queue(
 ) -> None:
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "sleep")
     system = await service.create_system("core", None)
-    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None, "a")
     results = await asyncio.gather(
         service.start_scan(system.id), service.start_scan(system.id), return_exceptions=True
     )
@@ -390,7 +390,7 @@ async def test_set_sextant_then_refresh_changes_the_button(
 ) -> None:
     service = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
     system = await service.create_system("core", None)
-    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None)
+    await meridian_store.add_repo(system.id, bare(tmp_path, "a")[0], "main", None, "a")
     service.set_sextant(SEXTANT)
     await service.refresh_version()
     detail = await service.system_detail(system.id)
@@ -417,3 +417,23 @@ async def test_git_that_cannot_run_is_a_read_error(
         "cannot read main",
         "FileNotFoundError: [Errno 2] No such file or directory: 'git'",
     )
+
+
+async def test_repo_names_default_check_change_and_list(service: SystemsService) -> None:
+    system = await service.create_system("Acme orders", None)
+    repo = await service.add_repo(system.id, "git@github.com:acme/orders.git", "main", None)
+    assert repo.name == "orders"
+    other = await service.add_repo(system.id, "git@h:o/web.git", "main", None, "front")
+    assert other.name == "front"
+    with pytest.raises(ValueError, match="^A repo name is lower-case letters, digits and -,"):
+        await service.add_repo(system.id, "git@h:o/x.git", "main", None, "Bad Name")
+    with pytest.raises(ValueError, match="^A repo named orders is already in Acme orders$"):
+        await service.add_repo(system.id, "git@h:o/y.git", "main", None, "orders")
+    with pytest.raises(ValueError, match="^A repo named orders is already in Acme orders$"):
+        await service.update_repo(system.id, other.id, other.url, "main", None, "orders")
+    kept = await service.update_repo(system.id, other.id, other.url, "main", None)
+    assert kept.name == "front"
+    renamed = await service.update_repo(system.id, other.id, other.url, "main", None, "web")
+    assert renamed.name == "web"
+    assert await service.repo_names("Acme orders") == ["orders", "web"]
+    assert await service.repo_names("nope") is None

@@ -7,7 +7,9 @@ from meridian.application.systems.model import (
     Need,
     check_branch,
     check_issues_url,
+    check_repo_name,
     check_repo_url,
+    name_from_url,
     need_scan,
     short,
     strip_userinfo,
@@ -128,3 +130,26 @@ def test_need_main_unknown_is_quiet():
     ok = scan()
     assert need_scan(ok, ok, None, "1.0") is None
     assert need_scan(ok, ok, None, "2.0") == Need("Sextant 1.0 → 2.0")
+
+
+@pytest.mark.parametrize(
+    ("url", "name"),
+    [
+        ("git@github.com:acme/orders.git", "orders"),
+        ("https://github.com/acme/orders", "orders"),
+        ("https://github.com/acme/Orders.git", "orders"),
+        ("ssh://host/o/my_repo.v2.git", "my-repo-v2"),
+    ],
+)
+def test_name_from_url(url, name):
+    assert name_from_url(url) == name
+
+
+def test_repo_name_accepts_and_refuses():
+    assert check_repo_name("orders-2") == "orders-2"
+    for bad in ("", "-x", "Orders", "a b", "a_b"):
+        with pytest.raises(
+            ValueError,
+            match="^A repo name is lower-case letters, digits and -, and starts with a letter or digit$",
+        ):
+            check_repo_name(bad)

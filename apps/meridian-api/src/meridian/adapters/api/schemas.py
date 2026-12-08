@@ -667,6 +667,7 @@ class SystemOut(BaseModel):
 
 
 class RepoIn(BaseModel):
+    name: str | None = None  # null: the URL's last part on add, the current name on change
     url: str
     branch: str = "main"
     issues_url: str | None = None  # null: the system's link
@@ -674,6 +675,7 @@ class RepoIn(BaseModel):
 
 class RepoRowOut(BaseModel):
     id: UUID
+    name: str
     url: str
     branch: str
     issues_url: str | None

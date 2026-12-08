@@ -19,6 +19,7 @@ type Overview = components["schemas"]["SystemOverviewOut"];
 
 const repo = (r: Partial<Repo>): Repo => ({
   id: r.url ?? "r",
+  name: "orders",
   url: "https://github.com/acme/orders.git",
   branch: "main",
   issues_url: null,
@@ -238,6 +239,7 @@ describe("scanTime and metaLine", () => {
       repos: [
         {
           id: "a",
+          name: "orders",
           url: "https://github.com/acme/orders.git",
           branch: "main",
           issues_url: null,
@@ -245,6 +247,7 @@ describe("scanTime and metaLine", () => {
         },
         {
           id: "b",
+          name: "web",
           url: "git@github.com:acme/web.git",
           branch: "main",
           issues_url: null,

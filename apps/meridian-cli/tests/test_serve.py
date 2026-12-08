@@ -100,7 +100,9 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
         await prepare(config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema)
         store = MeridianStore(test_dsn, scratch_schema)
         system = await store.create_system("core", None)
-        repo = await store.add_repo(system.id, (tmp_path / "none.git").as_uri(), "main", None)
+        repo = await store.add_repo(
+            system.id, (tmp_path / "none.git").as_uri(), "main", None, "none"
+        )
         await store.queue_scans([repo.id])
         await store.aclose()
     async with AsyncExitStack() as stack:
