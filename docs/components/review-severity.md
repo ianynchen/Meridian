@@ -1,6 +1,7 @@
 # Review severity (MERIDIAN-91)
 
-Status: built, 2026-11-27; the measure (§5) is pending. Scope: every document type; the measure is on the low-level TDD.
+Status: built, 2026-11-27; measured 2026-11-27 (§5): the prompt rules gave no gain. Closed 2026-12-08 (§7).
+Scope: every document type; the measure is on the low-level TDD.
 
 ## 1. Why
 
@@ -205,3 +206,24 @@ If a target fails, I bring the numbers to the owner before any more change.
 - The judges are models. Their ratings drift; the measure uses 3 by majority, and compares old
   and new prompts under the same judges, so the drift affects both sides.
 - All three changes are prompt rules: the model can still mis-rate.
+
+## 7. Outcome (closed 2026-12-08)
+
+- **The §5 replay ran on 2026-11-27.** Under-rated items: old prompts 3 of 12 and 7 of 14; new
+  prompts 6 of 15 and 4 of 9. The target (under-rated items fall by at least half) failed. The
+  prompt rules stay, because they did no harm.
+- **The rating pass** (`rating-pass.md`) came next. Against the owner's gold set of 20 items, it
+  agreed on 3 of 20; with the rule "the builder is a coding agent" (never committed), on 11 of 20.
+  The target was 18. About half of the errors come from design intent that a rater cannot know.
+  The pass stays off.
+- **Owner ruling (2026-11-28):** "missing severity is ok, but missing an issue is bad". The owner
+  can decline a model's item. So the aim moved from the rating to finding every issue: the
+  completeness pass (`completeness-pass.md`, PR #79).
+- **Known issues, recorded and not designed for:**
+  - a review's rating can be wrong in both directions (trial 7: an item whose own text says
+    advisory was stored as blocking). The owner decides severity, item by item;
+  - the owner's probability rule for a coding agent is not settled: a rare gap that code must
+    handle (a race, a failure, a clean-up), blocking or advisory? Settle it if the rater is
+    taken up again;
+  - the rater's "coding agent" rule was not committed. A new rater needs new gold data (the
+    owner's ratings from trials).
