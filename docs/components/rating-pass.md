@@ -1,6 +1,7 @@
 # The rating pass (MERIDIAN-91)
 
-Status: built, 2026-11-27. Follows review-severity.md, whose prompt rules stay.
+Status: built, 2026-11-27; off by default. The accuracy measure (§4.4) failed: 11 of 20 at best,
+against a target of 18 (review-severity.md §7). Follows review-severity.md, whose prompt rules stay.
 
 ## 1. Why
 
