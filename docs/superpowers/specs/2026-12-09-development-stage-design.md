@@ -1,7 +1,7 @@
 # The development stage: code, review, pull request, merge
 
-Status: draft, 2026-12-09. Builder check done (27 findings, fixed below; one owner question
-open: when a later work order may start). Not approved. Parent ticket and child tickets: made
+Status: draft, 2026-12-09. Builder check done (27 findings, fixed below; the owner chose
+option A for readiness: a wave is a barrier). Not approved. Parent ticket and child tickets: made
 after approval (one per build step below, linked by blocked-by). Research:
 [coding-and-review.md](../../research/coding-and-review.md). Decision record: DEC-0026 (accepted: the
 owner's ruling of 2026-12-09) supersedes DEC-0002, FR-4.4, and part of DEC-0018.
@@ -114,9 +114,13 @@ any active state → stopped (design gap, left the plan) | failed (error, one li
 pr_open and later → closed (the owner closed the PR)
 ```
 
-- **ready** (OWNER QUESTION OPEN — when a later work order may start; the two options are in the
-  approval message). Either way: the repo has a confirmed check command, a GitHub token exists
-  for the repo's host, the repo URL is an SSH URL, and the work queue is not out of date.
+- **ready** (owner, 2026-12-09, option A: **a wave is a barrier**): every work order of the
+  earlier waves of the TDD's queue is merged or done outside Meridian; the repo has a confirmed
+  check command, a GitHub token exists for the repo's host, the repo URL is an SSH URL, and the
+  work queue is not out of date. So "Start wave N" is offered only for N = the lowest wave with a
+  work order not yet merged or done; later waves then start by themselves as each wave completes.
+  The cost the owner accepted: one slow PR holds back the whole next wave. An integration work
+  order (built by hand) completes its wave when its ticket reads `done`.
 - **"Done" without Meridian.** A work order whose ticket reads `done` (`read_status`: the ticket was
   closed, for example because the PR was merged on GitHub or the work was built by hand before
   this stage existed) counts as merged for the readiness rule. The Plans page shows it as "done
