@@ -29,3 +29,6 @@ coverage/
 
 # scripts/service.sh: PID files and logs
 .run/
+
+# superpowers SDD scratch (ledgers, briefs, reports)
+.superpowers/
