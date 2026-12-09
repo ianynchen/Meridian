@@ -1,8 +1,11 @@
 # The development stage: code, review, pull request, merge
 
-Status: draft, 2026-12-09. Builder check done (27 findings, fixed below; the owner chose
-option A for readiness: a wave is a barrier). Not approved. Parent ticket and child tickets: made
-after approval (one per build step below, linked by blocked-by). Research:
+Status: approved by the owner, 2026-12-09 (with option A for readiness: a wave is a barrier;
+values: 2 runs at the same time, Haiku/Sonnet/Opus by tier, coding session 60 min and 400 tool
+calls). Builder check done (27 findings, fixed). Parent ticket MERIDIAN-149; build steps 0–7 are
+MERIDIAN-150 to MERIDIAN-157, linked by blocked-by. Separate tickets: MERIDIAN-158 (integration
+work orders), MERIDIAN-159 (Sextant diff gate), MERIDIAN-160 (threat-model criterion), MERIDIAN-161
+(borrow later). Research:
 [coding-and-review.md](../../research/coding-and-review.md). Decision record: DEC-0026 (accepted: the
 owner's ruling of 2026-12-09) supersedes DEC-0002, FR-4.4, and part of DEC-0018.
 
