@@ -469,7 +469,7 @@ every transition that matters.
   integration, e2e, or manual. `manual` routes to the human review checklist
   exactly as review-only delta claims do (FR-3.5). The executing workflow
   MUST refuse completion while any AC claimed *completes* lacks a named test
-  (Waypoint-side gate; change owned by the Waypoint repo per DEC-0002).
+  (part of Meridian's verdict, DEC-0026).
 - **FR-4.1b** Plan-generation coverage lint (deterministic): every AC of the
   realized FRDs is claimed by at least one work order, and every work order
   claims at least one AC or is declared enabling-only (refactor,
@@ -481,11 +481,14 @@ every transition that matters.
   surface** via the back-links, not from ticket prose. With Binnacle embedded
   (DEC-0004) there is one surface over both modules rather than one per
   component.
-- **FR-4.3** Ticket status MUST flow back so Meridian tracks which delta
-  slices are realized.
-- **FR-4.4** Execution supervision is Waypoint's job
-  ([DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md)); Meridian
-  MUST NOT supervise code work directly.
+- **FR-4.3** Meridian tracks which delta slices are realized. With DEC-0026,
+  Meridian is the source of the status and writes it to the ticket (pull
+  request link, close on merge).
+- **FR-4.4** Meridian supervises code work through its development stage
+  ([DEC-0026](decisions/DEC-0026-meridian-runs-the-development-stage.md), which
+  supersedes DEC-0002): a coding agent per work order, a review before the
+  pull request, a pull-request review with fix or dispute, a verdict computed
+  by code, and the owner's merge.
 
 ### 3.5 Ingestion into Binnacle
 

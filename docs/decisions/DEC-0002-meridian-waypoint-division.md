@@ -1,14 +1,17 @@
 ---
 id: "DEC-0002"
 title: "Meridian owns the document pipeline; Waypoint owns execution supervision"
-status: accepted
+status: superseded
 date: 2026-09-03
 deciders: [human:ianynchen]
 domain: architecture
 subjects: [component:meridian, component:waypoint, component:tradewind]
+superseded_by: ["DEC-0026"]
 ---
 
 # DEC-0002 — Meridian owns the document pipeline; Waypoint owns execution supervision
+
+> **Superseded 2026-12-09 by [DEC-0026](DEC-0026-meridian-runs-the-development-stage.md):** Meridian runs the development stage (coding, reviews, pull request, the owner's merge). Waypoint has no role in that flow.
 
 Recorded in Binnacle's decision shape (FR-1.1) so it can be ingested verbatim
 once Meridian↔Binnacle integration exists.
