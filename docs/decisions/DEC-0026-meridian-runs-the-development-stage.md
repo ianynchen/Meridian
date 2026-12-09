@@ -65,7 +65,8 @@ The design: `docs/superpowers/specs/2026-12-09-development-stage-design.md`.
 
 - DEC-0002 is superseded. FR-4.4 is replaced: "Meridian supervises code work through its
   development stage (DEC-0026)." FR-4.1a's completion gate (a criterion marked `completes` needs a
-  named test) moves from Waypoint into Meridian's verdict.
+  named test) moves from Waypoint into Meridian's verdict; a work order's criteria come through its
+  `proof` scenarios. FR-4.2: Meridian's coding agent gets its context in a brief from the record.
 - The PR-time Sextant diff gate (a DEC-0002 consequence) becomes a later Meridian ticket.
 - Waypoint has no role in Meridian's flow. Its repo stays as it is.
 - Tradewind gets a session option for built-in tools and the sandbox (its own ticket).

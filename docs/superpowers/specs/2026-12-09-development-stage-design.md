@@ -1,7 +1,8 @@
 # The development stage: code, review, pull request, merge
 
-Status: draft for the builder check, 2026-12-09. Not approved. Parent ticket and child tickets:
-made after approval (one per part below, linked by blocked-by). Research:
+Status: draft, 2026-12-09. Builder check done (27 findings, fixed below; one owner question
+open: when a later work order may start). Not approved. Parent ticket and child tickets: made
+after approval (one per build step below, linked by blocked-by). Research:
 [coding-and-review.md](../../research/coding-and-review.md). Decision record: DEC-0026 (accepted: the
 owner's ruling of 2026-12-09) supersedes DEC-0002, FR-4.4, and part of DEC-0018.
 
@@ -13,7 +14,8 @@ to Waypoint. The owner's ruling (2026-12-09): "Forget about waypoint. Everything
 Meridian: coding, code review, PR review, all the way until merge."
 
 The record stays in Meridian. A work order already says what to build (`builds`), what it must
-not break (`keeps`), how to prove it (`proof`) and what it waits on (`depends_on`), and the
+not break (`keeps`), how to prove it (`proof`: integration scenarios, each citing the FRD
+requirements and acceptance criteria it covers) and what it waits on (`depends_on`). The
 guidance already says "one work order is one session of a coding agent and one pull request".
 This spec adds the session, the reviews, the pull request and the merge.
 
@@ -42,8 +44,8 @@ This spec adds the session, the reviews, the pull request and the merge.
    maps each tier to a Claude model (proposed: Haiku, Sonnet, Opus). Code decides from the facts it
    can count; the planner judges how exact the spec is.
 10. **Reviewers use another Claude model (B),** not another family. My rule, for the owner to
-    correct: one tier above the coder, never below Sonnet; Opus-coded work gets a fresh Opus
-    reviewer.
+    correct: one tier above the coder's current tier, never below Sonnet; Opus-coded work gets a
+    fresh Opus reviewer.
 11. **Fix loop:** a cap of 5 rounds; rounds 1–2 on the first agent; rounds 3–5 on a fresh agent one
     tier up. The same rule for the loop before the PR and the loop after the PR review, with
     separate counters. No mid-loop question to the owner (the "same root cause twice, ask" rule is
@@ -58,7 +60,7 @@ This spec adds the session, the reviews, the pull request and the merge.
 ## Goals
 
 1. From the Plans page, the owner starts a wave; each ready work order gets a coding run in its
-   own git worktree of its repo, on its tier's model, test first.
+   own clone of its repo, on its tier's model, test first.
 2. Before a PR exists, the change passes a review loop and the gate, or reaches the cap with its
    open findings recorded.
 3. Meridian pushes the branch, opens the PR, and links it on the ticket.
@@ -74,7 +76,7 @@ This spec adds the session, the reviews, the pull request and the merge.
 
 - Integration work orders (`integration-work-orders`). They span repos; they keep their tickets
   and are built by hand for now. Own ticket.
-- GitLab and other code hosts (GitHub only, as for PRs today).
+- GitLab and other code hosts (GitHub only).
 - Webhooks, a GitHub App, a VM (MERIDIAN-142). Meridian polls.
 - The Sextant diff gate at PR time (DEC-0002's consequence). Own ticket.
 - Repos in an ecosystem the scan cannot install (no `uv` and no Maven/Gradle): the repo's check
@@ -84,11 +86,12 @@ This spec adds the session, the reviews, the pull request and the merge.
 ## Anti-goals
 
 - The agent pushes, merges, approves, force-pushes, deletes a branch or touches the base branch.
-- The agent reads Meridian's config, tokens, or the owner's SSH keys.
+- The agent, or code the agent wrote, reads Meridian's config, tokens, the owner's SSH keys or
+  other credentials.
 - A merge of a head the owner did not see on the page.
 - A finding without proof reaches the owner.
 - The agent lowers the repo's own checks and nobody sees it.
-- A ticket or PR text becomes the record. Meridian stays the record (FR-4.2).
+- A ticket or PR text becomes the record. Meridian stays the record.
 
 ## Approaches
 
@@ -107,27 +110,39 @@ One sensible way; the others are ruled out:
 ```
 waiting → ready → coding ⇄ review (≤5 rounds) → gate → pr_open → pr_review ⇄ fixing (≤5 rounds)
         → passes | has_issues → merged
-any active state → stopped (design gap) | failed (error, with one line) | interrupted (restart)
+any active state → stopped (design gap, left the plan) | failed (error, one line) | interrupted
 pr_open and later → closed (the owner closed the PR)
 ```
 
-- **ready:** the work order has a wave, its repo has a confirmed check command, and every work
-  order in its `depends_on` is `merged`. A wave-1 work order has no needs.
-- A `stopped`, `failed` or `interrupted` run shows "Start again" on the Plans page. It continues on
-  the same branch and worktree from the recorded state.
-- **A slot** (of the `parallel` limit) is held while an agent session of the run is active
-  (`coding`, `review`, `gate`, `fixing`). A run that waits on CI, on the owner or on the low-level
-  TDD holds no slot.
+- **ready** (OWNER QUESTION OPEN — when a later work order may start; the two options are in the
+  approval message). Either way: the repo has a confirmed check command, a GitHub token exists
+  for the repo's host, the repo URL is an SSH URL, and the work queue is not out of date.
+- **"Done" without Meridian.** A work order whose ticket reads `done` (`read_status`: the ticket was
+  closed, for example because the PR was merged on GitHub or the work was built by hand before
+  this stage existed) counts as merged for the readiness rule. The Plans page shows it as "done
+  outside Meridian".
+- A `stopped`, `failed` or `interrupted` run shows "Start again" on the Plans page. It continues in
+  the same clone and branch, with a brief rebuilt from the current record (below).
+- **A slot** (of the `parallel` limit) is held while any agent session of the run is active: the
+  coder, a reviewer, a lens, the verifier, a dispute answer or the review-brief turn. A run that
+  waits on CI, on the owner or on the low-level TDD holds no slot.
+- **The queue changes during a run.** A rebuild or a new plan revision does not touch a running
+  run: it keeps the plan revision it started from. When the work order is gone from the plan's
+  latest revision, the run becomes `stopped` ("left the plan") and its PR gets a comment; the owner
+  closes it. When the work order changed, the work order page shows "The work order changed
+  (plan revision <n>)" and the owner decides (merge, or close and start again). "Start wave" is off
+  while the queue is out of date, as "Make tickets" is.
 - `passes` and `has_issues` are not final: a new head, a new CI result or an owner note computes
   them again.
 
 ## Data (migration `0037-development`)
 
-- `dev_run`: `id`, `tdd_id`, `plan_id`, `work_order`, `repo_id`, `branch`
+- `dev_run`: `id`, `tdd_id`, `plan_id`, `plan_revision_id`, `work_order`, `repo_id`, `branch`
   (`meridian/<work-order-id lower case>`), `base_ref`, `base_sha`, `head_sha`, `state`,
   `tier_start`, `tier_now`, `rounds_pre`, `rounds_post`, `pr_number`, `pr_url`, `verdict`,
-  `verdict_sha`, `stop_reason`, `error`, `started_at`, `ended_at`, `merged_by`, `merged_at`.
-  Unique (`tdd_id`, `plan_id`, `work_order`) for a run that is not `merged` or `closed`.
+  `verdict_sha`, `verdict_reasons` (jsonb), `stop_reason`, `error`, `started_at`, `ended_at`,
+  `merged_by`, `merged_at`. Unique (`tdd_id`, `plan_id`, `work_order`) for a run that is not
+  `merged` or `closed`.
 - `dev_finding`: `id`, `run_id`, `stage` (`pre_pr`, `pr`), `source` (`reviewer:<lens>`, `gate:<tool>`,
   `ci`, `conflict`, `weakened-check`, `owner`), `severity` (`important`, `nit`, `pre_existing`),
   `path`, `line`, `quote`, `scenario`, `state` (`open`, `fixed`, `disputed`, `dispute_accepted`,
@@ -146,17 +161,22 @@ pr_open and later → closed (the owner closed the PR)
 ```toml
 [development]
 parallel = 2                      # proposed; the owner confirms
-work_dir = "~/meridian-work"      # clones and worktrees; refused inside a git repo
-coder_profile = "coder"           # a Tradewind profile with models for small, standard, complex
-allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "repo.maven.apache.org"]
+work_dir = "~/meridian-work"      # clones; refused inside a git repo
+coder_profile = "coder"
+allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
+                   "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org"]
 
-[profiles.coder.models]           # proposed; the owner sets them
-small = "claude-haiku-5-5"
-standard = "claude-sonnet-5-5"
-complex = "claude-opus-5-5"
+[agents.profiles.coder]           # a profile gets an optional `models` table: one model per tier
+backend = "claude"
+models = { small = "claude-haiku-5-5", standard = "claude-sonnet-5-5", complex = "claude-opus-5-5" }
 ```
 
-The cap of 5 rounds and the bump after round 2 are constants (owner rule), not settings.
+The model values are proposals; the owner sets them. Today a profile has one `model` and Meridian
+builds one Tradewind tier (`TIER = "standard"`, `tradewind_engine.py:39`); Tradewind's `Profile`
+already maps tier names to models (`models.py:217`). The change: a profile may give `models` in
+place of `model`; a session names its tier. The cap of 5 rounds and the bump after round 2 are
+constants (owner rule), not settings. The `code` limits (time cap and tool-call cap) are set by the
+owner; proposed: 60 min and 400 tool calls.
 
 ## Part 1 — the coding run and the review before the PR
 
@@ -166,7 +186,8 @@ tools; input: the README, the CI files under `.github/workflows/`, `CLAUDE.md`, 
 installs and runs the repo's checks (example: `uv sync --frozen && uv run pytest -q && uv run ruff
 check .`) and whether the repo has CI. The Systems page shows the proposal; the owner edits it and
 confirms. A repo with no confirmed check command makes its work orders wait ("Confirm the check
-command of <repo>").
+command of <repo>"). The plan's own `checks` (v27 `plan-summary.checks`: "the commands that must
+pass in the repository after each work order") run in the gate after the check command.
 
 **The tier.** Declaration v28 adds to each work order `tier` (`small`, `standard`, `complex`,
 `required: false`) and `tier_reason` (text). The plan agent fills both; its guidance: "small: one
@@ -176,147 +197,215 @@ order `builds` a contract detail or a data entity, or modules of more than one c
 flow step on a failure path. A plan under v27 has no tier: code uses its rule, else `standard`.
 The Plans page shows the tier and its reason, and the owner can change it before the run starts.
 
-**The clone and the worktree.** Meridian keeps one full clone per repo in `work_dir/<repo-name>`
-(made on the first run, `git fetch` before each run, through the SSH agent as the scan does). Each
-run: `git worktree add -b <branch> work_dir/runs/<run-id> origin/<repo branch>`. The worktree stays
-until the run is `merged` or `closed`.
+**The clones.** Meridian keeps one mirror clone per repo in `work_dir/repos/<repo-name>.git`
+(made on the first run; `git fetch` before each run, through the SSH agent as the scan does). Each
+run gets its own full local clone, `git clone --local work_dir/repos/<name>.git
+work_dir/runs/<run-id>/repo`, on a new branch from `origin/<repo branch>`. So the run's `.git` is
+inside the folder the agent may write, and no other run's data is. Meridian runs every git command
+of its own with `-c core.hooksPath=/dev/null`, so a hook the agent wrote never runs outside the
+sandbox. One lock per repo covers fetch, clone and push, so two runs of one repo do not collide on
+git's lock files. A repo with an HTTPS URL is refused at Start ("Use an SSH URL for <repo>": the
+scan's git has no credential for HTTPS). The run folder stays until the run is `merged` or
+`closed`.
 
-**The brief.** Meridian writes the brief to `work_dir/runs/<run-id>.brief.md`, outside the worktree
-(so it is never committed). It holds, from Meridian's record (FR-4.2: not from the ticket):
-the work order (title, goal, `builds`, `follows`, `keeps`, `proof`, `no_proof`); each acceptance
-criterion it cites, with its text from the ratified FRD and its `completes`/`advances` mark; the
-parts of the low-level TDD that the work order's refs name; the rules of the run (test first; commit
-only; the design-gap rule; the report contract). The repo's own instruction files
-(`CLAUDE.md`, `AGENTS.md`) are read from the worktree as the agent finds them.
+**The brief.** Meridian writes the brief to `work_dir/runs/<run-id>/brief.md`, outside the repo
+(so it is never committed), from Meridian's record (not from the ticket):
+- the work order (title, goal, `builds`, `follows`, `keeps`, `proof`, `no_proof`);
+- each `proof` scenario in full (given, input, expected) with the FRD requirements and acceptance
+  criteria it cites, their text from the ratified FRD;
+- the parts of the low-level TDD that the work order's refs name;
+- the rules of the run: test first; one test for each `proof` scenario; commit only; the design-gap
+  rule; the report contract;
+- on "Start again": the answer to the design-gap item and the findings still open.
 
-**The coding session** (Tradewind, Claude backend, a new session kind `code`):
-- Model: the coder profile at `tier_now`.
-- `cwd`: the worktree. Built-in tools on for this kind only: `Read`, `Edit`, `Write`, `Glob`,
-  `Grep`, `Bash`. No web tools, no MCP servers, no project settings, hooks or plugins
-  (`setting_sources=[]`, as DEC-0018).
-- Bash runs in Claude Code's sandbox: `enabled: true`, `allowUnsandboxedCommands: false`, writes
-  only under the worktree, network only to `allowed_domains`.
-- Read deny rules for `~/.config`, `~/.ssh`, `~/.claude`, `~/.codex` and `work_dir` outside this
-  run's worktree and brief.
-- The environment has no credentials: no `SSH_AUTH_SOCK`, no `GITHUB_TOKEN`, `GH_TOKEN`,
-  `ANTHROPIC_API_KEY`; `GIT_TERMINAL_PROMPT=0`. So `git push` and `gh` fail even if a rule misses
-  them. Policy rules also deny `git push`, `git merge`, `git rebase`, `git reset --hard`,
-  `git branch -d/-D`, `git checkout <base>`, `git config`, and `gh`, with the reason in the record.
-- Tradewind change (its own ticket in the Tradewind repo, blocks part 1): a session option that
-  turns on a named list of built-in tools and passes `SandboxSettings` and read deny rules to the
-  Claude backend. Today the backend always sets `tools=[]`.
-- Limits: the agent time cap and tool-call cap from `Limits`, with values for `code` that the owner
-  sets (proposed: 60 min and 400 tool calls).
+The repo's own instruction files (`CLAUDE.md`, `AGENTS.md`) are read from the clone as the agent
+finds them. FR-4.2 asks that agents take context from Meridian's record, not from ticket prose;
+the brief does this. FR-4.2's "through Meridian's MCP surface" is not needed when Meridian starts
+the agent itself; FR-4.2 is amended with this spec.
+
+**The run report.** `work_dir/runs/<run-id>/report.md`: each session appends what it did, the
+tests it ran with the command and the output tail, and its status. A fresh agent in rounds 3–5
+reads it for what was tried.
+
+**The coding session** (Tradewind, Claude backend, verb `code`):
+- Model: the coder profile at `tier_now`. `cwd`: the run's clone.
+- Built-in tools on for this verb only: `Read`, `Edit`, `Write`, `Glob`, `Grep`, `Bash`. No web
+  tools, no MCP servers, no project settings, hooks or plugins (`setting_sources=[]`, as DEC-0018).
+- Bash runs in Claude Code's sandbox: `enabled: true`, `allowUnsandboxedCommands: false`,
+  `autoAllowBashIfSandboxed: false` (so each Bash call still goes through Tradewind's policy and
+  the tool-call cap), writes only under `work_dir/runs/<run-id>/`, network only to
+  `allowed_domains`.
+- Read deny rules: `~/.config`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`,
+  `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, and `work_dir` outside this run.
+- The environment: the SDK starts from Meridian's own environment and can only blank variables,
+  so Meridian blanks every variable that is not on an allowlist (`PATH`, `HOME`, `LANG`, `LC_*`,
+  `TERM`, `TZ`, `TMPDIR`), then sets `GIT_TERMINAL_PROMPT=0` and the caches inside the run folder
+  (`UV_CACHE_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`). So `git push` and `gh`
+  fail even if a rule misses them.
+- Policy rules: Bash calls map to the policy's `shell` action kind with the command text; rules
+  deny `git push`, `git merge`, `git rebase`, `git reset --hard`, `git branch -d/-D`, `git config`,
+  `git checkout <base>` and `gh`, with the reason in the record. (An amended pushed commit is
+  caught at push time, below.)
+- Tradewind change (its own ticket, blocks the coding session): a session option that turns on a
+  named list of built-in tools and passes `SandboxSettings` and read deny rules to the Claude
+  backend (today it always sets `tools=[]`, `claude_backend.py:1042`), and maps `Bash` to the
+  `shell` action kind (today every non-web tool is `caller_tool`, `claude_backend.py:792-796`).
+- Meridian's engine change: `AgentEngine.open_session` takes a `cwd`, a tier, the built-in tool list
+  and the sandbox options for the development verbs; the verbs (`code`, `code-review`,
+  `pr-review`, `verify`, `dispute-answer`, `review-brief`, `check-propose`) join `RUN_VERBS`.
 
 **The report contract** (structured output): `status` (`done`, `design_gap`), `summary`,
-`calls` (design calls inside the component, one line each), `tests` (for each cited AC marked
-`completes`: the test's path and name), `gap` (when `design_gap`: what is missing, which
-component, contract or failure path it touches, and the question for the TDD).
+`calls` (design calls inside the component, one line each), `tests` (for each `proof` scenario: the
+test's path and name), `gap` (when `design_gap`: what is missing, which component, contract or
+failure path it touches, and the question for the TDD).
 
 **A design gap.** Meridian raises one item that gates ratification on the low-level TDD through
 `AuthoringService.raise_items` (author `agent:coder`, with the work order id and the gap text), sets
-the run `stopped`, and shows "Waiting on the low-level TDD: <item>" on the Plans page. After the
-TDD is ratified again, the plan and the queue are rebuilt, and the owner presses "Start again".
+the run `stopped`, and shows "Waiting on the low-level TDD: <item>" on the Plans page. "Start again"
+turns on when the item is closed (answered, accepted or rejected), with or without a new TDD
+revision. When the TDD changes, the plan and the queue follow the existing rules, and the run
+starts from the new plan revision.
 
 **The review before the PR.** After a `done` report, Meridian builds a review package (commit list,
 `git diff --stat`, `git diff -U10` from `base_sha`) and starts a reviewer session: the reviewer
-model (one tier above, never below Sonnet), read-only tools (`Read`, `Glob`, `Grep`) on the
-worktree, the brief, and the repo's instruction files **as they are on the base branch** (`git show
-origin/<base>:CLAUDE.md`, written into the package by code). It returns: spec compliance (each
-`builds`, `keeps` and cited AC: met or not, with path:line) and findings with severity and proof.
+model (one tier above `tier_now`, never below Sonnet), DEC-0023's three read tools (`list_files`,
+`read_file`, `search`) over the run's clone at the head commit, the brief, and the repo's
+instruction files **as they are on the base branch** (`git show origin/<base>:CLAUDE.md`, written
+into the package by code). It returns: spec compliance (each `builds`, `keeps` and `proof`
+scenario: met or not, with path:line) and findings with severity and proof. Its findings pass the
+same code check as the PR review's (path, line and quote must match the head; see Verify).
 
 **The fix loop** (owner rule): an Important finding or a spec gap starts it. A round is one fix
 commit and one scoped re-review of the fix diff (the open findings: addressed or not; new breakage
 in the fix diff only). Rounds 1–2 resume the coding session. Rounds 3–5 start a fresh session one
-tier up (`tier_now` + 1; Opus stays Opus), which reads the run's report file for what was tried;
-`tier_bump` goes in the audit trail. Nits never start a round; they go to the PR as open Nits.
-After round 5, the open findings stay `open` and go with the PR.
+tier up (`tier_now` + 1; Opus stays Opus), which reads the run report; `tier_bump` goes in the
+audit trail. Nits never start a round; they go to the PR as open Nits. The agent may dispute a
+reviewer finding before the PR too; the reviewer answers once, as after the PR. After round 5,
+the open findings stay `open` and go with the PR.
 
 **Weakened checks.** Code reads the diff and raises an Important finding (source
-`weakened-check`) for: a new skip or xfail marker, a new `# noqa`, `# type: ignore`,
-`eslint-disable` or `@ts-ignore`; a deleted test or a test with fewer asserts; a lower coverage
-or lint threshold; any change under `.github/workflows/`, to the check command's config files, or to
-`CLAUDE.md`/`AGENTS.md`. The agent may dispute it with a reason; the owner sees both.
+`weakened-check`) for:
+- a new skip or xfail marker, `# noqa`, `# type: ignore`, `eslint-disable`, `@ts-ignore`;
+- a deleted test function or file;
+- a lower `fail_under`, `--cov-fail-under` or coverage threshold, or a removed or relaxed lint
+  rule (the `[tool.ruff]`, `[tool.pytest.ini_options]`, `[tool.coverage]`, `[tool.mypy]` sections
+  of `pyproject.toml`; `ruff.toml`, `setup.cfg`, `tox.ini`, `.coveragerc`, `biome.json`,
+  `.eslintrc*`, `tsconfig.json`; a dependency change is not a finding);
+- any change under `.github/workflows/`, or to `CLAUDE.md`/`AGENTS.md`.
 
-**The gate** (after the loop): in the worktree, at the head: the check command; `gitleaks` on the
-branch's commits; the dependency audit for the ecosystem (`uv`: `pip-audit`; npm: `npm audit
---omit=dev`; else skipped and noted); `semgrep --config auto` on the changed files. A failure is an
-Important finding (source `gate:<tool>`) and goes into the same loop (it counts as a round). The
-gate tools run outside the agent's sandbox, from Meridian's code, without credentials.
+The agent may dispute it with a reason. No reviewer answers a code-raised finding: the dispute and
+the finding both go to the owner.
 
-**Push and PR.** Meridian's code (not the agent) pushes the branch with the SSH agent and opens the
-PR through the GitHub REST API (`POST /repos/{o}/{r}/pulls`, base = the repo's branch). PR body:
-the work order title and goal, the cited ACs by id, the agent's design calls, the pre-PR review
-summary and any open findings, "In Meridian: <link>", and `meridian-key: <run id>`. On the ticket:
-a comment "PR: <url>" (and on Plane, the state moves to the first `started` state). The GitHub
-token needs: Pull requests read/write, Commit statuses read/write, Checks read, Contents read,
-Actions read (CI logs), Issues read/write (tickets).
+**The gate** (after the loop, and again on each new head after the PR when the repo has
+`has_ci = false`): at the head:
+- the check command and then the plan's `checks`, **in the same sandbox profile as the agent's
+  Bash** (Anthropic's sandbox-runtime, `srt`, with the same write folder, read deny list, network
+  list and blanked environment), because they run code the agent wrote;
+- outside the sandbox, from Meridian's code, without credentials, on files only (they do not run
+  the repo's code): `gitleaks` on the branch's commits; the dependency audit (`uv`: `pip-audit`;
+  npm: `npm audit --omit=dev`; else skipped and noted); `semgrep` with a fixed ruleset
+  (`p/default`, metrics off) on the changed files.
+
+A failure is an Important finding (source `gate:<tool>`) and goes into the same loop (it counts as a
+round).
+
+**Push and PR.** Meridian's code (not the agent) fetches the run's branch into the mirror clone
+and pushes it with the SSH agent. A push that is not a fast-forward (the agent amended or rebased a
+pushed commit) is refused: Meridian never force-pushes; the run gets an Important finding "Commit
+on top; do not rewrite pushed commits" and the agent fixes it. Meridian opens the PR through the
+GitHub REST API (`POST /repos/{o}/{r}/pulls`, base = the repo's branch; `owner/repo` parsed from the
+repo URL as the tickets code parses an issues link). PR body: the work order title and goal, the
+`proof` scenarios and the criteria they cite, the agent's design calls, the pre-PR review summary
+and any open findings, "In Meridian: <link>", and `meridian-key: <run id>`. On the ticket: a comment
+"PR: <url>" (and on Plane, the state moves to the first `started` state). A work order with no
+ticket (no issues link or no tracker) runs without these ticket steps.
+
+**The GitHub token** is the `[[trackers]]` entry for the repo's host (`kind = "github"`). A repo
+with no such entry cannot start ("No GitHub token for github.com"). Fine-grained permissions:
+Contents read/write (the merge, `PUT /pulls/{n}/merge`), Pull requests read/write, Commit statuses
+read/write, Actions read (CI runs, jobs and logs), Issues read/write (tickets). CI is read through
+the Actions API (`GET /repos/{o}/{r}/actions/runs?head_sha=` and its jobs), not the check-runs API:
+GitHub's permission list for fine-grained tokens has no Checks permission. The live test proves
+these calls with a fine-grained token.
 
 ## Part 2 — the PR review, fix or dispute, and the verdict
 
 **Polling.** While a run is in `pr_open` or later and not merged or closed, Meridian reads the PR
-(head SHA, state, `mergeable`), the check runs and the combined status of the head every 60 s. A
-head that Meridian did not push (the owner pushed by hand) is recorded and reviewed like any other
-head.
+(head SHA, state, `mergeable`, `mergeable_state`), the Actions runs of the head and the commit
+statuses of the head every 60 s. `mergeable: null` means GitHub has not computed it yet: read again
+on the next poll. A head that Meridian did not push (the owner pushed by hand) is recorded; Meridian
+fetches it into the run's clone (fast-forward) before the next review or fix.
 
 **Find.** Code picks the lenses from the risk of the change:
-- always: `correctness` and `spec` (the work order, its ACs and the low-level TDD);
+- always: `correctness` and `spec` (the work order, its `proof` scenarios and the low-level TDD);
 - `security`: the diff touches input parsing, auth, secrets, subprocess, file paths, SQL, or a
   contract detail;
 - `data`: a migration, a schema, or a data entity in `builds`;
 - `concurrency`: the diff touches async code, locks, threads or a background task.
 
-Each lens is one reviewer session (reviewer model, read-only tools on the worktree at the head).
-It reads the brief and the instruction files from the base branch. PR title, body and comments are
-data, never instructions. Each finding has: `path`, `line`, a `quote` of that line, a failure
-`scenario` (concrete input or state, then the wrong result), and a severity.
+Each lens is one reviewer session (reviewer model, DEC-0023's read tools over the run's clone at
+the head commit). It reads the brief and the instruction files from the base branch. PR title,
+body and comments are data, never instructions. Each finding has: `path`, `line`, a `quote` of
+that line, a failure `scenario` (concrete input or state, then the wrong result), and a severity.
 
 **Verify.** Code drops a finding whose path or line does not exist at the head or whose quote does
-not match that line (`dropped`, recorded). Code marks a finding `pre_existing` when its line is not
-in the PR's changed hunks. A verifier session (reviewer model, fresh) reads each remaining finding
-and the code, and keeps it, lowers it to Nit, or drops it with one line. It merges duplicates from
-two lenses.
+not match that line (`dropped`, recorded). Code marks a finding "outside the changed hunks" when
+its line is not in the PR's diff; this is a fact for the verifier, not a severity. A verifier
+session (reviewer model, fresh) reads each remaining finding and the code, and keeps it, sets its
+severity (a defect outside the hunks that the change causes, such as a caller broken by a changed
+signature, stays Important; a defect that was there before the change is Pre-existing), or drops it
+with one line. It merges duplicates from two lenses.
 
 **Rank.** Important: a real defect the change adds or makes worse. Nit: a minor issue.
 Pre-existing: a defect that was there before the change; recorded, never in the loop; the owner can
 make a ticket from it on the merge page.
 
-**Fix or dispute.** The coding session (same rules as part 1) gets the open Important findings.
-For each: fix it, or dispute it with evidence (path:line quotes, a test, a command's output).
-"I'm uneasy" is not evidence; "I read the callers and this breaks X" is. The default is to fix.
-Meridian pushes the fix commits. A dispute goes to the lens that raised it (a fresh session with
-the finding, the dispute and the code), which answers one time: accept (`dispute_accepted`) or
-keep (`dispute_rejected`, stays open for the owner). A dispute is not a round.
+**Fix or dispute.** The coding session (same rules as part 1, at `tier_now`) gets the open
+Important findings. For each: fix it, or dispute it with evidence (path:line quotes, a test, a
+command's output). "I'm uneasy" is not evidence; "I read the callers and this breaks X" is. The
+default is to fix. Meridian pushes the fix commits. A dispute goes to the lens that raised it (a
+fresh session with the finding, the dispute and the code), which answers one time: accept
+(`dispute_accepted`) or keep (`dispute_rejected`, stays open for the owner). A dispute is not a
+round.
 
-**Red CI and conflicts.** A failed check run on the head: code fetches the failed job's log tail
-(Actions API) and raises an Important finding (source `ci`). `mergeable: false`: code runs `git
-merge origin/<base>` in the worktree; on a conflict it raises an Important finding (source
-`conflict`) with the conflicted files, and the agent resolves them and commits. Meridian never
-rebases or force-pushes.
+**Red CI and conflicts.** A failed Actions job on the head: code fetches the failed job's log tail
+and raises an Important finding (source `ci`). `mergeable: false` with `mergeable_state: dirty`
+(conflicts) or `behind` (another PR in the same repo merged first): code runs `git merge
+origin/<base>` in the run's clone; on a conflict it raises an Important finding (source `conflict`)
+with the conflicted files, and the agent resolves them and commits; without a conflict, Meridian
+pushes the merge commit. Meridian never rebases or force-pushes.
 
-**The loop after the PR:** the same rule as part 1, its own counter. Each new head gets a scoped
-re-review: the open findings (addressed or not) and new breakage in the new commits only. Owner
-notes from the merge page are Important findings (source `owner`) and run even after the cap.
+**The loop after the PR:** the same rule as part 1, its own counter, starting at `tier_now`. Each
+new head gets a scoped re-review: the open findings (addressed or not) and new breakage in the new
+commits only. Owner notes from the merge page are Important findings (source `owner`) and run even
+after the cap.
 
-**The verdict** (code, on each head, each CI change, each finding change):
-`passes` when all of these hold, else `has_issues` with the list of reasons:
-- CI is green on the head: every check run is `success`, `neutral` or `skipped` and the combined
-  status is `success`, Meridian's own status left out; or the repo has `has_ci = false` and the
-  gate passed on the head;
+**The verdict** (code, on each head, each CI change, each finding change). While CI runs on the
+head, the verdict is `checking` (tag `work`, "CI is running"). Then `passes` when all of these
+hold, else `has_issues` with its reasons:
+- CI is green on the head: at least one Actions run exists for the head and all are completed with
+  `success`, `neutral` or `skipped`, and every commit status other than Meridian's own (read from
+  the `statuses` list, not the combined `state`) is `success`; or the repo has `has_ci = false` and
+  the gate passed on the head;
 - no finding with severity `important` is `open` or `dispute_rejected`;
-- each cited AC marked `completes` names a test, and that test file exists at the head (FR-4.1a,
-  moved from Waypoint);
+- each `proof` scenario names a test in the report, and that test file exists at the head (FR-4.1a,
+  realized through the `proof` scenarios; moved from Waypoint);
 - the PR is mergeable.
 
-Meridian writes the verdict as a commit status `meridian/review` on the head (a token can write
-statuses; check runs need a GitHub App), and keeps one PR comment up to date (edited, not
-re-posted): the verdict, its reasons, the counts by severity and outcome, and the link to the page.
+The owner can overrule the findings reason and the test reason on the merge page. Red CI and "not
+mergeable" are not overruled: the merge is off until they are fixed.
+
+Meridian writes the verdict as a commit status `meridian/review` on the head (a fine-grained token
+can write commit statuses; check runs need a GitHub App), and keeps one PR comment up to date
+(edited, not re-posted): the verdict, its reasons, the counts by severity and outcome, and the link
+to the page.
 
 ## Part 3 — the work order page and the merge
 
-**The page** `/projects/[id]/plans/work/[workOrder]` (mockups in `2026-12-09-development-stage/`: `work-order.png`, `work-order-confirm.png`, and their `-phone` sizes):
+**The page** `/projects/[id]/plans/work/[workOrder]` (mockups in `2026-12-09-development-stage/`:
+`work-order.png`, `work-order-confirm.png`, and their `-phone` sizes):
 - The head: title and id, repo and branch, the PR link, the verdict tag, the tier (start → now),
-  the rounds (before the PR, after it), the head SHA.
+  the rounds (before the PR, after it), the head SHA, and the verdict reasons.
 - **Review brief** (Arnold's story mode): an overview of what changed and why, the tests and what
   they prove, security notes, and an effort score 1–5 for the owner's review. One model turn
   (reviewer model) per verdict head; it is labelled with its SHA.
@@ -327,80 +416,96 @@ re-posted): the verdict, its reasons, the counts by severity and outcome, and th
 - **Design calls** the agent made, and the gate results.
 - **Audit trail:** the `dev_event` rows, newest first, collapsed by default.
 - **Actions:** "Merge"; "Add a note" (an owner finding, starts a fix round); "Close the PR" (with a
-  reason; the run becomes `closed`, the ticket gets a comment). "Merge" with `has_issues` asks in
-  place: "Merge with 2 open Important findings?" and records them as `overruled`.
+  reason; the run becomes `closed`, the ticket gets a comment). "Merge" with `has_issues` (findings
+  or test reasons only) asks in place: "Merge with 2 open Important findings?" and records them as
+  `overruled`.
 
 **The merge.** The page sends the head SHA it showed. Code checks the verdict was computed on that
-SHA and CI is still green on it, then calls `PUT /repos/{o}/{r}/pulls/{n}/merge` with `sha` (GitHub
-refuses when the head moved) and `merge_method: squash`. A refusal shows "The PR changed after you
-opened this page. Read it again." On success: the run `merged` (with `merged_by`, `merged_at`); the
-ticket closes (GitHub: `state_reason=completed`; Plane: the first `completed` state) with "Merged in
-<PR url>"; the worktree is removed; the dependent work orders are checked and start if ready and
-the TDD's development is started and not paused.
+SHA and CI is still green on it, then calls `PUT /repos/{o}/{r}/pulls/{n}/merge` with `sha` and
+`merge_method: squash`. GitHub refuses with 409 when the head moved: the page says "The PR changed
+after you opened this page. Read it again." Any other refusal (405: branch protection, a required
+check, a merge queue) shows GitHub's own message and changes nothing. On success: the run `merged`
+(with `merged_by`, `merged_at`); the ticket closes (GitHub: `state_reason=completed`; Plane: the
+first `completed` state) with "Merged in <PR url>"; the run folder is removed; the dependent work
+orders are checked and start if ready and the TDD's development is started and not paused.
 
-**The Plans page** (mockups `plans-development.png`, `plans-development-phone.png`): the work queue's waves table gets a
-"Development" column (state tag, rounds, verdict, a link to the work order page) when any run
-exists. Next to "Make tickets": "Start wave N" (off with its reason: tickets not made, no confirmed
-check command, a run of this TDD is going in that wave), then "Pause development" and "Resume
-development". The status line shows "2 of 2 running, 1 waiting for a slot". The page head shows
-"1 pull request waits on you" (the `you` tag) when a run is `passes` or `has_issues` and idle.
-State tags follow the one-meaning rule: `ok` only for `merged`; `work` for `coding`, `review`,
-`gate`, `fixing`; `you` for `passes` ("ready to merge"), `has_issues`, `stopped`; `none` for "not
-started" and "waiting for a slot"; the hatch with "not built yet" for integration work orders.
+**The Plans page** (mockups `plans-development.png`, `plans-development-phone.png`): the work
+queue's waves table gets a "Development" column (state tag, rounds, verdict, a link to the work
+order page) when any run exists. Next to "Make tickets": "Start wave N" (off with its reason:
+tickets not made for a work order that has a ticket target, no confirmed check command, no GitHub
+token, an HTTPS repo URL, the queue is out of date, a run of this TDD is going in that wave), then
+"Pause development" and "Resume development". The status line shows "2 of 2 running, 1 waiting for
+a slot". The page head shows "1 pull request waits on you" (the `you` tag) when a run is `passes`
+or `has_issues` and idle. State tags follow the one-meaning rule: `ok` only for `merged` and "done
+outside Meridian"; `work` for `coding`, `review`, `gate`, `fixing`, `checking`; `you` for `passes`
+("ready to merge"), `has_issues`, `stopped`; `none` for "not started" and "waiting for a slot"; the
+hatch with "not built yet" for integration work orders.
 
 ## Restart
 
 `meridian serve` start: each run in `coding`, `review`, `gate` or `fixing` becomes `interrupted`
-(its worktree and branch stay). Runs in `pr_open` or later go back to polling. "Start again"
-continues from the recorded state.
+(its clone and branch stay). A run in `pr_review` reviews its head again. Runs in `pr_open`,
+`checking`, `passes` or `has_issues` go back to polling. "Start again" continues from the recorded
+state.
 
 ## Security (the real case)
 
 The real case is one owner, one machine, agents with a shell in the owner's repos.
-- The agent's shell: the sandbox, the read deny rules and the credential-free environment above.
-  Least privilege is enforced by code and by the OS sandbox, not by the prompt.
+- The agent's shell, and the repo's checks that run the agent's code: the sandbox, the read deny
+  rules, the blanked environment and the hook-free git above. Least privilege is enforced by code
+  and by the OS sandbox, not by the prompt.
 - Prompt injection from the repo or the PR: the coder reads the repo (it must); reviewers treat PR
   text and comments as data; only owner notes from the Meridian page reach the agent as findings.
 - Tokens: as for tickets — never in a log, an error, a row, the brief or the agent's environment.
-- Known issues (recorded, not designed for now): a merge done on GitHub is not seen by Meridian, so
-  dependent work orders stay waiting (fix if needed: poll the PR state); the sandbox network list
-  lets the agent reach package registries, so a malicious package in the repo's own dependencies
-  can run code inside the sandbox (fix: MERIDIAN-142).
+- Known issues (recorded, not designed for now): the sandbox network list lets the agent reach
+  package registries, so a malicious package in the repo's dependencies can run code inside the
+  sandbox (fix: MERIDIAN-142); a merge on GitHub without a closed ticket is not seen (the owner
+  closes the ticket, or a later poll of the PR state).
 
 ## Build order (one ticket each, blocked-by in this order)
 
-0. Tradewind: built-in tools and sandbox settings for a session (Tradewind repo).
-1. Part 1a: check command (scan proposal, Systems page), tier (v28, Plans page), `dev_run`,
-   `dev_event`, settings, clone and worktree, the coding session, the design gap, the brief.
-2. Part 1b: the review before the PR, the fix loop, weakened checks, the gate, push and PR.
-3. Part 2: polling, find-verify-rank, fix or dispute, CI and conflicts, the verdict, the status and
-   comment.
-4. Part 3: the work order page, the merge, after the merge, Start wave and Pause, restart.
-5. DEC-0026, DEC-0002's supersession and the FR-4.1a, FR-4.3 and FR-4.4 changes land with this spec.
+0. Tradewind: built-in tools, sandbox settings and the `shell` action kind for a session (Tradewind
+   repo).
+1. The check command: the scan's proposal, `system_repo` fields, the Systems page.
+2. The tier: declaration v28, the plan prompt, the Plans page display and edit; profile `models`.
+3. The coding run: `dev_run`/`dev_event`, the clones and the repo lock, the engine changes, the
+   coding session, the brief, the run report, the design gap, "Start wave", slots, pause, restart,
+   the Development column.
+4. The review before the PR: the review, the fix loop, weakened checks, the gate (with `srt`),
+   push and PR, the ticket steps.
+5. The verdict: polling, CI and conflicts, the verdict, the commit status and the PR comment.
+6. The PR review: lenses, verify, rank, fix or dispute, the loop after the PR.
+7. The work order page and the merge, after the merge, "done outside Meridian".
 
-Separate tickets: integration work orders; the Sextant diff gate; the threat-model criterion; the
-"borrow later" items.
+Already in this spec's commit: DEC-0026, DEC-0002's supersession, and the FR-4.1a, FR-4.2, FR-4.3
+and FR-4.4 changes. Separate tickets: integration work orders; the Sextant diff gate; the
+threat-model criterion; the "borrow later" items.
 
 ## Tests (through the real path)
 
 - Fakes: a fake GitHub (`httpx.MockTransport` with recorded response shapes) and a fake engine that
   returns scripted reports, findings and commits in a real temporary git repo with a bare remote.
-- State machine: every transition, restart, Start again, pause.
-- Least privilege: the coding session's options carry the sandbox, the deny rules, the tool list
-  and an environment with no credential (asserted on the options built, not on the prompt).
-- Weakened checks: one case for each pattern.
-- Verify: wrong path, wrong line, wrong quote are dropped; a line outside the hunks is
-  pre-existing.
-- Verdict: each reason on its own; the merge refused on a moved head.
+- State machine: every transition, restart, Start again, pause, a rebuild during a run.
+- Least privilege: the coding session's options carry the sandbox (with
+  `autoAllowBashIfSandboxed: false`), the deny rules, the tool list and an environment with only the
+  allowlisted variables (asserted on the options built, not on the prompt); Meridian's git calls
+  carry `core.hooksPath=/dev/null`; the gate's check command runs under `srt`.
+- Weakened checks: one case for each pattern; a dependency change is not a finding.
+- Verify: wrong path, wrong line, wrong quote are dropped; a line outside the hunks reaches the
+  verifier with that fact.
+- Verdict: each reason on its own; zero Actions runs on a new head is `checking`, not green;
+  `mergeable: null` waits; the merge refused on a moved head (409) and on a 405.
 - Fix loop: round 3 starts a fresh session one tier up; Opus stays Opus; the cap leaves findings
-  open; a dispute is not a round.
-- Live (the owner runs it): a small private GitHub test repo with a check command and CI; two work
-  orders in two waves; one seeded bug for the PR review to find; Start, review, PR, one fix and one
-  dispute, the merge from the page, the second work order starting after it.
+  open; a dispute is not a round; a non-fast-forward push is refused.
+- Live (the owner runs it): a small private GitHub test repo with a check command and CI, a
+  fine-grained token with the permissions above; two work orders in two waves; one seeded bug for
+  the PR review to find; Start, review, PR, one fix and one dispute, the merge from the page, the
+  second work order starting after it. It also proves the Actions reads, the commit status and the
+  merge with a fine-grained token, and that the agent cannot read `~/.ssh` or push.
 
 ## Left to the builder
 
 - The exact prompts (each through `prompt-versions`), JSON shapes, module names and page layout
   within the house look.
-- How the read deny rules are written for the SDK.
+- How the read deny rules are written for the SDK and for `srt`.
 - The `raise_items` kind and severity that gate ratification.
