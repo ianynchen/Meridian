@@ -6,6 +6,14 @@ import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { readinessLine } from "@/lib/systemReview";
 import {
+  showTicketColumn,
+  statusLine,
+  type TicketCell,
+  ticketCell,
+  confirmLines as ticketLines,
+  ticketsOff,
+} from "@/lib/tickets";
+import {
   builtLine,
   builtStatus,
   confirmLines,
@@ -18,7 +26,10 @@ type ComponentsOut = components["schemas"]["ComponentsOut"];
 type Queue = components["schemas"]["QueueOut"];
 type Entry = components["schemas"]["QueueEntryOut"];
 type Preview = components["schemas"]["QueuePreviewOut"];
+type Tickets = components["schemas"]["TicketsOut"];
 type Direction = "earlier" | "later";
+
+const POLL_MS = 3000;
 
 /** "Earlier" or "Later": off when the API refuses the move, with its reason as the title
  * and the accessible description. */
@@ -101,16 +112,126 @@ function Confirm({
   );
 }
 
+/** The tickets question, in the page: the count at each target and the skipped work orders. */
+function TicketsConfirm({
+  tickets,
+  busy,
+  onMake,
+  onCancel,
+}: {
+  tickets: Tickets;
+  busy: boolean;
+  onMake: () => void;
+  onCancel: () => void;
+}) {
+  const { title, lead, targets, skipped } = ticketLines(tickets);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const id = useId();
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <section className="queue-box" aria-labelledby={id}>
+      <h3 id={id} ref={heading} tabIndex={-1}>
+        {title}
+      </h3>
+      <p>{lead}</p>
+      {targets.length > 0 && (
+        <ul>
+          {targets.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      )}
+      {skipped.length > 0 && (
+        <>
+          <p>
+            {skipped.length === 1
+              ? "1 work order is skipped:"
+              : `${skipped.length} work orders are skipped:`}
+          </p>
+          <ul>
+            {skipped.map((s) => (
+              <li key={`${s.id} ${s.name}`}>
+                {s.name} <span className="id">{s.id}</span>: {s.reason}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="muted">
+        Waiting work orders get their tickets when they enter a wave.
+      </p>
+      <button type="button" disabled={busy} onClick={onMake}>
+        Make tickets
+      </button>
+      <button type="button" onClick={onCancel}>
+        Cancel
+      </button>
+    </section>
+  );
+}
+
+/** A work order's ticket: its number as a link, or "failed" with the reason. */
+function Ticket({ cell }: { cell: TicketCell }) {
+  if (!cell) return null;
+  if (cell.kind === "failed")
+    return (
+      <>
+        <span className="tag you">failed</span>
+        <span className="why">{cell.reason}</span>
+      </>
+    );
+  return (
+    <>
+      <a href={cell.url} aria-label={cell.label}>
+        {cell.number}
+      </a>
+      {cell.oldUrl && (
+        <span className="why">
+          <a href={cell.oldUrl}>old ticket still open</a>
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The status text with each work-order id of `ids` in the id face. */
+function withIds(text: string, ids: string[]) {
+  if (ids.length === 0) return text;
+  const pattern = new RegExp(
+    `(${ids.map((i) => i.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
+  );
+  return text.split(pattern).map((part, i) =>
+    i % 2 ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed text
+      <span key={i} className="id">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 /** The waves: a header row for each wave, then a row for each of its work orders. */
 function Waves({
   queue,
+  tickets,
   busy,
   onMove,
 }: {
   queue: Queue;
+  tickets: Tickets | null;
   busy: boolean;
   onMove: (e: Entry, d: Direction) => void;
 }) {
+  const column = !!tickets && showTicketColumn(tickets);
+  const byOrder = new Map(
+    (tickets?.tickets ?? []).map((t) => [`${t.plan_id} ${t.work_order}`, t]),
+  );
+  const cellOf = (e: Entry) => {
+    const t = byOrder.get(`${e.plan_id} ${e.work_order}`);
+    return t ? ticketCell(t) : null;
+  };
   return (
     <table className="queue-waves">
       <thead>
@@ -118,6 +239,7 @@ function Waves({
           <th scope="col">Work order</th>
           <th scope="col">Component</th>
           <th scope="col">Needs</th>
+          {column && <th scope="col">Ticket</th>}
           <th scope="col">
             <span className="sr-only">Move</span>
           </th>
@@ -126,7 +248,7 @@ function Waves({
       {queue.waves.map((w) => (
         <tbody key={w.wave}>
           <tr className="wave">
-            <th scope="rowgroup" colSpan={4}>
+            <th scope="rowgroup" colSpan={column ? 5 : 4}>
               Wave {w.wave} <span>{waveHeader(w)}</span>
             </th>
           </tr>
@@ -145,6 +267,11 @@ function Waves({
               <td data-label="Needs" className="id">
                 {e.needs.length ? woRange(e.needs) : "—"}
               </td>
+              {column && (
+                <td data-label="Ticket" className="ticket">
+                  <Ticket cell={cellOf(e)} />
+                </td>
+              )}
               <td className="moves">
                 <MoveButton
                   entry={e}
@@ -181,7 +308,14 @@ export function WorkQueue({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  // undefined: not read yet; null: no queue
+  const [tickets, setTickets] = useState<Tickets | null | "failed">();
+  const [askTickets, setAskTickets] = useState(false);
   const build = useRef<HTMLButtonElement>(null);
+  const ticketsWhy = useId();
+  const make = useRef<HTMLButtonElement>(null);
+  const statusLineRef = useRef<HTMLParagraphElement>(null);
+  const wasRunning = useRef(false);
 
   useEffect(() => {
     let live = true;
@@ -197,6 +331,49 @@ export function WorkQueue({
       live = false;
     };
   }, [tddId]);
+
+  /** Take a tickets answer; the status line follows a run while it goes and once after. */
+  function takeTickets(view: Tickets) {
+    setTickets(view);
+    if (view.running || wasRunning.current) setStatus(statusLine(view));
+    wasRunning.current = view.running;
+  }
+
+  // a failed read while a run goes keeps the last answer: the next read tries again
+  function failed() {
+    if (!wasRunning.current) setTickets("failed");
+  }
+
+  async function readTickets() {
+    try {
+      const { data, response } = await createApi().GET(
+        "/documents/{document_id}/tickets",
+        {
+          params: { path: { document_id: tddId } },
+        },
+      );
+      if (data) takeTickets(data);
+      else if (response.status === 404) setTickets(null);
+      else failed();
+    } catch {
+      failed();
+    }
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again only when the id changes
+  useEffect(() => {
+    readTickets();
+  }, [tddId]);
+
+  // The page reads the tickets again every 3 s while a run goes.
+  const view = tickets && tickets !== "failed" ? tickets : null;
+  const running = view?.running ?? false;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the reads follow the run only
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(readTickets, POLL_MS);
+    return () => clearInterval(timer);
+  }, [running]);
 
   async function act(call: () => Promise<{ data?: Queue; error?: unknown }>) {
     setBusy(true);
@@ -224,7 +401,47 @@ export function WorkQueue({
       setPreview(null);
       setStatus(builtStatus(built.notes));
       setTimeout(() => build.current?.focus());
+      readTickets(); // a rebuild changes what can get a ticket
     }
+  }
+
+  async function onMakeTickets() {
+    setBusy(true);
+    setError("");
+    let started = false;
+    try {
+      const { data, error: apiError } = await createApi().POST(
+        "/documents/{document_id}/tickets",
+        { params: { path: { document_id: tddId } } },
+      );
+      if (data) {
+        started = true;
+        wasRunning.current = true; // a run that ended before this reply still gets its line
+        takeTickets(data);
+      } else {
+        setError(errorDetail(apiError));
+        await readTickets(); // before the focus moves: a run elsewhere turns the button off
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+      setAskTickets(false);
+      // refused: the focus goes back to the button; started (or the button is off, since a
+      // run goes): the status line takes it
+      setTimeout(() => {
+        const button = make.current;
+        (started || !button || button.disabled
+          ? statusLineRef.current
+          : button
+        )?.focus();
+      });
+    }
+  }
+
+  function onCancelTickets() {
+    setAskTickets(false);
+    setTimeout(() => make.current?.focus());
   }
 
   /** The confirmation counts what the build will read: the TDD's latest ratified revision. */
@@ -276,6 +493,8 @@ export function WorkQueue({
   const waiting = queue
     ? queue.waiting.reduce((n, g) => n + g.work_orders.length, 0)
     : 0;
+  const boxOpen = !!preview || askTickets;
+  const offReason = ticketsOff(view, !!queue, tickets === "failed");
   const notReady = readinessLine(
     data,
     !!queue && (queue.waves.length > 0 || waiting > 0),
@@ -298,20 +517,64 @@ export function WorkQueue({
           it was. Rebuild to take the change.
         </p>
       )}
-      {preview ? (
+      {preview && (
         <Confirm
           preview={preview}
           busy={busy}
           onBuild={onBuild}
           onCancel={onCancel}
         />
-      ) : (
-        <button type="button" ref={build} disabled={busy} onClick={onAsk}>
-          {queue ? "Rebuild the work queue" : "Build the work queue"}
-        </button>
+      )}
+      {/* one box at a time: while a question is open, both openers are off */}
+      <div className="tk-line">
+        {!preview && (
+          <button
+            type="button"
+            ref={build}
+            disabled={busy || boxOpen || running}
+            aria-describedby={running ? ticketsWhy : undefined}
+            onClick={onAsk}
+          >
+            {queue ? "Rebuild the work queue" : "Build the work queue"}
+          </button>
+        )}
+        {!askTickets && (
+          <>
+            <button
+              type="button"
+              ref={make}
+              disabled={busy || boxOpen || !view || !!offReason}
+              aria-describedby={offReason ? ticketsWhy : undefined}
+              onClick={() => setAskTickets(true)}
+            >
+              Make tickets
+            </button>
+            {/* while a run goes the status line says it: the reason is for screen readers */}
+            {offReason && (
+              <p id={ticketsWhy} className={running ? "sr-only" : undefined}>
+                {offReason}.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {askTickets && view && (
+        <TicketsConfirm
+          tickets={view}
+          busy={busy}
+          onMake={onMakeTickets}
+          onCancel={onCancelTickets}
+        />
       )}
       {/* always there, so a screen reader announces the text put in it */}
-      <p role="status">{status}</p>
+      <p role="status" className="tk-status" ref={statusLineRef} tabIndex={-1}>
+        {view
+          ? withIds(
+              status,
+              view.tickets.map((t) => t.work_order),
+            )
+          : status}
+      </p>
       {error && <p role="alert">{error}</p>}
 
       {queue && (
@@ -325,7 +588,7 @@ export function WorkQueue({
                 A wave starts when the waves before it are done. The work orders
                 of one wave can run at the same time.
               </p>
-              <Waves queue={queue} busy={busy} onMove={onMove} />
+              <Waves queue={queue} tickets={view} busy={busy} onMove={onMove} />
             </>
           )}
           {lines.length > 0 && (

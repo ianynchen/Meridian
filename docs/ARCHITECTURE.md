@@ -117,7 +117,7 @@ graph TB
     end
     subgraph adapters["adapters"]
         store["Postgres store (meridian schema)"]
-        trackers["IssueTracker port<br/>GitHub adapter · MCP adapter"]
+        trackers["IssueTracker port<br/>Plane adapter · GitHub adapter"]
         sxt["Sextant adapter"]
     end
     subgraph embedded["embedded modules"]
@@ -356,7 +356,6 @@ Designed, not yet created (later pieces; the DDL is withheld until a piece needs
   gate diffs it and coverage lints join it (FR-4.1c).
 - `work_order`, `work_order_ac`, `work_order_delta` (FR-4.1): a work order's
   acceptance-criterion and delta coverage, by reference.
-- `ticket_link` (FR-4.1d): the idempotency mapping MCP cannot provide.
 - `mention` (FR-5.7): mentions as records so later resolution has context.
 - `gate_run` (FR-3.6): the three verification layers, recorded separately.
 
@@ -474,15 +473,32 @@ entry is claimed (FR-4.1c). Then each work order is pushed through the
 ```python
 class IssueTracker(Protocol):
     async def create(self, wo: WorkOrderRef, body: TicketBody, *, dedupe_key: str) -> TicketHandle: ...
-    async def link_back(self, handle: TicketHandle, refs: BackLinks) -> None: ...
+    async def find(self, dedupe_key: str) -> TicketHandle | None: ...
+    async def block(self, ticket: TicketHandle, blocked_by: TicketHandle) -> bool: ...
+    async def link_back(self, handle: TicketHandle, refs: BackLinks) -> None: ...  # unused
     async def read_status(self, handle: TicketHandle) -> TicketStatus: ...
     async def comment(self, handle: TicketHandle, text: str) -> None: ...
+    async def close(self, handle: TicketHandle, text: str) -> None: ...
 ```
 
-`ticket_link` (designed) is written **before** the call with its `dedupe_key`, and
-reconciled after, so a timeout cannot double-create (FR-4.1d). Status
-flow-back is a poller per adapter — MCP offers no subscriptions — updating
-`work_order_delta.outcome` as slices are realised (FR-4.3).
+The port is in `application/tickets/ports.py`; the Plane and GitHub adapters are
+`meridian.adapters.integrations.plane` and `.github` (REST over one `httpx` client; the
+trackers and tokens of `[[trackers]]` are read once at `meridian serve` start). Which tracker
+a work order uses is code: `ticket_target` in `application/tickets/service.py` reads the
+issues link of its repo, else its system, against `[[trackers]]`.
+
+`ticket_link` (migration 0036; FR-4.1d): one row for each work order and target, keyed by
+`dedupe_key`. The row is written `pending` **before** the call and set `made` (or `failed`
+with one line) after, and the adapter's `find` looks for the key first, so a timeout cannot
+double-create. The key is the last line of the ticket body, `meridian-key: <key>`. The row also
+holds the blocked-by links done, the revision of the plan that the ticket shows, and whether a
+moved ticket was left open. The ticket run (`TicketService`, a background task, one at a time
+for a TDD) makes the tickets, then the blocked-by links (native in one tracker, else a text
+comment), the moved work orders, and the removed and changed comments; one failure does not
+stop the others. The queue must be current, and a rebuild of the queue waits for a run.
+Status flow-back (FR-4.3) is still designed: `read_status` is used only to decide whether a
+moved ticket can be closed. A poller per adapter would be needed, because MCP and the REST
+APIs offer no subscriptions here.
 
 ### 5.6 Outbox drain (the ingestion follow)
 
@@ -551,7 +567,7 @@ meridian/
                             #      + the adapter modules meridian.adapters.store
                             #      (Postgres `meridian` schema, yoyo set) and
                             #      meridian.adapters.integrations (embedder,
-                            #      IssueTracker port + adapters)
+                            #      IssueTracker port + the Plane and GitHub adapters)
     meridian-ui/            # ts   React component library (Vite lib build)
   apps/
     meridian-api/           # py   FastAPI app, REST + MCP, mounts binnacle-router
@@ -691,7 +707,7 @@ revision and a stored brief per document; they land with the storage design.
 
 | Seam | Shape | First implementation |
 |---|---|---|
-| `IssueTracker` | Protocol, §5.5 | GitHub (native); MCP adapter for Plane/Jira |
+| `IssueTracker` | Protocol, §5.5 | Plane and GitHub (REST, MERIDIAN-145); others later |
 | LLM / agents | Tradewind backend selection | subscription-backed SDK locally |
 | Grounding sources | each optional, gap-aware (FR-2.1) | Binnacle + Sextant; the node store from the fast follow |
 | Document types | closed set, template + schema + lint rules per type | the four of FR-1.1 |

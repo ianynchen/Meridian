@@ -4,7 +4,7 @@ task). The views carry the page texts, so the API and the web only map them."""
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +36,7 @@ from meridian.application.systems.model import (
     systems_text,
 )
 from meridian.application.systems.scan import ScanFailed, scan_repo, sextant_version
+from meridian.application.tickets.model import TrackerSettings, parse_issues_link
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +127,9 @@ class SystemsService:
         sextant: SextantSettings | None,
         scratch_dir: Path,
         time_cap_seconds: float,
+        trackers: Mapping[str, TrackerSettings] | None = None,
     ) -> None:
+        self._trackers = trackers or {}
         self._store = store
         self._sextant = sextant
         self._scratch_dir = scratch_dir
@@ -134,6 +137,22 @@ class SystemsService:
         self._version: str | None = None
         self._version_error = "not read yet"
         self._tasks: set[asyncio.Task[None]] = set()
+
+    def _issues(self, url: str | None) -> str | None:
+        url = check_issues_url(url or None)
+        if url is not None:
+            parse_issues_link(url, self._trackers)  # a known host with a bad link raises
+        return url
+
+    def _check_system(self, name: str, issues_url: str | None) -> tuple[str, str | None]:
+        if not name.strip():
+            raise ValueError("A system needs a name")
+        return name.strip(), self._issues(issues_url)
+
+    def _check_repo(
+        self, url: str, branch: str, issues_url: str | None
+    ) -> tuple[str, str, str | None]:
+        return check_repo_url(url), check_branch(branch), self._issues(issues_url)
 
     def set_time_cap(self, seconds: float) -> None:
         """A settings save changed the default time cap; the next scan takes it."""
@@ -159,7 +178,7 @@ class SystemsService:
     # -- systems and repos
 
     async def create_system(self, name: str, issues_url: str | None) -> SystemRow:
-        name, issues_url = _check_system(name, issues_url)
+        name, issues_url = self._check_system(name, issues_url)
         try:
             return await self._store.create_system(name, issues_url)
         except NameTaken:
@@ -167,7 +186,7 @@ class SystemsService:
 
     async def update_system(self, system_id: UUID, name: str, issues_url: str | None) -> SystemRow:
         await self._system(system_id)
-        name, issues_url = _check_system(name, issues_url)
+        name, issues_url = self._check_system(name, issues_url)
         try:
             return await self._store.update_system(system_id, name, issues_url)
         except NameTaken:
@@ -189,7 +208,7 @@ class SystemsService:
         name: str | None = None,
     ) -> RepoRow:
         system = await self._system(system_id)
-        url, branch, issues_url = _check_repo(url, branch, issues_url)
+        url, branch, issues_url = self._check_repo(url, branch, issues_url)
         name = check_repo_name(name or name_from_url(url))
         try:
             return await self._store.add_repo(system_id, url, branch, issues_url, name)
@@ -208,7 +227,7 @@ class SystemsService:
         """`name` None keeps the repo's name."""
         system = await self._system(system_id)
         current = await self._repo(system_id, repo_id)
-        url, branch, issues_url = _check_repo(url, branch, issues_url)
+        url, branch, issues_url = self._check_repo(url, branch, issues_url)
         name = check_repo_name(name or current.name)
         if any(scan.repo_id == repo_id for scan in await self._store.active_scans()):
             raise ScanActive("Wait for the scan of this repo to end")
@@ -217,12 +236,17 @@ class SystemsService:
         except NameTaken:
             raise await self._taken(system, url, name, repo_id) from None
 
+    async def system_named(self, name: str) -> tuple[SystemRow, list[RepoRow]] | None:
+        """The system with that name and its repos, or None when there is none."""
+        for system in await self._store.systems():
+            if system.name == name:
+                return system, await self._store.repos(system.id)
+        return None
+
     async def repo_names(self, system_name: str) -> list[str] | None:
         """The repo names of the system with that name, or None when there is none."""
-        for system in await self._store.systems():
-            if system.name == system_name:
-                return [repo.name for repo in await self._store.repos(system.id)]
-        return None
+        found = await self.system_named(system_name)
+        return None if found is None else [repo.name for repo in found[1]]
 
     async def systems_text(self) -> str:
         """Each system with its repos, as the runs on a TDD get it (`model.systems_text`)."""
@@ -482,13 +506,3 @@ async def _head(repo: RepoRow) -> tuple[str | None, str | None]:
         return None, str(error)
     except OSError as error:  # Git itself cannot run
         return None, _one_line(error)
-
-
-def _check_system(name: str, issues_url: str | None) -> tuple[str, str | None]:
-    if not name.strip():
-        raise ValueError("A system needs a name")
-    return name.strip(), check_issues_url(issues_url or None)
-
-
-def _check_repo(url: str, branch: str, issues_url: str | None) -> tuple[str, str, str | None]:
-    return check_repo_url(url), check_branch(branch), check_issues_url(issues_url or None)

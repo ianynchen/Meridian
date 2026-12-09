@@ -1683,6 +1683,137 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
   of the TDD, so each low-level TDD of it goes back to draft (as for any new revision of its
   parent). A ratified TDD stays on v26 until it is amended.
 
+## Tickets (MERIDIAN-145)
+
+The design is in `docs/superpowers/specs/2026-12-07-tickets-design.md` (Part 2). "Make tickets"
+turns the work orders of a TDD's work queue into tickets in Plane or GitHub. Meridian never
+runs the work: it files the ticket and links it.
+
+### `[[trackers]]`
+
+```toml
+[[trackers]]
+host = "app.plane.so"
+kind = "plane"
+token_file = "~/.config/meridian/plane-token"   # a Plane personal access token
+
+[[trackers]]
+host = "github.com"
+kind = "github"
+token_command = ["gh", "auth", "token"]         # the token of your `gh` login
+```
+
+- Each entry has `host`, `kind` (`plane` or `github`), and exactly one of `token_file` (a
+  file with the token) or `token_command` (a command as a list; Meridian runs it and reads the
+  token from its output). `api_url` is optional: `https://api.github.com` for GitHub,
+  `https://api.plane.so` for `app.plane.so`, else `https://<host>` (a self-hosted Plane).
+- **Tokens.** Plane: a personal access token (Profile, Personal access tokens). GitHub with
+  `gh auth token`: the `gh` login must have the `repo` scope. A fine-grained token needs Issues
+  read and write on each repo that receives tickets.
+- **A restart applies a change.** `meridian serve` reads the trackers and runs each
+  `token_command` once at its start. The Settings page parses `[[trackers]]` without running
+  the command. After you change a tracker or a token, restart `meridian serve`.
+- A work order has no ticket when its host has no tracker: the Plans page says "no tracker
+  for <host> in meridian.toml".
+
+### Issues links
+
+The issues link of a repo, or of its system, says where the tickets go (the Systems pages).
+A repo uses its own link, else its system's. An integration work order uses the system's link.
+
+- GitHub: `https://github.com/<owner>/<repo>/issues`
+- Plane: `https://app.plane.so/<workspace>/projects/<project id>/issues` (`work-items` also
+  works in place of `issues`)
+
+A link whose host is one of `[[trackers]]` but whose path has another form is refused when
+you make tickets, with the form that the tracker needs.
+
+### Make tickets
+
+On the Plans page, the work queue section has **Make tickets** next to **Rebuild the work
+queue**. A press asks in the page first: the number of tickets for each target, and the work
+orders that get none. **Make tickets** then runs in the background; you can leave the page.
+
+- **What gets a ticket.** Each work order in a wave of the queue. A waiting work order gets its
+  ticket when it enters a wave. One ticket for each work order and target: pressing again makes
+  no second ticket, and a ticket that failed is tried again.
+- **Why a work order is skipped** (the page shows the reason; a repair and a new press make
+  its ticket): "the TDD names no system"; "<component> names no repo"; "the repo <repo> of
+  <component> is new and not yet in <system>"; "no issues link for <repo or system>"; "no
+  tracker for <host> in meridian.toml"; or the form of the link, when it does not parse.
+- **Blocked by.** When a work order needs another work order that has a ticket in the same
+  tracker, the ticket is linked natively (Plane: a `blocked_by` relation; GitHub: "blocked by"
+  on the issue). When the tracker is another one, or refuses the link (GitHub can refuse a
+  link across repos), the ticket gets the comment "Blocked by <url>". A link is made once. A
+  blocker with no ticket yet is linked on a later press.
+- **Comments on a ticket that exists:**
+  - "This work order left the plan on <date>. See Meridian." The work order is not in the
+    queue now (its plan went back to draft, or the owner removed it). Once only.
+  - "The work order changed (plan revision <n>). See Meridian." The work order's own text
+    changed in a newer ratified revision of its plan. A change elsewhere in the plan gives no
+    comment.
+  - "This work order moved to <url>." The work order's target changed (for example, the repo's
+    issues link). A new ticket is made at the new target. The old ticket is closed as not
+    planned when work has not started (its tracker shows it open and unassigned, with no
+    linked pull request). When work has started, the old ticket stays open, with the added
+    text "Work has started here, so this ticket stays open: close it when the work moves."
+    The page then shows "old ticket still open". An old ticket that is already done gets only
+    the comment.
+- **The queue must be current.** **Make tickets** is off with "The queue is out of date:
+  rebuild it first" when a notice says a plan, a TDD or a low-level TDD changed. Other reasons
+  it is off: no work queue yet, "Tickets are being made", "No work order can get a ticket".
+- **No rebuild during a run.** While tickets are made, "Rebuild the work queue" is refused:
+  "Tickets are being made: rebuild after the run".
+- **API.** `GET /documents/{tdd_id}/tickets` gives the tickets, the skipped work orders, the
+  count for each target and whether a run goes (404 when there is no queue). `POST` starts a
+  run (202), or answers 409 with the reason when **Make tickets** is off (400 when no work
+  order can get a ticket).
+- **One failure does not stop the others.** A tracker that refuses the token fails only its
+  tickets; the page shows the line, and the next press tries again.
+
+### The live test of tickets
+
+The tests of the tickets use fake trackers and mock HTTP. The test against real trackers is
+**not run yet**; the owner runs it. It needs a Plane test project, and two private GitHub test
+repos, made for the test.
+
+`packages/meridian-core/tests/live/test_tickets_live.py` builds a fixture (5 work orders in 3
+waves: Api and Web in GitHub, Store and the integration work order in Plane), makes the
+tickets, checks each through the adapters (`find` and `read_status`), presses again (no
+call that changes a tracker; reads such as `find` may happen), moves the Web and Store work
+orders to the Api repo (a new ticket each; the old ones, not started, are closed), and closes
+all test tickets at the end. "Started" is read from GitHub's assignee and linked pull
+requests, and from the state group of Plane. After the move, the new Store ticket is a GitHub
+ticket in the repo of the two Api tickets, so GitHub's native blocked-by call runs (the test
+checks the two `block` calls), and the integration ticket in Plane gets a text link to it.
+
+```
+MERIDIAN_RUN_AGENT_LIVE=1 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
+MERIDIAN_LIVE_PLANE_ISSUES=https://app.plane.so/<workspace>/projects/<id>/issues \
+MERIDIAN_LIVE_PLANE_TOKEN_FILE=~/.config/meridian/plane-token \
+MERIDIAN_LIVE_GITHUB_API_ISSUES=https://github.com/<owner>/<test repo 1>/issues \
+MERIDIAN_LIVE_GITHUB_WEB_ISSUES=https://github.com/<owner>/<test repo 2>/issues \
+  uv run pytest packages/meridian-core/tests/live/test_tickets_live.py -q -s
+```
+
+`MERIDIAN_LIVE_GITHUB_TOKEN_FILE` is optional; without it the test uses `gh auth token`.
+The test prints the ticket links. Then look in the trackers (the adapters cannot read links):
+
+- In Plane, the integration ticket is blocked by the Store ticket (the direction of the
+  relation).
+- The text "Blocked by <url>" is on the first Store ticket and on the integration ticket for
+  the Api tickets, and on the integration ticket for the new Store ticket (links across two
+  trackers).
+- On the new Store ticket in GitHub, "blocked by" shows the two Api tickets (a native link
+  in one repo).
+- The fixture has no need between two GitHub repos, so whether GitHub links two repos (or
+  refuses and Meridian writes the text) is not tested.
+- A work order with an assignee stays open when it moves; the test does not do this (a unit
+  test does).
+
+With `MERIDIAN_LIVE_FAKE_TRACKERS=1`, no environment of the trackers is needed and no real API
+is called: it checks that the script runs.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
@@ -1801,3 +1932,5 @@ MERIDIAN_RUN_AGENT_LIVE=1 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test
 
 Without `MERIDIAN_RUN_AGENT_LIVE=1` they are skipped, so the gate and CI never call a model.
 The scratch folder must be outside any Git repository; the tests check this.
+
+`test_tickets_live.py` calls no model: it calls the real Plane and GitHub APIs. See "The live test of tickets".

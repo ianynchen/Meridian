@@ -149,6 +149,7 @@ from meridian.application.ports import (
 )
 from meridian.application.sweep import DecisionSweep, NoOpenRequest
 from meridian.application.systems.service import SystemsService
+from meridian.application.tickets.service import TicketService
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, type_name
 
@@ -170,6 +171,7 @@ class AppDeps:
     sweep: DecisionSweep | None = None
     settings: SettingsPort | None = None
     systems: SystemsService | None = None
+    tickets: TicketService | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -1034,6 +1036,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Build the work queue of a TDD again from its ratified plans",
     )
     async def build_queue(document_id: UUID) -> QueueOut:
+        if deps.tickets is not None:
+            deps.tickets.check_rebuild(document_id)  # 409 while a ticket run goes
         return await queue_out(await service.build_queue(document_id, deps.operator))
 
     @router.post(

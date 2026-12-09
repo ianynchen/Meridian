@@ -15,6 +15,7 @@ from meridian.application.systems import service as service_module
 from meridian.application.systems.git import GitError
 from meridian.application.systems.model import SextantSettings
 from meridian.application.systems.service import RepoView, ScanRefused, SystemsService
+from meridian.application.tickets.model import TrackerSettings
 
 FAKE = Path(__file__).with_name("fake_sextant.py")
 SEXTANT = SextantSettings(command=(sys.executable, str(FAKE)), auth=None, model=None)
@@ -437,3 +438,22 @@ async def test_repo_names_default_check_change_and_list(service: SystemsService)
     assert renamed.name == "web"
     assert await service.repo_names("Acme orders") == ["orders", "web"]
     assert await service.repo_names("nope") is None
+
+
+async def test_a_known_host_issues_link_that_does_not_parse_is_refused(
+    meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    trackers = {
+        "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t"),
+        "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "t"),
+    }
+    service = SystemsService(meridian_store, None, tmp_path / "scratch", 60, trackers)
+    with pytest.raises(ValueError, match="^A GitHub issues link looks like https://github.com/"):
+        await service.create_system("core", "https://github.com/acme")
+    system = await service.create_system("core", "https://github.com/acme/orders/issues")
+    with pytest.raises(ValueError, match="^A Plane issues link looks like https://app.plane.so/"):
+        await service.update_system(system.id, "core", "https://app.plane.so/acme/issues")
+    with pytest.raises(ValueError, match="^A GitHub issues link looks like"):
+        await service.add_repo(system.id, "git@h:o/r.git", "main", "https://github.com/a/b/pulls")
+    repo = await service.add_repo(system.id, "git@h:o/r.git", "main", "https://other.example/x")
+    assert repo.issues_url == "https://other.example/x"

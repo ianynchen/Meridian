@@ -1358,10 +1358,11 @@ dev = [{ name = "httpx" }]
 
 [[package]]
 name = "meridian-cli"
-version = "0.8.0"
+version = "0.9.0"
 source = { editable = "apps/meridian-cli" }
 dependencies = [
     { name = "binnacle-core" },
+    { name = "httpx" },
     { name = "meridian-api" },
     { name = "meridian-core" },
     { name = "psycopg", extra = ["binary", "pool"] },
@@ -1372,6 +1373,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
+    { name = "httpx" },
     { name = "meridian-api", editable = "apps/meridian-api" },
     { name = "meridian-core", editable = "packages/meridian-core" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
@@ -1381,10 +1383,11 @@ requires-dist = [
 
 [[package]]
 name = "meridian-core"
-version = "0.8.0"
+version = "0.9.0"
 source = { editable = "packages/meridian-core" }
 dependencies = [
     { name = "binnacle-core" },
+    { name = "httpx" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -1402,6 +1405,7 @@ embeddings = [
 [package.metadata]
 requires-dist = [
     { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
+    { name = "httpx" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6" },

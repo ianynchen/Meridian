@@ -4,6 +4,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
+### Added
+- Tickets from the work queue (MERIDIAN-145). `meridian.toml` has `[[trackers]]`: a Plane or
+  GitHub host (`host`, `kind`, optional `api_url`) with its token from `token_file` or
+  `token_command` (for example `["gh", "auth", "token"]`). Trackers and tokens are read once at
+  `meridian serve` start.
+- The `IssueTracker` port (`create`, `find`, `block`, `read_status`, `comment`, `close`) with a
+  Plane adapter and a GitHub adapter. Migration 0036: `ticket_link`, one row for each work
+  order and target, written before the create call so a lost reply cannot make a second ticket.
+- "Make tickets": one ticket for each wave work order of a TDD's queue, in the issues link of
+  its repo (else its system's); an integration work order goes to the system's. A work order
+  with no target is skipped with its reason. A blocked-by link is native when both tickets are
+  in one tracker and the tracker accepts it, else the comment "Blocked by <url>". A comment
+  says when a work order left the plan, changed, or moved to another target; the old ticket of
+  a moved work order is closed only when work has not started.
+- API: `GET` and `POST /documents/{tdd_id}/tickets`.
+- The Plans page: "Make tickets" in the work queue section, with a question in the page and a
+  ticket column.
+
+### Changed
+- "Rebuild the work queue" is refused while tickets are being made.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

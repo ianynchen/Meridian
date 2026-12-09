@@ -16,12 +16,16 @@ from meridian.adapters.api import make_app
 from meridian.adapters.cli import build_parser
 from meridian.adapters.cli.config import MeridianConfig, load_config
 from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
+from meridian.adapters.integrations.github import GitHubTracker
+from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
+from meridian.application.tickets.model import IssuesTarget, TrackerSettings
+from meridian.application.tickets.service import TicketService
 
 #: The core tests' stand-in for `sextant` (run by its path, not imported): `--version` → 9.9.9.
 FAKE_SEXTANT = (
@@ -72,6 +76,7 @@ async def test_prepare_migrates_and_fails_running_runs(
             actor=deps.operator,
         )
         run = await service.start_run(doc.id, "draft", None)
+        await store.start_ticket_run(doc.id)  # a ticket run that a restart interrupted
         await store.aclose()
     async with AsyncExitStack() as stack:
         deps = await prepare(
@@ -83,6 +88,10 @@ async def test_prepare_migrates_and_fails_running_runs(
         assert deps.sweep is not None
         assert [d.item for d in await deps.sweep.listing(doc_id)] == ["OPT-1"]
         assert "architecture" in {d.name for d in await deps.sweep._binnacle.domains()}
+        store = MeridianStore(test_dsn, scratch_schema)
+        cleared = await store.start_ticket_run(doc.id)  # the start cleared the old run's guard
+        await store.aclose()  # before the assert: an open pool would hold the schema's drop
+        assert cleared
 
 
 async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
@@ -158,6 +167,8 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     monkeypatch.setattr(DraftRunner, "wait_idle", recorder("runs"))
     monkeypatch.setattr(TradewindEngine, "aclose", recorder("engine"))
     monkeypatch.setattr(MeridianStore, "aclose", recorder("store"))
+    monkeypatch.setattr(TicketService, "aclose", recorder("tickets"))
+    monkeypatch.setattr(httpx.AsyncClient, "aclose", recorder("client"))
     started = asyncio.Event()
     config = MeridianConfig(
         dsn=test_dsn,
@@ -179,7 +190,8 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     await asyncio.wait_for(started.wait(), 20)
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
-    assert calls == ["runs", "engine", "store"]
+    # the ticket runs end before the trackers' client closes, and both before the store
+    assert calls == ["runs", "engine", "tickets", "client", "store"]
 
 
 def test_a_loopback_bind_answers_only_the_loopback_names() -> None:
@@ -228,9 +240,10 @@ async def _save_through_the_api(
     tmp_path: Path,
     stack: AsyncExitStack,
     added_after_start: str = "",
+    at_start: str = "",
 ) -> tuple[Any, "list[RecordingEngine]"]:
     path = tmp_path / "meridian.toml"
-    path.write_text(_config_text(test_dsn, tmp_path), encoding="utf-8")
+    path.write_text(_config_text(test_dsn, tmp_path) + at_start, encoding="utf-8")
     made: list[RecordingEngine] = []
     deps = await prepare(
         load_config(path),
@@ -300,3 +313,52 @@ async def test_a_settings_save_gives_systems_the_new_sextant(
         detail = await deps.systems.system_detail(system.id)
         assert detail.sextant_version == "9.9.9"
         assert deps.systems._time_cap == 900  # the next scan's cap, with no restart
+
+
+GITHUB = IssuesTarget("github", "github.com", "github.com/acme/api", owner="acme", repo="api")
+PLANE = IssuesTarget(
+    "plane", "app.plane.so", "app.plane.so/acme/p1", workspace="acme", project="p1"
+)
+
+
+async def test_prepare_builds_the_tickets_with_the_trackers_and_closes_their_client(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+        trackers={
+            "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "g"),
+            "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "p"),
+        },
+    )
+    async with AsyncExitStack() as stack:
+        deps = await prepare(
+            config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
+        )
+        assert deps.tickets is not None
+        github, plane = deps.tickets._tracker_for(GITHUB), deps.tickets._tracker_for(PLANE)
+        assert isinstance(github, GitHubTracker) and isinstance(plane, PlaneTracker)
+        assert (github._token, plane._token) == ("g", "p")
+        assert github._client is plane._client  # one client for every tracker
+        assert not github._client.is_closed
+    assert github._client.is_closed
+
+
+async def test_a_settings_save_keeps_the_start_token(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    command = f'["{sys.executable}", "-c", "print(\'start-token\')"]'
+    tracker = f'\n[[trackers]]\nhost = "github.com"\nkind = "github"\ntoken_command = {command}\n'
+    async with AsyncExitStack() as stack:
+        deps, _ = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack, at_start=tracker
+        )
+        # the save parses without running token_command (its token is empty); the trackers
+        # stay those of the start
+        assert deps.tickets is not None
+        github = deps.tickets._tracker_for(GITHUB)
+        assert isinstance(github, GitHubTracker) and github._token == "start-token"
