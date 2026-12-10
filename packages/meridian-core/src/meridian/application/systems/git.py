@@ -15,9 +15,13 @@ class GitError(Exception):
     """A Git call failed; the message is one line, with no `user:password@` part."""
 
 
-async def _git(*args: str, timeout: float, hide: Sequence[str] = ()) -> str:
+async def _git(
+    *args: str, timeout: float, hide: Sequence[str] = (), pre: Sequence[str] = ()
+) -> str:
+    """`pre` goes before the subcommand (`-C`, `-c`); `args[0]` is the subcommand."""
     process = await asyncio.create_subprocess_exec(
         "git",
+        *pre,
         *args,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
@@ -30,6 +34,10 @@ async def _git(*args: str, timeout: float, hide: Sequence[str] = ()) -> str:
         process.kill()
         await process.wait()
         raise GitError(f"git {args[0]} timed out") from None
+    except asyncio.CancelledError:
+        process.kill()  # a cancelled call must not leave git running
+        await process.wait()
+        raise
     if process.returncode != 0:
         # R18: the first line; SSH's own reason comes before Git's generic "fatal: Could not …"
         lines = [x for x in err.decode("utf-8", "replace").splitlines() if x.strip()]
