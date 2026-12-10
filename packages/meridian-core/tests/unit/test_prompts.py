@@ -526,6 +526,19 @@ def test_the_plan_fix_rules_name_only_fields_of_the_plan() -> None:
     assert "`waits`" in integration
 
 
+def test_a_component_plan_gives_each_work_order_a_tier() -> None:
+    # MERIDIAN-152: the plan agent gives the tier, in the plan run and in a fix run
+    note = prompts.plan_note("[CHECKS]", "[ITEMS]")
+    assert note.index("## Gaps") < note.index("## The tier") < note.index("## The steps")
+    for tier in ("small", "standard", "complex"):
+        assert f"- `{tier}`" in note
+    assert 'Then give its `tier` and `tier_reason` ("The tier").' in " ".join(note.split())
+    rule = "a work order has a `tier` and a `tier_reason`, and a new or changed work order gets its own"
+    assert rule in " ".join(prompts.plan_fix_note("- F1", "- C", "[I]", "low-level-tdd").split())
+    # an integration work order has no tier
+    assert "`tier`" not in prompts.plan_fix_note("- F1", "- C", "[I]", "tdd")
+
+
 def test_the_systems_part_gives_the_list_verbatim_and_the_v27_rule() -> None:
     # MERIDIAN-144: the TDD names its system and each component's repo from the Systems list
     from meridian.application.docmodel import load_declaration

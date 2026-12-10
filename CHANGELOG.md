@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- A work order has a tier (MERIDIAN-152). Declaration v28: a work order of a plan has `tier`
+  (`small`, `standard` or `complex`) and `tier_reason`. The plan agent gives them (`plan.md`
+  version 5), and a fix run keeps the rule.
+- The work queue holds the tier and the reason of each component work order; with no tier in the
+  plan it is `standard`. An integration work order has none. Migration 0038 adds `tier`,
+  `tier_reason` and `tier_set` to `work_queue_entry`; a component row made before is `standard`.
+- API: `POST /documents/{tdd_id}/queue/tier` sets the owner's tier, and a rebuild keeps it. Each
+  queue entry has `tier`, `tier_reason` and `tier_set`.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

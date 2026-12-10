@@ -34,14 +34,14 @@ async def two_plans(
     *,
     ratified: tuple[str, ...] = (C1, C2),
 ) -> tuple[str, dict[str, Any]]:
-    """Api (C1) has two work orders, W1 and W1b; Store (C2) has W2, which needs both; Web has
+    """Api (C1) has two work orders, W1 (with no tier) and W1b (`complex`); Store (C2) has W2, which needs both; Web has
     no low-level TDD. The plans of `ratified` are ratified; no queue is built."""
     tdd_id = await a_tdd(client, engine, deps)
     low1 = await a_low_level(client, deps, tdd_id, C1, ratify=True)
     low2 = await a_low_level(client, deps, tdd_id, C2, ratify=True)
     plan1 = await a_plan(deps, low1)
     first = (await structured(deps, plan1))["work-orders"][0]
-    await put(deps, plan1, "work-orders", {"title": "Extra", "goal": "More.", "builds": first["builds"], "proof": first["proof"]})  # fmt: skip
+    await put(deps, plan1, "work-orders", {"title": "Extra", "goal": "More.", "builds": first["builds"], "proof": first["proof"], "tier": "complex", "tier_reason": "Two writers."})  # fmt: skip
     if C1 in ratified:
         await reviewed(deps, plan1)
         await ratify_only(client, plan1)
@@ -142,6 +142,34 @@ async def test_a_stale_move_is_a_400(
     await client.post(f"/documents/{tdd_id}/queue")
     gone = await client.post(f"/documents/{tdd_id}/queue/move", json={"plan_id": ids["plan1"], "work_order": "WO-GONE-01", "direction": "later"})  # fmt: skip
     assert gone.status_code == 400 and gone.json()["detail"] == "WO-GONE-01 is not in the queue"
+
+
+async def test_the_owner_sets_a_tier(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    def tier(queue: dict[str, Any], work_order: str) -> tuple[str | None, str | None, bool]:
+        e = entries(queue)[work_order]
+        return e["tier"], e["tier_reason"], e["tier_set"]
+
+    tdd_id, ids = await two_plans(client, engine, deps)
+    queue = (await client.post(f"/documents/{tdd_id}/queue")).json()
+    assert tier(queue, ids["w1"]) == ("standard", None, False)
+    assert tier(queue, ids["w1b"]) == ("complex", "Two writers.", False)
+
+    url = f"/documents/{tdd_id}/queue/tier"
+    body = {"plan_id": ids["plan1"], "work_order": ids["w1b"], "tier": "small"}
+    changed = await client.post(url, json=body)
+    assert changed.status_code == 200, changed.text
+    assert tier(changed.json(), ids["w1b"]) == ("small", None, True)
+    assert waves_of(changed.json()) == waves_of(queue)
+    assert (await client.get(f"/documents/{tdd_id}/queue")).json() == changed.json()
+
+    assert (await client.post(url, json=body | {"tier": "huge"})).status_code == 422
+    gone = await client.post(url, json=body | {"work_order": "WO-GONE-01"})
+    assert gone.status_code == 400 and gone.json()["detail"] == "WO-GONE-01 is not in the queue"
+
+    back = await client.post(url, json=body | {"tier": "complex"})
+    assert back.json() == queue
 
 
 async def test_a_cycle_is_a_400_with_its_text(

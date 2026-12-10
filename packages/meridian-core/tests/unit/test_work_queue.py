@@ -499,3 +499,64 @@ def test_it_waits_when_a_wait_is_not_in_the_queue() -> None:
         not_queued.format(1, "WO-P-01", "Parser", "the plan is not ratified"),
         not_queued.format(2, "WO-X-09", "Extractor", "the plan has no such work order now"),
     ]
+
+
+def tiered(**orders: dict[str, object]) -> ComponentDocs:
+    """The Converter with the given fields on its work orders (`WO_01={"tier": ...}`)."""
+    part = converter()
+    assert part.plan is not None
+    more = {k.replace("_", "-"): v for k, v in orders.items()}
+    return replace(
+        part, plan={"work-orders": [o | more.get(o["id"], {}) for o in part.plan["work-orders"]]}
+    )
+
+
+def tiers(entries: list[Entry]) -> dict[str, tuple[str | None, str | None, bool]]:
+    return {e.ref[1]: (e.tier, e.tier_reason, e.tier_set) for e in entries}
+
+
+def test_an_entry_has_the_tier_and_the_reason_of_the_plan() -> None:
+    entries = build(
+        tiered(
+            WO_01={"tier": "complex", "tier_reason": "Two writers."},
+            WO_02={"tier": "small"},
+            WO_03={"tier": "huge", "tier_reason": "Big."},
+            WO_04={"tier_reason": "No tier."},
+            WO_05={"tier": ["small"], "tier_reason": "A list."},
+        ),
+        integration=integration(("IWO-T-01", ["WO-01"], [])),
+    )
+    found = tiers(entries)
+    assert found["WO-01"] == ("complex", "Two writers.", False)
+    assert found["WO-02"] == ("small", None, False)
+    # no tier, or a value that is not a tier
+    for wo in ("WO-03", "WO-04", "WO-05", "WO-06"):
+        assert found[wo] == ("standard", None, False)
+    assert found["IWO-T-01"] == (None, None, False)
+
+
+def test_a_rebuild_keeps_the_owners_tier_until_the_plan_gives_the_same() -> None:
+    def rebuilt(tier: str) -> list[Entry]:
+        return build(tiered(WO_09={"tier": tier, "tier_reason": "The plan."}), previous=previous)
+
+    previous = [
+        replace(e, tier="complex", tier_reason=None, tier_set=True) if e.ref[1] == "WO-09" else e
+        for e in build(tiered(WO_01={"tier": "complex", "tier_reason": "Old."}))
+    ]
+    # the plan's new reason does not contradict the owner's tier
+    kept = rebuilt("small")
+    assert tiers(kept)["WO-09"] == ("complex", None, True)
+    assert [(e.wave, e.rank, e.moved) for e in kept] == [
+        (e.wave, e.rank, e.moved) for e in previous
+    ]
+    assert tiers(rebuilt("complex"))["WO-09"] == ("complex", "The plan.", False)
+    # a tier that the owner did not set follows the plan
+    assert tiers(rebuilt("small"))["WO-01"] == ("standard", None, False)
+
+
+def test_a_move_keeps_the_tiers() -> None:
+    entries = build(tiered(WO_01={"tier": "small", "tier_reason": "One more refusal."}))
+    entries = [
+        replace(e, tier="complex", tier_set=True) if e.ref[1] == "WO-09" else e for e in entries
+    ]
+    assert tiers(move(entries, ("COMP-C", "WO-09"), "later")) == tiers(entries)

@@ -238,7 +238,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v27.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v28.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no
@@ -330,6 +330,8 @@ block-diff revision format are piece 3.
   TDD link gets `repo`, copied from the component at Start. The checks `system-missing`,
   `repo-missing` (completeness) and `system-unknown`, `repo-unknown`, `repo-exists` (the Ratify
   gate) read them (spec 2026-12-07-tickets-design, Part 1).
+- v28 gives a work order of a plan the optional fields `tier` (`small`, `standard` or
+  `complex`) and `tier_reason` ([plan.md](plan.md) §3). Nothing else changes from v27.
 
 ## 4. What is generated
 

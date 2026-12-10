@@ -325,7 +325,8 @@ _PARENT_WORDS = {
         "plan_rules": "one work order is one pull request and a slice, not a layer;\n   each"
         " item of `builds` is built in full; a work order builds at most 3 modules, or its\n"
         "   `goal` says why it cannot be smaller; a work order has a `proof`, or a `no_proof`"
-        " with\n   the reason; no code, no file path and no line number.",
+        " with\n   the reason; a work order has a `tier` and a `tier_reason`, and a new or changed work"
+        " order\n   gets its own; no code, no file path and no line number.",
     },
     "tdd": {
         "whole": "system",

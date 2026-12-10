@@ -3,6 +3,7 @@
 date", "Rebuild", "A cycle"): the build reads each component's plan at its latest ratified
 revision, a read adds only the out-of-date notices, and a move changes one wave."""
 
+import asyncio
 from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
@@ -11,10 +12,12 @@ from test_component_dependencies import K2, STOCK, a_flow, old_tdd
 from test_frd import accept_all, latest
 from test_low_level_state import C1, C2, C3, K1, READ, add_scenarios, edit, service  # noqa: F401
 from test_tdd_ratify import add, chain, complete_tdd, ratify
+from test_work_queue_store import run
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring import service as authoring_service
+from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.queue import MoveRefused, QueueCycle, Waiting
 from meridian.application.identity import agent, operator
 
@@ -346,3 +349,139 @@ async def test_the_preview_reads_the_latest_ratified_tdd_as_the_build_does(
     assert status == (await service.build_queue(design.tdd, operator())).status
     with pytest.raises(ValueError, match="not a TDD"):
         await service.queue_preview(design.low[C1])
+
+
+def tier_of(view: object, work_order: str) -> tuple[str | None, str | None, bool]:
+    [e] = [e for e in view.entries if e.ref[1] == work_order]  # type: ignore[attr-defined]
+    return e.tier, e.tier_reason, e.tier_set
+
+
+async def plan_tier_is(
+    service: AuthoringService,  # noqa: F811
+    store: MeridianStore,
+    plan_id: UUID,
+    tier: str,
+    reason: str,
+) -> None:
+    """The plan's one work order gets the tier, in a new ratified revision."""
+    await edit(service, store, plan_id, "work-orders", 0, tier=tier, tier_reason=reason)
+    await ratify(service, store, plan_id)
+
+
+async def test_the_owner_sets_a_tier_and_sets_it_back(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+) -> None:
+    plans = {c: await a_plan(service, meridian_store, design.low[c]) for c in (C1, C2, C3)}
+    await plan_tier_is(service, meridian_store, plans[C1], "small", "One more refusal.")
+    built = await service.build_queue(design.tdd, operator())
+    assert tier_of(built, W1) == ("small", "One more refusal.", False)
+    assert tier_of(built, W2) == ("standard", None, False)
+
+    view = await service.set_queue_tier(design.tdd, plans[C1], W1, "complex")
+    assert tier_of(view, W1) == ("complex", None, True)
+    others = [e for e in built.entries if e.ref[1] != W1]
+    assert [e for e in view.entries if e.ref[1] != W1] == others
+    assert (view.built_at, waves(view)) == (built.built_at, waves(built))
+    assert await service.queue_view(design.tdd) == view
+
+    # the plan is changed after the build: "back" is the tier of the entry's own revision
+    await plan_tier_is(service, meridian_store, plans[C1], "standard", "Fits in.")
+    view = await service.set_queue_tier(design.tdd, plans[C1], W1, "small")
+    assert view.entries == built.entries
+
+
+async def test_the_owners_tier_survives_a_new_plan_revision(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+) -> None:
+    """Review Focus 2: the agent's new reason does not stand beside the owner's tier."""
+    plan = await a_plan(service, meridian_store, design.low[C3])
+    await service.build_queue(design.tdd, operator())
+    await service.set_queue_tier(design.tdd, plan, W3, "complex")
+    await plan_tier_is(service, meridian_store, plan, "small", "One more refusal.")
+    rebuilt = await service.build_queue(design.tdd, operator())
+    assert tier_of(rebuilt, W3) == ("complex", None, True)
+    assert rebuilt.notes == ()
+
+    await plan_tier_is(service, meridian_store, plan, "complex", "Two writers.")
+    rebuilt = await service.build_queue(design.tdd, operator())
+    assert tier_of(rebuilt, W3) == ("complex", "Two writers.", False)
+
+
+async def test_a_tier_is_refused_as_a_move_is(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = await a_plan(service, meridian_store, design.low[C3])
+    with pytest.raises(MoveRefused, match=f"^{W3} is not in the queue$"):
+        await service.set_queue_tier(design.tdd, plan, W3, "small")  # no queue yet
+    built = await service.build_queue(design.tdd, operator())
+    for plan_id, work_order in ((plan, "WO-ACME3-09"), (uuid4(), W3)):
+        with pytest.raises(MoveRefused, match=f"^{work_order} is not in the queue$"):
+            await service.set_queue_tier(design.tdd, plan_id, work_order, "small")
+    with pytest.raises(ValueError, match="^tier must be small, standard or complex, not 'huge'$"):
+        await service.set_queue_tier(design.tdd, plan, W3, "huge")
+    assert await service.queue_view(design.tdd) == built
+
+    save = meridian_store.save_queue_entries
+
+    async def rebuilt_first(*args: object) -> object:
+        await service.build_queue(design.tdd, operator())  # the other tab, between read and save
+        return await save(*args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(meridian_store, "save_queue_entries", rebuilt_first)
+    with pytest.raises(MoveRefused, match="^The queue was rebuilt. Reload the page.$"):
+        await service.set_queue_tier(design.tdd, plan, W3, "small")
+    after = await service.queue_view(design.tdd)
+    assert after is not None and after.entries == built.entries
+
+
+@pytest.mark.fresh_schema
+async def test_a_queue_stored_before_the_tier_reads_and_moves(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+) -> None:
+    """Review Focus 1: the rollback of 0038 drops the tier columns, so the rows are old ones."""
+    plans = {c: await a_plan(service, meridian_store, design.low[c]) for c in (C1, C2, C3)}
+    built = await service.build_queue(design.tdd, operator())
+    for action in ("rollback", "apply"):
+        await asyncio.to_thread(run, meridian_store, action, "0038-work-order-tier")
+    assert await service.queue_view(design.tdd) == built
+    moved = await service.move_queue_entry(design.tdd, plans[C3], W3, "later")
+    assert waves(moved) == {W1: 1, W3: 2, W2: 2}
+    assert {tier_of(moved, w) for w in (W1, W2, W3)} == {("standard", None, False)}
+
+
+async def test_a_v27_plan_saves_ratifies_and_queues_under_v28(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Queue,
+) -> None:
+    """Review Focus 4: a plan with no tier is complete."""
+    v27 = AuthoringService(meridian_store, load_declaration(27))
+    plan = await a_plan(v27, meridian_store, design.low[C3])
+    row = await meridian_store.latest_revision(plan)
+    assert row is not None and row.declaration_version == 27
+    assert (await service.document_view(plan)).document.state == "ratified"
+    assert tier_of(await service.build_queue(design.tdd, operator()), W3) == (
+        "standard",
+        None,
+        False,
+    )
+
+    await edit(service, meridian_store, plan, "work-orders", 0, goal="It serves all.")
+    await ratify(service, meridian_store, plan)
+    row = await meridian_store.latest_revision(plan)
+    assert row is not None and row.declaration_version == 28
+    assert "tier" not in (await latest(meridian_store, plan)).structured["work-orders"][0]
+    assert tier_of(await service.build_queue(design.tdd, operator()), W3) == (
+        "standard",
+        None,
+        False,
+    )

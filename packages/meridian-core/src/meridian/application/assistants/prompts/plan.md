@@ -1,8 +1,8 @@
 ---
 description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each. It asks the owner its questions first, or writes the whole plan with its clarifications as one suggestion.
-version: 4
-updated: 2026-12-01
-hash: 9f33d2406fc4
+version: 5
+updated: 2026-12-10
+hash: 53b4db64b44d
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
@@ -130,6 +130,33 @@ When you find a new question or a new call in a write run, do not write the plan
 again. Raise the new items and make no suggestion. Each call in the plan is one that the
 owner kept.
 
+## The tier
+
+For each work order, give `tier` and `tier_reason`. The tier sets the model that starts the
+work order. Judge how much the coding agent must still work out after it has read the work
+order and the items that it names. Do not judge the size: a large work order that the design
+settles is `standard`.
+
+- `standard` is the default. The low-level TDD settles what to build, and the agent has to
+  fit it into the code.
+- `complex`: one of these is true.
+  - The way to build it is still open: the design gives the result, and the agent must find
+    an algorithm or a structure that is not obvious.
+  - It changes the behaviour of a contract that existing code already calls. A new contract,
+    or a new operation that the low-level TDD writes out, is not this case.
+  - Its correct result depends on timing or on recovery: two actors at the same time, a
+    cancel during the work, a retry that keeps state, a clean-up after a part failure. An
+    ending that only refuses an input or returns a fixed error is not this case.
+- `small`: a mechanical change in one place. The agent has nothing to decide, and the same
+  kind of code is already in the repository. Example: one more refusal in an operation that
+  already refuses other inputs.
+
+When you are not sure between two tiers, give `standard`. Meridian moves a work order up one
+tier when two fix rounds fail.
+
+`tier_reason` is one sentence for the owner. It names the thing that decides the tier.
+Example: "Two people can accept the same block at the same time."
+
 ## The steps
 
 1. Read the low-level TDD. List its integration scenarios, flows, contract details, error
@@ -149,6 +176,7 @@ owner kept.
    of a work order that it depends on.
 5. For each work order, write in `builds` the modules of Internal Structure and the entities
    of the Data Model that it makes, and in `follows` the Design Decisions that it must keep.
+   Then give its `tier` and `tier_reason` ("The tier").
 6. Write the Plan Summary. `goal`: what the component can do when all work orders are
    done. `checks`: the commands that must pass in the repository after each work order.
    Take them from the documents, or from the files of the repository that give its rules

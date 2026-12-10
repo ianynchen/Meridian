@@ -24,6 +24,9 @@ const entry = (work_order: string) => ({
   moved: false,
   earlier: null,
   later: null,
+  tier: null,
+  tier_reason: null,
+  tier_set: false,
 });
 
 const preview = (components: number, out: [string, Reason][]): Preview => ({

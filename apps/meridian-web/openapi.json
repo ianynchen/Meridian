@@ -2397,6 +2397,37 @@
             "title": "Plan Id",
             "type": "string"
           },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "small",
+                  "standard",
+                  "complex"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
+          "tier_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier Reason"
+          },
+          "tier_set": {
+            "title": "Tier Set",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2415,7 +2446,10 @@
           "needs",
           "moved",
           "earlier",
-          "later"
+          "later",
+          "tier",
+          "tier_reason",
+          "tier_set"
         ],
         "title": "QueueEntryOut",
         "type": "object"
@@ -4224,6 +4258,35 @@
           "off_reason"
         ],
         "title": "TicketsOut",
+        "type": "object"
+      },
+      "TierIn": {
+        "properties": {
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "small",
+              "standard",
+              "complex"
+            ],
+            "title": "Tier",
+            "type": "string"
+          },
+          "work_order": {
+            "title": "Work Order",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "work_order",
+          "tier"
+        ],
+        "title": "TierIn",
         "type": "object"
       },
       "ValidationError": {
@@ -6280,6 +6343,86 @@
           }
         },
         "summary": "What a build of the work queue would read now: the components not in it"
+      }
+    },
+    "/documents/{document_id}/queue/tier": {
+      "post": {
+        "operationId": "set_queue_tier_documents__document_id__queue_tier_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TierIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set the tier of a work order"
       }
     },
     "/documents/{document_id}/ratify": {

@@ -71,6 +71,8 @@ Declaration v17 adds the type `plan`: parent `low-level-tdd`, created from its p
 | `no_proof` | text | Why no scenario can pass after this work order. Only when `proof` is empty |
 | `depends_on` | refs, many | The work orders that must be merged first |
 | `follows` | refs, many | The Design Decisions of the low-level TDD that the work order must keep (a rule, a text, a limit) |
+| `tier` | tag | `small`, `standard` or `complex`: how much the coding agent must still work out. It sets the model that starts the work order (v28) |
+| `tier_reason` | text | One sentence for the owner: what decides the tier (v28) |
 
 A plan has no Open Questions section and no Design Decisions section. A plan decides
 nothing about the design. When the planner needs a fact that the low-level TDD does not
@@ -89,6 +91,14 @@ each data entity (`ENT-`) an id. `builds` names them, with the `covers` rule: ea
 and each entity is in a work order. `follows` names Design Decisions. The field `area` and
 check 6 are gone. An item of a design that was saved before v18 gets its id at the next
 save of that design; until then a plan cannot name it.
+
+**The tier (v28, MERIDIAN-152).** The plan agent gives the tier; no code rule raises or lowers
+it. The work queue copies it at the build. A component work order with no tier, or with a value
+that is not a tier, is `standard` with no reason. An integration work order has no tier. The
+owner can set another tier on a queue entry (`POST /documents/{tdd_id}/queue/tier`): a rebuild
+keeps it while the work order is in the queue, and the plan's reason does not show beside it. A
+choice that equals the plan's tier is no longer the owner's choice. The tier never changes a
+wave, and a move never changes the tier.
 
 ## 4. The prompt
 

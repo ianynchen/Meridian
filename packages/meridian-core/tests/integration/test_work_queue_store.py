@@ -1,6 +1,7 @@
-"""The work queue tables (migration 0031): one queue per TDD, replaced whole."""
+"""The work queue tables (migrations 0031 and 0038): one queue per TDD, replaced whole."""
 
 import asyncio
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
@@ -34,7 +35,7 @@ def entry(
         plan_id=uuid4(), plan_revision_id=uuid4(), component="orders", work_order=work_order,
         title=title, wave=wave, rank=rank, order=position, moved=False,
         waiting=None if wave is not None else {"reason": "plan-not-ratified"},
-        needs=["WO-0"], modules=["MOD-A"],
+        needs=["WO-0"], modules=["MOD-A"], tier="standard", tier_reason=None, tier_set=False,
     )  # fmt: skip
 
 
@@ -51,6 +52,18 @@ async def test_replace_then_read_the_queue(meridian_store: MeridianStore, tdd_id
     # waves first, the waiting entries last
     assert [e.work_order for e in read.entries] == ["WO-1", "WO-2", "WO-3"]
     assert list(read.entries) == [entries[2], entries[1], entries[0]]
+
+
+async def test_the_tier_fields_round_trip(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    entries = [
+        replace(entry("WO-1", position=0), tier="small", tier_reason="One more refusal."),
+        replace(entry("WO-2", position=1), tier="complex", tier_set=True),
+        replace(entry("IWO-1", position=2), component="integration", tier=None),
+    ]
+    built = await meridian_store.replace_queue(tdd_id, "a", SOURCES, entries)
+    assert list(built.entries) == entries
+    saved = await meridian_store.save_queue_entries(tdd_id, entries, built.built_at)
+    assert list(saved.entries) == entries
 
 
 async def test_replace_again_replaces_every_entry(
@@ -100,27 +113,53 @@ async def test_two_builds_at_once_leave_one_whole_queue(
         assert list(read.entries) in (one, two)
 
 
+def run(store: MeridianStore, action: str, *ids: str) -> None:
+    """Roll back or apply the migrations `ids`."""
+    backend = get_backend(_yoyo_uri(store._dsn, store.schema_name))
+    found = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id in ids)
+    with backend.lock():
+        if action == "rollback":
+            backend.rollback_migrations(backend.to_rollback(found))
+        else:
+            backend.apply_migrations(backend.to_apply(found))
+
+
 @pytest.mark.fresh_schema
 async def test_migration_0031_rolls_back_and_applies_again(
     meridian_store: MeridianStore, tdd_id: UUID
 ) -> None:
-    def run(action: str) -> None:
-        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
-        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0031-work-queue")
-        with backend.lock():
-            if action == "rollback":
-                backend.rollback_migrations(backend.to_rollback(last))
-            else:
-                backend.apply_migrations(backend.to_apply(last))
-
+    # 0038 adds columns to the table that 0031 makes
+    ids = ("0031-work-queue", "0038-work-order-tier")
     await meridian_store.replace_queue(tdd_id, "a", SOURCES, [entry("WO-1")])
-    await asyncio.to_thread(run, "rollback")
+    await asyncio.to_thread(run, meridian_store, "rollback", *ids)
     with pytest.raises(UndefinedTable):
         await meridian_store.queue(tdd_id)
-    await asyncio.to_thread(run, "apply")
+    await asyncio.to_thread(run, meridian_store, "apply", *ids)
     assert await meridian_store.queue(tdd_id) is None
     built = await meridian_store.replace_queue(tdd_id, "a", SOURCES, [entry("WO-1")])
     assert await meridian_store.queue(tdd_id) == built
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0038_gives_a_row_made_before_it_the_standard_tier(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    old = [
+        entry("WO-1", position=0),
+        entry("WO-2", wave=None, position=2),
+        replace(entry("IWO-1", position=1), component="integration", tier=None),
+    ]
+    built = await meridian_store.replace_queue(tdd_id, "a", SOURCES, old)
+    # the rollback drops the columns: the rows are as 0031 made them
+    for action in ("rollback", "apply"):
+        await asyncio.to_thread(run, meridian_store, action, "0038-work-order-tier")
+    read = await meridian_store.queue(tdd_id)
+    assert read == built
+    assert {e.work_order: (e.tier, e.tier_reason, e.tier_set) for e in read.entries} == {
+        "WO-1": ("standard", None, False),
+        "WO-2": ("standard", None, False),
+        "IWO-1": (None, None, False),
+    }
 
 
 @pytest.mark.skip(reason="the store has no document delete; the cascade is the migration's FK")
