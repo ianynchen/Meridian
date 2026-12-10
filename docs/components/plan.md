@@ -98,7 +98,8 @@ that is not a tier, is `standard` with no reason. An integration work order has 
 owner can set another tier on a queue entry (`POST /documents/{tdd_id}/queue/tier`): a rebuild
 keeps it while the work order is in the queue, and the plan's reason does not show beside it. A
 choice that equals the plan's tier is no longer the owner's choice. The tier never changes a
-wave, and a move never changes the tier.
+wave, and a move never changes the tier. The executor pass (§5.3) does not see the tier, and a
+change of only the tier makes no comment on a ticket.
 
 ## 4. The prompt
 

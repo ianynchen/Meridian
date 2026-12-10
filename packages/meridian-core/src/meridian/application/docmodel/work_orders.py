@@ -20,6 +20,8 @@ _BUILDS, _PROOF, _NO_PROOF, _DEPENDS_ON = "builds", "proof", "no_proof", "depend
 _STEPS, _ENDINGS, _HANDLES, _IMPLEMENTS, _CALLS = (
     "steps", "endings", "handles", "implements", "calls",
 )  # fmt: skip
+#: The fields that only choose the model of a work order's coding agent, not its work.
+TIER_FIELDS = frozenset({"tier", "tier_reason"})
 
 Item = Mapping[str, object]
 

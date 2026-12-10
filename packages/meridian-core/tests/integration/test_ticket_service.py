@@ -437,6 +437,27 @@ async def test_a_changed_work_order_comments_once(
     assert hub.calls == []
 
 
+async def test_a_change_of_only_the_tier_makes_no_comment(
+    tickets: TicketService,
+    queued: Integration,
+    hub: Hub,
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+) -> None:
+    """The ticket does not show the tier."""
+    await press(tickets, queued.tdd)
+    await edit(service, meridian_store, queued.api_plan, "work-orders", 0,
+               tier="complex", tier_reason="Two writers.")  # fmt: skip
+    await ratify(service, meridian_store, queued.api_plan)
+    await service.build_queue(queued.tdd, operator())
+    hub.calls.clear()
+    await press(tickets, queued.tdd)
+    assert hub.calls == []
+    latest_api = await meridian_store.latest_revision(queued.api_plan)
+    [w1] = [r for r in await meridian_store.ticket_links(queued.tdd) if r.work_order == W1]
+    assert latest_api is not None and w1.plan_revision_id == latest_api.id
+
+
 async def test_a_plan_back_in_draft_is_not_a_removal(
     tickets: TicketService,
     queued: Integration,

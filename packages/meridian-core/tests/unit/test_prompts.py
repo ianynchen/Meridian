@@ -533,8 +533,17 @@ def test_a_component_plan_gives_each_work_order_a_tier() -> None:
     for tier in ("small", "standard", "complex"):
         assert f"- `{tier}`" in note
     assert 'Then give its `tier` and `tier_reason` ("The tier").' in " ".join(note.split())
-    rule = "a work order has a `tier` and a `tier_reason`, and a new or changed work order gets its own"
-    assert rule in " ".join(prompts.plan_fix_note("- F1", "- C", "[I]", "low-level-tdd").split())
+    # a fix run does not get `plan.md`: its own note has the rule, and leaves an old plan alone
+    fix = " ".join(prompts.plan_fix_note("- F1", "- C", "[I]", "low-level-tdd").split())
+    assert (
+        "a new work order, or one whose work you change, gets a `tier` and a `tier_reason`: judge"
+        " what the coding agent must still work out, not the size; `standard` is the default, also"
+        " when you are not sure; `complex` when the way to build it is open, when it changes a"
+        " contract that existing code calls, or when its result depends on timing or on recovery;"
+        " `small` only for a mechanical change with nothing to decide; do not add a tier to a work"
+        " order that you do not change;"
+    ) in fix
+    assert "a work order has a `tier`" not in fix
     # an integration work order has no tier
     assert "`tier`" not in prompts.plan_fix_note("- F1", "- C", "[I]", "tdd")
 
