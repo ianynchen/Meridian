@@ -1841,9 +1841,9 @@ is called: it checks that the script runs.
 
 The design is in `docs/superpowers/specs/2026-12-09-development-stage-design.md`. On the Plans
 page, "Start wave N" starts one coding agent for each work order of the wave. Each agent works
-in its own clone, builds the work order test first, and commits. It never pushes. This version
-ends at the commits: the review and the pull request come in later tickets (MERIDIAN-154 and
-after).
+in its own clone. It builds the work order test first, and it commits. It never pushes. This
+version ends at the commits. The review and the pull request come in later tickets
+(MERIDIAN-154 and after).
 
 ### Set-up
 
@@ -1868,12 +1868,15 @@ complex = "opus"
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
   meridian.toml".
 - A repo needs: an SSH URL (`ssh://…` or `git@host:path`); a confirmed check command; a GitHub
-  token for its host in `[[trackers]]`; and its tickets, when it has a ticket target ("Make
-  tickets" first). Else the work order waits, and the page says why.
+  token for its host in `[[trackers]]`; and its tickets, when it has a ticket target. If one is
+  missing, "Start wave N" is off and the page shows the reason. Examples: "Confirm the check
+  command of <repo>", "Use an SSH URL for <repo>", "No GitHub token for <host>", "Make the
+  tickets first: <work order> has no ticket". No run is made, and the work order shows "not
+  started".
 - Set `git config --global user.name` and `user.email` once. The commits of the agent use your
-  name and email, and `commit.gpgsign=false` in the clone. Without them the run fails with
-  "Set git user.name and user.email".
-- `[development]` is edited in `meridian.toml` only. The Settings page keeps it when it saves.
+  name and email, and `commit.gpgsign=false` in the clone. Without them the run fails. The page
+  shows "The run stopped on an error: Set git user.name and user.email".
+- Edit `[development]` in `meridian.toml` only. The Settings page keeps it when it saves.
   A restart of `meridian serve` applies a change. A run that goes keeps the settings it
   started with.
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
@@ -1890,33 +1893,44 @@ time_cap_seconds = 5400
 tool_calls = 600
 ```
 
-A run that reaches a limit is `failed`, with "The session reached its time limit of 60
-minutes." or "The session reached its limit of 400 tool calls." The commits stay.
+A run that reaches a limit fails, and the commits stay. The page shows one of these lines:
+
+- "The session reached its time limit of 60 minutes."
+- "The session reached its limit of 400 tool calls."
+- "The session reached its token limit: <n> input tokens used, the cap is <n>." The limits
+  `input_tokens` and `output_tokens` are not set by default. Set them in `[agents.types.coder]`
+  to use them. The text for output tokens says "output tokens".
+- `max_attempts` (3 by default) is the number of turns that the agent has to give a good
+  report. After the last one the run fails with the last problem. Examples: "The session gave no
+  report: <why>", or "The agent's report has a problem: <the first problem>".
 
 ### The states of a run
 
 | State | What it means | What you do |
 |---|---|---|
-| waiting | The run waits for a slot (`parallel`), or development is paused | Nothing. Resume, if it is paused |
+| waiting | All slots are full (`parallel`), or development is paused | Nothing. Resume, if it is paused |
 | coding | The agent works. The page shows the tier, the profile, the minutes and the commits | Nothing |
 | coded | The agent gave its report and the commits are there. It waits for the review | Nothing yet: the review is MERIDIAN-154 |
 | stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again" |
-| failed | An error, a limit, or a report that stayed wrong. The page shows one line | Read the line. Fix the cause. "Start again" |
+| failed | An error, a limit, or a report that stayed wrong. The page shows one line, for example "The run stopped on an error: <text>" | Read the line. Fix the cause. "Start again" |
 | interrupted | `meridian serve` stopped or started while the run went ("Meridian stopped") | "Start again" |
 
 - **Start again** (stopped, failed or interrupted). The run waits for a slot again. It uses the
-  same clone and branch, so the commits stay; Meridian writes the brief again from the current
-  record. It is off while development is paused, while the queue is out of date, when an
-  earlier wave is not complete, when the work order is done, and for a design gap whose item is
-  still open.
+  same clone and branch, so the commits stay. Meridian writes the brief again from the current
+  record. "Start again" is off in these cases:
+  - development is paused;
+  - the queue is out of date;
+  - an earlier wave is not complete;
+  - the work order is done;
+  - the design gap has an item that is still open.
 - **Pause development** and **Resume development**. A pause starts no new run of the TDD. A run
   that goes goes on, and the waiting runs stay waiting.
 - **A design gap.** The agent stops with `design_gap` when the gap touches another component, a
   contract or a failure path. The run is `stopped`, with "Waiting on the low-level TDD:
-  <question>". Meridian raises one blocking question on the low-level TDD, and the page links
-  to it. Answer it there. When the item is closed, "Start again" turns on, and the new brief
-  has the question and your answer. If you close the item with no text, the agent reads "The
-  low-level TDD has the answer."
+  <question>". Meridian raises one blocking question on the low-level TDD. The page links to
+  it. Answer it there. When the item is closed, "Start again" turns on. The new brief has the
+  question and your answer. If you close the item with no text, the agent reads "The low-level
+  TDD has the answer."
 - **The work order left the plan.** A poll stops a waiting, coded, failed or interrupted run
   with "The work order left the plan". A run that codes keeps its plan.
 - **Restart.** At `meridian serve` start (and at its stop) each `coding` run becomes
@@ -1934,13 +1948,14 @@ minutes." or "The session reached its limit of 400 tool calls." The commits stay
 ```
 
 - The bare clone fetches only the base branch of the repo, from its URL. The run's clone is
-  made from it with `--no-hardlinks`, so the agent never writes into a shared object file.
+  made from it with `--no-hardlinks`. So the agent never writes into a file that the bare clone
+  shares.
 - The folders stay after a restart. This version never deletes a run folder.
 - Clean by hand: when the run is not `coding`, delete `<work_dir>/runs/<run id>`. A "Start
   again" of that run then makes a new clone, so the commits of the agent are lost. The bare
   clones can go at any time: the next run makes them again.
-- Meridian runs each git command with the git folder named (`--git-dir`, `--work-tree`). It
-  reads a clone only when its git config holds only the keys that Meridian and `git clone`
+- Meridian names the git folder in each git command (`--git-dir`, `--work-tree`). It reads a
+  clone only when the git config of the clone has only the keys that Meridian and `git clone`
   write.
 
 ### What the agent cannot do
@@ -1956,9 +1971,10 @@ minutes." or "The session reached its limit of 400 tool calls." The commits stay
 
 ### Known limits
 
-- A repo with submodules, or a tool that writes `core.hooksPath` into the clone (husky), stops
-  the run with "The git settings of the clone changed." Meridian does not read a clone whose
-  git config has other keys. Build such a repo by hand.
+- A repo with submodules, or a tool that writes `core.hooksPath` into the clone (husky), makes
+  the run fail. The page shows "The run stopped on an error: The git settings of the clone
+  changed." Meridian does not read a clone whose git config has other keys. Build such a repo
+  by hand.
 - Meridian must not run with `CLAUDE_CONFIG_DIR` set. The agent does not get the variable, so
   its transcripts land in the clone. This is not supported.
 

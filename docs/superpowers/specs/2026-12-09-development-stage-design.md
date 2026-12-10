@@ -118,12 +118,16 @@ any active state → stopped (design gap, left the plan) | failed (error, one li
 pr_open and later → closed (the owner closed the PR)
 ```
 
+The diagram is the whole design. The states built in MERIDIAN-153 are `waiting`, `coding`,
+`coded`, `stopped`, `failed` and `interrupted`. `ready` is not a state (see below). The review,
+`pr_*` and `merged` states come with MERIDIAN-154 and later.
+
 - **The states as built (MERIDIAN-153).** A run is `waiting` for a slot (the `parallel` limit, or a
   pause), then `coding`. A finished session is `coded`: the commits are there and the run "waits
   for the review". MERIDIAN-154 takes a `coded` run. Then `stopped` (design gap, left the plan),
   `failed`, `interrupted`, `merged` and `closed`. There is no `ready` state: readiness is code
   that decides whether "Start wave N" is on.
-- **ready** (owner, 2026-12-09, option A: **a wave is a barrier**): every work order of the
+- **ready** (a check in code, not a state; owner, 2026-12-09, option A: **a wave is a barrier**): every work order of the
   earlier waves of the TDD's queue is merged or done outside Meridian; the repo has a confirmed
   check command, a GitHub token exists for the repo's host, the repo URL is an SSH URL, and the
   work queue is not out of date. So "Start wave N" is offered only for N = the lowest wave with a
@@ -161,7 +165,7 @@ pr_open and later → closed (the owner closed the PR)
   `path`, `line`, `quote`, `scenario`, `state` (`open`, `fixed`, `disputed`, `dispute_accepted`,
   `dispute_rejected`, `overruled`, `dropped`), `raised_sha`, `closed_sha`.
 - `dev_event`: the audit trail, append-only: `run_id`, `at`, `actor` (`agent:<model>`,
-  `meridian`, `human:<operator>`), `kind` (`started`, `commit`, `push`, `review`, `finding`, `fix`,
+  `meridian`, `human:<operator>`), `kind` (built in MERIDIAN-153: `started`, `commit`, `refused`, `coded`, `stopped`, `failed`, `interrupted`, `again`; later: `push`, `review`, `finding`, `fix`,
   `dispute`, `dispute_answer`, `gate`, `ci`, `verdict`, `pr_opened`, `note`, `merged`, `closed`,
   `stopped`, `tier_bump`), `sha`, `detail` (jsonb, no secret).
 - `system_repo` gets `check_command` (text), `check_proposed` (text, from the scan), `has_ci`
@@ -237,8 +241,8 @@ each command of its own (`--git-dir`, `--work-tree`; git never searches for one)
 `-c core.hooksPath=/dev/null` and `core.fsmonitor=false`, and reads a clone only when its git
 config has only the keys that Meridian and `git clone` write. Else the run fails with "The git
 settings of the clone changed." (a repo with submodules, or a tool such as husky that sets
-`core.hooksPath`, does this). One lock per repo covers fetch, clone and push, so two runs of one repo do not collide on
-git's lock files. A repo with an HTTPS URL is refused at Start ("Use an SSH URL for <repo>": the
+`core.hooksPath`, does this). One lock per repo covers fetch and clone (built in MERIDIAN-153), so two runs of one repo do not
+collide on git's lock files. The push comes with MERIDIAN-155 and takes the same lock. A repo with an HTTPS URL is refused at Start ("Use an SSH URL for <repo>": the
 scan's git has no credential for HTTPS). The run folder stays until the run is `merged` or
 `closed`.
 

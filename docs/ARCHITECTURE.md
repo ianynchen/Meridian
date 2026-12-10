@@ -563,54 +563,58 @@ again every 3 seconds while a repo is queued, scanning or proposing its check co
 ### 5.9 A coding run (MERIDIAN-153)
 
 `DevelopmentService` (`meridian.application.development.service`) starts one coding agent for
-each work order of a wave and holds the state of each run. The design is in
+each work order of a wave. It holds the state of each run. The design is in
 `docs/superpowers/specs/2026-12-09-development-stage-design.md`. Migration 0039 adds three tables:
 
-- `dev_queue`: one row for each TDD whose development started: `started_from_wave` and
+- `dev_queue`: one row for each TDD whose development started. It has `started_from_wave` and
   `paused`.
-- `dev_run`: one row for each work order that an agent works on: the plan and its revision, the
-  repo, the branch (`meridian/<work order id>`), `base_ref`, `base_sha`, `head_sha`, `state`
-  (`waiting`, `coding`, `coded`, `stopped`, `failed`, `interrupted`, `merged`, `closed`),
-  `tier_start` and `tier_now`, `session_id`, the agent's `report`, the design gap (`gap_document_id`,
-  `gap_thread_id`), `stop_reason` and `error`. A unique index allows one run for each work order
-  that is not `merged` or `closed`. `repo_id` has no foreign key, so a removed repo keeps its runs.
-- `dev_event`: the audit trail, append-only: `started`, `commit`, `refused`, `coded`,
-  `stopped`, `failed`, `interrupted` and `again`, each with its actor (`agent:<profile>`,
-  `meridian`, `human:<operator>`) and, for a commit, its sha.
+- `dev_run`: one row for each work order that an agent works on. It holds the plan and its
+  revision, the repo, the branch (`meridian/<work order id>`), `base_ref`, `base_sha`,
+  `head_sha`, `state`, `tier_start`, `tier_now`, `session_id`, the agent's `report`, the design
+  gap (`gap_document_id`, `gap_thread_id`), `stop_reason` and `error`. The states are `waiting`,
+  `coding`, `coded`, `stopped`, `failed`, `interrupted`, `merged` and `closed`. A unique index
+  allows one run for each work order that is not `merged` or `closed`. `repo_id` is a plain id
+  with no link to the repo table, so a removed repo keeps its runs.
+- `dev_event`: the record of each event of a run. Rows are only added, never changed. The kinds
+  are `started`, `commit`, `refused`, `coded`, `stopped`, `failed`, `interrupted` and `again`.
+  Each row has an actor (`agent:<profile>`, `meridian` or `human:<operator>`). A commit row has
+  its sha.
 
-The parts, each with one input and one output:
+The parts of a run. Each part has one input and one output:
 
-1. **Readiness** (`readiness.py`, pure code). From the work orders of the queue and their runs:
-   the lowest wave that is not complete, why "Start wave N" is off, and the tag of each work
-   order. A wave is a barrier.
-2. **Workspaces** (`workspace.py`). One bare clone for each repo
-   (`work_dir/repos/<repo name>-<first 8 of the repo id>.git`) that fetches only the base branch,
-   by URL. One full clone for each run (`work_dir/runs/<run id>/repo`, `--no-hardlinks`), on the
-   branch of the run, with the owner's `user.name` and `user.email` and `commit.gpgsign=false`.
-   The clone is made under a temporary name and renamed at the end. Each git command names the
-   git folder (`--git-dir`, `--work-tree`) and runs only when the clone's config holds the keys
-   that Meridian and `git clone` write: the agent can write that config, and git can run a program
-   for many other keys.
-3. **The brief and the record** (`brief.py`). `brief.md`: the work order, its proof, the design
-   that it names, the requirements that the proof cites, the rules of the run, the checks and
-   the answers of closed design gaps. Each item is in a code fence that is longer than any run of
-   backticks in it. The folder `record/` has the full low-level TDD, TDD, FRD and PRD; the brief
+1. **Readiness** (`readiness.py`, pure code). Its input is the work orders of the queue and their
+   runs. It gives the lowest wave that is not complete, the reason why "Start wave N" is off,
+   and the tag of each work order. A wave must be complete before the next one starts.
+2. **Workspaces** (`workspace.py`). Each repo has one bare clone,
+   `work_dir/repos/<repo name>-<first 8 of the repo id>.git`. It fetches only the base branch,
+   by URL. Each run has one full clone, `work_dir/runs/<run id>/repo`, made with
+   `--no-hardlinks`, on the branch of the run. The clone has the owner's `user.name` and
+   `user.email` and `commit.gpgsign=false`. Meridian makes it under a temporary name and
+   renames it at the end. Each git command names the git folder (`--git-dir`, `--work-tree`).
+   The command runs only when the config of the clone has just the keys that Meridian and
+   `git clone` write. The agent can write that config, and git can run a program for many other
+   keys.
+3. **The brief and the record** (`brief.py`). `brief.md` holds the work order, its proof, the
+   design that it names, the requirements that the proof cites, the rules of the run, the checks
+   and the answers of closed design gaps. Each item is in a code block. The code block has a
+   fence that is longer than any run of backticks in the item. So the text of an item cannot
+   end the block. The folder `record/` has the full low-level TDD, TDD, FRD and PRD. The brief
    names it.
 4. **CodingRun** (`coding.py`). One session of the verb `code` (agent type `coder`, the profile
-   of the tier). It writes the files, opens the session, records each new commit and refusal as
-   an event, checks the agent's report against the clone (`report.py`) with repair turns, and
-   gives an outcome: `coded`, `stopped` (a design gap) or `failed`.
+   of the tier). It writes the files and opens the session. It records each new commit and
+   each refusal as an event. It checks the agent's report against the clone (`report.py`) and
+   sends repair turns. Its output is `coded`, `stopped` (a design gap) or `failed`.
 5. **DevelopmentService** (`service.py`). The press `start_wave` makes a `waiting` run for each
-   work order that can start. `take_waiting` in the store moves the oldest `waiting` run of an
-   unpaused queue to `coding` when fewer than `parallel` runs are `coding`, so two callers never
-   pass the limit. Each run is a background task. A poll (every 60 s) stops a run whose work order
-   left the plan and starts the next wave when one completes. A design gap becomes a blocking
-   item on the low-level TDD (`raise_items`, author `agent:coder`). The final state write is tried
-   again until it lands. At `meridian serve` start and stop each `coding` run becomes
-   `interrupted`.
+   work order that can start. The store method `take_waiting` moves the oldest `waiting` run of
+   an unpaused queue to `coding`. It does this only when fewer than `parallel` runs are
+   `coding`, so two callers never pass the limit. Each run is a background task. A poll (every
+   60 s) stops a run whose work order left the plan. It also starts the next wave when one
+   completes. A design gap becomes a blocking item on the low-level TDD (`raise_items`, author
+   `agent:coder`). The final state write is tried again until it lands. At `meridian serve`
+   start and stop, each `coding` run becomes `interrupted`.
 
-The routes (`meridian.adapters.api.development`, transport only; a refusal is
-`DevelopmentRefused`, 409):
+The routes (`meridian.adapters.api.development`) are transport only. A refusal is
+`DevelopmentRefused` (409).
 
 | Route | Does |
 |---|---|
@@ -619,9 +623,9 @@ The routes (`meridian.adapters.api.development`, transport only; a refusal is
 | `POST /documents/{id}/development/pause` and `/resume` | pause and resume the TDD |
 | `POST /documents/{id}/development/runs/{run_id}/again` | start a stopped, failed or interrupted run again |
 
-The tier route `POST /documents/{id}/queue/tier` answers 409 "The run has started" for a work order
-that has a run that is not `merged` or `closed`. `[development]` of `meridian.toml` is read once at
-`meridian serve` start (`apps/meridian-cli/.../config.py`).
+The route `POST /documents/{id}/queue/tier` answers 409 "The run has started" for a work order
+that has a run that is not `merged` or `closed`. Meridian reads `[development]` of
+`meridian.toml` once, at `meridian serve` start (`apps/meridian-cli/.../config.py`).
 
 ---
 
