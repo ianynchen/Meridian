@@ -111,6 +111,11 @@ def _outline(text: str) -> str:
     return " ".join(text.split())[:OUTLINE_CHARS] + "…"  # one line
 
 
+def item_markdown(item: Item, values: Mapping[str, object]) -> str:
+    """One stored item as `render_markdown` shows it: its fields on one line, its records under it."""
+    return _item_line(item, values)
+
+
 def _item_line(item: Item, values: Mapping[str, object], *, outline: bool = False) -> str:
     cells = []
     if item.id_pattern is not None and "id" in values:

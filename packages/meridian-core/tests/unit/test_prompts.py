@@ -567,3 +567,13 @@ def test_the_design_phase_names_the_system_and_each_repo_from_the_systems_part()
         'Its `system` names the system that this design changes, as the part "The Systems"' in text
     )
     assert 'Give each component its `repo` and `repo_op`, as the part "The Systems" says.' in text
+
+
+def test_the_code_prompts_fill_the_run_facts() -> None:
+    from meridian.application.assistants.prompts import code_prompt, code_system
+
+    assert "You are the coding agent." in code_system()
+    text = code_prompt("acme/orders", "meridian/wo-1", "main", "/r/brief.md", "/r/report.md")
+    assert "The repository: acme/orders" in text and "`meridian/wo-1`" in text
+    assert "`/r/brief.md`" in text and "`/r/report.md`" in text and "origin/main..HEAD" in text
+    assert "$" not in text

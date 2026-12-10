@@ -26,6 +26,23 @@ TIER_FIELDS = frozenset({"tier", "tier_reason"})
 Item = Mapping[str, object]
 
 
+def named_ids(order: Item, items: Mapping[str, Item], fields: Sequence[str]) -> set[str]:
+    """The ids that a work order names in `fields`, and one step more: each id that a named
+    item of `items` (by id) holds in a field (the errors and contract details of a scenario)."""
+    named = {v for name in fields for v in refs(order, name)}
+    return named | {
+        v for i in named & items.keys() for held in items[i].values() for v in _strings(held)
+    }
+
+
+def _strings(value: object) -> list[str]:
+    return [value] if isinstance(value, str) else [v for v in _seq(value) if isinstance(v, str)]
+
+
+def _seq(value: object) -> Sequence[object]:
+    return value if isinstance(value, list | tuple) else ()
+
+
 def work_order_section(doc_type: DocumentType) -> Section | None:
     """The section of `doc_type` whose items are work orders, or None."""
     for section in doc_type.sections:
