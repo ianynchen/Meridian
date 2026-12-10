@@ -1,0 +1,202 @@
+import { describe, expect, it } from "vitest";
+import {
+  gapHref,
+  polls,
+  showDevColumn,
+  startLines,
+  statusLine,
+  tierOff,
+} from "./development";
+import type { components } from "./generated/api";
+
+type View = components["schemas"]["DevelopmentOut"];
+type Row = components["schemas"]["DevelopmentRunOut"];
+type Queue = components["schemas"]["QueueOut"];
+type Entry = components["schemas"]["QueueEntryOut"];
+
+const row = (r: Partial<Row>): Row => ({
+  plan_id: "p",
+  component: "COMP-ORD",
+  work_order: "WO-ORD-01",
+  title: "Order totals in the store",
+  wave: 1,
+  run_id: null,
+  state: null,
+  tag: { kind: "none", text: "not started", why: null },
+  again: null,
+  gap_document_id: null,
+  gap_thread_id: null,
+  ...r,
+});
+
+const view = (runs: Row[], v: Partial<View> = {}): View => ({
+  start: { wave: 1, on: true, why: null },
+  started_from: null,
+  paused: false,
+  running: 0,
+  waiting: 0,
+  parallel: 2,
+  runs,
+  ...v,
+});
+
+const entry = (work_order: string, tier: Entry["tier"]): Entry => ({
+  plan_id: "p",
+  component: "COMP-ORD",
+  component_name: "Orders API",
+  work_order,
+  title: work_order,
+  needs: [],
+  moved: false,
+  earlier: null,
+  later: null,
+  tier,
+  tier_reason: null,
+  tier_set: false,
+});
+
+const queue = (waves: Entry[][]): Queue =>
+  ({
+    waves: waves.map((entries, i) => ({ wave: i + 1, entries })),
+  }) as Queue;
+
+describe("startLines", () => {
+  it("counts each tier of the work orders that the start runs, small first", () => {
+    const v = view(
+      [
+        row({ work_order: "WO-1", wave: 2 }),
+        row({ work_order: "WO-2", wave: 2 }),
+        row({ work_order: "WO-3", wave: 2 }),
+        row({ work_order: "WO-9", wave: 3 }),
+      ],
+      { start: { wave: 2, on: true, why: null } },
+    );
+    const q = queue([
+      [],
+      [
+        entry("WO-1", "complex"),
+        entry("WO-2", "small"),
+        entry("WO-3", "small"),
+      ],
+      [entry("WO-9", "standard")],
+    ]);
+    expect(startLines(v, q)).toEqual({
+      title: "Start wave 2?",
+      lead: "3 work orders start: 2 small, 1 complex.",
+    });
+  });
+
+  it("leaves out the integration work orders, a going run and a complete one", () => {
+    const v = view([
+      row({ work_order: "WO-1" }),
+      row({ work_order: "IWO-1", component: "integration" }),
+      row({
+        work_order: "WO-2",
+        run_id: "r",
+        state: "coding",
+        tag: { kind: "work", text: "coding", why: "small" },
+      }),
+      row({
+        work_order: "WO-3",
+        tag: { kind: "ok", text: "done outside Meridian", why: null },
+      }),
+      row({
+        work_order: "WO-4",
+        run_id: "r4",
+        state: "closed",
+        tag: { kind: "none", text: "closed", why: null },
+      }),
+    ]);
+    const q = queue([
+      [
+        entry("WO-1", "standard"),
+        entry("IWO-1", null),
+        entry("WO-2", "small"),
+        entry("WO-3", "small"),
+        entry("WO-4", "standard"),
+      ],
+    ]);
+    expect(startLines(v, q).lead).toBe("2 work orders start: 2 standard.");
+  });
+
+  it("says one work order in the singular", () => {
+    const v = view([row({ work_order: "WO-1" })]);
+    expect(startLines(v, queue([[entry("WO-1", "small")]])).lead).toBe(
+      "1 work order starts: 1 small.",
+    );
+  });
+});
+
+describe("statusLine", () => {
+  it("is empty before the first start", () => {
+    expect(statusLine(view([]))).toBe("");
+  });
+
+  it("gives the slots in use and the runs that wait for one", () => {
+    expect(
+      statusLine(view([], { started_from: 1, running: 2, waiting: 1 })),
+    ).toBe(
+      "2 of 2 running, 1 waiting for a slot. A slot is free again when a run ends.",
+    );
+  });
+
+  it("gives the slots only when no run waits", () => {
+    expect(statusLine(view([], { started_from: 1, running: 1 }))).toBe(
+      "1 of 2 running.",
+    );
+  });
+
+  it("says first that development is paused", () => {
+    expect(
+      statusLine(
+        view([], { started_from: 1, paused: true, running: 1, waiting: 2 }),
+      ),
+    ).toBe(
+      "Development is paused. 1 of 2 running, 2 waiting for a slot. A slot is free again when a run ends.",
+    );
+  });
+});
+
+describe("polls", () => {
+  it("reads again while a run codes or waits, and stops when none does", () => {
+    expect(polls(view([row({ state: "coding" })]))).toBe(true);
+    expect(polls(view([row({ state: "waiting" })]))).toBe(true);
+    expect(polls(view([row({ state: "coded" }), row({ state: null })]))).toBe(
+      false,
+    );
+    expect(polls(null)).toBe(false);
+  });
+});
+
+describe("showDevColumn", () => {
+  it("shows the column when a run exists", () => {
+    expect(showDevColumn(view([row({})]))).toBe(false);
+    expect(showDevColumn(view([row({}), row({ run_id: "r" })]))).toBe(true);
+    expect(showDevColumn(null)).toBe(false);
+  });
+});
+
+describe("tierOff", () => {
+  it("is off while the work order has a run that is not merged or closed", () => {
+    const v = view([
+      row({ work_order: "WO-1", run_id: "a", state: "stopped" }),
+      row({ work_order: "WO-2", run_id: "b", state: "merged" }),
+      row({ work_order: "WO-3", run_id: "c", state: "closed" }),
+      row({ work_order: "WO-4" }),
+    ]);
+    expect(tierOff(v, entry("WO-1", "small"))).toBe("The run has started");
+    expect(tierOff(v, entry("WO-2", "small"))).toBeNull();
+    expect(tierOff(v, entry("WO-3", "small"))).toBeNull();
+    expect(tierOff(v, entry("WO-4", "small"))).toBeNull();
+    expect(tierOff(null, entry("WO-1", "small"))).toBeNull();
+  });
+});
+
+describe("gapHref", () => {
+  it("links to the item on the low-level TDD page", () => {
+    expect(
+      gapHref(row({ gap_document_id: "doc", gap_thread_id: "thread" })),
+    ).toBe("/documents/doc#item-thread");
+    expect(gapHref(row({}))).toBeNull();
+  });
+});

@@ -2,6 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import {
+  statusLine as devLine,
+  showDevColumn,
+  tierOff,
+} from "@/lib/development";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { readinessLine } from "@/lib/systemReview";
@@ -22,6 +27,12 @@ import {
   waveHeader,
   woRange,
 } from "@/lib/workQueue";
+import {
+  DevCell,
+  type DevView,
+  StartConfirm,
+  useDevelopment,
+} from "./Development";
 
 type ComponentsOut = components["schemas"]["ComponentsOut"];
 type Queue = components["schemas"]["QueueOut"];
@@ -30,6 +41,7 @@ type Preview = components["schemas"]["QueuePreviewOut"];
 type Tickets = components["schemas"]["TicketsOut"];
 type Direction = "earlier" | "later";
 type Tier = components["schemas"]["TierIn"]["tier"];
+type DevRow = components["schemas"]["DevelopmentRunOut"];
 
 const POLL_MS = 3000;
 const TIERS: Tier[] = ["small", "standard", "complex"];
@@ -70,18 +82,22 @@ function MoveButton({
   );
 }
 
-/** The tier of a work order as a choice, then the plan's reason or "set by you". */
+/** The tier of a work order as a choice, then the plan's reason or "set by you"; off with
+ * its reason once a run started. */
 function TierLine({
   entry,
   tier,
+  off,
   busy,
   onTier,
 }: {
   entry: Entry;
   tier: Tier;
+  off: string | null;
   busy: boolean;
   onTier: (e: Entry, t: Tier) => Promise<void>;
 }) {
+  const offId = useId();
   // the owner's choice while its request runs, so the control does not jump back
   const [picked, setPicked] = useState<Tier | null>(null);
   const select = useRef<HTMLSelectElement>(null);
@@ -103,15 +119,22 @@ function TierLine({
         ref={select}
         aria-label={`Tier of ${entry.work_order}`}
         value={picked ?? tier}
-        disabled={busy}
+        disabled={busy || !!off}
+        aria-describedby={off ? offId : undefined}
         onChange={(ev) => onPick(ev.target.value as Tier)}
       >
         {TIERS.map((t) => (
           <option key={t}>{t}</option>
         ))}
       </select>
-      {note && (
-        <span className={entry.tier_set ? "tag moved" : "why"}>{note}</span>
+      {off ? (
+        <span id={offId} className="why">
+          {off}.
+        </span>
+      ) : (
+        note && (
+          <span className={entry.tier_set ? "tag moved" : "why"}>{note}</span>
+        )
       )}
     </div>
   );
@@ -266,17 +289,25 @@ function withIds(text: string, ids: string[]) {
 function Waves({
   queue,
   tickets,
+  dev,
   busy,
   onMove,
   onTier,
+  onAgain,
 }: {
   queue: Queue;
   tickets: Tickets | null;
+  dev: DevView | null;
   busy: boolean;
   onMove: (e: Entry, d: Direction) => void;
   onTier: (e: Entry, t: Tier) => Promise<void>;
+  onAgain: (r: DevRow) => void;
 }) {
   const column = !!tickets && showTicketColumn(tickets);
+  const devColumn = showDevColumn(dev);
+  const rowOf = new Map(
+    (dev?.runs ?? []).map((r) => [`${r.plan_id} ${r.work_order}`, r]),
+  );
   const byOrder = new Map(
     (tickets?.tickets ?? []).map((t) => [`${t.plan_id} ${t.work_order}`, t]),
   );
@@ -292,6 +323,7 @@ function Waves({
           <th scope="col">Component</th>
           <th scope="col">Needs</th>
           {column && <th scope="col">Ticket</th>}
+          {devColumn && <th scope="col">Development</th>}
           <th scope="col">
             <span className="sr-only">Move</span>
           </th>
@@ -300,7 +332,7 @@ function Waves({
       {queue.waves.map((w) => (
         <tbody key={w.wave}>
           <tr className="wave">
-            <th scope="rowgroup" colSpan={column ? 5 : 4}>
+            <th scope="rowgroup" colSpan={4 + +column + +devColumn}>
               Wave {w.wave} <span>{waveHeader(w)}</span>
             </th>
           </tr>
@@ -318,6 +350,7 @@ function Waves({
                   <TierLine
                     entry={e}
                     tier={e.tier}
+                    off={tierOff(dev, e)}
                     busy={busy}
                     onTier={onTier}
                   />
@@ -330,6 +363,15 @@ function Waves({
               {column && (
                 <td data-label="Ticket" className="ticket">
                   <Ticket cell={cellOf(e)} />
+                </td>
+              )}
+              {devColumn && (
+                <td data-label="Development" className="dev">
+                  <DevCell
+                    row={rowOf.get(`${e.plan_id} ${e.work_order}`)}
+                    busy={busy}
+                    onAgain={onAgain}
+                  />
                 </td>
               )}
               <td className="moves">
@@ -435,14 +477,36 @@ export function WorkQueue({
     return () => clearInterval(timer);
   }, [running]);
 
+  const dev = useDevelopment(tddId, running, setBusy, setError);
+  const devView = dev.view;
+  const [askStart, setAskStart] = useState(false);
+  const startButton = useRef<HTMLButtonElement>(null);
+  const startWhy = useId();
+  const pauseButton = useRef<HTMLButtonElement>(null);
+  const devStatus = useRef<HTMLParagraphElement>(null);
+
+  /** After a press: on `button` while it is there and on, else on the development status
+   * line. A ref is read after the render: a button hidden by a question is back by then. */
+  function focusAfter(
+    button: { current: HTMLButtonElement | null } | null,
+    keep = true,
+  ) {
+    setTimeout(() => {
+      const b = button?.current;
+      (keep && b && !b.disabled ? b : devStatus.current)?.focus();
+    });
+  }
+
   async function act(call: () => Promise<{ data?: Queue; error?: unknown }>) {
     setBusy(true);
     setError("");
     setStatus("");
     try {
       const { data, error: apiError } = await call();
-      if (data) setQueue(data);
-      else setError(errorDetail(apiError));
+      if (data) {
+        setQueue(data);
+        dev.read(); // the waves changed: the start and its reason follow
+      } else setError(errorDetail(apiError));
       return data;
     } catch (e) {
       setError(String(e));
@@ -557,6 +621,29 @@ export function WorkQueue({
     setTimeout(() => build.current?.focus());
   }
 
+  async function onStart(wave: number) {
+    const started = await dev.start(wave);
+    setAskStart(false);
+    // started: the status line takes the focus; refused: the button, if it is still on
+    focusAfter(startButton, !started);
+  }
+
+  function onCancelStart() {
+    setAskStart(false);
+    setTimeout(() => startButton.current?.focus());
+  }
+
+  async function onPause(paused: boolean) {
+    await dev.pause(paused);
+    focusAfter(pauseButton); // the same button, now with the other word
+  }
+
+  async function onAgain(r: DevRow) {
+    const button = { current: document.activeElement as HTMLButtonElement };
+    // started: the button goes; refused: it stays, with the reason
+    if (r.run_id) focusAfter(button, !(await dev.again(r.run_id)));
+  }
+
   if (queue === undefined)
     return <p className="lead">Reading the work queue…</p>;
   if (queue === "failed")
@@ -566,7 +653,8 @@ export function WorkQueue({
   const waiting = queue
     ? queue.waiting.reduce((n, g) => n + g.work_orders.length, 0)
     : 0;
-  const boxOpen = !!preview || askTickets;
+  const boxOpen = !!preview || askTickets || askStart;
+  const startAt = devView?.start;
   const offReason = ticketsOff(view, !!queue, tickets === "failed");
   const notReady = readinessLine(
     data,
@@ -630,7 +718,42 @@ export function WorkQueue({
             )}
           </>
         )}
+        {startAt && !askStart && (
+          <>
+            {startAt.wave !== null && (
+              <button
+                type="button"
+                ref={startButton}
+                disabled={busy || boxOpen || !startAt.on}
+                aria-describedby={startAt.why ? startWhy : undefined}
+                onClick={() => setAskStart(true)}
+              >
+                Start wave {startAt.wave}
+              </button>
+            )}
+            {startAt.why && <p id={startWhy}>{startAt.why}.</p>}
+          </>
+        )}
+        {devView && devView.started_from !== null && (
+          <button
+            type="button"
+            ref={pauseButton}
+            disabled={busy || boxOpen}
+            onClick={() => onPause(devView.paused)}
+          >
+            {devView.paused ? "Resume development" : "Pause development"}
+          </button>
+        )}
       </div>
+      {askStart && devView && queue && devView.start.wave !== null && (
+        <StartConfirm
+          view={devView}
+          queue={queue}
+          busy={busy}
+          onStart={() => onStart(devView.start.wave as number)}
+          onCancel={onCancelStart}
+        />
+      )}
       {askTickets && view && (
         <TicketsConfirm
           tickets={view}
@@ -647,6 +770,10 @@ export function WorkQueue({
               view.tickets.map((t) => t.work_order),
             )
           : status}
+      </p>
+      {/* always there, so a screen reader announces the slots as they change */}
+      <p role="status" className="tk-status" ref={devStatus} tabIndex={-1}>
+        {devView ? devLine(devView) : ""}
       </p>
       {error && <p role="alert">{error}</p>}
 
@@ -665,9 +792,11 @@ export function WorkQueue({
               <Waves
                 queue={queue}
                 tickets={view}
+                dev={devView}
                 busy={busy}
                 onMove={onMove}
                 onTier={onTier}
+                onAgain={onAgain}
               />
             </>
           )}

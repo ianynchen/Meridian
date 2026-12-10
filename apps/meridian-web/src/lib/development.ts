@@ -1,0 +1,78 @@
+import type { components } from "./generated/api";
+
+type View = components["schemas"]["DevelopmentOut"];
+type Row = components["schemas"]["DevelopmentRunOut"];
+type Queue = components["schemas"]["QueueOut"];
+type Entry = components["schemas"]["QueueEntryOut"];
+
+const TIERS = ["small", "standard", "complex"] as const;
+// The stored component of an integration work order (spec "The work queue").
+const INTEGRATION = "integration";
+
+const key = (r: { plan_id: string; work_order: string }) =>
+  `${r.plan_id} ${r.work_order}`;
+
+/** The "Start wave N" question: the work orders that the start runs (as the API's
+ * `to_start`: a component work order of the wave, not complete, with no run or a closed
+ * one), counted by tier: "3 work orders start: 2 small, 1 complex." */
+export function startLines(v: View, q: Queue): { title: string; lead: string } {
+  const wave = v.start.wave;
+  const tiers = new Map(
+    q.waves.flatMap((w) => w.entries).map((e) => [key(e), e.tier]),
+  );
+  const starts = v.runs.filter(
+    (r) =>
+      r.wave === wave &&
+      r.component !== INTEGRATION &&
+      r.tag.kind !== "ok" &&
+      (r.state === null || r.state === "closed"),
+  );
+  // the API starts a work order with no tier as standard
+  const tierOf = (r: Row) => tiers.get(key(r)) ?? "standard";
+  const counts = TIERS.map(
+    (t) => [t, starts.filter((r) => tierOf(r) === t).length] as const,
+  )
+    .filter(([, n]) => n > 0)
+    .map(([t, n]) => `${n} ${t}`);
+  const n = starts.length;
+  return {
+    title: `Start wave ${wave}?`,
+    lead: `${n} work ${n === 1 ? "order starts" : "orders start"}: ${counts.join(", ")}.`,
+  };
+}
+
+/** The status line after the first start: "2 of 2 running, 1 waiting for a slot. …". */
+export function statusLine(v: View): string {
+  if (v.started_from === null) return "";
+  const slots = `${v.running} of ${v.parallel} running`;
+  const line = v.waiting
+    ? `${slots}, ${v.waiting} waiting for a slot. A slot is free again when a run ends.`
+    : `${slots}.`;
+  return v.paused ? `Development is paused. ${line}` : line;
+}
+
+/** The page reads the view again while a run codes or waits for a slot. */
+export function polls(v: View | null): boolean {
+  return !!v?.runs.some((r) => r.state === "coding" || r.state === "waiting");
+}
+
+/** The waves table gets its Development column when a run exists. */
+export function showDevColumn(v: View | null): boolean {
+  return !!v?.runs.some((r) => r.run_id !== null);
+}
+
+/** Why the tier of a work order is off: it has a run that is not merged or closed (the API
+ * refuses the change then too). */
+export function tierOff(v: View | null, e: Entry): string | null {
+  const run = v?.runs.find((r) => key(r) === key(e));
+  return run?.state && run.state !== "merged" && run.state !== "closed"
+    ? "The run has started"
+    : null;
+}
+
+/** The design gap's item on the low-level TDD page. */
+export function gapHref(r: Row): string | null {
+  return r.gap_document_id && r.gap_thread_id
+    ? `/documents/${r.gap_document_id}#item-${r.gap_thread_id}`
+    : null;
+}
