@@ -1,7 +1,9 @@
 """Git calls for Systems that never wait for a person: no password prompt, no SSH prompt."""
 
 import asyncio
+import contextlib
 import os
+import signal
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -15,6 +17,12 @@ class GitError(Exception):
     """A Git call failed; the message is one line, with no `user:password@` part."""
 
 
+async def _kill(process: asyncio.subprocess.Process) -> None:
+    with contextlib.suppress(ProcessLookupError):  # git may have ended just now
+        os.killpg(process.pid, signal.SIGKILL)
+    await process.wait()
+
+
 async def _git(
     *args: str, timeout: float, hide: Sequence[str] = (), pre: Sequence[str] = ()
 ) -> str:
@@ -23,6 +31,7 @@ async def _git(
         "git",
         *pre,
         *args,
+        start_new_session=True,  # one process group: a kill reaches ssh and the filters too
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -31,12 +40,10 @@ async def _git(
     try:
         out, err = await asyncio.wait_for(process.communicate(), timeout)
     except TimeoutError:
-        process.kill()
-        await process.wait()
+        await _kill(process)
         raise GitError(f"git {args[0]} timed out") from None
     except asyncio.CancelledError:
-        process.kill()  # a cancelled call must not leave git running
-        await process.wait()
+        await _kill(process)
         raise
     if process.returncode != 0:
         # R18: the first line; SSH's own reason comes before Git's generic "fatal: Could not …"

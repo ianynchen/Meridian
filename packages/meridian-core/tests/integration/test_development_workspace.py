@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import shutil
 import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -155,9 +156,6 @@ async def test_agent_written_hooks_and_config_never_run(ws: Workspaces, origin: 
         hook = clone / ".git" / "hooks" / name
         hook.write_text(script)
         hook.chmod(0o755)
-    sh(clone, "config", "core.fsmonitor", str(clone / ".git" / "hooks" / "fsmonitor"))
-    sh(clone, "config", "core.hooksPath", str(clone / ".git" / "hooks"))
-    sh(clone, "config", "core.sshCommand", f"touch {proof} #")
     (clone / "n.txt").write_text("n")
     await ws.state(run)
     await ws.has_file(run, "a.txt")
@@ -198,3 +196,279 @@ async def test_deny_read_and_remove(ws: Workspaces, origin: Path) -> None:
     assert not ws.folder(a.id).root.exists()
     await ws.remove(a.id)  # twice is fine
     assert os.path.isdir(ws.folder(b.id).repo)
+
+
+# ---- fix round 1 -------------------------------------------------------------------------
+
+
+def fake_ssh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An `ssh` on PATH that writes its pid, then sleeps."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    pid_file = tmp_path / "ssh.pid"
+    ssh = bin_dir / "ssh"
+    ssh.write_text(f"#!/bin/sh\necho $$ > {pid_file}\nexec sleep 20\n")
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    return pid_file
+
+
+def alive(pid_file: Path) -> bool:
+    try:
+        os.kill(int(pid_file.read_text()), 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+async def wait_for_file(path: Path) -> None:
+    for _ in range(200):
+        if path.exists() and path.read_text().strip():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the fake ssh did not start")
+
+
+async def test_a_timeout_kills_the_children_of_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from meridian.application.systems import git
+
+    pid_file = fake_ssh(tmp_path, monkeypatch)
+    started = asyncio.get_running_loop().time()
+    with pytest.raises(GitError, match="timed out"):
+        await git.remote_head("ssh://host/x.git", "main", timeout=1.0)
+    assert asyncio.get_running_loop().time() - started < 5
+    await asyncio.sleep(0.2)
+    assert not alive(pid_file)
+
+
+async def test_a_cancel_kills_git_and_its_children(
+    ws: Workspaces, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid_file = fake_ssh(tmp_path, monkeypatch)
+    repo = replace(make_repo(tmp_path), url="ssh://host/x.git")
+    run = make_run(repo)
+    task = asyncio.create_task(ws.prepare(run, repo))
+    await wait_for_file(pid_file)
+    task.cancel()
+    started = asyncio.get_running_loop().time()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert asyncio.get_running_loop().time() - started < 5
+    await asyncio.sleep(0.2)
+    assert not alive(pid_file)
+    assert not ws.folder(run.id).repo.exists()
+
+
+async def test_a_kill_that_finds_no_process_is_not_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import signal
+
+    from meridian.application.systems import git
+
+    real = os.killpg
+
+    def killpg_then_gone(pgid: int, sig: int) -> None:
+        real(pgid, sig)
+        raise ProcessLookupError
+
+    monkeypatch.setattr(git.os, "killpg", killpg_then_gone)
+    assert signal.SIGKILL
+    with pytest.raises(GitError, match="timed out"):
+        await git._git("hash-object", "--stdin", timeout=0.0)
+
+
+async def test_cancel_after_the_clone_leaves_no_clone(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = make_repo(origin)
+    run = make_run(repo)
+    real = Workspaces._git
+    cancel = True
+
+    async def git_then_cancel(self: Workspaces, cwd: Path | None, *args: str, **kw: object) -> str:
+        out = await real(self, cwd, *args, **kw)  # type: ignore[arg-type]
+        if cancel and args[0] == "clone":
+            raise asyncio.CancelledError
+        return out
+
+    monkeypatch.setattr(Workspaces, "_git", git_then_cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await ws.prepare(run, repo)
+    assert not ws.folder(run.id).repo.exists()
+    cancel = False
+    assert await ws.prepare(run, repo) == sh(origin, "rev-parse", "HEAD")
+
+
+async def test_an_incomplete_bare_folder_is_repaired(ws: Workspaces, origin: Path) -> None:
+    repo = make_repo(origin)
+    bare = ws._work_dir / "repos" / f"app-{str(repo.id)[:8]}.git"
+    bare.mkdir(parents=True)
+    (bare / "HEAD").write_text("ref: refs/heads/main\n")  # a killed `git init` stopped here
+    assert await ws.prepare(make_run(repo), repo) == sh(origin, "rev-parse", "HEAD")
+
+
+async def test_a_template_hook_does_not_run_in_prepare(
+    ws: Workspaces, origin: Path, tmp_path: Path, owner_config: Path
+) -> None:
+    proof = tmp_path / "ran"
+    hook = tmp_path / "tpl" / "hooks" / "post-checkout"
+    hook.parent.mkdir(parents=True)
+    hook.write_text(f"#!/bin/sh\ntouch {proof}\n")
+    hook.chmod(0o755)
+    owner_config.write_text(
+        owner_config.read_text() + f"[init]\n\ttemplateDir = {tmp_path / 'tpl'}\n"
+    )
+    repo = make_repo(origin)
+    await ws.prepare(make_run(repo), repo)
+    assert not proof.exists()
+
+
+async def test_the_clone_shares_no_object_file_with_the_bare_clone(
+    ws: Workspaces, origin: Path
+) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    await ws.prepare(run, repo)
+    objects = [p for p in (ws.folder(run.id).repo / ".git" / "objects").rglob("*") if p.is_file()]
+    assert objects
+    assert all(p.stat().st_nlink == 1 for p in objects)
+
+
+async def test_state_does_not_enter_a_tracked_inner_repository(
+    ws: Workspaces, origin: Path
+) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone, proof = ws.folder(run.id).repo, ws.folder(run.id).root / "ran"
+    inner = clone / "inner"
+    inner.mkdir()
+    sh(inner, "init", "-q")
+    (inner / ".gitattributes").write_text("* filter=x\n")
+    (inner / "f.txt").write_text("1111")
+    sh(inner, "add", ".")
+    sh(inner, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "-m", "i")
+    sh(clone, "add", "inner")  # a tracked inner repository
+    sh(inner, "config", "filter.x.clean", f"touch {proof}; cat")
+    (inner / "f.txt").write_text("2222")  # the same size
+    await ws.state(run)
+    assert not proof.exists()
+
+
+@pytest.mark.parametrize("what", ["filter", "commondir", "dotgit-file", "include"])
+async def test_a_changed_clone_is_not_read(ws: Workspaces, origin: Path, what: str) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone, proof = ws.folder(run.id).repo, ws.folder(run.id).root / "ran"
+    if what == "filter":
+        sh(clone, "config", "filter.x.clean", f"touch {proof}; cat")
+    elif what == "include":
+        sh(clone, "config", "include.path", str(clone / "other"))
+    elif what == "commondir":
+        (clone / ".git" / "commondir").write_text("../elsewhere\n")
+    else:
+        shutil.rmtree(clone / ".git")
+        (clone / ".git").write_text(f"gitdir: {origin / '.git'}\n")
+    for call in (
+        ws.state(run),
+        ws.has_file(run, "a.txt"),
+        ws.prepare(run, repo),
+    ):
+        with pytest.raises(GitError, match=r"^The git settings of the clone changed\.$"):
+            await call
+    assert not proof.exists()
+
+
+async def test_the_clone_has_no_push_url_that_works(ws: Workspaces, origin: Path) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    await ws.prepare(run, repo)
+    clone = ws.folder(run.id).repo
+    assert sh(clone, "config", "--local", "remote.origin.pushurl") == "no-push"
+
+
+async def test_a_clone_made_by_prepare_is_read_without_complaint(
+    ws: Workspaces, origin: Path
+) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    base = await ws.prepare(run, repo)
+    await ws.state(replace(run, base_sha=base))
+    assert await ws.prepare(run, repo) == base
+
+
+async def test_a_tag_with_the_branch_name_does_not_change_the_branch(
+    ws: Workspaces, origin: Path
+) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    sh(ws.folder(run.id).repo, "tag", "meridian/w1")
+    assert (await ws.state(run)).branch == "meridian/w1"
+
+
+async def test_identity_needs_the_email_too(
+    ws: Workspaces, origin: Path, owner_config: Path
+) -> None:
+    owner_config.write_text("[user]\n\tname = Owner\n")
+    repo = make_repo(origin)
+    with pytest.raises(GitError, match="Set git user.name and user.email"):
+        await ws.prepare(make_run(repo), repo)
+
+
+async def test_a_broken_git_config_keeps_its_own_error(
+    ws: Workspaces, origin: Path, owner_config: Path
+) -> None:
+    owner_config.write_text("[user\n")
+    repo = make_repo(origin)
+    with pytest.raises(GitError) as err:
+        await ws.prepare(make_run(repo), repo)
+    assert "Set git user.name" not in str(err.value)
+
+
+async def test_a_rewritten_base_branch_is_fetched(ws: Workspaces, origin: Path) -> None:
+    repo = make_repo(origin)
+    await ws.prepare(make_run(repo), repo)
+    sh(origin, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--amend", "-m", "new")
+    run2 = make_run(repo)
+    assert await ws.prepare(run2, repo) == sh(origin, "rev-parse", "HEAD")
+
+
+async def test_the_work_folder_path_is_hidden_in_an_error(ws: Workspaces, origin: Path) -> None:
+    repo = replace(make_repo(origin), url=f"file://{ws._work_dir}/nothing")
+    with pytest.raises(GitError) as err:
+        await ws.prepare(make_run(repo), repo)
+    assert "nothing" in str(err.value)  # the error is the fetch error, not another one
+    assert str(ws._work_dir) not in str(err.value)
+    assert str(ws._work_dir.resolve()) not in str(err.value)
+
+
+async def test_has_file_is_true_only_for_a_regular_file(ws: Workspaces, origin: Path) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    await ws.prepare(run, repo)
+    clone = ws.folder(run.id).repo
+    (clone / "d").mkdir()
+    (clone / "d" / "x.txt").write_text("x")
+    (clone / "ln").symlink_to("a.txt")
+    sh(clone, "add", ".")
+    sh(clone, "commit", "-q", "-m", "more")
+    assert await ws.has_file(run, "d/x.txt")
+    assert not await ws.has_file(run, "d")
+    assert not await ws.has_file(run, "ln")
+    assert not await ws.has_file(run, "nothing.txt")
+
+
+async def test_a_git_failure_is_not_a_missing_file(ws: Workspaces, origin: Path) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    await ws.prepare(run, repo)
+    with pytest.raises(GitError):
+        await ws.has_file(replace(run, id=uuid4()), "a.txt")  # no clone for this run
+
+
+async def test_the_commits_are_oldest_first(ws: Workspaces, origin: Path) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone = ws.folder(run.id).repo
+    for name in ("one", "two", "three"):
+        (clone / f"{name}.txt").write_text(name)
+        sh(clone, "add", ".")
+        sh(clone, "commit", "-q", "-m", name)
+    assert [s for _, s in (await ws.state(run)).commits] == ["one", "two", "three"]

@@ -1,10 +1,13 @@
 """The clones of the development runs: one bare clone for each repo, one full clone for each run.
 
-The agent writes in the run's clone and commits there; it never pushes. Every git command here
-carries Meridian's own values for the settings that can run a program, so a hook or a
-`core.fsmonitor` that the agent wrote in the clone never runs."""
+The agent writes in the run's clone and commits there; it never pushes. Git can run a program
+for many settings of the clone's own config (hooks, filters, fsmonitor, gpg, uploadpack). So
+Meridian runs no git command in a clone until `_check_clone` finds that `.git` is a plain folder
+and its config holds only the keys that Meridian and `git clone` write. Meridian's own `-c`
+values stay as a second lock."""
 
 import asyncio
+import re
 import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,6 +22,19 @@ _FETCH_TIMEOUT = 600.0
 _TIMEOUT = 60.0
 # Git reads these from the clone's own config, which the agent can write.
 _OWN_VALUES = ("core.hooksPath=/dev/null", "core.fsmonitor=false")
+
+
+# The keys that `git clone` and `prepare` write; any other key in a clone's config is refused.
+_ALLOWED_KEYS = re.compile(
+    r"core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase"
+    r"|precomposeunicode|symlinks)"
+    r"|extensions\.(objectformat|refstorage)"
+    r"|remote\.origin\.(url|fetch|pushurl)"
+    r"|branch\..+\.(remote|merge)"
+    r"|user\.(name|email)"
+    r"|commit\.gpgsign"
+)
+_CHANGED = "The git settings of the clone changed."
 
 
 @dataclass(frozen=True)
@@ -80,18 +96,35 @@ class Workspaces:
     async def _identity(self) -> tuple[str, str]:
         # work_dir is in no repository, so this reads the owner's global config
         self._work_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            name = (await self._git(None, "config", "--get", "user.name")).strip()
-            email = (await self._git(None, "config", "--get", "user.email")).strip()
-        except GitError:
-            name = email = ""
+        name = (await self._git(None, "config", "--default", "", "--get", "user.name")).strip()
+        email = (await self._git(None, "config", "--default", "", "--get", "user.email")).strip()
         if not name or not email:
             raise GitError("Set git user.name and user.email")
         return name, email
 
+    async def _check_clone(self, repo: Path) -> None:
+        git_dir = repo / ".git"
+        if not repo.is_dir():
+            raise GitError("The clone of the run is missing.")
+        config = git_dir / "config"
+        if (
+            git_dir.is_symlink()
+            or not git_dir.is_dir()
+            or (git_dir / "commondir").exists()
+            or config.is_symlink()
+            or not config.is_file()
+        ):
+            raise GitError(_CHANGED)
+        keys = await self._git(
+            None, "config", "--file", str(config), "--no-includes", "--name-only", "--list"
+        )
+        if not all(_ALLOWED_KEYS.fullmatch(k) for k in keys.splitlines()):
+            raise GitError(_CHANGED)
+
     async def prepare(self, run: DevRunRow, repo: RepoRow) -> str:
         folder = self.folder(run.id)
         if folder.repo.exists():  # Start again: the commits stay
+            await self._check_clone(folder.repo)
             return (
                 run.base_sha
                 or (
@@ -107,8 +140,8 @@ class Workspaces:
                 await asyncio.to_thread(shutil.rmtree, tmp, True)
                 folder.root.mkdir(parents=True, exist_ok=True)
                 bare.parent.mkdir(parents=True, exist_ok=True)
-                if not bare.exists():
-                    await self._git(None, "init", "--bare", "--quiet", str(bare))
+                # every time: a killed first `init` leaves a folder that is not complete
+                await self._git(None, "init", "--bare", "--quiet", str(bare))
                 ref = f"refs/heads/{run.base_ref}"
                 await self._git(
                     bare,
@@ -140,6 +173,7 @@ class Workspaces:
             await self._git(tmp, "config", "--local", "user.name", name)
             await self._git(tmp, "config", "--local", "user.email", email)
             await self._git(tmp, "config", "--local", "commit.gpgsign", "false")
+            await self._git(tmp, "remote", "set-url", "--push", "origin", "no-push")
             tmp.rename(folder.repo)  # the last step: a half-made clone never has this name
         except BaseException:
             await asyncio.to_thread(shutil.rmtree, tmp, True)
@@ -148,7 +182,8 @@ class Workspaces:
 
     async def state(self, run: DevRunRow) -> CloneState:
         repo = self.folder(run.id).repo
-        branch = (await self._git(repo, "rev-parse", "--abbrev-ref", "HEAD")).strip()
+        await self._check_clone(repo)
+        branch = (await self._git(repo, "branch", "--show-current")).strip()
         head = (await self._git(repo, "rev-parse", "HEAD")).strip()
         base = (
             run.base_sha
@@ -173,10 +208,11 @@ class Workspaces:
         return CloneState(branch, head, commits, dirty)
 
     async def has_file(self, run: DevRunRow, path: str) -> bool:
-        try:
-            out = await self._git(self.folder(run.id).repo, "ls-tree", "-z", "HEAD", "--", path)
-        except GitError:  # `../x` and a path outside the repository
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        if path.startswith("/") or ".." in path.split("/"):  # outside the tree: not a file
             return False
+        out = await self._git(repo, "ls-tree", "-z", "HEAD", "--", path)
         for entry in out.split("\0"):
             meta, _, name = entry.partition("\t")
             if name == path and meta.split()[:2] in (["100644", "blob"], ["100755", "blob"]):
