@@ -118,7 +118,16 @@ any active state → stopped (design gap, left the plan) | failed (error, one li
 pr_open and later → closed (the owner closed the PR)
 ```
 
-- **ready** (owner, 2026-12-09, option A: **a wave is a barrier**): every work order of the
+The diagram is the whole design. The states built in MERIDIAN-153 are `waiting`, `coding`,
+`coded`, `stopped`, `failed` and `interrupted`. `ready` is not a state (see below). The review,
+`pr_*` and `merged` states come with MERIDIAN-154 and later.
+
+- **The states as built (MERIDIAN-153).** A run is `waiting` for a slot (the `parallel` limit, or a
+  pause), then `coding`. A finished session is `coded`: the commits are there and the run "waits
+  for the review". MERIDIAN-154 takes a `coded` run. Then `stopped` (design gap, left the plan),
+  `failed`, `interrupted`, `merged` and `closed`. There is no `ready` state: readiness is code
+  that decides whether "Start wave N" is on.
+- **ready** (a check in code, not a state; owner, 2026-12-09, option A: **a wave is a barrier**): every work order of the
   earlier waves of the TDD's queue is merged or done outside Meridian; the repo has a confirmed
   check command, a GitHub token exists for the repo's host, the repo URL is an SSH URL, and the
   work queue is not out of date. So "Start wave N" is offered only for N = the lowest wave with a
@@ -145,7 +154,7 @@ pr_open and later → closed (the owner closed the PR)
 
 ## Data (the next free migration number)
 
-- `dev_run`: `id`, `tdd_id`, `plan_id`, `plan_revision_id`, `work_order`, `repo_id`, `branch`
+- `dev_run` (the columns of the build are in migration 0039): `id`, `tdd_id`, `plan_id`, `plan_revision_id`, `work_order`, `repo_id`, `branch`
   (`meridian/<work-order-id lower case>`), `base_ref`, `base_sha`, `head_sha`, `state`,
   `tier_start`, `tier_now`, `rounds_pre`, `rounds_post`, `pr_number`, `pr_url`, `verdict`,
   `verdict_sha`, `verdict_reasons` (jsonb), `stop_reason`, `error`, `started_at`, `ended_at`,
@@ -156,7 +165,7 @@ pr_open and later → closed (the owner closed the PR)
   `path`, `line`, `quote`, `scenario`, `state` (`open`, `fixed`, `disputed`, `dispute_accepted`,
   `dispute_rejected`, `overruled`, `dropped`), `raised_sha`, `closed_sha`.
 - `dev_event`: the audit trail, append-only: `run_id`, `at`, `actor` (`agent:<model>`,
-  `meridian`, `human:<operator>`), `kind` (`started`, `commit`, `push`, `review`, `finding`, `fix`,
+  `meridian`, `human:<operator>`), `kind` (built in MERIDIAN-153: `started`, `commit`, `refused`, `coded`, `stopped`, `failed`, `interrupted`, `again`; later: `push`, `review`, `finding`, `fix`,
   `dispute`, `dispute_answer`, `gate`, `ci`, `verdict`, `pr_opened`, `note`, `merged`, `closed`,
   `stopped`, `tier_bump`), `sha`, `detail` (jsonb, no secret).
 - `system_repo` gets `check_command` (text), `check_proposed` (text, from the scan), `has_ci`
@@ -181,6 +190,7 @@ standard = "sonnet"
 complex = "opus"
 ```
 
+`[development]` is edited in `meridian.toml` only; the settings page keeps it when it saves.
 The profiles are proposals; the owner sets them. A profile already holds a backend, a model and an
 effort, so a tier needs no new kind of profile: a coding session names the profile of its tier (the
 first design had a `models` table inside one profile). The cap of 5 rounds and the bump after round 2 are
@@ -206,7 +216,8 @@ fills both. It judges how much the coding agent must still work out, not the siz
   or its correct result depends on timing or on recovery.
 - `small`: a mechanical change in one place, with nothing to decide.
 
-A work order with no tier (an older plan) is `standard`. An integration work order is built by hand
+The tier control is off while the work order has a run that is not `merged` or `closed`: the
+route answers 409 "The run has started". A work order with no tier (an older plan) is `standard`. An integration work order is built by hand
 and has no tier. The Plans page shows the tier and its reason, and the owner can change it before
 the run starts; a rebuild of the queue keeps the owner's choice.
 
@@ -216,20 +227,29 @@ plans it raised all 30. The rule above gave 2 small, 19 standard and 9 complex, 
 changed 1 of 30. It follows superpowers and Compound Engineering, where the agent that holds the
 plan judges each task by how much the plan leaves open (`docs/research/coding-and-review.md`).
 
-**The clones.** Meridian keeps one mirror clone per repo in `work_dir/repos/<repo-name>.git`
-(made on the first run; `git fetch` before each run, through the SSH agent as the scan does). Each
-run gets its own full local clone, `git clone --local work_dir/repos/<name>.git
-work_dir/runs/<run-id>/repo`, on a new branch from `origin/<repo branch>`. So the run's `.git` is
-inside the folder the agent may write, and no other run's data is. Meridian runs every git command
-of its own with `-c core.hooksPath=/dev/null`, so a hook the agent wrote never runs outside the
-sandbox. One lock per repo covers fetch, clone and push, so two runs of one repo do not collide on
-git's lock files. A repo with an HTTPS URL is refused at Start ("Use an SSH URL for <repo>": the
+**The clones.** Meridian keeps one bare clone per repo in
+`work_dir/repos/<repo name>-<first 8 of the repo id>.git` (made on the first run). Before each run
+it fetches only the base branch, by the repo's URL, through the SSH agent as the scan does. Each
+run gets its own full clone, `git clone --no-hardlinks work_dir/repos/<name>.git
+work_dir/runs/<run-id>/repo`, on a new branch from the base commit. `--no-hardlinks` keeps the
+agent from writing into an object file that the bare clone shares. So the run's `.git` is inside
+the folder the agent may write, and no other run's data is. The commit identity is the owner's
+(`user.name` and `user.email` of the global git config), written to the clone's config with
+`commit.gpgsign=false`. The agent can write the clone's config, and git runs a program for many
+of its keys (hooks, filters, `fsmonitor`, gpg, `uploadpack`). So Meridian names the git folder in
+each command of its own (`--git-dir`, `--work-tree`; git never searches for one), still sets
+`-c core.hooksPath=/dev/null` and `core.fsmonitor=false`, and reads a clone only when its git
+config has only the keys that Meridian and `git clone` write. Else the run fails with "The git
+settings of the clone changed." (a repo with submodules, or a tool such as husky that sets
+`core.hooksPath`, does this). One lock per repo covers fetch and clone (built in MERIDIAN-153), so two runs of one repo do not
+collide on git's lock files. The push comes with MERIDIAN-155 and takes the same lock. A repo with an HTTPS URL is refused at Start ("Use an SSH URL for <repo>": the
 scan's git has no credential for HTTPS). The run folder stays until the run is `merged` or
 `closed`.
 
 **The brief.** Meridian writes the brief to `work_dir/runs/<run-id>/brief.md`, outside the repo
 (so it is never committed), from Meridian's record (not from the ticket):
-- the work order (title, goal, `builds`, `follows`, `keeps`, `proof`, `no_proof`);
+- the work order, each item with one field on a line (`title`, `goal`, `builds`, `follows`, `keeps`,
+  `proof`, `no_proof`);
 - each `proof` scenario in full (given, input, expected) with the FRD requirements and acceptance
   criteria it cites, their text from the ratified FRD;
 - the parts of the low-level TDD that the work order's refs name;
@@ -238,6 +258,10 @@ scan's git has no credential for HTTPS). The run folder stays until the run is `
 - the base branch, the repo's confirmed check command and the plan's `checks` (the commands the
   gate runs), so the agent runs the same checks before it reports `done`;
 - on "Start again": the answer to the design-gap item and the findings still open.
+
+Beside the brief is the folder `work_dir/runs/<run-id>/record/` with the full low-level TDD, TDD,
+FRD and PRD as Markdown. The brief names it, and the system prompt of the session says to find an
+id that the brief does not show there. Meridian writes the brief and `record/` again at each start.
 
 The repo's own instruction files (`CLAUDE.md`, `AGENTS.md`) are read from the clone as the agent
 finds them. FR-4.2 asks that agents take context from Meridian's record, not from ticket prose;
@@ -263,13 +287,16 @@ reads it for what was tried.
 - `Edit` and `Write` do not run in the sandbox. Tradewind's floor refuses them outside the run
   folder and in `.git`.
 - Read deny rules: `~/.config`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`,
-  `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, the mirror clones, and each other run
+  `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`,
+  `~/.kube`, `~/.gnupg`, `~/.pgpass`, the mirror clones, and each other run
   folder that exists when the session starts. (A deny rule on `work_dir` would also deny the run's
   own folder. So a run can read a run that starts later: the same owner's code, no secret.)
 - The environment: the SDK starts from Meridian's own environment and can only blank variables,
-  so Meridian blanks every variable that is not on an allowlist (`PATH`, `HOME`, `LANG`, `LC_*`,
-  `TERM`, `TZ`, `TMPDIR`), then sets `GIT_TERMINAL_PROMPT=0` and the caches inside the run folder
-  (`UV_CACHE_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`), and `XDG_CONFIG_HOME`
+  so Meridian blanks every variable that is not on an allowlist (`PATH`, `HOME`, `USER`, `LANG`,
+  `LC_*`, `TERM`, `TZ`, `TMPDIR`; without `USER` Claude Code does not find its sign-in), then
+  sets `GIT_TERMINAL_PROMPT=0` and the caches inside the run folder
+  (`UV_CACHE_DIR`, `UV_TOOL_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`, and
+  Maven's local repository through `MAVEN_OPTS=-Dmaven.repo.local=…`), and `XDG_CONFIG_HOME`
   in the run folder (else git stops on a `~/.config/git/config` that it may not read). So `git push` and `gh`
   fail even if a rule misses them.
 - Policy rules: Bash calls map to the policy's `shell` action kind with the command text; rules
@@ -286,7 +313,7 @@ reads it for what was tried.
 
 **The report contract** (structured output): `status` (`done`, `design_gap`), `summary`,
 `calls` (design calls inside the component, one line each), `tests` (for each `proof` scenario: the
-test's path and name), `gap` (when `design_gap`: what is missing, which component, contract or
+test's path, relative to the root of the clone, and its name), `gap` (when `design_gap`: what is missing, which component, contract or
 failure path it touches, and the question for the TDD).
 
 **A design gap.** Meridian raises one item that gates ratification on the low-level TDD through
@@ -485,7 +512,11 @@ hatch with "not built yet" for integration work orders.
 ## Restart
 
 `meridian serve` start: each run in `coding`, `review`, `gate` or `fixing` becomes `interrupted`
-(its clone and branch stay). A run in `pr_review` reviews its head again. Runs in `pr_open`,
+(its clone and branch stay). Before that, serve takes a Postgres advisory lock for development (one
+session lock, keyed by the schema, on its own connection, released at the stop). A second serve on
+the same database does not get it: it changes no run and stops with "Another meridian serve uses
+this database: development does not start here." A session that finds its run is no longer
+`coding` when it opens ends with no write. A run in `pr_review` reviews its head again. Runs in `pr_open`,
 `checking`, `passes` or `has_issues` go back to polling. "Start again" continues from the recorded
 state.
 

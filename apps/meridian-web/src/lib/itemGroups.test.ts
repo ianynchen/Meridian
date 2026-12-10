@@ -49,4 +49,19 @@ describe("openItemGroups", () => {
   it("gives no groups for no open items", () => {
     expect(openItemGroups([item({ state: "accepted" })])).toEqual([]);
   });
+
+  it("shows a closed item that a link names, in its place", () => {
+    const groups = openItemGroups(
+      [
+        item({ id: "1", section: "goals" }),
+        item({ id: "2", section: "nfrs", state: "answered" }),
+        item({ id: "3", section: "nfrs", state: "accepted" }),
+      ],
+      "2",
+    );
+    expect(groups.map(([s, xs]) => [s, xs.map((x) => x.id)])).toEqual([
+      ["goals", ["1"]],
+      ["nfrs", ["2"]],
+    ]);
+  });
 });

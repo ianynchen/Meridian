@@ -277,8 +277,11 @@ function ItemRow({
   answerWhy,
   childType,
   reviewHref,
+  landed,
 }: {
   item: Item;
+  // a link opened this item (`#item-<id>`): it shows the landing mark
+  landed?: boolean;
   api: Api;
   act: Act;
   busy: boolean;
@@ -321,7 +324,7 @@ function ItemRow({
         () => setReason(""),
       );
   return (
-    <li id={`item-${item.id}`}>
+    <li id={`item-${item.id}`} className={landed ? "landed" : undefined}>
       {item.kind} · {item.item_class ?? "no class"} ·{" "}
       {item.severity ?? "no rating"} · {item.state}
       {item.reopened && " (reopened by a review)"}
@@ -565,11 +568,22 @@ export default function DocumentPage() {
   }
 
   // A link from a child's page names a block (or a section, owner-brief §3.5) in the hash:
-  // open its section once.
+  // open its section once. A link from the Plans page names an item (a design gap): show it
+  // in the Items list, also when it is closed.
   const [hashShown, setHashShown] = useState(false);
+  const [shownItem, setShownItem] = useState<string | null>(null);
   useEffect(() => {
     if (!detail || hashShown) return;
     setHashShown(true);
+    const item = /^#item-(.+)$/.exec(window.location.hash)?.[1];
+    if (item && detail.items.some((i) => i.id === item)) {
+      setShownItem(item);
+      setLanded(`item-${item}`);
+      requestAnimationFrame(() =>
+        document.getElementById(`item-${item}`)?.scrollIntoView(),
+      );
+      return;
+    }
     // A block by its id, or by its label: another plan's page names a work order so.
     const named = /^#block-(.+)$/.exec(window.location.hash)?.[1];
     const section = /^#section-(.+)$/.exec(window.location.hash)?.[1];
@@ -636,7 +650,7 @@ export default function DocumentPage() {
         detail.children,
       )
     : new Set<string>();
-  const groups = openItemGroups(detail.items);
+  const groups = openItemGroups(detail.items, shownItem);
 
   function startEdit(b: Block, sec: Section) {
     const fields = b.fields ?? {};
@@ -1851,6 +1865,7 @@ export default function DocumentPage() {
                         : undefined
                     }
                     answerWhy={answerWhy}
+                    landed={landed === `item-${item.id}`}
                   />
                 ))}
               </ul>

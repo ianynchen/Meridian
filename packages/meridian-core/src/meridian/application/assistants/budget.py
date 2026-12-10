@@ -49,9 +49,10 @@ class Limits:
     tool_limits: Mapping[str, ToolLimits] = field(default_factory=dict)
 
 
-#: The shipped limits of the verbs that read much; every other verb has `Limits()`.
+#: The shipped limits of the verbs that read much or write code; every other verb has `Limits()`.
 SHIPPED_LIMITS: dict[str, Limits] = {
-    verb: Limits(tool_calls=150) for verb in ("describe", "design", "low-level-design")
+    **{verb: Limits(tool_calls=150) for verb in ("describe", "design", "low-level-design")},
+    "code": Limits(time_cap_seconds=3600.0, tool_calls=400),
 }
 
 

@@ -280,7 +280,7 @@ type _Submit = Callable[
 ]
 
 
-def _attempts(limit: int | None) -> Iterable[int]:
+def attempt_numbers(limit: int | None) -> Iterable[int]:
     """The attempt numbers of a run: 1 to `limit`, or without end when `limit` is None."""
     return itertools.count(1) if limit is None else range(1, limit + 1)
 
@@ -526,13 +526,13 @@ class _Sessions:
             cap = asyncio.timeout(time_cap)
             try:
                 async with cap:
-                    for attempt in _attempts(limits.max_attempts):
+                    for attempt in attempt_numbers(limits.max_attempts):
                         if lost:  # opened only when an attempt follows; `finally` closes once
                             fresh = await open_session(str(uuid4()))
                             await session.close()
                             session, lost = fresh, False
                         turn = await session.turn(prompt)
-                        _add_usage(usage, turn.usage)
+                        add_usage(usage, turn.usage)
                         if web is not None:  # every query and URL is recorded with the run
                             usage["web_calls"] = earlier_calls + await session.web_calls()
                         if not turn.ok or turn.structured_output is None:
@@ -610,7 +610,7 @@ class _Sessions:
         return done
 
 
-def _add_usage(total: dict[str, object], usage: dict[str, object]) -> None:
+def add_usage(total: dict[str, object], usage: dict[str, object]) -> None:
     """Add each numeric value of `usage` to `total`, key by key."""
     for key, value in usage.items():
         if isinstance(value, int | float) and not isinstance(value, bool):

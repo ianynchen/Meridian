@@ -299,6 +299,20 @@ def executor_system() -> str:
     return _text("executor-system.md")
 
 
+def code_system() -> str:
+    """The coding session's system prompt: the agent who builds one work order from its
+    brief, test first, in a clone."""
+    return _text("code-system.md")
+
+
+def code_prompt(repo: str, branch: str, base: str, brief_path: str, report_path: str) -> str:
+    """The first prompt of a coding run: the repository, the branch, the base branch and the
+    paths of the brief and the run report."""
+    return Template(_text("code.md")).substitute(
+        repo=repo, branch=branch, base=base, brief_path=brief_path, report_path=report_path
+    )
+
+
 #: The words of a plan's prompts that differ by the type of its parent (integration plan spec,
 #: "The run"): a component plan's parent is the low-level TDD of the component, an integration
 #: plan's the TDD of the system, which takes each gap too (the plan has no clarifications).

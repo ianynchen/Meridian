@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from meridian.adapters.api import make_app
-from meridian.adapters.cli import build_parser
+from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli.config import MeridianConfig, load_config
 from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
 from meridian.adapters.integrations.github import GitHubTracker
@@ -22,7 +22,14 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.development.ports import NewRun
+from meridian.application.development.service import (
+    LOCKED,
+    DevelopmentLocked,
+    DevelopmentService,
+)
 from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
 from meridian.application.tickets.model import IssuesTarget, TrackerSettings
@@ -169,6 +176,7 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     monkeypatch.setattr(TradewindEngine, "aclose", recorder("engine"))
     monkeypatch.setattr(MeridianStore, "aclose", recorder("store"))
     monkeypatch.setattr(TicketService, "aclose", recorder("tickets"))
+    monkeypatch.setattr(DevelopmentService, "aclose", recorder("development"))
     monkeypatch.setattr(httpx.AsyncClient, "aclose", recorder("client"))
     started = asyncio.Event()
     config = MeridianConfig(
@@ -191,8 +199,9 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     await asyncio.wait_for(started.wait(), 20)
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
-    # the ticket runs end before the trackers' client closes, and both before the store
-    assert calls == ["runs", "engine", "tickets", "client", "store"]
+    # the coding runs stop first and their engine closes; the ticket runs end before the
+    # trackers' client closes, and both before the store
+    assert calls == ["development", "engine", "runs", "engine", "tickets", "client", "store"]
 
 
 def test_a_loopback_bind_answers_only_the_loopback_names() -> None:
@@ -285,10 +294,10 @@ async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
             assert runner.research_skip == "rule"
             assert deps.systems is not None  # the new runner keeps the Systems list
             assert runner._revise_runs._systems_text == deps.systems.systems_text
-        assert len(made) == 2
-        assert made[1].settings.verbs["draft"] == "opus"
+        assert len(made) == 4  # the runner's engine and development's, at the start and the save
+        assert made[2].settings.verbs["draft"] == "opus"
         assert made[0].settings.verbs.get("draft") is None
-        assert [e.closed for e in made] == [1, 0]  # nothing used the old runner
+        assert [made[0].closed, made[2].closed] == [1, 0]  # nothing used the old runner
 
 
 async def test_shutdown_after_a_swap_closes_both_engines(
@@ -298,7 +307,7 @@ async def test_shutdown_after_a_swap_closes_both_engines(
         _, made = await _save_through_the_api(
             test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
         )
-    assert [e.closed for e in made] == [1, 1]
+    assert [e.closed for e in made] == [1, 1, 1, 1]
 
 
 async def test_a_settings_save_gives_systems_the_new_sextant(
@@ -325,7 +334,7 @@ async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
         )
         assert deps.systems is not None
         proposer = deps.systems._proposer
-        assert isinstance(proposer, CheckProposer) and proposer._engine is made[1]
+        assert isinstance(proposer, CheckProposer) and proposer._engine is made[2]
 
 
 GITHUB = IssuesTarget("github", "github.com", "github.com/acme/api", owner="acme", repo="api")
@@ -375,3 +384,159 @@ async def test_a_settings_save_keeps_the_start_token(
         assert deps.tickets is not None
         github = deps.tickets._tracker_for(GITHUB)
         assert isinstance(github, GitHubTracker) and github._token == "start-token"
+
+
+DEVELOPMENT = """
+[development]
+work_dir = "{work}"
+
+[development.coder]
+small = "sonnet"
+standard = "sonnet"
+complex = "opus"
+"""
+
+
+async def test_a_settings_save_gives_development_a_new_engine_and_the_new_settings(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    work = DEVELOPMENT.format(work=tmp_path / "work")
+    async with AsyncExitStack() as stack:
+        deps, made = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack, work
+        )
+        dev = deps.development
+        assert dev is not None and dev._job is not None  # set up by the save
+        assert dev._job.engine is made[3] and dev._job.settings.work_dir == tmp_path / "work"
+        await dev.wait_idle()
+        await asyncio.sleep(0.05)  # the old engine closes when no run goes
+        # [runner, development] at the start, then the same pair again; the old pair closes
+        assert [e.closed for e in made] == [1, 1, 0, 0]
+    assert [e.closed for e in made] == [1, 1, 1, 1]
+
+
+async def test_prepare_builds_development_that_is_not_set_up_and_does_not_start_it(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+    )
+    async with AsyncExitStack() as stack:
+        deps = await prepare(
+            config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
+        )
+        assert deps.development is not None and deps.development._job is None
+        assert deps.development._poll is None  # only `serve` starts it
+
+
+async def test_a_stop_during_a_run_ends_at_once_and_leaves_the_run_interrupted(
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+) -> None:
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+    )
+    started = asyncio.Event()
+    task = asyncio.create_task(
+        _serve(
+            config, "127.0.0.1", 0, schema_name=scratch_schema, binnacle_schema=binnacle_schema,
+            server=StubServer(started),
+        )
+    )  # fmt: skip
+    await asyncio.wait_for(started.wait(), 20)
+    store = MeridianStore(test_dsn, scratch_schema)
+    try:
+        doc = await AuthoringService(store, load_declaration()).create_document(
+            doc_type="prd", title="Acme", prefix="ACME", brief_problem="p",
+            brief_proposal="q", actor=operator(),
+        )  # fmt: skip
+        run = NewRun(
+            plan_id=uuid4(), plan_revision_id=uuid4(), component="orders", work_order="WO-1",
+            title="T", repo_id=uuid4(), branch="meridian/wo-1", base_ref="main", tier="standard",
+        )  # fmt: skip
+        await store.start_development(doc.id, 1, [run])
+        taken = await store.take_waiting(1)  # a run that goes: `coding`, with no task behind it
+        assert taken is not None and taken.state == "coding"
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.wait_for(task, 20)
+        after = await store.dev_run(taken.id)
+        assert after is not None and after.state == "interrupted"
+        assert after.stop_reason == "Meridian stopped"
+    finally:
+        await store.aclose()
+
+
+async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+    )
+    started = asyncio.Event()
+    first = asyncio.create_task(
+        _serve(
+            config, "127.0.0.1", 0, schema_name=scratch_schema, binnacle_schema=binnacle_schema,
+            server=StubServer(started),
+        )
+    )  # fmt: skip
+    await asyncio.wait_for(started.wait(), 20)
+    store = MeridianStore(test_dsn, scratch_schema)
+    try:
+        doc = await AuthoringService(store, load_declaration()).create_document(
+            doc_type="prd", title="Acme", prefix="ACME", brief_problem="p",
+            brief_proposal="q", actor=operator(),
+        )  # fmt: skip
+        run = NewRun(
+            plan_id=uuid4(), plan_revision_id=uuid4(), component="orders", work_order="WO-1",
+            title="T", repo_id=uuid4(), branch="meridian/wo-1", base_ref="main", tier="standard",
+        )  # fmt: skip
+        await store.start_development(doc.id, 1, [run])
+        taken = await store.take_waiting(1)  # a run of the first serve
+        assert taken is not None
+        second = asyncio.Event()
+        with pytest.raises(DevelopmentLocked, match=LOCKED):
+            await asyncio.wait_for(
+                _serve(
+                    config, "127.0.0.1", 0, schema_name=scratch_schema,
+                    binnacle_schema=binnacle_schema, server=StubServer(second),
+                ),
+                20,
+            )  # fmt: skip
+        assert not second.is_set()  # it never serves
+        after = await store.dev_run(taken.id)
+        assert after is not None and after.state == "coding"
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.wait_for(first, 20)
+    finally:
+        await store.aclose()
+
+
+def test_the_cli_names_the_other_serve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "meridian.toml"
+    path.write_text(
+        f'dsn = "postgresql://x/y_test"\noperator = "human:t"\nscratch_dir = "{tmp_path}/s"\n'
+        '[agents.profiles.default]\nbackend = "claude"\nmodel = "m"\n'
+    )
+
+    def locked(*_args: object) -> None:
+        raise DevelopmentLocked(LOCKED)
+
+    monkeypatch.setattr("meridian.adapters.cli.serve.serve", locked)
+    assert main(["serve", "--config", str(path)]) == EXIT_USAGE
+    assert capsys.readouterr().err == f"meridian: {LOCKED}\n"

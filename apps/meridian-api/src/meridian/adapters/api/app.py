@@ -11,6 +11,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from meridian.adapters.api.development import development_router
 from meridian.adapters.api.documents import AppDeps, documents_router, install_error_handlers
 from meridian.adapters.api.settings import (
     SettingsConflict,
@@ -19,6 +20,7 @@ from meridian.adapters.api.settings import (
 )
 from meridian.adapters.api.systems import systems_router
 from meridian.adapters.api.tickets import tickets_router
+from meridian.application.development.service import DevelopmentRefused
 from meridian.application.ports import ScanActive
 from meridian.application.systems.service import ScanRefused
 from meridian.application.tickets.service import TicketsRefused
@@ -103,6 +105,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         # ScanActive is a ValueError: the handler of the nearest class wins, so it is a 409
         @app.exception_handler(ScanActive)
         @app.exception_handler(ScanRefused)
+        @app.exception_handler(DevelopmentRefused)
         @app.exception_handler(TicketsRefused)
         async def _conflict(_: Request, exc: Exception) -> Response:
             return JSONResponse({"detail": str(exc)}, status_code=409)
@@ -110,6 +113,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         app.include_router(settings_router(deps.settings))
         app.include_router(systems_router(deps.systems))
         app.include_router(tickets_router(deps.tickets))
+        app.include_router(development_router(deps.development, deps.operator))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     return app

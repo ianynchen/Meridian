@@ -263,6 +263,11 @@ def test_the_paths(deps: AppDeps) -> None:
         "/systems/{system_id}/scan",
         "/systems/{system_id}/repos/{repo_id}/documents/{doc_id}",
         "/documents/{document_id}/tickets",
+        "/documents/{document_id}/development",
+        "/documents/{document_id}/development/start",
+        "/documents/{document_id}/development/pause",
+        "/documents/{document_id}/development/resume",
+        "/documents/{document_id}/development/runs/{run_id}/again",
     }
 
 

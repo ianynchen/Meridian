@@ -1,0 +1,277 @@
+"""The development run tables (migration 0039) and their store methods."""
+
+import asyncio
+from uuid import UUID, uuid4
+
+import pytest
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.authoring import AuthoringService
+from meridian.application.development.ports import NewEvent, NewRun
+from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+
+STARTED = NewEvent(actor="meridian", kind="started", sha="abc")
+
+
+async def make_tdd(store: MeridianStore, title: str = "Acme") -> UUID:
+    service = AuthoringService(store, load_declaration())
+    doc = await service.create_document(
+        doc_type="prd", title=title, prefix="ACME", brief_problem="p",
+        brief_proposal="q", actor=operator(),
+    )  # fmt: skip
+    return doc.id
+
+
+@pytest.fixture
+async def tdd_id(meridian_store: MeridianStore) -> UUID:
+    return await make_tdd(meridian_store)
+
+
+def new_run(work_order: str, plan_id: UUID | None = None) -> NewRun:
+    return NewRun(
+        plan_id=plan_id or uuid4(), plan_revision_id=uuid4(), component="orders",
+        work_order=work_order, title="T", repo_id=uuid4(), branch=f"meridian/{work_order.lower()}",
+        base_ref="main", tier="standard",
+    )  # fmt: skip
+
+
+async def test_start_makes_a_queue_and_waiting_runs(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    assert await meridian_store.dev_queue(tdd_id) is None
+    runs = [new_run("WO-1"), new_run("WO-2")]
+    made = await meridian_store.start_development(tdd_id, 1, runs)
+    assert [r.work_order for r in made] == ["WO-1", "WO-2"]
+    assert all(r.state == "waiting" and r.tdd_id == tdd_id for r in made)
+    first = made[0]
+    assert (first.tier_start, first.tier_now) == ("standard", "standard")
+    assert (first.plan_id, first.branch, first.base_ref) == (
+        runs[0].plan_id,
+        "meridian/wo-1",
+        "main",
+    )
+    assert first.base_sha is None and first.report is None and first.started_at is None
+    queue = await meridian_store.dev_queue(tdd_id)
+    assert queue is not None and (queue.started_from_wave, queue.paused) == (1, False)
+    assert await meridian_store.dev_runs(tdd_id) == made
+    assert await meridian_store.dev_run(first.id) == first
+    assert await meridian_store.dev_run(uuid4()) is None
+    assert [q.tdd_id for q in await meridian_store.started_queues()] == [tdd_id]
+
+
+async def test_a_second_start_makes_no_second_run(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    one = new_run("WO-1")
+    first = await meridian_store.start_development(tdd_id, 1, [one])
+    await meridian_store.set_paused(tdd_id, True)
+    again = await meridian_store.start_development(tdd_id, 2, [one, new_run("WO-2")])
+    assert again[0].id == first[0].id
+    assert [r.work_order for r in again] == ["WO-1", "WO-2"]
+    assert len(await meridian_store.dev_runs(tdd_id)) == 2
+    queue = await meridian_store.dev_queue(tdd_id)
+    assert queue is not None and (queue.started_from_wave, queue.paused) == (1, False)
+
+
+async def test_a_closed_run_lets_the_work_order_start_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    one = new_run("WO-1")
+    [first] = await meridian_store.start_development(tdd_id, 1, [one])
+    assert await meridian_store.change_run(
+        first.id, "waiting", "closed", NewEvent("human:op", "stopped")
+    )
+    [second] = await meridian_store.start_development(tdd_id, 1, [one])
+    assert second.id != first.id and second.state == "waiting"
+    assert len(await meridian_store.dev_runs(tdd_id)) == 2
+
+
+async def test_two_starts_at_the_same_time_make_one_run(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    one = new_run("WO-1")
+    results = await asyncio.gather(
+        *(meridian_store.start_development(tdd_id, 1, [one]) for _ in range(6))
+    )
+    assert len({r[0].id for r in results}) == 1
+    assert len(await meridian_store.dev_runs(tdd_id)) == 1
+
+
+async def test_a_start_writes_the_event_of_each_run_that_it_makes(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    event = NewEvent("human:op", "started", detail={"wave": 1})
+    one = new_run("WO-1")
+    await asyncio.gather(
+        *(meridian_store.start_development(tdd_id, 1, [one], event) for _ in range(6))
+    )
+    [run] = await meridian_store.dev_runs(tdd_id)
+    assert [(e.actor, e.kind, dict(e.detail)) for e in await meridian_store.dev_events(run.id)] == [
+        ("human:op", "started", {"wave": 1})
+    ]
+    made = await meridian_store.start_development(tdd_id, 1, [one, new_run("WO-2")], event)
+    assert [len(await meridian_store.dev_events(r.id)) for r in made] == [1, 1]
+
+
+async def test_set_paused(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await meridian_store.set_paused(tdd_id, True)
+    queue = await meridian_store.dev_queue(tdd_id)
+    assert queue is not None and queue.paused
+
+
+async def test_take_waiting_takes_the_oldest_and_respects_the_limit(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    other = await make_tdd(meridian_store, "Other")
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1"), new_run("WO-2")])
+    await meridian_store.start_development(other, 1, [new_run("WO-3")])
+    one = await meridian_store.take_waiting(2)
+    two = await meridian_store.take_waiting(2)
+    assert one is not None and two is not None
+    assert (one.work_order, two.work_order) == ("WO-1", "WO-2")
+    assert one.state == "coding" and one.started_at is not None
+    assert await meridian_store.dev_events(one.id) == []
+    # the limit is over all queues
+    assert await meridian_store.take_waiting(2) is None
+    third = await meridian_store.take_waiting(3)
+    assert third is not None and third.work_order == "WO-3"
+    assert await meridian_store.take_waiting(9) is None
+
+
+async def test_take_waiting_skips_a_paused_queue(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    other = await make_tdd(meridian_store, "Other")
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await meridian_store.start_development(other, 1, [new_run("WO-2")])
+    await meridian_store.set_paused(tdd_id, True)
+    taken = await meridian_store.take_waiting(5)
+    assert taken is not None and taken.work_order == "WO-2"
+    assert await meridian_store.take_waiting(5) is None
+
+
+async def test_take_waiting_keeps_started_at_when_set(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    t = await meridian_store.take_waiting(1)
+    assert t is not None and t.started_at is not None
+    assert await meridian_store.change_run(
+        run.id, "coding", "interrupted", NewEvent("meridian", "interrupted")
+    )
+    assert await meridian_store.change_run(
+        run.id, "interrupted", "waiting", NewEvent("human:op", "again")
+    )
+    again = await meridian_store.take_waiting(1)
+    assert again is not None and again.started_at == t.started_at
+
+
+async def test_simultaneous_takers_fill_one_free_slot_once(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await meridian_store.start_development(tdd_id, 1, [new_run(f"WO-{n}") for n in range(8)])
+    taken = await asyncio.gather(*(meridian_store.take_waiting(1) for _ in range(8)))
+    got = [r for r in taken if r is not None]
+    assert len(got) == 1
+    coding = [r for r in await meridian_store.dev_runs(tdd_id) if r.state == "coding"]
+    assert len(coding) == 1
+    # and with two free slots, two takers on different rows
+    taken = await asyncio.gather(*(meridian_store.take_waiting(3) for _ in range(8)))
+    assert len([r for r in taken if r is not None]) == 2
+    assert len({r.id for r in taken if r is not None}) == 2
+
+
+async def test_change_run_moves_the_state_with_fields_and_event(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await meridian_store.take_waiting(1)
+    gap = uuid4()
+    ok = await meridian_store.change_run(
+        run.id, "coding", "coded",
+        NewEvent("agent:m", "commit", sha="h1", detail={"n": 1}),
+        head_sha="h1", base_sha="b0", report={"done": ["x"]}, gap_document_id=gap, tier_now="complex",
+    )  # fmt: skip
+    assert ok
+    row = await meridian_store.dev_run(run.id)
+    assert row is not None
+    assert (row.state, row.head_sha, row.base_sha, row.report) == (
+        "coded",
+        "h1",
+        "b0",
+        {"done": ["x"]},
+    )
+    assert (row.gap_document_id, row.tier_now, row.tier_start) == (gap, "complex", "standard")
+    [event] = await meridian_store.dev_events(run.id)
+    assert (event.actor, event.kind, event.sha, event.detail) == (
+        "agent:m",
+        "commit",
+        "h1",
+        {"n": 1},
+    )
+
+
+async def test_change_run_with_a_wrong_expect_changes_nothing(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert not await meridian_store.change_run(run.id, "coding", "coded", STARTED, head_sha="h")
+    row = await meridian_store.dev_run(run.id)
+    assert row is not None and row.state == "waiting" and row.head_sha is None
+    assert await meridian_store.dev_events(run.id) == []
+
+
+async def test_change_run_refuses_an_unknown_field(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    for bad in ("tdd_id", "created_at", "id = id, state"):
+        with pytest.raises(ValueError, match="no such field"):
+            await meridian_store.change_run(run.id, "waiting", "coding", STARTED, **{bad: "x"})
+    row = await meridian_store.dev_run(run.id)
+    assert row is not None and row.state == "waiting"
+
+
+async def test_events_are_kept_in_order(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await meridian_store.add_event(run.id, NewEvent("agent:m", "commit", sha="a"))
+    await meridian_store.add_event(
+        run.id, NewEvent("meridian", "refused", detail={"why": "git push"})
+    )
+    events = await meridian_store.dev_events(run.id)
+    assert [(e.kind, e.sha, e.detail) for e in events] == [
+        ("commit", "a", {}),
+        ("refused", None, {"why": "git push"}),
+    ]
+
+
+async def test_interrupt_runs_moves_only_the_coding_runs(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await meridian_store.start_development(tdd_id, 1, [new_run(f"WO-{n}") for n in range(3)])
+    a = await meridian_store.take_waiting(5)
+    b = await meridian_store.take_waiting(5)
+    assert a is not None and b is not None
+    assert await meridian_store.interrupt_runs("restart") == 2
+    for run in (a, b):
+        row = await meridian_store.dev_run(run.id)
+        assert row is not None and row.state == "interrupted" and row.stop_reason == "restart"
+        [event] = await meridian_store.dev_events(run.id)
+        assert (event.kind, event.actor, event.detail) == (
+            "interrupted",
+            "meridian",
+            {"reason": "restart"},
+        )
+    assert [r.state for r in await meridian_store.dev_runs(tdd_id)].count("waiting") == 1
+    assert await meridian_store.interrupt_runs("restart") == 0
+
+
+async def test_a_deleted_tdd_takes_its_runs(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await meridian_store.add_event(run.id, STARTED)
+    async with meridian_store.pool.connection() as conn:
+        await conn.execute(meridian_store._q("DELETE FROM {s}.document WHERE id = %s"), (tdd_id,))
+    assert await meridian_store.dev_run(run.id) is None
+    assert await meridian_store.dev_queue(tdd_id) is None

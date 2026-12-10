@@ -1,7 +1,9 @@
 """Git calls for Systems that never wait for a person: no password prompt, no SSH prompt."""
 
 import asyncio
+import contextlib
 import os
+import signal
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -15,10 +17,22 @@ class GitError(Exception):
     """A Git call failed; the message is one line, with no `user:password@` part."""
 
 
-async def _git(*args: str, timeout: float, hide: Sequence[str] = ()) -> str:
+async def _kill(process: asyncio.subprocess.Process) -> None:
+    # git may have ended just now; macOS gives PermissionError for an ended group not yet reaped
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(process.pid, signal.SIGKILL)
+    await process.wait()
+
+
+async def _git(
+    *args: str, timeout: float, hide: Sequence[str] = (), pre: Sequence[str] = ()
+) -> str:
+    """`pre` goes before the subcommand (`-C`, `-c`); `args[0]` is the subcommand."""
     process = await asyncio.create_subprocess_exec(
         "git",
+        *pre,
         *args,
+        start_new_session=True,  # one process group: a kill reaches ssh and the filters too
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -27,9 +41,11 @@ async def _git(*args: str, timeout: float, hide: Sequence[str] = ()) -> str:
     try:
         out, err = await asyncio.wait_for(process.communicate(), timeout)
     except TimeoutError:
-        process.kill()
-        await process.wait()
+        await _kill(process)
         raise GitError(f"git {args[0]} timed out") from None
+    except asyncio.CancelledError:
+        await _kill(process)
+        raise
     if process.returncode != 0:
         # R18: the first line; SSH's own reason comes before Git's generic "fatal: Could not …"
         lines = [x for x in err.decode("utf-8", "replace").splitlines() if x.strip()]

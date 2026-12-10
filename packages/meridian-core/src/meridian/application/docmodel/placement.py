@@ -27,6 +27,14 @@ class Placement:
     system: str | None
     components: list[tuple[str, str, str | None, str | None]]
 
+    def repo_of(self, component: str) -> tuple[str, str | None, str | None]:
+        """The name, the repo and the repo_op of `component`; its id and no repo when the TDD
+        does not have it."""
+        return next(
+            ((n, r, op) for item_id, n, r, op in self.components if item_id == component),
+            (component, None, None),
+        )
+
 
 def _section(doc_type: DocumentType, *fields: str) -> Section | None:
     for section in doc_type.sections:

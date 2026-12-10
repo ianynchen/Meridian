@@ -1389,7 +1389,8 @@ p.cycle-row > a {
     min-width: 7rem;
   }
 
-  .queue-waves td.ticket + .moves button {
+  .queue-waves td.ticket + .moves button,
+  .queue-waves td.dev + .moves button {
     display: block;
     width: 100%;
     margin: 0 0 0.25rem;
@@ -1417,7 +1418,8 @@ td.ticket > a {
 }
 
 .ticket .why,
-.tier .why {
+.tier .why,
+.dev .why {
   display: block;
   color: var(--muted);
   font-size: 0.8125rem;
@@ -2197,6 +2199,13 @@ button.small {
 
 button.small:last-child {
   margin-right: 0;
+}
+
+/* The Development cell: the state tag, the line under it, then "Start again" and its
+   reason when it is off. After `button.small`, so its margin wins. */
+.queue-waves td.dev button.small {
+  display: block;
+  margin: 0.3rem 0 0;
 }
 
 /* The status line takes the focus after Scan now; it is not a control. */

@@ -1,7 +1,7 @@
 """`MeridianStore`: the `DocumentStore` port over psycopg (async) with yoyo migrations."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +15,14 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from yoyo import get_backend, read_migrations
 
+from meridian.application.development.ports import (
+    DevEventRow,
+    DevQueueRow,
+    DevRunRow,
+    NewEvent,
+    NewRun,
+    RunState,
+)
 from meridian.application.ports import (
     ChildExists,
     DocumentInfo,
@@ -125,6 +133,20 @@ def _yoyo_uri(dsn: str, schema: str) -> str:
     query = dict(parse_qsl(parts.query))
     query["schema"] = schema
     return urlunsplit(("postgresql+psycopg", parts.netloc, parts.path, urlencode(query), ""))
+
+
+_DEV_RUN = (
+    "id, tdd_id, plan_id, plan_revision_id, component, work_order, title, repo_id, branch,"
+    " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
+    " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at"
+)
+#: The columns of a run that `change_run` may set; the name goes into SQL, so no other.
+_RUN_FIELDS = frozenset(
+    {
+        "plan_revision_id", "base_sha", "head_sha", "tier_now", "session_id", "report",
+        "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
+    }
+)  # fmt: skip
 
 
 class MeridianStore:
@@ -1311,6 +1333,182 @@ class MeridianStore:
             )
             entries = tuple(QueueEntryRow(**r) for r in await cur.fetchall())
         return QueueRow(tdd_id=tdd_id, entries=entries, **head)
+
+    # -- development runs --------------------------------------------------
+
+    async def start_development(
+        self, tdd_id: UUID, wave: int, runs: Sequence[NewRun], event: NewEvent | None = None
+    ) -> list[DevRunRow]:
+        async with self._tx() as conn:
+            # the upsert takes the queue row lock: a second start waits here until the first commits
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.dev_queue (tdd_id, started_from_wave) VALUES (%s, %s)"
+                    " ON CONFLICT (tdd_id) DO UPDATE SET paused = false"
+                ),
+                (tdd_id, wave),
+            )
+            for r in runs:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.dev_run (id, tdd_id, plan_id, plan_revision_id, component,"
+                        " work_order, title, repo_id, branch, base_ref, state, tier_start, tier_now)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'waiting', %s, %s)"
+                        " ON CONFLICT (tdd_id, plan_id, work_order)"
+                        " WHERE state NOT IN ('merged', 'closed') DO NOTHING RETURNING id"
+                    ),
+                    (
+                        uuid4(), tdd_id, r.plan_id, r.plan_revision_id, r.component, r.work_order,
+                        r.title, r.repo_id, r.branch, r.base_ref, r.tier, r.tier,
+                    ),
+                )  # fmt: skip
+                made = await cur.fetchone()
+                if event is not None and made is not None:  # only a run that this call made
+                    await self._insert_event(conn, made["id"], event)
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_DEV_RUN} FROM {{s}}.dev_run WHERE tdd_id = %s"
+                    " AND state NOT IN ('merged', 'closed') AND (plan_id, work_order)"
+                    " IN (SELECT * FROM unnest(%s::uuid[], %s::text[]))"
+                    " ORDER BY created_at, id"
+                ),
+                (tdd_id, [r.plan_id for r in runs], [r.work_order for r in runs]),
+            )
+            return [DevRunRow(**r) for r in await cur.fetchall()]
+
+    async def dev_queue(self, tdd_id: UUID) -> DevQueueRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT * FROM {s}.dev_queue WHERE tdd_id = %s"), (tdd_id,)
+            )
+            found = await cur.fetchone()
+        return None if found is None else DevQueueRow(**found)
+
+    async def started_queues(self) -> list[DevQueueRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(self._q("SELECT * FROM {s}.dev_queue ORDER BY tdd_id"))
+            return [DevQueueRow(**r) for r in await cur.fetchall()]
+
+    async def set_paused(self, tdd_id: UUID, paused: bool) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q("UPDATE {s}.dev_queue SET paused = %s WHERE tdd_id = %s"),
+                (paused, tdd_id),
+            )
+
+    async def dev_runs(self, tdd_id: UUID) -> list[DevRunRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_DEV_RUN} FROM {{s}}.dev_run WHERE tdd_id = %s ORDER BY created_at, id"
+                ),
+                (tdd_id,),
+            )
+            return [DevRunRow(**r) for r in await cur.fetchall()]
+
+    async def dev_run(self, run_id: UUID) -> DevRunRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_DEV_RUN} FROM {{s}}.dev_run WHERE id = %s"), (run_id,)
+            )
+            found = await cur.fetchone()
+        return None if found is None else DevRunRow(**found)
+
+    async def take_waiting(self, parallel: int) -> DevRunRow | None:
+        async with self._tx() as conn:
+            # The limit is a count over rows, which a row lock cannot hold: one lock for all takers.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
+            )
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.dev_run SET state = 'coding', started_at = COALESCE(started_at, now())"
+                    " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
+                    " WHERE r.state = 'waiting' AND NOT q.paused"
+                    " AND (SELECT count(*) FROM {s}.dev_run WHERE state = 'coding') < %s"
+                    " ORDER BY r.created_at, r.id LIMIT 1)"
+                    f" RETURNING {_DEV_RUN}"
+                ),
+                (parallel,),
+            )
+            found = await cur.fetchone()
+        return None if found is None else DevRunRow(**found)
+
+    async def change_run(
+        self, run_id: UUID, expect: RunState, state: RunState, event: NewEvent, **fields: object
+    ) -> bool:
+        if unknown := set(fields) - _RUN_FIELDS:
+            raise ValueError(f"no such field: {', '.join(sorted(unknown))}")
+        sets = [sql.SQL("state = %s")] + [
+            sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields
+        ]
+        values = [state, *(_json(v) if k == "report" else v for k, v in fields.items())]
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                sql.SQL("UPDATE {s}.dev_run SET {sets} WHERE id = %s AND state = %s").format(
+                    s=self._schema, sets=sql.SQL(", ").join(sets)
+                ),
+                (*values, run_id, expect),
+            )
+            if cur.rowcount == 0:
+                return False
+            await self._insert_event(conn, run_id, event)
+        return True
+
+    async def add_event(self, run_id: UUID, event: NewEvent) -> None:
+        async with self._tx() as conn:
+            await self._insert_event(conn, run_id, event)
+
+    async def _insert_event(self, conn: Conn, run_id: UUID, event: NewEvent) -> None:
+        await conn.execute(
+            self._q(
+                "INSERT INTO {s}.dev_event (run_id, actor, kind, sha, detail)"
+                " VALUES (%s, %s, %s, %s, %s)"
+            ),
+            (run_id, event.actor, event.kind, event.sha, Jsonb(event.detail)),
+        )
+
+    async def dev_events(self, run_id: UUID) -> list[DevEventRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT id, run_id, at, actor, kind, sha, detail FROM {s}.dev_event"
+                    " WHERE run_id = %s ORDER BY id"
+                ),
+                (run_id,),
+            )
+            return [DevEventRow(**r) for r in await cur.fetchall()]
+
+    async def interrupt_runs(self, reason: str) -> int:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "WITH moved AS (UPDATE {s}.dev_run SET state = 'interrupted', stop_reason = %s,"
+                    " ended_at = now()"
+                    " WHERE state = 'coding' RETURNING id)"
+                    " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
+                    " SELECT id, 'meridian', 'interrupted', %s FROM moved"
+                ),
+                (reason, Jsonb({"reason": reason})),
+            )
+            return cur.rowcount
+
+    async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
+        # A session lock on its own connection, out of the pool: the close releases it, also
+        # when the process dies. The key is the schema's: another schema has other runs.
+        conn = await psycopg.AsyncConnection.connect(self._dsn, autocommit=True)
+        try:
+            cur = await conn.execute(
+                "SELECT pg_try_advisory_lock(hashtext(%s))", (f"{self.schema_name}.development",)
+            )
+            row = await cur.fetchone()
+        except BaseException:
+            await conn.close()
+            raise
+        if row is not None and row[0]:
+            return conn.close
+        await conn.close()
+        return None
 
     # -- suggestions -------------------------------------------------------
 

@@ -3,15 +3,20 @@
 import dataclasses
 import re
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tradewind.adapters.claude_backend import ClaudeBackend
+from tradewind.application.ports import TurnContext
 from tradewind.domain.errors import TurnExecutionFailed
+from tradewind.domain.events import Event, TurnCompleted, TurnStarted
 from tradewind.domain.models import (
     ApiKeyAuth,
+    BuiltinTools,
     Denial,
     SessionOptions,
     SubscriptionAuth,
@@ -27,6 +32,7 @@ from meridian.application.assistants.engine import (
     EngineSettings,
     EngineTool,
     WebScope,
+    Workspace,
 )
 from meridian.application.assistants.tradewind_engine import (
     TOOL_CAP,
@@ -35,6 +41,7 @@ from meridian.application.assistants.tradewind_engine import (
     TradewindEngine,
     build_config,
 )
+from meridian.application.assistants.workspace import git_rules
 
 SCHEMA: dict[str, object] = {"type": "object"}
 SID = str(uuid.uuid4())
@@ -565,3 +572,203 @@ async def test_pages_are_the_text_of_each_page_that_the_session_opened(tmp_path:
     session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
     # a page that was read two times has both texts; a failed read is no page
     assert await session.pages() == {"https://e.com/a": "Page A.\nPage A, read again."}
+
+
+# Intent (MERIDIAN-153): a coding session works in the clone of its run, with the engine's own
+# file and shell tools, and it can reach only what the run gives it.
+def _workspace(tmp_path: Path) -> Workspace:
+    run = tmp_path / "runs" / "r1"
+    (run / "repo" / ".git").mkdir(parents=True)
+    (run / "brief.md").write_text("brief")
+    return Workspace(
+        cwd=run / "repo",
+        profile="haiku",
+        writable=(run,),
+        deny_read=(tmp_path / "repos", tmp_path / "runs" / "r2"),
+        allowed_domains=("pypi.org",),
+        env={"GIT_TERMINAL_PROMPT": "0"},
+        base_branch="trunk",
+    )
+
+
+def _coding_settings(tmp_path: Path, **more: Any) -> EngineSettings:
+    return EngineSettings(
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "m"), "haiku": AgentProfile("claude", "h")},
+        **more,
+    )
+
+
+async def _coding_session(engine: TradewindEngine, workspace: Workspace) -> Any:
+    return await engine.open_session(
+        session_id=SID, system_prompt="sp", output_schema=SCHEMA, verb="code", workspace=workspace
+    )
+
+
+async def test_a_workspace_session_gets_the_tools_and_the_limits_of_its_run(
+    tmp_path: Path,
+) -> None:
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    workspace = _workspace(tmp_path)
+    await _coding_session(engine, workspace)
+    (_, options) = fake.ensured[0]
+    assert (options.cwd, options.profile, options.tier) == (workspace.cwd, "haiku", "standard")
+    assert options.builtin == BuiltinTools(
+        tools=("Read", "Edit", "Write", "Glob", "Grep", "Bash"),
+        writable=workspace.writable,
+        deny_read=workspace.deny_read,
+        allowed_domains=("pypi.org",),
+        env_allow=("PATH", "HOME", "USER", "LANG", "LC_*", "TERM", "TZ", "TMPDIR"),
+        env={"GIT_TERMINAL_PROMPT": "0"},
+    )
+    assert options.policy_rules == git_rules("trunk")
+    assert options.tools == [] and options.mcp_servers == [] and options.web is None
+    assert not (tmp_path / "scratch").exists()
+
+
+async def test_a_workspace_session_has_the_six_tools_up_to_the_cap_of_code(
+    tmp_path: Path,
+) -> None:
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    session = await _coding_session(engine, _workspace(tmp_path))
+    broker = fake.ensured[0][1].permission_broker
+    assert isinstance(await broker.decide("WebFetch", {}), Denial)
+    names = ("Read", "Edit", "Write", "Glob", "Grep", "Bash")
+    for n in range(400):
+        assert await broker.decide(names[n % 6], {}) == "allow"
+    assert session.tool_limit_reached is False
+    assert isinstance(await broker.decide("Read", {}), Denial)
+    assert session.tool_limit_reached is True
+
+
+async def test_a_workspace_takes_no_other_tool_and_no_web(tmp_path: Path) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
+    workspace = _workspace(tmp_path)
+    for more in ({"tools": [_TOOL]}, {"web": WebScope("open", "")}):
+        with pytest.raises(ValueError, match="workspace"):
+            await engine.open_session(
+                session_id=SID,
+                system_prompt="sp",
+                output_schema=SCHEMA,
+                workspace=workspace,
+                **more,  # type: ignore[arg-type]
+            )
+    assert fake.ensured == []
+
+
+@pytest.mark.parametrize("fails", [True, False])
+async def test_the_folders_of_a_run_stay_after_a_close_and_after_a_failed_open(
+    tmp_path: Path, fails: bool
+) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
+    workspace = _workspace(tmp_path)
+    before = sorted(tmp_path.rglob("*"))
+    if fails:
+        fake.fail = RuntimeError("boom")
+        with pytest.raises(RuntimeError, match="boom"):
+            await _coding_session(engine, workspace)
+    else:
+        await (await _coding_session(engine, workspace)).close()
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize("delete", [True, False])
+async def test_the_transcript_of_a_workspace_session_follows_the_same_rule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delete: bool
+) -> None:
+    # the session does not get CLAUDE_CONFIG_DIR of Meridian, so its folder is the default one
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "other"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    engine, _ = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
+    engine._settings = _coding_settings(tmp_path, delete_transcripts=delete)
+    workspace = _workspace(tmp_path)
+    session = await _coding_session(engine, workspace)
+    name = re.sub(r"[^A-Za-z0-9]", "-", str(workspace.cwd.resolve()))
+    transcripts = tmp_path / "home" / ".claude" / "projects" / name
+    transcripts.mkdir(parents=True)
+    await session.close()
+    assert transcripts.exists() is not delete
+    assert workspace.cwd.is_dir()
+
+
+async def test_a_clone_with_mcp_servers_still_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Through Tradewind's own scan and turn check, which stops a turn with no right decision;
+    # only the engine is replaced. The agent can change the file between two turns.
+    seen: list[BuiltinTools | None] = []
+
+    async def run(self: ClaudeBackend, ctx: TurnContext) -> AsyncIterator[Event]:
+        seen.append(ctx.builtin)
+        yield TurnStarted(ctx.turn_id)
+        result = _result("completed", "end_turn", {"a": 1})
+        yield TurnCompleted(dataclasses.replace(result, turn_id=ctx.turn_id))
+
+    monkeypatch.setattr(ClaudeBackend, "run", run)
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    workspace = _workspace(tmp_path)
+    session = await _coding_session(engine, workspace)
+    for servers in ("{}", '{"x": {"command": "y"}}'):
+        (workspace.cwd / ".mcp.json").write_text(f'{{"mcpServers": {servers}}}')
+        turn = await session.turn("go")
+        assert turn.ok, turn.reason
+    await engine.aclose()
+    assert [b.tools[-1] for b in seen if b] == ["Bash", "Bash"]
+    assert (workspace.cwd / ".mcp.json").exists()
+
+
+def call(n: str, name: str, result: str, error: bool, **arguments: str) -> list[Any]:
+    return [
+        SimpleNamespace(kind="tool_use", content={"id": n, "name": name, "input": arguments}),
+        SimpleNamespace(
+            kind="tool_result", content={"tool_use_id": n, "content": result, "is_error": error}
+        ),
+    ]
+
+
+async def test_the_refusals_are_what_a_rule_or_the_broker_refused(tmp_path: Path) -> None:
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", None))
+    limit = "tool limit reached; write your answer now"
+    fake.stored = [
+        _recorded("shell", "git commit --amend -m 'a\nb'", "deny"),
+        *call("1", "Bash", "commit only", True, command="git commit --amend -m 'a\nb'"),
+        _recorded("web_search", "q", "allow"),
+        *call("2", "Bash", "Exit code 1\n" + limit, True, command="grep -r limit ."),
+        *call("3", "Read", limit, False, file_path="/w/limit.txt"),
+        *call("4", "Bash", limit, True, command="ls"),
+        *call("5", "Edit", limit, True, file_path="/w/a.py", old_string="a", new_string="b"),
+        *call("6", "Grep", limit, True, pattern="def x", path="/w"),
+        _recorded("file_write", "/w/.git/config", "deny"),
+    ]
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    assert await session.refusals() == [
+        "git commit --amend -m 'a b'",
+        "ls",
+        "/w/a.py",
+        "def x",
+        "/w/.git/config",
+    ]
+
+
+async def test_a_read_that_a_deny_rule_refuses_is_a_refusal(tmp_path: Path) -> None:
+    # Claude Code refuses these itself, with these texts (live check, 2026-12-10)
+    secret = "/w/runs/r2/secret.txt"
+    bash = f"Permission to use Bash with command cat {secret} has been denied."
+    read = (
+        "<tool_use_error>File is in a directory that is denied by your permission settings."
+        "</tool_use_error>"
+    )
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", None))
+    fake.stored = [
+        *call("1", "Bash", bash, True, command=f"cat {secret}"),
+        *call("2", "Read", read, True, file_path=secret),
+        # the OS sandbox's refusal is free text in a command's output: not recorded
+        *call("3", "Bash", "touch: x: Operation not permitted", True, command="touch x"),
+        *call("4", "Bash", "has been denied.", False, command="echo has been denied."),
+    ]
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    assert await session.refusals() == [f"Bash: cat {secret}", f"Read: {secret}"]

@@ -51,10 +51,10 @@ from meridian.application.assistants.prompts import (
     ste_system,
 )
 from meridian.application.assistants.sessions import (
-    _add_usage,
     _built,
     _json,
     _Verb,
+    add_usage,
 )
 from meridian.application.authoring import (
     render_markdown,
@@ -78,7 +78,7 @@ from meridian.application.docmodel import (
     work_order_section,
 )
 from meridian.application.docmodel.integration import integration_work_order_section
-from meridian.application.docmodel.work_orders import TIER_FIELDS
+from meridian.application.docmodel.work_orders import TIER_FIELDS, named_ids
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
     RunRow,
@@ -659,13 +659,7 @@ class _Passes:
                 return f"{type(exc).__name__}: {exc}"
 
         async def session_of(order: Mapping[str, object]) -> list[Mapping[str, object]] | str:
-            named = {
-                str(v) for key in ("builds", "follows", "proof") for v in listed(order.get(key))
-            }
-            # one more step: what its scenarios name (the errors and contract details)
-            named |= {
-                str(v) for i in named & items.keys() for f in items[i].values() for v in listed(f)
-            }
+            named = named_ids(order, items, ("builds", "follows", "proof"))
             full = {blocks[i] for i in named if i in blocks}
             before = [
                 {k: by_id[str(d)].get(k) for k in ("id", "title", "goal", "builds")}
@@ -757,7 +751,7 @@ class _Passes:
                 prompt = first_prompt
                 for _ in range(2):
                     turn = await session.turn(prompt)
-                    _add_usage(tokens, turn.usage)
+                    add_usage(tokens, turn.usage)
                     if not turn.ok or turn.structured_output is None:
                         reason = turn.reason or "no structured output"
                         prompt = spec.retry(reason) + "\n\n" + first_prompt

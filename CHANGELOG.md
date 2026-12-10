@@ -14,7 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - API: `POST /documents/{tdd_id}/queue/tier` sets the owner's tier, and a rebuild keeps it. Each
   queue entry has `tier`, `tier_reason` and `tier_set`.
 - The Plans page: the work queue shows the tier of each work order with its reason, and you can
-  change it there. No run uses it yet (MERIDIAN-153).
+  change it there. The coding run uses it (MERIDIAN-153).
 - The check command of a repo (MERIDIAN-151): after a scan, a proposer (an agent turn, set with
   `SystemsService.set_proposer`) may propose the one command that runs the repo's checks; the
   owner confirms it with `PUT /systems/{id}/repos/{id}/check`. A proposal never changes a
@@ -32,6 +32,44 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `--frozen` or `npm ci`. The stored proposal has no `user:password@` and no local path.
 - A repo shows "proposing the check command" (`check.proposing`) from the saved scan until the
   turn ends; the page reads on, so the proposal appears with no reload.
+- The coding run (MERIDIAN-153). "Start wave N" on the Plans page starts a coding agent for each
+  work order of the wave. The verb is `code` and the agent type is `coder`. The profile comes
+  from the tier. Each agent works test first in its own clone and commits. It never pushes.
+- A wave must be complete before the next one starts. "Start wave N" is for the lowest wave that
+  is not complete.
+- A run is `waiting`, `coding`, `coded`, `stopped`, `failed` or `interrupted`. `coded` means the
+  run waits for the review (MERIDIAN-154). "Start again" continues a stopped, failed or
+  interrupted run in the same clone. Meridian writes the brief again from the current record.
+- A design gap stops the run. Meridian raises one blocking item on the low-level TDD. The
+  owner's answer goes into the next brief.
+- The owner can pause and resume development of a TDD. A restart makes each `coding` run
+  `interrupted`.
+- `meridian.toml` has `[development]`. `work_dir` is an absolute folder outside every Git
+  repository. `parallel` is the number of runs at the same time (default 2). `allowed_domains`
+  are the hosts that the agent can reach (default: the Python, npm and Gradle registries).
+  `[development.coder]` gives a profile for each tier. Each profile has the backend `claude`.
+- The shipped limits of the verb `code` are 60 minutes and 400 tool calls. `[agents.types.coder]`
+  replaces them. The Settings page keeps `[development]`. Edit it in the file only.
+- Migration 0039 adds `dev_queue`, `dev_run` and `dev_event` (the record of each event of a
+  run). Each work order has one run that is not `merged` or `closed`.
+- The clones: each repo has one bare clone,
+  `work_dir/repos/<repo name>-<first 8 of the repo id>.git`. It has only the base branch,
+  fetched by URL. Each run has one full clone, `work_dir/runs/<run id>/repo`, made with
+  `--no-hardlinks`. Beside it are `brief.md`, `report.md`, `record/` (the full low-level TDD,
+  TDD, FRD and PRD) and the caches.
+- The commits use the owner's git identity and `commit.gpgsign=false`. Meridian names the git
+  folder in each command. It reads a clone only when the git config of the clone has only the
+  keys that Meridian and `git clone` write. A repo with submodules, or a tool that writes
+  `core.hooksPath`, makes the run fail with "The git settings of the clone changed."
+- The agent cannot run `git push`, `merge`, `rebase`, `commit --amend`, `reset --hard`,
+  `branch -d`, a checkout of the base branch, `git config` or `gh`. It cannot read the
+  credential folders. It can reach only `allowed_domains`. Each refusal is an event of the run.
+- API: `GET /documents/{tdd_id}/development`, `POST …/development/start`, `…/pause`, `…/resume`
+  and `…/runs/{run_id}/again`. `POST /documents/{tdd_id}/queue/tier` answers 409 "The run has
+  started" for a work order that has a run that is not `merged` or `closed`.
+- The Plans page shows each run: its state, tier and profile, the minutes and commits of a coding
+  run, and the link to the design-gap item. It has "Start wave N", "Pause development" and
+  "Resume development".
 
 ## [0.9.0] - 2026-12-08
 

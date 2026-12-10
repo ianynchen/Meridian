@@ -1,0 +1,170 @@
+"""The coding agent's report (development stage spec, "The report contract"): its schema, the
+code check of a report against the clone, and the cleaning of each text of a run that the
+page shows (pure)."""
+
+import re
+from collections.abc import Collection, Mapping, Sequence
+
+from meridian.application.development.workspace import CloneState
+from meridian.application.systems.model import strip_userinfo
+
+_TEXT: dict[str, object] = {"type": "string"}
+SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["status", "summary", "calls", "tests", "gap"],
+    "properties": {
+        "status": {"enum": ["done", "design_gap"]},
+        "summary": _TEXT,
+        "calls": {"type": "array", "items": _TEXT},
+        "tests": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["scenario", "path", "name"],
+                "properties": {
+                    "scenario": _TEXT,
+                    "path": {
+                        "type": "string",
+                        "description": "The test file, relative to the root of the clone.",
+                    },
+                    "name": _TEXT,
+                },
+            },
+        },
+        "gap": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["missing", "touches", "question"],
+                    "properties": {"missing": _TEXT, "touches": _TEXT, "question": _TEXT},
+                },
+                {"type": "null"},
+            ]
+        },
+    },
+}
+_GAP_FIELDS = ("missing", "touches", "question")
+_SHOWN = 3  # the uncommitted files that a problem names
+
+
+def gap_of(report: Mapping[str, object]) -> dict[str, str] | None:
+    """The three texts of a design gap, or None when one is missing or blank."""
+    gap = report.get("gap")
+    if not isinstance(gap, Mapping):
+        return None
+    texts = {k: gap.get(k) for k in _GAP_FIELDS}
+    if not all(isinstance(t, str) and t.strip() for t in texts.values()):
+        return None
+    return {k: str(t).strip() for k, t in texts.items()}
+
+
+def report_problems(
+    report: Mapping[str, object],
+    state: CloneState,
+    branch: str,
+    proof: Sequence[str],
+    found: Collection[str],
+    clone: Sequence[str],
+) -> list[str]:
+    """What is wrong with `report` and the clone, one line each; [] when nothing is. `proof`:
+    the scenarios of the work order; `found`: the test paths that are files at the head;
+    `clone`: the forms of the clone's root."""
+    problems = []
+    if state.branch != branch:
+        problems.append(
+            f"The clone is on the branch {state.branch or '(none)'}. Go back to the branch"
+            f" {branch} with your commits."
+        )
+    gap = report.get("status") == "design_gap"
+    if not gap and not state.commits:
+        problems.append("The branch has no commit since the base. Commit your work.")
+    if state.dirty:
+        shown = ", ".join(state.dirty[:_SHOWN])
+        more = len(state.dirty) - _SHOWN
+        problems.append(
+            f"These files are not committed: {shown}{f' and {more} more' if more > 0 else ''}."
+            " Commit the finished work or undo it."
+        )
+    if gap:
+        if gap_of(report) is None:
+            problems.append("A design gap needs `gap` with `missing`, `touches` and `question`.")
+        return problems
+    tests = [t for t in _list(report.get("tests")) if isinstance(t, Mapping)]
+    for scenario in proof:
+        entries = [t for t in tests if t.get("scenario") == scenario]
+        if not entries:
+            problems.append(f"`tests` has no entry for the scenario {scenario}.")
+        for entry in entries:
+            path = str(entry.get("path", ""))
+            if in_clone(path, clone) is None:
+                problems.append(
+                    f"The test file {path} of the scenario {scenario} is outside the clone."
+                    " Give its path relative to the root of the clone."
+                )
+            elif path not in found:
+                problems.append(
+                    f"The test file {path} of the scenario {scenario} is not in the last commit."
+                )
+    return problems
+
+
+def in_clone(path: str, clone: Sequence[str]) -> str | None:
+    """`path` relative to the root of the clone (`clone`: the forms of the root): without
+    `./`, and without the root when it is absolute; None when it is outside the clone."""
+    for root in clone:
+        if path.startswith(f"{root}/"):
+            path = path[len(root) + 1 :]
+            break
+    while path.startswith("./"):
+        path = path[2:]
+    if path.startswith(("/", "~")) or ".." in path.split("/"):
+        return None
+    return path
+
+
+def test_paths(report: Mapping[str, object]) -> set[str]:
+    return {str(t.get("path", "")) for t in _list(report.get("tests")) if isinstance(t, Mapping)}
+
+
+def _list(value: object) -> list[object]:
+    return list(value) if isinstance(value, list) else []
+
+
+#: A scheme-less `user:password@`, after `strip_userinfo` took the ones in a URL.
+_USERINFO = re.compile(r"[^\s/:@'\"]+:[^\s/@'\"]+@")
+#: A URL with a host is kept whole; `file:///…` has none, so its path is hidden.
+_URL = r"[A-Za-z][\w+.-]*://(?!/)[^\s'\"]*"
+_BEFORE = r"(?<![\w.~/$-])"  # a path starts a word: `s/a/b/` and `./x` are no paths
+_BODY = r"(?:\\.|[^\s'\";|&<>()`,:=])*"
+#: The top folders of macOS and Linux: in prose (`GET /orders`) only these are local paths.
+_LOCAL = (
+    r"(?:Users|home|private|tmp|var|etc|opt|usr|root|Volumes|Library|Applications|System|mnt"
+    r"|srv|bin|sbin|dev|proc|sys|nix|run|workspace|work|data)(?![\w.-])"
+)
+
+
+def _paths(first: str) -> re.Pattern[str]:
+    quoted = rf"(?<=[\"'])(?:~/|/{first})[^\"'\n]*"
+    bare = rf"{_BEFORE}(?:~/|/{first}){_BODY}"
+    return re.compile(rf"({_URL})|{quoted}|{bare}")
+
+
+_ANY_PATH = _paths(r"(?=[^\s'\"])")
+_LOCAL_PATH = _paths(_LOCAL)
+
+
+def clean(text: str, hide: Sequence[str], *, limit: int | None = 300, prose: bool = False) -> str:
+    """`text` as one line for the page, an event or the store: each text of `hide` (the run
+    folder) as `.`, no `user:password@`, each other local path as `<path>`, at most `limit`
+    characters. With `prose` (an agent's sentence, not a command) only a path under a top
+    folder of the machine is local: `/orders/{id}` stays."""
+    for path in sorted(hide, key=len, reverse=True):
+        text = text.replace(path, ".")
+    text = _USERINFO.sub("", strip_userinfo(text))
+    pattern = _LOCAL_PATH if prose else _ANY_PATH
+    text = pattern.sub(lambda m: m.group(1) or "<path>", text)
+    text = " ".join(text.split())
+    return text if limit is None else text[:limit]

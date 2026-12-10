@@ -806,6 +806,54 @@ class TicketsOut(BaseModel):
     off_reason: str | None  # why "Make tickets" is off
 
 
+class ButtonOut(BaseModel):
+    on: bool
+    why: str | None  # why the press is off
+
+
+class StartButtonOut(BaseModel):
+    wave: int | None  # the lowest wave that is not complete; None when each is
+    on: bool
+    why: str | None
+
+
+class DevelopmentRunOut(BaseModel):
+    """A work order of a wave, or a run that is outside the queue now, with its newest run."""
+
+    plan_id: UUID
+    component: str
+    work_order: str
+    title: str
+    wave: int | None
+    run_id: UUID | None
+    state: (
+        Literal[
+            "waiting", "coding", "coded", "stopped", "failed", "interrupted", "merged", "closed"
+        ]
+        | None
+    )
+    tag: TagOut
+    again: ButtonOut | None  # for a stopped, failed or interrupted run
+    gap_document_id: UUID | None
+    gap_thread_id: UUID | None
+    started_at: datetime | None  # of a coding run: the start of its session (the page's minutes)
+    commits: int  # of a coding run
+
+
+class DevelopmentOut(BaseModel):
+    start: StartButtonOut
+    started_from: int | None  # the wave of the first start; None: not started
+    paused: bool
+    running: int  # the coding runs of all TDDs: the slots are shared
+    waiting: int
+    parallel: int
+    runs: list[DevelopmentRunOut]
+
+
+class StartIn(BaseModel):
+    wave: int
+
+
 class SystemDocumentOut(BaseModel):
     name: str
     markdown: str

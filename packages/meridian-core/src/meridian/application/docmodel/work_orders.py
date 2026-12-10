@@ -26,6 +26,24 @@ TIER_FIELDS = frozenset({"tier", "tier_reason"})
 Item = Mapping[str, object]
 
 
+def named_ids(order: Item, items: Mapping[str, Item], fields: Sequence[str]) -> set[str]:
+    """The ids that a work order names in `fields`, and one step more: each id that a named
+    item of `items` (by id) holds in a field (the errors and contract details of a scenario)."""
+    named = {v for name in fields for v in refs(order, name)}
+    return named | {
+        v for i in named & items.keys() for key in items[i] for v in refs(items[i], key)
+    }
+
+
+#: What the planner writes in `checks` when no document names a command (`plan.md`, step 6).
+_NO_CHECK = "not given"
+
+
+def usable_checks(summary: Item) -> list[str]:
+    """The commands of a plan summary's `checks`, without the "not given" line."""
+    return [c for c in refs(summary, "checks") if c.strip().lower() != _NO_CHECK]
+
+
 def work_order_section(doc_type: DocumentType) -> Section | None:
     """The section of `doc_type` whose items are work orders, or None."""
     for section in doc_type.sections:
