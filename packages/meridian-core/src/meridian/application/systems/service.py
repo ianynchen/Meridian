@@ -442,15 +442,19 @@ class SystemsService:
         raise LookupError(f"No repo {repo_id}")
 
     async def _views(self, system_id: UUID) -> tuple[RepoView, ...]:
+        # the marks on both sides of the rows: a turn that ends or starts during this read (Git
+        # can take seconds) still counts, so the page reads once more and does not stop too early
+        proposing = set(self._proposing)
         repos = await self._store.repos(system_id)
         ids = [repo.id for repo in repos]
         last = await self._store.last_scans(ids)
+        proposing |= self._proposing
         heads = await asyncio.gather(*(_head(repo) for repo in repos))
         documents: dict[UUID, list[DocumentInfo]] = {repo_id: [] for repo_id in ids}
         for doc in await self._store.documents(ids):
             documents[doc.repo_id].append(doc)
         return tuple(
-            self._view(repo, *last[repo.id], *head, tuple(documents[repo.id]))
+            self._view(repo, *last[repo.id], *head, tuple(documents[repo.id]), repo.id in proposing)
             for repo, head in zip(repos, heads, strict=True)
         )
 
@@ -462,6 +466,7 @@ class SystemsService:
         main_now: str | None,
         read_error: str | None,
         documents: tuple[DocumentInfo, ...],
+        proposing: bool,
     ) -> RepoView:
         # a repo whose main cannot be read does not count as needing a scan
         need = None if read_error else need_scan(last_ok, last, main_now, self._version)
@@ -513,7 +518,7 @@ class SystemsService:
             enrich=enrich_text,
             nothing_read=_NOTHING_READ if last_ok and last_ok.modules == 0 else None,
             documents_from=documents_from,
-            check=_check_view(repo, repo.id in self._proposing),
+            check=_check_view(repo, proposing),
         )
 
     async def _button(self, views: Sequence[RepoView]) -> ScanButton:

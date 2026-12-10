@@ -28,7 +28,7 @@ const POLL_MS = 3000;
 
 /** A system (spec "The pages"): its repos, their states and documents, and the one Scan
  * button. The API decides every state and whether Scan is on; the page reads it again
- * every 3 s while a repo is queued or scanning. */
+ * every 3 s while a repo is queued or scanning, or its check command is being proposed. */
 export default function SystemPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();

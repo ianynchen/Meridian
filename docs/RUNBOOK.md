@@ -1637,7 +1637,8 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
   memory); the Scan of a second system is refused while a scan runs. You can leave the page:
   the scan goes on. You cannot remove a repo or delete a system while its scan runs.
 - **The check command** is the one shell line that installs the dependencies and runs the
-  checks of a repo. Meridian runs it in the gate after each coding run. After a scan, one agent
+  checks of a repo. The development stage will run it after each coding run; nothing runs it yet
+  (MERIDIAN-154). After a scan, one agent
   turn (`check-propose`) reads the README, the CI workflows, `CLAUDE.md`, `AGENTS.md`, the
   Makefile, `pyproject.toml` and `package.json`, and proposes the command. Each repo shows one
   state: "confirm the check command" (a proposal waits), "set the check command" (no proposal,

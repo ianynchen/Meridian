@@ -734,14 +734,65 @@ async def test_a_confirmed_repo_stays_confirmed_while_a_new_proposal_runs(
     assert not after.check.proposing and after.check.other
 
 
-async def test_a_repo_that_gets_no_turn_is_never_proposing(
-    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+async def test_a_read_that_overlaps_the_end_of_the_turn_gives_proposing_or_the_proposal(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
-    await service.start_scan(repo.system_id)  # no proposer: no turn
-    await service.wait_idle()
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        started.set()
+        await release.wait()
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await started.wait()
+    real = service_module.remote_head
+
+    async def slow_head(url: str, branch: str, *, timeout: float = 10) -> str:
+        release.set()  # the turn ends while this read waits for Git
+        await service.wait_idle()
+        return await real(url, branch, timeout=timeout)
+
+    monkeypatch.setattr(service_module, "remote_head", slow_head)
     (view,) = (await service.system_detail(repo.system_id)).repos
-    assert not view.check.proposing
+    assert view.check.proposing or view.check.state == "to confirm"
+
+
+@pytest.mark.parametrize("turn", [True, False])
+async def test_the_save_of_a_scan_already_shows_whether_a_turn_follows(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    turn: bool,
+) -> None:
+    files = {"Makefile": "x"}
+    repo = await repo_with_files(service, meridian_store, tmp_path, files)
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    if not turn:  # a proposal for the same files is stored: no new turn
+        stored = {**PROPOSAL, "files_hash": files_hash(list(files.items()))}
+        await meridian_store.propose_check(repo.id, repo.url, stored)
+    seen: list[bool] = []
+    finish = meridian_store.finish_scan
+
+    async def finish_and_read(*args: object, **kwargs: object) -> None:
+        await finish(*args, **kwargs)  # type: ignore[arg-type]
+        (view,) = (await service.system_detail(repo.system_id)).repos
+        seen.append(view.check.proposing)
+
+    monkeypatch.setattr(meridian_store, "finish_scan", finish_and_read)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+    assert seen == [turn]
 
 
 async def test_confirm_check_takes_one_line_and_keeps_the_owner_command(
