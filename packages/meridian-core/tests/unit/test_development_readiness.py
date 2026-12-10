@@ -152,11 +152,14 @@ def test_tags() -> None:
     assert tag(run("waiting"), paused=True) == Tag(
         "none", "waiting for a slot", "Development is paused"
     )
+    # the tier and the profile; the page adds the minutes and the commits (the view has them)
     assert tag(run("coding")) == Tag("work", "coding", "standard")
-    assert tag(run("coding", tier_now="complex"), commits=3) == Tag(
-        "work", "coding", "complex · 3 commits"
+    assert tag(run("coding", tier_now="complex"), profile="opus") == Tag(
+        "work", "coding", "complex · opus"
     )
-    assert tag(run("coding"), commits=1, done=True) == Tag("work", "coding", "standard · 1 commit")
+    assert tag(run("coding"), profile="sonnet", done=True) == Tag(
+        "work", "coding", "standard · sonnet"
+    )
     assert tag(run("coded")) == Tag("work", "coded", "waits for the review")
     for state, text in (("stopped", "The work order left the plan"),
                         ("interrupted", "Meridian stopped")):  # fmt: skip

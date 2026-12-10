@@ -836,6 +836,8 @@ class DevelopmentRunOut(BaseModel):
     again: ButtonOut | None  # for a stopped, failed or interrupted run
     gap_document_id: UUID | None
     gap_thread_id: UUID | None
+    started_at: datetime | None  # of a coding run: the start of its session (the page's minutes)
+    commits: int  # of a coding run
 
 
 class DevelopmentOut(BaseModel):

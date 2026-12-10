@@ -520,6 +520,18 @@ async def test_the_limit_counts_the_runs_of_every_tdd(
     assert {wo: s for wo, (s, _) in states(view).items() if s} == {
         W1: "coding", W1B: "waiting", W3: "waiting",
     }  # fmt: skip
+    # the line of a coding run: its tier and the profile of its session; the session's start
+    coding = next(r for r in view.runs if r.work_order == W1)
+    assert coding.run_id is not None
+    run = await run_of(meridian_store, ready.tdd, W1)
+    session = [e for e in await meridian_store.dev_events(coding.run_id) if e.kind == "started"][-1]
+    profile = {"small": "haiku", "standard": "sonnet", "complex": "opus"}[run.tier_now]
+    assert (coding.tag, coding.started_at, coding.commits) == (
+        Tag("work", "coding", f"{run.tier_now} · {profile}"),
+        session.at,
+        0,
+    )
+    assert all(r.started_at is None for r in view.runs if r.state != "coding")
     gate.set()
     await dev.wait_idle()
     assert {r.work_order: r.state for r in await meridian_store.dev_runs(ready.tdd)} == {

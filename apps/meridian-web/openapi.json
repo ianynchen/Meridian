@@ -779,6 +779,10 @@
               }
             ]
           },
+          "commits": {
+            "title": "Commits",
+            "type": "integer"
+          },
           "component": {
             "title": "Component",
             "type": "string"
@@ -823,6 +827,18 @@
               }
             ],
             "title": "Run Id"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
           },
           "state": {
             "anyOf": [
@@ -879,7 +895,9 @@
           "tag",
           "again",
           "gap_document_id",
-          "gap_thread_id"
+          "gap_thread_id",
+          "started_at",
+          "commits"
         ],
         "title": "DevelopmentRunOut",
         "type": "object"

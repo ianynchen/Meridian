@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  codingLine,
   gapHref,
   polls,
   showDevColumn,
@@ -26,6 +27,8 @@ const row = (r: Partial<Row>): Row => ({
   again: null,
   gap_document_id: null,
   gap_thread_id: null,
+  started_at: null,
+  commits: 0,
   ...r,
 });
 
@@ -189,6 +192,49 @@ describe("tierOff", () => {
     expect(tierOff(v, entry("WO-3", "small"))).toBeNull();
     expect(tierOff(v, entry("WO-4", "small"))).toBeNull();
     expect(tierOff(null, entry("WO-1", "small"))).toBeNull();
+  });
+});
+
+describe("codingLine", () => {
+  const now = Date.parse("2026-12-10T10:12:40Z");
+  const coding = (r: Partial<Row>) =>
+    row({
+      run_id: "r",
+      state: "coding",
+      tag: { kind: "work", text: "coding", why: "small · haiku" },
+      started_at: "2026-12-10T10:00:00Z",
+      ...r,
+    });
+
+  it("gives the tier, the profile and the minutes of the session", () => {
+    expect(codingLine(coding({}), now)).toBe("small · haiku · 12 min");
+  });
+
+  it("puts the commits after the minutes", () => {
+    expect(codingLine(coding({ commits: 1 }), now)).toBe(
+      "small · haiku · 12 min · 1 commit",
+    );
+    expect(codingLine(coding({ commits: 3 }), now)).toBe(
+      "small · haiku · 12 min · 3 commits",
+    );
+  });
+
+  it("says 0 min in the first minute and with a clock a little behind", () => {
+    expect(
+      codingLine(coding({ started_at: "2026-12-10T10:12:50Z" }), now),
+    ).toBe("small · haiku · 0 min");
+  });
+
+  it("gives the API's line alone for a run that does not code", () => {
+    expect(
+      codingLine(
+        row({
+          tag: { kind: "work", text: "coded", why: "waits for the review" },
+        }),
+        now,
+      ),
+    ).toBe("waits for the review");
+    expect(codingLine(row({}), now)).toBeNull();
   });
 });
 

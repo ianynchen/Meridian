@@ -143,11 +143,12 @@ def tag(
     integration: bool = False,
     done: bool = False,
     waits: int | None = None,
-    commits: int = 0,
+    profile: str | None = None,
     paused: bool = False,
 ) -> Tag:
     """The state tag of a work order and the line under it. `waits`: the lowest wave that is
-    not complete, when the work order is in a later one; `commits`: of a coding run."""
+    not complete, when the work order is in a later one; `profile`: of a coding run's session
+    (the page adds its minutes and its commits)."""
     state = None if run is None else run.state
     if state == "merged":
         return Tag("ok", "merged")
@@ -160,8 +161,7 @@ def tag(
     if state == "waiting":
         return Tag("none", "waiting for a slot", "Development is paused" if paused else None)
     if state == "coding":
-        count = f" · {commits} commit{'s' if commits != 1 else ''}" if commits else ""
-        return Tag("work", "coding", f"{run.tier_now}{count}")
+        return Tag("work", "coding", " · ".join(p for p in (run.tier_now, profile) if p))
     if state == "coded":
         return Tag("work", "coded", "waits for the review")
     if state in ("stopped", "failed", "interrupted"):

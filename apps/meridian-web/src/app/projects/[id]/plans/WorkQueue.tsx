@@ -301,7 +301,7 @@ function Waves({
   busy: boolean;
   onMove: (e: Entry, d: Direction) => void;
   onTier: (e: Entry, t: Tier) => Promise<void>;
-  onAgain: (r: DevRow) => void;
+  onAgain: (r: DevRow, pressed: HTMLButtonElement) => void;
 }) {
   const column = !!tickets && showTicketColumn(tickets);
   const devColumn = showDevColumn(dev);
@@ -638,10 +638,10 @@ export function WorkQueue({
     focusAfter(pauseButton); // the same button, now with the other word
   }
 
-  async function onAgain(r: DevRow) {
-    const button = { current: document.activeElement as HTMLButtonElement };
+  async function onAgain(r: DevRow, pressed: HTMLButtonElement) {
     // started: the button goes; refused: it stays, with the reason
-    if (r.run_id) focusAfter(button, !(await dev.again(r.run_id)));
+    if (r.run_id)
+      focusAfter({ current: pressed }, !(await dev.again(r.run_id)));
   }
 
   if (queue === undefined)

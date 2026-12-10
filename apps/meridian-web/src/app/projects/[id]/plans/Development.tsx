@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { gapHref, polls, startLines } from "@/lib/development";
+import { codingLine, gapHref, polls, startLines } from "@/lib/development";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 
@@ -22,14 +22,19 @@ export function useDevelopment(
   setError: (e: string) => void,
 ) {
   const [view, setView] = useState<DevView | null>(null);
+  // each read and press takes a number; only the newest sets the view, so a poll asked
+  // before a press cannot undo it when it answers after it
+  const asked = useRef(0);
 
   // a failed read keeps the last view: the next read tries again
   const read = useCallback(async () => {
+    const n = ++asked.current;
     try {
       const { data, response } = await createApi().GET(
         "/documents/{document_id}/development",
         { params: { path: { document_id: tddId } } },
       );
+      if (n !== asked.current) return;
       if (data) setView(data);
       else if (response.status === 404) setView(null);
     } catch {}
@@ -51,9 +56,10 @@ export function useDevelopment(
   ): Promise<boolean> {
     setBusy(true);
     setError("");
+    const n = ++asked.current;
     try {
       const { data, error } = await call();
-      if (data) setView(data);
+      if (data && n === asked.current) setView(data);
       else {
         setError(errorDetail(error));
         await read(); // the page may be old: the reasons follow the store
@@ -151,7 +157,7 @@ export function DevCell({
 }: {
   row: Row | undefined;
   busy: boolean;
-  onAgain: (r: Row) => void;
+  onAgain: (r: Row, pressed: HTMLButtonElement) => void;
 }) {
   const tagWhy = useId();
   const againWhy = useId();
@@ -161,14 +167,15 @@ export function DevCell({
   const kind =
     row.component === "integration" && row.run_id === null ? "nb" : tag.kind;
   const gap = gapHref(row);
+  const line = codingLine(row, Date.now()); // the minutes at the time of the read
   // an open design gap is the reason of both: the line under the tag says it once
   const same = !!again?.why && again.why === tag.why;
   return (
     <>
       <span className={`tag ${kind}`}>{tag.text}</span>
-      {tag.why && (
+      {line && (
         <span id={tagWhy} className="why">
-          {gap ? <Link href={gap}>{tag.why}</Link> : tag.why}
+          {gap ? <Link href={gap}>{line}</Link> : line}
         </span>
       )}
       {again && (
@@ -180,13 +187,13 @@ export function DevCell({
             aria-describedby={
               again.why ? (same ? tagWhy : againWhy) : undefined
             }
-            onClick={() => onAgain(row)}
+            onClick={(e) => onAgain(row, e.currentTarget)}
           >
             Start again<span className="sr-only"> {row.work_order}</span>
           </button>
           {again.why && !same && (
             <span id={againWhy} className="why">
-              {again.why}.
+              {again.why}
             </span>
           )}
         </>

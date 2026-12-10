@@ -70,6 +70,18 @@ export function tierOff(v: View | null, e: Entry): string | null {
     : null;
 }
 
+/** The line under a work order's tag: the API's line; for a coding run, the minutes of its
+ * session (at `now`, the time of the read) and its commits after it:
+ * "small · haiku · 12 min · 2 commits". */
+export function codingLine(r: Row, now: number): string | null {
+  if (r.state !== "coding" || !r.started_at) return r.tag.why;
+  const min = Math.max(0, Math.floor((now - Date.parse(r.started_at)) / 60000));
+  const commits = r.commits
+    ? ` · ${r.commits} commit${r.commits === 1 ? "" : "s"}`
+    : "";
+  return `${r.tag.why} · ${min} min${commits}`;
+}
+
 /** The design gap's item on the low-level TDD page. */
 export function gapHref(r: Row): string | null {
   return r.gap_document_id && r.gap_thread_id

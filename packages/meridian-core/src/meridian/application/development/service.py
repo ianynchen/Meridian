@@ -110,6 +110,8 @@ class OrderView:
     again: Button | None  # for a stopped, failed or interrupted run
     gap_document_id: UUID | None
     gap_thread_id: UUID | None
+    started_at: datetime | None = None  # of a coding run: the start of its session
+    commits: int = 0  # of a coding run
 
 
 @dataclass(frozen=True)
@@ -239,9 +241,20 @@ class DevelopmentService:
     async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
         """The row of a wave work order with its newest run, or of a run outside the queue."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
-        commits = 0
+        commits, profile, started_at = 0, None, None
         if run is not None and run.state == "coding":
-            commits = sum(e.kind == "commit" for e in await self._store.dev_events(run.id))
+            events = await self._store.dev_events(run.id)
+            commits = sum(e.kind == "commit" for e in events)
+            # the session's own "started" event names the profile it started with; before the
+            # session opens (the clone), the current settings and the run's start
+            session = next(
+                (e for e in reversed(events) if e.kind == "started" and "profile" in e.detail), None
+            )
+            if session is not None:
+                profile, started_at = str(session.detail["profile"]), session.at
+            else:
+                coder = {} if self._job is None else self._job.settings.coder
+                profile, started_at = coder.get(run.tier_now), run.started_at
         wave = None if order is None else order.wave
         later = wave is not None and read.lowest is not None and wave > read.lowest
         shown = tag(
@@ -249,7 +262,7 @@ class DevelopmentService:
             integration=order is not None and order.component == INTEGRATION,
             done=order is not None and order.done,
             waits=read.lowest if later else None,
-            commits=commits,
+            profile=profile,
             paused=paused,
         )
         gap = None if run is None else run.gap_thread_id
@@ -271,6 +284,8 @@ class DevelopmentService:
             again=again,
             gap_document_id=None if run is None else run.gap_document_id,
             gap_thread_id=None if run is None else run.gap_thread_id,
+            started_at=started_at,
+            commits=commits,
         )
 
     # -- the presses

@@ -160,6 +160,15 @@ async def test_a_wave_starts_pauses_and_resumes(
     view = started.json()
     assert view["started_from"] == 1 and view["parallel"] == 1
     assert {r["work_order"] for r in view["runs"] if r["run_id"]} == {ids["w1"], ids["w1b"]}
+    # a coding run gives the page its line: the tier and the profile, the start, the commits
+    for _ in range(100):
+        coding = [r for r in (await client.get(base)).json()["runs"] if r["started_at"]]
+        if coding:
+            break
+        await asyncio.sleep(0.05)
+    assert [(r["state"], r["tag"]["why"], r["commits"]) for r in coding] == [
+        ("coding", "standard · sonnet", 0)
+    ]
 
     assert dev_deps.development is not None
     paused = await client.post(f"{base}/pause")
