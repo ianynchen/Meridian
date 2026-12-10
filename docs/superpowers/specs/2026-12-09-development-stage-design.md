@@ -251,11 +251,14 @@ reads it for what was tried.
 - `Edit` and `Write` do not run in the sandbox. Tradewind's floor refuses them outside the run
   folder and in `.git`.
 - Read deny rules: `~/.config`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`,
-  `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, and `work_dir` outside this run.
+  `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, the mirror clones, and each other run
+  folder that exists when the session starts. (A deny rule on `work_dir` would also deny the run's
+  own folder. So a run can read a run that starts later: the same owner's code, no secret.)
 - The environment: the SDK starts from Meridian's own environment and can only blank variables,
   so Meridian blanks every variable that is not on an allowlist (`PATH`, `HOME`, `LANG`, `LC_*`,
   `TERM`, `TZ`, `TMPDIR`), then sets `GIT_TERMINAL_PROMPT=0` and the caches inside the run folder
-  (`UV_CACHE_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`). So `git push` and `gh`
+  (`UV_CACHE_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`), and `XDG_CONFIG_HOME`
+  in the run folder (else git stops on a `~/.config/git/config` that it may not read). So `git push` and `gh`
   fail even if a rule misses them.
 - Policy rules: Bash calls map to the policy's `shell` action kind with the command text; rules
   deny `git push`, `git merge`, `git rebase`, `git reset --hard`, `git branch -d/-D`, `git config`,
