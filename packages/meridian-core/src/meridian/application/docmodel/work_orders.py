@@ -31,16 +31,17 @@ def named_ids(order: Item, items: Mapping[str, Item], fields: Sequence[str]) -> 
     item of `items` (by id) holds in a field (the errors and contract details of a scenario)."""
     named = {v for name in fields for v in refs(order, name)}
     return named | {
-        v for i in named & items.keys() for held in items[i].values() for v in _strings(held)
+        v for i in named & items.keys() for key in items[i] for v in refs(items[i], key)
     }
 
 
-def _strings(value: object) -> list[str]:
-    return [value] if isinstance(value, str) else [v for v in _seq(value) if isinstance(v, str)]
+#: What the planner writes in `checks` when no document names a command (`plan.md`, step 6).
+_NO_CHECK = "not given"
 
 
-def _seq(value: object) -> Sequence[object]:
-    return value if isinstance(value, list | tuple) else ()
+def usable_checks(summary: Item) -> list[str]:
+    """The commands of a plan summary's `checks`, without the "not given" line."""
+    return [c for c in refs(summary, "checks") if c.strip().lower() != _NO_CHECK]
 
 
 def work_order_section(doc_type: DocumentType) -> Section | None:

@@ -43,6 +43,7 @@ class RunFolder:
     repo: Path
     brief: Path
     report: Path
+    record: Path  # the full documents, for an id that the brief names and does not show
     #: The caches stay in the run folder, and git never asks for a password.
     env: dict[str, str]
 
@@ -68,6 +69,7 @@ class Workspaces:
             repo=root / "repo",
             brief=root / "brief.md",
             report=root / "report.md",
+            record=root / "record",
             env={
                 "UV_CACHE_DIR": str(cache / "uv"),
                 "npm_config_cache": str(cache / "npm"),

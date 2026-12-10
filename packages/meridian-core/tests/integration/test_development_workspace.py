@@ -597,3 +597,8 @@ async def test_a_symlinked_git_folder_is_not_read(ws: Workspaces, origin: Path) 
     (clone / ".git").symlink_to(clone.parent / "real-git")
     with pytest.raises(GitError, match=r"^The git settings of the clone changed\.$"):
         await ws.state(run)
+
+
+def test_the_run_folder_has_a_record_folder_beside_the_brief(ws: Workspaces) -> None:
+    folder = ws.folder(uuid4())
+    assert folder.record == folder.root / "record" and folder.brief.parent == folder.root

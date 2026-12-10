@@ -10,11 +10,12 @@ break a part of the brief."""
 import re
 from collections.abc import Mapping, Sequence
 
-from meridian.application.authoring.render import item_markdown
+from meridian.application.authoring.render import item_lines, render_markdown
 from meridian.application.docmodel.work_orders import (
     TIER_FIELDS,
     named_ids,
     refs,
+    usable_checks,
     work_order_section,
 )
 from meridian.domain.authoring import StoredContent
@@ -27,7 +28,8 @@ _RULES = """\
 - Build test first: write a failing test, see it fail, then write the code.
 - Write one test for each `proof` scenario. It runs the scenario through the real path.
 - Commit your work in the clone. Do not push, do not open a pull request, do not change the branch.
-- When the brief and the code do not say what to build, stop with the status `design_gap`. Do not guess.
+- A gap inside the component (a private name, an internal data shape, a helper): decide, and write the call in `calls`.
+- A gap that touches another component, a contract or a failure path: do not guess. Commit the finished work, then stop with the status `design_gap`.
 - Add to the run report after each commit. End with your answer: `status`, `summary`, `calls`, `tests` and `gap`.\
 """
 
@@ -61,19 +63,32 @@ def brief(
     cited = list(
         dict.fromkeys(r for p in proof if p in design for r in refs(design[p][1], "requirements"))
     )
-    named = named_ids(
-        work_order, {i: v for i, (_, v) in design.items()}, ("builds", "follows", "keeps", "proof")
-    )
+    # the clarifications that the work order keeps are read too: the item that one is about comes in
+    read = {i: v for i, (_, v) in (design | clarifications).items()}
+    named = named_ids(work_order, read, ("builds", "follows", "keeps", "proof"))
     shown = [i for i in design if i in named and i not in proof]  # in the order of the design
+    unheld = [  # what a scenario names in the design, and the design does not hold
+        i
+        for p in proof
+        if p in design
+        for f in design[p][0].fields
+        if f.type == "ref" and _local(f.to)
+        for i in refs(design[p][1], f.name)
+        if i not in design
+    ]
     missing = [
         i for i in (*refs(work_order, "builds"), *refs(work_order, "follows")) if i not in design
     ]
 
     parts = {
-        "Work order": [_fenced(item_markdown(section.item, own))],
-        "Proof": _shown(proof, design),
+        "Work order": [_fenced(item_lines(section.item, own))],
+        "Proof": [*_shown(proof, design), *_not_found(list(dict.fromkeys(unheld)))],
         "Requirements and criteria": _shown(cited, requirements),
-        "Design": [*(_fenced(item_markdown(*design[i])) for i in shown), *_not_found(missing)],
+        "Design": [
+            *(_fenced(item_lines(*design[i])) for i in shown),
+            *_not_found(missing),
+            *_record_note(ancestors),
+        ],
         "Clarifications": _shown(refs(work_order, "keeps"), clarifications),
     }
     parts["Rules of the run"] = [_RULES]
@@ -109,7 +124,7 @@ def _items(
 
 
 def _shown(ids: Sequence[str], held: Mapping[str, tuple[Item, Mapping[str, object]]]) -> list[str]:
-    return [_fenced(item_markdown(*held[i])) if i in held else _not_found([i])[0] for i in ids]
+    return [_fenced(item_lines(*held[i])) if i in held else _not_found([i])[0] for i in ids]
 
 
 def _not_found(ids: Sequence[str]) -> list[str]:
@@ -124,7 +139,7 @@ def _checks(base_branch: str, check_command: str | None, plan: StoredContent) ->
     )
     lines = [f"The base branch: {_code(base_branch)}", command]
     plan_checks = [
-        c for item in plan.structured.get("plan-summary", ()) for c in refs(item, "checks")
+        c for item in plan.structured.get("plan-summary", ()) for c in usable_checks(item)
     ]
     if plan_checks:
         lines.append("The checks of the plan. Run them before you give the status `done`:")
@@ -144,3 +159,31 @@ def _fenced(text: str) -> str:
 def _code(text: str) -> str:
     ticks = "`" * (_longest_run(text) + 1)
     return f"{ticks} {text} {ticks}" if len(ticks) > 1 else f"`{text}`"
+
+
+def _local(to: str | tuple[str, ...] | None) -> bool:
+    """Whether a ref field points into the same document: no target has an ancestor prefix."""
+    return to is not None and not any("." in t for t in ([to] if isinstance(to, str) else to))
+
+
+def _record_note(ancestors: Mapping[str, StoredContent]) -> list[str]:
+    if not ancestors:
+        return []
+    files = ", ".join(f"`{t}.md`" for t in ancestors)
+    note = (
+        f"The full documents are in the folder `record` beside this brief: {files}. When an item"
+        " names an id that this brief does not show, find it there with Grep. They describe the"
+        " whole system: build only this work order."
+    )
+    return [note]
+
+
+def record(
+    declaration: Declaration, titles: Mapping[str, str], ancestors: Mapping[str, StoredContent]
+) -> dict[str, str]:
+    """The files of the folder `record`: each ancestor document in full, by file name. The plan
+    is not here: it holds the other work orders."""
+    return {
+        f"{doc_type}.md": render_markdown(declaration, titles[doc_type], content)
+        for doc_type, content in ancestors.items()
+    }

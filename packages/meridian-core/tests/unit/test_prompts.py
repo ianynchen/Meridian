@@ -577,3 +577,10 @@ def test_the_code_prompts_fill_the_run_facts() -> None:
     assert "The repository: acme/orders" in text and "`meridian/wo-1`" in text
     assert "`/r/brief.md`" in text and "`/r/report.md`" in text and "origin/main..HEAD" in text
     assert "$" not in text
+
+
+def test_the_code_system_prompt_names_the_record_folder() -> None:
+    from meridian.application.assistants.prompts import code_system
+
+    assert "folder `record` beside the brief" in code_system()
+    assert "neither the brief nor the record" in code_system()
