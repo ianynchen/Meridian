@@ -17,6 +17,7 @@ import {
   builtLine,
   builtStatus,
   confirmLines,
+  tierNote,
   waitingLines,
   waveHeader,
   woRange,
@@ -28,8 +29,10 @@ type Entry = components["schemas"]["QueueEntryOut"];
 type Preview = components["schemas"]["QueuePreviewOut"];
 type Tickets = components["schemas"]["TicketsOut"];
 type Direction = "earlier" | "later";
+type Tier = components["schemas"]["TierIn"]["tier"];
 
 const POLL_MS = 3000;
+const TIERS: Tier[] = ["small", "standard", "complex"];
 
 /** "Earlier" or "Later": off when the API refuses the move, with its reason as the title
  * and the accessible description. */
@@ -64,6 +67,53 @@ function MoveButton({
         </span>
       )}
     </>
+  );
+}
+
+/** The tier of a work order as a choice, then the plan's reason or "set by you". */
+function TierLine({
+  entry,
+  tier,
+  busy,
+  onTier,
+}: {
+  entry: Entry;
+  tier: Tier;
+  busy: boolean;
+  onTier: (e: Entry, t: Tier) => Promise<void>;
+}) {
+  // the owner's choice while its request runs, so the control does not jump back
+  const [picked, setPicked] = useState<Tier | null>(null);
+  const select = useRef<HTMLSelectElement>(null);
+  const note = tierNote(entry);
+
+  async function onPick(next: Tier) {
+    setPicked(next);
+    await onTier(entry, next);
+    setPicked(null);
+    // a disabled control loses the focus: give it back, if the owner did not go elsewhere
+    setTimeout(() => {
+      if (document.activeElement === document.body) select.current?.focus();
+    });
+  }
+
+  return (
+    <div className="tier">
+      <select
+        ref={select}
+        aria-label={`Tier of ${entry.work_order}`}
+        value={picked ?? tier}
+        disabled={busy}
+        onChange={(ev) => onPick(ev.target.value as Tier)}
+      >
+        {TIERS.map((t) => (
+          <option key={t}>{t}</option>
+        ))}
+      </select>
+      {note && (
+        <span className={entry.tier_set ? "tag moved" : "why"}>{note}</span>
+      )}
+    </div>
   );
 }
 
@@ -218,11 +268,13 @@ function Waves({
   tickets,
   busy,
   onMove,
+  onTier,
 }: {
   queue: Queue;
   tickets: Tickets | null;
   busy: boolean;
   onMove: (e: Entry, d: Direction) => void;
+  onTier: (e: Entry, t: Tier) => Promise<void>;
 }) {
   const column = !!tickets && showTicketColumn(tickets);
   const byOrder = new Map(
@@ -261,6 +313,14 @@ function Waves({
                     {" "}
                     <span className="tag moved">moved by you</span>
                   </>
+                )}
+                {e.tier && (
+                  <TierLine
+                    entry={e}
+                    tier={e.tier}
+                    busy={busy}
+                    onTier={onTier}
+                  />
                 )}
               </th>
               <td data-label="Component">{e.component_name}</td>
@@ -462,14 +522,9 @@ export function WorkQueue({
     }
   }
 
-  async function onMove(e: Entry, direction: Direction) {
-    const moved = await act(() =>
-      createApi().POST("/documents/{document_id}/queue/move", {
-        params: { path: { document_id: tddId } },
-        body: { work_order: e.work_order, plan_id: e.plan_id, direction },
-      }),
-    );
-    if (moved) return;
+  /** A change of one work order: a move or a tier. */
+  async function change(call: Parameters<typeof act>[0]) {
+    if (await act(call)) return;
     // refused: the queue may have changed in another tab; the refusal stays shown
     createApi()
       .GET("/documents/{document_id}/queue", {
@@ -477,6 +532,24 @@ export function WorkQueue({
       })
       .then(({ data }) => data && setQueue(data))
       .catch(() => undefined);
+  }
+
+  function onMove(e: Entry, direction: Direction) {
+    return change(() =>
+      createApi().POST("/documents/{document_id}/queue/move", {
+        params: { path: { document_id: tddId } },
+        body: { work_order: e.work_order, plan_id: e.plan_id, direction },
+      }),
+    );
+  }
+
+  function onTier(e: Entry, tier: Tier) {
+    return change(() =>
+      createApi().POST("/documents/{document_id}/queue/tier", {
+        params: { path: { document_id: tddId } },
+        body: { work_order: e.work_order, plan_id: e.plan_id, tier },
+      }),
+    );
   }
 
   function onCancel() {
@@ -586,9 +659,16 @@ export function WorkQueue({
             <>
               <p className="lead">
                 A wave starts when the waves before it are done. The work orders
-                of one wave can run at the same time.
+                of one wave can run at the same time. The tier sets the model
+                that starts a work order.
               </p>
-              <Waves queue={queue} tickets={view} busy={busy} onMove={onMove} />
+              <Waves
+                queue={queue}
+                tickets={view}
+                busy={busy}
+                onMove={onMove}
+                onTier={onTier}
+              />
             </>
           )}
           {lines.length > 0 && (

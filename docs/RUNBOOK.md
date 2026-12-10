@@ -1307,7 +1307,7 @@ is one pull request. The design is `docs/components/plan.md`.
   column "In a cycle". On a phone, the page is a list grouped by step.
 - **The work queue.** The Plans page has a section "Work queue" after "Before the work can
   start". It puts the work orders of the ratified plans of one TDD in one order. It is code
-  only: it costs no agent budget. It changes only when you press a button (a build or a move);
+  only: it costs no agent budget. It changes only by your act (a build, a move or a tier);
   a read adds only the out-of-date notices.
   - **Build.** "Build the work queue" first asks in the page (not a modal): "Build the work
     queue now?", "N of M components have a ratified plan. These are not in the queue:" with
@@ -1347,6 +1347,13 @@ is one pull request. The design is `docs/components/plan.md`.
     in another tab says "The queue was rebuilt. Reload the page."; the page then reads the
     queue again. A work order moved back to its computed wave (Later, then Earlier) loses the
     tag.
+  - **Tier.** Under its title, each component work order has its tier: `small`, `standard` or
+    `complex`. The tier sets the model that starts the work order. The plan gives the tier and
+    its reason, which shows after it; with no tier in the plan it is `standard`, with no reason.
+    To change it, choose another tier in the list: the tag "set by you" takes the place of the
+    reason. Choose the plan's tier again to remove the tag. A rebuild keeps your choice while
+    the work order is in the queue. A tier never changes a wave. An integration work order has
+    no tier. A refused change shows its reason, and the page then reads the queue again.
   - **Rebuild.** "Rebuild the work queue" asks the same question. A moved work order keeps its
     wave if the three move rules still allow it; else it takes its computed wave and the page
     says so: `<WO id> went back to wave 2: <reason>` (`the plans put it there` when its kept

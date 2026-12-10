@@ -1374,6 +1374,17 @@ p.cycle-row > a {
   }
 }
 
+/* Between a phone and a desk the first column takes the spare width, for the tier's reason. */
+@media (min-width: 48rem) and (max-width: 63.99rem) {
+  .queue-waves tbody tr:not(.wave) > th {
+    width: 100%;
+  }
+
+  .queue-waves thead th:last-child {
+    min-width: 0;
+  }
+}
+
 .queue-waves .moves {
   min-width: 0;
   text-align: right;
@@ -1394,14 +1405,38 @@ td.ticket > a {
   font: 600 0.78rem / 1.4 var(--mono);
 }
 
-.ticket .why {
+.ticket .why,
+.tier .why {
   display: block;
   color: var(--muted);
   font-size: 0.8125rem;
   white-space: normal;
 }
 
-/* Moved by the owner: the accent of an action, not a state colour. */
+/* The tier under the title, quieter than it: a small control, then the plan's reason. */
+.queue-waves .tier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.5rem;
+  margin-top: 0.25rem;
+  font-weight: 400;
+}
+
+.queue-waves .tier select {
+  flex: none;
+  padding: 0.15rem 0.3rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+/* In a narrow cell the reason goes under the control, not in a thin column beside it. */
+.tier .why {
+  flex: 1 1 12rem;
+}
+
+/* Moved or set by the owner: the accent of an action, not a state colour. */
 .tag.moved {
   box-shadow: inset 0 0 0 1px var(--accent);
   color: var(--accent-strong);

@@ -3,6 +3,7 @@ import { workOrderParts } from "./needs";
 
 type Queue = components["schemas"]["QueueOut"];
 type Wave = components["schemas"]["WaveOut"];
+type Entry = components["schemas"]["QueueEntryOut"];
 type Preview = components["schemas"]["QueuePreviewOut"];
 type Reason = components["schemas"]["NotInQueueOut"]["reason"];
 
@@ -45,6 +46,12 @@ function byReason(
 export function waveHeader(w: Wave): string {
   const k = w.entries.length;
   return `${plural(k, "work order", "work orders")}${k > 1 ? ", can run at the same time" : ""}`;
+}
+
+/** What the page shows after a work order's tier: that the owner set it, else the plan's
+ * reason, else nothing. */
+export function tierNote(e: Entry): string {
+  return e.tier_set ? "set by you" : (e.tier_reason ?? "");
 }
 
 /** Work-order ids as one short line: a run of three or more by its ends, and an id with the

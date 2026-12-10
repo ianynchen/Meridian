@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `tier_reason` and `tier_set` to `work_queue_entry`; a component row made before is `standard`.
 - API: `POST /documents/{tdd_id}/queue/tier` sets the owner's tier, and a rebuild keeps it. Each
   queue entry has `tier`, `tier_reason` and `tier_set`.
+- The Plans page: the work queue shows the tier of each work order with its reason, and you can
+  change it there.
 
 ## [0.9.0] - 2026-12-08
 
