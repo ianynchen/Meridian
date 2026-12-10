@@ -679,6 +679,15 @@ class RepoRowOut(BaseModel):
     url: str
     branch: str
     issues_url: str | None
+    check_command: str | None  # the one the owner confirmed
+    check_proposed: dict[str, object] | None  # the agent's: command, has_ci, why, unsure | error
+    has_ci: bool | None
+    check_confirmed_at: datetime | None
+
+
+class CheckIn(BaseModel):
+    command: str  # one line
+    has_ci: bool
 
 
 class TagOut(BaseModel):
@@ -712,6 +721,13 @@ class SystemDocumentInfoOut(BaseModel):
     size: int  # bytes of the Markdown
 
 
+class CheckOut(BaseModel):
+    state: Literal["confirmed", "to confirm", "not set", "proposing"]
+    tag: TagOut
+    other: bool  # the confirmed command differs from the proposed one
+    proposing: bool  # the agent turn of the last scan runs: the page reads on
+
+
 class RepoOut(RepoRowOut):
     main_now: str | None
     read_error: str | None
@@ -725,6 +741,7 @@ class RepoOut(RepoRowOut):
     enrich: str | None
     nothing_read: str | None
     documents_from: str | None  # the short commit of the documents when main is newer
+    check: CheckOut
 
 
 class ScanButtonOut(BaseModel):

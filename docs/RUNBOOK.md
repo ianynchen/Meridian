@@ -503,7 +503,7 @@ does. One table for a type sets the profile and the limits of all its verbs:
 | `editor` | `revise`, `plan-fix` |
 | `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete` |
 | `recorder` | `decisions`, `explain`, `owner_brief` |
-| `researcher` | `describe`, `lookup`, `research`, `research-skip` |
+| `researcher` | `describe`, `lookup`, `research`, `research-skip`, `check-propose` |
 
 ```toml
 [agents.types.designer]
@@ -1636,6 +1636,21 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
   stay. "Scan now" queues them. Meridian scans one repo at a time (a JVM build uses much
   memory); the Scan of a second system is refused while a scan runs. You can leave the page:
   the scan goes on. You cannot remove a repo or delete a system while its scan runs.
+- **The check command** is the one shell line that installs the dependencies and runs the
+  checks of a repo. The development stage will run it after each coding run; nothing runs it yet
+  (MERIDIAN-154). After a scan, one agent
+  turn (`check-propose`) reads the README, the CI workflows, `CLAUDE.md`, `AGENTS.md`, the
+  Makefile, `pyproject.toml` and `package.json`, and proposes the command. Each repo shows one
+  state: "confirm the check command" (a proposal waits), "set the check command" (no proposal,
+  or it failed; the reason is under the tag), "proposing the check command" (the turn runs;
+  the page reads on) and "check command confirmed". Press "Check command" to edit the line
+  and to tick whether the repo has CI on pull requests, then "Confirm". Only you confirm a
+  command. A later proposal never changes it: the page shows "The last scan proposes" with
+  "Use it". A new repo URL clears the command and the proposal. A scan with the same check
+  files makes no new turn, except after an error.
+  - **A limit:** a repo gets a proposal only with a scan, and Scan is off while every repo is
+    current. A repo that was current before this version, and a repo whose proposal failed,
+    get a proposal at the next scan after main moves. Until then, type the command yourself.
 - **What a repo shows after a scan:**
   - "Dependencies not installed: <line>": the install failed. The scan went on without it,
     so the documents miss the calls into libraries.

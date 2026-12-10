@@ -19,6 +19,7 @@ from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
 from meridian.adapters.integrations.github import GitHubTracker
 from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -313,6 +314,18 @@ async def test_a_settings_save_gives_systems_the_new_sextant(
         detail = await deps.systems.system_detail(system.id)
         assert detail.sextant_version == "9.9.9"
         assert deps.systems._time_cap == 900  # the next scan's cap, with no restart
+
+
+async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    async with AsyncExitStack() as stack:
+        deps, made = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+        )
+        assert deps.systems is not None
+        proposer = deps.systems._proposer
+        assert isinstance(proposer, CheckProposer) and proposer._engine is made[1]
 
 
 GITHUB = IssuesTarget("github", "github.com", "github.com/acme/api", owner="acme", repo="api")

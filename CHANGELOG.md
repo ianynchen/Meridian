@@ -4,6 +4,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- The check command of a repo (MERIDIAN-151): after a scan, a proposer (an agent turn, set with
+  `SystemsService.set_proposer`) may propose the one command that runs the repo's checks; the
+  owner confirms it with `PUT /systems/{id}/repos/{id}/check`. A proposal never changes a
+  confirmed command, and a failed proposal never fails the scan. The scan reads the check files
+  (`README*`, workflows, `CLAUDE.md`, `AGENTS.md`, `Makefile`, `pyproject.toml`, `package.json`)
+  from the clone, follows no symlink and cuts each text at 20,000 characters. Migration 0037
+  adds `check_command`, `check_proposed`, `has_ci` and `check_confirmed_at` to `system_repo`; a
+  new repo URL clears them. `RepoOut` gains these fields and `check`. The system's page shows
+  each repo's check command with its state; "Check command" opens a form to edit and confirm it.
+- The verb `check-propose` (agent type `researcher`, a session verb: a profile name only) is the
+  proposer. One turn with no tools and no web, 300 s, one repair turn for a command of more
+  than one line. The same check files as the last good proposal make no new turn (a failed one
+  is tried again). The scan also names each lock file at the root (`uv.lock`, `poetry.lock`,
+  `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`) with no text, so the agent can use
+  `--frozen` or `npm ci`. The stored proposal has no `user:password@` and no local path.
+- A repo shows "proposing the check command" (`check.proposing`) from the saved scan until the
+  turn ends; the page reads on, so the proposal appears with no reload.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

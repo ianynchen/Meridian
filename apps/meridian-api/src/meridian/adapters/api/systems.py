@@ -11,6 +11,8 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 
 from meridian.adapters.api.schemas import (
+    CheckIn,
+    CheckOut,
     ErrorOut,
     RepoIn,
     RepoLastScanOut,
@@ -72,6 +74,7 @@ def _repo(view: RepoView) -> RepoOut:
         enrich=view.enrich,
         nothing_read=view.nothing_read,
         documents_from=view.documents_from,
+        check=CheckOut.model_validate(view.check, from_attributes=True),
     )
 
 
@@ -121,6 +124,11 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
         row = await need().update_repo(
             system_id, repo_id, body.url, body.branch, body.issues_url, body.name
         )
+        return RepoRowOut.model_validate(row, from_attributes=True)
+
+    @router.put("/{system_id}/repos/{repo_id}/check", summary="Confirm a repo's check command")
+    async def confirm_check(system_id: UUID, repo_id: UUID, body: CheckIn) -> RepoRowOut:
+        row = await need().confirm_check(system_id, repo_id, body.command, body.has_ci)
         return RepoRowOut.model_validate(row, from_attributes=True)
 
     @router.delete("/{system_id}/repos/{repo_id}", status_code=204, summary="Remove a repo")

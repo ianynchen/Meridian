@@ -258,6 +258,7 @@ def test_the_paths(deps: AppDeps) -> None:
         "/systems/{system_id}",
         "/systems/{system_id}/repos",
         "/systems/{system_id}/repos/{repo_id}",
+        "/systems/{system_id}/repos/{repo_id}/check",
         "/systems/{system_id}/scan",
         "/systems/{system_id}/repos/{repo_id}/documents/{doc_id}",
         "/documents/{document_id}/tickets",

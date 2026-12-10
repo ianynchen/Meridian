@@ -1525,13 +1525,40 @@ class MeridianStore:
             try:
                 cur = await conn.execute(
                     self._q(
-                        "UPDATE {s}.system_repo SET url = %s, branch = %s, issues_url = %s, name = %s"
+                        "UPDATE {s}.system_repo SET url = %s, branch = %s, issues_url = %s, name = %s,"
+                        # the check fields belong to the old URL: the right side sees the old row
+                        " check_command = CASE WHEN url = %s THEN check_command END,"
+                        " check_proposed = CASE WHEN url = %s THEN check_proposed END,"
+                        " has_ci = CASE WHEN url = %s THEN has_ci END,"
+                        " check_confirmed_at = CASE WHEN url = %s THEN check_confirmed_at END"
                         " WHERE id = %s RETURNING " + _REPO_COLS
                     ),
-                    (url, branch, issues_url, name, repo_id),
+                    (url, branch, issues_url, name, url, url, url, url, repo_id),
                 )
             except psycopg.errors.UniqueViolation as exc:
                 raise NameTaken(url) from exc
+            if (found := await cur.fetchone()) is None:
+                raise LookupError(f"no repo {repo_id}")
+            return RepoRow(**found)
+
+    async def propose_check(self, repo_id: UUID, url: str, proposed: dict[str, object]) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q(
+                    "UPDATE {s}.system_repo SET check_proposed = %s WHERE id = %s AND url = %s"
+                ),
+                (_json(proposed), repo_id, url),
+            )
+
+    async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.system_repo SET check_command = %s, has_ci = %s,"
+                    " check_confirmed_at = now() WHERE id = %s RETURNING " + _REPO_COLS
+                ),
+                (command, has_ci, repo_id),
+            )
             if (found := await cur.fetchone()) is None:
                 raise LookupError(f"no repo {repo_id}")
             return RepoRow(**found)
@@ -1797,7 +1824,10 @@ _TICKET_COLS = (
     " state, error, plan_revision_id, made_at, removed_noted_at, blocked_by_done, left_open"
 )
 _SYSTEM_COLS = "id, name, issues_url, created_at"
-_REPO_COLS = "id, system_id, name, url, branch, issues_url, position"
+_REPO_COLS = (
+    "id, system_id, name, url, branch, issues_url, position,"
+    " check_command, check_proposed, has_ci, check_confirmed_at"
+)
 _SCAN_COLS = (
     "id, repo_id, state, commit, sextant_version, started_at, finished_at, error, modules,"
     " enrich, install_error"

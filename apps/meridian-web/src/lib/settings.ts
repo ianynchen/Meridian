@@ -178,6 +178,10 @@ const VERB_INFO: Record<string, Info> = {
     name: "Owner brief",
     help: "Writes the short brief of a TDD or a low-level TDD for you.",
   },
+  "check-propose": {
+    name: "Check propose",
+    help: "Proposes the command that runs the checks of a repo, after a scan.",
+  },
   research: {
     name: "Research",
     help: "Researches the subjects of a PRD or a TDD before its first draft.",
