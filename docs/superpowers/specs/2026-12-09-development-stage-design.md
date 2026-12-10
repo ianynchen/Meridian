@@ -287,14 +287,16 @@ reads it for what was tried.
 - `Edit` and `Write` do not run in the sandbox. Tradewind's floor refuses them outside the run
   folder and in `.git`.
 - Read deny rules: `~/.config`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`,
-  `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, the mirror clones, and each other run
+  `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`,
+  `~/.kube`, `~/.gnupg`, `~/.pgpass`, the mirror clones, and each other run
   folder that exists when the session starts. (A deny rule on `work_dir` would also deny the run's
   own folder. So a run can read a run that starts later: the same owner's code, no secret.)
 - The environment: the SDK starts from Meridian's own environment and can only blank variables,
   so Meridian blanks every variable that is not on an allowlist (`PATH`, `HOME`, `USER`, `LANG`,
   `LC_*`, `TERM`, `TZ`, `TMPDIR`; without `USER` Claude Code does not find its sign-in), then
   sets `GIT_TERMINAL_PROMPT=0` and the caches inside the run folder
-  (`UV_CACHE_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`), and `XDG_CONFIG_HOME`
+  (`UV_CACHE_DIR`, `UV_TOOL_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`, and
+  Maven's local repository through `MAVEN_OPTS=-Dmaven.repo.local=…`), and `XDG_CONFIG_HOME`
   in the run folder (else git stops on a `~/.config/git/config` that it may not read). So `git push` and `gh`
   fail even if a rule misses them.
 - Policy rules: Bash calls map to the policy's `shell` action kind with the command text; rules
@@ -311,7 +313,7 @@ reads it for what was tried.
 
 **The report contract** (structured output): `status` (`done`, `design_gap`), `summary`,
 `calls` (design calls inside the component, one line each), `tests` (for each `proof` scenario: the
-test's path and name), `gap` (when `design_gap`: what is missing, which component, contract or
+test's path, relative to the root of the clone, and its name), `gap` (when `design_gap`: what is missing, which component, contract or
 failure path it touches, and the question for the TDD).
 
 **A design gap.** Meridian raises one item that gates ratification on the low-level TDD through
@@ -510,7 +512,11 @@ hatch with "not built yet" for integration work orders.
 ## Restart
 
 `meridian serve` start: each run in `coding`, `review`, `gate` or `fixing` becomes `interrupted`
-(its clone and branch stay). A run in `pr_review` reviews its head again. Runs in `pr_open`,
+(its clone and branch stay). Before that, serve takes a Postgres advisory lock for development (one
+session lock, keyed by the schema, on its own connection, released at the stop). A second serve on
+the same database does not get it: it changes no run and stops with "Another meridian serve uses
+this database: development does not start here." A session that finds its run is no longer
+`coding` when it opens ends with no write. A run in `pr_review` reviews its head again. Runs in `pr_open`,
 `checking`, `passes` or `has_issues` go back to polling. "Start again" continues from the recorded
 state.
 

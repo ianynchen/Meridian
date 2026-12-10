@@ -83,6 +83,14 @@ async def test_prepare_makes_the_branch_base_and_identity(ws: Workspaces, origin
     assert (ws._work_dir / "repos" / f"app-{str(repo.id)[:8]}.git").is_dir()
 
 
+def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspaces) -> None:
+    # the sandbox lets a command write only in the run folder (live check: `uvx` and `mvn`)
+    folder = ws.folder(uuid4())
+    cache = folder.root / "cache"
+    assert folder.env["UV_TOOL_DIR"] == str(cache / "uv-tools")
+    assert folder.env["MAVEN_OPTS"] == f"-Dmaven.repo.local={cache / 'm2'}"
+
+
 async def test_no_identity_fails(ws: Workspaces, origin: Path, owner_config: Path) -> None:
     owner_config.write_text("")
     repo = make_repo(origin)

@@ -1,7 +1,7 @@
 """`MeridianStore`: the `DocumentStore` port over psycopg (async) with yoyo migrations."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -1492,6 +1492,23 @@ class MeridianStore:
                 (reason, Jsonb({"reason": reason})),
             )
             return cur.rowcount
+
+    async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
+        # A session lock on its own connection, out of the pool: the close releases it, also
+        # when the process dies. The key is the schema's: another schema has other runs.
+        conn = await psycopg.AsyncConnection.connect(self._dsn, autocommit=True)
+        try:
+            cur = await conn.execute(
+                "SELECT pg_try_advisory_lock(hashtext(%s))", (f"{self.schema_name}.development",)
+            )
+            row = await cur.fetchone()
+        except BaseException:
+            await conn.close()
+            raise
+        if row is not None and row[0]:
+            return conn.close
+        await conn.close()
+        return None
 
     # -- suggestions -------------------------------------------------------
 

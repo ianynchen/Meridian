@@ -721,15 +721,16 @@ async def test_a_clone_with_mcp_servers_still_runs(
     assert (workspace.cwd / ".mcp.json").exists()
 
 
-async def test_the_refusals_are_what_a_rule_or_the_broker_refused(tmp_path: Path) -> None:
-    def call(n: str, name: str, result: str, error: bool, **arguments: str) -> list[Any]:
-        return [
-            SimpleNamespace(kind="tool_use", content={"id": n, "name": name, "input": arguments}),
-            SimpleNamespace(
-                kind="tool_result", content={"tool_use_id": n, "content": result, "is_error": error}
-            ),
-        ]
+def call(n: str, name: str, result: str, error: bool, **arguments: str) -> list[Any]:
+    return [
+        SimpleNamespace(kind="tool_use", content={"id": n, "name": name, "input": arguments}),
+        SimpleNamespace(
+            kind="tool_result", content={"tool_use_id": n, "content": result, "is_error": error}
+        ),
+    ]
 
+
+async def test_the_refusals_are_what_a_rule_or_the_broker_refused(tmp_path: Path) -> None:
     engine, fake = _engine(tmp_path, _result("completed", "end_turn", None))
     limit = "tool limit reached; write your answer now"
     fake.stored = [
@@ -751,3 +752,23 @@ async def test_the_refusals_are_what_a_rule_or_the_broker_refused(tmp_path: Path
         "def x",
         "/w/.git/config",
     ]
+
+
+async def test_a_read_that_a_deny_rule_refuses_is_a_refusal(tmp_path: Path) -> None:
+    # Claude Code refuses these itself, with these texts (live check, 2026-12-10)
+    secret = "/w/runs/r2/secret.txt"
+    bash = f"Permission to use Bash with command cat {secret} has been denied."
+    read = (
+        "<tool_use_error>File is in a directory that is denied by your permission settings."
+        "</tool_use_error>"
+    )
+    engine, fake = _engine(tmp_path, _result("completed", "end_turn", None))
+    fake.stored = [
+        *call("1", "Bash", bash, True, command=f"cat {secret}"),
+        *call("2", "Read", read, True, file_path=secret),
+        # the OS sandbox's refusal is free text in a command's output: not recorded
+        *call("3", "Bash", "touch: x: Operation not permitted", True, command="touch x"),
+        *call("4", "Bash", "has been denied.", False, command="echo has been denied."),
+    ]
+    session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
+    assert await session.refusals() == [f"Bash: cat {secret}", f"Read: {secret}"]

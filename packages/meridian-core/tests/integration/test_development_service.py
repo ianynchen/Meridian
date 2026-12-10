@@ -26,6 +26,7 @@ from meridian.application.development.ports import DevRunRow
 from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import SCHEMA
 from meridian.application.development.service import (
+    DevelopmentLocked,
     DevelopmentRefused,
     DevelopmentService,
     DevelopmentView,
@@ -365,7 +366,8 @@ async def test_a_wave_runs_each_work_order_to_coded(
     assert (workspace.cwd, workspace.profile, workspace.writable) == (clone, "sonnet", (root,))
     assert (workspace.base_branch, workspace.allowed_domains) == ("main", DEFAULT_DOMAINS)
     assert workspace.env["UV_CACHE_DIR"] == str(root / "cache" / "uv")
-    assert Path.home() / ".ssh" in workspace.deny_read
+    home = (".ssh", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass")
+    assert {Path.home() / n for n in home} <= set(workspace.deny_read)
     assert tmp_path / "work" / "repos" in workspace.deny_read
     assert len(workspace.deny_read) == len(set(workspace.deny_read))
     [session] = engine.of(W1)
@@ -443,6 +445,33 @@ async def test_a_bad_report_goes_back_until_the_attempts_end(
     assert len(engine.of(W3)[0].prompts) == 2
 
 
+async def test_a_test_path_from_the_clone_root_or_absolute_in_the_clone_is_found(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    async def dotted(t: Turn) -> EngineTurn:
+        commit(t.cwd)
+        return answer(t.proof, "./tests/test_it.py")
+
+    async def absolute(t: Turn) -> EngineTurn:
+        commit(t.cwd)
+        return answer(t.proof, f"{t.cwd.resolve()}/tests/test_it.py")
+
+    async def outside(t: Turn) -> EngineTurn:
+        commit(t.cwd)
+        return answer(t.proof, "/etc/test_it.py")
+
+    engine.scripts |= {W1: dotted, W1B: absolute, W3: outside}
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    for wo in (W1, W1B):
+        assert (await run_of(meridian_store, ready.tdd, wo)).state == "coded", wo
+    run = await run_of(meridian_store, ready.tdd, W3)
+    assert run.state == "failed"
+    assert run.error is not None and "is outside the clone" in run.error
+    assert "relative to the root of the clone" in engine.of(W3)[0].prompts[1]
+
+
 async def test_the_caps_an_error_and_the_refusals(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
 ) -> None:
@@ -450,7 +479,9 @@ async def test_the_caps_an_error_and_the_refusals(
 
     async def slow(t: Turn) -> EngineTurn:
         made[t.wo] = commit(t.cwd, message="feat: part one from https://bob:pw@x.org/a")
-        t.session.lines += ["git push origin HEAD", "cat /Users/bob/.ssh/id_rsa"]
+        t.session.lines += [
+            "git push origin HEAD", "cat /Users/bob/.ssh/id_rsa", "Read: /Users/bob/.ssh/id_rsa"
+        ]  # fmt: skip
         await asyncio.Event().wait()  # the time cap ends it
         raise AssertionError
 
@@ -473,6 +504,7 @@ async def test_the_caps_an_error_and_the_refusals(
         ("commit", made[W1], {"subject": "feat: part one from https://x.org/a"}),
         ("refused", None, {"command": "git push origin HEAD"}),
         ("refused", None, {"command": "cat <path>"}),
+        ("refused", None, {"command": "Read: <path>"}),
     ]
     assert slow_run.head_sha == made[W1]
     busy_run = await run_of(meridian_store, ready.tdd, W1B)
@@ -692,6 +724,58 @@ class FlakyStore:
             self.failed += 1
             raise OSError("the store is down")
         return await self._store.change_run(run_id, expect, state, *a, **kw)  # type: ignore[arg-type]
+
+
+class GoneStore(FlakyStore):
+    """The real store; another serve interrupts each run just before its session starts."""
+
+    async def change_run(
+        self, run_id: UUID, expect: str, state: str, *a: object, **kw: object
+    ) -> bool:
+        event = a[0]
+        if (
+            getattr(event, "kind", None) == "started"
+            and getattr(event, "actor", None) == "meridian"
+        ):
+            await self._store.interrupt_runs("Meridian stopped")
+        return await self._store.change_run(run_id, expect, state, *a, **kw)  # type: ignore[arg-type]
+
+
+async def test_a_run_that_another_serve_interrupted_ends_without_a_session(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    dev = make(parallel=1, store=GoneStore(meridian_store))
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    assert engine.sessions == []  # no agent works in a clone that "Start again" can reuse
+    for run in await meridian_store.dev_runs(ready.tdd):
+        assert (run.state, run.error) == ("interrupted", None)
+        assert await kinds(meridian_store, run.id) == ["started", "interrupted"]
+
+
+async def test_a_second_serve_on_the_same_database_changes_nothing(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    gate = engine.hold(W1, W1B)
+    first = make(parallel=2)
+    await first.start()
+    await first.start_wave(ready.tdd, 1, operator())
+    await engine.started(W1)
+    await engine.started(W1B)
+    other = FakeEngine()
+    second = make(engine=other, parallel=2)
+    line = "Another meridian serve uses this database: development does not start here."
+    with pytest.raises(DevelopmentLocked, match=f"^{re.escape(line)}$"):
+        await second.start()
+    await second.aclose()
+    assert {r.work_order: r.state for r in await meridian_store.dev_runs(ready.tdd)} == {
+        W1: "coding", W1B: "coding", W3: "waiting",
+    }  # fmt: skip
+    assert other.sessions == []
+    gate.set()
+    await first.aclose()
+    third = make(engine=FakeEngine())
+    await third.start()  # the stop of the first serve gives the lock back
 
 
 async def test_the_end_of_a_run_is_written_again_after_a_store_error(

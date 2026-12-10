@@ -44,6 +44,14 @@ TIER = "standard"
 TOOL_CAP = DEFAULT_TOOL_CALLS
 NO_TOOLS = "Meridian agents have no tools."
 LIMIT_REACHED = "tool limit reached; write your answer now"
+#: Claude Code's own texts for a call that a deny rule of the workspace refuses (live check,
+#: 2026-12-10). The OS sandbox's "Operation not permitted" is free text in a command's output,
+#: and can be harmless, so it is no refusal here.
+_DENIED = re.compile(
+    r"^Permission to use \w+ with .* has been denied\.$"
+    r"|<tool_use_error>File is in a directory that is denied by your permission settings\.",
+    re.DOTALL,
+)
 
 
 class DenyAll:
@@ -217,21 +225,24 @@ class _TradewindSession:
 
     async def refusals(self) -> list[str]:
         """The action of each refusal, in history order: a rule's from its record, the
-        broker's from the tool result, which starts with its reason."""
-        asked: dict[str, str] = {}  # tool use id -> what the call was for
+        broker's from the tool result, which starts with its reason, and a deny rule's of
+        Claude Code as `<tool>: <command or path>`."""
+        asked: dict[str, tuple[str, str]] = {}  # tool use id -> (tool, what the call was for)
         lines: list[str] = []
         for m in await self._tw.history(self._session_id):
             c = m.content
             if m.kind == "tool_use":
                 given = c.get("input") or {}
                 keys = ("command", "file_path", "pattern")
-                asked[str(c.get("id"))] = next(
-                    (str(given[k]) for k in keys if k in given), c["name"]
-                )
-            elif m.kind == "tool_result":
-                refused = str(c.get("content")).startswith((NO_TOOLS, LIMIT_REACHED))
-                if c.get("is_error") and refused:
-                    lines.append(asked.get(str(c.get("tool_use_id")), "a tool call"))
+                what = next((str(given[k]) for k in keys if k in given), c["name"])
+                asked[str(c.get("id"))] = (c["name"], what)
+            elif m.kind == "tool_result" and c.get("is_error"):
+                text = str(c.get("content"))
+                tool, what = asked.get(str(c.get("tool_use_id")), ("", "a tool call"))
+                if text.startswith((NO_TOOLS, LIMIT_REACHED)):
+                    lines.append(what)
+                elif _DENIED.search(text):
+                    lines.append(f"{tool}: {what}" if tool else what)
             elif c.get("type") == "policy_recorded" and c.get("outcome") == "deny":
                 lines.append(c["summary"])
         return [" ".join(line.split()) for line in lines]

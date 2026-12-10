@@ -1935,6 +1935,9 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   with "The work order left the plan". A run that codes keeps its plan.
 - **Restart.** At `meridian serve` start (and at its stop) each `coding` run becomes
   `interrupted`. A run is never `coding` with no agent behind it.
+- **One serve for each database.** A second `meridian serve` on the same database (and schema)
+  stops at its start with "Another meridian serve uses this database: development does not start
+  here." It changes no run. Stop the first serve before you start a new one.
 
 ### Where the clones are
 
@@ -1944,13 +1947,17 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 <work_dir>/runs/<run id>/brief.md    what the agent builds from
 <work_dir>/runs/<run id>/report.md   the agent's report of the run
 <work_dir>/runs/<run id>/record/     the full low-level TDD, TDD, FRD and PRD, as Markdown
-<work_dir>/runs/<run id>/cache/      the caches of uv, npm, Gradle and XDG
+<work_dir>/runs/<run id>/cache/      the caches of uv, npm, Gradle and XDG, the tools of uvx
+                                     and the Maven local repository
 ```
 
 - The bare clone fetches only the base branch of the repo, from its URL. The run's clone is
   made from it with `--no-hardlinks`. So the agent never writes into a file that the bare clone
   shares.
 - The folders stay after a restart. This version never deletes a run folder.
+- Change `work_dir` only when no run is stopped, failed or interrupted. Else move the folder
+  `<work_dir>/runs/<run id>` to the new `work_dir` by hand. "Start again" makes a new clone in
+  the new `work_dir`, and it does not use the commits in the old one.
 - Clean by hand: when the run is not `coding`, delete `<work_dir>/runs/<run id>`. A "Start
   again" of that run then makes a new clone, so the commits of the agent are lost. The bare
   clones can go at any time: the next run makes them again.
@@ -1962,10 +1969,14 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 
 - Commands: `git push`, `merge`, `rebase`, `commit --amend`, `reset --hard`, `branch -d` or
   `-D`, `checkout` or `switch` to the base branch, `git config`, and `gh`. The agent reads the
-  reason in the refusal, and each refusal is an event of the run.
+  reason in the refusal. Each refusal of a Meridian rule, and each read that a deny rule
+  refuses (`Bash: <command>` or `Read: <path>`), is an event of the run. A refusal of the
+  operating system's sandbox inside the output of a command ("Operation not permitted") is not
+  an event: that text can also come from a harmless command.
 - Files: it writes only inside the run folder. It cannot read `~/.config`, `~/.ssh`,
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
-  `~/.git-credentials`, the bare clones, or the folder of another run.
+  `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
+  `~/.pgpass`, the bare clones, or the folder of another run.
 - Network: only the hosts of `allowed_domains`. Its environment holds `PATH`, `HOME`, `USER`,
   `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of Meridian, and no token.
 

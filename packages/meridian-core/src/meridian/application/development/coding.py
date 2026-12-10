@@ -25,6 +25,7 @@ from meridian.application.development.report import (
     SCHEMA,
     clean,
     gap_of,
+    in_clone,
     report_problems,
     test_paths,
 )
@@ -38,12 +39,16 @@ from meridian.domain.docmodel import Declaration
 logger = logging.getLogger(__name__)
 
 VERB = "code"
-#: The credential folders under the owner's home that a session never reads.
+#: The credential files and folders under the owner's home that a session never reads.
 HOME_DENY = (
     ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
-    ".git-credentials",
+    ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
 )  # fmt: skip
 _NO_ANSWER = "The low-level TDD has the answer."
+
+
+class RunGone(Exception):
+    """The run is not `coding` now: another `meridian serve` interrupted it."""
 
 
 @dataclass(frozen=True)
@@ -131,6 +136,8 @@ class CodingRun:
         try:
             async with cap:
                 return await self._turns(first, proof, limits)
+        except RunGone:
+            raise  # the run is not this session's now: no write
         except Exception as error:
             await self._record_left()
             if isinstance(error, TimeoutError) and cap.expired():
@@ -192,9 +199,10 @@ class CodingRun:
             "meridian", "started", sha=run.base_sha,
             detail={"session": session_id, "tier": run.tier_now, "profile": self._profile},
         )  # fmt: skip
-        await self._store.change_run(
+        if not await self._store.change_run(
             run.id, "coding", "coding", started, base_sha=run.base_sha, session_id=session_id
-        )
+        ):
+            raise RunGone
         home = Path.home()
         workspace = Workspace(
             cwd=folder.repo,
@@ -217,9 +225,14 @@ class CodingRun:
     async def _problems(
         self, report: Mapping[str, object], state: CloneState, proof: Sequence[str]
     ) -> list[str]:
-        ws = self._job.workspaces
-        found = {p for p in test_paths(report) if "\0" not in p and await ws.has_file(self._run, p)}
-        return report_problems(report, state, self._run.branch, proof, found)
+        ws, repo = self._job.workspaces, self._folder.repo
+        clone = (str(repo), os.path.realpath(repo))
+        found = set()
+        for path in test_paths(report):
+            rel = in_clone(path, clone)
+            if rel is not None and "\0" not in rel and await ws.has_file(self._run, rel):
+                found.add(path)
+        return report_problems(report, state, self._run.branch, proof, found, clone)
 
     async def _record(self) -> CloneState:
         """An event for each new commit (`head_sha` follows) and each new refusal."""

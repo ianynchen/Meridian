@@ -1,7 +1,7 @@
 """The store of the development runs: one `dev_run` for each work order that a coding agent works
 on, and its append-only `dev_event` trail."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
@@ -126,4 +126,9 @@ class DevelopmentStore(Protocol):
 
     async def interrupt_runs(self, reason: str) -> int:
         """Each `coding` run becomes `interrupted`, with an event; returns how many."""
+        ...
+
+    async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
+        """Take the development lock of this store, held until the release that it returns;
+        None when another process holds it."""
         ...

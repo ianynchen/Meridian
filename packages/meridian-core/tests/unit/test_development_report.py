@@ -2,10 +2,11 @@
 
 import pytest
 
-from meridian.application.development.report import clean, report_problems
+from meridian.application.development.report import SCHEMA, clean, in_clone, report_problems
 from meridian.application.development.workspace import CloneState
 
 BRANCH = "meridian/wo-1"
+CLONE = ("/work/runs/r1/repo", "/private/work/runs/r1/repo")
 GOOD = CloneState(BRANCH, "c2", (("c1", "add test"), ("c2", "build it")), ())
 DONE: dict[str, object] = {
     "status": "done",
@@ -28,7 +29,7 @@ def problems(
     proof: tuple[str, ...] = ("IS-1",),
     found: frozenset[str] = frozenset({"tests/test_a.py"}),
 ) -> list[str]:
-    return report_problems(report, state, BRANCH, proof, found)
+    return report_problems(report, state, BRANCH, proof, found, CLONE)
 
 
 def test_a_good_report_has_no_problem() -> None:
@@ -53,6 +54,27 @@ def test_each_problem_of_a_done_report() -> None:
     assert problems(DONE, found=frozenset()) == [
         "The test file tests/test_a.py of the scenario IS-1 is not in the last commit."
     ]
+
+
+def test_a_test_path_is_relative_to_the_root_of_the_clone() -> None:
+    assert in_clone("tests/a.py", CLONE) == "tests/a.py"
+    assert in_clone("./tests/a.py", CLONE) == "tests/a.py"
+    assert in_clone("/work/runs/r1/repo/tests/a.py", CLONE) == "tests/a.py"
+    assert in_clone("/private/work/runs/r1/repo/./tests/a.py", CLONE) == "tests/a.py"
+    for outside in ("/work/runs/r1/repo2/a.py", "/etc/a.py", "~/a.py", "../a.py", "a/../../b"):
+        assert in_clone(outside, CLONE) is None, outside
+
+
+def test_a_test_path_outside_the_clone_is_its_own_problem() -> None:
+    report = {**DONE, "tests": [{"scenario": "IS-1", "path": "/etc/a.py", "name": "test_a"}]}
+    assert problems(report, found=frozenset()) == [
+        (
+            "The test file /etc/a.py of the scenario IS-1 is outside the clone. Give its path"
+            " relative to the root of the clone."
+        )
+    ]
+    test = SCHEMA["properties"]["tests"]["items"]["properties"]["path"]  # type: ignore[index]
+    assert "relative to the root of the clone" in test["description"]
 
 
 def test_a_design_gap_needs_its_three_fields_and_a_clean_clone() -> None:

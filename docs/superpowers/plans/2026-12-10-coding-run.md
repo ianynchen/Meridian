@@ -13,8 +13,8 @@
 ## Global Constraints
 
 - The agent commits only. It never pushes, merges, rebases, amends, resets with `--hard`, deletes a branch, checks out the base branch, changes git config or uses `gh`. Code refuses these, not only the prompt.
-- The agent's session has no credential. Read deny list: `~/.config`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, the folder of the bare clones, and each other run folder that exists when the session starts.
-- The environment keeps only `PATH`, `HOME`, `USER` (without it Claude Code does not find its sign-in), `LANG`, `LC_*`, `TERM`, `TZ`, `TMPDIR`. Set on top: `GIT_TERMINAL_PROMPT=0`, and in the run folder `UV_CACHE_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`.
+- The agent's session has no credential. Read deny list: `~/.config`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`, `~/.pgpass`, the folder of the bare clones, and each other run folder that exists when the session starts.
+- The environment keeps only `PATH`, `HOME`, `USER` (without it Claude Code does not find its sign-in), `LANG`, `LC_*`, `TERM`, `TZ`, `TMPDIR`. Set on top: `GIT_TERMINAL_PROMPT=0`, and in the run folder `UV_CACHE_DIR`, `UV_TOOL_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, and `MAVEN_OPTS=-Dmaven.repo.local=<run folder>/cache/m2`.
 - Built-in tools only for the verb `code`: `Read`, `Edit`, `Write`, `Glob`, `Grep`, `Bash`. No web, no MCP server, no project settings.
 - Each git command of Meridian runs with `-c core.hooksPath=/dev/null`.
 - Limits: 2 runs at the same time (setting `parallel`); a coding session has 60 minutes and 400 tool calls (the shipped limits of the verb `code`).

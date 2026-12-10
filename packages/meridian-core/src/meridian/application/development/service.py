@@ -12,7 +12,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -27,6 +27,7 @@ from meridian.application.development.coding import (
     CodingRun,
     Job,
     Outcome,
+    RunGone,
     first_line,
     hide_of,
     work_orders,
@@ -69,6 +70,7 @@ LEFT = "The work order left the plan"
 PAUSED = "Development is paused"
 NOT_STARTED = "Development has not started"
 GAP_CLOSED = "The item on the low-level TDD is closed"
+LOCKED = "Another meridian serve uses this database: development does not start here."
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
 _ENDED: frozenset[RunState] = frozenset({"merged", "closed"})
@@ -78,6 +80,10 @@ _IDLE: frozenset[RunState] = frozenset({"waiting", "coded", "failed", "interrupt
 
 class DevelopmentRefused(Exception):
     """A press is off; the message is its reason."""
+
+
+class DevelopmentLocked(Exception):
+    """Another process holds the development lock of the store."""
 
 
 @dataclass(frozen=True)
@@ -175,6 +181,7 @@ class DevelopmentService:
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
         self._pausing = asyncio.Lock()  # a pause never lands between a poll's check and start
+        self._release: Callable[[], Awaitable[None]] | None = None  # of the development lock
 
     def _set(
         self,
@@ -346,8 +353,13 @@ class DevelopmentService:
     # -- serve
 
     async def start(self) -> None:
-        """At serve: each `coding` run of the last process becomes `interrupted`, the free
-        slots are filled and the poll starts."""
+        """At serve: the development lock is taken, each `coding` run of the last process
+        becomes `interrupted`, the free slots are filled and the poll starts. When another
+        serve holds the lock, raises `DevelopmentLocked` and changes nothing."""
+        self._release = await self._store.lock_development()
+        if self._release is None:
+            self._closed.set()  # this instance starts no run, and its stop changes nothing
+            raise DevelopmentLocked(LOCKED)
         if count := await self._store.interrupt_runs(STOPPED):
             logger.info("%d coding runs interrupted at the start", count)
         self._fill_soon()
@@ -368,8 +380,12 @@ class DevelopmentService:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        if count := await self._store.interrupt_runs(STOPPED):
-            logger.info("%d coding runs interrupted at the stop", count)
+        try:
+            if count := await self._store.interrupt_runs(STOPPED):
+                logger.info("%d coding runs interrupted at the stop", count)
+        finally:
+            if self._release is not None:
+                await self._release()
 
     # -- the poll
 
@@ -584,12 +600,13 @@ class DevelopmentService:
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
         try:
-            outcome = await self._code(run, job)
-            await _whole(self._settle(run, job, outcome))
+            if (outcome := await self._code(run, job)) is not None:
+                await _whole(self._settle(run, job, outcome))
         finally:
             self._fill_soon()
 
-    async def _code(self, run: DevRunRow, job: Job) -> Outcome:
+    async def _code(self, run: DevRunRow, job: Job) -> Outcome | None:
+        """The outcome to write; None when the run is not `coding` now."""
         coding: CodingRun | None = None
         try:
             read = await self._tickets.read(run.tdd_id)
@@ -599,6 +616,9 @@ class DevelopmentService:
                 return Outcome("failed", "The repo of the run is not in its system now.", None)
             coding = CodingRun(self._store, self._authoring, self._declaration, run, repo, job)
             return await coding.drive()
+        except RunGone:
+            logger.warning("coding run %s is not coding now: it ends here", run.id)
+            return None
         except Exception as error:
             logger.exception("coding run %s of %s stopped on an error", run.id, run.work_order)
             line = clean(first_line(error), hide_of(job.workspaces.folder(run.id)))

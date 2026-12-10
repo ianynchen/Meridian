@@ -72,6 +72,8 @@ class Workspaces:
             record=root / "record",
             env={
                 "UV_CACHE_DIR": str(cache / "uv"),
+                "UV_TOOL_DIR": str(cache / "uv-tools"),  # `uvx` installs its tools here
+                "MAVEN_OPTS": f"-Dmaven.repo.local={cache / 'm2'}",
                 "npm_config_cache": str(cache / "npm"),
                 "GRADLE_USER_HOME": str(cache / "gradle"),
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),

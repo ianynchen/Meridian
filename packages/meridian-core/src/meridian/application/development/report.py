@@ -23,7 +23,14 @@ SCHEMA: dict[str, object] = {
                 "type": "object",
                 "additionalProperties": False,
                 "required": ["scenario", "path", "name"],
-                "properties": {"scenario": _TEXT, "path": _TEXT, "name": _TEXT},
+                "properties": {
+                    "scenario": _TEXT,
+                    "path": {
+                        "type": "string",
+                        "description": "The test file, relative to the root of the clone.",
+                    },
+                    "name": _TEXT,
+                },
             },
         },
         "gap": {
@@ -60,9 +67,11 @@ def report_problems(
     branch: str,
     proof: Sequence[str],
     found: Collection[str],
+    clone: Sequence[str],
 ) -> list[str]:
     """What is wrong with `report` and the clone, one line each; [] when nothing is. `proof`:
-    the scenarios of the work order; `found`: the test paths that are files at the head."""
+    the scenarios of the work order; `found`: the test paths that are files at the head;
+    `clone`: the forms of the clone's root."""
     problems = []
     if state.branch != branch:
         problems.append(
@@ -89,11 +98,31 @@ def report_problems(
         if not entries:
             problems.append(f"`tests` has no entry for the scenario {scenario}.")
         for entry in entries:
-            if (path := str(entry.get("path", ""))) not in found:
+            path = str(entry.get("path", ""))
+            if in_clone(path, clone) is None:
+                problems.append(
+                    f"The test file {path} of the scenario {scenario} is outside the clone."
+                    " Give its path relative to the root of the clone."
+                )
+            elif path not in found:
                 problems.append(
                     f"The test file {path} of the scenario {scenario} is not in the last commit."
                 )
     return problems
+
+
+def in_clone(path: str, clone: Sequence[str]) -> str | None:
+    """`path` relative to the root of the clone (`clone`: the forms of the root): without
+    `./`, and without the root when it is absolute; None when it is outside the clone."""
+    for root in clone:
+        if path.startswith(f"{root}/"):
+            path = path[len(root) + 1 :]
+            break
+    while path.startswith("./"):
+        path = path[2:]
+    if path.startswith(("/", "~")) or ".." in path.split("/"):
+        return None
+    return path
 
 
 def test_paths(report: Mapping[str, object]) -> set[str]:

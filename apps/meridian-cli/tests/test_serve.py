@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from meridian.adapters.api import make_app
-from meridian.adapters.cli import build_parser
+from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli.config import MeridianConfig, load_config
 from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
 from meridian.adapters.integrations.github import GitHubTracker
@@ -23,7 +23,11 @@ from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.ports import NewRun
-from meridian.application.development.service import DevelopmentService
+from meridian.application.development.service import (
+    LOCKED,
+    DevelopmentLocked,
+    DevelopmentService,
+)
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.sweep import Draft, SweepItem
@@ -470,3 +474,69 @@ async def test_a_stop_during_a_run_ends_at_once_and_leaves_the_run_interrupted(
         assert after.stop_reason == "Meridian stopped"
     finally:
         await store.aclose()
+
+
+async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+    )
+    started = asyncio.Event()
+    first = asyncio.create_task(
+        _serve(
+            config, "127.0.0.1", 0, schema_name=scratch_schema, binnacle_schema=binnacle_schema,
+            server=StubServer(started),
+        )
+    )  # fmt: skip
+    await asyncio.wait_for(started.wait(), 20)
+    store = MeridianStore(test_dsn, scratch_schema)
+    try:
+        doc = await AuthoringService(store, load_declaration()).create_document(
+            doc_type="prd", title="Acme", prefix="ACME", brief_problem="p",
+            brief_proposal="q", actor=operator(),
+        )  # fmt: skip
+        run = NewRun(
+            plan_id=uuid4(), plan_revision_id=uuid4(), component="orders", work_order="WO-1",
+            title="T", repo_id=uuid4(), branch="meridian/wo-1", base_ref="main", tier="standard",
+        )  # fmt: skip
+        await store.start_development(doc.id, 1, [run])
+        taken = await store.take_waiting(1)  # a run of the first serve
+        assert taken is not None
+        second = asyncio.Event()
+        with pytest.raises(DevelopmentLocked, match=LOCKED):
+            await asyncio.wait_for(
+                _serve(
+                    config, "127.0.0.1", 0, schema_name=scratch_schema,
+                    binnacle_schema=binnacle_schema, server=StubServer(second),
+                ),
+                20,
+            )  # fmt: skip
+        assert not second.is_set()  # it never serves
+        after = await store.dev_run(taken.id)
+        assert after is not None and after.state == "coding"
+        os.kill(os.getpid(), signal.SIGTERM)
+        await asyncio.wait_for(first, 20)
+    finally:
+        await store.aclose()
+
+
+def test_the_cli_names_the_other_serve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "meridian.toml"
+    path.write_text(
+        f'dsn = "postgresql://x/y_test"\noperator = "human:t"\nscratch_dir = "{tmp_path}/s"\n'
+        '[agents.profiles.default]\nbackend = "claude"\nmodel = "m"\n'
+    )
+
+    def locked(*_args: object) -> None:
+        raise DevelopmentLocked(LOCKED)
+
+    monkeypatch.setattr("meridian.adapters.cli.serve.serve", locked)
+    assert main(["serve", "--config", str(path)]) == EXIT_USAGE
+    assert capsys.readouterr().err == f"meridian: {LOCKED}\n"

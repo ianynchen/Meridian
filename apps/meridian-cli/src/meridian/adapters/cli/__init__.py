@@ -483,6 +483,7 @@ def _serve(args: argparse.Namespace) -> int:
     # Imported here: the server stack is not needed by the other commands.
     from meridian.adapters.cli.config import DEFAULT_CONFIG_PATH, ConfigError, load_config
     from meridian.adapters.cli.serve import serve
+    from meridian.application.development.service import DevelopmentLocked
 
     config_path = args.config or DEFAULT_CONFIG_PATH
     try:
@@ -493,6 +494,8 @@ def _serve(args: argparse.Namespace) -> int:
         serve(config, args.host, args.port, config_path)
     except (psycopg.Error, OSError) as error:
         return _could_not_run(f"cannot serve ({type(error).__name__}): {error}")
+    except DevelopmentLocked as error:  # another serve runs the coding agents
+        return _could_not_run(str(error))
     return EXIT_CLEAN
 
 
