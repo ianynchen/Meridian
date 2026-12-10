@@ -592,6 +592,37 @@ async def test_no_proposer_and_no_files_store_nothing(
     assert calls == [] and (await stored(meridian_store, empty)).check_proposed is None
 
 
+async def test_a_rescan_with_the_same_files_does_not_propose_again_until_an_error(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    calls: list[str] = []
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        calls.append(row.name)
+        return dict(PROPOSAL)
+
+    versions = iter(range(100, 200))
+
+    async def rescan() -> None:
+        service._version = f"9.9.{next(versions)}"  # a new Sextant version needs a scan
+        await service.start_scan(repo.system_id)
+        await service.wait_idle()
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+    await rescan()
+    assert calls == ["r"]  # the same files, and a proposal with no error
+
+    files = [("Makefile", "x")]
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"error": "no answer", "files_hash": files_hash(files)}
+    )
+    await rescan()
+    assert calls == ["r", "r"]
+
+
 async def test_confirm_check_takes_one_line_and_keeps_the_owner_command(
     service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
 ) -> None:

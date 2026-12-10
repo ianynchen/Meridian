@@ -196,6 +196,7 @@ executor = "sonnet"          # the coding agent of the executor pass: the model 
 # explain = "sonnet"
 # complete = "opus"
 # owner_brief = "sonnet"
+# check-propose = "sonnet"
 
 [agents.verbs.describe]      # a verb table: a profile and limits for this verb only
 profile = "claude-api"

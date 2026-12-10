@@ -521,6 +521,9 @@ class SystemsService:
         """Store the proposer's answer, or its error as one line. It never fails the scan."""
         if self._proposer is None or not files:
             return
+        old = repo.check_proposed or {}
+        if old.get("files_hash") == files_hash(files) and "error" not in old:
+            return  # the same files: the owner's edits and the proposal stay as they are
         hide = (str(self._scratch_dir.resolve()), str(self._scratch_dir))
         try:
             try:
