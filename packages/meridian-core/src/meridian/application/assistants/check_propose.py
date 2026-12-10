@@ -56,11 +56,15 @@ class CheckProposer:
                     out = turn.structured_output
                     if not turn.ok or out is None:
                         problem = turn.reason or "no structured output"
+                        if turn.session_lost:  # a second turn cannot work in a lost session
+                            raise ValueError(problem)
+                        asked = f"Your last turn was refused: {problem}."
                     elif len(str(out["command"]).strip().splitlines()) > 1:
-                        problem = "the command has more than one line; give one shell line"
+                        problem = "the agent gave a command of more than one line"
+                        asked = "Your command has more than one line. Give one shell line."
                     else:
                         return {**out, "command": str(out["command"]).strip()}
-                    prompt = f"Your last turn was refused: {problem}. Answer again.\n\n{first}"
+                    prompt = f"{asked} Answer again.\n\n{first}"
                 raise ValueError(problem)
         finally:
             if session is not None:

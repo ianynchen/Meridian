@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 MAX_CHARS = 20_000
+_LOCK_FILES = ("uv.lock", "poetry.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock")
+_LOCK_NOTE = "[the file exists; its text is not given]"  # the agent needs only that it exists
 _ROOT_FILES = ("CLAUDE.md", "AGENTS.md", "Makefile", "pyproject.toml", "package.json")
 
 
@@ -27,10 +29,15 @@ def _text(path: Path) -> str:
 def check_files(root: Path) -> tuple[tuple[str, str], ...]:
     """`(path relative to root, text)` of each file the proposal reads, sorted by path:
     `README*`, `CLAUDE.md`, `AGENTS.md`, `Makefile`, `pyproject.toml` and `package.json` at
-    the root, and `.github/workflows/*.yml` and `*.yaml`. Bad UTF-8 becomes U+FFFD. A text
+    the root, and `.github/workflows/*.yml` and `*.yaml`. Each lock file at the root that
+    exists is listed too, with a note in place of its text. Bad UTF-8 becomes U+FFFD. A text
     over `MAX_CHARS` is cut and ends with the line `[cut: <n> characters more]`."""
     found = [p for p in _candidates(root) if p.is_file() and not p.is_symlink()]
-    return tuple(sorted((p.relative_to(root).as_posix(), _text(p)) for p in found))
+    files = [(p.relative_to(root).as_posix(), _text(p)) for p in found]
+    files += [
+        (n, _LOCK_NOTE) for n in _LOCK_FILES if (root / n).is_file() and not (root / n).is_symlink()
+    ]
+    return tuple(sorted(files))
 
 
 def files_hash(files: Sequence[tuple[str, str]]) -> str:

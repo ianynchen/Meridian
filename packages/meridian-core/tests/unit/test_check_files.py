@@ -65,3 +65,29 @@ def test_files_hash_follows_the_content() -> None:
     assert files_hash(a) != files_hash((("Makefile", "y"),))
     assert files_hash(a) != files_hash((("makefile", "x"),))
     assert len(files_hash(a)) == 64
+
+
+def test_check_files_names_each_lock_file_without_its_text(tmp_path: Path) -> None:
+    for name in ("uv.lock", "poetry.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"):
+        (tmp_path / name).write_text("SECRET")
+    (tmp_path / "Cargo.lock").write_text("not listed")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "uv.lock").write_text("not at the root")
+
+    found = check_files(tmp_path)
+
+    note = "[the file exists; its text is not given]"
+    assert list(found) == [
+        ("package-lock.json", note),
+        ("pnpm-lock.yaml", note),
+        ("poetry.lock", note),
+        ("uv.lock", note),
+        ("yarn.lock", note),
+    ]
+    assert "SECRET" not in str(found)
+
+
+def test_check_files_names_no_lock_file_that_is_a_symlink(tmp_path: Path) -> None:
+    (tmp_path / "key").write_text("x")
+    (tmp_path / "uv.lock").symlink_to(tmp_path / "key")
+    assert check_files(tmp_path) == ()

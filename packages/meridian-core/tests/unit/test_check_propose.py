@@ -46,6 +46,8 @@ class Session:
     async def turn(self, prompt: str) -> EngineTurn:
         self.prompts.append(prompt)
         step = self.script.pop(0)
+        if isinstance(step, Exception):
+            raise step
         if step == "hang":
             await asyncio.sleep(10)
         return step
@@ -108,12 +110,12 @@ async def test_a_command_of_two_lines_gets_one_repair_turn() -> None:
     result = await CheckProposer(engine)(REPO, FILES)  # type: ignore[arg-type]
     assert result["command"] == "a && b"
     assert engine.session is not None and len(engine.session.prompts) == 2
-    assert "one line" in engine.session.prompts[1] and engine.session.closed
+    assert "one shell line" in engine.session.prompts[1] and engine.session.closed
 
 
 async def test_a_second_command_of_two_lines_raises() -> None:
     engine = Engine([ok(output("a\nb")), ok(output("c\nd"))])
-    with pytest.raises(ValueError, match="one line"):
+    with pytest.raises(ValueError, match="^the agent gave a command of more than one line$"):
         await CheckProposer(engine)(REPO, FILES)  # type: ignore[arg-type]
     assert engine.session is not None and engine.session.closed
 
@@ -124,6 +126,34 @@ async def test_a_turn_with_no_output_gets_one_repair_turn_then_raises() -> None:
     with pytest.raises(ValueError, match="refused"):
         await CheckProposer(engine)(REPO, FILES)  # type: ignore[arg-type]
     assert engine.session is not None and len(engine.session.prompts) == 2
+    assert engine.session.closed
+
+
+async def test_a_lost_session_raises_at_once_with_the_reason() -> None:
+    lost = EngineTurn(
+        ok=False, structured_output=None, reason="start a new session", usage={}, session_lost=True
+    )
+    engine = Engine([lost, ok(output())])
+    with pytest.raises(ValueError, match="start a new session"):
+        await CheckProposer(engine)(REPO, FILES)  # type: ignore[arg-type]
+    assert engine.session is not None and len(engine.session.prompts) == 1
+    assert engine.session.closed
+
+
+async def test_a_turn_that_raises_closes_the_session() -> None:
+    engine = Engine([RuntimeError("engine down")])
+    with pytest.raises(RuntimeError, match="engine down"):
+        await CheckProposer(engine)(REPO, FILES)  # type: ignore[arg-type]
+    assert engine.session is not None and engine.session.closed
+
+
+async def test_a_file_with_a_backtick_fence_cannot_close_its_own_fence() -> None:
+    text = "intro\n```bash\nmake test\n```\n"
+    engine = Engine([ok(output())])
+    await CheckProposer(engine)(REPO, [("README.md", text)])  # type: ignore[arg-type]
+    assert engine.session is not None
+    (prompt,) = engine.session.prompts
+    assert f"````\n{text}\n````" in prompt
 
 
 async def test_the_time_cap_raises_and_the_session_is_closed(

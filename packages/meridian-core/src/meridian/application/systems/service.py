@@ -130,6 +130,20 @@ class SystemDetail:
     scan_button: ScanButton
 
 
+def _scrubbed(proposed: dict[str, object], hide: Sequence[str]) -> dict[str, object]:
+    """The proposal with no `user:password@` in a URL and no local path in any text: the
+    agent may quote a DSN of a CI file, and the page and the store keep what it says."""
+
+    def clean(value: object) -> object:
+        if isinstance(value, str):
+            for path in hide:
+                value = value.replace(path, ".")
+            return strip_userinfo(value)
+        return [clean(v) for v in value] if isinstance(value, list) else value
+
+    return {key: clean(value) for key, value in proposed.items()}
+
+
 def _one_line(error: BaseException) -> str:
     """R4 for an error that is not a `ScanFailed`: `type: message`, one line, no userinfo."""
     text = f"{type(error).__name__}: {error}".splitlines()[0]
@@ -527,7 +541,7 @@ class SystemsService:
         hide = (str(self._scratch_dir.resolve()), str(self._scratch_dir))
         try:
             try:
-                proposed = await self._proposer(repo, files)
+                proposed = _scrubbed(await self._proposer(repo, files), hide)
             except Exception as error:  # noqa: BLE001 - a failed proposal is data, not a failed scan
                 # the owner reads it: the message only, no class name
                 text = str(error).strip()

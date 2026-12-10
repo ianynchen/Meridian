@@ -2,6 +2,7 @@
 against the real store, local bare repos and `fake_sextant.py` as the Sextant command."""
 
 import asyncio
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -621,6 +622,67 @@ async def test_a_rescan_with_the_same_files_does_not_propose_again_until_an_erro
     )
     await rescan()
     assert calls == ["r", "r"]
+
+
+async def test_a_proposal_is_stored_with_no_password_of_a_url_and_no_local_path(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    scratch = tmp_path / "scratch"
+    dsn = "postgresql://postgres:hunter2@localhost:5432/db"
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        return {
+            "command": f"PG={dsn} make test",
+            "has_ci": True,
+            "why": [f"CI sets {dsn} for the tests"],
+            "unsure": [f"The DSN {dsn}, read in {scratch}/scan-1/r, needs a database."],
+        }
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    proposed = (await stored(meridian_store, repo)).check_proposed
+    assert proposed is not None
+    assert "hunter2" not in str(proposed) and str(scratch) not in str(proposed)
+    assert proposed["command"] == "PG=postgresql://localhost:5432/db make test"
+    assert proposed["unsure"] == [
+        "The DSN postgresql://localhost:5432/db, read in ./scan-1/r, needs a database."
+    ]
+    assert proposed["has_ci"] is True
+
+
+def push_new_makefile(tmp_path: Path, text: str) -> None:
+    work = tmp_path / "work"  # the clone that `make_bare_repo` pushed from
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", str(work)]
+    (work / "Makefile").write_text(text)
+    subprocess.run([*git, "commit", "-qam", "change"], check=True)
+    subprocess.run([*git, "push", "-q", str(tmp_path / "remote.git"), "main"], check=True)
+
+
+async def test_a_rescan_with_changed_files_proposes_again_with_the_new_hash(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    seen: list[list[tuple[str, str]]] = []
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        seen.append(list(files))
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    push_new_makefile(tmp_path, "y")
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    assert seen == [[("Makefile", "x")], [("Makefile", "y")]]
+    row = await stored(meridian_store, repo)
+    assert row.check_proposed is not None
+    assert row.check_proposed["files_hash"] == files_hash([("Makefile", "y")])
 
 
 async def test_confirm_check_takes_one_line_and_keeps_the_owner_command(
