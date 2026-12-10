@@ -563,7 +563,7 @@ async def test_confirm_check_takes_one_line_and_keeps_the_owner_command(
     service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
 ) -> None:
     repo = await repo_with_files(service, meridian_store, tmp_path, {})
-    for bad in ("", "  ", "make a\nmake b"):
+    for bad in ("", "  ", "make a\nmake b", "make a\rmake b"):
         with pytest.raises(ValueError, match="^Give the check command in one line$"):
             await service.confirm_check(repo.system_id, repo.id, bad, True)
     other = await service.create_system("other", None)
@@ -585,17 +585,39 @@ async def test_check_view_for_each_state(
         return found.check
 
     assert await view() == CheckView("not set", Tag("you", "set the check command"), False)
-    await meridian_store.propose_check(repo.id, {"error": "The agent failed", "files_hash": "h"})
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"error": "The agent failed", "files_hash": "h"}
+    )
     assert (await view()).tag == Tag("you", "set the check command", "The agent failed")
     await meridian_store.propose_check(
-        repo.id, {"unsure": ["which tests?", "x"], "files_hash": "h"}
+        repo.id, repo.url, {"unsure": ["which tests?", "x"], "files_hash": "h"}
     )
     assert (await view()).tag.why == "which tests?"
-    await meridian_store.propose_check(repo.id, {**PROPOSAL, "files_hash": "h"})
+    await meridian_store.propose_check(repo.id, repo.url, {**PROPOSAL, "files_hash": "h"})
     assert await view() == CheckView("to confirm", Tag("you", "confirm the check command"), False)
     await service.confirm_check(repo.system_id, repo.id, "make test", True)
     assert await view() == CheckView("confirmed", Tag("ok", "check command confirmed"), False)
     await service.confirm_check(repo.system_id, repo.id, "make check", True)
     assert (await view()).other is True
-    await meridian_store.propose_check(repo.id, {"error": "later failure", "files_hash": "h"})
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"error": "later failure", "files_hash": "h"}
+    )
     assert (await view()).state == "confirmed" and (await view()).other is False
+
+
+async def test_a_url_edit_during_the_proposer_turn_drops_the_proposal(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    new_url = "git@h:o/other.git"
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        await meridian_store.update_repo(row.id, new_url, row.branch, None, row.name)
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    row = await stored(meridian_store, repo)
+    assert (row.url, row.check_proposed) == (new_url, None)

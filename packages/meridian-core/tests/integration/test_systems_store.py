@@ -237,7 +237,7 @@ async def test_check_command_fields_start_empty_and_a_confirm_survives_a_proposa
     )  # fmt: skip
 
     first = {"command": "make test", "has_ci": True, "files_hash": "h1"}
-    await meridian_store.propose_check(repo.id, first)
+    await meridian_store.propose_check(repo.id, repo.url, first)
     (proposed,) = await meridian_store.repos(repo.system_id)
     assert proposed.check_proposed == first and proposed.check_command is None
 
@@ -246,7 +246,9 @@ async def test_check_command_fields_start_empty_and_a_confirm_survives_a_proposa
     assert confirmed.check_confirmed_at is not None
     assert confirmed.check_proposed == first
 
-    await meridian_store.propose_check(repo.id, {"command": "make other", "files_hash": "h2"})
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"command": "make other", "files_hash": "h2"}
+    )
     (after,) = await meridian_store.repos(repo.system_id)
     assert after.check_proposed == {"command": "make other", "files_hash": "h2"}
     assert (after.check_command, after.has_ci) == ("make check", False)
@@ -257,7 +259,9 @@ async def test_a_new_url_clears_the_check_command_and_the_same_url_keeps_it(
     meridian_store: MeridianStore,
 ) -> None:
     repo = await _repo(meridian_store)
-    await meridian_store.propose_check(repo.id, {"command": "make test", "files_hash": "h"})
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"command": "make test", "files_hash": "h"}
+    )
     confirmed = await meridian_store.confirm_check(repo.id, "make test", True)
 
     kept = await meridian_store.update_repo(repo.id, repo.url, "dev", None, "b")
@@ -271,3 +275,11 @@ async def test_a_new_url_clears_the_check_command_and_the_same_url_keeps_it(
     assert moved.check_confirmed_at is None
     (stored,) = await meridian_store.repos(repo.system_id)
     assert stored == moved
+
+
+async def test_a_proposal_for_an_old_url_is_dropped(meridian_store: MeridianStore) -> None:
+    repo = await _repo(meridian_store)
+    await meridian_store.update_repo(repo.id, "git@h:o/other.git", "main", None, "a")
+    await meridian_store.propose_check(repo.id, repo.url, {"command": "make", "files_hash": "h"})
+    (stored,) = await meridian_store.repos(repo.system_id)
+    assert stored.check_proposed is None

@@ -1541,11 +1541,13 @@ class MeridianStore:
                 raise LookupError(f"no repo {repo_id}")
             return RepoRow(**found)
 
-    async def propose_check(self, repo_id: UUID, proposed: dict[str, object]) -> None:
+    async def propose_check(self, repo_id: UUID, url: str, proposed: dict[str, object]) -> None:
         async with self._tx() as conn:
             await conn.execute(
-                self._q("UPDATE {s}.system_repo SET check_proposed = %s WHERE id = %s"),
-                (_json(proposed), repo_id),
+                self._q(
+                    "UPDATE {s}.system_repo SET check_proposed = %s WHERE id = %s AND url = %s"
+                ),
+                (_json(proposed), repo_id, url),
             )
 
     async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:

@@ -282,7 +282,7 @@ class SystemsService:
         it or the repo's URL changes."""
         await self._repo(system_id, repo_id)
         command = command.strip()
-        if not command or "\n" in command:
+        if len(command.splitlines()) != 1:
             raise ValueError("Give the check command in one line")
         return await self._store.confirm_check(repo_id, command, has_ci)
 
@@ -528,7 +528,9 @@ class SystemsService:
             except Exception as error:  # noqa: BLE001 - a failed proposal is data, not a failed scan
                 text = f"{type(error).__name__}: {error}".splitlines()[0]
                 proposed = {"error": one_line(text, hide)}
-            await self._store.propose_check(repo.id, {**proposed, "files_hash": files_hash(files)})
+            await self._store.propose_check(
+                repo.id, repo.url, {**proposed, "files_hash": files_hash(files)}
+            )
         except Exception:  # the store is down: log it, go on
             logger.exception("could not store the check proposal of %s", repo.id)
 

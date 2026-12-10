@@ -569,8 +569,9 @@ class SystemStore(Protocol):
         belong to the old repo."""
         ...
 
-    async def propose_check(self, repo_id: UUID, proposed: dict[str, object]) -> None:
-        """Replace the agent's proposal. The confirmed command stays as it is."""
+    async def propose_check(self, repo_id: UUID, url: str, proposed: dict[str, object]) -> None:
+        """Replace the agent's proposal for the repo at `url` (the URL that was scanned). The
+        confirmed command stays as it is. A repo that has another URL now is left alone."""
         ...
 
     async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:
