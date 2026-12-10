@@ -8,7 +8,7 @@ domain: architecture
 subjects: [component:meridian, component:waypoint, component:tradewind]
 supersedes:
   - "DEC-0002"
-  - {id: "DEC-0018", part: "ruling 'built-in tools off, an empty folder outside any Git repository' for coding sessions only: a coding session of the development stage has Claude Code's file and shell tools in its own git worktree, with the Bash sandbox on, read deny rules, a credential-free environment and policy rules that refuse push, merge and branch deletion; every other agent run keeps DEC-0018 and DEC-0023"}
+  - {id: "DEC-0018", part: "ruling 'built-in tools off, an empty folder outside any Git repository' for coding sessions only: a coding session of the development stage has Claude Code's file and shell tools in its own clone of the repository, with the Bash sandbox on, read deny rules, a credential-free environment and policy rules that refuse push, merge and branch deletion; every other agent run keeps DEC-0018 and DEC-0023"}
 ---
 
 # DEC-0026 — Meridian runs the development stage
@@ -27,7 +27,7 @@ place from the work order to the merge.
 The owner's ruling (2026-12-09): "Meridian starts the coding agent. Forget about waypoint.
 Everything happens in Meridian, coding code review, PR review, all the way until merge."
 
-1. Meridian starts a coding agent on a ready work order, in its own git worktree of the work
+1. Meridian starts a coding agent on a ready work order, in its own local clone of the work
    order's repo, through Tradewind.
 2. Meridian reviews the change before a pull request exists, opens the pull request, reviews it,
    and lets the agent fix or dispute each finding.

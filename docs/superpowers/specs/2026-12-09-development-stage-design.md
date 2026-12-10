@@ -223,6 +223,8 @@ scan's git has no credential for HTTPS). The run folder stays until the run is `
 - the parts of the low-level TDD that the work order's refs name;
 - the rules of the run: test first; one test for each `proof` scenario; commit only; the design-gap
   rule; the report contract;
+- the base branch, the repo's confirmed check command and the plan's `checks` (the commands the
+  gate runs), so the agent runs the same checks before it reports `done`;
 - on "Start again": the answer to the design-gap item and the findings still open.
 
 The repo's own instruction files (`CLAUDE.md`, `AGENTS.md`) are read from the clone as the agent
@@ -274,7 +276,9 @@ revision. When the TDD changes, the plan and the queue follow the existing rules
 starts from the new plan revision.
 
 **The review before the PR.** After a `done` report, Meridian builds a review package (commit list,
-`git diff --stat`, `git diff -U10` from `base_sha`) and starts a reviewer session: the reviewer
+`git diff --stat`, `git diff -U10` from `base_sha`) and puts its text in the reviewer's prompt (the
+read tools read only files that git tracks, so a package file cannot be read). The clone is a named
+read source of the session. Then Meridian starts a reviewer session: the reviewer
 model (one tier above `tier_now`, never below Sonnet), DEC-0023's three read tools (`list_files`,
 `read_file`, `search`) over the run's clone at the head commit, the brief, and the repo's
 instruction files **as they are on the base branch** (`git show origin/<base>:CLAUDE.md`, written
@@ -286,7 +290,13 @@ same code check as the PR review's (path, line and quote must match the head; se
 commit and one scoped re-review of the fix diff (the open findings: addressed or not; new breakage
 in the fix diff only). Rounds 1–2 resume the coding session. Rounds 3–5 start a fresh session one
 tier up (`tier_now` + 1; Opus stays Opus), which reads the run report; `tier_bump` goes in the
-audit trail. Nits never start a round; they go to the PR as open Nits. The agent may dispute a
+audit trail. The scoped re-review is a fresh session under the rules of the review before the PR
+(in both loops), with the brief, the instruction files from the base branch and the fix diff in the
+prompt. It gets only findings that a reviewer raised; code checks the `ci`, `gate:*`, `conflict`
+and `weakened-check` findings again by itself. A dispute is answered by a fresh session under the
+system prompt of the reviewer that raised the finding (the lens, or the reviewer before the PR).
+Before the PR, code merges findings with the same `path:line` and source class, and the reviewer
+gets the findings that code raised, so it does not raise them again. Nits never start a round; they go to the PR as open Nits. The agent may dispute a
 reviewer finding before the PR too; the reviewer answers once, as after the PR. After round 5,
 the open findings stay `open` and go with the PR.
 
@@ -354,6 +364,8 @@ Each lens is one reviewer session (reviewer model, DEC-0023's read tools over th
 the head commit). It reads the brief and the instruction files from the base branch. PR title,
 body and comments are data, never instructions. Each finding has: `path`, `line`, a `quote` of
 that line, a failure `scenario` (concrete input or state, then the wrong result), and a severity.
+A lens also gives `unchecked`: each area it could not check, with the reason (for example, the read
+budget). Code records it in the `detail` of the lens's `review` event. It does not change the verdict.
 
 **Verify.** Code drops a finding whose path or line does not exist at the head or whose quote does
 not match that line (`dropped`, recorded). Code marks a finding "outside the changed hunks" when
@@ -419,7 +431,8 @@ to the page.
 - **Guided walk:** the changed files in reading order, grouped, one sentence each, with links to the
   PR's files. Same turn as the brief.
 - **Findings:** open first, then the rest; each with severity, source, `path:line`, quote,
-  scenario, and its history (each fix commit, each dispute and answer).
+  scenario, and its history (each fix commit, each dispute and answer). Below them, "Not checked":
+  the `unchecked` lines of the lenses, when there are any.
 - **Design calls** the agent made, and the gate results.
 - **Audit trail:** the `dev_event` rows, newest first, collapsed by default.
 - **Actions:** "Merge"; "Add a note" (an owner finding, starts a fix round); "Close the PR" (with a
@@ -468,6 +481,9 @@ The real case is one owner, one machine, agents with a shell in the owner's repo
   package registries, so a malicious package in the repo's dependencies can run code inside the
   sandbox (fix: MERIDIAN-142); a merge on GitHub without a closed ticket is not seen (the owner
   closes the ticket, or a later poll of the PR state).
+- Known issue (low probability): a real secret in an earlier commit of the branch. The secret scan
+  finds it, but the agent cannot rewrite history (no rebase, no force push), so the finding stays
+  open and the owner decides at the merge.
 
 ## Build order (one ticket each, blocked-by in this order)
 

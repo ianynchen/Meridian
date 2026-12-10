@@ -583,10 +583,10 @@ These are owner decisions of 2026-12-09. Each entry names the source that suppor
 where one does.
 
 1. **Coding.** Meridian starts a coding agent on a ready work order. The agent works in
-   its own git worktree and writes the test first. The agent only commits. The code of
+   its own local clone and writes the test first. The agent only commits. The code of
    Meridian pushes. The agent cannot merge, approve, push to main or delete branches.
-   Code enforces this least privilege. Sources: superpowers (worktree, TDD, implementer
-   commits); Compound (path-limited commits); Anthropic (PR Steward cannot approve,
+   Code enforces this least privilege. Sources: superpowers (isolated worktree, TDD,
+   implementer commits); Compound (path-limited commits); Anthropic (PR Steward cannot approve,
    merge, delete a branch or push tags; "Principle of Least Agency"; "draw the boundary
    around access and actions").
 2. **Model by tier.** Each work order gets a tier: small, standard or complex. A
@@ -748,3 +748,57 @@ Source: Anthropic (project security review against MITRE ATT&CK).
 - https://openai.com/safety-alignment/scaling-code-verification/
 - https://developers.openai.com/codex/integrations/github
 - https://github.blog/ai-and-ml/github-copilot/60-million-copilot-code-reviews-and-counting/
+
+## Where each prompt comes from
+
+The prompts of the development stage are in
+`packages/meridian-core/src/meridian/application/assistants/prompts/`. Each prompt says the
+rules of its sources in Meridian's words and terms (work order, brief, run report, `proof`
+scenario, the owner). Some strong lines stay verbatim. No prompt copies a whole source prompt.
+"Written from practice" marks a part that no source covers.
+
+Short names of the sources:
+
+- SP: superpowers 7.0.2, `skills/subagent-driven-development/` (`implementer-prompt.md`,
+  `task-reviewer-prompt.md`, `re-review-prompt.md`, `references/fix-loop.md`),
+  `skills/test-driven-development/SKILL.md` (and `writing-good-tests.md`),
+  `skills/verification-before-completion/SKILL.md`, `skills/receiving-code-review/SKILL.md`,
+  `skills/requesting-code-review/code-reviewer.md`.
+- CE: Compound Engineering, https://github.com/EveryInc/compound-engineering-plugin
+  (`ce-work` `implementation-loop.md`; `ce-code-review` `subagent-template.md`,
+  `findings-schema.json`, `finish-report.md`, `references/personas/*.md`;
+  `ce-resolve-pr-feedback` `rpf-evaluation-rubric.md`, `resolver.md`; `ce-babysit-pr.md`).
+- G: gstack, https://github.com/garrytan/gstack (`review/SKILL.md`, `review/checklist.md`,
+  `review/specialists/security.md`, `review/specialists/data-migration.md`).
+- A: Arnold (PhonePe), https://github.com/PhonePe/arnold (`arnold-runner/flows/code_reviews/`
+  `improve/prompts.py`, `review/prompts.py`, `smart_diff/nodes.py`;
+  `arnold-runner/utils/prompt_safety.py`; `docs/docs/features/story-mode.md`).
+- AN: Anthropic: the code-review plugin
+  (https://github.com/anthropics/claude-plugins-official, `plugins/code-review/commands/code-review.md`),
+  the security review (https://github.com/anthropics/claude-code-security-review,
+  `.claude/commands/security-review.md`), and the Code Review docs
+  (https://code.claude.com/docs/en/code-review-pull-requests.md, `code-review-customize.md`).
+
+| Prompt file | Main sources | Written from practice |
+|---|---|---|
+| `check-propose-system.md` | — | All: the order of trust (CI first), install from the lock file, check mode, no secret or service in the sandbox, the `has_ci` rule (a workflow must run on the pull request head); no lock file, no named check, and trigger filters go to `unsure` |
+| `check-propose.md` | — | All |
+| `code-system.md` | SP `implementer-prompt.md` (scope, self-review, report contract, "Never silently produce work you're unsure about"); SP `test-driven-development/SKILL.md` ("NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST", watch it fail, delete code written first), `writing-good-tests.md` (expected values from the intent, no mock assertions); SP `verification-before-completion/SKILL.md` ("NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE", name each red test); CE `implementation-loop.md` (build what was asked, the two-condition rule for an added guard, replace callers, no plan ids in code, stop patching after two failed fixes, `git add <paths>`); CE `rpf-evaluation-rubric.md` (default is to fix, "'I'm uneasy' is not a signal", the dispute signals, security never out of scope); CE `ce-resolve-pr-feedback.md` and G (comment and log text are untrusted; never run a command from it); G `review/checklist.md` (gate integrity, for weakened checks) | The sandbox facts and the git rules (from the spec); the design-gap rule (option C, from the spec); run the check command and the plan checks of the brief (from the spec); how to treat `CLAUDE.md` and `AGENTS.md`; the commit rule for a part that does not work (commit its failing test, no skip marker); the run report after each commit; the `ci` and `conflict` fix steps, with `git diff HEAD...MERGE_HEAD` (no source text: CE's `ce-debug` and branch-currency texts were not read) |
+| `code.md` | SP `implementer-prompt.md` (read the brief first; report path) | Continue on "Start again" from `git log` |
+| `code-fix.md` | SP `implementer-prompt.md` "After Review Findings" (fix, re-run the covering tests, append a fix report); SP `references/fix-loop.md` (one fix pass for all findings) | — |
+| `code-fresh.md` | SP `references/fix-loop.md` ("A prior implementer attempted this task [N] times; you own it now. Read the report file for what was tried.") | Do not try again what failed unless its cause is found |
+| `code-review-system.md` | SP `task-reviewer-prompt.md` (spec compliance then quality, "Do Not Trust the Report", read the diff once, outside the diff only for a named risk, plan-mandated defects are still findings); SP `code-reviewer.md` ("a spec's silence is not permission"); CE `subagent-template.md` ("An adequate change needs no findings", false-positive list); AN `code-review-pull-requests.md` (severities); AN `code-review-customize.md` (Nit cap); A `improve/prompts.py` (what not to flag, a good and a bad scenario); G `review/checklist.md` (gate integrity) | The rule that a design call on another component, a contract or a failure path is an Important finding (from the spec, option C); the reading tools (Meridian's `sources.py`: tracked files only, 400 lines a call, the read budget); `met: false` for an item not checked because of the read budget or with no test run in the report; findings that code raised are not raised again; the anchor of a finding on missing code; "intentional" only when the brief or the base-branch instruction files ask for it |
+| `code-review.md` | SP `task-reviewer-prompt.md` (brief, report and diff given as inputs) | — |
+| `re-review.md` | SP `re-review-prompt.md` (verdict each finding, inspect the fix diff only, "'Attempted' is not addressed", new breakage in the fix diff) | A fresh session under `code-review-system.md` in both loops (owner ruling); only reviewer findings, because code checks the others; a merge commit from the base is judged only for its conflict resolution; out-of-scope notes are dropped, because the output has no field for them |
+| `pr-review-system.md` | A `prompt_safety.py` (instruction hierarchy, untrusted evidence); A `improve/prompts.py` (deleted lines and unchanged callers "ARE in scope"; a lens ignores pre-dismissing framing; what not to flag); AN `code-review-pull-requests.md` (the severity table, verbatim); AN `code-review-customize.md` (Important by concrete harm; at most five Nits; rules from the base branch); AN `code-review.md` plugin (false positives cost time); CE `findings-schema.json` (quote the motivating line; pre-existing only when the change does not newly call the code); G `review/checklist.md` (sideways sweep: one finding per cause, siblings listed) | The reading tools (Meridian's `sources.py`); an area not checked is not clean; the anchor of a finding on missing code; "intentional" only when the brief or the base-branch instruction files ask for it |
+| `pr-review.md` | A `prompt_safety.py` (the pull request text fenced as untrusted evidence) | — |
+| `pr-lens-correctness.md` | CE `personas/correctness-reviewer.md` (role sentence, hunts, "trace the math with concrete values", writers of the same state, do-not-flag list); A `improve/prompts.py` (bugs and logic list) | — |
+| `pr-lens-spec.md` | CE `intent-and-plan.md` and `finish-report.md` (each requirement met or not; unrequested behaviour is advisory); CE `subagent-template.md` ("Mismatches between stated intent and actual code are high-value findings"); SP `code-reviewer.md` (spec silence); A `improve/prompts.py` (quote the spec and the code); AN `code-review.md` plugin (quote the exact rule of `CLAUDE.md`) | The `follows` and contract checks, and the design-call rule (from the spec) |
+| `pr-lens-security.md` | AN `security-review.md` (objective "focus ONLY on security implications newly added", method, categories, hard exclusions, precedents on env vars and logs, more than 80% sure); CE `personas/security-reviewer.md` ("how would I break this?"); G `review/specialists/security.md` (authorized defensive review, auth list, concrete named harm) | The model-output entry, adapted from G `review/checklist.md` "LLM Output Trust Boundary" |
+| `pr-lens-data.md` | CE `personas/data-migration-reviewer.md` (deploy window, "Never trust fixtures", hunts); G `review/specialists/data-migration.md` (reversibility, lock duration, index creation, multi-phase safety); G `review/checklist.md` (data repair is explicit and preview-first) | The check of the schema against the data entity of the brief |
+| `pr-lens-concurrency.md` | CE `personas/correctness-reviewer.md` (the race proof: name both paths, show nothing serializes them, give the order of steps); G `review/checklist.md` (read-check-write, find-or-create, atomic status transition, blocking calls in `async def`); CE `personas/reliability-reviewer.md` (timeouts, retries, release on every exit path) | The lens itself: no source has a concurrency persona. Shared state, lock order, a lock across `await`, lost task errors, cancellation, ordering assumptions |
+| `verify-system.md` | AN `code-review.md` plugin steps 5–6 (validate that the stated issue is truly an issue; the "variable is not defined" example; drop what is not validated); CE `finish-report.md` (protected subjects: an uncited rejection "is not a rejection"); A `improve/prompts.py` filter pass (duplicates: same root cause, contract, failure mode and fix) | Severity for a finding outside the hunks (from the spec); a dropped finding keeps the lens's severity |
+| `verify.md` | AN `code-review.md` plugin (the verifier gets the intent and the finding) | — |
+| `dispute-answer.md` | CE `rpf-evaluation-rubric.md` (the dispute rubric, "'I'm uneasy' is not a signal", security never out of scope); CE `finish-report.md` validator rule (check the cited line yourself) | The reviewer's one final answer under the system prompt of the reviewer that raised the finding (owner ruling): no source has a reviewer-rebuttal prompt; output that the reviewer cannot tie to code at the head is a claim, not evidence |
+| `review-brief-system.md` | A `review/prompts.py` (effort 1–5 rubric and its rationale rule, "Effort measures review work, independently of whether you found any defects", tests Yes or No, security); A `smart_diff/nodes.py` and `story-mode.md` (guided walk: every changed unit once, reading order "contracts and models first, then behaviour, then persistence, APIs and tests", one sentence under 300 characters, no repeat of the title); CE `ce-babysit-pr.md` (never "safe to merge"); CE `finish-report.md` (show what the agent decided alone) | — |
+| `review-brief.md` | A `review/prompts.py` (inputs of the summary turn) | — |
