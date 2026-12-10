@@ -14,6 +14,8 @@ from meridian.application.assistants.budget import (
 )
 from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile
 from meridian.application.assistants.sources import SOURCE_NAME
+from meridian.application.development.settings import DEFAULT_DOMAINS, DevelopmentSettings
+from meridian.application.docmodel.queue import TIERS
 from meridian.application.identity import operator as parse_operator
 from meridian.application.systems.model import SextantSettings
 from meridian.application.tickets.model import TrackerSettings
@@ -44,6 +46,7 @@ RUN_VERBS = frozenset(
         "research",
         "research-skip",
         "system-review",
+        "code",
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
@@ -81,6 +84,7 @@ VERB_TYPES = {
     "research-skip": "researcher",  # the check run of the Research section (research.md §4.5)
     "check-propose": "researcher",  # the check command that a scan proposes (MERIDIAN-151)
     "lookup": "researcher",
+    "code": "coder",  # its profile comes from `[development.coder]`, by tier
 }
 AGENT_TYPES = frozenset(VERB_TYPES.values())
 
@@ -141,6 +145,7 @@ class MeridianConfig:
     research_skip: str = "ask"
     sextant: SextantSettings | None = None
     trackers: dict[str, TrackerSettings] = field(default_factory=dict)  # by host
+    development: DevelopmentSettings | None = None
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -426,6 +431,49 @@ def _sextant(raw: object, profiles: dict[str, AgentProfile]) -> SextantSettings 
     )
 
 
+def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentSettings | None:
+    """`[development]`: where the clones of the coding runs are, and the profile of each tier
+    in `[development.coder]`. With no table, development is not set up."""
+    if raw is None:
+        return None
+    where = "[development]"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: a table is required")
+    for key in raw.keys() - {"work_dir", "coder", "parallel", "allowed_domains"}:
+        raise ConfigError(f"{where}: unknown key {key!r}")
+    try:
+        work_dir = Path(_text(raw, "work_dir")).expanduser()
+    except ConfigError as error:
+        raise ConfigError(f"{where} {error}") from error
+    if not work_dir.is_absolute():
+        raise ConfigError(f"{where} work_dir: an absolute path is required")
+    if _inside_git_repository(work_dir.resolve()):
+        raise ConfigError(
+            f"{where} work_dir {str(work_dir)!r} is inside a Git repository; "
+            "choose a folder outside every repository"
+        )
+    parallel = raw.get("parallel", 2)
+    if isinstance(parallel, bool) or not isinstance(parallel, int) or parallel < 1:
+        raise ConfigError(f"{where} parallel: a positive integer is required")
+    domains = raw.get("allowed_domains", list(DEFAULT_DOMAINS))
+    if not isinstance(domains, list) or not all(isinstance(d, str) and d for d in domains):
+        raise ConfigError(f"{where} allowed_domains: a list of host names is required")
+    coder, at = raw.get("coder"), "[development.coder]"
+    if not isinstance(coder, dict):
+        raise ConfigError(f"{at}: a table of tier = profile name is required")
+    for key in coder.keys() - set(TIERS):
+        raise ConfigError(f"{at}: unknown key {key!r}")
+    for tier in TIERS:
+        name = coder.get(tier)
+        if not isinstance(name, str):
+            raise ConfigError(f"{at} {tier}: a profile name is required")
+        if name not in profiles:
+            raise ConfigError(f"{at} {tier}: unknown profile {name!r}")
+        if profiles[name].backend != "claude":
+            raise ConfigError(f"{at} {tier}: the profile {name} must have the backend claude")
+    return DevelopmentSettings(work_dir, {t: coder[t] for t in TIERS}, parallel, tuple(domains))
+
+
 TOKEN_COMMAND_SECONDS = 10
 TRACKER_KEYS = {"host", "kind", "token_file", "token_command", "api_url"}
 
@@ -591,6 +639,7 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
     sources, source_refs = _sources(data.get("sources", []))
     sextant = _sextant(data.get("sextant"), profiles)
     trackers = _trackers(data.get("trackers"), resolve_tokens)
+    development = _development(data.get("development"), profiles)
     return MeridianConfig(
         dsn,
         operator,
@@ -613,4 +662,5 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
         research_skip,
         sextant,
         trackers,
+        development,
     )

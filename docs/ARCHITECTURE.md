@@ -602,7 +602,7 @@ interchangeable providers.
 
 **Sextant runs as a process.** The architecture scan (§5.8) runs Sextant's command
 (`[sextant] command`) in its own process and environment, not `sextant.api` in Meridian's
-process. Sextant pins Tradewind at an old commit and Meridian pins `v0.17.0`, so one Python
+process. Sextant pins Tradewind at an old commit and Meridian pins `v0.18.0`, so one Python
 environment cannot hold both. A process also keeps the memory of a JVM build out of
 Meridian, and Meridian can stop it at the time cap. It is the shape of the cloud sandbox
 (MERIDIAN-142).

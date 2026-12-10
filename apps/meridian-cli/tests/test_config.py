@@ -27,6 +27,8 @@ from meridian.application.assistants.budget import (
     ToolLimits,
 )
 from meridian.application.assistants.engine import AgentProfile
+from meridian.application.development.settings import DevelopmentSettings
+from meridian.application.docmodel.queue import TIERS
 
 GOOD = """
 dsn = "postgresql://localhost/meridian"
@@ -58,8 +60,10 @@ def test_happy_path(tmp_path: Path) -> None:
                 1800.0, 150 if verb in ("describe", "design", "low-level-design") else 60, 3
             )
             for verb in RUN_VERBS | SESSION_VERBS | {"default"}
-        },
+        }
+        | {"code": Limits(3600.0, 400, 3)},
     )
+    assert config.development is None  # optional: without the table it is not set up
 
 
 def test_tilde_is_expanded_and_portal_origin_read(tmp_path: Path) -> None:
@@ -291,6 +295,7 @@ def test_limits_default_to_the_shipped_values(tmp_path: Path) -> None:
     assert cfg.limits["draft"] == Limits(1800.0, 60, 3)
     for verb in ("describe", "design", "low-level-design"):
         assert cfg.limits[verb] == Limits(1800.0, 150, 3)
+    assert cfg.limits["code"] == Limits(3600.0, 400, 3)  # 60 minutes, 400 tool calls
 
 
 @pytest.mark.parametrize("key", LIMIT_KEYS)
@@ -477,6 +482,12 @@ def test_the_system_review_verb_is_a_reviewer() -> None:
     assert VERB_TYPES["system-review"] == "reviewer"
 
 
+def test_the_code_verb_is_a_coder_and_takes_limits(tmp_path: Path) -> None:
+    assert VERB_TYPES["code"] == "coder"
+    cfg = load(tmp_path, ONE + "[agents.verbs.code]\ntool_calls = 200\n")
+    assert cfg.limits["code"] == Limits(3600.0, 200, 3)
+
+
 def test_a_type_table_sets_the_profile_and_the_limits_of_its_verbs(tmp_path: Path) -> None:
     text = (
         "[agents]\nmax_attempts = 4\n"
@@ -588,6 +599,7 @@ def example_text(tmp_path: Path) -> str:
     text = EXAMPLE.read_text(encoding="utf-8")
     for shown, real in (
         ("~/meridian-scratch", str(tmp_path / "s")),
+        ("~/meridian-work", str(tmp_path / "w")),
         ("~/.config/meridian/anthropic.key", str(key)),
         ("~/code/my-service", str(source)),
     ):
@@ -606,6 +618,11 @@ def test_the_example_file_loads(tmp_path: Path) -> None:
                 "explain_pass", "completeness_pass", "owner_brief_pass", "prompt_chars",
                 "read_chars", "portal_origin"):  # fmt: skip
         assert getattr(cfg, key) == getattr(plain, key), key
+    for key in CONFIG_LIMIT_KEYS:
+        assert getattr(cfg.limits["code"], key) == getattr(plain.limits["code"], key), key
+    assert cfg.development == DevelopmentSettings(
+        tmp_path / "w", {"small": "haiku", "standard": "sonnet", "complex": "opus"}
+    )
     # the type tables are in use: the example does not override them verb by verb
     assert cfg.verbs["review"] == cfg.verbs["rate"] != cfg.verbs["draft"]
 
@@ -636,6 +653,8 @@ def test_the_example_file_names_each_setting_that_the_code_knows(tmp_path: Path)
                 "ref"):  # fmt: skip
         assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not set {key}"
     assert "[[sources]]" in text
+    for key in ("work_dir", "parallel", "allowed_domains", *TIERS):
+        assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not show {key}"
     assert re.search(r"^\[sextant\]\ncommand = .*\nprofile = ", text, re.MULTILINE), "no [sextant]"
     for backend in sorted(BACKENDS):
         assert f'backend = "{backend}"' in text, f"the example has no {backend} profile"
@@ -789,3 +808,91 @@ def test_research_is_a_run_verb_of_the_researcher(tmp_path: Path) -> None:
     )
     assert config.limits["research"].tool_calls == 7
     assert config.limits["research"].time_cap_seconds == 60
+
+
+# Intent (MERIDIAN-153): `[development]` says where the clones are and which profile codes a
+# work order of each tier. A wrong value stops the start, with the key in the message.
+CODERS = (
+    '[agents.profiles.haiku]\nbackend = "claude"\nmodel = "h"\n'
+    '[agents.profiles.codex]\nbackend = "codex"\nmodel = "c"\n'
+    '[agents.verbs]\ndefault = "haiku"\n'
+)
+TIER_PROFILES = {"small": "haiku", "standard": "haiku", "complex": "haiku"}
+
+
+def development(table: str, **coder: str) -> str:
+    tiers = "".join(f'{tier} = "{name}"\n' for tier, name in (TIER_PROFILES | coder).items())
+    return f"{CODERS}[development]\n{table}\n[development.coder]\n{tiers}"
+
+
+def test_development_has_defaults(tmp_path: Path) -> None:
+    assert load(tmp_path, development('work_dir = "~/meridian-work"')).development == (
+        DevelopmentSettings(
+            work_dir=Path("~/meridian-work").expanduser(),
+            coder=TIER_PROFILES,  # type: ignore[arg-type]
+            parallel=2,
+            allowed_domains=(
+                "pypi.org",
+                "files.pythonhosted.org",
+                "registry.npmjs.org",
+                "repo.maven.apache.org",
+                "services.gradle.org",
+                "plugins.gradle.org",
+            ),
+        )
+    )
+
+
+def test_development_takes_its_own_values(tmp_path: Path) -> None:
+    table = f'work_dir = "{tmp_path}/w"\nparallel = 1\nallowed_domains = ["pypi.org"]'
+    found = load(tmp_path, development(table)).development
+    assert found is not None
+    assert (found.work_dir, found.parallel) == (tmp_path / "w", 1)
+    assert found.allowed_domains == ("pypi.org",)
+
+
+@pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        (development("parallel = 2"), r"\[development\] work_dir: a non-empty string"),
+        (development('work_dir = "work"'), r"\[development\] work_dir: .* absolute"),
+        (development('work_dir = "{tmp}/repo/w"'), r"\[development\] work_dir .*Git repository"),
+        (development('work_dir = "{tmp}/w"\nparallel = 0'), r"\[development\] parallel"),
+        (development('work_dir = "{tmp}/w"\nparallel = true'), r"\[development\] parallel"),
+        (development('work_dir = "{tmp}/w"\nparallel = "none"'), r"\[development\] parallel"),
+        (development('work_dir = "{tmp}/w"\nslots = 2'), r"\[development\]: unknown key 'slots'"),
+        (
+            development('work_dir = "{tmp}/w"\nallowed_domains = "pypi.org"'),
+            r"\[development\] allowed_domains: a list",
+        ),
+        (
+            development('work_dir = "{tmp}/w"\nallowed_domains = [""]'),
+            r"\[development\] allowed_domains: a list",
+        ),
+        (
+            development('work_dir = "{tmp}/w"').replace('standard = "haiku"\n', ""),
+            r"\[development.coder\] standard: a profile name",
+        ),
+        (
+            CODERS + '[development]\nwork_dir = "{tmp}/w"\n',
+            r"\[development.coder\]: a table",
+        ),
+        (
+            development('work_dir = "{tmp}/w"', small="nobody"),
+            r"\[development.coder\] small: unknown profile 'nobody'",
+        ),
+        (
+            development('work_dir = "{tmp}/w"', complex="codex"),
+            r"\[development.coder\] complex: .*codex.* claude",
+        ),
+        (
+            development('work_dir = "{tmp}/w"', huge="haiku"),
+            r"\[development.coder\]: unknown key 'huge'",
+        ),
+        ("development = 3\n" + CODERS, r"\[development\]: a table"),
+    ],
+)
+def test_a_bad_development_table_refuses_the_start(tmp_path: Path, text: str, match: str) -> None:
+    _repo(tmp_path)
+    with pytest.raises(ConfigError, match=match):
+        load(tmp_path, text.replace("{tmp}", str(tmp_path)))

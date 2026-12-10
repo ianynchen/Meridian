@@ -411,6 +411,21 @@ async def test_a_save_keeps_the_sextant_table(path: Path) -> None:
     assert sextant in path.read_text(encoding="utf-8")
 
 
+async def test_a_save_keeps_the_development_tables(path: Path) -> None:
+    development = (
+        f'\n[development]\nwork_dir = "{path.parent}/./work"  # the clones\nparallel=1\n'
+        '\n[development.coder]  # by tier\nsmall = "sonnet"\nstandard = "sonnet"\n'
+        'complex   = "opus"\n'
+    )
+    path.write_text(path.read_text(encoding="utf-8") + development, encoding="utf-8")
+    e = await edits(path)
+    e.agents.web_lookups = True
+    applied = Applied()
+    await SettingsFile(path, applied).save(e)
+    assert path.read_text(encoding="utf-8").endswith(development)
+    assert applied[0].development is not None and applied[0].development.parallel == 1
+
+
 async def test_a_save_keeps_the_trackers_tables(path: Path) -> None:
     (path.parent / "gh.token").write_text("tok", encoding="utf-8")
     trackers = (

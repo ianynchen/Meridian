@@ -41,6 +41,21 @@ class WebScope:
     value: str
 
 
+@dataclass(frozen=True)
+class Workspace:
+    """A session that works in a clone with the engine's own file and shell tools."""
+
+    cwd: Path
+    profile: str
+    #: The folders that the session can write besides `cwd`, and the paths it cannot read.
+    writable: tuple[Path, ...]
+    deny_read: tuple[Path, ...]
+    allowed_domains: tuple[str, ...]
+    #: Never a secret: Tradewind stores it.
+    env: Mapping[str, str]
+    base_branch: str
+
+
 #: The value of an `open` scope that can search and can read no page.
 SEARCH_ONLY = "search"
 
@@ -52,6 +67,11 @@ class AgentSession(Protocol):
     async def turn(self, prompt: str) -> EngineTurn: ...
 
     async def web_calls(self) -> list[str]: ...
+
+    async def refusals(self) -> list[str]:
+        """One line for each action that a policy rule or the broker refused: the command, or
+        the file or the pattern of another tool."""
+        ...
 
     async def pages(self) -> dict[str, str]:
         """The text of each page that the session opened, by its URL: what a quote of a
@@ -71,7 +91,11 @@ class AgentEngine(Protocol):
         tools: Sequence[EngineTool] = (),
         verb: str | None = None,
         web: WebScope | None = None,
-    ) -> AgentSession: ...
+        workspace: Workspace | None = None,
+    ) -> AgentSession:
+        """With `workspace`, the session works in its `cwd` with its profile and has the
+        engine's file and shell tools; `tools` or `web` with it is a `ValueError`."""
+        ...
 
     def capabilities(self, verb: str) -> "EngineCapabilities": ...
 

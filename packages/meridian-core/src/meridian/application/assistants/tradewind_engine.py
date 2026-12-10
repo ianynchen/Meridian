@@ -14,6 +14,8 @@ from tradewind.domain.errors import TurnExecutionFailed
 from tradewind.domain.models import (
     ApiKeyAuth,
     BrokerDecision,
+    BuiltinTools,
+    CustomizationDecision,
     Denial,
     ModelSpec,
     Profile,
@@ -34,17 +36,21 @@ from meridian.application.assistants.engine import (
     EngineTool,
     EngineTurn,
     WebScope,
+    Workspace,
 )
+from meridian.application.assistants.workspace import BUILTIN, ENV_ALLOW, git_rules
 
 TIER = "standard"
 TOOL_CAP = DEFAULT_TOOL_CALLS
+NO_TOOLS = "Meridian agents have no tools."
+LIMIT_REACHED = "tool limit reached; write your answer now"
 
 
 class DenyAll:
     """Meridian agents have no tools: every tool call is refused."""
 
     async def decide(self, tool_name: str, tool_input: dict[str, Any]) -> Denial:
-        return Denial(reason="Meridian agents have no tools.")
+        return Denial(reason=NO_TOOLS)
 
 
 class AllowOnly:
@@ -58,10 +64,10 @@ class AllowOnly:
 
     async def decide(self, tool_name: str, tool_input: dict[str, Any]) -> BrokerDecision:
         if tool_name not in self._names:
-            return Denial(reason="Meridian agents have no tools.")
+            return Denial(reason=NO_TOOLS)
         if self._limit is not None and self._count >= self._limit:
             self.limit_reached = True
-            return Denial(reason="tool limit reached; write your answer now")
+            return Denial(reason=LIMIT_REACHED)
         self._count += 1
         return "allow"
 
@@ -145,11 +151,13 @@ class _TradewindSession:
         tw: Any,
         session_id: str,
         session: Any,
-        folder: Path,
+        folder: Path | None,
         output_schema: dict[str, object],
         broker: AllowOnly | None,
         transcripts: Path | None = None,
     ) -> None:
+        """`folder` is the session's own scratch folder, which `close` deletes; None: the
+        session works in the clone of a run, which stays."""
         self._tw = tw
         self._session_id = session_id
         self._session = session
@@ -163,8 +171,15 @@ class _TradewindSession:
         return self._broker is not None and self._broker.limit_reached
 
     async def turn(self, prompt: str) -> EngineTurn:
+        options: dict[str, Any] = {}
+        if self._folder is None:
+            # A session with built-in tools loads no settings or MCP servers of the clone.
+            scan = self._session.scan_customizations()
+            options["customizations"] = CustomizationDecision(
+                action="proceed", fingerprint=scan.fingerprint
+            )
         try:
-            result = await self._session.run(prompt, output_schema=self._output_schema)
+            result = await self._session.run(prompt, output_schema=self._output_schema, **options)
         except TurnExecutionFailed as exc:
             return EngineTurn(
                 ok=False, structured_output=None, reason=str(exc), usage={}, session_lost=True
@@ -200,6 +215,27 @@ class _TradewindSession:
                 calls.append(f"refused: {c['summary']}")
         return calls
 
+    async def refusals(self) -> list[str]:
+        """The action of each refusal, in history order: a rule's from its record, the
+        broker's from the tool result, which starts with its reason."""
+        asked: dict[str, str] = {}  # tool use id -> what the call was for
+        lines: list[str] = []
+        for m in await self._tw.history(self._session_id):
+            c = m.content
+            if m.kind == "tool_use":
+                given = c.get("input") or {}
+                keys = ("command", "file_path", "pattern")
+                asked[str(c.get("id"))] = next(
+                    (str(given[k]) for k in keys if k in given), c["name"]
+                )
+            elif m.kind == "tool_result":
+                refused = str(c.get("content")).startswith((NO_TOOLS, LIMIT_REACHED))
+                if c.get("is_error") and refused:
+                    lines.append(asked.get(str(c.get("tool_use_id")), "a tool call"))
+            elif c.get("type") == "policy_recorded" and c.get("outcome") == "deny":
+                lines.append(c["summary"])
+        return [" ".join(line.split()) for line in lines]
+
     async def pages(self) -> dict[str, str]:
         """The text that Tradewind's fetch tool gave for each URL, in history order (a URL
         read more than once has each text); a failed fetch is no page. A page that a
@@ -217,7 +253,8 @@ class _TradewindSession:
         return pages
 
     async def close(self) -> None:
-        shutil.rmtree(self._folder, ignore_errors=True)
+        if self._folder is not None:
+            shutil.rmtree(self._folder, ignore_errors=True)
         if self._transcripts is not None:
             shutil.rmtree(self._transcripts, ignore_errors=True)
 
@@ -244,19 +281,23 @@ class TradewindEngine:
         tools: Sequence[EngineTool] = (),
         verb: str | None = None,
         web: WebScope | None = None,
+        workspace: Workspace | None = None,
     ) -> AgentSession:
         # A canonical UUID keeps the folder directly under the scratch folder.
         if str(uuid.UUID(session_id)) != session_id:
             raise ValueError(f"session_id must be a canonical UUID string: {session_id!r}")
+        if workspace is not None and (tools or web is not None):
+            raise ValueError("a session with a workspace takes no tools and no web")
+        limit = limits_for(self._settings.limits, verb).tool_calls
+        if workspace is not None:
+            return await self._open_workspace(
+                session_id, system_prompt, output_schema, workspace, AllowOnly(set(BUILTIN), limit)
+            )
         web_options = _web_options(web, self.capabilities(verb or "default")) if web else {}
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
         profile = self._settings.profile_for(verb)
-        broker = (
-            AllowOnly({t.name for t in tools}, limits_for(self._settings.limits, verb).tool_calls)
-            if tools
-            else None
-        )
+        broker = AllowOnly({t.name for t in tools}, limit) if tools else None
         if broker is None:
             options = SessionOptions(
                 system_prompt=system_prompt,
@@ -291,6 +332,36 @@ class TradewindEngine:
         transcripts = _transcripts(folder) if self._settings.delete_transcripts else None
         return _TradewindSession(
             self._tw, session_id, session, folder, output_schema, broker, transcripts
+        )
+
+    async def _open_workspace(
+        self,
+        session_id: str,
+        system_prompt: str,
+        output_schema: dict[str, object],
+        workspace: Workspace,
+        broker: AllowOnly,
+    ) -> AgentSession:
+        options = SessionOptions(
+            system_prompt=system_prompt,
+            cwd=workspace.cwd,
+            tier=TIER,
+            profile=workspace.profile,
+            permission_broker=broker,
+            builtin=BuiltinTools(
+                tools=BUILTIN,
+                writable=workspace.writable,
+                deny_read=workspace.deny_read,
+                allowed_domains=workspace.allowed_domains,
+                env_allow=ENV_ALLOW,
+                env=dict(workspace.env),
+            ),
+            policy_rules=git_rules(workspace.base_branch),
+        )
+        session = await self._tw.ensure(session_id, options)
+        transcripts = _transcripts(workspace.cwd) if self._settings.delete_transcripts else None
+        return _TradewindSession(
+            self._tw, session_id, session, None, output_schema, broker, transcripts
         )
 
     def capabilities(self, verb: str) -> EngineCapabilities:

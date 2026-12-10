@@ -157,6 +157,7 @@ describe("names and help", () => {
       "reviewer",
       "recorder",
       "researcher",
+      "coder",
     ]);
     for (const t of AGENT_TYPE_ORDER) {
       const info = typeInfo(t);
@@ -172,6 +173,7 @@ describe("names and help", () => {
     expect(verbInfo("check-propose").name).toBe("Check propose");
     expect(verbInfo("check-propose").help.length).toBeGreaterThan(0);
     expect(verbInfo("system-review").help.length).toBeGreaterThan(0);
+    expect(verbInfo("code").help).toContain("[development.coder]");
   });
   it("makes a readable name for a key it does not know", () => {
     expect(verbInfo("new-verb")).toEqual({ name: "New verb", help: "" });

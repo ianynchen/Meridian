@@ -31,6 +31,25 @@ command = ["uv", "run", "--project", "~/programming/ai/sextant", "sextant"]
 profile = "sonnet"                        # optional; a claude profile, or a langchain profile
                                           # with an Anthropic model; with none, no AI descriptions
 
+# The coding runs of the Plans page (the development stage). Optional: with no table, Meridian
+# starts no coding agent. The settings page does not change these two tables.
+[development]
+work_dir = "~/meridian-work"              # the clones; an absolute path, outside each Git repository
+parallel = 2                              # the runs at the same time; the default is 2
+allowed_domains = [                       # the hosts that a command of the agent can reach;
+    "pypi.org",                           # this list is the default
+    "files.pythonhosted.org",
+    "registry.npmjs.org",
+    "repo.maven.apache.org",
+    "services.gradle.org",
+    "plugins.gradle.org",
+]
+
+[development.coder]                       # the profile that codes a work order of each tier;
+small = "haiku"                           # each one a claude profile
+standard = "sonnet"
+complex = "opus"
+
 # --- Trackers: where Meridian files tickets (Plane and GitHub) -------------------------
 # One table per host. The token comes from `token_file` (a file with the token) or from
 # `token_command` (a list: run once at start, no shell; its output is the token). A missing
@@ -64,6 +83,10 @@ backend = "claude"
 model = "claude-sonnet-5-5"
 effort = "medium"
 
+[agents.profiles.haiku]
+backend = "claude"
+model = "claude-haiku-5-5"
+
 [agents.profiles.opus]
 backend = "claude"
 model = "claude-opus-5-5"
@@ -94,7 +117,8 @@ research_skip = "ask"        # when a PRD or TDD needs research: "ask" the owner
 
 # A limit here is for all verbs. It also replaces the shipped limit of a verb: with
 # `tool_calls = 60` here, `describe`, `design` and `low-level-design` lose their shipped
-# 150. The type and verb tables below give it back.
+# 150, and `code` its shipped 400 (and its 3600 seconds). The type and verb tables below
+# give it back.
 time_cap_seconds = 1800      # the time cap of one run
 tool_calls = 60              # tool calls in one session
 max_attempts = 3             # turns in one run, the first included
@@ -165,11 +189,16 @@ timeout_seconds = 20
 timeout_seconds = 30
 result_chars = 20000
 
+[agents.types.coder]         # code; its profile comes from [development.coder], by tier
+time_cap_seconds = 3600
+tool_calls = 400
+
 # --- Verbs: one verb that differs from its type ----------------------------------------
 # A verb is a profile name (`review = "opus"`), or a table with `profile` and limits.
 # The run verbs:     draft, revise, review, extract, detail, describe, options, design,
 #                    design-details, low-level-design, decisions, lookup, builder,
-#                    consistency, plan, plan-fix, research, research-skip, system-review
+#                    consistency, plan, plan-fix, research, research-skip, system-review,
+#                    code
 # The session verbs: rate, explain, complete, owner_brief, executor (a profile name only)
 
 [agents.verbs]
@@ -211,6 +240,9 @@ max_attempts = 2
 time_cap_seconds = 300
 tool_calls = 40
 read_chars = 200000
+
+[agents.verbs.code]          # limits only: a profile here has no effect
+max_attempts = 3             # the first turn and two repair turns
 
 [agents.verbs.low-level-design]
 tool_calls = 200

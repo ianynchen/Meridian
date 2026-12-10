@@ -103,6 +103,7 @@ export const AGENT_TYPE_ORDER = [
   "reviewer",
   "recorder",
   "researcher",
+  "coder",
 ];
 
 const TYPE_INFO: Record<string, Info> = {
@@ -129,6 +130,10 @@ const TYPE_INFO: Record<string, Info> = {
   researcher: {
     name: "Researcher",
     help: "Finds facts on the web and in the source code.",
+  },
+  coder: {
+    name: "Coder",
+    help: "Writes the code of a work order in a clone of its repo.",
   },
 };
 
@@ -195,6 +200,10 @@ const VERB_INFO: Record<string, Info> = {
     help: "Describes the existing code of a source.",
   },
   lookup: { name: "Lookup", help: "Looks up one fact." },
+  code: {
+    name: "Code",
+    help: "Writes and commits the code of a work order. Its profile comes from [development.coder] in meridian.toml, not from this page.",
+  },
 };
 
 function plainName(key: string): string {
