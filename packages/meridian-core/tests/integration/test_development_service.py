@@ -441,7 +441,8 @@ async def test_a_bad_report_goes_back_until_the_attempts_end(
         " Commit your work."
     )
     assert run.report is not None and run.report["status"] == "done"
-    assert (await run_of(meridian_store, ready.tdd, W3)).state == "coded"
+    w3 = await run_of(meridian_store, ready.tdd, W3)
+    assert (w3.state, w3.error) == ("coded", None)
     assert len(engine.of(W3)[0].prompts) == 2
 
 
@@ -491,13 +492,14 @@ async def test_the_caps_an_error_and_the_refusals(
         return answer(t.proof)
 
     engine.scripts |= {W1: slow, W1B: busy}
-    dev = make(parallel=3, limits={"code": Limits(time_cap_seconds=0.5, tool_calls=400)})
+    # the cap holds every run of the test: 5 s lets the normal run W3 end on a busy machine
+    dev = make(parallel=3, limits={"code": Limits(time_cap_seconds=5, tool_calls=400)})
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
 
     slow_run = await run_of(meridian_store, ready.tdd, W1)
     assert (slow_run.state, slow_run.error) == (
-        "failed", "The session reached its time limit of 0.5 seconds."
+        "failed", "The session reached its time limit of 5 seconds."
     )  # fmt: skip
     events = await meridian_store.dev_events(slow_run.id)
     assert [(e.kind, e.sha, dict(e.detail)) for e in events if e.kind in ("commit", "refused")] == [
@@ -512,7 +514,8 @@ async def test_the_caps_an_error_and_the_refusals(
         "failed", "The session reached its limit of 400 tool calls."
     )  # fmt: skip
     assert all(s.closed for s in engine.sessions)
-    assert (await run_of(meridian_store, ready.tdd, W3)).state == "coded"
+    w3 = await run_of(meridian_store, ready.tdd, W3)
+    assert (w3.state, w3.error) == ("coded", None)
 
 
 async def test_an_engine_that_raises_fails_the_run_with_one_clean_line(
@@ -652,7 +655,8 @@ async def test_a_restart_interrupts_two_runs_and_starts_the_waiting_one(
     again = make(engine=fresh, parallel=2)
     await again.start()
     await again.wait_idle()
-    assert (await run_of(meridian_store, ready.tdd, W3)).state == "coded"
+    w3 = await run_of(meridian_store, ready.tdd, W3)
+    assert (w3.state, w3.error) == ("coded", None)
     view = await view_of(again, ready.tdd)
     [w1] = [r for r in view.runs if r.work_order == W1]
     assert w1.tag == Tag("you", "interrupted", "Meridian stopped")

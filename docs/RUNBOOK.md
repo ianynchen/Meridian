@@ -1988,6 +1988,15 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   by hand.
 - Meridian must not run with `CLAUDE_CONFIG_DIR` set. The agent does not get the variable, so
   its transcripts land in the clone. This is not supported.
+- A Java repo (Maven or Gradle) cannot build in a coding run. The agent cannot run its tests,
+  so the run fails or reports failing checks. Build such a repo by hand. There are three causes
+  (live check, 2026-12-10):
+  - The sandbox opens the network only through a proxy that it names in `HTTPS_PROXY`. Java
+    does not read this variable, and a direct connection is blocked.
+  - Gradle opens a local socket for its file locks, and the sandbox refuses it.
+  - The Gradle download and the Gradle plugins come from hosts that are not in
+    `allowed_domains`: `github.com`, `release-assets.githubusercontent.com` and
+    `plugins-artifacts.gradle.org`.
 
 ## Document storage
 
