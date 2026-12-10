@@ -75,8 +75,8 @@ class Tag:
 
 @dataclass(frozen=True)
 class CheckView:
-    """The state of a repo's check command. `other`: the confirmed command differs from the
-    proposed one (the proposal never replaces it)."""
+    """The state of a repo's check command. `other`: the last scan proposes a command, and it
+    differs from the confirmed one (the proposal never replaces it)."""
 
     state: CheckState
     tag: Tag
@@ -140,7 +140,7 @@ def _check_view(repo: RepoRow) -> CheckView:
     proposed = repo.check_proposed or {}
     command = proposed.get("command")
     if repo.check_confirmed_at is not None:
-        other = isinstance(command, str) and command != repo.check_command
+        other = isinstance(command, str) and command not in ("", repo.check_command)
         return CheckView("confirmed", Tag("ok", "check command confirmed"), other)
     if isinstance(command, str) and command:
         return CheckView("to confirm", Tag("you", "confirm the check command"), False)
@@ -526,8 +526,11 @@ class SystemsService:
             try:
                 proposed = await self._proposer(repo, files)
             except Exception as error:  # noqa: BLE001 - a failed proposal is data, not a failed scan
-                text = f"{type(error).__name__}: {error}".splitlines()[0]
-                proposed = {"error": one_line(text, hide)}
+                # the owner reads it: the message only, no class name
+                text = str(error).strip()
+                if not text and isinstance(error, TimeoutError):  # asyncio gives no message
+                    text = "the agent gave no answer in time"
+                proposed = {"error": one_line(text.partition("\n")[0], hide)}
             await self._store.propose_check(
                 repo.id, repo.url, {**proposed, "files_hash": files_hash(files)}
             )

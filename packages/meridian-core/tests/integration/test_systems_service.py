@@ -536,6 +536,39 @@ async def test_a_proposer_that_raises_stores_one_line_and_the_scan_succeeds(
     assert view.check.state == "not set" and view.check.tag.why == error
 
 
+class AgentStopped(Exception):
+    """An exception whose class name does not end in Error or Exception."""
+
+
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        (TimeoutError("no answer in 300 s"), "no answer in 300 s"),
+        (TimeoutError(), "the agent gave no answer in time"),  # as asyncio.timeout raises it
+        (AgentStopped("the session ended"), "the session ended"),
+        (RuntimeError("\nthe cause"), "the cause"),
+        (RuntimeError(), "failed with no message"),
+    ],
+)
+async def test_the_error_of_a_proposer_shows_no_class_name(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    error: Exception,
+    shown: str,
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        raise error
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+    (view,) = (await service.system_detail(repo.system_id)).repos
+    assert view.check.tag.why == shown
+
+
 async def test_no_proposer_and_no_files_store_nothing(
     service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
 ) -> None:
@@ -599,6 +632,11 @@ async def test_check_view_for_each_state(
     assert await view() == CheckView("confirmed", Tag("ok", "check command confirmed"), False)
     await service.confirm_check(repo.system_id, repo.id, "make check", True)
     assert (await view()).other is True
+    # the last scan found no check: an empty command is not another command
+    await meridian_store.propose_check(
+        repo.id, repo.url, {**PROPOSAL, "command": "", "files_hash": "h"}
+    )
+    assert (await view()).state == "confirmed" and (await view()).other is False
     await meridian_store.propose_check(
         repo.id, repo.url, {"error": "later failure", "files_hash": "h"}
     )

@@ -50,8 +50,14 @@ export function stateTag(repo: Repo): Tag {
   return { ...repo.tag, why };
 }
 
-const lines = (value: unknown): string[] =>
-  [value].flat().filter((v): v is string => typeof v === "string" && v !== "");
+/** The text lines of a JSON value, each one once (the page uses a line as its key). */
+const lines = (value: unknown): string[] => [
+  ...new Set(
+    [value]
+      .flat()
+      .filter((v): v is string => typeof v === "string" && v !== ""),
+  ),
+];
 
 /** The last scan's proposal of a check command. Its fields are JSON that an agent wrote, so
  * each one is read only as the type it must have; an empty command is no command. */

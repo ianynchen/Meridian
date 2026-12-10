@@ -59,14 +59,23 @@ export function CheckForm({
               type="button"
               className="small"
               onClick={(e) => {
-                const field = e.currentTarget.form?.elements.namedItem(
+                // the command and the CI fact come from one proposal
+                const form = e.currentTarget.form as HTMLFormElement;
+                const field = form.elements.namedItem(
                   "command",
                 ) as HTMLTextAreaElement;
+                const ci = form.elements.namedItem(
+                  "has_ci",
+                ) as HTMLInputElement;
                 field.value = other;
+                ci.checked = hasCi;
                 field.focus();
               }}
             >
-              Use it<span className="sr-only">: fill the command field</span>
+              Use it
+              <span className="sr-only">
+                : fill the command and the CI check box
+              </span>
             </button>
           </div>
         </div>

@@ -157,7 +157,7 @@ describe("checkLine and proposedCheck", () => {
     const tag = {
       kind: "you" as const,
       text: "set the check command",
-      why: "TimeoutError: no answer in 300 s",
+      why: "the agent gave no answer in time",
     };
     const r = repo({
       check_proposed: { error: tag.why, files_hash: "f" },
@@ -199,6 +199,11 @@ describe("checkLine and proposedCheck", () => {
     expect(
       proposedCheck(repo({ check_proposed: { why: "the Makefile" } })).why,
     ).toEqual(["the Makefile"]);
+    // a line that the agent gave twice shows once
+    expect(
+      proposedCheck(repo({ check_proposed: { unsure: ["a", "b", "a"] } }))
+        .unsure,
+    ).toEqual(["a", "b"]);
     expect(proposedCheck(repo({}))).toEqual({
       command: null,
       hasCi: false,

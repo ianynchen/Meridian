@@ -104,7 +104,8 @@ export function SystemForm({
                   spellCheck={false}
                   autoCapitalize="off"
                   onKeyDown={(e) => {
-                    if (e.key !== "Enter") return;
+                    // an Enter that ends an IME composition is part of the typing
+                    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
                     e.preventDefault();
                     if (!busy) e.currentTarget.form?.requestSubmit();
                   }}
