@@ -590,9 +590,14 @@ where one does.
    merge, delete a branch or push tags; "Principle of Least Agency"; "draw the boundary
    around access and actions").
 2. **Model by tier.** Each work order gets a tier: small, standard or complex. A
-   settings table maps the tier to a Claude model (proposed: Haiku, Sonnet, Opus). Code
-   decides the tier from the facts that it can count (components, contracts, failure
-   paths). The planner model judges how exact the spec is. Reviewers use another Claude
+   settings table maps the tier to a Claude model (proposed: Haiku, Sonnet, Opus). The
+   plan agent judges how much is left to work out, and gives the tier and its reason; the
+   owner can change it. (Changed 2026-12-10: a rule by code on contracts, entities and
+   failure paths made all 30 work orders of the trial plans complex.) Superpowers and
+   Compound Engineering (`skills/ce-work/references/worker-model.md`) both let the agent
+   that holds the plan judge each task. Both use the middle model as the floor when the
+   plan is prose, so Haiku starts few work orders. GSD, gstack and Factory set one model
+   for each role. Cursor and Copilot use an automatic router. Reviewers use another Claude
    model. The reviewer is one tier above the coder and never below Sonnet. For work that
    Opus coded, the reviewer is a fresh Opus agent. Sources: superpowers ("least powerful
    model that can handle each role", a mid-tier floor for reviewers, one tier up for the
