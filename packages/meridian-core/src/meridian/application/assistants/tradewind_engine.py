@@ -259,11 +259,12 @@ class _TradewindSession:
             shutil.rmtree(self._transcripts, ignore_errors=True)
 
 
-def _transcripts(folder: Path) -> Path:
-    """The Claude CLI's transcript folder of the sessions run in `folder`."""
+def _transcripts(folder: Path, config_dir: str | None) -> Path:
+    """The Claude CLI's transcript folder of the sessions run in `folder`; `config_dir` is
+    the `CLAUDE_CONFIG_DIR` that the session gets."""
     # shortcut: mirrors the CLI's layout (projects/<cwd, each non-alphanumeric as "-">);
     # test runs only. Upgrade to a Tradewind delete-session if production needs it.
-    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
+    root = Path(config_dir or "~/.claude").expanduser()
     return root / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(folder.resolve()))
 
 
@@ -329,7 +330,10 @@ class TradewindEngine:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        transcripts = _transcripts(folder) if self._settings.delete_transcripts else None
+        config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+        transcripts = (
+            _transcripts(folder, config_dir) if self._settings.delete_transcripts else None
+        )
         return _TradewindSession(
             self._tw, session_id, session, folder, output_schema, broker, transcripts
         )
@@ -359,7 +363,10 @@ class TradewindEngine:
             policy_rules=git_rules(workspace.base_branch),
         )
         session = await self._tw.ensure(session_id, options)
-        transcripts = _transcripts(workspace.cwd) if self._settings.delete_transcripts else None
+        # ENV_ALLOW does not keep CLAUDE_CONFIG_DIR
+        transcripts = (
+            _transcripts(workspace.cwd, None) if self._settings.delete_transcripts else None
+        )
         return _TradewindSession(
             self._tw, session_id, session, None, output_schema, broker, transcripts
         )

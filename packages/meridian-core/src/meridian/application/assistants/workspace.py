@@ -8,16 +8,21 @@ import re
 from tradewind.domain.policy import Matcher, Rule
 
 BUILTIN = ("Read", "Edit", "Write", "Glob", "Grep", "Bash")
-ENV_ALLOW = ("PATH", "HOME", "LANG", "LC_*", "TERM", "TZ", "TMPDIR")
+#: `USER`: without it Claude Code does not find its sign-in (live check, 2026-12-10).
+ENV_ALLOW = ("PATH", "HOME", "USER", "LANG", "LC_*", "TERM", "TZ", "TMPDIR")
 
-_SPACE = r"[ \t]+"
+_SPACE = r"(?:[ \t]|\\\n)+"  # a backslash at the end of a line continues the command
 _QUOTED = r""""(?:[^"\\]|\\[\s\S])*"|'[^']*'"""
 #: One argument; a quoted text is one unit, so a commit message is never read as options.
 _ARG = rf"""(?:[^\s"'`;&|]|{_QUOTED})+"""
+_WORDS = (
+    r"env|time|xargs|command|exec|nohup|if|then|else|while|do|!|\{"
+    rf"|timeout{_SPACE}\d[\w.]*"
+)
 #: The place of a command: the start, or after a separator, then assignments and small words.
 _START = (
-    r"(?:^|[;&|(`\n])[ \t]*"
-    rf"(?:(?:\w+=(?:{_ARG})?|env|time|xargs|then|do|else){_SPACE})*(?:[\w.~/-]*/)?"
+    rf"(?:^|[;&|(`]|(?<!\\)\n)(?:{_SPACE})?"
+    rf"(?:(?:\w+=(?:{_ARG})?|{_WORDS}){_SPACE})*(?:[\w.~/-]*/)?"
 )
 #: Atomic options: `-c x` has one reading, so a long command cannot make the search explode.
 _GIT = (
@@ -26,6 +31,7 @@ _GIT = (
     rf"{_SPACE}"
 )
 _END = r"(?![\w-])"
+_ONLY_TEXT = "If this is only text, write it to a file with Write and use `git commit -F`."
 
 
 def _with(option: str) -> str:
@@ -66,6 +72,6 @@ def git_rules(base_branch: str) -> list[Rule]:
     ]
     return [
         Rule(f"code-{name}", "shell", {"command": Matcher("regex", pattern)}, "deny", True,
-             reason=reason)
+             reason=f"{reason} {_ONLY_TEXT}")
         for name, pattern, reason in denied
     ]  # fmt: skip

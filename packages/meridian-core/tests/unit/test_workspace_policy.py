@@ -36,6 +36,20 @@ def decide(command: str, base: str = "main") -> PolicyResult:
         "env A=b git push",
         "if true; then git push; fi",
         "/usr/bin/git push",
+        "command git push",
+        "exec git push",
+        "nohup git push &",
+        "{ git push; }",
+        "timeout 60 git rebase main",
+        "timeout 1.5m git push",
+        "if git merge x; then ls; fi",
+        "if ! git merge x; then ls; fi",
+        "while ! git push; do sleep 1; done",
+        "cd x && \\\n  git push",
+        "git \\\n  -C . \\\n  push",
+        "git commit \\\n --amend",
+        "git commit -m x \\\n  --amend",
+        "git checkout \\\n  main",
         'git commit -m "feat: x" && git push',
         "git commit -m \"$(cat <<'EOF'\nfix: don't stop\nEOF\n)\" && git push",
         "git merge main",
@@ -68,7 +82,11 @@ def decide(command: str, base: str = "main") -> PolicyResult:
 def test_a_command_that_is_more_than_a_commit_is_refused_and_recorded(command: str) -> None:
     found = decide(command)
     assert found.outcome == "deny", command
-    assert found.record and found.reason
+    assert found.record
+    # the rules do not parse a heredoc, so the reason gives the way out for a message
+    assert found.reason.endswith(
+        "If this is only text, write it to a file with Write and use `git commit -F`."
+    )
 
 
 @pytest.mark.parametrize(
@@ -103,6 +121,16 @@ def test_a_command_that_is_more_than_a_commit_is_refused_and_recorded(command: s
         "ls .git/config",
         "echo high",
         "echo gh",
+        "command -v gh",
+        "command -v git",
+        "if ! git diff --quiet; then git commit -m push; fi",
+        "if ! git merge-base --is-ancestor main HEAD; then ls; fi",
+        "while git status; do sleep 1; done",
+        "timeout 60 git log --merges",
+        "timeout 60 uv run pytest push",
+        "{ git status; }",
+        "git add a \\\n  gh",
+        "git commit \\\n  -m 'push --amend'",
         "./gh-tool run",
         "uv run pytest -q && npm test",
     ],
@@ -117,7 +145,9 @@ def test_the_base_branch_is_a_name_and_not_a_pattern() -> None:
     assert decide("git checkout main", "release/1.0").outcome == "ask"
 
 
-@pytest.mark.parametrize("part", ["git commit -m 'it\n", 'x = "a; git reset b" (c)\n', "-c "])
+@pytest.mark.parametrize(
+    "part", ["git commit -m 'it\n", 'x = "a; git reset b" (c)\n', "-c ", "a \\\n "]
+)
 def test_a_long_command_is_decided_at_once(part: str) -> None:
     # Intent: an agent writes whole files with a heredoc; a rule must not hang on one.
     assert decide("cat > f <<'EOF'\ngit " + part * 2000).outcome == "ask"

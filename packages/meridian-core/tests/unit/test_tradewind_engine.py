@@ -620,7 +620,7 @@ async def test_a_workspace_session_gets_the_tools_and_the_limits_of_its_run(
         writable=workspace.writable,
         deny_read=workspace.deny_read,
         allowed_domains=("pypi.org",),
-        env_allow=("PATH", "HOME", "LANG", "LC_*", "TERM", "TZ", "TMPDIR"),
+        env_allow=("PATH", "HOME", "USER", "LANG", "LC_*", "TERM", "TZ", "TMPDIR"),
         env={"GIT_TERMINAL_PROMPT": "0"},
     )
     assert options.policy_rules == git_rules("trunk")
@@ -680,13 +680,15 @@ async def test_the_folders_of_a_run_stay_after_a_close_and_after_a_failed_open(
 async def test_the_transcript_of_a_workspace_session_follows_the_same_rule(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delete: bool
 ) -> None:
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    # the session does not get CLAUDE_CONFIG_DIR of Meridian, so its folder is the default one
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "other"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     engine, _ = _engine(tmp_path, _result("completed", "end_turn", {"a": 1}))
     engine._settings = _coding_settings(tmp_path, delete_transcripts=delete)
     workspace = _workspace(tmp_path)
     session = await _coding_session(engine, workspace)
     name = re.sub(r"[^A-Za-z0-9]", "-", str(workspace.cwd.resolve()))
-    transcripts = tmp_path / "claude" / "projects" / name
+    transcripts = tmp_path / "home" / ".claude" / "projects" / name
     transcripts.mkdir(parents=True)
     await session.close()
     assert transcripts.exists() is not delete

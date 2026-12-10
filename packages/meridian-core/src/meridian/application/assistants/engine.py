@@ -94,7 +94,8 @@ class AgentEngine(Protocol):
         workspace: Workspace | None = None,
     ) -> AgentSession:
         """With `workspace`, the session works in its `cwd` with its profile and has the
-        engine's file and shell tools; `tools` or `web` with it is a `ValueError`."""
+        engine's file and shell tools; `tools` or `web` with it is a `ValueError`. `verb` sets
+        the cap of tool calls, also with a workspace."""
         ...
 
     def capabilities(self, verb: str) -> "EngineCapabilities": ...

@@ -267,8 +267,9 @@ reads it for what was tried.
   folder that exists when the session starts. (A deny rule on `work_dir` would also deny the run's
   own folder. So a run can read a run that starts later: the same owner's code, no secret.)
 - The environment: the SDK starts from Meridian's own environment and can only blank variables,
-  so Meridian blanks every variable that is not on an allowlist (`PATH`, `HOME`, `LANG`, `LC_*`,
-  `TERM`, `TZ`, `TMPDIR`), then sets `GIT_TERMINAL_PROMPT=0` and the caches inside the run folder
+  so Meridian blanks every variable that is not on an allowlist (`PATH`, `HOME`, `USER`, `LANG`,
+  `LC_*`, `TERM`, `TZ`, `TMPDIR`; without `USER` Claude Code does not find its sign-in), then
+  sets `GIT_TERMINAL_PROMPT=0` and the caches inside the run folder
   (`UV_CACHE_DIR`, `npm_config_cache`, `GRADLE_USER_HOME`, `XDG_CACHE_HOME`), and `XDG_CONFIG_HOME`
   in the run folder (else git stops on a `~/.config/git/config` that it may not read). So `git push` and `gh`
   fail even if a rule misses them.
