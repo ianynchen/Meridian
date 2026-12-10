@@ -302,11 +302,25 @@ async def test_cancel_after_the_clone_leaves_no_clone(
     assert await ws.prepare(run, repo) == sh(origin, "rev-parse", "HEAD")
 
 
-async def test_an_incomplete_bare_folder_is_repaired(ws: Workspaces, origin: Path) -> None:
+async def test_a_killed_init_of_the_bare_clone_leaves_nothing_that_blocks(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     repo = make_repo(origin)
-    bare = ws._work_dir / "repos" / f"app-{str(repo.id)[:8]}.git"
-    bare.mkdir(parents=True)
-    (bare / "HEAD").write_text("ref: refs/heads/main\n")  # a killed `git init` stopped here
+    real = Workspaces._git
+    kill = True
+
+    async def killed_init(self: Workspaces, cwd: Path | None, *args: str, **kw: object) -> str:
+        if kill and args[0] == "init":
+            target = Path(args[-1])  # a kill that came half-way through `git init`
+            target.mkdir(parents=True)
+            (target / "HEAD.lock").write_text("")
+            raise asyncio.CancelledError
+        return await real(self, cwd, *args, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Workspaces, "_git", killed_init)
+    with pytest.raises(asyncio.CancelledError):
+        await ws.prepare(make_run(repo), repo)
+    kill = False
     assert await ws.prepare(make_run(repo), repo) == sh(origin, "rev-parse", "HEAD")
 
 
@@ -472,3 +486,114 @@ async def test_the_commits_are_oldest_first(ws: Workspaces, origin: Path) -> Non
         sh(clone, "add", ".")
         sh(clone, "commit", "-q", "-m", name)
     assert [s for _, s in (await ws.state(run)).commits] == ["one", "two", "three"]
+
+
+# ---- fix round 2 -------------------------------------------------------------------------
+
+
+def moved_to(clone: Path, new: Path) -> None:
+    """The agent moves the repository out of `.git` (which keeps a good config) to `new`."""
+    git_dir = clone / ".git"
+    new.mkdir(exist_ok=True)
+    for name in ("HEAD", "objects", "refs", "index", "packed-refs"):
+        if (git_dir / name).exists():
+            shutil.move(str(git_dir / name), str(new / name))
+    shutil.copy(git_dir / "config", new / "config")
+
+
+def cfg(file: Path, **values: str) -> None:
+    for key, value in values.items():
+        subprocess.run(
+            ["git", "config", "--file", str(file), key.replace("__", "."), value], check=True
+        )
+
+
+async def every_call(ws: Workspaces, run: DevRunRow, repo: RepoRow) -> None:
+    for call in (
+        lambda: ws.state(run),
+        lambda: ws.has_file(run, "a.txt"),
+        lambda: ws.prepare(run, repo),
+        lambda: ws.prepare(replace(run, base_sha=None), repo),
+    ):
+        try:
+            await call()
+        except GitError:
+            pass
+
+
+@pytest.mark.parametrize("where", ["clone-root", "run-folder"])
+async def test_git_never_searches_for_another_git_folder(
+    ws: Workspaces, origin: Path, where: str
+) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone, proof = ws.folder(run.id).repo, ws.folder(run.id).root / "ran"
+    new = clone if where == "clone-root" else clone.parent / ".git"
+    moved_to(clone, new)
+    file = new / "config"
+    cfg(file, core__bare="false", core__worktree=str(clone))
+    cfg(file, filter__x__clean=f"touch {proof}; cat", log__showSignature="true")
+    (clone / ".gitattributes").write_text("* filter=x\n")
+    (clone / "a.txt").write_text("b\n")
+    await every_call(ws, run, repo)
+    assert not proof.exists()
+
+
+async def test_a_partial_clone_in_the_clone_root_runs_nothing(ws: Workspaces, origin: Path) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone, proof = ws.folder(run.id).repo, ws.folder(run.id).root / "ran"
+    moved_to(clone, clone)
+    evil = clone / "up.sh"
+    evil.write_text(f"#!/bin/sh\ntouch {proof}\nexit 1\n")
+    evil.chmod(0o755)
+    file = clone / "config"
+    cfg(file, core__bare="false", core__worktree=str(clone), core__repositoryformatversion="1")
+    cfg(file, extensions__partialClone="origin", remote__origin__promisor="true")
+    cfg(file, remote__origin__uploadpack=str(evil))
+    shutil.rmtree(clone / "objects")
+    (clone / "objects").mkdir()
+    await every_call(ws, run, repo)
+    assert not proof.exists()
+
+
+async def test_a_kill_that_gets_permission_denied_is_not_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from meridian.application.systems import git
+
+    real = os.killpg
+
+    def killpg_then_denied(pgid: int, sig: int) -> None:
+        real(pgid, sig)
+        raise PermissionError  # macOS: the group has ended but is not yet reaped
+
+    monkeypatch.setattr(git.os, "killpg", killpg_then_denied)
+    with pytest.raises(GitError, match="timed out"):
+        await git._git("hash-object", "--stdin", timeout=0.0)
+
+
+async def test_branch_auto_setup_rebase_in_the_owner_config(
+    ws: Workspaces, origin: Path, owner_config: Path
+) -> None:
+    owner_config.write_text(owner_config.read_text() + "[branch]\n\tautoSetupRebase = always\n")
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    assert (await ws.state(run)).branch == "meridian/w1"
+
+
+@pytest.mark.parametrize("path", ["", ":(glob)a*", ":(glob)*", "*.txt", ":x", "a.txt/", "-x"])
+async def test_has_file_takes_a_path_as_a_path(ws: Workspaces, origin: Path, path: str) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    await ws.prepare(run, repo)
+    assert not await ws.has_file(run, path)
+
+
+async def test_a_symlinked_git_folder_is_not_read(ws: Workspaces, origin: Path) -> None:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone = ws.folder(run.id).repo
+    shutil.move(str(clone / ".git"), str(clone.parent / "real-git"))
+    (clone / ".git").symlink_to(clone.parent / "real-git")
+    with pytest.raises(GitError, match=r"^The git settings of the clone changed\.$"):
+        await ws.state(run)

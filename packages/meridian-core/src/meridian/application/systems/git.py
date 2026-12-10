@@ -18,7 +18,8 @@ class GitError(Exception):
 
 
 async def _kill(process: asyncio.subprocess.Process) -> None:
-    with contextlib.suppress(ProcessLookupError):  # git may have ended just now
+    # git may have ended just now; macOS gives PermissionError for an ended group not yet reaped
+    with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signal.SIGKILL)
     await process.wait()
 

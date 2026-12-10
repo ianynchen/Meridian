@@ -30,7 +30,7 @@ _ALLOWED_KEYS = re.compile(
     r"|precomposeunicode|symlinks)"
     r"|extensions\.(objectformat|refstorage)"
     r"|remote\.origin\.(url|fetch|pushurl)"
-    r"|branch\..+\.(remote|merge)"
+    r"|branch\..+\.(remote|merge|rebase)"
     r"|user\.(name|email)"
     r"|commit\.gpgsign"
 )
@@ -79,9 +79,19 @@ class Workspaces:
         )
 
     async def _git(
-        self, cwd: Path | None, *args: str, timeout: float = _TIMEOUT, hide: Sequence[str] = ()
+        self,
+        cwd: Path | None,
+        *args: str,
+        timeout: float = _TIMEOUT,
+        hide: Sequence[str] = (),
+        bare: bool = False,
     ) -> str:
-        pre = ["--no-optional-locks", "-C", str(cwd or self._work_dir)]
+        """`cwd` is a clone of a run (or a bare clone with `bare`), or None for work_dir. A
+        clone is named to git, which never searches for a git folder: the agent can write a
+        `.git` or a config higher in the tree or at the clone's root."""
+        pre = ["--no-optional-locks", "--literal-pathspecs", "-C", str(cwd or self._work_dir)]
+        if cwd and not bare:
+            pre += [f"--git-dir={cwd / '.git'}", f"--work-tree={cwd}"]
         for value in _OWN_VALUES:
             pre += ["-c", value]
         paths = {str(self._work_dir), str(self._work_dir.resolve()), *hide}
@@ -135,13 +145,17 @@ class Workspaces:
         name, email = await self._identity()
         bare = self._work_dir / "repos" / f"{repo.name}-{str(repo.id)[:8]}.git"
         tmp = folder.root / "repo.tmp"
+        bare_tmp = bare.with_name(bare.name + ".tmp")
         try:
             async with self._locks.setdefault(repo.id, asyncio.Lock()):
                 await asyncio.to_thread(shutil.rmtree, tmp, True)
                 folder.root.mkdir(parents=True, exist_ok=True)
                 bare.parent.mkdir(parents=True, exist_ok=True)
-                # every time: a killed first `init` leaves a folder that is not complete
-                await self._git(None, "init", "--bare", "--quiet", str(bare))
+                # made under a temporary name: a bare folder that is there is complete
+                await asyncio.to_thread(shutil.rmtree, bare_tmp, True)
+                if not bare.exists():
+                    await self._git(None, "init", "--bare", "--quiet", str(bare_tmp))
+                    bare_tmp.rename(bare)
                 ref = f"refs/heads/{run.base_ref}"
                 await self._git(
                     bare,
@@ -153,8 +167,9 @@ class Workspaces:
                     f"+{ref}:{ref}",
                     timeout=_FETCH_TIMEOUT,
                     hide=hide,
+                    bare=True,
                 )
-                sha = (await self._git(bare, "rev-parse", f"{ref}^{{commit}}")).strip()
+                sha = (await self._git(bare, "rev-parse", f"{ref}^{{commit}}", bare=True)).strip()
                 await self._git(
                     None,
                     "clone",
@@ -210,7 +225,8 @@ class Workspaces:
     async def has_file(self, run: DevRunRow, path: str) -> bool:
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
-        if path.startswith("/") or ".." in path.split("/"):  # outside the tree: not a file
+        # the path comes from the agent's report: outside the tree, or empty, is not a file
+        if not path or path.startswith("/") or ".." in path.split("/"):
             return False
         out = await self._git(repo, "ls-tree", "-z", "HEAD", "--", path)
         for entry in out.split("\0"):
