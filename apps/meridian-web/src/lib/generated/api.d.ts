@@ -837,6 +837,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/systems/{system_id}/repos/{repo_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Confirm a repo's check command */
+        put: operations["confirm_check_systems__system_id__repos__repo_id__check_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/systems/{system_id}/repos/{repo_id}/documents/{doc_id}": {
         parameters: {
             query?: never;
@@ -944,6 +961,24 @@ export interface components {
             cites: components["schemas"]["CiteOut"][];
             /** Text */
             text: string;
+        };
+        /** CheckIn */
+        CheckIn: {
+            /** Command */
+            command: string;
+            /** Has Ci */
+            has_ci: boolean;
+        };
+        /** CheckOut */
+        CheckOut: {
+            /** Other */
+            other: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "confirmed" | "to confirm" | "not set";
+            tag: components["schemas"]["TagOut"];
         };
         /** ChildOut */
         ChildOut: {
@@ -1793,6 +1828,16 @@ export interface components {
         RepoLastScanOut: {
             /** Branch */
             branch: string;
+            /** Check Command */
+            check_command: string | null;
+            /** Check Confirmed At */
+            check_confirmed_at: string | null;
+            /** Check Proposed */
+            check_proposed: {
+                [key: string]: unknown;
+            } | null;
+            /** Has Ci */
+            has_ci: boolean | null;
             /**
              * Id
              * Format: uuid
@@ -1810,12 +1855,23 @@ export interface components {
         RepoOut: {
             /** Branch */
             branch: string;
+            check: components["schemas"]["CheckOut"];
+            /** Check Command */
+            check_command: string | null;
+            /** Check Confirmed At */
+            check_confirmed_at: string | null;
+            /** Check Proposed */
+            check_proposed: {
+                [key: string]: unknown;
+            } | null;
             /** Documents */
             documents: components["schemas"]["SystemDocumentInfoOut"][];
             /** Documents From */
             documents_from: string | null;
             /** Enrich */
             enrich: string | null;
+            /** Has Ci */
+            has_ci: boolean | null;
             /**
              * Id
              * Format: uuid
@@ -1850,6 +1906,16 @@ export interface components {
         RepoRowOut: {
             /** Branch */
             branch: string;
+            /** Check Command */
+            check_command: string | null;
+            /** Check Confirmed At */
+            check_confirmed_at: string | null;
+            /** Check Proposed */
+            check_proposed: {
+                [key: string]: unknown;
+            } | null;
+            /** Has Ci */
+            has_ci: boolean | null;
             /**
              * Id
              * Format: uuid
@@ -5744,6 +5810,78 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    confirm_check_systems__system_id__repos__repo_id__check_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                system_id: string;
+                repo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoRowOut"];
+                };
             };
             /** @description Bad Request */
             400: {

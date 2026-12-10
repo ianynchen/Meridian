@@ -374,7 +374,11 @@ local path.
 
 - `system`: a name (unique) and an optional issues link (`https://` only).
 - `system_repo`: a Git URL (unique in its system), a branch (`main` by default), an optional
-  issues link (null: the system's) and a position. It is deleted with its system.
+  issues link (null: the system's) and a position. It is deleted with its system. Migration
+  `0037-check-command` adds the check command: `check_command`, `has_ci` and
+  `check_confirmed_at` (the owner's, set only by the owner) and `check_proposed` (JSON, the
+  agent's proposal or its error; it never changes the confirmed command). A new URL clears all
+  four.
 - `repo_scan`: one row for each scan of a repo: `state` (`queued`, `running`, `succeeded`,
   `failed`), the commit and Sextant version it scanned, its times, a one-line `error`, the
   number of `modules`, the `enrich` outcome (JSON) and the `install_error`. A partial unique

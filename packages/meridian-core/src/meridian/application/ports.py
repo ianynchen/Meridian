@@ -492,6 +492,11 @@ class RepoRow:
     branch: str
     issues_url: str | None
     position: int
+    # the check command (MERIDIAN-151): the owner's confirmed one, and the agent's proposal
+    check_command: str | None = None
+    check_proposed: dict[str, object] | None = None
+    has_ci: bool | None = None
+    check_confirmed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -560,7 +565,16 @@ class SystemStore(Protocol):
     async def update_repo(
         self, repo_id: UUID, url: str, branch: str, issues_url: str | None, name: str
     ) -> RepoRow:
-        """`NameTaken` as `add_repo`."""
+        """`NameTaken` as `add_repo`. A new URL clears the check command and its proposal: they
+        belong to the old repo."""
+        ...
+
+    async def propose_check(self, repo_id: UUID, proposed: dict[str, object]) -> None:
+        """Replace the agent's proposal. The confirmed command stays as it is."""
+        ...
+
+    async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:
+        """The owner's command, with the time. `LookupError` for an unknown repo."""
         ...
 
     async def remove_repo(self, repo_id: UUID) -> None:

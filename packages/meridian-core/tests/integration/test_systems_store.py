@@ -226,3 +226,48 @@ async def test_repo_name_unique_in_its_system_and_changeable(meridian_store: Mer
     assert (await meridian_store.update_repo(first.id, first.url, "main", None, "r2")).name == "r2"
     with pytest.raises(CheckViolation):
         await meridian_store.update_repo(first.id, first.url, "main", None, "Bad")
+
+
+async def test_check_command_fields_start_empty_and_a_confirm_survives_a_proposal(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    assert (repo.check_command, repo.check_proposed, repo.has_ci, repo.check_confirmed_at) == (
+        None, None, None, None,
+    )  # fmt: skip
+
+    first = {"command": "make test", "has_ci": True, "files_hash": "h1"}
+    await meridian_store.propose_check(repo.id, first)
+    (proposed,) = await meridian_store.repos(repo.system_id)
+    assert proposed.check_proposed == first and proposed.check_command is None
+
+    confirmed = await meridian_store.confirm_check(repo.id, "make check", False)
+    assert (confirmed.check_command, confirmed.has_ci) == ("make check", False)
+    assert confirmed.check_confirmed_at is not None
+    assert confirmed.check_proposed == first
+
+    await meridian_store.propose_check(repo.id, {"command": "make other", "files_hash": "h2"})
+    (after,) = await meridian_store.repos(repo.system_id)
+    assert after.check_proposed == {"command": "make other", "files_hash": "h2"}
+    assert (after.check_command, after.has_ci) == ("make check", False)
+    assert after.check_confirmed_at == confirmed.check_confirmed_at
+
+
+async def test_a_new_url_clears_the_check_command_and_the_same_url_keeps_it(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    await meridian_store.propose_check(repo.id, {"command": "make test", "files_hash": "h"})
+    confirmed = await meridian_store.confirm_check(repo.id, "make test", True)
+
+    kept = await meridian_store.update_repo(repo.id, repo.url, "dev", None, "b")
+    assert (kept.check_command, kept.has_ci, kept.check_proposed) == (
+        "make test", True, {"command": "make test", "files_hash": "h"},
+    )  # fmt: skip
+    assert kept.check_confirmed_at == confirmed.check_confirmed_at
+
+    moved = await meridian_store.update_repo(repo.id, "git@h:o/other.git", "dev", None, "b")
+    assert (moved.check_command, moved.check_proposed, moved.has_ci) == (None, None, None)
+    assert moved.check_confirmed_at is None
+    (stored,) = await meridian_store.repos(repo.system_id)
+    assert stored == moved

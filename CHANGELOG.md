@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- The check command of a repo (MERIDIAN-151): after a scan, a proposer (an agent turn, set with
+  `SystemsService.set_proposer`) may propose the one command that runs the repo's checks; the
+  owner confirms it with `PUT /systems/{id}/repos/{id}/check`. A proposal never changes a
+  confirmed command, and a failed proposal never fails the scan. The scan reads the check files
+  (`README*`, workflows, `CLAUDE.md`, `AGENTS.md`, `Makefile`, `pyproject.toml`, `package.json`)
+  from the clone, follows no symlink and cuts each text at 20,000 characters. Migration 0037
+  adds `check_command`, `check_proposed`, `has_ci` and `check_confirmed_at` to `system_repo`; a
+  new repo URL clears them. `RepoOut` gains these fields and `check`.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
