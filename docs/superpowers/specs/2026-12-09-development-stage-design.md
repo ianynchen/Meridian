@@ -118,6 +118,11 @@ any active state → stopped (design gap, left the plan) | failed (error, one li
 pr_open and later → closed (the owner closed the PR)
 ```
 
+- **The states as built (MERIDIAN-153).** A run is `waiting` for a slot (the `parallel` limit, or a
+  pause), then `coding`. A finished session is `coded`: the commits are there and the run "waits
+  for the review". MERIDIAN-154 takes a `coded` run. Then `stopped` (design gap, left the plan),
+  `failed`, `interrupted`, `merged` and `closed`. There is no `ready` state: readiness is code
+  that decides whether "Start wave N" is on.
 - **ready** (owner, 2026-12-09, option A: **a wave is a barrier**): every work order of the
   earlier waves of the TDD's queue is merged or done outside Meridian; the repo has a confirmed
   check command, a GitHub token exists for the repo's host, the repo URL is an SSH URL, and the
@@ -145,7 +150,7 @@ pr_open and later → closed (the owner closed the PR)
 
 ## Data (the next free migration number)
 
-- `dev_run`: `id`, `tdd_id`, `plan_id`, `plan_revision_id`, `work_order`, `repo_id`, `branch`
+- `dev_run` (the columns of the build are in migration 0039): `id`, `tdd_id`, `plan_id`, `plan_revision_id`, `work_order`, `repo_id`, `branch`
   (`meridian/<work-order-id lower case>`), `base_ref`, `base_sha`, `head_sha`, `state`,
   `tier_start`, `tier_now`, `rounds_pre`, `rounds_post`, `pr_number`, `pr_url`, `verdict`,
   `verdict_sha`, `verdict_reasons` (jsonb), `stop_reason`, `error`, `started_at`, `ended_at`,
@@ -181,6 +186,7 @@ standard = "sonnet"
 complex = "opus"
 ```
 
+`[development]` is edited in `meridian.toml` only; the settings page keeps it when it saves.
 The profiles are proposals; the owner sets them. A profile already holds a backend, a model and an
 effort, so a tier needs no new kind of profile: a coding session names the profile of its tier (the
 first design had a `models` table inside one profile). The cap of 5 rounds and the bump after round 2 are
@@ -206,7 +212,8 @@ fills both. It judges how much the coding agent must still work out, not the siz
   or its correct result depends on timing or on recovery.
 - `small`: a mechanical change in one place, with nothing to decide.
 
-A work order with no tier (an older plan) is `standard`. An integration work order is built by hand
+The tier control is off while the work order has a run that is not `merged` or `closed`: the
+route answers 409 "The run has started". A work order with no tier (an older plan) is `standard`. An integration work order is built by hand
 and has no tier. The Plans page shows the tier and its reason, and the owner can change it before
 the run starts; a rebuild of the queue keeps the owner's choice.
 
@@ -216,20 +223,29 @@ plans it raised all 30. The rule above gave 2 small, 19 standard and 9 complex, 
 changed 1 of 30. It follows superpowers and Compound Engineering, where the agent that holds the
 plan judges each task by how much the plan leaves open (`docs/research/coding-and-review.md`).
 
-**The clones.** Meridian keeps one mirror clone per repo in `work_dir/repos/<repo-name>.git`
-(made on the first run; `git fetch` before each run, through the SSH agent as the scan does). Each
-run gets its own full local clone, `git clone --local work_dir/repos/<name>.git
-work_dir/runs/<run-id>/repo`, on a new branch from `origin/<repo branch>`. So the run's `.git` is
-inside the folder the agent may write, and no other run's data is. Meridian runs every git command
-of its own with `-c core.hooksPath=/dev/null`, so a hook the agent wrote never runs outside the
-sandbox. One lock per repo covers fetch, clone and push, so two runs of one repo do not collide on
+**The clones.** Meridian keeps one bare clone per repo in
+`work_dir/repos/<repo name>-<first 8 of the repo id>.git` (made on the first run). Before each run
+it fetches only the base branch, by the repo's URL, through the SSH agent as the scan does. Each
+run gets its own full clone, `git clone --no-hardlinks work_dir/repos/<name>.git
+work_dir/runs/<run-id>/repo`, on a new branch from the base commit. `--no-hardlinks` keeps the
+agent from writing into an object file that the bare clone shares. So the run's `.git` is inside
+the folder the agent may write, and no other run's data is. The commit identity is the owner's
+(`user.name` and `user.email` of the global git config), written to the clone's config with
+`commit.gpgsign=false`. The agent can write the clone's config, and git runs a program for many
+of its keys (hooks, filters, `fsmonitor`, gpg, `uploadpack`). So Meridian names the git folder in
+each command of its own (`--git-dir`, `--work-tree`; git never searches for one), still sets
+`-c core.hooksPath=/dev/null` and `core.fsmonitor=false`, and reads a clone only when its git
+config has only the keys that Meridian and `git clone` write. Else the run fails with "The git
+settings of the clone changed." (a repo with submodules, or a tool such as husky that sets
+`core.hooksPath`, does this). One lock per repo covers fetch, clone and push, so two runs of one repo do not collide on
 git's lock files. A repo with an HTTPS URL is refused at Start ("Use an SSH URL for <repo>": the
 scan's git has no credential for HTTPS). The run folder stays until the run is `merged` or
 `closed`.
 
 **The brief.** Meridian writes the brief to `work_dir/runs/<run-id>/brief.md`, outside the repo
 (so it is never committed), from Meridian's record (not from the ticket):
-- the work order (title, goal, `builds`, `follows`, `keeps`, `proof`, `no_proof`);
+- the work order, each item with one field on a line (`title`, `goal`, `builds`, `follows`, `keeps`,
+  `proof`, `no_proof`);
 - each `proof` scenario in full (given, input, expected) with the FRD requirements and acceptance
   criteria it cites, their text from the ratified FRD;
 - the parts of the low-level TDD that the work order's refs name;
@@ -238,6 +254,10 @@ scan's git has no credential for HTTPS). The run folder stays until the run is `
 - the base branch, the repo's confirmed check command and the plan's `checks` (the commands the
   gate runs), so the agent runs the same checks before it reports `done`;
 - on "Start again": the answer to the design-gap item and the findings still open.
+
+Beside the brief is the folder `work_dir/runs/<run-id>/record/` with the full low-level TDD, TDD,
+FRD and PRD as Markdown. The brief names it, and the system prompt of the session says to find an
+id that the brief does not show there. Meridian writes the brief and `record/` again at each start.
 
 The repo's own instruction files (`CLAUDE.md`, `AGENTS.md`) are read from the clone as the agent
 finds them. FR-4.2 asks that agents take context from Meridian's record, not from ticket prose;

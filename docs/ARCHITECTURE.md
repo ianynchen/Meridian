@@ -107,6 +107,7 @@ graph TB
         lints["Deterministic lints"]
         authoring["Authoring · revisions · threads"]
         planning["Work orders · coverage lints"]
+        development["Development · coding runs"]
         outbox["Outbox writer"]
         identity["Identity → the one Actor factory"]
         assistants["Assistants (Tradewind, called directly)"]
@@ -118,6 +119,7 @@ graph TB
     subgraph adapters["adapters"]
         store["Postgres store (meridian schema)"]
         trackers["IssueTracker port<br/>Plane adapter · GitHub adapter"]
+        clones["Git clones<br/>(work_dir)"]
         sxt["Sextant adapter"]
     end
     subgraph embedded["embedded modules"]
@@ -131,6 +133,7 @@ graph TB
     gates --> bn
     authoring --> store
     planning --> trackers & store
+    development --> clones & store
     outbox --> store
     app --> domain
     adapters --> domain
@@ -556,6 +559,69 @@ queues those repos and scans them one after the other in one background task
 The whole repo has the time cap of `[agents]`; at the cap Meridian kills the process group.
 A restart of `meridian serve` fails each queued or running scan. The page reads the state
 again every 3 seconds while a repo is queued, scanning or proposing its check command.
+
+### 5.9 A coding run (MERIDIAN-153)
+
+`DevelopmentService` (`meridian.application.development.service`) starts one coding agent for
+each work order of a wave and holds the state of each run. The design is in
+`docs/superpowers/specs/2026-12-09-development-stage-design.md`. Migration 0039 adds three tables:
+
+- `dev_queue`: one row for each TDD whose development started: `started_from_wave` and
+  `paused`.
+- `dev_run`: one row for each work order that an agent works on: the plan and its revision, the
+  repo, the branch (`meridian/<work order id>`), `base_ref`, `base_sha`, `head_sha`, `state`
+  (`waiting`, `coding`, `coded`, `stopped`, `failed`, `interrupted`, `merged`, `closed`),
+  `tier_start` and `tier_now`, `session_id`, the agent's `report`, the design gap (`gap_document_id`,
+  `gap_thread_id`), `stop_reason` and `error`. A unique index allows one run for each work order
+  that is not `merged` or `closed`. `repo_id` has no foreign key, so a removed repo keeps its runs.
+- `dev_event`: the audit trail, append-only: `started`, `commit`, `refused`, `coded`,
+  `stopped`, `failed`, `interrupted` and `again`, each with its actor (`agent:<profile>`,
+  `meridian`, `human:<operator>`) and, for a commit, its sha.
+
+The parts, each with one input and one output:
+
+1. **Readiness** (`readiness.py`, pure code). From the work orders of the queue and their runs:
+   the lowest wave that is not complete, why "Start wave N" is off, and the tag of each work
+   order. A wave is a barrier.
+2. **Workspaces** (`workspace.py`). One bare clone for each repo
+   (`work_dir/repos/<repo name>-<first 8 of the repo id>.git`) that fetches only the base branch,
+   by URL. One full clone for each run (`work_dir/runs/<run id>/repo`, `--no-hardlinks`), on the
+   branch of the run, with the owner's `user.name` and `user.email` and `commit.gpgsign=false`.
+   The clone is made under a temporary name and renamed at the end. Each git command names the
+   git folder (`--git-dir`, `--work-tree`) and runs only when the clone's config holds the keys
+   that Meridian and `git clone` write: the agent can write that config, and git can run a program
+   for many other keys.
+3. **The brief and the record** (`brief.py`). `brief.md`: the work order, its proof, the design
+   that it names, the requirements that the proof cites, the rules of the run, the checks and
+   the answers of closed design gaps. Each item is in a code fence that is longer than any run of
+   backticks in it. The folder `record/` has the full low-level TDD, TDD, FRD and PRD; the brief
+   names it.
+4. **CodingRun** (`coding.py`). One session of the verb `code` (agent type `coder`, the profile
+   of the tier). It writes the files, opens the session, records each new commit and refusal as
+   an event, checks the agent's report against the clone (`report.py`) with repair turns, and
+   gives an outcome: `coded`, `stopped` (a design gap) or `failed`.
+5. **DevelopmentService** (`service.py`). The press `start_wave` makes a `waiting` run for each
+   work order that can start. `take_waiting` in the store moves the oldest `waiting` run of an
+   unpaused queue to `coding` when fewer than `parallel` runs are `coding`, so two callers never
+   pass the limit. Each run is a background task. A poll (every 60 s) stops a run whose work order
+   left the plan and starts the next wave when one completes. A design gap becomes a blocking
+   item on the low-level TDD (`raise_items`, author `agent:coder`). The final state write is tried
+   again until it lands. At `meridian serve` start and stop each `coding` run becomes
+   `interrupted`.
+
+The routes (`meridian.adapters.api.development`, transport only; a refusal is
+`DevelopmentRefused`, 409):
+
+| Route | Does |
+|---|---|
+| `GET /documents/{id}/development` | the runs of a TDD's work orders and the presses (404 before the queue) |
+| `POST /documents/{id}/development/start` | start a wave |
+| `POST /documents/{id}/development/pause` and `/resume` | pause and resume the TDD |
+| `POST /documents/{id}/development/runs/{run_id}/again` | start a stopped, failed or interrupted run again |
+
+The tier route `POST /documents/{id}/queue/tier` answers 409 "The run has started" for a work order
+that has a run that is not `merged` or `closed`. `[development]` of `meridian.toml` is read once at
+`meridian serve` start (`apps/meridian-cli/.../config.py`).
 
 ---
 
