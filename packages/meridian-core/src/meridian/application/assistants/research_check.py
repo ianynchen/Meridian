@@ -33,10 +33,10 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import (
     _TEXT,
-    _add_usage,
     _Sessions,
     _source_lines,
     _Sources,
+    add_usage,
 )
 from meridian.application.assistants.sources import SourceReads
 from meridian.application.authoring import (
@@ -221,7 +221,7 @@ class _ResearchChecks:
                 prompt = first
                 for attempts in (1, 2):  # the first turn and one repair
                     turn = await session.turn(prompt)
-                    _add_usage(usage, turn.usage)
+                    add_usage(usage, turn.usage)
                     output = turn.structured_output
                     if not turn.ok or output is None:
                         reason = turn.reason or "no structured output"

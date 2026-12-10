@@ -51,10 +51,10 @@ from meridian.application.assistants.prompts import (
     ste_system,
 )
 from meridian.application.assistants.sessions import (
-    _add_usage,
     _built,
     _json,
     _Verb,
+    add_usage,
 )
 from meridian.application.authoring import (
     render_markdown,
@@ -751,7 +751,7 @@ class _Passes:
                 prompt = first_prompt
                 for _ in range(2):
                     turn = await session.turn(prompt)
-                    _add_usage(tokens, turn.usage)
+                    add_usage(tokens, turn.usage)
                     if not turn.ok or turn.structured_output is None:
                         reason = turn.reason or "no structured output"
                         prompt = spec.retry(reason) + "\n\n" + first_prompt

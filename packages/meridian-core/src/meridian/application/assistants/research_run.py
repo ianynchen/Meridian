@@ -57,13 +57,13 @@ from meridian.application.assistants.research import (
 )
 from meridian.application.assistants.sessions import (
     _TEXT,
-    _add_usage,
     _built,
     _json,
     _Sessions,
     _source_lines,
     _Sources,
     _Verb,
+    add_usage,
 )
 from meridian.application.assistants.sources import SourceReads, check_evidence
 from meridian.application.authoring import (
@@ -405,7 +405,7 @@ class _ResearchRuns:
                 prompt = first
                 for _ in range(2):  # the first turn and one repair
                     turn = await session.turn(prompt)
-                    _add_usage(tokens, turn.usage)
+                    add_usage(tokens, turn.usage)
                     if not turn.ok or turn.structured_output is None:
                         reason = turn.reason or "no structured output"
                         prompt = research_join_retry_prompt(reason) + "\n\n" + first
@@ -510,7 +510,7 @@ class _ResearchRuns:
                 prompt = first
                 for _ in range(2):  # the first turn and one more (§4.3)
                     turn = await session.turn(prompt)
-                    _add_usage(tokens, turn.usage)
+                    add_usage(tokens, turn.usage)
                     if not turn.ok or turn.structured_output is None:
                         reason = turn.reason or "no structured output"
                         prompt = research_retry_prompt(reason) + "\n\n" + first

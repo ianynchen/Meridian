@@ -98,6 +98,22 @@ async def test_two_starts_at_the_same_time_make_one_run(
     assert len(await meridian_store.dev_runs(tdd_id)) == 1
 
 
+async def test_a_start_writes_the_event_of_each_run_that_it_makes(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    event = NewEvent("human:op", "started", detail={"wave": 1})
+    one = new_run("WO-1")
+    await asyncio.gather(
+        *(meridian_store.start_development(tdd_id, 1, [one], event) for _ in range(6))
+    )
+    [run] = await meridian_store.dev_runs(tdd_id)
+    assert [(e.actor, e.kind, dict(e.detail)) for e in await meridian_store.dev_events(run.id)] == [
+        ("human:op", "started", {"wave": 1})
+    ]
+    made = await meridian_store.start_development(tdd_id, 1, [one, new_run("WO-2")], event)
+    assert [len(await meridian_store.dev_events(r.id)) for r in made] == [1, 1]
+
+
 async def test_set_paused(meridian_store: MeridianStore, tdd_id: UUID) -> None:
     await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
     await meridian_store.set_paused(tdd_id, True)

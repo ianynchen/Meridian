@@ -216,10 +216,8 @@ class DevelopmentService:
             running += sum(r.state == "coding" for r in runs)
         shown = {(o.plan_id, o.work_order) for o in read.orders}
         newest = {(r.plan_id, r.work_order): r for r in read.runs}
-        rows = [await self._row(read, o, o.run, paused) for o in read.orders]
-        rows += [
-            await self._row(read, None, r, paused) for k, r in newest.items() if k not in shown
-        ]
+        rows = [await self._row(read, o, paused) for o in read.orders]
+        rows += [await self._row(read, r, paused) for k, r in newest.items() if k not in shown]
         return DevelopmentView(
             start=StartButton(read.lowest, why is None, why),
             started_from=None if queue is None else queue.started_from_wave,
@@ -230,9 +228,9 @@ class DevelopmentService:
             runs=tuple(rows),
         )
 
-    async def _row(
-        self, read: _Read, order: Order | None, run: DevRunRow | None, paused: bool
-    ) -> OrderView:
+    async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
+        """The row of a wave work order with its newest run, or of a run outside the queue."""
+        order, run = (of, of.run) if isinstance(of, Order) else (None, of)
         commits = 0
         if run is not None and run.state == "coding":
             commits = sum(e.kind == "commit" for e in await self._store.dev_events(run.id))
@@ -253,12 +251,11 @@ class DevelopmentService:
         if run is not None and run.state in _AGAIN:
             why = await self._again_reason(read, run, paused)
             again = Button(why is None, why)
-        assert order is not None or run is not None
         return OrderView(
-            plan_id=order.plan_id if order else run.plan_id,  # type: ignore[union-attr]
-            component=order.component if order else run.component,  # type: ignore[union-attr]
-            work_order=order.work_order if order else run.work_order,  # type: ignore[union-attr]
-            title=order.title if order else run.title,  # type: ignore[union-attr]
+            plan_id=of.plan_id,
+            component=of.component,
+            work_order=of.work_order,
+            title=of.title,
             wave=wave,
             run_id=None if run is None else run.id,
             state=None if run is None else run.state,
@@ -534,13 +531,9 @@ class DevelopmentService:
                     base_ref=order.repo.branch, tier=order.tier or "standard",
                 )
             )  # fmt: skip
-        known = {r.id for r in read.runs}
         tdd_id = read.queue.queue.tdd_id
-        for run in await self._store.start_development(tdd_id, wave, new):
-            if run.id not in known:
-                await self._store.add_event(
-                    run.id, NewEvent(actor, "started", detail={"wave": wave})
-                )
+        event = NewEvent(actor, "started", detail={"wave": wave})
+        await self._store.start_development(tdd_id, wave, new, event)
         logger.info("development of %s: wave %d started by %s", tdd_id, wave, actor)
 
     def _spawn(self, step: Awaitable[None]) -> None:
@@ -660,7 +653,7 @@ class DevelopmentService:
              "section": place[built] if built else gate, "item": built}
         )  # fmt: skip
         [thread] = await self._authoring.raise_items(plan.parent_id, [item], coder())
-        reason = clean(f"Waiting on the low-level TDD: {text['question']}", ())
+        reason = clean(f"Waiting on the low-level TDD: {text['question']}", (), prose=True)
         detail = {
             "reason": reason, "question": text["question"],
             "document_id": str(plan.parent_id), "thread_id": str(thread.id),

@@ -1337,7 +1337,7 @@ class MeridianStore:
     # -- development runs --------------------------------------------------
 
     async def start_development(
-        self, tdd_id: UUID, wave: int, runs: Sequence[NewRun]
+        self, tdd_id: UUID, wave: int, runs: Sequence[NewRun], event: NewEvent | None = None
     ) -> list[DevRunRow]:
         async with self._tx() as conn:
             # the upsert takes the queue row lock: a second start waits here until the first commits
@@ -1349,19 +1349,22 @@ class MeridianStore:
                 (tdd_id, wave),
             )
             for r in runs:
-                await conn.execute(
+                cur = await conn.execute(
                     self._q(
                         "INSERT INTO {s}.dev_run (id, tdd_id, plan_id, plan_revision_id, component,"
                         " work_order, title, repo_id, branch, base_ref, state, tier_start, tier_now)"
                         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'waiting', %s, %s)"
                         " ON CONFLICT (tdd_id, plan_id, work_order)"
-                        " WHERE state NOT IN ('merged', 'closed') DO NOTHING"
+                        " WHERE state NOT IN ('merged', 'closed') DO NOTHING RETURNING id"
                     ),
                     (
                         uuid4(), tdd_id, r.plan_id, r.plan_revision_id, r.component, r.work_order,
                         r.title, r.repo_id, r.branch, r.base_ref, r.tier, r.tier,
                     ),
                 )  # fmt: skip
+                made = await cur.fetchone()
+                if event is not None and made is not None:  # only a run that this call made
+                    await self._insert_event(conn, made["id"], event)
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_DEV_RUN} FROM {{s}}.dev_run WHERE tdd_id = %s"

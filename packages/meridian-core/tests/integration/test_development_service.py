@@ -31,6 +31,7 @@ from meridian.application.development.service import (
     DevelopmentView,
 )
 from meridian.application.development.settings import DEFAULT_DOMAINS, DevelopmentSettings
+from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService, Tag
@@ -223,9 +224,10 @@ async def make(
         limits: dict[str, Limits] = LIMITS,
         poll: float = 60.0,
         set_up: bool = True,
+        store: object = meridian_store,
     ) -> DevelopmentService:
         dev = DevelopmentService(
-            meridian_store, service, tickets, TRACKERS, load_declaration(), engine,
+            store, service, tickets, TRACKERS, load_declaration(), engine,  # type: ignore[arg-type]
             settings(tmp_path, parallel) if set_up else None, limits, poll_seconds=poll,
         )  # fmt: skip
         made.append(dev)
@@ -252,6 +254,14 @@ async def run_of(store: MeridianStore, tdd: UUID, wo: str) -> DevRunRow:
 
 async def kinds(store: MeridianStore, run_id: UUID) -> list[str]:
     return [e.kind for e in await store.dev_events(run_id)]
+
+
+async def tickets_done(tickets: TicketService, hub: Hub, tdd: UUID, *wos: str) -> None:  # noqa: F811
+    view = await tickets.tickets_view(tdd)
+    assert view is not None
+    for ticket in view.tickets:
+        if ticket.work_order in wos and ticket.url:
+            hub.status[ticket.url] = "done"
 
 
 # -- readiness
@@ -381,10 +391,16 @@ async def test_two_presses_at_once_make_one_run_for_each_work_order(
         return_exceptions=True,
     )
     assert None in done
+    assert all(d is None or isinstance(d, DevelopmentRefused) for d in done)  # no error page
     await engine.started(W1)
     await engine.started(W1B)
-    runs = {r.work_order: r.state for r in await meridian_store.dev_runs(ready.tdd)}
-    assert runs == {W1: "coding", W1B: "coding", W3: "waiting"}
+    runs = await meridian_store.dev_runs(ready.tdd)  # a list: a second run of one would show
+    assert sorted((r.work_order, r.state) for r in runs) == sorted(
+        [(W1, "coding"), (W1B, "coding"), (W3, "waiting")]
+    )
+    for run in runs:  # one press event on each run, from the press that made it
+        events = [(e.kind, e.actor) for e in await meridian_store.dev_events(run.id)]
+        assert events.count(("started", "human:ianynchen")) == 1
 
 
 async def test_a_bad_report_goes_back_until_the_attempts_end(
@@ -610,15 +626,89 @@ async def test_a_restart_interrupts_two_runs_and_starts_the_waiting_one(
     assert git(clone, "log", "--format=%s", "-2").splitlines() == ["add a test", "part one"]
 
 
+async def test_a_start_after_a_crash_interrupts_the_runs_that_were_coding(
+    make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path,
+    systems: SystemsService,  # noqa: F811
+) -> None:  # fmt: skip
+    # the process that crashed: the press made the runs, two took a slot, each agent committed
+    await make(parallel=0).start_wave(ready.tdd, 1, operator())
+    found = await systems.system_named("Shop")
+    assert found is not None
+    [api] = [r for r in found[1] if r.name == "api"]
+    workspaces = Workspaces(tmp_path / "work")
+    made: dict[str, str] = {}
+    for _ in range(2):
+        run = await meridian_store.take_waiting(2)
+        assert run is not None and run.repo_id == api.id
+        await workspaces.prepare(run, api)
+        made[run.work_order] = commit(workspaces.folder(run.id).repo, "src/part.py", "part one")
+    assert sorted(made) == sorted([W1, W1B])
+
+    fresh = FakeEngine()
+    dev = make(engine=fresh, parallel=2)
+    await dev.start()
+    await dev.wait_idle()
+    runs = {r.work_order: r for r in await meridian_store.dev_runs(ready.tdd)}
+    assert {wo: r.state for wo, r in runs.items()} == {
+        W1: "interrupted", W1B: "interrupted", W3: "coded",
+    }  # fmt: skip
+    for wo in (W1, W1B):
+        assert runs[wo].stop_reason == "Meridian stopped"
+        assert (await kinds(meridian_store, runs[wo].id)).count("interrupted") == 1
+
+    await dev.start_again(runs[W1].id, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "coded"
+    commits = [e.sha for e in await meridian_store.dev_events(run.id) if e.kind == "commit"]
+    assert commits[0] == made[W1] and len(commits) == 2  # the commit of the crashed session stays
+
+
+class FlakyStore:
+    """The real store, whose first write of a `coded` end fails."""
+
+    def __init__(self, store: MeridianStore) -> None:
+        self._store, self.failed = store, 0
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._store, name)
+
+    async def change_run(
+        self, run_id: UUID, expect: str, state: str, *a: object, **kw: object
+    ) -> bool:
+        if state == "coded" and not self.failed:
+            self.failed += 1
+            raise OSError("the store is down")
+        return await self._store.change_run(run_id, expect, state, *a, **kw)  # type: ignore[arg-type]
+
+
+async def test_the_end_of_a_run_is_written_again_after_a_store_error(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    flaky = FlakyStore(meridian_store)
+    dev = make(parallel=1, poll=0.01, store=flaky)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    assert flaky.failed == 1
+    assert {r.work_order: r.state for r in await meridian_store.dev_runs(ready.tdd)} == {
+        W1: "coded", W1B: "coded", W3: "coded",
+    }  # fmt: skip
+
+
 async def test_start_again_is_off_with_its_reason(
     make: Make, ready: Integration, meridian_store: MeridianStore,
     service: AuthoringService,  # noqa: F811
+    tmp_path: Path,
 ) -> None:  # fmt: skip
     broken = FakeEngine(fail=RuntimeError("down"))
     dev = make(engine=broken, parallel=3)
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     run = await run_of(meridian_store, ready.tdd, W1)
+    dev.use_engine(broken, None, LIMITS)
+    with pytest.raises(DevelopmentRefused, match=f"^{NOT_SET_UP}$"):
+        await dev.start_again(run.id, operator())
+    dev.use_engine(broken, settings(tmp_path, 3), LIMITS)
     await dev.pause(ready.tdd, operator())
     with pytest.raises(DevelopmentRefused, match="^Development is paused$"):
         await dev.start_again(run.id, operator())
@@ -640,7 +730,7 @@ async def test_a_design_gap_stops_the_run_until_its_item_is_closed(
     service: AuthoringService,  # noqa: F811
 ) -> None:  # fmt: skip
     gap = {"missing": "The timeout of the call.", "touches": "The call to Billing.",
-           "question": "How long may the call to Billing take?"}  # fmt: skip
+           "question": "How long may GET /orders/{id} wait for Billing?"}  # fmt: skip
 
     async def asks(t: Turn) -> EngineTurn:
         commit(t.cwd, "src/part.py", "part one")
@@ -651,7 +741,7 @@ async def test_a_design_gap_stops_the_run_until_its_item_is_closed(
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     run = await run_of(meridian_store, ready.tdd, W1)
-    waiting = "Waiting on the low-level TDD: How long may the call to Billing take?"
+    waiting = "Waiting on the low-level TDD: How long may GET /orders/{id} wait for Billing?"
     assert (run.state, run.stop_reason, run.gap_document_id) == ("stopped", waiting, ready.low[C1])
     assert run.gap_thread_id is not None
     thread = await service.thread(run.gap_thread_id)
@@ -661,7 +751,7 @@ async def test_a_design_gap_stops_the_run_until_its_item_is_closed(
     ]
     assert message.author == "agent:coder"
     assert message.body == (
-        "How long may the call to Billing take?\n\nWhat is missing: The timeout of the call.\n"
+        "How long may GET /orders/{id} wait for Billing?\n\nWhat is missing: The timeout of the call.\n"
         f"What it touches: The call to Billing.\nThe work order: {W1} (Serve)"
     )
     assert "1 blocking item open" in (await service.gate(ready.low[C1])).reasons
@@ -685,7 +775,35 @@ async def test_a_design_gap_stops_the_run_until_its_item_is_closed(
     run = await run_of(meridian_store, ready.tdd, W1)
     assert (run.state, run.gap_thread_id, run.stop_reason) == ("coded", None, None)
     brief = (Path(engine.of(W1)[1].workspace.cwd).parent / "brief.md").read_text()
-    assert "Question: How long may the call to Billing take?\nAnswer: Ten seconds at most." in brief
+    assert (
+        "Question: How long may GET /orders/{id} wait for Billing?\nAnswer: Ten seconds at most."
+        in brief
+    )
+
+
+async def test_a_gap_that_cannot_be_raised_fails_the_run_and_keeps_the_report(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:  # fmt: skip
+    gap = {"missing": "The timeout.", "touches": "The call to Billing.", "question": "How long?"}
+
+    async def asks(t: Turn) -> EngineTurn:
+        return answer([], status="design_gap", gap=gap)
+
+    async def down(*a: object, **kw: object) -> object:
+        raise RuntimeError("the store is down")
+
+    engine.scripts[W1] = asks
+    monkeypatch.setattr(service, "raise_items", down)
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.error) == (
+        "failed", "Meridian cannot raise the design gap: the store is down"
+    )  # fmt: skip
+    assert run.report is not None and run.report["gap"] == gap
+    assert run.gap_thread_id is None
 
 
 # -- the poll
@@ -699,11 +817,7 @@ async def test_the_poll_starts_the_next_wave_when_the_tickets_read_done(
     await dev.start()
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
-    view = await tickets.tickets_view(ready.tdd)
-    assert view is not None
-    for ticket in view.tickets:
-        if ticket.work_order in (W1, W1B, W3) and ticket.url:
-            hub.status[ticket.url] = "done"
+    await tickets_done(tickets, hub, ready.tdd, W1, W1B, W3)
     await engine.started(W2)
     await dev.wait_idle()
     run = await run_of(meridian_store, ready.tdd, W2)
@@ -711,6 +825,37 @@ async def test_the_poll_starts_the_next_wave_when_the_tickets_read_done(
     assert (await meridian_store.dev_events(run.id))[0].actor == "meridian"
     view_ = await view_of(dev, ready.tdd)
     assert states(view_)[W1][1] == Tag("ok", "done outside Meridian")
+
+
+async def test_a_poll_error_in_one_tdd_does_not_stop_the_others(
+    make: Make, ready: Integration, meridian_store: MeridianStore,
+    tickets: TicketService, hub: Hub,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    other = await make_tdd(meridian_store, "Other")
+    # its plan is no document: its poll step raises, before or after the TDD's (by id order)
+    await meridian_store.start_development(other, 1, [new_run("WO-X")])
+    await tickets_done(tickets, hub, ready.tdd, W1, W1B, W3)
+    await dev.poll_once()
+    await dev.wait_idle()
+    assert (await run_of(meridian_store, ready.tdd, W2)).state == "coded"
+
+
+async def test_the_poll_starts_no_wave_of_a_paused_queue(
+    make: Make, ready: Integration, meridian_store: MeridianStore,
+    tickets: TicketService, hub: Hub,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    await tickets_done(tickets, hub, ready.tdd, W1, W1B, W3)
+    await dev.pause(ready.tdd, operator())
+    await dev.poll_once()
+    await dev.wait_idle()
+    assert W2 not in [r.work_order for r in await meridian_store.dev_runs(ready.tdd)]
+    assert (await view_of(dev, ready.tdd)).paused
 
 
 async def test_the_ticket_status_is_read_once_a_minute(
@@ -733,11 +878,20 @@ async def test_the_ticket_status_is_read_once_a_minute(
     await dev.view(ready.tdd)
     assert reads == []  # read less than a minute ago
 
-    hub.refuse.add("github.com")  # a ticket that cannot be read is not done
-    eager = make(parallel=3, poll=0.0)
-    view = await view_of(eager, ready.tdd)
+    eager = make(parallel=3, poll=0.0)  # each status is old at once
+    await tickets_done(tickets, hub, ready.tdd, W1)
+    await eager.view(ready.tdd)
     assert sorted(reads) == sorted([W1, W1B, W3])
-    assert states(view)[W1] == ("coded", BUILT)
+    reads.clear()
+    view = await view_of(eager, ready.tdd)
+    assert sorted(reads) == sorted([W1B, W3])  # a done ticket is not read again
+    assert states(view)[W1] == ("coded", Tag("ok", "done outside Meridian"))
+
+    reads.clear()
+    hub.refuse.add("github.com")  # a ticket that cannot be read is not done
+    view = await view_of(eager, ready.tdd)
+    assert sorted(reads) == sorted([W1B, W3])
+    assert states(view)[W1B] == ("coded", BUILT)
 
 
 async def test_a_run_whose_work_order_left_the_plan_stops(

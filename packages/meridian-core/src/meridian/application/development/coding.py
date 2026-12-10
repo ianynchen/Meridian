@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 from meridian.application.assistants.budget import Limits, limits_for, over_token_cap
 from meridian.application.assistants.engine import AgentEngine, AgentSession, Workspace
 from meridian.application.assistants.prompts import code_prompt, code_system
-from meridian.application.assistants.sessions import _add_usage, _attempts
+from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.brief import brief, record
 from meridian.application.development.ports import DevelopmentStore, DevRunRow, NewEvent
@@ -145,13 +145,13 @@ class CodingRun:
 
     async def _turns(self, first: str, proof: Sequence[str], limits: Limits) -> Outcome:
         prompt, reason = first, "The session gave no report."
-        for _ in _attempts(limits.max_attempts):
+        for _ in attempt_numbers(limits.max_attempts):
             if self._session is None:
                 await self._open()
             session = self._session
             assert session is not None
             turn = await session.turn(prompt)
-            _add_usage(self.usage, turn.usage)
+            add_usage(self.usage, turn.usage)
             state = await self._record()
             if turn.structured_output is not None:
                 self.report = dict(turn.structured_output)

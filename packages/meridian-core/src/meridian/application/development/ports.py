@@ -89,11 +89,12 @@ class DevQueueRow:
 
 class DevelopmentStore(Protocol):
     async def start_development(
-        self, tdd_id: UUID, wave: int, runs: Sequence[NewRun]
+        self, tdd_id: UUID, wave: int, runs: Sequence[NewRun], event: NewEvent | None = None
     ) -> list[DevRunRow]:
         """One transaction: the queue row (made, or unpaused with its first wave kept) and a
-        `waiting` run for each work order with no active run. Returns the active run of each
-        work order, so a second call makes no second run."""
+        `waiting` run for each work order with no active run, with `event` on each run that it
+        makes. Returns the active run of each work order, so a second call makes no second
+        run and no second event."""
         ...
 
     async def dev_queue(self, tdd_id: UUID) -> DevQueueRow | None: ...
