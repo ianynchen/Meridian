@@ -143,7 +143,7 @@ pr_open and later → closed (the owner closed the PR)
 - `passes` and `has_issues` are not final: a new head, a new CI result or an owner note computes
   them again.
 
-## Data (migration `0037-development`)
+## Data (the next free migration number)
 
 - `dev_run`: `id`, `tdd_id`, `plan_id`, `plan_revision_id`, `work_order`, `repo_id`, `branch`
   (`meridian/<work-order-id lower case>`), `base_ref`, `base_sha`, `head_sha`, `state`,
@@ -163,6 +163,8 @@ pr_open and later → closed (the owner closed the PR)
   (bool), `check_confirmed_at`.
 - `dev_queue`: one row per TDD while its development is started: `tdd_id`, `started_from_wave`,
   `paused` (bool).
+- `work_queue_entry` has `tier`, `tier_reason` and `tier_set` (migration 0038, MERIDIAN-152);
+  `dev_run.tier_start` comes from `tier`.
 
 ## Settings (`meridian.toml`, edited on the settings page as other keys are)
 

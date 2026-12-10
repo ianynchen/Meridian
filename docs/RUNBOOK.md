@@ -1347,9 +1347,10 @@ is one pull request. The design is `docs/components/plan.md`.
     in another tab says "The queue was rebuilt. Reload the page."; the page then reads the
     queue again. A work order moved back to its computed wave (Later, then Earlier) loses the
     tag.
-  - **Tier.** Under its title, each component work order has its tier: `small`, `standard` or
-    `complex`. The tier sets the model that starts the work order. The plan gives the tier and
-    its reason, which shows after it; with no tier in the plan it is `standard`, with no reason.
+  - **Tier.** Under its title, each component work order in a wave has its tier: `small`,
+    `standard` or `complex`. The tier sets the model that starts the work order. No run uses it
+    yet (MERIDIAN-153). The plan gives the tier and its reason, which shows after it; with no
+    tier in the plan it is `standard`, with no reason.
     To change it, choose another tier in the list: the tag "set by you" takes the place of the
     reason. Choose the plan's tier again to remove the tag. A rebuild keeps your choice while
     the work order is in the queue. A tier never changes a wave. An integration work order has

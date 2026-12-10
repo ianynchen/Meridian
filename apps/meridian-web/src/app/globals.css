@@ -1383,6 +1383,17 @@ p.cycle-row > a {
   .queue-waves thead th:last-child {
     min-width: 0;
   }
+
+  /* A failure's reason needs a readable width: the moves go one under the other for it. */
+  .queue-waves td.ticket:has(.why) {
+    min-width: 7rem;
+  }
+
+  .queue-waves td.ticket + .moves button {
+    display: block;
+    width: 100%;
+    margin: 0 0 0.25rem;
+  }
 }
 
 .queue-waves .moves {

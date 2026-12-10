@@ -14,7 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - API: `POST /documents/{tdd_id}/queue/tier` sets the owner's tier, and a rebuild keeps it. Each
   queue entry has `tier`, `tier_reason` and `tier_set`.
 - The Plans page: the work queue shows the tier of each work order with its reason, and you can
-  change it there.
+  change it there. No run uses it yet (MERIDIAN-153).
 
 ## [0.9.0] - 2026-12-08
 
