@@ -110,6 +110,7 @@ from meridian.application.authoring import (
     only_research,
     render_markdown,
 )
+from meridian.application.development.service import DevelopmentRefused, DevelopmentService
 from meridian.application.docmodel import choice_section, load_declaration
 from meridian.application.docmodel.dependencies import (
     NO_PROVIDER,
@@ -173,6 +174,7 @@ class AppDeps:
     settings: SettingsPort | None = None
     systems: SystemsService | None = None
     tickets: TicketService | None = None
+    development: DevelopmentService | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -1062,6 +1064,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Set the tier of a work order",
     )
     async def set_queue_tier(document_id: UUID, body: TierIn) -> QueueOut:
+        if deps.development is not None and await deps.development.has_run(
+            document_id, body.plan_id, body.work_order
+        ):
+            raise DevelopmentRefused("The run has started")
         return await queue_out(
             await service.set_queue_tier(document_id, body.plan_id, body.work_order, body.tier)
         )

@@ -35,6 +35,7 @@ from meridian.application.assistants.engine import AgentEngine, EngineSettings
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
@@ -65,6 +66,21 @@ class ClosableEngine(AgentEngine, Protocol):
 MakeEngine = Callable[[EngineSettings], ClosableEngine]
 
 
+def _engine(config: MeridianConfig, make_engine: MakeEngine) -> ClosableEngine:
+    """One engine from the settings of `config`; the runner and development each have one, with
+    the same limits."""
+    config.scratch_dir.mkdir(parents=True, exist_ok=True)
+    return make_engine(
+        EngineSettings(
+            scratch_dir=config.scratch_dir,
+            profiles=config.profiles,
+            verbs=config.verbs,
+            delete_transcripts=config.delete_transcripts,
+            limits=config.limits,
+        )
+    )
+
+
 def build_runner(
     config: MeridianConfig,
     service: AuthoringService,
@@ -76,16 +92,7 @@ def build_runner(
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
     runs on a TDD get the Systems list of `systems`."""
-    config.scratch_dir.mkdir(parents=True, exist_ok=True)
-    engine = make_engine(
-        EngineSettings(
-            scratch_dir=config.scratch_dir,
-            profiles=config.profiles,
-            verbs=config.verbs,
-            delete_transcripts=config.delete_transcripts,
-            limits=config.limits,
-        )
-    )
+    engine = _engine(config, make_engine)
     if systems is not None:
         systems.set_proposer(CheckProposer(engine))
     runner = DraftRunner(
@@ -172,8 +179,13 @@ async def prepare(
 
     stack.push_async_callback(wait_for_runs)
 
+    development, use_development = _development(
+        config, store, service, tickets, declaration, make_engine, stack
+    )
+
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(*build_runner(new, service, declaration, sweep, make_engine, systems))
+        use_development(new)
         systems.set_time_cap(_scan_cap(new))
         systems.set_sextant(new.sextant)
         await systems.refresh_version()
@@ -188,7 +200,57 @@ async def prepare(
         settings=SettingsFile(config_path, apply) if config_path else None,
         systems=systems,
         tickets=tickets,
+        development=development,
     )
+
+
+def _development(
+    config: MeridianConfig,
+    store: MeridianStore,
+    service: AuthoringService,
+    tickets: TicketService,
+    declaration: Declaration,
+    make_engine: MakeEngine,
+    stack: AsyncExitStack,
+) -> tuple[DevelopmentService, Callable[[MeridianConfig], None]]:
+    """The development service with its own engine, and the settings save for it. A save makes
+    a new engine; the old one closes when no run goes (a run keeps the engine it started with).
+    Only `serve` starts the service."""
+    current = _engine(config, make_engine)
+    open_engines = [current]
+    retiring: set[asyncio.Task[None]] = set()
+    development = DevelopmentService(
+        store, service, tickets, config.trackers, declaration, current, config.development,
+        config.limits,
+    )  # fmt: skip
+
+    async def close(engine: ClosableEngine) -> None:
+        if engine in open_engines:
+            open_engines.remove(engine)
+            await engine.aclose()
+
+    async def retire(engine: ClosableEngine) -> None:
+        await development.wait_idle()
+        await close(engine)
+
+    def use(new: MeridianConfig) -> None:
+        nonlocal current
+        old, current = current, _engine(new, make_engine)
+        open_engines.append(current)
+        development.use_engine(current, new.development, new.limits)
+        task = asyncio.create_task(retire(old))
+        retiring.add(task)
+        task.add_done_callback(retiring.discard)
+
+    async def close_all() -> None:
+        await asyncio.gather(*retiring, return_exceptions=True)
+        for engine in tuple(open_engines):  # `close` removes each
+            await close(engine)
+
+    # LIFO: the runs end at once (each is `interrupted`), then the engines close.
+    stack.push_async_callback(close_all)
+    stack.push_async_callback(development.aclose)
+    return development, use
 
 
 def _tickets(
@@ -266,6 +328,8 @@ async def _serve(
         if server is None:
             server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
         stopper = server
+        if deps.development is not None:
+            await deps.development.start()  # only serve starts the runs
 
         def stop() -> None:
             stopper.should_exit = True

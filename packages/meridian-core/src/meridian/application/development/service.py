@@ -71,6 +71,7 @@ NOT_STARTED = "Development has not started"
 GAP_CLOSED = "The item on the low-level TDD is closed"
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
+_ENDED: frozenset[RunState] = frozenset({"merged", "closed"})
 #: The states that a poll stops when the work order left the plan; a coding run keeps its plan.
 _IDLE: frozenset[RunState] = frozenset({"waiting", "coded", "failed", "interrupted"})
 
@@ -226,6 +227,13 @@ class DevelopmentService:
             waiting=sum(r.state == "waiting" for r in read.runs),
             parallel=0 if self._job is None else self._job.settings.parallel,
             runs=tuple(rows),
+        )
+
+    async def has_run(self, tdd_id: UUID, plan_id: UUID, work_order: str) -> bool:
+        """A run of the work order that is not `merged` or `closed` (the tier is then fixed)."""
+        return any(
+            (r.plan_id, r.work_order) == (plan_id, work_order) and r.state not in _ENDED
+            for r in await self._store.dev_runs(tdd_id)
         )
 
     async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
