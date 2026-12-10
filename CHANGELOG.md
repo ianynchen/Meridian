@@ -12,7 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   (`README*`, workflows, `CLAUDE.md`, `AGENTS.md`, `Makefile`, `pyproject.toml`, `package.json`)
   from the clone, follows no symlink and cuts each text at 20,000 characters. Migration 0037
   adds `check_command`, `check_proposed`, `has_ci` and `check_confirmed_at` to `system_repo`; a
-  new repo URL clears them. `RepoOut` gains these fields and `check`.
+  new repo URL clears them. `RepoOut` gains these fields and `check`. The system's page shows
+  each repo's check command with its state; "Check command" opens a form to edit and confirm it.
 
 ## [0.9.0] - 2026-12-08
 

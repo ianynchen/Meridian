@@ -50,6 +50,41 @@ export function stateTag(repo: Repo): Tag {
   return { ...repo.tag, why };
 }
 
+const lines = (value: unknown): string[] =>
+  [value].flat().filter((v): v is string => typeof v === "string" && v !== "");
+
+/** The last scan's proposal of a check command. Its fields are JSON that an agent wrote, so
+ * each one is read only as the type it must have; an empty command is no command. */
+export function proposedCheck(repo: Repo): {
+  command: string | null;
+  hasCi: boolean;
+  why: string[];
+  unsure: string[];
+} {
+  const p = repo.check_proposed ?? {};
+  return {
+    command: lines(p.command)[0] ?? null,
+    hasCi: p.has_ci === true,
+    why: lines(p.why),
+    unsure: lines(p.unsure),
+  };
+}
+
+/** A repo's check command with the API's tag: the confirmed one, else the proposed one.
+ * `other` is what the last scan proposes when the owner confirmed another command. */
+export function checkLine(repo: Repo): {
+  command: string | null;
+  tag: Tag;
+  other: string | null;
+} {
+  const proposed = proposedCheck(repo).command;
+  return {
+    command: repo.check_command ?? proposed,
+    tag: repo.check.tag,
+    other: repo.check.other ? proposed : null,
+  };
+}
+
 /** The file name of an exported document: a module path's `/` would be cut by the browser. */
 export function exportName(name: string): string {
   return `${name.replaceAll("/", "-")}.md`;
