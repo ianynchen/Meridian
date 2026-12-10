@@ -44,8 +44,9 @@ This spec adds the session, the reviews, the pull request and the merge.
 8. **The owner merges** from a Meridian page (A): press "Merge"; Meridian merges through the
    GitHub API, closes the ticket and makes dependent work orders ready.
 9. **Model by tier.** Each work order has a tier: small, standard or complex. A settings table
-   maps each tier to a Claude model (proposed: Haiku, Sonnet, Opus). Code decides from the facts it
-   can count; the planner judges how exact the spec is.
+   maps each tier to a Claude model (proposed: Haiku, Sonnet, Opus). The plan agent judges how much
+   is left to work out and gives the tier with its reason; the owner can change it (owner,
+   2026-12-10; it replaces a rule by code, see "The tier").
 10. **Reviewers use another Claude model (B),** not another family. My rule, for the owner to
     correct: one tier above the coder's current tier, never below Sonnet; Opus-coded work gets a
     fresh Opus reviewer.
@@ -142,7 +143,7 @@ pr_open and later → closed (the owner closed the PR)
 - `passes` and `has_issues` are not final: a new head, a new CI result or an owner note computes
   them again.
 
-## Data (migration `0037-development`)
+## Data (the next free migration number)
 
 - `dev_run`: `id`, `tdd_id`, `plan_id`, `plan_revision_id`, `work_order`, `repo_id`, `branch`
   (`meridian/<work-order-id lower case>`), `base_ref`, `base_sha`, `head_sha`, `state`,
@@ -162,6 +163,8 @@ pr_open and later → closed (the owner closed the PR)
   (bool), `check_confirmed_at`.
 - `dev_queue`: one row per TDD while its development is started: `tdd_id`, `started_from_wave`,
   `paused` (bool).
+- `work_queue_entry` has `tier`, `tier_reason` and `tier_set` (migration 0038, MERIDIAN-152);
+  `dev_run.tier_start` comes from `tier`.
 
 ## Settings (`meridian.toml`, edited on the settings page as other keys are)
 
@@ -169,19 +172,18 @@ pr_open and later → closed (the owner closed the PR)
 [development]
 parallel = 2                      # proposed; the owner confirms
 work_dir = "~/meridian-work"      # clones; refused inside a git repo
-coder_profile = "coder"
 allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
                    "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org"]
 
-[agents.profiles.coder]           # a profile gets an optional `models` table: one model per tier
-backend = "claude"
-models = { small = "claude-haiku-5-5", standard = "claude-sonnet-5-5", complex = "claude-opus-5-5" }
+[development.coder]               # each tier names a profile of [agents.profiles]
+small = "haiku"
+standard = "sonnet"
+complex = "opus"
 ```
 
-The model values are proposals; the owner sets them. Today a profile has one `model` and Meridian
-builds one Tradewind tier (`TIER = "standard"`, `tradewind_engine.py:39`); Tradewind's `Profile`
-already maps tier names to models (`models.py:217`). The change: a profile may give `models` in
-place of `model`; a session names its tier. The cap of 5 rounds and the bump after round 2 are
+The profiles are proposals; the owner sets them. A profile already holds a backend, a model and an
+effort, so a tier needs no new kind of profile: a coding session names the profile of its tier (the
+first design had a `models` table inside one profile). The cap of 5 rounds and the bump after round 2 are
 constants (owner rule), not settings. The `code` limits (time cap and tool-call cap) are set by the
 owner; proposed: 60 min and 400 tool calls.
 
@@ -196,13 +198,23 @@ confirms. A repo with no confirmed check command makes its work orders wait ("Co
 command of <repo>"). The plan's own `checks` (v27 `plan-summary.checks`: "the commands that must
 pass in the repository after each work order") run in the gate after the check command.
 
-**The tier.** Declaration v28 adds to each work order `tier` (`small`, `standard`, `complex`,
-`required: false`) and `tier_reason` (text). The plan agent fills both; its guidance: "small: one
-module, one or two files, and the low-level TDD gives the exact names, signatures and test cases;
-complex: see the rule below; else standard." Code then raises the tier to `complex` when the work
-order `builds` a contract detail or a data entity, or modules of more than one component, or a
-flow step on a failure path. A plan under v27 has no tier: code uses its rule, else `standard`.
-The Plans page shows the tier and its reason, and the owner can change it before the run starts.
+**The tier** (owner, 2026-12-10). Declaration v28 adds to each work order of a component plan
+`tier` (`small`, `standard`, `complex`, `required: false`) and `tier_reason` (text). The plan agent
+fills both. It judges how much the coding agent must still work out, not the size:
+- `standard` is the default: the low-level TDD settles what to build.
+- `complex`: the way to build it is still open, or it changes a contract that existing code calls,
+  or its correct result depends on timing or on recovery.
+- `small`: a mechanical change in one place, with nothing to decide.
+
+A work order with no tier (an older plan) is `standard`. An integration work order is built by hand
+and has no tier. The Plans page shows the tier and its reason, and the owner can change it before
+the run starts; a rebuild of the queue keeps the owner's choice.
+
+Why code does not set it: the first rule raised a work order to `complex` when it builds a contract
+detail or a data entity, or a flow with a failure path. On the 30 work orders of the three trial
+plans it raised all 30. The rule above gave 2 small, 19 standard and 9 complex, and a second run
+changed 1 of 30. It follows superpowers and Compound Engineering, where the agent that holds the
+plan judges each task by how much the plan leaves open (`docs/research/coding-and-review.md`).
 
 **The clones.** Meridian keeps one mirror clone per repo in `work_dir/repos/<repo-name>.git`
 (made on the first run; `git fetch` before each run, through the SSH agent as the scan does). Each
@@ -237,7 +249,7 @@ tests it ran with the command and the output tail, and its status. A fresh agent
 reads it for what was tried.
 
 **The coding session** (Tradewind, Claude backend, verb `code`):
-- Model: the coder profile at `tier_now`. `cwd`: the run's clone.
+- Model: the profile that `[development.coder]` names for `tier_now`. `cwd`: the run's clone.
 - Built-in tools on for this verb only: `Read`, `Edit`, `Write`, `Glob`, `Grep`, `Bash`. No web
   tools, no MCP servers, no project settings, hooks or plugins (`setting_sources=[]`, as DEC-0018).
 - Bash runs in Claude Code's sandbox: `enabled: true`, `failIfUnavailable: true` (else Claude Code
@@ -268,7 +280,7 @@ reads it for what was tried.
   named list of built-in tools and passes `SandboxSettings` and read deny rules to the Claude
   backend (today it always sets `tools=[]`, `claude_backend.py:1042`), and maps `Bash` to the
   `shell` action kind (today every non-web tool is `caller_tool`, `claude_backend.py:792-796`).
-- Meridian's engine change: `AgentEngine.open_session` takes a `cwd`, a tier, the built-in tool list
+- Meridian's engine change: `AgentEngine.open_session` takes a `cwd`, a profile, the built-in tool list
   and the sandbox options for the development verbs; the verbs (`code`, `code-review`,
   `pr-review`, `verify`, `dispute-answer`, `review-brief`, `check-propose`) join `RUN_VERBS`.
 
@@ -499,7 +511,7 @@ The real case is one owner, one machine, agents with a shell in the owner's repo
 0. Tradewind: built-in tools, sandbox settings and the `shell` action kind for a session (Tradewind
    repo).
 1. The check command: the scan's proposal, `system_repo` fields, the Systems page.
-2. The tier: declaration v28, the plan prompt, the Plans page display and edit; profile `models`.
+2. The tier: declaration v28, the plan prompt, the Plans page display and edit.
 3. The coding run: `dev_run`/`dev_event`, the clones and the repo lock, the engine changes, the
    coding session, the brief, the run report, the design gap, "Start wave", slots, pause, restart,
    the Development column.

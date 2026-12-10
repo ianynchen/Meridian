@@ -4,6 +4,7 @@ import {
   builtLine,
   builtStatus,
   confirmLines,
+  tierNote,
   waitingLines,
   waveHeader,
   woRange,
@@ -24,6 +25,9 @@ const entry = (work_order: string) => ({
   moved: false,
   earlier: null,
   later: null,
+  tier: null,
+  tier_reason: null,
+  tier_set: false,
 });
 
 const preview = (components: number, out: [string, Reason][]): Preview => ({
@@ -94,6 +98,23 @@ describe("woRange", () => {
     expect(woRange(["COMP-PRI-05/WO-PRI5-01", "WO-PRI3-02"])).toBe(
       "WO-PRI5-01, WO-PRI3-02",
     );
+  });
+});
+
+describe("tierNote", () => {
+  const tiered = {
+    ...entry("WO-PRI4-01"),
+    tier: "small" as const,
+    tier_reason: "One module, no new contract.",
+  };
+  it("gives the plan's reason", () => {
+    expect(tierNote(tiered)).toBe("One module, no new contract.");
+  });
+  it("says that the owner set the tier, in place of the reason", () => {
+    expect(tierNote({ ...tiered, tier_set: true })).toBe("set by you");
+  });
+  it("is empty when the plan gave no reason", () => {
+    expect(tierNote({ ...tiered, tier_reason: null })).toBe("");
   });
 });
 

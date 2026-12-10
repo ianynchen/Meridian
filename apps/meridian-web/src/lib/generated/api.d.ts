@@ -381,6 +381,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/queue/tier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the tier of a work order */
+        post: operations["set_queue_tier_documents__document_id__queue_tier_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/ratify": {
         parameters: {
             query?: never;
@@ -1713,6 +1730,12 @@ export interface components {
              * Format: uuid
              */
             plan_id: string;
+            /** Tier */
+            tier: ("small" | "standard" | "complex") | null;
+            /** Tier Reason */
+            tier_reason: string | null;
+            /** Tier Set */
+            tier_set: boolean;
             /** Title */
             title: string;
             /** Work Order */
@@ -2390,6 +2413,21 @@ export interface components {
             skipped: components["schemas"]["SkippedOrderOut"][];
             /** Tickets */
             tickets: components["schemas"]["WaveTicketOut"][];
+        };
+        /** TierIn */
+        TierIn: {
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "small" | "standard" | "complex";
+            /** Work Order */
+            work_order: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -3870,6 +3908,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QueuePreviewOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_queue_tier_documents__document_id__queue_tier_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TierIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
                 };
             };
             /** @description Bad Request */

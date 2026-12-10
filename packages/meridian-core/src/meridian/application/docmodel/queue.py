@@ -16,12 +16,15 @@ The ratified integration plan's work orders (integration plan spec, "The work qu
 entries of the component `integration`, after the component work orders in a wave. Their needs
 are their `waits` (component work orders) and `depends_on`; they build no module. One waits on
 a waiting need, or on a wait that is not in the queue (`wait-not-queued`).
+
+The tier of a component work order comes from its plan; the owner can set another one, and a
+rebuild keeps it. It never changes a wave, a rank or `moved`.
 """
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, get_args
 
 from meridian.application.docmodel.dependencies import (
     ComponentDocs,
@@ -38,6 +41,8 @@ from meridian.domain.docmodel import Declaration, DocumentType
 WoRef = tuple[str, str]
 Status = Literal["queued", "no-low-level", "low-level-not-ratified", "no-plan", "plan-not-ratified"]
 Direction = Literal["earlier", "later"]
+Tier = Literal["small", "standard", "complex"]
+TIERS: tuple[Tier, ...] = get_args(Tier)
 #: The stored component of an integration work order (not a `COMP-` id, so it cannot clash).
 INTEGRATION = "integration"
 
@@ -67,7 +72,8 @@ class Waiting:
 @dataclass(frozen=True)
 class Entry:
     """One work order of the queue: in `wave` (None when `waiting`), at `rank` in it; `order`
-    is its place in the whole queue, set at the build."""
+    is its place in the whole queue, set at the build. `tier` is None for an integration work
+    order; `tier_reason` is the plan's, None when the owner set the tier (`tier_set`)."""
 
     ref: WoRef
     title: str
@@ -78,6 +84,9 @@ class Entry:
     waiting: Waiting | None
     needs: tuple[WoRef, ...]
     modules: tuple[str, ...]
+    tier: Tier | None = None
+    tier_reason: str | None = None
+    tier_set: bool = False
 
 
 class QueueCycle(Exception):
@@ -85,7 +94,18 @@ class QueueCycle(Exception):
 
 
 class MoveRefused(Exception):
-    """A move breaks a rule; the message is the refusal text."""
+    """A move or a change of the tier breaks a rule; the message is the refusal text."""
+
+
+def tier_of(item: Item, owner: Tier | None) -> tuple[Tier, str | None, bool]:
+    """`tier`, `tier_reason` and `tier_set` of the component work order `item` when the owner
+    chose `owner` (None: no choice). A choice that equals the plan's tier is no choice. A plan
+    with no tier, or a value that is not a tier, gives `standard` with no reason."""
+    given = next((t for t in TIERS if t == item.get("tier")), None)
+    if owner is not None and owner != (given or "standard"):
+        return owner, None, True
+    reason = item.get("tier_reason") if given else None
+    return given or "standard", str(reason) if reason else None, False
 
 
 def build_queue(
@@ -100,7 +120,8 @@ def build_queue(
 ) -> tuple[list[Entry], list[str]]:
     """The queue of the plans of the `queued` components of `parts` and of the ratified
     `integration` plan, and the rebuild notes: a work order moved by hand in `previous` keeps
-    its wave when the move rules still allow it, else takes its computed wave with a note.
+    its wave when the move rules still allow it, else takes its computed wave with a note; a
+    tier that the owner set in `previous` stays.
     `names` (component id -> name) is in the TDD's order; `prefixes` (low-level TDD prefix ->
     component) gives the component of a wait that no plan in `parts` holds. Raises
     `QueueCycle`."""
@@ -172,6 +193,8 @@ def build_queue(
         for ref in items
         if ref in kept and (w := waiting[ref]) is not None
     ]
+    chosen = {e.ref: e.tier for e in previous if e.tier_set}
+    tiers = {r: tier_of(i, chosen.get(r)) for r, i in items.items() if r[0] != INTEGRATION}
     entries = [
         Entry(
             ref=ref,
@@ -183,8 +206,12 @@ def build_queue(
             waiting=waiting[ref],
             needs=needs[ref],
             modules=modules[ref],
+            tier=tier,
+            tier_reason=reason,
+            tier_set=by_owner,
         )
         for n, ref in enumerate(items)
+        for tier, reason, by_owner in [tiers.get(ref, (None, None, False))]
     ]
     # a move that is no longer allowed goes back; that can make another one not allowed
     while bad := [(e, why) for e in entries if e.moved and (why := _blocker(entries, e, e.wave))]:

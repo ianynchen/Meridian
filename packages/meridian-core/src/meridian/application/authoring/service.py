@@ -40,6 +40,7 @@ from meridian.application.docmodel.integration import INTEGRATION_CODES, check_i
 from meridian.application.docmodel.placement import Placement, check_systems, placement
 from meridian.application.docmodel.queue import (
     INTEGRATION,
+    TIERS,
     Direction,
     Entry,
     MoveRefused,
@@ -47,7 +48,9 @@ from meridian.application.docmodel.queue import (
     Waiting,
     build_queue,
     move,
+    tier_of,
 )
+from meridian.application.docmodel.work_orders import with_ids
 from meridian.application.identity import agent, engine, operator
 from meridian.application.ports import (
     ChildExists,
@@ -1972,22 +1975,53 @@ class AuthoringService:
         if direction not in ("earlier", "later"):
             raise ValueError(f"direction must be earlier or later, not {direction!r}")
         way: Direction = "later" if direction == "later" else "earlier"
+        row, entry = await self._stored_entry(tdd_id, plan_id, work_order)
+        ref = (entry.component, entry.work_order)
+        moved = move([_queue_entry(r) for r in row.entries], ref, way)
+        rows = {(r.component, r.work_order): r for r in row.entries}
+        return await self._save_entries(
+            row,
+            [_queue_entry_row(e, rows[e.ref].plan_id, rows[e.ref].plan_revision_id) for e in moved],
+        )
+
+    async def set_queue_tier(
+        self, tdd_id: UUID, plan_id: UUID, work_order: str, tier: str
+    ) -> QueueView:
+        """Give a work order of the TDD's queue the owner's `tier` and store it; the tier that the
+        entry's plan revision gives puts the plan's reason back. Raises `MoveRefused` ("<WO> is
+        not in the queue", "An integration work order has no tier")."""
+        owner = next((t for t in TIERS if t == tier), None)
+        if owner is None:
+            raise ValueError(f"tier must be small, standard or complex, not {tier!r}")
+        row, entry = await self._stored_entry(tdd_id, plan_id, work_order)
+        if entry.component == INTEGRATION:
+            raise MoveRefused("An integration work order has no tier")
+        section = work_order_section(self._declaration.document_type("plan"))
+        assert section is not None
+        plan = await self.stored_revision(entry.plan_revision_id)
+        item = with_ids(plan.structured.get(section.id, ()))[work_order]
+        now, reason, by_owner = tier_of(item, owner)
+        changed = replace(entry, tier=now, tier_reason=reason, tier_set=by_owner)
+        return await self._save_entries(row, [changed if r is entry else r for r in row.entries])
+
+    async def _stored_entry(
+        self, tdd_id: UUID, plan_id: UUID, work_order: str
+    ) -> tuple[QueueRow, QueueEntryRow]:
+        """The TDD's stored queue and its entry of the work order. Raises `MoveRefused`."""
         await self._tdd(tdd_id)
         row = await self._store.queue(tdd_id)
-        rows = {(r.component, r.work_order): r for r in row.entries} if row else {}
-        ref = next((k for k, r in rows.items() if (r.plan_id, k[1]) == (plan_id, work_order)), None)
-        if row is None or ref is None:
+        key = (plan_id, work_order)
+        found = (r for r in (row.entries if row else ()) if (r.plan_id, r.work_order) == key)
+        entry = next(found, None)
+        if row is None or entry is None:
             raise MoveRefused(f"{work_order} is not in the queue")
-        moved = move([_queue_entry(r) for r in rows.values()], ref, way)
+        return row, entry
+
+    async def _save_entries(self, row: QueueRow, entries: Sequence[QueueEntryRow]) -> QueueView:
+        """Store `entries` in the queue `row` was read from. Raises `MoveRefused` when the queue
+        was rebuilt since."""
         try:
-            saved = await self._store.save_queue_entries(
-                tdd_id,
-                [
-                    _queue_entry_row(e, rows[e.ref].plan_id, rows[e.ref].plan_revision_id)
-                    for e in moved
-                ],
-                row.built_at,
-            )
+            saved = await self._store.save_queue_entries(row.tdd_id, entries, row.built_at)
         except QueueRebuilt:
             raise MoveRefused("The queue was rebuilt. Reload the page.") from None
         return await self._queue_view(saved)
@@ -4596,6 +4630,9 @@ def _queue_entry(row: QueueEntryRow) -> Entry:
         waiting=None if row.waiting is None else Waiting(**row.waiting),
         needs=tuple((c, wo) for c, wo in row.needs),
         modules=tuple(row.modules),
+        tier=row.tier,
+        tier_reason=row.tier_reason,
+        tier_set=row.tier_set,
     )
 
 
@@ -4613,6 +4650,9 @@ def _queue_entry_row(entry: Entry, plan_id: UUID, plan_revision_id: UUID) -> Que
         waiting=None if entry.waiting is None else asdict(entry.waiting),
         needs=[list(n) for n in entry.needs],
         modules=list(entry.modules),
+        tier=entry.tier,
+        tier_reason=entry.tier_reason,
+        tier_set=entry.tier_set,
     )
 
 

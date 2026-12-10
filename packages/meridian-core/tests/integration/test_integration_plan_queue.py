@@ -48,6 +48,10 @@ async def test_the_integration_work_order_comes_after_its_waits(
     assert await service.queue_view(design.tdd) == view
     with pytest.raises(MoveRefused, match=f"^{IWO} is already last$"):
         await service.move_queue_entry(design.tdd, design.plan, IWO, "later")
+    with pytest.raises(MoveRefused, match="^An integration work order has no tier$"):
+        await service.set_queue_tier(design.tdd, design.plan, IWO, "small")
+    assert (view.entries[-1].tier, view.entries[-1].tier_set) == (None, False)
+    assert await service.queue_view(design.tdd) == view
 
 
 async def test_a_wait_gone_from_a_ratified_plan_is_not_in_the_queue(

@@ -4,15 +4,10 @@ parent link holds its component's repo."""
 
 from meridian.application.docmodel import load_declaration
 
-D = load_declaration()
 GUIDANCE = (
     " `repo` is the repo where the component's code is built: for `op: change`, the repo that"
     " holds the existing code; for `op: add`, an existing repo or a new one (`repo_op: new`)."
 )
-
-
-def test_v27_is_the_default() -> None:
-    assert D.version == 27
 
 
 def test_v27_differs_from_v26_only_by_the_placement_fields() -> None:

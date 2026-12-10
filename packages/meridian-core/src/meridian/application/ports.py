@@ -381,7 +381,8 @@ class EvidenceCheck:
 @dataclass(frozen=True)
 class QueueEntryRow:
     """One work order in a TDD's work queue. `wave` is None while it waits (`waiting` says why);
-    `order` is its place in the queue (stored as `position`)."""
+    `order` is its place in the queue (stored as `position`). `tier` is None for an integration
+    work order; `tier_reason` is the plan's, None when the owner set the tier (`tier_set`)."""
 
     plan_id: UUID
     plan_revision_id: UUID
@@ -395,6 +396,9 @@ class QueueEntryRow:
     waiting: Json | None
     needs: Json
     modules: Json
+    tier: Literal["small", "standard", "complex"] | None
+    tier_reason: str | None
+    tier_set: bool
 
 
 @dataclass(frozen=True)
@@ -1045,7 +1049,7 @@ class DocumentStore(Protocol):
     async def save_queue_entries(
         self, tdd_id: UUID, entries: Sequence[QueueEntryRow], built_at: datetime
     ) -> QueueRow:
-        """Replace the entries only (a move); `built_at`, `built_by` and `sources` stay.
+        """Replace the entries only (a move, a tier); `built_at`, `built_by` and `sources` stay.
         Raises `QueueRebuilt` when the queue's `built_at` is no longer `built_at`."""
         ...
 

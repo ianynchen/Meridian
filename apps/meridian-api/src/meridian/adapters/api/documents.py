@@ -80,6 +80,7 @@ from meridian.adapters.api.schemas import (
     SuggestionOut,
     SuggestionViewOut,
     SystemReviewOut,
+    TierIn,
     WaitingGroupOut,
     WaitOut,
     WaitsOut,
@@ -966,6 +967,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
                             moved=e.moved,
                             earlier=refusal(entries, e.ref, "earlier"),
                             later=refusal(entries, e.ref, "later"),
+                            tier=e.tier,
+                            tier_reason=e.tier_reason,
+                            tier_set=e.tier_set,
                         )
                         for e in entries
                         if e.wave == n
@@ -1050,6 +1054,16 @@ def documents_router(deps: AppDeps) -> APIRouter:
             await service.move_queue_entry(
                 document_id, body.plan_id, body.work_order, body.direction
             )
+        )
+
+    @router.post(
+        "/documents/{document_id}/queue/tier",
+        responses=_ERRORS,
+        summary="Set the tier of a work order",
+    )
+    async def set_queue_tier(document_id: UUID, body: TierIn) -> QueueOut:
+        return await queue_out(
+            await service.set_queue_tier(document_id, body.plan_id, body.work_order, body.tier)
         )
 
     @router.get("/documents/{document_id}", responses=_ERRORS, summary="One document in full")

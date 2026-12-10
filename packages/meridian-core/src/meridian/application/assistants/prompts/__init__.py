@@ -327,7 +327,13 @@ _PARENT_WORDS = {
         "plan_rules": "one work order is one pull request and a slice, not a layer;\n   each"
         " item of `builds` is built in full; a work order builds at most 3 modules, or its\n"
         "   `goal` says why it cannot be smaller; a work order has a `proof`, or a `no_proof`"
-        " with\n   the reason; no code, no file path and no line number.",
+        " with\n   the reason; a new work order, or one whose work you change, gets a `tier` and a\n"
+        "   `tier_reason`: judge what the coding agent must still work out, not the size;\n"
+        "   `standard` is the default, also when you are not sure; `complex` when the way to\n"
+        "   build it is open, when it changes a contract that existing code calls, or when its\n"
+        "   result depends on timing or on recovery; `small` only for a mechanical change with\n"
+        "   nothing to decide; do not add a tier to a work order that you do not change; no\n"
+        "   code, no file path and no line number.",
     },
     "tdd": {
         "whole": "system",

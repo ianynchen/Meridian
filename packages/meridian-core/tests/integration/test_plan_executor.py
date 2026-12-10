@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 from test_draft_runner import prompts_used
 from test_frd import change, latest
-from test_low_level_state import C3, Design, design, service  # noqa: F401 (fixtures)
+from test_low_level_state import C3, Design, design, edit, service  # noqa: F401 (fixtures)
 from test_plan_fix_loop import written
 from test_plan_runner import FLOW, ORDER, SUMMARY, plan, runner, started
 from test_review_runner import review
@@ -55,6 +55,21 @@ async def test_the_executor_session_gets_one_work_order_and_the_design(
     assert "# The design" in prompt and "served" in prompt.split("# The design")[1]
     # no question: the review gets no list to sort
     assert "# The coding agent's questions" not in fake.sessions[1][3].prompts[0]
+
+
+async def test_the_executor_session_does_not_see_the_tier(
+    service: AuthoringService, meridian_store: MeridianStore, design: Design
+) -> None:
+    """`small` can make the session expect no open question."""
+    plan_id = await written(service, design)
+    await edit(service, meridian_store, plan_id, "work-orders", 0,
+               tier="small", tier_reason="One more refusal.")  # fmt: skip
+    session = (await reviewed(service, plan_id, [], [])).sessions[0][3]
+    [read_items] = session.tools
+    read = await read_items.handler(ids=["WO-ACME3-01"])
+    for text in (session.prompts[0], read):
+        assert "Serve a page" in text
+        assert "tier" not in text and "One more refusal." not in text
 
 
 async def test_a_gap_of_the_design_goes_to_the_design_and_holds_the_plan(

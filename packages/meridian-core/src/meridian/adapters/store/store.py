@@ -1280,12 +1280,13 @@ class MeridianStore:
                 self._q(
                     "INSERT INTO {s}.work_queue_entry (tdd_id, plan_id, plan_revision_id,"
                     " component, work_order, title, wave, rank, position, moved, waiting,"
-                    " needs, modules) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                    " needs, modules, tier, tier_reason, tier_set)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 ),
                 (
                     tdd_id, e.plan_id, e.plan_revision_id, e.component, e.work_order, e.title,
                     e.wave, e.rank, e.order, e.moved, _json(e.waiting), _json(e.needs),
-                    _json(e.modules),
+                    _json(e.modules), e.tier, e.tier_reason, e.tier_set,
                 ),
             )  # fmt: skip
 
@@ -1301,7 +1302,8 @@ class MeridianStore:
             cur = await conn.execute(
                 self._q(
                     "SELECT plan_id, plan_revision_id, component, work_order, title, wave, rank,"
-                    ' position AS "order", moved, waiting, needs, modules'
+                    ' position AS "order", moved, waiting, needs, modules,'
+                    " tier, tier_reason, tier_set"
                     " FROM {s}.work_queue_entry WHERE tdd_id = %s"
                     " ORDER BY wave NULLS LAST, position"
                 ),

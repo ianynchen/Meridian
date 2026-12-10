@@ -78,6 +78,7 @@ from meridian.application.docmodel import (
     work_order_section,
 )
 from meridian.application.docmodel.integration import integration_work_order_section
+from meridian.application.docmodel.work_orders import TIER_FIELDS
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
     RunRow,
@@ -611,7 +612,16 @@ class _Passes:
         failed session: that work order has no questions and is in `failed`."""
         doc_type = self._declaration.document_type(plan.document_type)
         section = work_order_section(doc_type) or integration_work_order_section(doc_type)
-        orders = list(plan.structured.get(section.id, ())) if section is not None else []
+        orders: list[Mapping[str, object]] = []
+        if section is not None:
+            # a `small` tier can make a session expect no question: the prompt and the reads omit it
+            orders = [
+                {k: v for k, v in o.items() if k not in TIER_FIELDS}
+                for o in plan.structured.get(section.id, ())
+            ]
+            plan = plan.model_copy(
+                update={"structured": {**plan.structured, section.id: tuple(orders)}}
+            )
         design = next(iter(ancestors.values()), None)
         tokens: dict[str, object] = {}
         if design is None or not orders:

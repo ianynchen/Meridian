@@ -23,7 +23,7 @@ from uuid import UUID
 from meridian.application.authoring import AuthoringService, QueueView
 from meridian.application.docmodel.placement import Placement
 from meridian.application.docmodel.queue import INTEGRATION, Entry
-from meridian.application.docmodel.work_orders import refs, with_ids
+from meridian.application.docmodel.work_orders import TIER_FIELDS, refs, with_ids
 from meridian.application.ports import RepoRow, RevisionRow, SystemRow, TicketLinkRow, TicketStore
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.model import IssuesTarget, TrackerSettings, parse_issues_link
@@ -157,8 +157,9 @@ def _item(content: StoredContent, wo: str) -> Mapping[str, object]:
 
 
 def _bare(item: Mapping[str, object]) -> dict[str, object]:
-    """The item without the fields that a save sets (not the owner's text)."""
-    return {k: v for k, v in item.items() if k not in _SAVED}
+    """The item without the fields that a save sets (not the owner's text) and the tier, which
+    its ticket does not show."""
+    return {k: v for k, v in item.items() if k not in _SAVED | TIER_FIELDS}
 
 
 def _name(target: IssuesTarget, links: Sequence[TicketLinkRow]) -> str:

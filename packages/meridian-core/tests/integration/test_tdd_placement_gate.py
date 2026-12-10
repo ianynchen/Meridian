@@ -56,7 +56,7 @@ async def test_a_v27_tdd_with_no_system_and_no_repo_saves_and_ratify_names_them(
 ) -> None:
     tdd_id = await tdd(service, meridian_store, system=None, repo=None)  # each save passed
     row = await meridian_store.latest_revision(tdd_id)
-    assert row is not None and row.declaration_version == 27
+    assert row is not None and row.declaration_version == 28
     reasons = (await service.gate(tdd_id)).reasons
     assert SYSTEM in reasons
     assert "New & Changed Components: Name the repo of Api" in reasons

@@ -396,6 +396,9 @@ class QueueEntryOut(BaseModel):
     moved: bool
     earlier: str | None  # why it cannot move one wave earlier; None: it can
     later: str | None
+    tier: Literal["small", "standard", "complex"] | None  # None: an integration work order
+    tier_reason: str | None  # the plan's reason; None when the owner set the tier
+    tier_set: bool  # set by the owner
 
 
 class WaveOut(BaseModel):
@@ -453,6 +456,12 @@ class MoveIn(BaseModel):
     plan_id: UUID
     work_order: str
     direction: Literal["earlier", "later"]
+
+
+class TierIn(BaseModel):
+    plan_id: UUID
+    work_order: str
+    tier: Literal["small", "standard", "complex"]
 
 
 class WaitOut(BaseModel):
