@@ -8,13 +8,19 @@ export type Field = {
   value: string;
   hint?: string;
   required?: boolean;
+  /** A shell command: in the monospace face, in a box that wraps it, so all of it is read.
+   * It is one line: Enter submits the form, as in the other fields. */
+  code?: boolean;
+  /** A check box, with its label after it: "on" when it is ticked, else empty. */
+  check?: boolean;
   /** The value an empty field takes, from the values typed so far; shown as its placeholder. */
   proposed?: (values: Record<string, string>) => string;
 };
 
 /** A form in the page, in the Settings form rows: a system's name and issues link, or a
- * repo's URL, name, branch and issues link. The fields go back as text, as typed; an empty
- * field with a proposed value goes back as that value. */
+ * repo's URL, name, branch and issues link, or its check command. The fields go back as
+ * text, as typed; an empty field with a proposed value goes back as that value. `children`
+ * are read-only rows after the fields. */
 export function SystemForm({
   title,
   fields,
@@ -23,6 +29,7 @@ export function SystemForm({
   error,
   onSubmit,
   onCancel,
+  children,
 }: {
   title: string;
   fields: Field[];
@@ -31,9 +38,10 @@ export function SystemForm({
   error: string;
   onSubmit: (values: Record<string, string>) => void;
   onCancel: () => void;
+  children?: React.ReactNode;
 }) {
   const id = useId();
-  const first = useRef<HTMLInputElement>(null);
+  const first = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   useEffect(() => first.current?.focus(), []);
   const [typed, setTyped] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((f) => [f.name, f.value])),
@@ -64,28 +72,60 @@ export function SystemForm({
     >
       <h3 id={`${id}-h`}>{title}</h3>
       <div className="rows">
-        {fields.map((f, i) => (
-          <div key={f.name}>
-            <label className="row-label" htmlFor={`${id}-${f.name}`}>
-              {f.label}
-            </label>
-            <input
-              ref={i === 0 ? first : undefined}
-              className="wide"
-              id={`${id}-${f.name}`}
-              name={f.name}
-              defaultValue={f.value}
-              placeholder={f.proposed?.(typed)}
-              required={f.required}
-              aria-describedby={f.hint ? `${id}-${f.name}-hint` : undefined}
-            />
-            {f.hint && (
-              <p className="hint" id={`${id}-${f.name}-hint`}>
-                {f.hint}
-              </p>
-            )}
-          </div>
-        ))}
+        {fields.map((f, i) => {
+          const control = {
+            ref: i === 0 ? first : undefined,
+            id: `${id}-${f.name}`,
+            name: f.name,
+            defaultValue: f.value,
+            required: f.required,
+            "aria-describedby": f.hint ? `${id}-${f.name}-hint` : undefined,
+          };
+          return f.check ? (
+            <div key={f.name}>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  name={f.name}
+                  defaultChecked={f.value === "on"}
+                />
+                {f.label}
+              </label>
+            </div>
+          ) : (
+            <div key={f.name}>
+              <label className="row-label" htmlFor={`${id}-${f.name}`}>
+                {f.label}
+              </label>
+              {f.code ? (
+                <textarea
+                  {...control}
+                  rows={3}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  onKeyDown={(e) => {
+                    // an Enter that ends an IME composition is part of the typing
+                    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    if (!busy) e.currentTarget.form?.requestSubmit();
+                  }}
+                />
+              ) : (
+                <input
+                  {...control}
+                  className="wide"
+                  placeholder={f.proposed?.(typed)}
+                />
+              )}
+              {f.hint && (
+                <p className="hint" id={`${id}-${f.name}-hint`}>
+                  {f.hint}
+                </p>
+              )}
+            </div>
+          );
+        })}
+        {children}
       </div>
       {error && <p role="alert">{error}</p>}
       <div className="acts">

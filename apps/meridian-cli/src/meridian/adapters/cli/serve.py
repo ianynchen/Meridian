@@ -29,6 +29,7 @@ from meridian.adapters.integrations.github import GitHubTracker
 from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.coordinator import Close, RunCoordinator
 from meridian.application.assistants.engine import AgentEngine, EngineSettings
 from meridian.application.assistants.runner import DraftRunner
@@ -85,6 +86,8 @@ def build_runner(
             limits=config.limits,
         )
     )
+    if systems is not None:
+        systems.set_proposer(CheckProposer(engine))
     runner = DraftRunner(
         service,
         declaration,

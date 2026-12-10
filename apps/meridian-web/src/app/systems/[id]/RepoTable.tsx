@@ -2,27 +2,35 @@
 
 import Link from "next/link";
 import type { components } from "@/lib/generated/api";
-import { displayUrl, linkText, scanTime, stateTag } from "@/lib/systems";
+import {
+  checkLine,
+  displayUrl,
+  linkText,
+  scanTime,
+  stateTag,
+} from "@/lib/systems";
 import { Tag } from "../../projects/parts";
 
 type Repo = components["schemas"]["RepoOut"];
 
 const short = (commit: string) => commit.slice(0, 7);
 
-/** The repos of a system: each with its documents, main now, its last good scan and its
- * state. On a phone each repo goes down as a block, each value after its label. */
+/** The repos of a system: each with its documents, its check command, main now, its last
+ * good scan and its state. On a phone each repo goes down as a block, each value after its label. */
 export function RepoTable({
   systemId,
   repos,
   busy,
   onEdit,
   onRemove,
+  onCheck,
 }: {
   systemId: string;
   repos: Repo[];
   busy: boolean;
   onEdit: (repo: Repo, from: HTMLElement) => void;
   onRemove: (repo: Repo, from: HTMLElement) => void;
+  onCheck: (repo: Repo, from: HTMLElement) => void;
 }) {
   return (
     <table className="repo-table">
@@ -47,6 +55,7 @@ export function RepoTable({
       <tbody>
         {repos.map((r) => {
           const tag = stateTag(r);
+          const check = checkLine(r);
           const notes = [r.nothing_read, r.install_error, r.enrich].filter(
             (n): n is string => n !== null,
           );
@@ -86,6 +95,16 @@ export function RepoTable({
                     {n}
                   </span>
                 ))}
+                <span className="check">
+                  {check.command && <code>{check.command}</code>}
+                  <Tag kind={check.tag.kind}>{check.tag.text}</Tag>
+                </span>
+                {check.tag.why && <span className="why">{check.tag.why}</span>}
+                {check.other && (
+                  <span className="why">
+                    The last scan proposes: <code>{check.other}</code>
+                  </span>
+                )}
               </th>
               <td data-label="Main now">
                 {r.main_now ? <code>{short(r.main_now)}</code> : "unknown"}
@@ -124,6 +143,14 @@ export function RepoTable({
                   onClick={(e) => onRemove(r, e.currentTarget)}
                 >
                   Remove<span className="sr-only"> {r.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="small"
+                  disabled={busy}
+                  onClick={(e) => onCheck(r, e.currentTarget)}
+                >
+                  Check command<span className="sr-only"> of {r.name}</span>
                 </button>
               </td>
             </tr>

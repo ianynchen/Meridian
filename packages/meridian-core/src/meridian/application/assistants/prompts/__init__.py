@@ -2,12 +2,14 @@
 owner can read and edit it without reading Python; this module only loads and fills it
 (`$name` placeholders, `string.Template`)."""
 
+import re
 from collections.abc import Sequence
 from contextvars import ContextVar
 from functools import cache
 from importlib.resources import files
 from string import Template
 
+from meridian.application.systems.model import strip_userinfo
 from meridian.domain.docmodel import DocFinding, type_name
 
 #: The prompt files of the current run, `{file: hash}` (prompt-versions §3); None outside a run.
@@ -691,4 +693,24 @@ def prd_draft_research_part(claims: str) -> str:
         Template(_text("prd-draft-research.md")).substitute(claims=claims)
         + "\n\n"
         + _text("research-use.md")
+    )
+
+
+def check_propose_system() -> str:
+    """The check-propose verb's system prompt: the order of trust of the files and the rules
+    of the command (MERIDIAN-151)."""
+    return _text("check-propose-system.md")
+
+
+def check_propose_prompt(name: str, url: str, branch: str, files: Sequence[tuple[str, str]]) -> str:
+    """The check-propose first prompt: the repo (its URL with no `user:password@`) and each
+    file's path and text. `substitute` does not read a `$` inside a value."""
+    # the fence is longer than any run of backticks in the text, so a text cannot close it
+    parts = []
+    for path, text in files:
+        fence = "`" * max([3, *(len(m) + 1 for m in re.findall(r"`+", text))])
+        parts.append(f"## {path}\n\n{fence}\n{text}\n{fence}")
+    return Template(_text("check-propose.md")).substitute(
+        repo=f"Name: {name}\nURL: {strip_userinfo(url)}\nBranch: {branch}",
+        files="\n\n".join(parts),
     )

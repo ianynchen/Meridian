@@ -8,6 +8,7 @@ import { createApi, errorDetail } from "@/lib/generated/client";
 import { linkText, pollWhile, proposedName, runningLine } from "@/lib/systems";
 import { SystemForm } from "../SystemForm";
 import { Ask } from "./Ask";
+import { CheckForm } from "./CheckForm";
 import { RepoTable } from "./RepoTable";
 import { ScanConfirm } from "./ScanConfirm";
 
@@ -20,13 +21,14 @@ type Box =
   | { kind: "delete" }
   | { kind: "confirm" }
   | { kind: "repo"; repo: Repo | null }
-  | { kind: "remove"; repo: Repo };
+  | { kind: "remove"; repo: Repo }
+  | { kind: "check"; repo: Repo };
 
 const POLL_MS = 3000;
 
 /** A system (spec "The pages"): its repos, their states and documents, and the one Scan
  * button. The API decides every state and whether Scan is on; the page reads it again
- * every 3 s while a repo is queued or scanning. */
+ * every 3 s while a repo is queued or scanning, or its check command is being proposed. */
 export default function SystemPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -288,6 +290,7 @@ export default function SystemPage() {
             busy={off}
             onEdit={(repo, from) => open({ kind: "repo", repo }, from)}
             onRemove={(repo, from) => open({ kind: "remove", repo }, from)}
+            onCheck={(repo, from) => open({ kind: "check", repo }, from)}
           />
         )}
         {/* stays mounted while its form is open, so Cancel can give the focus back */}
@@ -324,6 +327,22 @@ export default function SystemPage() {
           >
             <p>Its documents are deleted too.</p>
           </Ask>
+        )}
+        {box?.kind === "check" && (
+          <CheckForm
+            repo={box.repo}
+            busy={busy}
+            error={boxError}
+            onConfirm={(body) =>
+              act(() =>
+                createApi().PUT("/systems/{system_id}/repos/{repo_id}/check", {
+                  params: { path: { system_id: id, repo_id: box.repo.id } },
+                  body,
+                }),
+              )
+            }
+            onCancel={close}
+          />
         )}
         {repoBox && (
           <SystemForm

@@ -291,3 +291,45 @@ async def test_a_known_host_issues_link_that_does_not_parse_is_400(
         )
         assert (response.status_code, response.json()) == (400, {"detail": text})
     await service.aclose()
+
+
+async def test_confirm_the_check_command(http: httpx.AsyncClient) -> None:
+    system = await new_system(http)
+    repo = (
+        await http.post(f"/systems/{system}/repos", json={"url": "git@h:o/r.git", "branch": "main"})
+    ).json()
+    assert repo["check_command"] is None and repo["has_ci"] is None
+
+    done = await http.put(
+        f"/systems/{system}/repos/{repo['id']}/check",
+        json={"command": "make test", "has_ci": True},
+    )
+    assert done.status_code == 200, done.text
+    assert (done.json()["check_command"], done.json()["has_ci"]) == ("make test", True)
+    assert done.json()["check_confirmed_at"] is not None
+
+    detail = (await http.get(f"/systems/{system}")).json()["repos"][0]
+    assert detail["check_command"] == "make test"
+    assert detail["check"] == {
+        "state": "confirmed",
+        "tag": {"kind": "ok", "text": "check command confirmed", "why": None},
+        "other": False,
+        "proposing": False,
+    }
+
+
+async def test_a_bad_check_command_is_400_and_a_repo_of_another_system_is_404(
+    http: httpx.AsyncClient,
+) -> None:
+    system, other = await new_system(http), await new_system(http, "edge")
+    repo = (
+        await http.post(f"/systems/{system}/repos", json={"url": "git@h:o/r.git", "branch": "main"})
+    ).json()
+    body = {"command": "", "has_ci": False}
+    empty = await http.put(f"/systems/{system}/repos/{repo['id']}/check", json=body)
+    assert empty.status_code == 400
+    assert empty.json()["detail"] == "Give the check command in one line"
+    elsewhere = await http.put(
+        f"/systems/{other}/repos/{repo['id']}/check", json={"command": "make", "has_ci": False}
+    )
+    assert elsewhere.status_code == 404

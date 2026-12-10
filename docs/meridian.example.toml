@@ -153,7 +153,7 @@ result_chars = 30000
 [agents.types.recorder]      # decisions, explain, owner_brief
 profile = "sonnet"
 
-[agents.types.researcher]    # describe, lookup, research, research-skip
+[agents.types.researcher]    # describe, lookup, research, research-skip, check-propose
 profile = "sonnet"
 tool_calls = "none"
 read_chars = 600000          # a researcher reads more source code than the other types
@@ -196,6 +196,7 @@ executor = "sonnet"          # the coding agent of the executor pass: the model 
 # explain = "sonnet"
 # complete = "opus"
 # owner_brief = "sonnet"
+# check-propose = "sonnet"
 
 [agents.verbs.describe]      # a verb table: a profile and limits for this verb only
 profile = "claude-api"

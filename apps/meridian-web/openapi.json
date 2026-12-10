@@ -190,6 +190,57 @@
         "title": "BriefStatementOut",
         "type": "object"
       },
+      "CheckIn": {
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "has_ci": {
+            "title": "Has Ci",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "command",
+          "has_ci"
+        ],
+        "title": "CheckIn",
+        "type": "object"
+      },
+      "CheckOut": {
+        "properties": {
+          "other": {
+            "title": "Other",
+            "type": "boolean"
+          },
+          "proposing": {
+            "title": "Proposing",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "confirmed",
+              "to confirm",
+              "not set",
+              "proposing"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tag": {
+            "$ref": "#/components/schemas/TagOut"
+          }
+        },
+        "required": [
+          "state",
+          "tag",
+          "other",
+          "proposing"
+        ],
+        "title": "CheckOut",
+        "type": "object"
+      },
       "ChildOut": {
         "properties": {
           "id": {
@@ -2740,6 +2791,52 @@
             "title": "Branch",
             "type": "string"
           },
+          "check_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Command"
+          },
+          "check_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Confirmed At"
+          },
+          "check_proposed": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Proposed"
+          },
+          "has_ci": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Ci"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -2781,6 +2878,10 @@
           "url",
           "branch",
           "issues_url",
+          "check_command",
+          "check_proposed",
+          "has_ci",
+          "check_confirmed_at",
           "last_scan"
         ],
         "title": "RepoLastScanOut",
@@ -2791,6 +2892,44 @@
           "branch": {
             "title": "Branch",
             "type": "string"
+          },
+          "check": {
+            "$ref": "#/components/schemas/CheckOut"
+          },
+          "check_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Command"
+          },
+          "check_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Confirmed At"
+          },
+          "check_proposed": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Proposed"
           },
           "documents": {
             "items": {
@@ -2820,6 +2959,17 @@
               }
             ],
             "title": "Enrich"
+          },
+          "has_ci": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Ci"
           },
           "id": {
             "format": "uuid",
@@ -2943,6 +3093,10 @@
           "url",
           "branch",
           "issues_url",
+          "check_command",
+          "check_proposed",
+          "has_ci",
+          "check_confirmed_at",
           "main_now",
           "read_error",
           "need",
@@ -2954,7 +3108,8 @@
           "install_error",
           "enrich",
           "nothing_read",
-          "documents_from"
+          "documents_from",
+          "check"
         ],
         "title": "RepoOut",
         "type": "object"
@@ -2964,6 +3119,52 @@
           "branch": {
             "title": "Branch",
             "type": "string"
+          },
+          "check_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Command"
+          },
+          "check_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Confirmed At"
+          },
+          "check_proposed": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Proposed"
+          },
+          "has_ci": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Ci"
           },
           "id": {
             "format": "uuid",
@@ -2995,7 +3196,11 @@
           "name",
           "url",
           "branch",
-          "issues_url"
+          "issues_url",
+          "check_command",
+          "check_proposed",
+          "has_ci",
+          "check_confirmed_at"
         ],
         "title": "RepoRowOut",
         "type": "object"
@@ -8826,6 +9031,109 @@
           }
         },
         "summary": "Change a repo",
+        "tags": [
+          "systems"
+        ]
+      }
+    },
+    "/systems/{system_id}/repos/{repo_id}/check": {
+      "put": {
+        "operationId": "confirm_check_systems__system_id__repos__repo_id__check_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "System Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "repo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Repo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoRowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Confirm a repo's check command",
         "tags": [
           "systems"
         ]

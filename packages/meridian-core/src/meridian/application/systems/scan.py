@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+from meridian.application.systems.check_files import check_files
 from meridian.application.systems.git import GitError, clone
 from meridian.application.systems.model import SextantSettings, one_line
 
@@ -48,6 +49,7 @@ class ScanOutcome:
     documents: list[tuple[str, str]]
     enrich: dict[str, object] | None
     install_error: str | None
+    check_files: tuple[tuple[str, str], ...] = ()  # (path, text) the check proposal reads
 
 
 class ScanFailed(Exception):
@@ -195,6 +197,7 @@ async def _scan(
     commit: str, sextant: SextantSettings, root: Path, deadline: float, line: Line
 ) -> ScanOutcome:
     env = _child_env()
+    files = await asyncio.to_thread(check_files, root)  # before the install writes files
     install_error = await _install(root, deadline, env, line)
     await _build(root, deadline, env, line)
     module = (*sextant.command, "module")
@@ -203,7 +206,7 @@ async def _scan(
     )
     if code != 0:
         if any(text in err for text in _NOTHING_TO_READ):
-            return ScanOutcome(commit, 0, [], None, install_error)
+            return ScanOutcome(commit, 0, [], None, install_error, files)
         raise ScanFailed(line(err))
     enrich: dict[str, object] | None = None if sextant.auth is None else {}
     enrich_env = env
@@ -227,7 +230,7 @@ async def _scan(
                 enrich = _enrich_result(code, out, err, line)
         markdown = results / "render" / "architecture.md"
         documents.append((name, markdown.read_text(encoding="utf-8")))
-    return ScanOutcome(commit, len(documents), documents, enrich, install_error)
+    return ScanOutcome(commit, len(documents), documents, enrich, install_error, files)
 
 
 async def scan_repo(

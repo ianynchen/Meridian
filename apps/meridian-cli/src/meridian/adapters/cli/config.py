@@ -47,7 +47,9 @@ RUN_VERBS = frozenset(
     }
 )
 #: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
-SESSION_VERBS = frozenset({"rate", "explain", "complete", "owner_brief", "executor"})
+SESSION_VERBS = frozenset(
+    {"rate", "explain", "complete", "owner_brief", "executor", "check-propose"}
+)
 
 
 #: The agent type of each verb (MERIDIAN-25, owner design 2026-11-26): the job that the
@@ -77,6 +79,7 @@ VERB_TYPES = {
     "describe": "researcher",
     "research": "researcher",  # each subject session of a research run
     "research-skip": "researcher",  # the check run of the Research section (research.md §4.5)
+    "check-propose": "researcher",  # the check command that a scan proposes (MERIDIAN-151)
     "lookup": "researcher",
 }
 AGENT_TYPES = frozenset(VERB_TYPES.values())

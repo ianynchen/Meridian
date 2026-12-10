@@ -2,7 +2,9 @@
 against the real store, local bare repos and `fake_sextant.py` as the Sextant command."""
 
 import asyncio
+import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -12,9 +14,16 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.ports import RepoRow
 from meridian.application.systems import git
 from meridian.application.systems import service as service_module
+from meridian.application.systems.check_files import files_hash
 from meridian.application.systems.git import GitError
 from meridian.application.systems.model import SextantSettings
-from meridian.application.systems.service import RepoView, ScanRefused, SystemsService
+from meridian.application.systems.service import (
+    CheckView,
+    RepoView,
+    ScanRefused,
+    SystemsService,
+    Tag,
+)
 from meridian.application.tickets.model import TrackerSettings
 
 FAKE = Path(__file__).with_name("fake_sextant.py")
@@ -457,3 +466,399 @@ async def test_a_known_host_issues_link_that_does_not_parse_is_refused(
         await service.add_repo(system.id, "git@h:o/r.git", "main", "https://github.com/a/b/pulls")
     repo = await service.add_repo(system.id, "git@h:o/r.git", "main", "https://other.example/x")
     assert repo.issues_url == "https://other.example/x"
+
+
+# -- the check command (MERIDIAN-151)
+
+PROPOSAL: dict[str, object] = {
+    "command": "make test",
+    "has_ci": True,
+    "why": "the Makefile",
+    "unsure": [],
+}
+
+
+async def repo_with_files(
+    service: SystemsService, store: MeridianStore, tmp_path: Path, files: dict[str, str]
+) -> RepoRow:
+    system = await service.create_system("core", None)
+    url, _ = make_bare_repo(tmp_path, files)
+    return await store.add_repo(system.id, url, "main", None, "r")
+
+
+async def stored(store: MeridianStore, repo: RepoRow) -> RepoRow:
+    (row,) = [r for r in await store.repos(repo.system_id) if r.id == repo.id]
+    return row
+
+
+async def test_a_scan_stores_the_proposal_with_the_hash_of_the_files(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "test:\n\ttrue\n"})
+    seen: list[tuple[str, list[tuple[str, str]]]] = []
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        seen.append((row.name, list(files)))
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    files = [("Makefile", "test:\n\ttrue\n")]
+    assert seen == [("r", files)]
+    row = await stored(meridian_store, repo)
+    assert row.check_proposed == {**PROPOSAL, "files_hash": files_hash(files)}
+    assert row.check_command is None
+    (view,) = (await service.system_detail(repo.system_id)).repos
+    assert view.state == "current"
+
+
+async def test_a_proposer_that_raises_stores_one_line_and_the_scan_succeeds(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    scratch = tmp_path / "scratch"
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        raise RuntimeError(f"cannot read {scratch}/scan-1/r\nsecond line")
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    row = await stored(meridian_store, repo)
+    assert row.check_proposed is not None
+    error = str(row.check_proposed["error"])
+    assert row.check_proposed == {"error": error, "files_hash": files_hash([("Makefile", "x")])}
+    assert "\n" not in error and str(scratch) not in error and "cannot read" in error
+    (view,) = (await service.system_detail(repo.system_id)).repos
+    assert view.last is not None and view.last.state == "succeeded"
+    assert view.check.state == "not set" and view.check.tag.why == error
+
+
+class AgentStopped(Exception):
+    """An exception whose class name does not end in Error or Exception."""
+
+
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        (TimeoutError("no answer in 300 s"), "no answer in 300 s"),
+        (TimeoutError(), "the agent gave no answer in time"),  # as asyncio.timeout raises it
+        (AgentStopped("the session ended"), "the session ended"),
+        (RuntimeError("\nthe cause"), "the cause"),
+        (RuntimeError(), "failed with no message"),
+    ],
+)
+async def test_the_error_of_a_proposer_shows_no_class_name(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    error: Exception,
+    shown: str,
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        raise error
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+    (view,) = (await service.system_detail(repo.system_id)).repos
+    assert view.check.tag.why == shown
+
+
+async def test_no_proposer_and_no_files_store_nothing(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    await service.start_scan(repo.system_id)  # no proposer set
+    await service.wait_idle()
+    assert (await stored(meridian_store, repo)).check_proposed is None
+
+    calls: list[str] = []
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        calls.append(row.name)
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    system = await service.create_system("empty", None)
+    url, _ = bare(tmp_path, "e")  # a.txt only: no file the proposal reads
+    empty = await meridian_store.add_repo(system.id, url, "main", None, "e")
+    await service.start_scan(system.id)
+    await service.wait_idle()
+    assert calls == [] and (await stored(meridian_store, empty)).check_proposed is None
+
+
+async def test_a_rescan_with_the_same_files_does_not_propose_again_until_an_error(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    calls: list[str] = []
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        calls.append(row.name)
+        return dict(PROPOSAL)
+
+    versions = iter(range(100, 200))
+
+    async def rescan() -> None:
+        service._version = f"9.9.{next(versions)}"  # a new Sextant version needs a scan
+        await service.start_scan(repo.system_id)
+        await service.wait_idle()
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+    await rescan()
+    assert calls == ["r"]  # the same files, and a proposal with no error
+
+    files = [("Makefile", "x")]
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"error": "no answer", "files_hash": files_hash(files)}
+    )
+    await rescan()
+    assert calls == ["r", "r"]
+
+
+async def test_a_proposal_is_stored_with_no_password_of_a_url_and_no_local_path(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    scratch = tmp_path / "scratch"
+    dsn = "postgresql://postgres:hunter2@localhost:5432/db"
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        return {
+            "command": f"PG={dsn} make test",
+            "has_ci": True,
+            "why": [f"CI sets {dsn} for the tests"],
+            "unsure": [f"The DSN {dsn}, read in {scratch}/scan-1/r, needs a database."],
+        }
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    proposed = (await stored(meridian_store, repo)).check_proposed
+    assert proposed is not None
+    assert "hunter2" not in str(proposed) and str(scratch) not in str(proposed)
+    assert proposed["command"] == "PG=postgresql://localhost:5432/db make test"
+    assert proposed["unsure"] == [
+        "The DSN postgresql://localhost:5432/db, read in ./scan-1/r, needs a database."
+    ]
+    assert proposed["has_ci"] is True
+
+
+def push_new_makefile(tmp_path: Path, text: str) -> None:
+    work = tmp_path / "work"  # the clone that `make_bare_repo` pushed from
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", str(work)]
+    (work / "Makefile").write_text(text)
+    subprocess.run([*git, "commit", "-qam", "change"], check=True)
+    subprocess.run([*git, "push", "-q", str(tmp_path / "remote.git"), "main"], check=True)
+
+
+async def test_a_rescan_with_changed_files_proposes_again_with_the_new_hash(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    seen: list[list[tuple[str, str]]] = []
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        seen.append(list(files))
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    push_new_makefile(tmp_path, "y")
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    assert seen == [[("Makefile", "x")], [("Makefile", "y")]]
+    row = await stored(meridian_store, repo)
+    assert row.check_proposed is not None
+    assert row.check_proposed["files_hash"] == files_hash([("Makefile", "y")])
+
+
+async def _check_during_a_proposal(
+    service: SystemsService, repo: RepoRow, fail: bool
+) -> tuple[RepoView, RepoView]:
+    """The repo's view while its proposer waits, and after the scan ended."""
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        started.set()
+        await release.wait()
+        if fail:
+            raise RuntimeError("no answer")
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await started.wait()
+    (during,) = (await service.system_detail(repo.system_id)).repos
+    release.set()
+    await service.wait_idle()
+    (after,) = (await service.system_detail(repo.system_id)).repos
+    return during, after
+
+
+@pytest.mark.parametrize("fail", [False, True])
+async def test_a_repo_shows_proposing_from_the_saved_scan_until_the_turn_ends(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path, fail: bool
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    during, after = await _check_during_a_proposal(service, repo, fail)
+
+    # the scan is saved, so the repo is "current": only `proposing` keeps the page reading
+    assert during.state == "current" and during.last is not None
+    assert during.last.state == "succeeded"
+    assert during.check.proposing and during.check.state == "proposing"
+    assert during.check.tag == Tag("work", "proposing the check command")
+    assert not after.check.proposing and after.check.state != "proposing"
+
+
+async def test_a_confirmed_repo_stays_confirmed_while_a_new_proposal_runs(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    await service.confirm_check(repo.system_id, repo.id, "make mine", True)
+    during, after = await _check_during_a_proposal(service, repo, False)
+    assert during.check.state == "confirmed" and during.check.proposing
+    assert during.check.tag == Tag("ok", "check command confirmed")
+    assert not after.check.proposing and after.check.other
+
+
+async def test_a_read_that_overlaps_the_end_of_the_turn_gives_proposing_or_the_proposal(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        started.set()
+        await release.wait()
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await started.wait()
+    real = service_module.remote_head
+
+    async def slow_head(url: str, branch: str, *, timeout: float = 10) -> str:
+        release.set()  # the turn ends while this read waits for Git
+        await service.wait_idle()
+        return await real(url, branch, timeout=timeout)
+
+    monkeypatch.setattr(service_module, "remote_head", slow_head)
+    (view,) = (await service.system_detail(repo.system_id)).repos
+    assert view.check.proposing or view.check.state == "to confirm"
+
+
+@pytest.mark.parametrize("turn", [True, False])
+async def test_the_save_of_a_scan_already_shows_whether_a_turn_follows(
+    service: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    turn: bool,
+) -> None:
+    files = {"Makefile": "x"}
+    repo = await repo_with_files(service, meridian_store, tmp_path, files)
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    if not turn:  # a proposal for the same files is stored: no new turn
+        stored = {**PROPOSAL, "files_hash": files_hash(list(files.items()))}
+        await meridian_store.propose_check(repo.id, repo.url, stored)
+    seen: list[bool] = []
+    finish = meridian_store.finish_scan
+
+    async def finish_and_read(*args: object, **kwargs: object) -> None:
+        await finish(*args, **kwargs)  # type: ignore[arg-type]
+        (view,) = (await service.system_detail(repo.system_id)).repos
+        seen.append(view.check.proposing)
+
+    monkeypatch.setattr(meridian_store, "finish_scan", finish_and_read)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+    assert seen == [turn]
+
+
+async def test_confirm_check_takes_one_line_and_keeps_the_owner_command(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {})
+    for bad in ("", "  ", "make a\nmake b", "make a\rmake b"):
+        with pytest.raises(ValueError, match="^Give the check command in one line$"):
+            await service.confirm_check(repo.system_id, repo.id, bad, True)
+    other = await service.create_system("other", None)
+    with pytest.raises(LookupError):
+        await service.confirm_check(other.id, repo.id, "make test", True)
+
+    row = await service.confirm_check(repo.system_id, repo.id, " make test ", False)
+    assert (row.check_command, row.has_ci) == ("make test", False)
+    assert row.check_confirmed_at is not None
+
+
+async def test_check_view_for_each_state(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {})
+
+    async def view() -> CheckView:
+        (found,) = (await service.system_detail(repo.system_id)).repos
+        return found.check
+
+    assert await view() == CheckView("not set", Tag("you", "set the check command"), False)
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"error": "The agent failed", "files_hash": "h"}
+    )
+    assert (await view()).tag == Tag("you", "set the check command", "The agent failed")
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"unsure": ["which tests?", "x"], "files_hash": "h"}
+    )
+    assert (await view()).tag.why == "which tests?"
+    await meridian_store.propose_check(repo.id, repo.url, {**PROPOSAL, "files_hash": "h"})
+    assert await view() == CheckView("to confirm", Tag("you", "confirm the check command"), False)
+    await service.confirm_check(repo.system_id, repo.id, "make test", True)
+    assert await view() == CheckView("confirmed", Tag("ok", "check command confirmed"), False)
+    await service.confirm_check(repo.system_id, repo.id, "make check", True)
+    assert (await view()).other is True
+    # the last scan found no check: an empty command is not another command
+    await meridian_store.propose_check(
+        repo.id, repo.url, {**PROPOSAL, "command": "", "files_hash": "h"}
+    )
+    assert (await view()).state == "confirmed" and (await view()).other is False
+    await meridian_store.propose_check(
+        repo.id, repo.url, {"error": "later failure", "files_hash": "h"}
+    )
+    assert (await view()).state == "confirmed" and (await view()).other is False
+
+
+async def test_a_url_edit_during_the_proposer_turn_drops_the_proposal(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    new_url = "git@h:o/other.git"
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        await meridian_store.update_repo(row.id, new_url, row.branch, None, row.name)
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await service.wait_idle()
+
+    row = await stored(meridian_store, repo)
+    assert (row.url, row.check_proposed) == (new_url, None)

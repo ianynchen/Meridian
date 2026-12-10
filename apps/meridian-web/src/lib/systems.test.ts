@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import {
+  checkLine,
   confirmLines,
   displayUrl,
   exportName,
@@ -8,6 +9,7 @@ import {
   listTags,
   metaLine,
   pollWhile,
+  proposedCheck,
   proposedName,
   runningLine,
   scanTime,
@@ -24,6 +26,10 @@ const repo = (r: Partial<Repo>): Repo => ({
   url: "https://github.com/acme/orders.git",
   branch: "main",
   issues_url: null,
+  check_command: null,
+  check_proposed: null,
+  has_ci: null,
+  check_confirmed_at: null,
   main_now: "4c1e9a2",
   read_error: null,
   need: null,
@@ -36,6 +42,12 @@ const repo = (r: Partial<Repo>): Repo => ({
   enrich: null,
   nothing_read: null,
   documents_from: null,
+  check: {
+    state: "not set",
+    tag: { kind: "you", text: "set the check command", why: null },
+    other: false,
+    proposing: false,
+  },
   ...r,
 });
 
@@ -98,6 +110,109 @@ describe("stateTag", () => {
         }),
       ).why,
     ).toBe(why);
+  });
+});
+
+describe("checkLine and proposedCheck", () => {
+  const proposed = {
+    command: "uv sync --frozen && uv run pytest -q",
+    has_ci: true,
+    why: ["uv run pytest -q: .github/workflows/ci.yml"],
+    unsure: ["The tests of one job need Postgres."],
+    files_hash: "f",
+  };
+  const confirmed = {
+    state: "confirmed" as const,
+    tag: { kind: "ok" as const, text: "check command confirmed", why: null },
+    other: false,
+    proposing: false,
+  };
+  const toConfirm = {
+    state: "to confirm" as const,
+    tag: { kind: "you" as const, text: "confirm the check command", why: null },
+    other: false,
+    proposing: false,
+  };
+
+  it("is the confirmed command, with the API's tag", () => {
+    const r = repo({
+      check_command: proposed.command,
+      check_proposed: proposed,
+      check: confirmed,
+    });
+    expect(checkLine(r)).toEqual({
+      command: proposed.command,
+      tag: confirmed.tag,
+      other: null,
+    });
+  });
+
+  it("is the proposed command while the owner did not confirm one", () => {
+    const r = repo({ check_proposed: proposed, check: toConfirm });
+    expect(checkLine(r)).toEqual({
+      command: proposed.command,
+      tag: toConfirm.tag,
+      other: null,
+    });
+  });
+
+  it("has no command when the proposal failed; the tag gives the error", () => {
+    const tag = {
+      kind: "you" as const,
+      text: "set the check command",
+      why: "the agent gave no answer in time",
+    };
+    const r = repo({
+      check_proposed: { error: tag.why, files_hash: "f" },
+      check: { state: "not set", tag, other: false, proposing: false },
+    });
+    expect(checkLine(r)).toEqual({ command: null, tag, other: null });
+  });
+
+  it("keeps the confirmed command and gives the other one that the last scan proposes", () => {
+    const r = repo({
+      check_command: "make check",
+      check_proposed: proposed,
+      check: { ...confirmed, other: true },
+    });
+    expect(checkLine(r)).toEqual({
+      command: "make check",
+      tag: confirmed.tag,
+      other: proposed.command,
+    });
+  });
+
+  it("offers no other command when the last scan found no check (an empty command)", () => {
+    const r = repo({
+      check_command: "make check",
+      check_proposed: { ...proposed, command: "" },
+      check: { ...confirmed, other: true },
+    });
+    expect(checkLine(r).other).toBeNull();
+  });
+
+  it("gives the proposal's reasons as lines, and none when there is no proposal", () => {
+    expect(proposedCheck(repo({ check_proposed: proposed }))).toEqual({
+      command: proposed.command,
+      hasCi: true,
+      why: proposed.why,
+      unsure: proposed.unsure,
+    });
+    // one text is one line
+    expect(
+      proposedCheck(repo({ check_proposed: { why: "the Makefile" } })).why,
+    ).toEqual(["the Makefile"]);
+    // a line that the agent gave twice shows once
+    expect(
+      proposedCheck(repo({ check_proposed: { unsure: ["a", "b", "a"] } }))
+        .unsure,
+    ).toEqual(["a", "b"]);
+    expect(proposedCheck(repo({}))).toEqual({
+      command: null,
+      hasCi: false,
+      why: [],
+      unsure: [],
+    });
   });
 });
 
@@ -220,6 +335,12 @@ describe("pollWhile", () => {
     expect(pollWhile(detail([repo({}), shipping, billing]))).toBe(false);
     expect(pollWhile(detail([repo({ state: "failed" })]))).toBe(false);
   });
+
+  it("is true while a check command is being proposed, even for a current repo", () => {
+    const check = { ...repo({}).check, proposing: true };
+    expect(pollWhile(detail([repo({ check })]))).toBe(true);
+    expect(runningLine(detail([repo({ check })]))).toBeNull();
+  });
 });
 
 describe("runningLine", () => {
@@ -259,6 +380,10 @@ describe("scanTime and metaLine", () => {
           url: "https://github.com/acme/orders.git",
           branch: "main",
           issues_url: null,
+          check_command: null,
+          check_proposed: null,
+          has_ci: null,
+          check_confirmed_at: null,
           last_scan: null,
         },
         {
@@ -267,6 +392,10 @@ describe("scanTime and metaLine", () => {
           url: "git@github.com:acme/web.git",
           branch: "main",
           issues_url: null,
+          check_command: null,
+          check_proposed: null,
+          has_ci: null,
+          check_confirmed_at: null,
           last_scan: null,
         },
       ],

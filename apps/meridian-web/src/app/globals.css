@@ -2124,6 +2124,54 @@ button.solid:disabled {
   font-size: 0.8125rem;
 }
 
+/* A check box starts where the fields start. */
+.sys-form label.check {
+  grid-column: 2;
+  align-items: center;
+  margin: 0;
+}
+
+/* A command: as high as its text, so the owner reads all of it before Confirm. */
+.sys-form.settings textarea {
+  field-sizing: content;
+  width: 100%;
+  max-width: 52ch;
+  box-sizing: border-box;
+  font-family: var(--mono);
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+/* The read-only rows of the check command: what the last scan proposes, and why. */
+.sys-form .rows > div:has(> ul, > .proposed) {
+  align-items: baseline;
+}
+
+.sys-form .rows ul {
+  display: grid;
+  gap: 0.3rem;
+  max-width: 52ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+.sys-form li {
+  margin: 0;
+}
+
+.sys-form .proposed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.75rem;
+  max-width: 52ch;
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
 .sys-form .acts,
 .queue-box .acts {
   margin-top: 0.75rem;
@@ -2204,6 +2252,7 @@ button.small:last-child {
 
 .repo-table .why {
   margin-top: 0.2rem;
+  overflow-wrap: anywhere;
 }
 
 .repo-table code {
@@ -2213,6 +2262,21 @@ button.small:last-child {
 
 .repo-table td .sub {
   white-space: nowrap;
+}
+
+/* The check command under the repo's facts: a long one wraps in its cell. */
+.repo-table .check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.5rem;
+  margin-top: 0.6rem;
+  font-weight: 400;
+}
+
+.repo-table th code {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .repo-table .docs {
@@ -2232,8 +2296,13 @@ button.small:last-child {
 }
 
 .repo-table td.acts {
+  line-height: 2; /* the space between two lines of buttons */
   text-align: right;
-  white-space: nowrap;
+}
+
+/* each line of buttons ends at the right edge */
+.repo-table td.acts .small {
+  margin: 0 0 0 0.4rem;
 }
 
 /* A scanned document: its scan line, the contents as one wrapping line of links, then
@@ -2313,11 +2382,20 @@ button.small:last-child {
     width: 100%;
   }
 
-  .sys-form.settings .hint {
+  .sys-form.settings .hint,
+  .sys-form label.check {
     grid-column: 1;
   }
 
-  /* Each repo goes down as a block, each value after its label (as the plans list). */
+  /* a diagram keeps a readable width; its box scrolls sideways, not the page */
+  .md .diagram svg {
+    min-width: 36rem;
+  }
+}
+
+/* Each repo goes down as a block, each value after its label (as the plans list); from
+   60rem the repo column has the width for a check command. */
+@media (max-width: 59.99rem) {
   .repo-table,
   .repo-table tbody,
   .repo-table tr,
@@ -2358,8 +2436,7 @@ button.small:last-child {
     text-align: left;
   }
 
-  /* a diagram keeps a readable width; its box scrolls sideways, not the page */
-  .md .diagram svg {
-    min-width: 36rem;
+  .repo-table td.acts .small {
+    margin: 0 0.4rem 0 0;
   }
 }
