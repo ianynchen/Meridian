@@ -59,8 +59,11 @@ export function useDevelopment(
     const n = ++asked.current;
     try {
       const { data, error } = await call();
-      if (data && n === asked.current) setView(data);
-      else {
+      if (data) {
+        // a poll that started during the press is newer: read again, so the newest read is after it
+        if (n === asked.current) setView(data);
+        else await read();
+      } else {
         setError(errorDetail(error));
         await read(); // the page may be old: the reasons follow the store
       }
