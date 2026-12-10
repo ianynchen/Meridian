@@ -1,0 +1,166 @@
+"""When a wave can start, and the tag of each work order (pure)."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import pytest
+
+from meridian.application.development.ports import DevRunRow, RunState
+from meridian.application.development.readiness import (
+    NOT_SET_UP,
+    Order,
+    component_repo,
+    lowest_wave,
+    ssh_host,
+    start_reason,
+    tag,
+    to_start,
+)
+from meridian.application.docmodel.placement import Placement
+from meridian.application.ports import RepoRow
+from meridian.application.systems.service import Tag
+from meridian.application.tickets.model import TrackerSettings
+
+NOW = datetime.now(UTC)
+TRACKERS = {
+    "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t"),
+    "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "t"),
+}
+API = RepoRow(
+    uuid4(), uuid4(), "api", "git@github.com:acme/api.git", "main", None, 0,
+    check_command="make check", check_confirmed_at=NOW,
+)  # fmt: skip
+
+
+def run(state: RunState, **fields: object) -> DevRunRow:
+    row = DevRunRow(
+        id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(), component="C1",
+        work_order="WO-1", title="T", repo_id=API.id, branch="meridian/wo-1", base_ref="main",
+        base_sha=None, head_sha=None, state=state, tier_start="standard", tier_now="standard",
+        session_id=None, report=None, gap_document_id=None, gap_thread_id=None, stop_reason=None,
+        error=None, created_at=NOW, started_at=None, ended_at=None,
+    )  # fmt: skip
+    return replace(row, **fields)  # type: ignore[arg-type]
+
+
+def order(wo: str = "WO-1", wave: int | None = 1, **fields: object) -> Order:
+    made = Order(
+        plan_id=uuid4(), component="C1", work_order=wo, title="T", wave=wave, tier="standard",
+        repo=API, needs_ticket=False, done=False, run=None,
+    )  # fmt: skip
+    return replace(made, **fields)  # type: ignore[arg-type]
+
+
+def reason(orders: list[Order], wave: int | None = 1, **kw: object) -> str | None:
+    args: dict[str, object] = {"set_up": True, "out_of_date": False, "trackers": TRACKERS}
+    return start_reason(orders, wave, **(args | kw))  # type: ignore[arg-type]
+
+
+def test_a_ready_wave_has_no_reason() -> None:
+    assert reason([order(), order("WO-2"), order("IWO-1", 2, component="integration")]) is None
+
+
+def test_each_reason_in_its_order() -> None:
+    plain = [order()]
+    assert reason(plain, set_up=False, out_of_date=True) == NOT_SET_UP
+    assert reason(plain, out_of_date=True) == "The queue is out of date: rebuild it first"
+    assert reason([order(run=run("merged"))]) == "Each wave is complete"
+    assert reason([order(wave=None)]) == "No work order is in a wave"
+    later = [order(), order("WO-2", 2)]
+    assert reason(later, 2) == "Wave 1 is not complete"
+    assert reason([order(done=True), order("WO-2", 2)], 1) == "Wave 1 is complete"
+    assert reason([order(run=run("waiting")), order("WO-2")]) == "A run of wave 1 is going"
+    assert reason([order(run=run("coding"))]) == "A run of wave 1 is going"
+    assert reason([order(run=run("coded"))]) == "Each work order of wave 1 has a run"
+    only = [order("IWO-1", component="integration")]
+    assert reason(only) == "Wave 1 has no work order that an agent can build"
+    assert reason([order(repo="The TDD names no system")]) == "The TDD names no system"
+    unconfirmed = replace(API, check_confirmed_at=None)
+    assert reason([order(repo=unconfirmed)]) == "Confirm the check command of api"
+    https = replace(API, url="https://github.com/acme/api.git")
+    assert reason([order(repo=https)]) == "Use an SSH URL for api"
+    other = replace(API, url="git@gitlab.com:acme/api.git")
+    assert reason([order(repo=other)]) == "No GitHub token for gitlab.com"
+    plane = replace(API, url="ssh://git@app.plane.so/acme/api.git")
+    assert reason([order(repo=plane)]) == "No GitHub token for app.plane.so"
+    assert reason([order(needs_ticket=True)]) == "Make the tickets first: WO-1 has no ticket"
+
+
+def test_the_first_work_order_with_a_reason_wins() -> None:
+    orders = [order(), order("WO-2", needs_ticket=True), order("WO-3", repo="C3 names no repo")]
+    assert reason(orders) == "Make the tickets first: WO-2 has no ticket"
+
+
+def test_a_complete_or_started_work_order_needs_no_check() -> None:
+    orders = [
+        order(),
+        order("WO-2", repo="C2 names no repo", done=True),
+        order("WO-3", needs_ticket=True, run=run("failed")),
+    ]
+    assert reason(orders) is None
+    assert [o.work_order for o in to_start(orders, 1)] == ["WO-1"]
+
+
+def test_lowest_wave_skips_complete_ones() -> None:
+    orders = [
+        order(run=run("merged")),
+        order("WO-2", done=True),
+        order("WO-3", 2, run=run("coded")),
+        order("WO-4", 3),
+    ]
+    assert lowest_wave(orders) == 2
+    assert lowest_wave(orders[:2]) is None
+    # a closed run does not complete its work order: it can start again
+    assert to_start([order(run=run("closed"))], 1)[0].work_order == "WO-1"
+
+
+def test_component_repo() -> None:
+    place = Placement("Shop", [("C1", "Api", "api", None), ("C2", "Store", None, None),
+                               ("C3", "Web", "web", "new")])  # fmt: skip
+    assert component_repo("C1", place, [API]) == API
+    assert component_repo("C2", place, [API]) == "Store names no repo"
+    assert component_repo("C3", place, [API]) == "The repo web of Web is not in Shop"
+    assert component_repo("C1", Placement(None, []), [API]) == "The TDD names no system"
+
+
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("git@github.com:acme/api.git", "github.com"),
+        ("git@GitHub.com:acme/api.git", "github.com"),
+        ("ssh://git@github.com:22/acme/api.git", "github.com"),
+        ("ssh://github.com/acme/api.git", "github.com"),
+        ("https://github.com/acme/api.git", None),
+        ("/tmp/api.git", None),
+    ],
+)
+def test_ssh_host(url: str, host: str | None) -> None:
+    assert ssh_host(url) == host
+
+
+def test_tags() -> None:
+    assert tag(None) == Tag("none", "not started")
+    assert tag(None, waits=2) == Tag("none", "not started", "waits for wave 2")
+    assert tag(None, integration=True) == Tag(
+        "none", "not built yet", "integration work orders are built by hand"
+    )
+    assert tag(None, done=True) == Tag("ok", "done outside Meridian")
+    assert tag(run("failed"), done=True) == Tag("ok", "done outside Meridian")
+    assert tag(run("merged")) == Tag("ok", "merged")
+    assert tag(run("waiting")) == Tag("none", "waiting for a slot")
+    assert tag(run("waiting"), paused=True) == Tag(
+        "none", "waiting for a slot", "Development is paused"
+    )
+    assert tag(run("coding")) == Tag("work", "coding", "standard")
+    assert tag(run("coding", tier_now="complex"), commits=3) == Tag(
+        "work", "coding", "complex · 3 commits"
+    )
+    assert tag(run("coding"), commits=1, done=True) == Tag("work", "coding", "standard · 1 commit")
+    assert tag(run("coded")) == Tag("work", "coded", "waits for the review")
+    for state, text in (("stopped", "The work order left the plan"),
+                        ("interrupted", "Meridian stopped")):  # fmt: skip
+        assert tag(run(state, stop_reason=text)) == Tag("you", state, text)  # type: ignore[arg-type]
+    assert tag(run("failed", error="The session reached its limit of 400 tool calls.")) == Tag(
+        "you", "failed", "The session reached its limit of 400 tool calls."
+    )

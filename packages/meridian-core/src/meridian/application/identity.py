@@ -38,6 +38,12 @@ def agent() -> Actor:
     return Actor("agent", "meridian")
 
 
+def coder() -> Actor:
+    """Return the coding agent's actor: `agent:coder`, the author of a design gap that a
+    coding run raises on its low-level TDD."""
+    return Actor("agent", "coder")
+
+
 def engine() -> Actor:
     """Return Meridian's own actor: `engine:meridian`.
 

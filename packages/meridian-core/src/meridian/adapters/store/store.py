@@ -1480,7 +1480,8 @@ class MeridianStore:
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
-                    "WITH moved AS (UPDATE {s}.dev_run SET state = 'interrupted', stop_reason = %s"
+                    "WITH moved AS (UPDATE {s}.dev_run SET state = 'interrupted', stop_reason = %s,"
+                    " ended_at = now()"
                     " WHERE state = 'coding' RETURNING id)"
                     " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
                     " SELECT id, 'meridian', 'interrupted', %s FROM moved"

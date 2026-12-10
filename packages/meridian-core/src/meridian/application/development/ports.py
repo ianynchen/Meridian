@@ -13,7 +13,9 @@ from meridian.application.ports import Json
 RunState = Literal[
     "waiting", "coding", "coded", "stopped", "failed", "interrupted", "merged", "closed"
 ]
-EventKind = Literal["started", "commit", "refused", "stopped", "failed", "interrupted", "again"]
+EventKind = Literal[
+    "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again"
+]
 
 
 @dataclass(frozen=True)

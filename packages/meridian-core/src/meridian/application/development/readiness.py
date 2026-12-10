@@ -1,0 +1,169 @@
+"""When a wave of a TDD's work queue can start, and the tag of each work order on the Plans
+page (development stage spec, "The flow of one work order": a wave is a barrier). Pure: the
+service reads the rows."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from meridian.application.development.ports import DevRunRow
+from meridian.application.docmodel.placement import Placement
+from meridian.application.docmodel.queue import INTEGRATION, Tier
+from meridian.application.ports import RepoRow
+from meridian.application.systems.service import Tag
+from meridian.application.tickets.model import TrackerSettings
+from meridian.application.tickets.service import OUT_OF_DATE
+
+NOT_SET_UP = "Development is not set up in meridian.toml"
+#: The states of a run that holds a slot, or waits for one.
+GOING = frozenset({"waiting", "coding"})
+#: The states of a run that is over for its work order: another run can start.
+_OVER = frozenset({"merged", "closed"})
+
+
+@dataclass(frozen=True)
+class Order:
+    """A work order of a wave of the queue. `repo` is its component's repo, or why it has
+    none (None for an integration work order); `needs_ticket`: it has a ticket target and no
+    ticket there yet; `done`: its ticket reads done; `run`: its newest run."""
+
+    plan_id: UUID
+    component: str
+    work_order: str
+    title: str
+    wave: int | None
+    tier: Tier | None
+    repo: RepoRow | str | None
+    needs_ticket: bool
+    done: bool
+    run: DevRunRow | None
+
+
+def complete(order: Order) -> bool:
+    """Merged, or done outside Meridian."""
+    return order.done or (order.run is not None and order.run.state == "merged")
+
+
+def lowest_wave(orders: Sequence[Order]) -> int | None:
+    """The lowest wave with a work order that is not complete; None when each is complete."""
+    return min((o.wave for o in orders if o.wave is not None and not complete(o)), default=None)
+
+
+def to_start(orders: Sequence[Order], wave: int | None) -> list[Order]:
+    """The component work orders of `wave` that are not complete and have no active run."""
+    return [
+        o
+        for o in orders
+        if o.wave == wave
+        and o.component != INTEGRATION
+        and not complete(o)
+        and (o.run is None or o.run.state in _OVER)
+    ]
+
+
+def start_reason(
+    orders: Sequence[Order],
+    wave: int | None,
+    *,
+    set_up: bool,
+    out_of_date: bool,
+    trackers: Mapping[str, TrackerSettings],
+) -> str | None:
+    """Why "Start wave `wave`" is off, or None; the first reason wins."""
+    if not set_up:
+        return NOT_SET_UP
+    if out_of_date:
+        return OUT_OF_DATE
+    lowest = lowest_wave(orders)
+    if lowest is None:
+        waved = any(o.wave is not None for o in orders)
+        return "Each wave is complete" if waved else "No work order is in a wave"
+    if wave != lowest:
+        return (
+            f"Wave {lowest} is not complete"
+            if wave is None or wave > lowest
+            else (f"Wave {wave} is complete")
+        )
+    if any(o.wave == wave and o.run is not None and o.run.state in GOING for o in orders):
+        return f"A run of wave {wave} is going"
+    todo = to_start(orders, wave)
+    if not todo:
+        open_ = [o for o in orders if o.wave == wave and o.component != INTEGRATION]
+        if any(not complete(o) for o in open_):
+            return f"Each work order of wave {wave} has a run"
+        return f"Wave {wave} has no work order that an agent can build"
+    for order in todo:
+        if (why := _repo_reason(order.repo, trackers)) is not None:
+            return why
+        if order.needs_ticket:
+            return f"Make the tickets first: {order.work_order} has no ticket"
+    return None
+
+
+def _repo_reason(repo: RepoRow | str | None, trackers: Mapping[str, TrackerSettings]) -> str | None:
+    if repo is None:  # not a component work order: never started
+        return None
+    if isinstance(repo, str):
+        return repo
+    if repo.check_confirmed_at is None:
+        return f"Confirm the check command of {repo.name}"
+    host = ssh_host(repo.url)
+    if host is None:  # the scan's git has no credential for HTTPS
+        return f"Use an SSH URL for {repo.name}"
+    tracker = trackers.get(host)
+    if tracker is None or tracker.kind != "github":
+        return f"No GitHub token for {host}"
+    return None
+
+
+def component_repo(component: str, place: Placement, repos: Sequence[RepoRow]) -> RepoRow | str:
+    """The repo of `component` in the TDD's system, or why it has none."""
+    if place.system is None:
+        return "The TDD names no system"
+    name, repo, _ = place.repo_of(component)
+    if repo is None:
+        return f"{name} names no repo"
+    row = next((r for r in repos if r.name == repo), None)
+    return row or f"The repo {repo} of {name} is not in {place.system}"
+
+
+def ssh_host(url: str) -> str | None:
+    """The host of an SSH URL (`ssh://…` or `git@host:path`), lower case; None for another."""
+    if url.startswith("ssh://"):
+        return urlsplit(url).hostname
+    if url.startswith("git@") and ":" in url:
+        return url[len("git@") :].partition(":")[0].lower()
+    return None
+
+
+def tag(
+    run: DevRunRow | None,
+    *,
+    integration: bool = False,
+    done: bool = False,
+    waits: int | None = None,
+    commits: int = 0,
+    paused: bool = False,
+) -> Tag:
+    """The state tag of a work order and the line under it. `waits`: the lowest wave that is
+    not complete, when the work order is in a later one; `commits`: of a coding run."""
+    state = None if run is None else run.state
+    if state == "merged":
+        return Tag("ok", "merged")
+    if done and state != "coding":
+        return Tag("ok", "done outside Meridian")
+    if run is None:
+        if integration:
+            return Tag("none", "not built yet", "integration work orders are built by hand")
+        return Tag("none", "not started", None if waits is None else f"waits for wave {waits}")
+    if state == "waiting":
+        return Tag("none", "waiting for a slot", "Development is paused" if paused else None)
+    if state == "coding":
+        count = f" · {commits} commit{'s' if commits != 1 else ''}" if commits else ""
+        return Tag("work", "coding", f"{run.tier_now}{count}")
+    if state == "coded":
+        return Tag("work", "coded", "waits for the review")
+    if state in ("stopped", "failed", "interrupted"):
+        return Tag("you", run.state, run.error if state == "failed" else run.stop_reason)
+    return Tag("none", run.state)

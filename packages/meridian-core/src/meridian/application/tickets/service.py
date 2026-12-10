@@ -32,6 +32,7 @@ from meridian.application.tickets.ports import (
     IssueTracker,
     TicketBody,
     TicketHandle,
+    TicketStatus,
     TrackerError,
     WorkOrderRef,
 )
@@ -114,10 +115,7 @@ def ticket_target(
     if component == INTEGRATION:
         url, where = system_url, place.system
     else:
-        name, repo, repo_op = next(
-            ((n, r, op) for item_id, n, r, op in place.components if item_id == component),
-            (component, None, None),
-        )
+        name, repo, repo_op = place.repo_of(component)
         if repo is None:
             return f"{name} names no repo"
         row = next((r for r in repos if r.name == repo), None)
@@ -191,17 +189,22 @@ type _Trackers = Callable[[TicketLinkRow], IssueTracker]
 
 
 @dataclass(frozen=True)
-class _Order:
+class QueueOrder:
     entry: Entry
     plan_id: UUID
     target: IssuesTarget | str  # or the skip reason
 
 
 @dataclass(frozen=True)
-class _Read:
+class QueueRead:
+    """The queue, its wave entries with their ticket targets, the ticket links, and where the
+    design is built: the TDD's placement and its system with the repos (None: no such system)."""
+
     queue: QueueView
-    orders: list[_Order]  # the wave entries, in queue order
+    orders: list[QueueOrder]  # the wave entries, in queue order
     links: list[TicketLinkRow]
+    place: Placement
+    found: tuple[SystemRow, Sequence[RepoRow]] | None
 
 
 class TicketService:
@@ -226,7 +229,7 @@ class TicketService:
     async def tickets_view(self, tdd_id: UUID) -> TicketsView | None:
         """The ticket of each wave work order, the skipped ones, and whether a press is on;
         None before the queue is built. Raises `ValueError` ("not a TDD")."""
-        read = await self._read(tdd_id)
+        read = await self.read(tdd_id)
         if read is None:
             return None
         rows = {(r.plan_id, r.work_order, r.target): r for r in read.links}
@@ -299,6 +302,11 @@ class TicketService:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    async def read_status(self, row: TicketLinkRow) -> TicketStatus:
+        """The status of the made ticket `row` in its tracker. Raises what the tracker raises,
+        and `KeyError` when no tracker has its host now."""
+        return await self._tracker_for(self._target_of(row.target)).read_status(_handle(row))
+
     async def wait_idle(self) -> None:
         """Wait until every run this instance started has ended (tests, shutdown)."""
         while self._tasks:
@@ -312,14 +320,16 @@ class TicketService:
 
     # -- inside
 
-    async def _read(self, tdd_id: UUID) -> _Read | None:
+    async def read(self, tdd_id: UUID) -> QueueRead | None:
+        """The queue with the target of each wave work order, the ticket links and the
+        placement; None before the queue is built (the development service reads it too)."""
         queue = await self._authoring.queue_view(tdd_id)
         if queue is None:
             return None
         place = await self._authoring.ratified_placement(tdd_id)
         found = await self._systems.system_named(place.system) if place.system else None
         orders = [
-            _Order(
+            QueueOrder(
                 entry,
                 queue.plan_ids[entry.ref[0]],
                 ticket_target(entry.ref[0], place, found, self._trackers),
@@ -327,7 +337,7 @@ class TicketService:
             for entry in queue.entries
             if entry.wave is not None
         ]
-        return _Read(queue, orders, await self._store.ticket_links(tdd_id))
+        return QueueRead(queue, orders, await self._store.ticket_links(tdd_id), place, found)
 
     async def _run(self, tdd_id: UUID) -> None:
         try:
@@ -339,7 +349,7 @@ class TicketService:
             await self._store.end_ticket_run(tdd_id)
 
     async def _make(self, tdd_id: UUID) -> None:
-        read = await self._read(tdd_id)
+        read = await self.read(tdd_id)
         if read is None or read.queue.notices:
             return  # rebuilt or changed since the press
         queue = read.queue
@@ -470,7 +480,7 @@ class TicketService:
 
     def _body(
         self,
-        order: _Order,
+        order: QueueOrder,
         revision: RevisionRow,
         key: str,
         made: Mapping[tuple[UUID, str], TicketLinkRow],
