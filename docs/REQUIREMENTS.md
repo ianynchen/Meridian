@@ -469,7 +469,8 @@ every transition that matters.
   integration, e2e, or manual. `manual` routes to the human review checklist
   exactly as review-only delta claims do (FR-3.5). The executing workflow
   MUST refuse completion while any AC claimed *completes* lacks a named test
-  (Waypoint-side gate; change owned by the Waypoint repo per DEC-0002).
+  (part of Meridian's verdict, DEC-0026; a work order's criteria come
+  through its `proof` scenarios).
 - **FR-4.1b** Plan-generation coverage lint (deterministic): every AC of the
   realized FRDs is claimed by at least one work order, and every work order
   claims at least one AC or is declared enabling-only (refactor,
@@ -477,15 +478,20 @@ every transition that matters.
 - **FR-4.1c** Delta coverage lint, symmetric with FR-4.1b: every delta entry
   of the TDD is claimed (completes or advances) by at least one work
   order; an unclaimed entry fails plan generation.
-- **FR-4.2** Implementing agents pull context through **Meridian's MCP
-  surface** via the back-links, not from ticket prose. With Binnacle embedded
+- **FR-4.2** Implementing agents take their context from Meridian's record,
+  not from ticket prose. Meridian's own coding agent gets it in its brief
+  (DEC-0026); an agent outside Meridian pulls it through **Meridian's MCP
+  surface** via the back-links. With Binnacle embedded
   (DEC-0004) there is one surface over both modules rather than one per
   component.
-- **FR-4.3** Ticket status MUST flow back so Meridian tracks which delta
-  slices are realized.
-- **FR-4.4** Execution supervision is Waypoint's job
-  ([DEC-0002](decisions/DEC-0002-meridian-waypoint-division.md)); Meridian
-  MUST NOT supervise code work directly.
+- **FR-4.3** Meridian tracks which delta slices are realized. With DEC-0026,
+  Meridian is the source of the status and writes it to the ticket (pull
+  request link, close on merge).
+- **FR-4.4** Meridian supervises code work through its development stage
+  ([DEC-0026](decisions/DEC-0026-meridian-runs-the-development-stage.md), which
+  supersedes DEC-0002): a coding agent per work order, a review before the
+  pull request, a pull-request review with fix or dispute, a verdict computed
+  by code, and the owner's merge.
 
 ### 3.5 Ingestion into Binnacle
 
