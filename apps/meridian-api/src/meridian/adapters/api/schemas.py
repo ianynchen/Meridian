@@ -722,9 +722,10 @@ class SystemDocumentInfoOut(BaseModel):
 
 
 class CheckOut(BaseModel):
-    state: Literal["confirmed", "to confirm", "not set"]
+    state: Literal["confirmed", "to confirm", "not set", "proposing"]
     tag: TagOut
     other: bool  # the confirmed command differs from the proposed one
+    proposing: bool  # the agent turn of the last scan runs: the page reads on
 
 
 class RepoOut(RepoRowOut):

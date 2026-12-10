@@ -314,6 +314,7 @@ async def test_confirm_the_check_command(http: httpx.AsyncClient) -> None:
         "state": "confirmed",
         "tag": {"kind": "ok", "text": "check command confirmed", "why": None},
         "other": False,
+        "proposing": False,
     }
 
 

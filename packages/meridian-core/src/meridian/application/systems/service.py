@@ -57,7 +57,7 @@ type Proposer = Callable[[RepoRow, Sequence[tuple[str, str]]], Awaitable[dict[st
 """The agent turn that proposes a repo's check command from its check files: `{command, has_ci,
 why, unsure}`, or an exception (stored as a one-line error)."""
 
-CheckState = Literal["confirmed", "to confirm", "not set"]
+CheckState = Literal["confirmed", "to confirm", "not set", "proposing"]
 
 
 class ScanRefused(Exception):
@@ -76,11 +76,14 @@ class Tag:
 @dataclass(frozen=True)
 class CheckView:
     """The state of a repo's check command. `other`: the last scan proposes a command, and it
-    differs from the confirmed one (the proposal never replaces it)."""
+    differs from the confirmed one (the proposal never replaces it). `proposing`: the agent
+    turn of the last scan is running, so the page reads on; a confirmed command keeps its
+    state and tag, and any other repo takes the state `proposing`."""
 
     state: CheckState
     tag: Tag
     other: bool
+    proposing: bool = False
 
 
 @dataclass(frozen=True)
@@ -150,12 +153,14 @@ def _one_line(error: BaseException) -> str:
     return strip_userinfo(text)[:200]
 
 
-def _check_view(repo: RepoRow) -> CheckView:
+def _check_view(repo: RepoRow, proposing: bool) -> CheckView:
     proposed = repo.check_proposed or {}
     command = proposed.get("command")
     if repo.check_confirmed_at is not None:
         other = isinstance(command, str) and command not in ("", repo.check_command)
-        return CheckView("confirmed", Tag("ok", "check command confirmed"), other)
+        return CheckView("confirmed", Tag("ok", "check command confirmed"), other, proposing)
+    if proposing:
+        return CheckView("proposing", Tag("work", "proposing the check command"), False, True)
     if isinstance(command, str) and command:
         return CheckView("to confirm", Tag("you", "confirm the check command"), False)
     unsure = proposed.get("unsure")
@@ -186,6 +191,7 @@ class SystemsService:
         self._version_error = "not read yet"
         self._tasks: set[asyncio.Task[None]] = set()
         self._proposer: Proposer | None = None
+        self._proposing: set[UUID] = set()  # repos whose agent turn is due or running
 
     def _issues(self, url: str | None) -> str | None:
         url = check_issues_url(url or None)
@@ -507,7 +513,7 @@ class SystemsService:
             enrich=enrich_text,
             nothing_read=_NOTHING_READ if last_ok and last_ok.modules == 0 else None,
             documents_from=documents_from,
-            check=_check_view(repo),
+            check=_check_view(repo, repo.id in self._proposing),
         )
 
     async def _button(self, views: Sequence[RepoView]) -> ScanButton:
@@ -531,13 +537,16 @@ class SystemsService:
                 return f"A scan of {system.name} is running"
         return "A scan is running"  # it ended between the two reads
 
+    def _due(self, repo: RepoRow, files: Sequence[tuple[str, str]]) -> bool:
+        """A turn is due: a proposer, files, and files that changed or an error last time."""
+        old = repo.check_proposed or {}
+        same = old.get("files_hash") == files_hash(files) and "error" not in old
+        return self._proposer is not None and bool(files) and not same  # same: nothing to redo
+
     async def _propose_check(self, repo: RepoRow, files: Sequence[tuple[str, str]]) -> None:
         """Store the proposer's answer, or its error as one line. It never fails the scan."""
-        if self._proposer is None or not files:
+        if self._proposer is None or not self._due(repo, files):
             return
-        old = repo.check_proposed or {}
-        if old.get("files_hash") == files_hash(files) and "error" not in old:
-            return  # the same files: the owner's edits and the proposal stay as they are
         hide = (str(self._scratch_dir.resolve()), str(self._scratch_dir))
         try:
             try:
@@ -565,6 +574,8 @@ class SystemsService:
                 outcome = await scan_repo(
                     repo.url, repo.branch, sextant, self._scratch_dir, self._time_cap
                 )
+                if self._due(repo, outcome.check_files):
+                    self._proposing.add(repo.id)  # before the save: no read sees neither state
                 await self._store.finish_scan(
                     scan.id,
                     outcome.commit,
@@ -585,6 +596,8 @@ class SystemsService:
                     await self._store.fail_scan(scan.id, text, commit)
                 except Exception:  # the store is down: log it, go on
                     logger.exception("could not record the failed scan %s", scan.id)
+            finally:
+                self._proposing.discard(repo.id)
 
 
 async def _head(repo: RepoRow) -> tuple[str | None, str | None]:

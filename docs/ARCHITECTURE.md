@@ -536,7 +536,9 @@ queues those repos and scans them one after the other in one background task
 
 1. Clone the branch with depth 1 into a temporary folder under `scratch_dir`. Git never
    waits for a person (`GIT_TERMINAL_PROMPT=0`, `ssh -o BatchMode=yes`).
-2. Install the dependencies into a `.venv` in the clone (`uv sync --frozen`, else
+2. Read the check files of the clone (`check_files`: no symlink is followed; each text is
+   cut at 20,000 characters; each lock file at the root is named, with no text). Then
+   install the dependencies into a `.venv` in the clone (`uv sync --frozen`, else
    `uv pip install`). A failed install is recorded, and the scan goes on.
 3. Run Sextant's command: `module analyze --allow-resolve`, then `module render` and
    `module enrich` for each module that `analyze` found. `enrich` gets the model and auth
@@ -544,10 +546,16 @@ queues those repos and scans them one after the other in one background task
 4. Read each module's `render/architecture.md` and save the documents with the
    `succeeded` row in one transaction.
 5. Delete the temporary folder, in every case.
+6. After the save, when a proposer is set and the check files changed since the last
+   proposal (or the last try was an error), one agent turn (`check-propose`, no tools, no
+   web, 300 s, one repair turn) proposes the check command of the repo. The service marks
+   the repo as proposing before it saves the scan, so a read never sees a gap. A failed
+   proposal is stored as one line and never fails the scan. A proposal never changes a
+   command that the owner confirmed.
 
 The whole repo has the time cap of `[agents]`; at the cap Meridian kills the process group.
 A restart of `meridian serve` fails each queued or running scan. The page reads the state
-again every 3 seconds while a repo is queued or scanning.
+again every 3 seconds while a repo is queued, scanning or proposing its check command.
 
 ---
 

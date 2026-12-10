@@ -973,11 +973,13 @@ export interface components {
         CheckOut: {
             /** Other */
             other: boolean;
+            /** Proposing */
+            proposing: boolean;
             /**
              * State
              * @enum {string}
              */
-            state: "confirmed" | "to confirm" | "not set";
+            state: "confirmed" | "to confirm" | "not set" | "proposing";
             tag: components["schemas"]["TagOut"];
         };
         /** ChildOut */

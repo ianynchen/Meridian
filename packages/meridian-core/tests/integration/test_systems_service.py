@@ -685,6 +685,65 @@ async def test_a_rescan_with_changed_files_proposes_again_with_the_new_hash(
     assert row.check_proposed["files_hash"] == files_hash([("Makefile", "y")])
 
 
+async def _check_during_a_proposal(
+    service: SystemsService, repo: RepoRow, fail: bool
+) -> tuple[RepoView, RepoView]:
+    """The repo's view while its proposer waits, and after the scan ended."""
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def proposer(row: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
+        started.set()
+        await release.wait()
+        if fail:
+            raise RuntimeError("no answer")
+        return dict(PROPOSAL)
+
+    service.set_proposer(proposer)
+    await service.start_scan(repo.system_id)
+    await started.wait()
+    (during,) = (await service.system_detail(repo.system_id)).repos
+    release.set()
+    await service.wait_idle()
+    (after,) = (await service.system_detail(repo.system_id)).repos
+    return during, after
+
+
+@pytest.mark.parametrize("fail", [False, True])
+async def test_a_repo_shows_proposing_from_the_saved_scan_until_the_turn_ends(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path, fail: bool
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    during, after = await _check_during_a_proposal(service, repo, fail)
+
+    # the scan is saved, so the repo is "current": only `proposing` keeps the page reading
+    assert during.state == "current" and during.last is not None
+    assert during.last.state == "succeeded"
+    assert during.check.proposing and during.check.state == "proposing"
+    assert during.check.tag == Tag("work", "proposing the check command")
+    assert not after.check.proposing and after.check.state != "proposing"
+
+
+async def test_a_confirmed_repo_stays_confirmed_while_a_new_proposal_runs(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    await service.confirm_check(repo.system_id, repo.id, "make mine", True)
+    during, after = await _check_during_a_proposal(service, repo, False)
+    assert during.check.state == "confirmed" and during.check.proposing
+    assert during.check.tag == Tag("ok", "check command confirmed")
+    assert not after.check.proposing and after.check.other
+
+
+async def test_a_repo_that_gets_no_turn_is_never_proposing(
+    service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    repo = await repo_with_files(service, meridian_store, tmp_path, {"Makefile": "x"})
+    await service.start_scan(repo.system_id)  # no proposer: no turn
+    await service.wait_idle()
+    (view,) = (await service.system_detail(repo.system_id)).repos
+    assert not view.check.proposing
+
+
 async def test_confirm_check_takes_one_line_and_keeps_the_owner_command(
     service: SystemsService, meridian_store: MeridianStore, tmp_path: Path
 ) -> None:

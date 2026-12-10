@@ -27,6 +27,7 @@ The prompts `check-propose-system.md` and `check-propose.md` are in PR #150. Tas
 ## Deviations from the spec's data list
 
 - `check_proposed` is `jsonb`, not `text`: the page must show where the command came from and what the owner must check. It holds `command`, `has_ci`, `why`, `unsure` and `files_hash`, or `error` and `files_hash`.
+- `check_files` also lists each lock file at the root that exists (`uv.lock`, `poetry.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`) with the text `[the file exists; its text is not given]`, never its content: the agent cannot see a lock file otherwise, and writes `uv sync` with no `--frozen`.
 - The migration is `0037-check-command`; the development tables get the next number in MERIDIAN-153.
 
 ## Review Focus

@@ -46,6 +46,7 @@ const repo = (r: Partial<Repo>): Repo => ({
     state: "not set",
     tag: { kind: "you", text: "set the check command", why: null },
     other: false,
+    proposing: false,
   },
   ...r,
 });
@@ -124,11 +125,13 @@ describe("checkLine and proposedCheck", () => {
     state: "confirmed" as const,
     tag: { kind: "ok" as const, text: "check command confirmed", why: null },
     other: false,
+    proposing: false,
   };
   const toConfirm = {
     state: "to confirm" as const,
     tag: { kind: "you" as const, text: "confirm the check command", why: null },
     other: false,
+    proposing: false,
   };
 
   it("is the confirmed command, with the API's tag", () => {
@@ -161,7 +164,7 @@ describe("checkLine and proposedCheck", () => {
     };
     const r = repo({
       check_proposed: { error: tag.why, files_hash: "f" },
-      check: { state: "not set", tag, other: false },
+      check: { state: "not set", tag, other: false, proposing: false },
     });
     expect(checkLine(r)).toEqual({ command: null, tag, other: null });
   });
@@ -331,6 +334,12 @@ describe("pollWhile", () => {
     expect(pollWhile(detail([repo({ state: "scanning" })]))).toBe(true);
     expect(pollWhile(detail([repo({}), shipping, billing]))).toBe(false);
     expect(pollWhile(detail([repo({ state: "failed" })]))).toBe(false);
+  });
+
+  it("is true while a check command is being proposed, even for a current repo", () => {
+    const check = { ...repo({}).check, proposing: true };
+    expect(pollWhile(detail([repo({ check })]))).toBe(true);
+    expect(runningLine(detail([repo({ check })]))).toBeNull();
   });
 });
 

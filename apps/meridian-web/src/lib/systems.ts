@@ -129,9 +129,10 @@ export function confirmLines(detail: Detail): {
 
 const active = (r: Repo) => r.state === "queued" || r.state === "scanning";
 
-/** True while a repo is queued or scanning: the page reads the system again. */
+/** True while a repo is queued or scanning, or its check command is being proposed: the page
+ * reads the system again. */
 export function pollWhile(detail: Detail): boolean {
-  return detail.repos.some(active);
+  return detail.repos.some((r) => active(r) || r.check.proposing);
 }
 
 /** The status line while a scan runs, or null. */

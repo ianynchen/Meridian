@@ -214,11 +214,16 @@
             "title": "Other",
             "type": "boolean"
           },
+          "proposing": {
+            "title": "Proposing",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "confirmed",
               "to confirm",
-              "not set"
+              "not set",
+              "proposing"
             ],
             "title": "State",
             "type": "string"
@@ -230,7 +235,8 @@
         "required": [
           "state",
           "tag",
-          "other"
+          "other",
+          "proposing"
         ],
         "title": "CheckOut",
         "type": "object"
