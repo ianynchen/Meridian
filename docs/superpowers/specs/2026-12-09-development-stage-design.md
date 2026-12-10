@@ -240,10 +240,16 @@ reads it for what was tried.
 - Model: the coder profile at `tier_now`. `cwd`: the run's clone.
 - Built-in tools on for this verb only: `Read`, `Edit`, `Write`, `Glob`, `Grep`, `Bash`. No web
   tools, no MCP servers, no project settings, hooks or plugins (`setting_sources=[]`, as DEC-0018).
-- Bash runs in Claude Code's sandbox: `enabled: true`, `allowUnsandboxedCommands: false`,
-  `autoAllowBashIfSandboxed: false` (so each Bash call still goes through Tradewind's policy and
-  the tool-call cap), writes only under `work_dir/runs/<run-id>/`, network only to
+- Bash runs in Claude Code's sandbox: `enabled: true`, `failIfUnavailable: true` (else Claude Code
+  runs the commands unsandboxed when the sandbox cannot start), `allowUnsandboxedCommands: false`,
+  `autoAllowBashIfSandboxed: false`, writes only under `work_dir/runs/<run-id>/`, network only to
   `allowed_domains`.
+- Each built-in call goes through Tradewind's policy and the tool-call cap. Claude Code does not ask
+  for `Read`, `Glob`, `Grep` or a read-only command such as `ls` (live check, 2026-12-09), so
+  Tradewind adds a `PreToolUse` hook that answers "ask". Claude Code also asks to open a host that is
+  not in `allowed_domains`; Tradewind always refuses.
+- `Edit` and `Write` do not run in the sandbox. Tradewind's floor refuses them outside the run
+  folder and in `.git`.
 - Read deny rules: `~/.config`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`,
   `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.git-credentials`, and `work_dir` outside this run.
 - The environment: the SDK starts from Meridian's own environment and can only blank variables,
