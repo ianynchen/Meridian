@@ -34,6 +34,7 @@ def _diff(
         "@pytest.mark.skip(reason='x')", "@pytest.mark.xfail", "pytest.skip('x')",
         "x = f()  # noqa: E501", "y = g()  # type: ignore[attr]", "// eslint-disable-next-line",
         "// @ts-ignore", "it.skip('works', () => {})", "@unittest.skip('x')",
+        "subprocess.call(cmd, shell=True)  # nosemgrep", "token = 'x'  # gitleaks:allow",
     ],
 )  # fmt: skip
 def test_a_new_silence_is_a_finding(added: str) -> None:
@@ -84,7 +85,8 @@ def test_a_dependency_change_in_pyproject_is_not_a_finding() -> None:
 
 
 def test_any_change_under_workflows_or_to_claude_md_is_a_finding() -> None:
-    for path in (".github/workflows/ci.yml", "CLAUDE.md", "docs/AGENTS.md"):
+    for path in (".github/workflows/ci.yml", "CLAUDE.md", "docs/AGENTS.md", ".gitleaks.toml",
+                 "sub/.gitleaksignore", ".semgrepignore"):  # fmt: skip
         [f] = weakened_checks(_diff(path, added=[(2, "x")]), {})
         assert f.path == path and f.severity == "important"
 

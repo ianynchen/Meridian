@@ -28,6 +28,8 @@ _TAIL = 40
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
 _USERINFO = re.compile(r"://[^/@\s]+@")
+#: The other forms of the sandbox proxy's password in a command's environment.
+_PROXY_SECRET = re.compile(r"(_PROXY_PASSWORD=|Proxy-Authorization: Basic )\S+")
 _LOCKS = ("uv.lock", "package-lock.json")
 _NO_LOCK = "dependency audit: skipped (no uv.lock or package-lock.json)"
 _LATE = "The gate reached the time limit of the run."
@@ -55,6 +57,7 @@ def _exe(name: str) -> str:
 def _clean(text: str, hide: Sequence[str]) -> str:
     """Each line cleaned; a `user:password@` (the sandbox proxy's) shows as `<hidden>@`."""
     # clean() removes a whole `user:password@`; an empty one passes it and gets the mark after
+    text = _PROXY_SECRET.sub(r"\1<hidden>", text)
     lines = (clean(_USERINFO.sub("://@", x), hide, limit=None) for x in text.splitlines())
     return "\n".join(x.replace("://@", "://<hidden>@") for x in lines)
 
@@ -146,14 +149,19 @@ class _Gate:
         return NewFinding("gate:check", "important", scenario)
 
     async def gitleaks(self, base: str, head: str) -> list[NewFinding]:
-        # cwd is a folder of its own: gitleaks reads a `.gitleaksignore` there
+        # gitleaks reads a `.gitleaksignore` in its cwd and in the folder that it scans, even with
+        # --config (live check): both are a folder of Meridian's own; GIT_DIR names the history
         with tempfile.TemporaryDirectory() as tmp:
-            report = Path(tmp) / "gitleaks.json"
-            code, _, err = await self.call(
-                [self.tools["gitleaks"], "git", "--no-banner", "--redact", "--report-format",
-                 "json", "--report-path", str(report), "--log-opts", f"{base}..{head}",
-                 str(self.folder.repo)],
-                Path(tmp),
+            report, config = Path(tmp) / "gitleaks.json", Path(tmp) / "gitleaks.toml"
+            # Meridian's own config: a `.gitleaks.toml` that the agent commits is never read
+            config.write_text("[extend]\nuseDefault = true\n")
+            code, _, err = await _call(
+                [self.tools["gitleaks"], "git", "--no-banner", "--redact", "--config", str(config),
+                 "--report-format", "json", "--report-path", str(report), "--log-opts",
+                 f"{base}..{head}", tmp],
+                cwd=Path(tmp),
+                env=self.env | {"GIT_DIR": str(self.folder.repo / ".git")},
+                deadline=self.deadline,
             )  # fmt: skip
             try:
                 leaks = json.loads(report.read_text())
@@ -233,7 +241,7 @@ class _Gate:
     async def semgrep(self, tree: Path, paths: Sequence[str], ref: str) -> Keyed:
         code, out, err = await self.call(
             [self.tools["semgrep"], "scan", "--config", "p/default", "--metrics", "off", "--json",
-             "--quiet", *paths],
+             "--quiet", "--disable-nosem", *paths],
             tree,
         )  # fmt: skip
         found: Keyed = []
@@ -270,13 +278,13 @@ async def run_gate(
     if base is None:
         raise RuntimeError("The run has no base commit.")
     commands = [c for c in (check_command, *plan_checks) if c.strip()]
-    locks = [n for n in _LOCKS if _regular(folder.repo / n)]
-    names = [
-        *(["srt"] if commands else []), "gitleaks", "semgrep",
-        *(["uv", "pip-audit"] if "uv.lock" in locks else []),
-        *(["npm"] if "package-lock.json" in locks else []),
-    ]  # fmt: skip
-    gate = _Gate(run, folder, workspaces, {n: _exe(n) for n in names}, deadline)
+    tools = {n: _exe(n) for n in (*(["srt"] if commands else []), "gitleaks", "semgrep")}
+    locks = [n for n in _LOCKS if await workspaces.text_at(run, head, n) is not None]
+    if "uv.lock" in locks:
+        tools |= {n: _exe(n) for n in ("uv", "pip-audit")}
+    if "package-lock.json" in locks:
+        tools["npm"] = _exe("npm")
+    gate = _Gate(run, folder, workspaces, tools, deadline)
 
     findings: list[NewFinding] = []
     local_binding = bool(commands) and await workspaces.uses_gradle(run)
@@ -291,9 +299,10 @@ async def run_gate(
     # after the checks: this checks the clone's git settings again before gitleaks reads it
     changed = await workspaces.changed_files(run, base, head)
     findings += await gate.gitleaks(base, head)
-    new = await gate.scans(folder.repo, changed, head)
+    async with workspaces.checkout(run, head) as tree:
+        new = dict(await gate.scans(tree, changed, head))  # one finding for each key
     if new:
         async with workspaces.checkout(run, base) as tree:
             old = {key for key, _ in await gate.scans(tree, changed, base)}
-        findings += [replace(f, severity="pre_existing") if k in old else f for k, f in new]
+        findings += [replace(f, severity="pre_existing") if k in old else f for k, f in new.items()]
     return GateResult(findings, [] if locks else [_NO_LOCK])

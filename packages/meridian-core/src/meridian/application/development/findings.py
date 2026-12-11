@@ -14,10 +14,12 @@ CONFIG_FILES: tuple[str, ...] = (
     "tsconfig.json", ".eslintrc*",
 )  # fmt: skip
 _SECTIONS = ("tool.ruff", "tool.pytest.ini_options", "tool.coverage", "tool.mypy")
-_GUARDED_DOCS = ("CLAUDE.md", "AGENTS.md")
+#: Each change to these files is a finding: they set the rules of the checks or of the gate's scans.
+_GUARDED_DOCS = ("CLAUDE.md", "AGENTS.md", ".gitleaks.toml", ".gitleaksignore", ".semgrepignore")
 _SILENCES = re.compile(
     r"@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|#\s*noqa|#\s*type:\s*ignore"
     r"|eslint-disable|@ts-(ignore|nocheck)|\b(it|test|describe)\.skip\b|@unittest\.skip"
+    r"|nosemgrep|gitleaks:allow"
 )
 _PY_TEST = re.compile(r"^\s*(?:async\s+)?def (test_\w+)")
 _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")

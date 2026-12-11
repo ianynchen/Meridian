@@ -355,10 +355,10 @@ class Workspaces:
 
     @contextlib.asynccontextmanager
     async def checkout(self, run: DevRunRow, ref: str) -> AsyncIterator[Path]:
-        """A detached checkout of `ref` in the run folder, for the scans that read files only;
-        removed after."""
+        """A detached checkout of `ref` in the run folder, for the scans that read files only: never
+        the clone's working tree, which the checks can change. Removed after."""
         repo = self.folder(run.id).repo
-        path = self.folder(run.id).root / "base"
+        path = self.folder(run.id).root / "checkout"
         await self._check_clone(repo)
         await asyncio.to_thread(shutil.rmtree, path, True)  # a gate that was stopped
         await self._git(repo, "worktree", "prune")

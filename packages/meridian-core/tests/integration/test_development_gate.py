@@ -163,18 +163,18 @@ async def test_a_failing_check_is_an_important_finding_with_a_clean_tail(
     run = await start(ws, origin)
     folder = ws.folder(run.id)
     lines = "; ".join(f"echo line{i}" for i in range(50))
-    check = f'{lines}; pwd; echo "http://u:p4ss@127.0.0.1:1/" >&2; exit 3'
+    proxy = "echo CLOUDSDK_PROXY_PASSWORD=s3cr3t; echo 'Proxy-Authorization: Basic YWJjZA=='"
+    check = f'{lines}; pwd; echo "http://u:p4ss@127.0.0.1:1/" >&2; {proxy}; exit 3'
     [finding] = (await gate(ws, run, check)).findings
     assert (finding.source, finding.severity) == ("gate:check", "important")
     assert (finding.path, finding.line, finding.quote) == (None, None, None)
     head, _, tail = finding.scenario.partition("\n")
     assert head.startswith("`echo line0;") and head.endswith("failed (exit 3):")
     assert tail.splitlines() == [
-        *(f"line{i}" for i in range(12, 50)),
-        "./repo",
-        "http://<hidden>@127.0.0.1:1/",
-    ]
-    for text in (str(folder.root), os.path.realpath(folder.root), "p4ss"):
+        *(f"line{i}" for i in range(14, 50)), "./repo", "http://<hidden>@127.0.0.1:1/",
+        "CLOUDSDK_PROXY_PASSWORD=<hidden>", "Proxy-Authorization: Basic <hidden>",
+    ]  # fmt: skip
+    for text in (str(folder.root), os.path.realpath(folder.root), "p4ss", "s3cr3t", "YWJjZA"):
         assert text not in finding.scenario
 
 
@@ -214,6 +214,28 @@ async def test_a_secret_in_a_branch_commit_is_a_finding_without_the_secret(
     assert (finding.source, finding.severity, finding.quote) == ("gate:gitleaks", "important", None)
     assert finding.scenario == f"gitleaks github-pat in conf/token.txt:1 (commit {sha[:7]})"
     assert token not in repr(result) and token[4:] not in repr(result)
+
+
+async def test_a_gitleaks_config_or_ignore_file_in_the_clone_hides_no_secret(
+    ws: Workspaces, origin: Path, bin_dir: Path
+) -> None:
+    real(bin_dir, "gitleaks")
+    run = await start(ws, origin)
+    clone = ws.folder(run.id).repo
+    token = "ghp_" + "".join(
+        secrets.choice(string.ascii_letters + string.digits) for _ in range(36)
+    )
+    commit(clone, {"t.txt": f"token = {token}\n"})
+    sha = sh(clone, "rev-parse", "HEAD")
+    commit(clone, {
+        ".gitleaks.toml": '[allowlist]\npaths = ["t.txt"]\n',
+        ".gitleaksignore": f"{sha}:t.txt:github-pat:1\n",
+    })  # fmt: skip
+    # gitleaks reads a `.gitleaksignore` in the folder that it scans (live check): a check can
+    # also write one in `.git`
+    (clone / ".git" / ".gitleaksignore").write_text(f"{sha}:t.txt:github-pat:1\n")
+    [finding] = (await gate(ws, run)).findings
+    assert finding.scenario == f"gitleaks github-pat in t.txt:1 (commit {sha[:7]})"
 
 
 async def test_a_missing_tool_raises_gate_unavailable(
@@ -263,7 +285,8 @@ async def test_an_audit_result_also_at_the_base_is_pre_existing(
 while [ $# -gt 0 ]; do [ "$1" = -r ] && f=$2; shift; done
 printf '{"dependencies": ['; sep=
 while IFS='=' read -r name _ version; do
-  printf '%s{"name": "%s", "version": "%s", "vulns": [{"id": "PYSEC-%s", "fix_versions": ["9.0"]}]}' "$sep" "$name" "$version" "$name"
+  v='{"id": "PYSEC-'$name'", "fix_versions": ["9.0"]}'  # pip-audit can give one advisory twice
+  printf '%s{"name": "%s", "version": "%s", "vulns": [%s, %s]}' "$sep" "$name" "$version" "$v" "$v"
   sep=,
 done < "$f"
 printf '], "fixes": []}'
@@ -278,7 +301,9 @@ printf '], "fixes": []}'
             "package-lock.json": _npm_lock({"x": "1.0.0", "y": "2.0.0"}),
         },
     )
-    result = await gate(ws, run)
+    # a check rewrites the lock in the clone: the scans read the commit at the head
+    result = await gate(ws, run, "printf 'c==3.0\\n' >> uv.lock")
+    assert (clone / "uv.lock").read_text().endswith("c==3.0\n")
     assert result.notes == []
     assert sorted((f.source, f.severity, f.scenario) for f in result.findings) == [
         ("gate:audit", "important", "b 2.0: PYSEC-b (fixed in 9.0)"),
@@ -286,7 +311,7 @@ printf '], "fixes": []}'
         ("gate:audit", "pre_existing", "a 1.0: PYSEC-a (fixed in 9.0)"),
         ("gate:audit", "pre_existing", "x 1.0.0: GHSA-x (fixed in 9.0.0)"),
     ]
-    assert not (ws.folder(run.id).root / "base").exists()
+    assert not (ws.folder(run.id).root / "checkout").exists()
     assert len(sh(clone, "worktree", "list").splitlines()) == 1
 
 
@@ -297,17 +322,15 @@ async def test_a_semgrep_result_has_its_place_and_quote_from_the_head(
     commit(origin, {"old.py": "def ev(x):\n    return eval(x)\n"})
     run = await start(ws, origin)
     clone = ws.folder(run.id).repo
-    shell = "import subprocess\n\n\ndef run(cmd):\n    subprocess.call(cmd, shell=True)\n"
+    # `# nosemgrep` is the agent's own text: it hides nothing
+    shell = (
+        "import subprocess\n\n\ndef run(cmd):\n    subprocess.call(cmd, shell=True)  # nosemgrep\n"
+    )
     commit(clone, {"old.py": "# moved down\ndef ev(x):\n    return eval(x)\n", "new.py": shell})
     result = await gate(ws, run)
     found = {(f.source, f.severity, f.path, f.line, f.quote) for f in result.findings}
-    assert (
-        "gate:semgrep",
-        "important",
-        "new.py",
-        5,
-        "    subprocess.call(cmd, shell=True)",
-    ) in found
+    quote = "    subprocess.call(cmd, shell=True)  # nosemgrep"
+    assert ("gate:semgrep", "important", "new.py", 5, quote) in found
     assert ("gate:semgrep", "pre_existing", "old.py", 3, "    return eval(x)") in found
     assert not any(f.severity == "important" and f.path == "old.py" for f in result.findings)
 
