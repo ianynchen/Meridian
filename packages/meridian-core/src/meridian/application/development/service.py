@@ -259,7 +259,7 @@ class DevelopmentService:
         """The row of a wave work order with its newest run, or of a run outside the queue."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
         commits, profile, started_at = 0, None, None
-        if run is not None and run.state == "coding":
+        if run is not None and run.state in ("coding", "fixing"):  # a fix round has a session too
             events = await self._store.dev_events(run.id)
             commits = sum(e.kind == "commit" for e in events)
             # the session's own "started" event names the profile it started with; before the

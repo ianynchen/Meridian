@@ -816,6 +816,17 @@
             "title": "Plan Id",
             "type": "string"
           },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -847,6 +858,10 @@
                   "waiting",
                   "coding",
                   "coded",
+                  "review",
+                  "fixing",
+                  "gate",
+                  "pr_open",
                   "stopped",
                   "failed",
                   "interrupted",

@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { codingLine, gapHref, polls, startLines } from "@/lib/development";
+import {
+  codingLine,
+  gapHref,
+  polls,
+  prHref,
+  startLines,
+} from "@/lib/development";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 
@@ -170,6 +176,7 @@ export function DevCell({
   const kind =
     row.component === "integration" && row.run_id === null ? "nb" : tag.kind;
   const gap = gapHref(row);
+  const pr = prHref(row);
   const line = codingLine(row, Date.now()); // the minutes at the time of the read
   // an open design gap is the reason of both: the line under the tag says it once
   const same = !!again?.why && again.why === tag.why;
@@ -178,7 +185,15 @@ export function DevCell({
       <span className={`tag ${kind}`}>{tag.text}</span>
       {line && (
         <span id={tagWhy} className="why">
-          {gap ? <Link href={gap}>{line}</Link> : line}
+          {gap ? (
+            <Link href={gap}>{line}</Link>
+          ) : pr ? (
+            <a href={pr} target="_blank" rel="noreferrer">
+              {line}
+            </a>
+          ) : (
+            line
+          )}
         </span>
       )}
       {again && (

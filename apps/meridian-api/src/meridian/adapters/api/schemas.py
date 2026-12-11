@@ -828,7 +828,18 @@ class DevelopmentRunOut(BaseModel):
     run_id: UUID | None
     state: (
         Literal[
-            "waiting", "coding", "coded", "stopped", "failed", "interrupted", "merged", "closed"
+            "waiting",
+            "coding",
+            "coded",
+            "review",
+            "fixing",
+            "gate",
+            "pr_open",
+            "stopped",
+            "failed",
+            "interrupted",
+            "merged",
+            "closed",
         ]
         | None
     )
@@ -838,6 +849,7 @@ class DevelopmentRunOut(BaseModel):
     gap_thread_id: UUID | None
     started_at: datetime | None  # of a coding run: the start of its session (the page's minutes)
     commits: int  # of a coding run
+    pr_url: str | None = None  # of a pr_open run
 
 
 class DevelopmentOut(BaseModel):

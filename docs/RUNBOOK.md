@@ -1841,9 +1841,10 @@ is called: it checks that the script runs.
 
 The design is in `docs/superpowers/specs/2026-12-09-development-stage-design.md`. On the Plans
 page, "Start wave N" starts one coding agent for each work order of the wave. Each agent works
-in its own clone. It builds the work order test first, and it commits. It never pushes. This
-version ends at the commits. The review and the pull request come in later tickets
-(MERIDIAN-154 and after).
+in its own clone. It builds the work order test first, and it commits. It never pushes. When
+the agent is done, a reviewer reads the change, the agent fixes what the reviewer finds, a gate
+checks and scans the result, and Meridian opens the pull request (MERIDIAN-154). The merge
+comes in a later ticket (MERIDIAN-155).
 
 ### Set-up
 
@@ -1885,6 +1886,25 @@ complex = "opus"
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
   control is off, and the API answers 409 "The run has started".
 
+- The gate needs four tools on the machine of `meridian serve`: `srt`
+  (`npm install -g @anthropic-ai/sandbox-runtime`), `gitleaks` and `semgrep`
+  (`brew install gitleaks semgrep`), and `pip-audit` (`uv tool install pip-audit`). A tool that
+  is missing fails the run with "The gate needs <tool>: install it (see the RUNBOOK)".
+
+### The review, the fix loop and the gate
+
+When a run is `coded`, it takes a slot for its review. The reviewer is one agent turn that
+reads the change and cannot write. Its tier is one above the coder, and never below Sonnet.
+Each finding has a state. The coder fixes the findings in rounds. In rounds 3 to 5 the coder
+runs one tier above the start tier (once). A finding that the coder disputes goes back to the
+reviewer, or to you when the finding is about the code itself.
+
+When no finding is open, the gate runs. It runs the check command of the repo, then the
+scanners: `gitleaks` (secrets), `semgrep` (code patterns) and `pip-audit` (known bad
+dependencies). The scanners ignore the repo's own `.gitleaks.toml`, `.gitleaksignore` and
+`nosemgrep` comments. A change to those files is a weakened-check finding. A clean gate pushes
+the branch and opens the pull request.
+
 ### The limits
 
 The shipped limits of the verb `code` are 60 minutes and 400 tool calls for the whole session.
@@ -1913,7 +1933,11 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 |---|---|---|
 | waiting | All slots are full (`parallel`), or development is paused | Nothing. Resume, if it is paused |
 | coding | The agent works. The page shows the tier, the profile, the minutes and the commits | Nothing |
-| coded | The agent gave its report and the commits are there. It waits for the review | Nothing yet: the review is MERIDIAN-154 |
+| coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
+| review | The reviewer reads the change. The page shows the round | Nothing |
+| fixing | The coder fixes the findings. The page shows the round, the tier and the minutes | Nothing |
+| gate | The check command and the scans run | Nothing |
+| pr_open | The pull request is open. The page shows its number as a link | Read and merge the PR on GitHub. The run stays `pr_open` until MERIDIAN-155, also when its work order leaves the plan |
 | stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again" |
 | failed | An error, a limit, or a report that stayed wrong. The page shows one line, for example "The run stopped on an error: <text>" | Read the line. Fix the cause. "Start again" |
 | interrupted | `meridian serve` stopped or started while the run went ("Meridian stopped") | "Start again" |
@@ -1998,6 +2022,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 
 ### Known limits
 
+- "Start again" after a review re-reviews only the new commits, not the whole branch.
 - A repo with submodules, or a tool that writes `core.hooksPath` into the clone (husky), makes
   the run fail. The page shows "The run stopped on an error: The git settings of the clone
   changed." Meridian does not read a clone whose git config has other keys. Build such a repo

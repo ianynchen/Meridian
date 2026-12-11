@@ -1271,12 +1271,14 @@ export interface components {
              * Format: uuid
              */
             plan_id: string;
+            /** Pr Url */
+            pr_url?: string | null;
             /** Run Id */
             run_id: string | null;
             /** Started At */
             started_at: string | null;
             /** State */
-            state: ("waiting" | "coding" | "coded" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
+            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
             tag: components["schemas"]["TagOut"];
             /** Title */
             title: string;

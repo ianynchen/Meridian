@@ -242,7 +242,7 @@ each command of its own (`--git-dir`, `--work-tree`; git never searches for one)
 config has only the keys that Meridian and `git clone` write. Else the run fails with "The git
 settings of the clone changed." (a repo with submodules, or a tool such as husky that sets
 `core.hooksPath`, does this). One lock per repo covers fetch and clone (built in MERIDIAN-153), so two runs of one repo do not
-collide on git's lock files. The push comes with MERIDIAN-155 and takes the same lock. A repo with an HTTPS URL is refused at Start ("Use an SSH URL for <repo>": the
+collide on git's lock files. The push takes the same lock (MERIDIAN-154). A repo with an HTTPS URL is refused at Start ("Use an SSH URL for <repo>": the
 scan's git has no credential for HTTPS). The run folder stays until the run is `merged` or
 `closed`.
 

@@ -51,9 +51,18 @@ export function statusLine(v: View): string {
   return v.paused ? `Development is paused. ${line}` : line;
 }
 
-/** The page reads the view again while a run codes or waits for a slot. */
+const POLLED = new Set([
+  "waiting",
+  "coding",
+  "coded",
+  "review",
+  "fixing",
+  "gate",
+]);
+
+/** The page reads the view again while a run codes, waits, is reviewed, fixes or is in the gate. */
 export function polls(v: View | null): boolean {
-  return !!v?.runs.some((r) => r.state === "coding" || r.state === "waiting");
+  return !!v?.runs.some((r) => POLLED.has(r.state ?? ""));
 }
 
 /** The waves table gets its Development column when a run exists. */
@@ -70,11 +79,12 @@ export function tierOff(v: View | null, e: Entry): string | null {
     : null;
 }
 
-/** The line under a work order's tag: the API's line; for a coding run, the minutes of its
+/** The line under a work order's tag: the API's line; for a coding or fixing run, the minutes of its
  * session (at `now`, the time of the read) and its commits after it:
  * "small · haiku · 12 min · 2 commits". */
 export function codingLine(r: Row, now: number): string | null {
-  if (r.state !== "coding" || !r.started_at) return r.tag.why;
+  if ((r.state !== "coding" && r.state !== "fixing") || !r.started_at)
+    return r.tag.why;
   const min = Math.max(0, Math.floor((now - Date.parse(r.started_at)) / 60000));
   const commits = r.commits
     ? ` · ${r.commits} commit${r.commits === 1 ? "" : "s"}`
@@ -87,4 +97,9 @@ export function gapHref(r: Row): string | null {
   return r.gap_document_id && r.gap_thread_id
     ? `/documents/${r.gap_document_id}#item-${r.gap_thread_id}`
     : null;
+}
+
+/** The PR of an open run. */
+export function prHref(r: Row): string | null {
+  return r.state === "pr_open" ? (r.pr_url ?? null) : null;
 }
