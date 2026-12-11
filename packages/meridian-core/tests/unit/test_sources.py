@@ -10,7 +10,7 @@ import pytest
 
 from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
 from meridian.application.assistants.item_reads import ItemReads
-from meridian.application.assistants.sessions import _source_lines
+from meridian.application.assistants.sessions import source_lines
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
     Evidence,
@@ -469,13 +469,13 @@ async def test_remote_commit_without_origin_or_ref_raises(tmp_path: Path) -> Non
         await remote_commit(work, "main")
 
 
-def test_source_lines_name_the_remote_and_the_stale_fetch() -> None:
+def testsource_lines_name_the_remote_and_the_stale_fetch() -> None:
     reads = SourceReads(
         {"a": (Path("/a"), "c1"), "b": (Path("/b"), "c2")},
         {"a": "github.com/o/a", "b": "github.com/o/b"},
         ["b"],
     )
-    assert _source_lines(reads) == (
+    assert source_lines(reads) == (
         "- a@c1 (github.com/o/a)\n- b@c2 (github.com/o/b, as of the last fetch)"
     )
 

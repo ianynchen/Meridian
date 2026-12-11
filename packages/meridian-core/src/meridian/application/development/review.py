@@ -17,7 +17,7 @@ from meridian.application.assistants.prompts import (
     re_review_prompt,
     retry_prompt,
 )
-from meridian.application.assistants.sessions import _source_lines, attempt_numbers
+from meridian.application.assistants.sessions import attempt_numbers, source_lines
 from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
 from meridian.application.development.ports import FindingRow, NewFinding, Severity
 
@@ -107,9 +107,8 @@ def findings_text(findings: Sequence[FindingRow]) -> str:
 
 def spec_findings(review: Review) -> list[NewFinding]:
     """One Important finding for each unmet spec entry that no finding of the reviewer covers
-    at its `where`."""
+    at the exact `path:line` of its `where`."""
     covered = {f"{f.path}:{f.line}" for f in review.findings}
-    covered |= {f.path for f in review.findings if f.path}
     return [
         NewFinding("reviewer", "important", f"{e.ref}: {e.note}", detail={"spec": e.ref})
         for e in review.spec
@@ -170,7 +169,7 @@ class Reviewer:
 
     @property
     def _sources(self) -> str:
-        return _source_lines(self._reads)
+        return source_lines(self._reads)
 
     async def review(self, report: str, known: Sequence[FindingRow], package: str) -> Review:
         out = await self._ask(
@@ -205,13 +204,18 @@ class Reviewer:
             RE_REVIEW_SCHEMA,
         )
         known = {str(f.id): f.id for f in findings}
-        sorted_: dict[str, dict[UUID, str]] = {"addressed": {}, "not_addressed": {}}
-        for v in cast(list[dict[str, object]], out["verdicts"]):
-            if (id_ := known.get(str(v["id"]))) is not None:  # an unknown id is ignored
-                sorted_[str(v["verdict"])][id_] = str(v["note"])
+        verdicts = {  # the last verdict of an id wins; an unknown id is ignored
+            known[str(v["id"])]: (v["verdict"], str(v["note"]))
+            for v in cast(list[dict[str, object]], out["verdicts"])
+            if str(v["id"]) in known
+        }
+        given = {i: n for i, (v, n) in verdicts.items() if v == "addressed"}
+        missed = {
+            i: verdicts.get(i, ("", "no verdict"))[1] for i in known.values() if i not in given
+        }
         return ReReview(
-            sorted_["addressed"],
-            sorted_["not_addressed"],
+            given,
+            missed,
             [_new(f) for f in cast(list[object], out["new"])],
         )
 

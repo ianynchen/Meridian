@@ -158,14 +158,14 @@ class _Sources:
     def part(self, *, review: bool) -> str:
         """The `sources_part` of the run's first prompt."""
         return sources_part(
-            "" if self.reads is None else _source_lines(self.reads),
+            "" if self.reads is None else source_lines(self.reads),
             ", ".join(self.skipped),
             review=review,
             current_architecture=self.current_architecture,
         )
 
 
-def _source_lines(reads: SourceReads) -> str:
+def source_lines(reads: SourceReads) -> str:
     """One line per source: `name@commit`, its remote and, after a failed fetch, the caveat."""
     return "\n".join(
         f"- {name}@{commit} ({reads.remotes[name]}"

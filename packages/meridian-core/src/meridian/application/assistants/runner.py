@@ -100,9 +100,9 @@ from meridian.application.assistants.sessions import (
     _json,
     _log_escaped,
     _Sessions,
-    _source_lines,
     _Sources,
     _Verb,
+    source_lines,
 )
 from meridian.application.assistants.sources import (
     SourceReads,
@@ -656,7 +656,7 @@ class DraftRunner:
             block.markdown for block in (prd.narrative if prd else {}).get(_PRD_CURRENT_STATE, ())
         )
         note = describe_note(
-            _source_lines(reads),
+            source_lines(reads),
             current or "none",
             _today(),
         )

@@ -168,3 +168,34 @@ def test_each_prompt_function_fills_every_name() -> None:
         code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]"),
     ]
     assert all("$" not in t.replace("$HOME", "") for t in texts), [t for t in texts if "$" in t]
+
+
+@pytest.mark.parametrize(
+    ("where", "found"),
+    [("a.py:3", False), ("a.py:9", True), ("a.py", True), (None, True)],
+)
+def test_a_spec_entry_is_covered_only_by_a_finding_at_its_exact_line(
+    where: str | None, found: bool
+) -> None:
+    review = Review(
+        spec=[SpecEntry("R1", False, where, "missing")],
+        findings=[NewFinding("reviewer", "important", "s", path="a.py", line=3)],
+    )
+    assert bool(spec_findings(review)) is found
+
+
+async def test_a_re_review_ends_each_id_in_one_dict(tmp_path: Path) -> None:
+    a, b, c = _row(), _row(), _row()
+    engine = _Engine(
+        {
+            "verdicts": [
+                {"id": str(a.id), "verdict": "not_addressed", "note": "first"},
+                {"id": str(a.id), "verdict": "addressed", "note": "last"},
+                {"id": str(b.id), "verdict": "not_addressed", "note": "still"},
+            ],
+            "new": [],
+        }
+    )
+    result = await _reviewer(engine, tmp_path).re_review([a, b, c], "F", "r")
+    assert result.addressed == {a.id: "last"}
+    assert result.not_addressed == {b.id: "still", c.id: "no verdict"}
