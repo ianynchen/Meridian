@@ -69,8 +69,8 @@ def _regular(path: Path) -> bool:
 async def _call(
     argv: Sequence[str], *, cwd: Path, env: dict[str, str], deadline: float, merge: bool = False
 ) -> tuple[int, str, str]:
-    """The exit code, the output and the errors. A timeout or a cancel kills the whole process
-    group: no sandboxed process stays behind."""
+    """The exit code, the output and the errors. The whole process group is killed at the end,
+    also after a timeout or a cancel: no sandboxed process stays behind."""
     left = deadline - asyncio.get_running_loop().time()
     if left <= 0:
         raise TimeoutError(_LATE)
@@ -86,11 +86,9 @@ async def _call(
     try:
         out, err = await asyncio.wait_for(process.communicate(), left)
     except TimeoutError:
-        await _kill(process)
         raise TimeoutError(_LATE) from None
-    except asyncio.CancelledError:
-        await _kill(process)
-        raise
+    finally:
+        await _kill(process)  # also after a normal exit: a background child of a check
     text = out.decode("utf-8", "replace")
     return process.returncode or 0, text, (err or b"").decode("utf-8", "replace")
 
@@ -288,13 +286,13 @@ async def run_gate(
 
     findings: list[NewFinding] = []
     local_binding = bool(commands) and await workspaces.uses_gradle(run)
-    for command in commands:
-        # written again for each command: a command can write the run folder
+    with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
-            run, allowed_domains=settings.allowed_domains, local_binding=local_binding
+            run, Path(tmp), allowed_domains=settings.allowed_domains, local_binding=local_binding
         )
-        if finding := await gate.check(command, path):
-            findings.append(finding)
+        for command in commands:
+            if finding := await gate.check(command, path):
+                findings.append(finding)
 
     # after the checks: this checks the clone's git settings again before gitleaks reads it
     changed = await workspaces.changed_files(run, base, head)

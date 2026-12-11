@@ -366,12 +366,11 @@ class Workspaces:
         return (self._work_dir / "repos", *others)
 
     def srt_settings(
-        self, run: DevRunRow, *, allowed_domains: Sequence[str], local_binding: bool
+        self, run: DevRunRow, into: Path, *, allowed_domains: Sequence[str], local_binding: bool
     ) -> Path:
-        """The agent's sandbox profile as `srt` settings in the run folder: the same write folder,
-        read deny list and network list. Written again for each command, because a command can
-        write the run folder: removed first and opened with "x", so a planted link is never
-        followed."""
+        """The agent's sandbox profile as `srt` settings in `into`: the same write folder, read
+        deny list and network list. `into` is a new folder of Meridian's own outside the run
+        folder: a check can write the run folder, so it could replace a profile there."""
         folder = self.folder(run.id)
         deny = [*self.deny_read(run.id), *(Path.home() / n for n in HOME_DENY)]
         network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
@@ -385,8 +384,7 @@ class Workspaces:
             },
             "network": network,
         }
-        path = folder.root / "srt-settings.json"
-        path.unlink(missing_ok=True)
+        path = into / "srt-settings.json"
         with path.open("x") as file:
             json.dump(settings, file)
         return path

@@ -8,6 +8,7 @@ import secrets
 import shutil
 import string
 import subprocess
+import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
@@ -60,7 +61,10 @@ def bin_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path.mkdir()
     log = tmp_path / "srt.log"
     tool(
-        path, "srt", f'printf "%s\\n" "$0" "$@" > "{log}"\nenv > "{log}.env"\nshift 2\nexec "$@"\n'
+        path,
+        "srt",
+        f'printf "%s\\n" "$0" "$@" > "{log}"\nenv > "{log}.env"\ncp "$2" "{log}.settings"\n'
+        'shift 2\nexec "$@"\n',
     )
     tool(
         path,
@@ -139,8 +143,9 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     argv = (tmp_path / "srt.log").read_text().splitlines()
     assert [Path(argv[0]).name, argv[1]] == ["srt", "--settings"]
     assert argv[3:] == ["sh", "-c", f'. "{folder.env["CLAUDE_ENV_FILE"]}"; true']
-    settings = json.loads(Path(argv[2]).read_text())
-    assert Path(argv[2]) == folder.root / "srt-settings.json"
+    settings = json.loads((tmp_path / "srt.log.settings").read_text())
+    # outside every allowWrite folder, so no check can replace it; removed after the gate
+    assert not Path(argv[2]).is_relative_to(ws._work_dir) and not Path(argv[2]).exists()
     assert settings["filesystem"]["allowWrite"] == [str(folder.root)]
     assert str(Path.home() / ".ssh") in settings["filesystem"]["denyRead"]
     assert str(ws._work_dir / "repos") in settings["filesystem"]["denyRead"]
@@ -195,8 +200,33 @@ async def test_a_check_past_the_deadline_is_killed_with_its_children(
     pid = ws.folder(run.id).repo / "pid"
     with pytest.raises(TimeoutError, match="time limit"):
         await gate(ws, run, f"sleep 30 & echo $! > {pid}; wait", seconds=2)
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(pid.read_text()), 0)
+    assert gone(int(pid.read_text()))
+
+
+def gone(pid: int) -> bool:
+    """The process ended. A killed grandchild is a zombie until launchd reaps it, which is late
+    under load: state `Z` counts as gone."""
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        ps = ["ps", "-o", "stat=", "-p", str(pid)]
+        if subprocess.run(ps, check=False, capture_output=True, text=True).stdout.startswith("Z"):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+async def test_a_check_that_leaves_a_background_child_has_it_killed(
+    ws: Workspaces, origin: Path, bin_dir: Path
+) -> None:
+    run = await start(ws, origin)
+    pid = ws.folder(run.id).repo / "pid"
+    # the child closes its output, so the check's own exit ends the call
+    result = await gate(ws, run, f"sleep 30 > /dev/null 2>&1 & echo $! > {pid}")
+    assert result.findings == []
+    assert gone(int(pid.read_text()))
 
 
 async def test_a_secret_in_a_branch_commit_is_a_finding_without_the_secret(
