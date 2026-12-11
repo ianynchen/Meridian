@@ -141,7 +141,7 @@ def check_quotes(
             kept.append(f)
         elif (text := line_at(f.path, f.line)) is None:
             dropped.append((f, f"{f.path}:{f.line} is not a line at the head"))
-        elif f.quote is not None and f.quote.strip() not in text:
+        elif f.quote is not None and f.quote.strip() != text.strip():
             dropped.append((f, f"the quote does not match {f.path}:{f.line}"))
         else:
             kept.append(f)
@@ -151,6 +151,9 @@ def check_quotes(
 def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
     out: dict[tuple[str | None, int | None, str], NewFinding] = {}
     for f in findings:
+        if f.path is None or f.line is None:
+            out[(None, len(out), "")] = f  # no place: never merged
+            continue
         key = (f.path, f.line, f.source.split(":")[0])
         if (first := out.get(key)) is None:
             out[key] = f

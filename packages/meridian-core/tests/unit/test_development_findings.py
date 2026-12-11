@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 import pytest
 
 from meridian.application.development.findings import check_quotes, merge_same, weakened_checks
@@ -6,8 +8,8 @@ from meridian.application.development.ports import NewFinding
 
 def _diff(
     path: str,
-    added: list[tuple[int, str]] = (),  # type: ignore[assignment]
-    removed: list[tuple[int, str]] = (),  # type: ignore[assignment]
+    added: Sequence[tuple[int, str]] = (),
+    removed: Sequence[tuple[int, str]] = (),
     deleted: bool = False,
 ) -> str:
     """Text shaped as `git diff -U0 --no-renames` prints it: one hunk per changed line."""
@@ -116,3 +118,15 @@ def test_merge_same_keeps_one_per_place_and_source_class() -> None:
     c = NewFinding("weakened-check", "important", "s3", path="a.py", line=1)
     [m1, m2] = merge_same([a, b, c])
     assert m1.scenario == "s1" and m1.why == "w1\nw2" and m2 is c
+
+
+def test_a_quote_that_is_only_part_of_the_line_is_dropped() -> None:
+    f = NewFinding("reviewer", "important", "s", path="a.py", line=1, quote="x")
+    kept, dropped = check_quotes([f], lambda p, n: "    y = x + 1")
+    assert kept == [] and len(dropped) == 1
+
+
+def test_merge_same_keeps_findings_without_a_place() -> None:
+    a = NewFinding("reviewer", "important", "gap one")
+    b = NewFinding("reviewer", "nit", "gap two")
+    assert merge_same([a, b]) == [a, b]
