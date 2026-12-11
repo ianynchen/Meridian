@@ -7,7 +7,7 @@ import pytest
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.ports import NewEvent, NewRun
+from meridian.application.development.ports import NewEvent, NewFinding, NewRun
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
@@ -275,3 +275,67 @@ async def test_a_deleted_tdd_takes_its_runs(meridian_store: MeridianStore, tdd_i
         await conn.execute(meridian_store._q("DELETE FROM {s}.document WHERE id = %s"), (tdd_id,))
     assert await meridian_store.dev_run(run.id) is None
     assert await meridian_store.dev_queue(tdd_id) is None
+
+
+async def test_a_coded_run_takes_a_slot_before_a_waiting_one(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    waiting, coded = await meridian_store.start_development(
+        tdd_id, 1, [new_run("WO-1"), new_run("WO-2")]
+    )
+    assert await meridian_store.change_run(
+        coded.id, "waiting", "coded", NewEvent("meridian", "coded")
+    )
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and (taken.id, taken.state) == (coded.id, "review")
+    again = await meridian_store.take_waiting(2)
+    assert again is not None and (again.id, again.state) == (waiting.id, "coding")
+    assert await meridian_store.take_waiting(2) is None  # both slots held: review + coding
+
+
+async def test_each_active_state_holds_a_slot_and_is_interrupted(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    runs = await meridian_store.start_development(tdd_id, 1, [new_run(f"WO-{n}") for n in range(4)])
+    for run, state in zip(runs, ("review", "fixing", "gate"), strict=False):
+        assert await meridian_store.change_run(
+            run.id, "waiting", state, NewEvent("meridian", "review")
+        )
+        assert await meridian_store.take_waiting(1) is None  # the one slot is held
+    assert await meridian_store.interrupt_runs("Meridian stopped") == 3
+    pr = runs[0]
+    assert await meridian_store.change_run(
+        pr.id, "interrupted", "pr_open", NewEvent("meridian", "pr_opened"),
+        rounds_pre=2, reviewed_sha="r1", pr_number=7, pr_url="https://x/7",
+    )  # fmt: skip
+    row = await meridian_store.dev_run(pr.id)
+    assert row is not None
+    assert (row.rounds_pre, row.reviewed_sha, row.pr_number, row.pr_url) == (
+        2,
+        "r1",
+        7,
+        "https://x/7",
+    )
+    taken = await meridian_store.take_waiting(1)  # pr_open holds no slot
+    assert taken is not None and taken.state == "coding"
+
+
+async def test_findings_are_stored_with_one_event_each(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    rows = await meridian_store.add_findings(
+        run.id,
+        [NewFinding("weakened-check", "important", "a skip", path="t.py", line=3,
+                    quote="@pytest.mark.skip", detail={"k": 1})],
+        round=0, sha="abc", actor="meridian",
+    )  # fmt: skip
+    assert [(r.state, r.stage, r.round, r.raised_sha) for r in rows] == [
+        ("open", "pre_pr", 0, "abc")
+    ]
+    await meridian_store.set_finding(rows[0].id, "fixed", closed_sha="def")
+    [found] = await meridian_store.findings(run.id)
+    assert (found.state, found.closed_sha, found.detail, found.quote) == (
+        "fixed", "def", {"k": 1}, "@pytest.mark.skip"
+    )  # fmt: skip
+    assert [e.kind for e in await meridian_store.dev_events(run.id)] == ["finding"]

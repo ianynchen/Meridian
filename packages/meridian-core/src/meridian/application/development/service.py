@@ -591,9 +591,10 @@ class DevelopmentService:
 
     async def _fill(self) -> None:
         """Start a waiting run in each free slot. The store's `take_waiting` keeps the limit,
-        so two fills at once are safe."""
+        so two fills at once are safe. shortcut: `coded=False` until the review loop (MERIDIAN-154,
+        task 9) drives a `review` run."""
         while (job := self._job) is not None and not self._closed.is_set():
-            run = await self._store.take_waiting(job.settings.parallel)
+            run = await self._store.take_waiting(job.settings.parallel, coded=False)
             if run is None:
                 return
             self._spawn(self._run(run, job))

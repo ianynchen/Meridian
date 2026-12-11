@@ -11,10 +11,19 @@ from meridian.application.docmodel.queue import Tier
 from meridian.application.ports import Json
 
 RunState = Literal[
-    "waiting", "coding", "coded", "stopped", "failed", "interrupted", "merged", "closed"
-]
+    "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open",
+    "stopped", "failed", "interrupted", "merged", "closed",
+]  # fmt: skip
+#: The states in which a run holds a slot of the parallel limit.
+ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate"})
 EventKind = Literal[
-    "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again"
+    "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
+    "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
+    "tier_bump",
+]  # fmt: skip
+Severity = Literal["important", "nit", "pre_existing"]
+FindingState = Literal[
+    "open", "fixed", "disputed", "dispute_accepted", "dispute_rejected", "overruled", "dropped"
 ]
 
 
@@ -67,6 +76,46 @@ class DevRunRow:
     created_at: datetime
     started_at: datetime | None
     ended_at: datetime | None
+    rounds_pre: int
+    reviewed_sha: str | None
+    pr_number: int | None
+    pr_url: str | None
+
+
+@dataclass(frozen=True)
+class NewFinding:
+    """A finding as its source gives it. `detail` holds a ci log tail, conflict files, a gate
+    output tail or a spec ref."""
+
+    source: str
+    severity: Severity
+    scenario: str
+    why: str = ""
+    path: str | None = None
+    line: int | None = None
+    quote: str | None = None
+    detail: Mapping[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class FindingRow:
+    id: UUID
+    run_id: UUID
+    stage: Literal["pre_pr", "pr"]
+    round: int
+    source: str
+    severity: Severity
+    path: str | None
+    line: int | None
+    quote: str | None
+    scenario: str
+    why: str
+    detail: Mapping[str, object]
+    state: FindingState
+    raised_sha: str | None
+    closed_sha: str | None
+    dispute: str | None
+    answer: str | None
 
 
 @dataclass(frozen=True)
@@ -107,10 +156,10 @@ class DevelopmentStore(Protocol):
 
     async def dev_run(self, run_id: UUID) -> DevRunRow | None: ...
 
-    async def take_waiting(self, parallel: int) -> DevRunRow | None:
-        """The oldest `waiting` run of a queue that is not paused becomes `coding`, when fewer
-        than `parallel` runs (of all queues) are `coding`. Two callers never take one run or
-        pass the limit."""
+    async def take_waiting(self, parallel: int, *, coded: bool = True) -> DevRunRow | None:
+        """The oldest `coded` run becomes `review`, else the oldest `waiting` run becomes
+        `coding` (a queue that is not paused), when fewer than `parallel` runs (of all queues)
+        are in `ACTIVE`. `coded=False` leaves the `coded` runs alone. Two callers never take one run or pass the limit."""
         ...
 
     async def change_run(
@@ -125,8 +174,24 @@ class DevelopmentStore(Protocol):
     async def dev_events(self, run_id: UUID) -> list[DevEventRow]: ...
 
     async def interrupt_runs(self, reason: str) -> int:
-        """Each `coding` run becomes `interrupted`, with an event; returns how many."""
+        """Each `ACTIVE` run becomes `interrupted`, with an event; returns how many."""
         ...
+
+    async def add_findings(
+        self, run_id: UUID, findings: Sequence[NewFinding], *, round: int, sha: str | None,
+        actor: str,
+    ) -> list[FindingRow]:  # fmt: skip
+        """One transaction: each finding as an `open` `pre_pr` row, with one `finding` event."""
+        ...
+
+    async def findings(self, run_id: UUID) -> list[FindingRow]:
+        """Oldest first."""
+        ...
+
+    async def set_finding(
+        self, finding_id: UUID, state: FindingState, *, closed_sha: str | None = None,
+        dispute: str | None = None, answer: str | None = None,
+    ) -> None: ...  # fmt: skip
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
         """Take the development lock of this store, held until the release that it returns;

@@ -40,6 +40,7 @@ def run(state: RunState, **fields: object) -> DevRunRow:
         base_sha=None, head_sha=None, state=state, tier_start="standard", tier_now="standard",
         session_id=None, report=None, gap_document_id=None, gap_thread_id=None, stop_reason=None,
         error=None, created_at=NOW, started_at=None, ended_at=None,
+        rounds_pre=0, reviewed_sha=None, pr_number=None, pr_url=None,
     )  # fmt: skip
     return replace(row, **fields)  # type: ignore[arg-type]
 

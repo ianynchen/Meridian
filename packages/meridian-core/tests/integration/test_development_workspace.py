@@ -65,6 +65,7 @@ def make_run(repo: RepoRow) -> DevRunRow:
         tier_start="standard", tier_now="standard", session_id=None, report={},
         gap_document_id=None, gap_thread_id=None, stop_reason=None, error=None,
         created_at=now, started_at=None, ended_at=None,
+        rounds_pre=0, reviewed_sha=None, pr_number=None, pr_url=None,
     )  # fmt: skip
 
 
