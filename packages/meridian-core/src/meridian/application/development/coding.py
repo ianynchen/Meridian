@@ -148,7 +148,8 @@ class CodingRun:
         self._actor = f"agent:{self._profile}"
         self._state: RunState = state  # the state that `change_run` expects
         self._session: AgentSession | None = None
-        self._reopen: Callable[[], Awaitable[None]] = self._open_code
+        # opens the session; a str is the new first prompt, for a session that has no history
+        self._reopen: Callable[[], Awaitable[str | None]] = self._open_code
         self._shas: set[str] = set()  # the commits that have an event
         self._refused = 0  # the refusals of the session that have an event
         self.report: dict[str, object] | None = None
@@ -197,8 +198,8 @@ class CodingRun:
     async def _turns(self, first: str, limits: Limits, check: Check) -> str | None:
         prompt, reason = first, "The session gave no report."
         for _ in attempt_numbers(limits.max_attempts):
-            if self._session is None:
-                await self._reopen()
+            if self._session is None and (fresh := await self._reopen()) is not None:
+                first = prompt = fresh
             session = self._session
             assert session is not None
             turn = await session.turn(prompt)
@@ -233,7 +234,7 @@ class CodingRun:
     def _failed(self, reason: str) -> Outcome:
         return Outcome("failed", clean(reason, self._hide), self.report)
 
-    async def _open_code(self) -> None:
+    async def _open_code(self) -> None:  # the first prompt stands
         run = self._run
         session_id = str(uuid4())
         started = NewEvent(
@@ -279,6 +280,10 @@ class CodingRun:
         start = (await self._job.workspaces.state(run)).head
         text, ids = findings_text(findings), {str(f.id) for f in findings}
         sid = run.session_id
+        fresh = code_fresh_prompt(
+            round, round, CAP, str(folder.brief), str(folder.report), run.base_sha or "", text
+        )
+        prompt = fresh
         if round <= RESUMED:
             prompt = code_fix_prompt(round, CAP, text)
         else:
@@ -294,19 +299,29 @@ class CodingRun:
             self._run = run = replace(run, tier_now=new, session_id=sid)
             self._profile = self._job.settings.coder[new]
             self._actor = f"agent:{self._profile}"
-            prompt = code_fresh_prompt(
-                round, round, CAP, str(folder.brief), str(folder.report), run.base_sha or "", text
-            )
         assert sid is not None
+        current: str = sid
+        opened = False
 
-        async def reopen() -> None:
+        async def reopen() -> str | None:
+            """The first open resumes (rounds 1 and 2) or starts the fresh session of the round;
+            each later one follows a lost session, so it is a new session with no history."""
+            nonlocal current, opened
+            again, opened = opened, True
+            if again:
+                current = str(uuid4())
+                self._run = replace(self._run, session_id=current)
             detail = {
-                "session": sid,
+                "session": current,
                 "tier": run.tier_now,
                 "profile": self._profile,
                 "round": round,
             }
-            await self._open(sid, FIX_SCHEMA, NewEvent("meridian", "started", detail=detail))
+            event = NewEvent("meridian", "started", detail=detail)
+            await self._open(
+                current, FIX_SCHEMA, event, **({"session_id": current} if again else {})
+            )
+            return fresh if again else None
 
         self._reopen = reopen
 

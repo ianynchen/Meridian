@@ -20,12 +20,13 @@ from test_work_queue_service import W1, W2, W3
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn, Workspace
-from meridian.application.assistants.prompts import code_prompt, code_system
+from meridian.application.assistants.prompts import code_fresh_prompt, code_prompt, code_system
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import CodingRun
 from meridian.application.development.ports import DevRunRow, FindingRow, NewEvent
 from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import SCHEMA
+from meridian.application.development.review import findings_text
 from meridian.application.development.service import (
     DevelopmentLocked,
     DevelopmentRefused,
@@ -1034,8 +1035,8 @@ def finding(run: DevRunRow) -> FindingRow:
 
 
 async def fixing(
-    make: Make, ready: Integration, engine: FakeEngine, store: MeridianStore,
-    service: AuthoringService, tickets: TicketService, tmp_path: Path, tier: str = "standard",  # noqa: F811
+    make: Make, ready: Integration, store: MeridianStore, service: AuthoringService,  # noqa: F811
+    tickets: TicketService, tier: str = "standard",  # noqa: F811
 ) -> tuple[CodingRun, DevRunRow]:  # fmt: skip
     """A coded run of W1 put in `fixing`, and the CodingRun that fixes it."""
     dev = make()
@@ -1048,7 +1049,7 @@ async def fixing(
         )
     assert await store.change_run(run.id, "coded", "fixing", NewEvent("meridian", "fixing"))
     run = await run_of(store, ready.tdd, W1)
-    read = await tickets.tickets_view(ready.tdd) and await tickets.read(ready.tdd)
+    read = await tickets.read(ready.tdd)
     assert read and read.found
     repo = next(r for r in read.found[1] if r.id == run.repo_id)
     assert dev._job is not None
@@ -1083,9 +1084,7 @@ async def test_fix_rounds(
     service: AuthoringService, tickets: TicketService, tmp_path: Path,  # noqa: F811
     tier: str, profile: str, bump: str,
 ) -> None:  # fmt: skip
-    coding, run = await fixing(
-        make, ready, engine, meridian_store, service, tickets, tmp_path, tier
-    )
+    coding, run = await fixing(make, ready, meridian_store, service, tickets, tier)
     f = finding(run)
     sha: list[str] = []
     engine.scripts[W1] = fixed_with_commit(sha, [f.id])
@@ -1112,3 +1111,38 @@ async def test_fix_rounds(
         if e.kind == "tier_bump" and e.detail.get("round") == 3
     ]
     assert bump_event.detail == {"from": tier, "to": bump, "round": 3}
+
+
+async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    service: AuthoringService, tickets: TicketService,  # noqa: F811
+) -> None:  # fmt: skip
+    coding, run = await fixing(make, ready, meridian_store, service, tickets)
+    f = finding(run)
+    sha: list[str] = []
+    good_turn = fixed_with_commit(sha, [f.id])
+
+    async def lost_then_bad_then_good(t: Turn) -> EngineTurn:
+        if t.session is engine.sessions[n] and t.n == 1:
+            return EngineTurn(False, None, "API refusal", {}, session_lost=True)
+        if t.n == 1:  # the new session: a bad answer first, the repair turn then
+            return EngineTurn(True, {"answers": [], "tests": []}, None, {})
+        return await good_turn(t)
+
+    n = len(engine.opened)
+    engine.scripts[W1] = lost_then_bad_then_good
+    out = await coding.fix(2, [f])
+    assert out.failed is None and out.answers == {f.id: ("fixed", sha[0][:7])}
+    first, second = engine.opened[n], engine.opened[n + 1]
+    assert first["session_id"] == run.session_id  # round 2 resumes
+    got = await run_of(meridian_store, ready.tdd, W1)
+    assert second["session_id"] == got.session_id != run.session_id
+    assert got.tier_now == run.tier_now
+    assert second["workspace"].profile == first["workspace"].profile  # type: ignore[attr-defined]
+    s1, s2 = engine.sessions[n], engine.sessions[n + 1]
+    assert "Fix round 2" in s1.prompts[0] and "Fix round 2" not in s2.prompts[0]
+    assert s2.prompts[0] == code_fresh_prompt(
+        2, 2, 5, str(coding._folder.brief), str(coding._folder.report), run.base_sha or "",
+        findings_text([f]),
+    )  # fmt: skip
+    assert s2.prompts[1].startswith("Meridian checked your answer")  # the repair turn
