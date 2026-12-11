@@ -1,6 +1,6 @@
 """A real coded run goes through the review loop to an open PR (MERIDIAN-154, Task 11).
 
-The real path: `DevelopmentService`, the real `TradewindEngine` (coder Haiku, reviewer Sonnet),
+The real path: `DevelopmentService`, the real `TradewindEngine` (the fixture's work order is tier standard: Sonnet coder, Opus reviewer),
 a real clone of a local bare remote, and the real gate tools (srt, gitleaks, semgrep). Only the
 code host is fake: it records `open_pull` (the real GitHub PR is MERIDIAN-155's live test).
 It reuses the fixtures of the integration tests (real store, ratified TDD, work queue, tickets).
@@ -55,11 +55,14 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.development.report import SCHEMA as CODE_SCHEMA
+from meridian.application.development.report import clean
 from meridian.application.identity import operator
 
 # The coder, the reviewer, one fix round and the gate (srt, a package install) need more than
 # the 300 s of the other live tests.
 TIME_CAP_SECONDS = 1500
+# The only detail keys that are printed: no session id, reviewer text or path.
+SHOWN = ("round", "tier", "from", "to", "findings", "number")
 CHECK = "uv run --with pytest python -m pytest -q"
 
 
@@ -148,13 +151,14 @@ async def test_a_real_review_loop_fixes_a_weakened_check_and_opens_the_pr(
     findings = await meridian_store.findings(run.id)
     print("\nEVENTS")
     for e in events:
-        print(e.kind, e.actor, (e.sha or "")[:7], dict(e.detail))
-    print("FINDINGS", [(f.source, f.severity, f.state, f.path) for f in findings])
+        shown = {k: v for k, v in e.detail.items() if k in SHOWN and isinstance(v, int | str)}
+        print(e.kind, e.actor, (e.sha or "")[:7], shown)
+    print("FINDINGS", [(f.source, f.severity, f.state) for f in findings])
 
-    assert run.state == "pr_open", (run.state, run.error)
+    assert run.state == "pr_open", (run.state, clean(run.error or "", [], prose=True))
     weak = [f for f in findings if f.source == "weakened-check"]
-    assert weak and weak[0].path == "src/seed.py"
-    assert run.rounds_pre == 1  # one fix round
+    assert weak and weak[0].path == "src/seed.py" and weak[0].state == "fixed"
+    assert run.rounds_pre >= 1  # a real model may also bring a gate or reviewer round
     gates = [e for e in events if e.kind == "gate"]
     assert gates and not [f for f in findings if f.source.startswith("gate") and f.state == "open"]
     assert run.branch and git(remotes / "api.git", "rev-parse", f"refs/heads/{run.branch}")
