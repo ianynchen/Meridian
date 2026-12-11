@@ -28,7 +28,7 @@ dev = [
 
 [tool.uv.sources]
 binnacle-core = { git = "https://github.com/ianynchen/Binnacle.git", subdirectory = "packages/binnacle-core", rev = "c26cefc7f04357de1034f498a96276ee724b5754" }
-tradewind = { git = "https://github.com/ianynchen/Tradewind.git", tag = "v0.18.0" }
+tradewind = { git = "https://github.com/ianynchen/Tradewind.git", tag = "v0.19.0" }
 
 [tool.ruff]
 target-version = "py313"

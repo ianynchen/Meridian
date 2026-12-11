@@ -212,6 +212,7 @@ class CodingRun:
             allowed_domains=self._job.settings.allowed_domains,
             env=folder.env,
             base_branch=run.base_ref,
+            local_binding=await ws.uses_gradle(run),
         )
         self._session = await self._job.engine.open_session(
             session_id=session_id,

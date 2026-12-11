@@ -365,6 +365,7 @@ async def test_a_wave_runs_each_work_order_to_coded(
     assert opened["session_id"] == run.session_id
     assert (workspace.cwd, workspace.profile, workspace.writable) == (clone, "sonnet", (root,))
     assert (workspace.base_branch, workspace.allowed_domains) == ("main", DEFAULT_DOMAINS)
+    assert workspace.local_binding is False  # not a Gradle repo
     assert workspace.env["UV_CACHE_DIR"] == str(root / "cache" / "uv")
     home = (".ssh", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass")
     assert {Path.home() / n for n in home} <= set(workspace.deny_read)
@@ -380,6 +381,18 @@ async def test_a_wave_runs_each_work_order_to_coded(
         "frd.md", "low-level-tdd.md", "prd.md", "tdd.md",
     ]  # fmt: skip
     assert (root / "report.md").exists()
+
+
+async def test_a_gradle_repo_gets_local_binding(
+    make: Make, ready: Integration, engine: FakeEngine, remotes: Path
+) -> None:
+    commit(remotes / "api.git", "gradlew", "gradle")
+    dev = make()
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    [opened] = [o for s, o in zip(engine.sessions, engine.opened, strict=True) if s.wo == W1]
+    workspace = opened["workspace"]
+    assert isinstance(workspace, Workspace) and workspace.local_binding is True
 
 
 async def test_two_presses_at_once_make_one_run_for_each_work_order(

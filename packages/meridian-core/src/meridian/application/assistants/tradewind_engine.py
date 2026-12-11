@@ -370,6 +370,7 @@ class TradewindEngine:
                 allowed_domains=workspace.allowed_domains,
                 env_allow=ENV_ALLOW,
                 env=dict(workspace.env),
+                allow_local_binding=workspace.local_binding,
             ),
             policy_rules=git_rules(workspace.base_branch),
         )

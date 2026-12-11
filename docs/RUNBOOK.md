@@ -1980,15 +1980,21 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
   `~/.pgpass`, the bare clones, or the folder of another run.
-- Network: only the hosts of `allowed_domains`. Its environment holds `PATH`, `HOME`, `USER`,
-  `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of Meridian, the cache folders of the run,
-  `GIT_TERMINAL_PROMPT=0` and `CLAUDE_ENV_FILE`, and no token.
+- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo (see below).
+  Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
+  Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0` and `CLAUDE_ENV_FILE`, and no
+  token.
 - Java: the sandbox opens the network only through a proxy that it names in `HTTPS_PROXY`, with
   a new port and password in each session. Java does not read this variable. So before each
   command the agent's shell runs `java-proxy.sh` (`CLAUDE_ENV_FILE`). It writes the proxy into
   the run's `cache/gradle/gradle.properties` and `cache/m2-settings.xml`, and sets
   `MAVEN_ARGS=-s <that file>` (Maven 3.9 or later). A plain `./gradlew test` or `mvn test` then
   works.
+- Local ports: Gradle opens a local socket for its file locks. So when the clone has `gradlew`,
+  `build.gradle(.kts)` or `settings.gradle(.kts)` at its root, the sandbox lets a command listen
+  on a local port. On macOS this also lets the agent connect to every local port of the machine
+  (live check, 2026-12-10), for example `meridian serve` or a browser's debug port. Every other
+  repo gets no local port: a test that starts its own local server fails there.
 
 ### Known limits
 
@@ -1998,9 +2004,6 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   by hand.
 - Meridian must not run with `CLAUDE_CONFIG_DIR` set. The agent does not get the variable, so
   its transcripts land in the clone. This is not supported.
-- A Gradle repo cannot build in a coding run yet: Gradle opens a local socket for its file locks,
-  and the sandbox refuses it ("SocketException: Operation not permitted"). The fix needs
-  Tradewind's `allow_local_binding` (Tradewind PR #33). A Maven repo builds.
 
 ## Document storage
 

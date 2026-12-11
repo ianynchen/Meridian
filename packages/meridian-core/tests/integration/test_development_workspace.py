@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -182,14 +183,65 @@ async def test_a_failed_fetch_leaves_no_clone_and_no_path(
     assert not (ws.folder(run.id).root / "repo.tmp").exists()
 
 
-async def test_a_cancel_leaves_no_clone(ws: Workspaces, origin: Path) -> None:
+@pytest.mark.parametrize(
+    ("name", "gradle"),
+    [("gradlew", True), ("build.gradle.kts", True), ("settings.gradle", True),
+     ("pom.xml", False), ("sub/build.gradle", False)],
+)  # fmt: skip
+async def test_a_gradle_repo_is_one_with_gradle_at_its_root(
+    ws: Workspaces, origin: Path, name: str, gradle: bool
+) -> None:
+    # owner ruling (MERIDIAN-168): only a Gradle repo gets local binding, which also opens every
+    # local port of the machine to the agent
+    (origin / name).parent.mkdir(parents=True, exist_ok=True)
+    (origin / name).write_text("x\n")
+    sh(origin, "add", ".")
+    sh(origin, "commit", "-q", "-m", "build")
+    repo = make_repo(origin)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    assert await ws.uses_gradle(run) is gradle
+
+
+async def test_a_gradle_file_that_the_agent_commits_gives_no_local_binding(
+    ws: Workspaces, origin: Path
+) -> None:
+    # the repo's own content decides, never a commit of the agent (a later session would get it)
+    repo = make_repo(origin)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone = ws.folder(run.id).repo
+    (clone / "gradlew").write_text("x\n")
+    sh(clone, "add", "gradlew")
+    sh(clone, "commit", "-q", "-m", "gradle")
+    assert await ws.uses_gradle(run) is False
+
+
+async def test_a_cancel_leaves_no_clone(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the cancel comes at a known step (the clone is made, not yet in place): a fixed sleep let
+    # a fast machine finish `prepare` first
     repo, run = make_repo(origin), make_run(make_repo(origin))
+    at_checkout = asyncio.Event()
+    real = ws._git
+
+    async def git(cwd: Path | None, *args: str, **kwargs: Any) -> str:
+        if args[0] == "checkout":
+            at_checkout.set()
+            await asyncio.Event().wait()
+        return await real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(ws, "_git", git)
     task = asyncio.create_task(ws.prepare(run, repo))
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(at_checkout.wait(), 30)  # a failure before checkout fails fast
+    folder = ws.folder(run.id)
+    assert (folder.root / "repo.tmp").exists()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert not ws.folder(run.id).repo.exists()
+    assert not folder.repo.exists()
+    assert not (folder.root / "repo.tmp").exists()
 
 
 async def test_agent_written_hooks_and_config_never_run(ws: Workspaces, origin: Path) -> None:
