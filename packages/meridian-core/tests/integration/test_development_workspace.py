@@ -754,3 +754,14 @@ async def test_text_at_a_missing_path_is_none(ws: Workspaces, origin: Path) -> N
     assert await ws.text_at(run, base, "b.txt") is None
     assert await ws.text_at(run, base, "a.txt") == "a\n"
     assert await ws.text_at(run, base, "../x") is None
+
+
+async def test_the_instructions_ignore_a_moved_origin_ref(ws: Workspaces, origin: Path) -> None:
+    (origin / "CLAUDE.md").write_text("base rules")
+    sh(origin, "add", ".")
+    sh(origin, "commit", "-q", "-m", "rules")
+    run, _ = await _agent_commit(ws, origin, {"CLAUDE.md": "agent rules"})
+    sh(ws.folder(run.id).repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    text = await ws.instructions(run)
+    assert "base rules" in text and "agent rules" not in text
+    assert await ws.instructions(replace(run, base_sha=None)) == ""

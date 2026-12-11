@@ -273,7 +273,7 @@ class Workspaces:
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
         log = await self._git(repo, "log", "--oneline", "--no-color", f"{since}..{head}", "--")
-        stat = await self._diff(run, since, head, "--stat")
+        stat = await self._diff(run, since, head, "--stat=200")
         diff = await self._diff(run, since, head, "-U10")
         text = f"{log}\n{stat}\n{diff}"
         if len(text) <= limit:
@@ -304,10 +304,13 @@ class Workspaces:
         return None
 
     async def instructions(self, run: DevRunRow) -> str:
-        """CLAUDE.md and AGENTS.md of the base branch, never of the agent's branch."""
+        """CLAUDE.md and AGENTS.md at the base commit. Not `origin/<base>`: the agent can move that
+        ref in its clone, but not the hash that Meridian fetched."""
+        if run.base_sha is None:
+            return ""
         parts = []
         for name in ("CLAUDE.md", "AGENTS.md"):
-            text = await self.text_at(run, f"origin/{run.base_ref}", name)
+            text = await self.text_at(run, run.base_sha, name)
             if text is not None:
                 parts.append(f"## {name}\n{text}")
         return "\n\n".join(parts)
