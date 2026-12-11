@@ -16,6 +16,7 @@ from psycopg_pool import AsyncConnectionPool
 from yoyo import get_backend, read_migrations
 
 from meridian.application.development.ports import (
+    ACTIVE,
     DevEventRow,
     DevQueueRow,
     DevRunRow,
@@ -1437,11 +1438,11 @@ class MeridianStore:
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
                     " WHERE r.state = ANY(%s) AND NOT q.paused"
                     " AND (SELECT count(*) FROM {s}.dev_run"
-                    " WHERE state IN ('coding', 'review', 'fixing', 'gate')) < %s"
+                    " WHERE state = ANY(%s)) < %s"
                     " ORDER BY r.state <> 'coded', r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
-                (["coded", "waiting"] if coded else ["waiting"], parallel),
+                (["coded", "waiting"] if coded else ["waiting"], list(ACTIVE), parallel),
             )
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
@@ -1497,11 +1498,11 @@ class MeridianStore:
                 self._q(
                     "WITH moved AS (UPDATE {s}.dev_run SET state = 'interrupted', stop_reason = %s,"
                     " ended_at = now()"
-                    " WHERE state IN ('coding', 'review', 'fixing', 'gate') RETURNING id)"
+                    " WHERE state = ANY(%s) RETURNING id)"
                     " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
                     " SELECT id, 'meridian', 'interrupted', %s FROM moved"
                 ),
-                (reason, Jsonb({"reason": reason})),
+                (reason, list(ACTIVE), Jsonb({"reason": reason})),
             )
             return cur.rowcount
 

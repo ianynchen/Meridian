@@ -159,7 +159,8 @@ class DevelopmentStore(Protocol):
     async def take_waiting(self, parallel: int, *, coded: bool = True) -> DevRunRow | None:
         """The oldest `coded` run becomes `review`, else the oldest `waiting` run becomes
         `coding` (a queue that is not paused), when fewer than `parallel` runs (of all queues)
-        are in `ACTIVE`. `coded=False` leaves the `coded` runs alone. Two callers never take one run or pass the limit."""
+        are in `ACTIVE`. `coded=False` leaves the `coded` runs alone. Two callers never take one
+        run or pass the limit."""
         ...
 
     async def change_run(

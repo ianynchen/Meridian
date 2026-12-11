@@ -4,8 +4,11 @@ import asyncio
 from uuid import UUID, uuid4
 
 import pytest
+from psycopg.errors import CheckViolation
+from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.ports import NewEvent, NewFinding, NewRun
 from meridian.application.docmodel import load_declaration
@@ -339,3 +342,31 @@ async def test_findings_are_stored_with_one_event_each(
         "fixed", "def", {"k": 1}, "@pytest.mark.skip"
     )  # fmt: skip
     assert [e.kind for e in await meridian_store.dev_events(run.id)] == ["finding"]
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0040_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0040-dev-review")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    [one, two] = await meridian_store.start_development(
+        tdd_id, 1, [new_run("WO-1"), new_run("WO-2")]
+    )
+    ev = NewEvent("meridian", "review")
+    assert await meridian_store.change_run(one.id, "waiting", "review", ev)
+    with pytest.raises(Exception, match="review state"):  # refused while a run is in a new state
+        await asyncio.to_thread(run, "rollback")
+    assert await meridian_store.change_run(one.id, "review", "closed", ev)
+    await asyncio.to_thread(run, "rollback")  # also proves the 0039 CHECK name is the real one
+    with pytest.raises(CheckViolation):
+        await meridian_store.change_run(two.id, "waiting", "review", ev)
+    await asyncio.to_thread(run, "apply")
+    assert await meridian_store.change_run(two.id, "waiting", "review", ev)
