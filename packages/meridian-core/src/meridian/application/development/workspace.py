@@ -7,9 +7,11 @@ and its config holds only the keys that Meridian and `git clone` write. Meridian
 values stay as a second lock."""
 
 import asyncio
+import contextlib
+import json
 import re
 import shutil
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -36,6 +38,11 @@ _ALLOWED_KEYS = re.compile(
 )
 _CHANGED = "The git settings of the clone changed."
 _JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
+#: The credential files and folders under the owner's home that a session never reads.
+HOME_DENY = (
+    ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
+    ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
+)  # fmt: skip
 _GRADLE = {"gradlew", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
 
 
@@ -319,6 +326,48 @@ class Workspaces:
         runs = self._work_dir / "runs"
         others = sorted(p for p in runs.iterdir() if p.name != str(run_id)) if runs.is_dir() else []
         return (self._work_dir / "repos", *others)
+
+    def srt_settings(
+        self, run: DevRunRow, *, allowed_domains: Sequence[str], local_binding: bool
+    ) -> Path:
+        """The agent's sandbox profile as `srt` settings in the run folder: the same write folder,
+        read deny list and network list. Written again for each command, because a command can
+        write the run folder: removed first and opened with "x", so a planted link is never
+        followed."""
+        folder = self.folder(run.id)
+        deny = [*self.deny_read(run.id), *(Path.home() / n for n in HOME_DENY)]
+        network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
+        if local_binding:
+            network["allowLocalBinding"] = True
+        settings = {
+            "filesystem": {
+                "denyRead": [str(p) for p in dict.fromkeys(deny)],
+                "allowWrite": [str(folder.root)],
+                "denyWrite": [],
+            },
+            "network": network,
+        }
+        path = folder.root / "srt-settings.json"
+        path.unlink(missing_ok=True)
+        with path.open("x") as file:
+            json.dump(settings, file)
+        return path
+
+    @contextlib.asynccontextmanager
+    async def checkout(self, run: DevRunRow, ref: str) -> AsyncIterator[Path]:
+        """A detached checkout of `ref` in the run folder, for the scans that read files only;
+        removed after."""
+        repo = self.folder(run.id).repo
+        path = self.folder(run.id).root / "base"
+        await self._check_clone(repo)
+        await asyncio.to_thread(shutil.rmtree, path, True)  # a gate that was stopped
+        await self._git(repo, "worktree", "prune")
+        await self._git(repo, "worktree", "add", "--quiet", "--detach", str(path), ref)
+        try:
+            yield path
+        finally:
+            await asyncio.to_thread(shutil.rmtree, path, True)
+            await self._git(repo, "worktree", "prune")
 
     async def remove(self, run_id: UUID) -> None:
         await asyncio.to_thread(shutil.rmtree, self.folder(run_id).root, True)

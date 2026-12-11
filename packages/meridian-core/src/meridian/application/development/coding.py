@@ -44,7 +44,12 @@ from meridian.application.development.report import (
 )
 from meridian.application.development.review import findings_text
 from meridian.application.development.settings import DevelopmentSettings, next_tier
-from meridian.application.development.workspace import CloneState, RunFolder, Workspaces
+from meridian.application.development.workspace import (
+    HOME_DENY,
+    CloneState,
+    RunFolder,
+    Workspaces,
+)
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.ports import RepoRow
 from meridian.domain.authoring import StoredContent
@@ -53,11 +58,6 @@ from meridian.domain.docmodel import Declaration
 logger = logging.getLogger(__name__)
 
 VERB = "code"
-#: The credential files and folders under the owner's home that a session never reads.
-HOME_DENY = (
-    ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
-    ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
-)  # fmt: skip
 _NO_ANSWER = "The low-level TDD has the answer."
 #: The fix rounds of a run; rounds 1 and 2 resume the coding session, the later ones are fresh.
 CAP = 5
