@@ -14,6 +14,7 @@ import shutil
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from meridian.application.development.ports import DevRunRow
@@ -209,6 +210,47 @@ class Workspaces:
             await asyncio.to_thread(shutil.rmtree, tmp, True)
             raise
         return sha
+
+    async def push(self, run: DevRunRow, repo: RepoRow) -> Literal["pushed", "rejected"]:
+        """Push the run's branch to the repo's URL, from the bare clone, never forced. The clone
+        is checked first: `git fetch <clone>` runs the upload-pack of the clone's config.
+        "rejected": the remote branch holds a commit that this branch does not (a rewrite)."""
+        clone = self.folder(run.id).repo
+        await self._check_clone(clone)
+        hide = [repo.url] if repo.url.startswith("/") else []
+        bare = self._work_dir / "repos" / f"{repo.name}-{str(repo.id)[:8]}.git"
+        ref = f"refs/heads/{run.branch}"
+        async with self._locks.setdefault(repo.id, asyncio.Lock()):
+            await self._git(
+                bare, "fetch", "--quiet", "--no-tags", "--", str(clone), f"+{ref}:{ref}",
+                timeout=_FETCH_TIMEOUT, bare=True,
+            )  # fmt: skip
+            # `git push` names a refusal on its second line, and a GitError keeps one line: ask
+            # for the remote tip first and refuse a non-fast-forward here.
+            ls = await self._git(
+                bare, "ls-remote", "--", repo.url, ref,
+                timeout=_FETCH_TIMEOUT, hide=hide, bare=True,
+            )  # fmt: skip
+            remote = ls.split()[0] if ls.strip() else None
+            if remote is not None and not await self._is_ancestor(bare, remote, ref):
+                return "rejected"
+            try:
+                await self._git(
+                    bare, "push", "--quiet", "--", repo.url, f"{ref}:{ref}",
+                    timeout=_FETCH_TIMEOUT, hide=hide, bare=True,
+                )  # fmt: skip
+            except GitError as error:
+                if any(x in str(error) for x in ("[rejected]", "non-fast-forward", "fetch first")):
+                    return "rejected"
+                raise
+        return "pushed"
+
+    async def _is_ancestor(self, bare: Path, commit: str, ref: str) -> bool:
+        try:  # a commit that the bare clone lacks is not an ancestor
+            await self._git(bare, "merge-base", "--is-ancestor", commit, ref, bare=True)
+        except GitError:
+            return False
+        return True
 
     async def state(self, run: DevRunRow) -> CloneState:
         repo = self.folder(run.id).repo

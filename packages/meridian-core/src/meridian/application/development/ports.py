@@ -198,3 +198,21 @@ class DevelopmentStore(Protocol):
         """Take the development lock of this store, held until the release that it returns;
         None when another process holds it."""
         ...
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    number: int
+    url: str
+
+
+class CodeHost(Protocol):
+    """The host of the pull requests of one repo host (GitHub)."""
+
+    async def find_pull(self, owner: str, repo: str, branch: str) -> PullRequest | None:
+        """The first open pull request whose head is `branch`, or None."""
+        ...
+
+    async def open_pull(
+        self, owner: str, repo: str, *, head: str, base: str, title: str, body: str
+    ) -> PullRequest: ...

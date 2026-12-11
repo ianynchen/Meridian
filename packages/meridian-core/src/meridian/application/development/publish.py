@@ -1,0 +1,109 @@
+"""After the gate, Meridian's code (never the agent) pushes the run's branch, opens the PR and
+tells the ticket. `publish` never changes the run's state: the caller does."""
+
+import logging
+from collections.abc import Mapping, Sequence
+from uuid import UUID
+
+from meridian.application.development.ports import (
+    CodeHost,
+    DevelopmentStore,
+    DevRunRow,
+    FindingRow,
+    NewEvent,
+    NewFinding,
+    PullRequest,
+)
+from meridian.application.development.report import clean
+from meridian.application.development.review import SpecEntry
+from meridian.application.development.workspace import Workspaces
+from meridian.application.ports import RepoRow, TicketLinkRow
+from meridian.application.tickets.service import TicketService
+
+log = logging.getLogger(__name__)
+
+REWRITE = NewFinding("gate:push", "important", "Commit on top; do not rewrite pushed commits")
+
+
+def _text(value: object) -> str:
+    return clean(str(value), (), limit=None, prose=True)
+
+
+def pr_body(
+    *,
+    order: Mapping[str, object],
+    proof: str,
+    report: Mapping[str, object],
+    spec: Sequence[SpecEntry],
+    open_findings: Sequence[FindingRow],
+    link: str,
+    run_id: UUID,
+) -> str:
+    """The PR description. The agent's texts are cleaned; it ends with the key line."""
+    calls = [str(c) for c in report.get("calls") or []]  # type: ignore[attr-defined]
+    parts = [
+        f"## {_text(order.get('id', ''))}: {_text(order.get('title', ''))}",
+        f"## Proof\n\n{proof.strip()}",
+        f"## Summary\n\n{_text(report.get('summary', ''))}",
+    ]
+    if calls:
+        parts.append("## Calls the agent made\n\n" + "\n".join(f"- {_text(c)}" for c in calls))
+    if spec:
+        rows = (f"- {'met' if e.met else 'NOT MET'} {e.ref}: {_text(e.note)}" for e in spec)
+        parts.append("## Spec coverage\n\n" + "\n".join(rows))
+    if open_findings:
+        rows = (
+            f"- {f.severity}{f' ({f.path}:{f.line})' if f.path and f.line else ''}: {_text(f.scenario)}"
+            for f in open_findings
+        )
+        parts.append("## Open findings\n\n" + "\n".join(rows))
+    parts.append(f"[The plan in Meridian]({link})")
+    parts.append(f"meridian-key: {run_id}")
+    return "\n\n".join(parts) + "\n"
+
+
+async def publish(
+    *,
+    store: DevelopmentStore,
+    tickets: TicketService,
+    host: CodeHost,
+    run: DevRunRow,
+    repo: RepoRow,
+    owner_repo: tuple[str, str],
+    workspaces: Workspaces,
+    order: Mapping[str, object],
+    proof: str,
+    report: Mapping[str, object],
+    spec: Sequence[SpecEntry],
+    findings: Sequence[FindingRow],
+    link: str,
+    ticket: TicketLinkRow | None,
+) -> PullRequest | NewFinding:
+    """Push, find or open the PR, write the `push` and `pr_opened` events, and tell the made
+    ticket. A rejected push gives the finding. A ticket error is logged and kept in the event."""
+    if await workspaces.push(run, repo) == "rejected":
+        return REWRITE
+    head = await workspaces.head(run)
+    await store.add_event(run.id, NewEvent("meridian", "push", head, {"branch": run.branch}))
+    owner, name = owner_repo
+    pull = await host.find_pull(owner, name, run.branch)
+    if pull is None:
+        body = pr_body(
+            order=order, proof=proof, report=report, spec=spec,
+            open_findings=[f for f in findings if f.state == "open"], link=link, run_id=run.id,
+        )  # fmt: skip
+        title = f"{_text(order.get('id', ''))}: {_text(order.get('title', ''))}"
+        pull = await host.open_pull(
+            owner, name, head=run.branch, base=run.base_ref, title=title, body=body
+        )
+    detail: dict[str, object] = {"number": pull.number, "url": pull.url}
+    if ticket is not None:
+        try:
+            await tickets.note_pr(ticket, pull.url)
+        except Exception as error:  # noqa: BLE001 - a ticket error never fails the run
+            log.warning(
+                "The ticket of %s did not take the PR: %s", run.work_order, type(error).__name__
+            )
+            detail["ticket_error"] = clean(f"{type(error).__name__}: {error}", ())
+    await store.add_event(run.id, NewEvent("meridian", "pr_opened", head, detail))
+    return pull

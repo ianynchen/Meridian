@@ -98,6 +98,11 @@ class IssueTracker(Protocol):
 
     async def comment(self, handle: TicketHandle, text: str) -> None: ...
 
+    async def start(self, handle: TicketHandle) -> None:
+        """Move the ticket to a started state when it is not started yet; leave a started or
+        finished one alone. A tracker with no such state does nothing."""
+        ...
+
     async def close(self, handle: TicketHandle, text: str) -> None:
         """Comment `text`, then close the ticket as not planned."""
         ...
