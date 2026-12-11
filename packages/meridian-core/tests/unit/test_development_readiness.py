@@ -168,3 +168,13 @@ def test_tags() -> None:
     assert tag(run("failed", error="The session reached its limit of 400 tool calls.")) == Tag(
         "you", "failed", "The session reached its limit of 400 tool calls."
     )
+
+
+def test_repo_path_gives_the_owner_and_the_repo_of_an_ssh_url() -> None:
+    from meridian.application.development.readiness import repo_path
+
+    assert repo_path("git@github.com:o/r.git") == ("o", "r")
+    assert repo_path("ssh://git@github.com/o/r.git") == ("o", "r")
+    assert repo_path("ssh://git@github.com/o/r") == ("o", "r")
+    with pytest.raises(ValueError):
+        repo_path("https://github.com/o/r")

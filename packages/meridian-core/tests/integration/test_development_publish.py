@@ -81,8 +81,9 @@ class World:
             repo=self.repo,
             owner_repo=("o", "r"),
             workspaces=self.ws,
-            order={"id": "WO-1", "title": "Build it"},
+            order={"id": "WO-1", "title": "Build it", "goal": "Orders get stored"},
             proof="- SC-1 It works",
+            review="REVIEW-TEXT",
             report={"summary": "Built it", "calls": [], "tests": []},
             spec=[],
             findings=[],
@@ -179,9 +180,10 @@ def test_the_pr_body_has_the_parts_and_the_key() -> None:
         state="open", raised_sha=None, closed_sha=None, dispute=None, answer=None,
     )  # fmt: skip
     body = pr_body(
-        order={"id": "WO-1", "title": "Build it"},
+        order={"id": "WO-1", "title": "Build it", "goal": "Orders get stored"},
         proof="- SC-1 It works",
         report={"summary": "Built it", "calls": ["Used a queue"], "tests": []},
+        review="REVIEW-TEXT: 1 met, 1 not met",
         spec=[SpecEntry("REQ-1", True, "a.py:3", "ok"), SpecEntry("REQ-2", False, None, "no")],
         open_findings=[finding],
         link="https://portal/projects/p/plans",
@@ -189,8 +191,9 @@ def test_the_pr_body_has_the_parts_and_the_key() -> None:
     )
 
     for part in ("WO-1", "SC-1 It works", "Built it", "Used a queue", "REQ-1", "REQ-2",
-                 "A name is long", "https://portal/projects/p/plans"):  # fmt: skip
+                 "A name is long", "Orders get stored", "REVIEW-TEXT: 1 met, 1 not met"):  # fmt: skip
         assert part in body
+    assert "In Meridian: https://portal/projects/p/plans" in body
     assert body.rstrip().endswith(f"meridian-key: {run_id}")
 
 
@@ -216,11 +219,3 @@ async def test_a_work_order_without_a_ticket_skips_the_ticket_steps(world: World
     assert world.tickets.notes == []
     opened = [e for e in await world.store.dev_events(world.run.id) if e.kind == "pr_opened"]
     assert "ticket_error" not in opened[0].detail
-
-
-def test_the_ssh_forms_give_the_owner_and_the_repo() -> None:
-    from meridian.application.development.readiness import repo_path
-
-    assert repo_path("git@github.com:o/r.git") == ("o", "r")
-    assert repo_path("ssh://git@github.com/o/r.git") == ("o", "r")
-    assert repo_path("ssh://git@github.com/o/r") == ("o", "r")

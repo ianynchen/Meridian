@@ -234,15 +234,11 @@ class Workspaces:
             remote = ls.split()[0] if ls.strip() else None
             if remote is not None and not await self._is_ancestor(bare, remote, ref):
                 return "rejected"
-            try:
-                await self._git(
-                    bare, "push", "--quiet", "--", repo.url, f"{ref}:{ref}",
-                    timeout=_FETCH_TIMEOUT, hide=hide, bare=True,
-                )  # fmt: skip
-            except GitError as error:
-                if any(x in str(error) for x in ("[rejected]", "non-fast-forward", "fetch first")):
-                    return "rejected"
-                raise
+            # a push that loses a race raises GitError: nothing is forced, so it is safe
+            await self._git(
+                bare, "push", "--quiet", "--", repo.url, f"{ref}:{ref}",
+                timeout=_FETCH_TIMEOUT, hide=hide, bare=True,
+            )  # fmt: skip
         return "pushed"
 
     async def _is_ancestor(self, bare: Path, commit: str, ref: str) -> bool:

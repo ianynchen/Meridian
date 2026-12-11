@@ -34,17 +34,25 @@ def pr_body(
     order: Mapping[str, object],
     proof: str,
     report: Mapping[str, object],
+    review: str,
     spec: Sequence[SpecEntry],
     open_findings: Sequence[FindingRow],
     link: str,
     run_id: UUID,
 ) -> str:
     """The PR description. The agent's texts are cleaned; it ends with the key line."""
-    calls = [str(c) for c in report.get("calls") or []]  # type: ignore[attr-defined]
+    raw = report.get("calls")
+    calls = [str(c) for c in raw] if isinstance(raw, list) else []
+    goal = _text(order.get("goal") or "")
     parts = [
         f"## {_text(order.get('id', ''))}: {_text(order.get('title', ''))}",
+    ]
+    if goal:
+        parts.append(f"## Goal\n\n{goal}")
+    parts += [
         f"## Proof\n\n{proof.strip()}",
-        f"## Summary\n\n{_text(report.get('summary', ''))}",
+        f"## Pre-PR review\n\n{review.strip()}",
+        f"## Summary by the coding agent\n\n{_text(report.get('summary', ''))}",
     ]
     if calls:
         parts.append("## Calls the agent made\n\n" + "\n".join(f"- {_text(c)}" for c in calls))
@@ -57,7 +65,7 @@ def pr_body(
             for f in open_findings
         )
         parts.append("## Open findings\n\n" + "\n".join(rows))
-    parts.append(f"[The plan in Meridian]({link})")
+    parts.append(f"In Meridian: {link}")
     parts.append(f"meridian-key: {run_id}")
     return "\n\n".join(parts) + "\n"
 
@@ -74,6 +82,7 @@ async def publish(
     order: Mapping[str, object],
     proof: str,
     report: Mapping[str, object],
+    review: str,
     spec: Sequence[SpecEntry],
     findings: Sequence[FindingRow],
     link: str,
@@ -89,7 +98,7 @@ async def publish(
     pull = await host.find_pull(owner, name, run.branch)
     if pull is None:
         body = pr_body(
-            order=order, proof=proof, report=report, spec=spec,
+            order=order, proof=proof, report=report, review=review, spec=spec,
             open_findings=[f for f in findings if f.state == "open"], link=link, run_id=run.id,
         )  # fmt: skip
         title = f"{_text(order.get('id', ''))}: {_text(order.get('title', ''))}"

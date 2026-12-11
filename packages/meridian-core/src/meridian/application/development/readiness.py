@@ -140,7 +140,12 @@ def ssh_host(url: str) -> str | None:
 def repo_path(url: str) -> tuple[str, str]:
     """The owner and the repo of an SSH URL: `git@github.com:o/r.git` or
     `ssh://git@github.com/o/r.git` gives `("o", "r")`. Raises `ValueError` for another form."""
-    path = urlsplit(url).path if url.startswith("ssh://") else url.partition(":")[2]
+    if url.startswith("ssh://"):
+        path = urlsplit(url).path
+    elif url.startswith("git@"):
+        path = url.partition(":")[2]
+    else:
+        raise ValueError(f"Not an SSH URL: {url}")
     owner, _, name = path.strip("/").removesuffix(".git").partition("/")
     if not owner or not name or "/" in name:
         raise ValueError(f"No owner and repo in {url}")
