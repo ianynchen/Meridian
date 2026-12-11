@@ -254,6 +254,64 @@ class Workspaces:
         out = await self._git(repo, "ls-tree", "-z", "--name-only", run.base_sha)
         return not _GRADLE.isdisjoint(out.split("\0"))
 
+    async def head(self, run: DevRunRow) -> str:
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        return (await self._git(repo, "rev-parse", "HEAD")).strip()
+
+    async def _diff(self, run: DevRunRow, since: str, head: str, *opts: str) -> str:
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        # no config may run a program: --no-ext-diff and --no-textconv. The text is the agent's
+        # own: the caller cleans it.
+        return await self._git(
+            repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color", *opts, since, head, "--"
+        )
+
+    async def package(self, run: DevRunRow, since: str, head: str, *, limit: int) -> str:
+        """What the reviewer reads: the commits, the stat and the diff with 10 lines of context."""
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        log = await self._git(repo, "log", "--oneline", "--no-color", f"{since}..{head}", "--")
+        stat = await self._diff(run, since, head, "--stat")
+        diff = await self._diff(run, since, head, "-U10")
+        text = f"{log}\n{stat}\n{diff}"
+        if len(text) <= limit:
+            return text
+        return f"{text[:limit]}\nThe package is cut at {limit} characters: read the other files with the tools."
+
+    async def diff0(self, run: DevRunRow, since: str, head: str) -> str:
+        return await self._diff(run, since, head, "-U0")
+
+    async def changed_files(self, run: DevRunRow, since: str, head: str) -> list[str]:
+        """The files added or changed (a rename counts as its new name); the deleted are left out."""
+        out = await self._diff(
+            run, since, head, "--name-only", "-z", "--no-renames", "--diff-filter=d"
+        )
+        return [x for x in out.split("\0") if x]
+
+    async def text_at(self, run: DevRunRow, ref: str, path: str) -> str | None:
+        """The text of a file at a commit, or None when the path is no file there."""
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        if not path or path.startswith("/") or ".." in path.split("/"):
+            return None
+        out = await self._git(repo, "ls-tree", "-z", ref, "--", path)
+        for entry in out.split("\0"):
+            meta, _, name = entry.partition("\t")
+            if name == path and meta.split()[:2] in (["100644", "blob"], ["100755", "blob"]):
+                return await self._git(repo, "show", "--no-textconv", f"{ref}:{path}")
+        return None
+
+    async def instructions(self, run: DevRunRow) -> str:
+        """CLAUDE.md and AGENTS.md of the base branch, never of the agent's branch."""
+        parts = []
+        for name in ("CLAUDE.md", "AGENTS.md"):
+            text = await self.text_at(run, f"origin/{run.base_ref}", name)
+            if text is not None:
+                parts.append(f"## {name}\n{text}")
+        return "\n\n".join(parts)
+
     def deny_read(self, run_id: UUID) -> tuple[Path, ...]:
         runs = self._work_dir / "runs"
         others = sorted(p for p in runs.iterdir() if p.name != str(run_id)) if runs.is_dir() else []
