@@ -654,10 +654,10 @@ class DevelopmentService:
         return f"{self._origin}/projects/{project}/plans"
 
     async def _close(self, run: DevRunRow, job: Job, end: LoopOutcome) -> None:
-        """The loop's last state change: `pr_open` (`publish` wrote its events) or `failed`."""
+        """The loop's last state change: `pr_open` with its `pr_opened` event, or `failed`."""
         fields: dict[str, object] = {"ended_at": _now()}
-        event = None
-        if end.pull is not None:
+        if end.pull is not None and end.opened is not None:
+            event = end.opened
             fields |= {"pr_number": end.pull.number, "pr_url": end.pull.url}
         else:
             event = NewEvent("meridian", "failed", detail={"reason": end.reason})
@@ -710,7 +710,7 @@ class DevelopmentService:
         await self._write(run, "coding", state, event, fields)
 
     async def _write(
-        self, run: DevRunRow, expect: RunState, state: RunState, event: NewEvent | None,
+        self, run: DevRunRow, expect: RunState, state: RunState, event: NewEvent,
         fields: Mapping[str, object],
     ) -> None:  # fmt: skip
         """The last state change of a run task, tried again at each poll time until it lands

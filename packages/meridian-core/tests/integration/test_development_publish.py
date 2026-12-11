@@ -11,7 +11,13 @@ import pytest
 from test_development_store import make_tdd, new_run
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding, PullRequest
+from meridian.application.development.ports import (
+    DevRunRow,
+    FindingRow,
+    NewEvent,
+    NewFinding,
+    PullRequest,
+)
 from meridian.application.development.publish import pr_body, publish
 from meridian.application.development.review import SpecEntry
 from meridian.application.development.workspace import Workspaces
@@ -72,7 +78,9 @@ class World:
     host: Host = field(default_factory=Host)
     tickets: Tickets = field(default_factory=Tickets)
 
-    async def publish(self, ticket: TicketLinkRow | None = None) -> PullRequest | NewFinding:
+    async def publish(
+        self, ticket: TicketLinkRow | None = None
+    ) -> tuple[PullRequest, NewEvent] | NewFinding:
         return await publish(
             store=self.store,
             tickets=self.tickets,  # type: ignore[arg-type]
@@ -141,9 +149,13 @@ async def kinds(w: World) -> list[str]:
 
 
 async def test_the_branch_is_pushed_and_never_forced(world: World) -> None:
-    assert await world.publish() == PullRequest(5, "https://github.com/o/r/pull/5")
-    assert sh(world.origin, "rev-parse", world.run.branch) == sh(world.clone, "rev-parse", "HEAD")
-    assert "push" in await kinds(world) and "pr_opened" in await kinds(world)
+    head = sh(world.clone, "rev-parse", "HEAD")
+    pull = PullRequest(5, "https://github.com/o/r/pull/5")
+    opened = NewEvent("meridian", "pr_opened", head, {"number": 5, "url": pull.url})
+    assert await world.publish() == (pull, opened)
+    assert sh(world.origin, "rev-parse", world.run.branch) == head
+    # the caller writes `pr_opened` with the state change, in one transaction
+    assert await kinds(world) == ["push"]
 
 
 async def test_a_rewritten_pushed_commit_is_refused_as_a_finding(world: World) -> None:
@@ -168,7 +180,9 @@ async def test_a_branch_already_on_the_remote_fast_forwards(world: World) -> Non
 async def test_an_open_pr_for_the_branch_is_reused(world: World) -> None:
     world.host.pulls[world.run.branch] = PullRequest(9, "https://github.com/o/r/pull/9")
 
-    assert await world.publish() == PullRequest(9, "https://github.com/o/r/pull/9")
+    pushed = await world.publish()
+    assert not isinstance(pushed, NewFinding)
+    assert pushed[0] == PullRequest(9, "https://github.com/o/r/pull/9")
     assert world.host.opened == []
 
 
@@ -200,22 +214,22 @@ def test_the_pr_body_has_the_parts_and_the_key() -> None:
 async def test_the_ticket_gets_the_pr_comment_and_moves_to_started(world: World) -> None:
     row = link_row()
 
-    pull = await world.publish(row)
+    pushed = await world.publish(row)
 
-    assert isinstance(pull, PullRequest)
-    assert world.tickets.notes == [("WO-1", pull.url)]
+    assert not isinstance(pushed, NewFinding)
+    assert world.tickets.notes == [("WO-1", pushed[0].url)]
 
 
 async def test_a_ticket_error_is_an_event_detail_and_does_not_fail_the_run(world: World) -> None:
     world.tickets.fail = True
 
-    assert isinstance(await world.publish(link_row()), PullRequest)
-    opened = [e for e in await world.store.dev_events(world.run.id) if e.kind == "pr_opened"]
-    assert "refused the token" in str(opened[0].detail["ticket_error"])
+    pushed = await world.publish(link_row())
+    assert not isinstance(pushed, NewFinding)
+    assert "refused the token" in str(pushed[1].detail["ticket_error"])
 
 
 async def test_a_work_order_without_a_ticket_skips_the_ticket_steps(world: World) -> None:
-    assert isinstance(await world.publish(None), PullRequest)
+    pushed = await world.publish(None)
+    assert not isinstance(pushed, NewFinding)
     assert world.tickets.notes == []
-    opened = [e for e in await world.store.dev_events(world.run.id) if e.kind == "pr_opened"]
-    assert "ticket_error" not in opened[0].detail
+    assert "ticket_error" not in pushed[1].detail

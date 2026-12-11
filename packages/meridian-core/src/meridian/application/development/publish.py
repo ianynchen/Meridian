@@ -1,5 +1,6 @@
 """After the gate, Meridian's code (never the agent) pushes the run's branch, opens the PR and
-tells the ticket. `publish` never changes the run's state: the caller does."""
+tells the ticket. `publish` never changes the run's state: the caller writes `pr_open` with the
+`pr_opened` event that `publish` returns, in one transaction."""
 
 import logging
 from collections.abc import Mapping, Sequence
@@ -87,9 +88,10 @@ async def publish(
     findings: Sequence[FindingRow],
     link: str,
     ticket: TicketLinkRow | None,
-) -> PullRequest | NewFinding:
-    """Push, find or open the PR, write the `push` and `pr_opened` events, and tell the made
-    ticket. A rejected push gives the finding. A ticket error is logged and kept in the event."""
+) -> tuple[PullRequest, NewEvent] | NewFinding:
+    """Push, write the `push` event, find or open the PR, and tell the made ticket; the PR and
+    its `pr_opened` event (not written). A rejected push gives the finding. A ticket error is
+    logged and kept in the event."""
     if await workspaces.push(run, repo) == "rejected":
         return REWRITE
     head = await workspaces.head(run)
@@ -114,5 +116,4 @@ async def publish(
                 "The ticket of %s did not take the PR: %s", run.work_order, type(error).__name__
             )
             detail["ticket_error"] = clean(f"{type(error).__name__}: {error}", ())
-    await store.add_event(run.id, NewEvent("meridian", "pr_opened", head, detail))
-    return pull
+    return pull, NewEvent("meridian", "pr_opened", head, detail)

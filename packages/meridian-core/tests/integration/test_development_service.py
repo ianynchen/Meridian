@@ -330,20 +330,6 @@ def host() -> Host:
     return Host()
 
 
-class CodingOnly:
-    """The store whose `take_waiting` leaves each `coded` run: a test of the coding session
-    ends at `coded`, with no review."""
-
-    def __init__(self, store: object) -> None:
-        self._store = store
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._store, name)
-
-    async def take_waiting(self, parallel: int) -> DevRunRow | None:
-        return await self._store.take_waiting(parallel, coded=False)  # type: ignore[attr-defined]
-
-
 @pytest.fixture
 async def make(
     meridian_store: MeridianStore,
@@ -362,10 +348,9 @@ async def make(
         poll: float = 60.0,
         set_up: bool = True,
         store: object = meridian_store,
-        review: bool = False,
     ) -> DevelopmentService:
         dev = DevelopmentService(
-            store if review else CodingOnly(store), service, tickets, TRACKERS,  # type: ignore[arg-type]
+            store, service, tickets, TRACKERS,  # type: ignore[arg-type]
             load_declaration(), engine, settings(tmp_path, parallel) if set_up else None,  # type: ignore[arg-type]
             limits, poll_seconds=poll, hosts={"github.com": host}, portal_origin=ORIGIN,
         )  # fmt: skip
@@ -452,7 +437,7 @@ async def test_no_queue_is_no_view(
 # -- a run
 
 
-async def test_a_wave_runs_each_work_order_to_coded(
+async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     remotes: Path, tmp_path: Path,
 ) -> None:  # fmt: skip
@@ -460,10 +445,10 @@ async def test_a_wave_runs_each_work_order_to_coded(
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     view = await view_of(dev, ready.tdd)
-    assert states(view) == {
-        W1: ("coded", BUILT),
-        W1B: ("coded", BUILT),
-        W3: ("coded", BUILT),
+    assert {wo: (s, t.text) for wo, (s, t) in states(view).items() if s} == {
+        W1: ("pr_open", "PR open"), W1B: ("pr_open", "PR open"), W3: ("pr_open", "PR open"),
+    }  # fmt: skip
+    assert {wo: st for wo, st in states(view).items() if st[0] is None} == {
         W2: (None, Tag("none", "not started", "waits for wave 1")),
         IWO: (None, Tag("none", "not built yet", "integration work orders are built by hand")),
     }
@@ -485,7 +470,7 @@ async def test_a_wave_runs_each_work_order_to_coded(
     assert run.report is not None and run.report["status"] == "done"
     assert run.ended_at is not None and run.error is None
     events = await meridian_store.dev_events(run.id)
-    assert [(e.kind, e.actor) for e in events] == [
+    assert [(e.kind, e.actor) for e in events][:4] == [
         ("started", "human:ianynchen"),
         ("started", "meridian"),
         ("commit", "agent:sonnet"),
@@ -593,7 +578,7 @@ async def test_a_bad_report_goes_back_until_the_attempts_end(
     )
     assert run.report is not None and run.report["status"] == "done"
     w3 = await run_of(meridian_store, ready.tdd, W3)
-    assert (w3.state, w3.error) == ("coded", None)
+    assert (w3.state, w3.error) == ("pr_open", None)
     assert len(engine.of(W3)[0].prompts) == 2
 
 
@@ -617,7 +602,7 @@ async def test_a_test_path_from_the_clone_root_or_absolute_in_the_clone_is_found
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     for wo in (W1, W1B):
-        assert (await run_of(meridian_store, ready.tdd, wo)).state == "coded", wo
+        assert (await run_of(meridian_store, ready.tdd, wo)).state == "pr_open", wo
     run = await run_of(meridian_store, ready.tdd, W3)
     assert run.state == "failed"
     assert run.error is not None and "is outside the clone" in run.error
@@ -666,7 +651,7 @@ async def test_the_caps_an_error_and_the_refusals(
     )  # fmt: skip
     assert all(s.closed for s in engine.sessions)
     w3 = await run_of(meridian_store, ready.tdd, W3)
-    assert (w3.state, w3.error) == ("coded", None)
+    assert (w3.state, w3.error) == ("pr_open", None)
 
 
 async def test_an_engine_that_raises_fails_the_run_with_one_clean_line(
@@ -721,7 +706,7 @@ async def test_the_limit_counts_the_runs_of_every_tdd(
     gate.set()
     await dev.wait_idle()
     assert {r.work_order: r.state for r in await meridian_store.dev_runs(ready.tdd)} == {
-        W1: "coded", W1B: "coded", W3: "coded",
+        W1: "pr_open", W1B: "pr_open", W3: "pr_open",
     }  # fmt: skip
     assert len({s.wo for s in engine.sessions}) == 3
 
@@ -747,7 +732,7 @@ async def test_pause_with_one_run_going_and_one_waiting(
     await dev.resume(ready.tdd, operator())
     await dev.wait_idle()
     assert {r.work_order: r.state for r in await meridian_store.dev_runs(ready.tdd)} == {
-        W1: "coded", W1B: "coded", W3: "coded",
+        W1: "pr_open", W1B: "pr_open", W3: "pr_open",
     }  # fmt: skip
     assert w1.again is None
 
@@ -807,7 +792,7 @@ async def test_a_restart_interrupts_two_runs_and_starts_the_waiting_one(
     await again.start()
     await again.wait_idle()
     w3 = await run_of(meridian_store, ready.tdd, W3)
-    assert (w3.state, w3.error) == ("coded", None)
+    assert (w3.state, w3.error) == ("pr_open", None)
     view = await view_of(again, ready.tdd)
     [w1] = [r for r in view.runs if r.work_order == W1]
     assert w1.tag == Tag("you", "interrupted", "Meridian stopped")
@@ -816,7 +801,7 @@ async def test_a_restart_interrupts_two_runs_and_starts_the_waiting_one(
     await again.start_again(runs[W1].id, operator())
     await again.wait_idle()
     run = await run_of(meridian_store, ready.tdd, W1)
-    assert (run.state, run.base_sha) == ("coded", runs[W1].base_sha)
+    assert (run.state, run.base_sha) == ("pr_open", runs[W1].base_sha)
     events = await meridian_store.dev_events(run.id)
     assert ("again", "human:ianynchen") in [(e.kind, e.actor) for e in events]
     commits = [e.sha for e in events if e.kind == "commit"]
@@ -849,7 +834,7 @@ async def test_a_start_after_a_crash_interrupts_the_runs_that_were_coding(
     await dev.wait_idle()
     runs = {r.work_order: r for r in await meridian_store.dev_runs(ready.tdd)}
     assert {wo: r.state for wo, r in runs.items()} == {
-        W1: "interrupted", W1B: "interrupted", W3: "coded",
+        W1: "interrupted", W1B: "interrupted", W3: "pr_open",
     }  # fmt: skip
     for wo in (W1, W1B):
         assert runs[wo].stop_reason == "Meridian stopped"
@@ -858,7 +843,7 @@ async def test_a_start_after_a_crash_interrupts_the_runs_that_were_coding(
     await dev.start_again(runs[W1].id, operator())
     await dev.wait_idle()
     run = await run_of(meridian_store, ready.tdd, W1)
-    assert run.state == "coded"
+    assert run.state == "pr_open"
     commits = [e.sha for e in await meridian_store.dev_events(run.id) if e.kind == "commit"]
     assert commits[0] == made[W1] and len(commits) == 2  # the commit of the crashed session stays
 
@@ -942,7 +927,7 @@ async def test_the_end_of_a_run_is_written_again_after_a_store_error(
     await dev.wait_idle()
     assert flaky.failed == 1
     assert {r.work_order: r.state for r in await meridian_store.dev_runs(ready.tdd)} == {
-        W1: "coded", W1B: "coded", W3: "coded",
+        W1: "pr_open", W1B: "pr_open", W3: "pr_open",
     }  # fmt: skip
 
 
@@ -1024,7 +1009,7 @@ async def test_a_design_gap_stops_the_run_until_its_item_is_closed(
     await dev.start_again(run.id, operator())
     await dev.wait_idle()
     run = await run_of(meridian_store, ready.tdd, W1)
-    assert (run.state, run.gap_thread_id, run.stop_reason) == ("coded", None, None)
+    assert (run.state, run.gap_thread_id, run.stop_reason) == ("pr_open", None, None)
     brief = (Path(engine.of(W1)[1].workspace.cwd).parent / "brief.md").read_text()
     assert (
         "Question: How long may GET /orders/{id} wait for Billing?\nAnswer: Ten seconds at most."
@@ -1072,7 +1057,7 @@ async def test_the_poll_starts_the_next_wave_when_the_tickets_read_done(
     await engine.started(W2)
     await dev.wait_idle()
     run = await run_of(meridian_store, ready.tdd, W2)
-    assert run.state == "coded"
+    assert run.state == "pr_open"
     assert (await meridian_store.dev_events(run.id))[0].actor == "meridian"
     view_ = await view_of(dev, ready.tdd)
     assert states(view_)[W1][1] == Tag("ok", "done outside Meridian")
@@ -1091,7 +1076,7 @@ async def test_a_poll_error_in_one_tdd_does_not_stop_the_others(
     await tickets_done(tickets, hub, ready.tdd, W1, W1B, W3)
     await dev.poll_once()
     await dev.wait_idle()
-    assert (await run_of(meridian_store, ready.tdd, W2)).state == "coded"
+    assert (await run_of(meridian_store, ready.tdd, W2)).state == "pr_open"
 
 
 async def test_the_poll_starts_no_wave_of_a_paused_queue(
@@ -1136,19 +1121,23 @@ async def test_the_ticket_status_is_read_once_a_minute(
     reads.clear()
     view = await view_of(eager, ready.tdd)
     assert sorted(reads) == sorted([W1B, W3])  # a done ticket is not read again
-    assert states(view)[W1] == ("coded", Tag("ok", "done outside Meridian"))
+    assert states(view)[W1] == ("pr_open", Tag("ok", "done outside Meridian"))
 
     reads.clear()
     hub.refuse.add("github.com")  # a ticket that cannot be read is not done
     view = await view_of(eager, ready.tdd)
     assert sorted(reads) == sorted([W1B, W3])
-    assert states(view)[W1B] == ("coded", BUILT)
+    assert states(view)[W1B][1].text == "PR open"
 
 
 async def test_a_run_whose_work_order_left_the_plan_stops(
-    make: Make, ready: Integration, meridian_store: MeridianStore,
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     service: AuthoringService,  # noqa: F811
 ) -> None:  # fmt: skip
+    async def broken(ask: Ask) -> dict[str, object] | None:
+        raise RuntimeError("the reviewer broke")
+
+    engine.reviews[W1B] = broken  # a failed run (no PR) is stopped by the poll
     dev = make(parallel=3)
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
@@ -1157,7 +1146,7 @@ async def test_a_run_whose_work_order_left_the_plan_stops(
     run = await run_of(meridian_store, ready.tdd, W1B)
     assert (run.state, run.stop_reason) == ("stopped", "The work order left the plan")
     assert (await kinds(meridian_store, run.id))[-1] == "stopped"
-    assert (await run_of(meridian_store, ready.tdd, W1)).state == "coded"
+    assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
 
 
 # -- fix rounds
@@ -1174,16 +1163,14 @@ async def fixing(
     make: Make, ready: Integration, store: MeridianStore, service: AuthoringService,  # noqa: F811
     tickets: TicketService, tier: str = "standard",  # noqa: F811
 ) -> tuple[CodingRun, DevRunRow]:  # fmt: skip
-    """A coded run of W1 put in `fixing`, and the CodingRun that fixes it."""
+    """A run of W1 at `tier` (its PR open) put in `fixing`, and the CodingRun that fixes it."""
+    await service.set_queue_tier(ready.tdd, ready.api_plan, W1, tier)
     dev = make()
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     run = await run_of(store, ready.tdd, W1)
-    if tier != run.tier_now:
-        assert await store.change_run(
-            run.id, "coded", "coded", NewEvent("meridian", "tier_bump"), tier_now=tier
-        )
-    assert await store.change_run(run.id, "coded", "fixing", NewEvent("meridian", "fixing"))
+    assert (run.tier_start, run.tier_now) == (tier, tier)
+    assert await store.change_run(run.id, run.state, "fixing", NewEvent("meridian", "fixing"))
     run = await run_of(store, ready.tdd, W1)
     read = await tickets.read(ready.tdd)
     assert read and read.found
@@ -1241,12 +1228,15 @@ async def test_fix_rounds(
         three["workspace"].profile
         == {"small": "sonnet", "standard": "opus", "complex": "opus"}[tier]
     )  # type: ignore[attr-defined]
-    [bump_event] = [
-        e
-        for e in await meridian_store.dev_events(run.id)
-        if e.kind == "tier_bump" and e.detail.get("round") == 3
-    ]
-    assert bump_event.detail == {"from": tier, "to": bump, "round": 3}
+
+    sha.clear()
+    assert (await coding.fix(4, [f])).failed is None  # a fresh session again, at the same tier
+    four = engine.opened[n + 2]
+    last = await run_of(meridian_store, ready.tdd, W1)
+    assert last.tier_now == bump and four["session_id"] == last.session_id != got.session_id
+    assert four["workspace"].profile == three["workspace"].profile  # type: ignore[attr-defined]
+    bumps = [e.detail for e in await meridian_store.dev_events(run.id) if e.kind == "tier_bump"]
+    assert bumps == ([] if bump == tier else [{"from": tier, "to": bump, "round": 3}])
 
 
 async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
@@ -1296,6 +1286,13 @@ def tool(bin_dir: Path, name: str, body: str) -> None:
 
 
 Tools = Callable[..., Path]
+
+
+@pytest.fixture(autouse=True)
+def gate_tools(tools: Tools) -> None:
+    """The fake gate tools for each test: a coded run goes on, by a clean review and the gate,
+    to an open PR."""
+    tools()
 
 
 @pytest.fixture
@@ -1363,7 +1360,7 @@ async def project_of(service: AuthoringService, document_id: UUID) -> UUID:  # n
 
 
 async def run_wave(make: Make, ready: Integration, **kw: object) -> DevelopmentService:
-    dev = make(review=True, **kw)
+    dev = make(**kw)
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     return dev
@@ -1373,7 +1370,6 @@ async def test_a_clean_review_goes_through_the_gate_to_an_open_pr(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     host: Host, tools: Tools, remotes: Path, service: AuthoringService,  # noqa: F811
 ) -> None:  # fmt: skip
-    tools()
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
     assert (run.state, run.error, run.rounds_pre) == ("pr_open", None, 0)
@@ -1398,7 +1394,6 @@ async def test_an_important_finding_starts_a_round_and_the_re_review_closes_it(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools,
 ) -> None:  # fmt: skip
-    tools()
     engine.reviews[W1] = raising()
     await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
@@ -1416,11 +1411,14 @@ async def test_an_important_finding_starts_a_round_and_the_re_review_closes_it(
     assert [e.detail.get("round") for e in events if e.kind == "review"] == [None, 1]
 
 
-async def test_round_three_bumps_the_tier_and_the_cap_leaves_findings_open(
+@pytest.mark.parametrize(
+    ("tier", "end"), [("standard", "complex"), ("small", "standard"), ("complex", "complex")]
+)
+async def test_round_three_bumps_the_tier_once_and_the_cap_leaves_findings_open(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
-    host: Host, tools: Tools,
+    host: Host, service: AuthoringService, tier: str, end: str,  # noqa: F811
 ) -> None:  # fmt: skip
-    tools()
+    await service.set_queue_tier(ready.tdd, ready.api_plan, W1, tier)
 
     async def stays(ask: Ask) -> dict[str, object] | None:
         if ask.kind == "review":
@@ -1431,16 +1429,20 @@ async def test_round_three_bumps_the_tier_and_the_cap_leaves_findings_open(
     engine.reviews[W1] = stays
     await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
-    assert (run.state, run.rounds_pre, run.tier_now) == ("pr_open", 5, "complex")
+    assert (run.state, run.rounds_pre, run.tier_now) == ("pr_open", 5, end)
     [f] = await meridian_store.findings(run.id)
     assert f.state == "open"
     assert engine.of_kind(W1) == ["review", *["re_review"] * 5]
     bumps = [
         (e.detail["round"], e.detail["from"], e.detail["to"])
         for e in await meridian_store.dev_events(run.id)
-        if e.kind == "tier_bump" and e.detail["from"] != e.detail["to"]
+        if e.kind == "tier_bump"
     ]
-    assert bumps == [(3, "standard", "complex")]
+    assert bumps == ([] if end == tier else [(3, tier, end)])
+    # rounds 3, 4 and 5: each a fresh session at the new tier
+    fixes = [o for s, o in zip(engine.sessions, engine.opened, strict=True) if s.wo == W1][1:]
+    assert len({o["session_id"] for o in fixes[2:]}) == 3
+    assert {o["workspace"].profile for o in fixes[2:]} == {settings(Path("/")).coder[end]}  # type: ignore[attr-defined,index]
     body = host.body(W1)
     assert "## Open findings" in body and "S1 fails" in body
     assert "Fix rounds: 5 of 5" in body
@@ -1450,7 +1452,6 @@ async def test_a_dispute_is_answered_once_and_is_not_a_round(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools,
 ) -> None:  # fmt: skip
-    tools()
 
     async def disputes(t: Turn) -> EngineTurn:
         return fix_answer(t, "disputed") if t.session.schema is FIX_SCHEMA else await good(t)
@@ -1474,7 +1475,6 @@ async def test_a_weakened_check_is_raised_by_code_and_its_dispute_goes_to_the_ow
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools,
 ) -> None:  # fmt: skip
-    tools()
 
     async def silences(t: Turn) -> EngineTurn:
         if t.session.schema is FIX_SCHEMA:
@@ -1519,7 +1519,6 @@ async def test_a_nit_never_starts_a_round(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     host: Host, tools: Tools,
 ) -> None:  # fmt: skip
-    tools()
     engine.reviews[W1] = raising("nit")
     await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
@@ -1556,7 +1555,7 @@ async def test_a_restart_interrupts_review_fixing_and_gate_runs(
 
     engine.reviews |= {W1: held_review, W1B: raising()}
     engine.scripts[W1B] = held_fix
-    dev = make(review=True, parallel=3)
+    dev = make(parallel=3)
     await dev.start_wave(ready.tdd, 1, operator())
     await until(meridian_store, ready.tdd, {W1: "review", W1B: "fixing", W3: "gate"})
     view = await view_of(dev, ready.tdd)
@@ -1575,7 +1574,6 @@ async def test_start_again_after_a_review_re_reviews_the_new_commits(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools, tmp_path: Path,
 ) -> None:  # fmt: skip
-    tools()
 
     async def no_fix(t: Turn) -> EngineTurn:
         if t.session.schema is FIX_SCHEMA:
@@ -1603,6 +1601,33 @@ async def test_start_again_after_a_review_re_reviews_the_new_commits(
     assert f.state == "fixed"
     brief = (tmp_path / "work" / "runs" / str(run.id) / "brief.md").read_text()
     assert "## The findings still open" in brief and str(f.id) in brief
+
+
+async def test_start_again_with_no_new_commit_and_no_finding_opens_no_reviewer(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    path = tools()
+    (path / "srt").unlink()
+    saved = os.environ["PATH"]
+    dirs = [d for d in saved.split(os.pathsep) if not (Path(d) / "srt").exists()]
+    monkeypatch.setenv("PATH", os.pathsep.join(dirs))
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "failed" and run.reviewed_sha == run.head_sha
+
+    monkeypatch.setenv("PATH", saved)
+    tools()
+
+    async def no_commit(t: Turn) -> EngineTurn:
+        return answer(t.proof)
+
+    engine.scripts[W1] = no_commit
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "pr_open"
+    assert engine.of_kind(W1) == ["review"]  # the head is the reviewed one: no re-review
 
 
 async def test_a_missing_gate_tool_fails_the_run_with_its_line(

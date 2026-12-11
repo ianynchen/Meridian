@@ -50,6 +50,7 @@ from meridian.application.development.workspace import (
     RunFolder,
     Workspaces,
 )
+from meridian.application.docmodel.queue import TIERS
 from meridian.application.docmodel.work_orders import (
     refs,
     usable_checks,
@@ -286,8 +287,9 @@ class CodingRun:
         self._refused = 0
 
     async def fix(self, round: int, findings: Sequence[FindingRow]) -> FixOutcome:
-        """One fix round: rounds 1 and 2 resume the coding session; later rounds go one tier up
-        (`complex` stays) in a fresh session. The run is `fixing`."""
+        """One fix round: rounds 1 and 2 resume the coding session; later rounds start a fresh
+        session one tier above `tier_start` (`complex` stays; never below `tier_now`). The tier
+        changes once, with its `tier_bump`. The run is `fixing`."""
         run, folder = self._run, self._folder
         self._shas = {
             e.sha for e in await self._store.dev_events(run.id) if e.kind == "commit" and e.sha
@@ -303,18 +305,20 @@ class CodingRun:
         if round <= RESUMED:
             prompt = code_fix_prompt(round, CAP, text)
         else:
-            old, new = run.tier_now, next_tier(run.tier_now)
-            sid = str(uuid4())
-            event = NewEvent(
-                "meridian", "tier_bump", detail={"from": old, "to": new, "round": round}
-            )
-            if not await self._store.change_run(
-                run.id, "fixing", "fixing", event, tier_now=new, session_id=sid
-            ):
-                raise RunGone
+            sid = str(uuid4())  # written with the session's `started` event
+            old = run.tier_now
+            new = max(next_tier(run.tier_start), old, key=TIERS.index)
+            if new != old:
+                event = NewEvent(
+                    "meridian", "tier_bump", detail={"from": old, "to": new, "round": round}
+                )
+                if not await self._store.change_run(
+                    run.id, "fixing", "fixing", event, tier_now=new
+                ):
+                    raise RunGone
+                self._profile = self._job.settings.coder[new]
+                self._actor = f"agent:{self._profile}"
             self._run = run = replace(run, tier_now=new, session_id=sid)
-            self._profile = self._job.settings.coder[new]
-            self._actor = f"agent:{self._profile}"
         assert sid is not None
         current: str = sid
         opened = False
@@ -324,6 +328,7 @@ class CodingRun:
             each later one follows a lost session, so it is a new session with no history."""
             nonlocal current, opened
             again, opened = opened, True
+            new_sid = again or round > RESUMED
             if again:
                 current = str(uuid4())
                 self._run = replace(self._run, session_id=current)
@@ -335,7 +340,7 @@ class CodingRun:
             }
             event = NewEvent("meridian", "started", detail=detail)
             await self._open(
-                current, FIX_SCHEMA, event, **({"session_id": current} if again else {})
+                current, FIX_SCHEMA, event, **({"session_id": current} if new_sid else {})
             )
             return fresh if again else None
 

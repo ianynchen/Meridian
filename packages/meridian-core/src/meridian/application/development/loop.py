@@ -91,6 +91,7 @@ class LoopOutcome:
     reason: str | None
     expect: RunState
     pull: PullRequest | None = None
+    opened: NewEvent | None = None  # the `pr_opened` event, written with `pr_open`
 
 
 def _key(f: NewFinding | FindingRow) -> tuple[object, ...]:
@@ -170,8 +171,8 @@ class ReviewLoop:
             if await self._gate():
                 continue  # an Important gate finding goes into a round, then the gate again
             pushed = await self._publish()
-            if isinstance(pushed, PullRequest):
-                return LoopOutcome("pr_open", None, self._state, pushed)
+            if not isinstance(pushed, NewFinding):
+                return LoopOutcome("pr_open", None, self._state, *pushed)
             if not await self._due():
                 raise _Stop(f"The push was refused: {pushed.scenario}")
 
@@ -259,7 +260,7 @@ class ReviewLoop:
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
         return bool(await self._due())
 
-    async def _publish(self) -> PullRequest | NewFinding:
+    async def _publish(self) -> tuple[PullRequest, NewEvent] | NewFinding:
         """Step 4: push and the PR. A refused push is a `gate:push` finding."""
         run = await self._fresh()
         name = ssh_host(self._repo.url) or self._repo.url
@@ -276,7 +277,7 @@ class ReviewLoop:
             review=self._summary(spec, findings), spec=spec, findings=findings, link=self._link,
             ticket=self._ticket,
         )  # fmt: skip
-        found = [] if isinstance(pushed, PullRequest) else [pushed]
+        found = [pushed] if isinstance(pushed, NewFinding) else []
         await self._sync(found, lambda s: s == "gate:push", await self._ws.head(run))
         return pushed
 
@@ -286,7 +287,9 @@ class ReviewLoop:
         self, todo: Sequence[FindingRow], since: str, head: str, report: str
     ) -> None:
         """A scoped re-review of `since..head`: an addressed finding is fixed; a new one is
-        checked and added."""
+        checked and added. No new commit and no finding to judge: no session."""
+        if since == head and not todo:
+            return
         package = await self._ws.package(self._run, since, head, limit=self._prompt_chars)
         result = await (await self._reviewer()).re_review(todo, package, report)
         for fid in result.addressed:

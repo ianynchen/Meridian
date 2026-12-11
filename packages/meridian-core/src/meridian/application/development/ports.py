@@ -156,11 +156,10 @@ class DevelopmentStore(Protocol):
 
     async def dev_run(self, run_id: UUID) -> DevRunRow | None: ...
 
-    async def take_waiting(self, parallel: int, *, coded: bool = True) -> DevRunRow | None:
+    async def take_waiting(self, parallel: int) -> DevRunRow | None:
         """The oldest `coded` run becomes `review`, else the oldest `waiting` run becomes
         `coding` (a queue that is not paused), when fewer than `parallel` runs (of all queues)
-        are in `ACTIVE`. `coded=False` leaves the `coded` runs alone (the tests of the coding
-        session end at `coded`). Two callers never take one run or pass the limit."""
+        are in `ACTIVE`. Two callers never take one run or pass the limit."""
         ...
 
     async def change_run(
@@ -168,8 +167,9 @@ class DevelopmentStore(Protocol):
         **fields: object,
     ) -> bool:  # fmt: skip
         """The state, `fields` (a fixed set of columns; another name is a `ValueError`) and the
-        event in one transaction. False when the state is not `expect`. No event (None) for a
-        step of the review loop whose own events are written (`publish`: `pr_opened`)."""
+        event in one transaction. False when the state is not `expect`. No event (None) only
+        for a move between two steps inside the review loop (`ReviewLoop._move`): each step
+        writes its own events."""
         ...
 
     async def add_event(self, run_id: UUID, event: NewEvent) -> None: ...

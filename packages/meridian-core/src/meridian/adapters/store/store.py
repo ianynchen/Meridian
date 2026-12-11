@@ -1424,7 +1424,7 @@ class MeridianStore:
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
 
-    async def take_waiting(self, parallel: int, *, coded: bool = True) -> DevRunRow | None:
+    async def take_waiting(self, parallel: int) -> DevRunRow | None:
         async with self._tx() as conn:
             # The limit is a count over rows, which a row lock cannot hold: one lock for all takers.
             await conn.execute(
@@ -1442,7 +1442,7 @@ class MeridianStore:
                     " ORDER BY r.state <> 'coded', r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
-                (["coded", "waiting"] if coded else ["waiting"], list(ACTIVE), parallel),
+                (["coded", "waiting"], list(ACTIVE), parallel),
             )
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
