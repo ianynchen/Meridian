@@ -1448,8 +1448,9 @@ class MeridianStore:
         return None if found is None else DevRunRow(**found)
 
     async def change_run(
-        self, run_id: UUID, expect: RunState, state: RunState, event: NewEvent, **fields: object
-    ) -> bool:
+        self, run_id: UUID, expect: RunState, state: RunState, event: NewEvent | None,
+        **fields: object,
+    ) -> bool:  # fmt: skip
         if unknown := set(fields) - _RUN_FIELDS:
             raise ValueError(f"no such field: {', '.join(sorted(unknown))}")
         sets = [sql.SQL("state = %s")] + [
@@ -1465,7 +1466,8 @@ class MeridianStore:
             )
             if cur.rowcount == 0:
                 return False
-            await self._insert_event(conn, run_id, event)
+            if event is not None:
+                await self._insert_event(conn, run_id, event)
         return True
 
     async def add_event(self, run_id: UUID, event: NewEvent) -> None:

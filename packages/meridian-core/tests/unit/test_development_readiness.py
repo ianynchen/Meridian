@@ -161,7 +161,14 @@ def test_tags() -> None:
     assert tag(run("coding"), profile="sonnet", done=True) == Tag(
         "work", "coding", "standard · sonnet"
     )
-    assert tag(run("coded")) == Tag("work", "coded", "waits for the review")
+    assert tag(run("coded")) == Tag("work", "coded", "waits for a slot for the review")
+    assert tag(run("review")) == Tag("work", "review")
+    assert tag(run("review", rounds_pre=2)) == Tag("work", "review", "round 2 of 5")
+    assert tag(run("fixing", rounds_pre=3, tier_now="complex")) == Tag(
+        "work", "fixing", "round 3 of 5 · complex"
+    )
+    assert tag(run("gate"), done=True) == Tag("work", "gate", "the checks and the scans")
+    assert tag(run("pr_open", pr_number=7)) == Tag("work", "PR open", "#7")
     for state, text in (("stopped", "The work order left the plan"),
                         ("interrupted", "Meridian stopped")):  # fmt: skip
         assert tag(run(state, stop_reason=text)) == Tag("you", state, text)  # type: ignore[arg-type]

@@ -24,7 +24,7 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.brief import brief, record
+from meridian.application.development.brief import brief_parts, record, render_brief
 from meridian.application.development.ports import (
     DevelopmentStore,
     DevRunRow,
@@ -50,7 +50,12 @@ from meridian.application.development.workspace import (
     RunFolder,
     Workspaces,
 )
-from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
+from meridian.application.docmodel.work_orders import (
+    refs,
+    usable_checks,
+    with_ids,
+    work_order_section,
+)
 from meridian.application.ports import RepoRow
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
@@ -87,6 +92,17 @@ class Outcome:
     reason: str | None
     report: dict[str, object] | None
     gap: dict[str, str] | None = None
+
+
+@dataclass(frozen=True)
+class Brief:
+    """The brief of a run; `proof` is its proof part and `checks` the plan's checks."""
+
+    order: Mapping[str, object]
+    text: str
+    proof: str
+    checks: list[str]
+    files: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -383,10 +399,10 @@ class CodingRun:
         except Exception as error:  # noqa: BLE001 - the outcome stands; the commits stay
             logger.warning("coding run %s: cannot read the clone: %s", self._run.id, error)
 
-    async def _files(self) -> tuple[list[str], str]:
-        """`brief.md` and `record/` (again at each start) and an empty `report.md` (only when
-        there is none); the proof ids and the first prompt."""
-        run, repo, folder = self._run, self._repo, self._folder
+    async def read_brief(self, open_findings: Sequence[FindingRow] = ()) -> Brief:
+        """The brief of the run from the record (never from the run folder, which the agent
+        can write), with the work order, its proof part and the plan's checks."""
+        run, repo = self._run, self._repo
         plan = await self._authoring.stored_revision(run.plan_revision_id)
         section = work_order_section(self._declaration.document_type(plan.document_type))
         assert section is not None  # a queued plan has work orders
@@ -400,17 +416,31 @@ class CodingRun:
             assert doc.parent_id is not None
             doc = (await self._authoring.document_view(doc.parent_id)).document
             titles[doc_type] = doc.title
-        text = brief(
+        parts = brief_parts(
             self._declaration, order, plan, ancestors,
             base_branch=run.base_ref, check_command=repo.check_command,
-            answers=await self._answers(),
+            answers=await self._answers(), open_findings=open_findings,
         )  # fmt: skip
-        files = record(self._declaration, titles, ancestors)
-        await asyncio.to_thread(_write, folder, text, files)
+        checks = [c for i in plan.structured.get("plan-summary", ()) for c in usable_checks(i)]
+        return Brief(
+            order, render_brief(order, parts), "\n\n".join(parts["Proof"]), checks,
+            record(self._declaration, titles, ancestors),
+        )  # fmt: skip
+
+    async def _files(self) -> tuple[list[str], str]:
+        """`brief.md` (with the findings still open, on Start again after a review) and
+        `record/` (again at each start) and an empty `report.md` (only when there is none); the
+        proof ids and the first prompt."""
+        run, repo, folder = self._run, self._repo, self._folder
+        left = [
+            f for f in await self._store.findings(run.id) if f.state in ("open", "dispute_rejected")
+        ]
+        made = await self.read_brief(left)
+        await asyncio.to_thread(_write, folder, made.text, made.files)
         prompt = code_prompt(
             repo.name, run.branch, run.base_ref, str(folder.brief), str(folder.report)
         )
-        return refs(order, "proof"), prompt
+        return refs(made.order, "proof"), prompt
 
     async def _answers(self) -> list[tuple[str, str]]:
         """The question and the owner's answer of each design gap of the run whose item is

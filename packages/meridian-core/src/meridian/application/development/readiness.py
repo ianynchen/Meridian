@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from meridian.application.development.ports import DevRunRow
+from meridian.application.development.coding import CAP
+from meridian.application.development.ports import ACTIVE, DevRunRow
 from meridian.application.docmodel.placement import Placement
 from meridian.application.docmodel.queue import INTEGRATION, Tier
 from meridian.application.ports import RepoRow
@@ -163,11 +164,12 @@ def tag(
 ) -> Tag:
     """The state tag of a work order and the line under it. `waits`: the lowest wave that is
     not complete, when the work order is in a later one; `profile`: of a coding run's session
-    (the page adds its minutes and its commits)."""
+    (the page adds its minutes and its commits). A `fixing` run's round is `rounds_pre`, which
+    counts the round from its start."""
     state = None if run is None else run.state
     if state == "merged":
         return Tag("ok", "merged")
-    if done and state != "coding":
+    if done and state not in ACTIVE:
         return Tag("ok", "done outside Meridian")
     if run is None:
         if integration:
@@ -178,7 +180,15 @@ def tag(
     if state == "coding":
         return Tag("work", "coding", " · ".join(p for p in (run.tier_now, profile) if p))
     if state == "coded":
-        return Tag("work", "coded", "waits for the review")
+        return Tag("work", "coded", "waits for a slot for the review")
+    if state == "review":
+        return Tag("work", "review", f"round {run.rounds_pre} of {CAP}" if run.rounds_pre else None)
+    if state == "fixing":
+        return Tag("work", "fixing", f"round {run.rounds_pre} of {CAP} · {run.tier_now}")
+    if state == "gate":
+        return Tag("work", "gate", "the checks and the scans")
+    if state == "pr_open":
+        return Tag("work", "PR open", f"#{run.pr_number}")
     if state in ("stopped", "failed", "interrupted"):
         return Tag("you", run.state, run.error if state == "failed" else run.stop_reason)
     return Tag("none", run.state)

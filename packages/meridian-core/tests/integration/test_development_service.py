@@ -3,6 +3,7 @@ clones; the engine is a fake whose sessions commit in the run's clone (developme
 "The flow of one work order", "A design gap", "Restart")."""
 
 import asyncio
+import os
 import re
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -23,10 +24,10 @@ from meridian.application.assistants.engine import EngineTurn, Workspace
 from meridian.application.assistants.prompts import code_fresh_prompt, code_prompt, code_system
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import CodingRun
-from meridian.application.development.ports import DevRunRow, FindingRow, NewEvent
+from meridian.application.development.ports import DevRunRow, FindingRow, NewEvent, PullRequest
 from meridian.application.development.readiness import NOT_SET_UP
-from meridian.application.development.report import SCHEMA
-from meridian.application.development.review import findings_text
+from meridian.application.development.report import FIX_SCHEMA, SCHEMA
+from meridian.application.development.review import RE_REVIEW_SCHEMA, REVIEW_SCHEMA, findings_text
 from meridian.application.development.service import (
     DevelopmentLocked,
     DevelopmentRefused,
@@ -40,7 +41,7 @@ from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService, Tag
 from meridian.application.tickets.service import TicketService
 
-BUILT = Tag("work", "coded", "waits for the review")
+BUILT = Tag("work", "coded", "waits for a slot for the review")
 LIMITS = {"code": Limits(time_cap_seconds=60.0, tool_calls=400, max_attempts=3)}
 
 
@@ -94,15 +95,35 @@ class Turn:
 type Script = Callable[[Turn], Awaitable[EngineTurn]]
 
 
+IDS = re.compile(r'"id": "([0-9a-f-]{36})"')
+
+
+def fix_answer(t: Turn, action: str = "fixed") -> EngineTurn:
+    """Each finding of the round's prompt fixed in one new commit, or disputed."""
+    sha = commit(t.cwd, "src/fix.py", "fix it") if action == "fixed" else ""
+    answers = [
+        {
+            "id": i,
+            "action": action,
+            "commit": sha[:7],
+            "evidence": "" if sha else "src/a.py:1 holds it",
+        }
+        for i in IDS.findall(t.prompt)
+    ]
+    return EngineTurn(True, {"answers": answers, "tests": []}, None, {"input_tokens": 10})
+
+
 async def good(t: Turn) -> EngineTurn:
     await t.hold()
+    if t.session.schema is FIX_SCHEMA:
+        return fix_answer(t)
     commit(t.cwd)
     return answer(t.proof)
 
 
 class FakeSession:
-    def __init__(self, engine: "FakeEngine", workspace: Workspace) -> None:
-        self.engine, self.workspace = engine, workspace
+    def __init__(self, engine: "FakeEngine", workspace: Workspace, schema: object = SCHEMA) -> None:
+        self.engine, self.workspace, self.schema = engine, workspace, schema
         self.wo = (workspace.cwd.parent / "brief.md").read_text().split(":", 1)[0][2:]
         self.tool_limit_reached = False
         self.lines: list[str] = []  # the refusals
@@ -129,23 +150,93 @@ class FakeSession:
 
 
 @dataclass
+class Ask:
+    """One reviewer turn: `kind` is "review", "re_review" or "answer"."""
+
+    kind: str
+    wo: str
+    profile: str
+    prompt: str
+    clone: Path
+
+    @property
+    def ids(self) -> list[str]:
+        """The finding ids of the prompt (a fix report names them again)."""
+        return list(dict.fromkeys(IDS.findall(self.prompt)))
+
+    def line(self, path: str, n: int = 1) -> str:
+        return (self.clone / path).read_text().splitlines()[n - 1]
+
+
+type Reviewing = Callable[[Ask], Awaitable[dict[str, object] | None]]
+
+
+async def clean_review(ask: Ask) -> dict[str, object] | None:
+    return None
+
+
+def default_review(ask: Ask) -> dict[str, object]:
+    """A clean review, each finding addressed, each dispute kept."""
+    if ask.kind == "review":
+        return {"spec": [], "findings": []}
+    if ask.kind == "re_review":
+        verdicts = [{"id": i, "verdict": "addressed", "note": "gone"} for i in ask.ids]
+        return {"verdicts": verdicts, "new": []}
+    return {"decision": "keep", "reason": "the defect stands"}
+
+
+class ReviewSession:
+    """A reviewer session (no workspace): its clone is the one source of its read tools."""
+
+    def __init__(self, engine: "FakeEngine", kw: dict[str, object]) -> None:
+        schema = kw["output_schema"]
+        self.kind = (
+            "review" if schema is REVIEW_SCHEMA
+            else "re_review" if schema is RE_REVIEW_SCHEMA else "answer"
+        )  # fmt: skip
+        tools = kw["tools"]
+        assert isinstance(tools, list) and kw.get("workspace") is None
+        [(clone, _)] = tools[0].handler.__self__.sources.values()
+        self.clone, self.profile = Path(clone), str(kw["profile"])
+        self.wo = (self.clone.parent / "brief.md").read_text().split(":", 1)[0][2:]
+        self.engine = engine
+        self.closed = False
+
+    async def turn(self, prompt: str) -> EngineTurn:
+        ask = Ask(self.kind, self.wo, self.profile, prompt, self.clone)
+        self.engine.asks.append(ask)
+        out = await self.engine.reviews.get(self.wo, clean_review)(ask)
+        return EngineTurn(True, out or default_review(ask), None, {"input_tokens": 5})
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+@dataclass
 class FakeEngine:
     scripts: dict[str, Script] = field(default_factory=dict)
+    reviews: dict[str, Reviewing] = field(default_factory=dict)
     gates: dict[str, asyncio.Event] = field(default_factory=dict)
     entered: dict[str, asyncio.Event] = field(default_factory=dict)
     opened: list[dict[str, object]] = field(default_factory=list)
     sessions: list[FakeSession] = field(default_factory=list)
+    asks: list[Ask] = field(default_factory=list)
     fail: Exception | None = None
 
-    async def open_session(self, **kw: object) -> FakeSession:
+    async def open_session(self, **kw: object) -> FakeSession | ReviewSession:
         if self.fail is not None:
             raise self.fail
-        workspace = kw["workspace"]
+        workspace = kw.get("workspace")
+        if workspace is None:
+            return ReviewSession(self, kw)
         assert isinstance(workspace, Workspace)
         self.opened.append(kw)
-        session = FakeSession(self, workspace)
+        session = FakeSession(self, workspace, kw["output_schema"])
         self.sessions.append(session)
         return session
+
+    def of_kind(self, wo: str) -> list[str]:
+        return [a.kind for a in self.asks if a.wo == wo]
 
     def capabilities(self, verb: str) -> object:
         raise NotImplementedError
@@ -209,6 +300,48 @@ async def ready(
 
 
 Make = Callable[..., DevelopmentService]
+ORIGIN = "https://portal.test"
+
+
+@dataclass
+class Host:
+    """The fake GitHub of the pull requests; numbers count from 1."""
+
+    opened: list[dict[str, str]] = field(default_factory=list)
+    pulls: dict[str, PullRequest] = field(default_factory=dict)
+
+    async def find_pull(self, owner: str, repo: str, branch: str) -> PullRequest | None:
+        return self.pulls.get(branch)
+
+    async def open_pull(
+        self, owner: str, repo: str, *, head: str, base: str, title: str, body: str
+    ) -> PullRequest:
+        self.opened.append({"repo": f"{owner}/{repo}", "head": head, "base": base, "body": body})
+        n = len(self.opened)
+        self.pulls[head] = PullRequest(n, f"https://github.com/{owner}/{repo}/pull/{n}")
+        return self.pulls[head]
+
+    def body(self, wo: str) -> str:
+        return next(o["body"] for o in self.opened if o["head"] == f"meridian/{wo.lower()}")
+
+
+@pytest.fixture
+def host() -> Host:
+    return Host()
+
+
+class CodingOnly:
+    """The store whose `take_waiting` leaves each `coded` run: a test of the coding session
+    ends at `coded`, with no review."""
+
+    def __init__(self, store: object) -> None:
+        self._store = store
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._store, name)
+
+    async def take_waiting(self, parallel: int) -> DevRunRow | None:
+        return await self._store.take_waiting(parallel, coded=False)  # type: ignore[attr-defined]
 
 
 @pytest.fixture
@@ -217,6 +350,7 @@ async def make(
     service: AuthoringService,  # noqa: F811
     tickets: TicketService,  # noqa: F811
     engine: FakeEngine,
+    host: Host,
     tmp_path: Path,
 ) -> AsyncIterator[Make]:
     made: list[DevelopmentService] = []
@@ -228,10 +362,12 @@ async def make(
         poll: float = 60.0,
         set_up: bool = True,
         store: object = meridian_store,
+        review: bool = False,
     ) -> DevelopmentService:
         dev = DevelopmentService(
-            store, service, tickets, TRACKERS, load_declaration(), engine,  # type: ignore[arg-type]
-            settings(tmp_path, parallel) if set_up else None, limits, poll_seconds=poll,
+            store if review else CodingOnly(store), service, tickets, TRACKERS,  # type: ignore[arg-type]
+            load_declaration(), engine, settings(tmp_path, parallel) if set_up else None,  # type: ignore[arg-type]
+            limits, poll_seconds=poll, hosts={"github.com": host}, portal_origin=ORIGIN,
         )  # fmt: skip
         made.append(dev)
         return dev
@@ -1146,3 +1282,340 @@ async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
         findings_text([f]),
     )  # fmt: skip
     assert s2.prompts[1].startswith("Meridian checked your answer")  # the repair turn
+
+
+# -- the review loop
+
+MILESTONES = ("coded", "review", "gate", "push", "pr_opened")
+
+
+def tool(bin_dir: Path, name: str, body: str) -> None:
+    path = bin_dir / name
+    path.write_text(f"#!/bin/sh\n{body}")
+    path.chmod(0o755)
+
+
+Tools = Callable[..., Path]
+
+
+@pytest.fixture
+def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tools:
+    """Fake `srt`, `gitleaks` and `semgrep` first on `PATH`. The fake `srt` runs in the run's
+    clone: it fails once for the work order `fail` and sleeps for the work order `hold`."""
+
+    def install(fail: str = "", hold: str = "") -> Path:
+        path = tmp_path / "bin"
+        path.mkdir(exist_ok=True)
+        srt = "wo=$(head -1 ../brief.md)\n"
+        if hold:
+            srt += f'case "$wo" in *"{hold}:"*) sleep 60;; esac\n'
+        if fail:
+            srt += (
+                f'case "$wo" in *"{fail}:"*) [ -f ../failed ] || '
+                '{ touch ../failed; echo "1 test failed"; exit 1; };; esac\n'
+            )
+        tool(path, "srt", srt + "exit 0\n")
+        tool(
+            path,
+            "gitleaks",
+            'while [ $# -gt 0 ]; do [ "$1" = --report-path ] && printf "[]" > "$2"; shift; done\n',
+        )
+        tool(path, "semgrep", 'printf \'{"results": [], "errors": []}\'\n')
+        monkeypatch.setenv("PATH", f"{path}{os.pathsep}{os.environ['PATH']}")
+        return path
+
+    return install
+
+
+def important(ask: Ask, severity: str = "important") -> dict[str, object]:
+    return {
+        "severity": severity, "path": "tests/test_it.py", "line": 1,
+        "quote": ask.line("tests/test_it.py"), "scenario": "S1 fails", "why": "wrong",
+    }  # fmt: skip
+
+
+def reviewing(**by_kind: dict[str, object]) -> Reviewing:
+    async def script(ask: Ask) -> dict[str, object] | None:
+        return by_kind.get(ask.kind)
+
+    return script
+
+
+def raising(severity: str = "important") -> Reviewing:
+    """A review with one finding on the first line of the coder's test."""
+
+    async def script(ask: Ask) -> dict[str, object] | None:
+        return (
+            {"spec": [], "findings": [important(ask, severity)]} if ask.kind == "review" else None
+        )
+
+    return script
+
+
+async def milestones(store: MeridianStore, run_id: UUID) -> list[str]:
+    return [k for k in await kinds(store, run_id) if k in MILESTONES]
+
+
+async def project_of(service: AuthoringService, document_id: UUID) -> UUID:  # noqa: F811
+    while (parent := (await service.document_view(document_id)).document.parent_id) is not None:
+        document_id = parent
+    return document_id
+
+
+async def run_wave(make: Make, ready: Integration, **kw: object) -> DevelopmentService:
+    dev = make(review=True, **kw)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    return dev
+
+
+async def test_a_clean_review_goes_through_the_gate_to_an_open_pr(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, tools: Tools, remotes: Path, service: AuthoringService,  # noqa: F811
+) -> None:  # fmt: skip
+    tools()
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.error, run.rounds_pre) == ("pr_open", None, 0)
+    assert await milestones(meridian_store, run.id) == list(MILESTONES)
+    pull = host.pulls[run.branch]
+    assert (run.pr_number, run.pr_url) == (pull.number, pull.url) and run.ended_at is not None
+    assert [o["head"] for o in host.opened].count(run.branch) == 1
+    assert run.reviewed_sha == run.head_sha == git(remotes / "api.git", "rev-parse", run.branch)
+    assert engine.of_kind(W1) == ["review"]
+    assert {a.profile for a in engine.asks} == {"opus"}  # one tier above `standard`
+    body = host.body(W1)
+    project = await project_of(service, ready.tdd)
+    assert f"In Meridian: {ORIGIN}/projects/{project}/plans" in body
+    assert "## Pre-PR review" in body and "Fix rounds: 0 of 5" in body
+    view = await view_of(dev, ready.tdd)
+    [row] = [r for r in view.runs if r.work_order == W1]
+    assert (row.tag, row.pr_url) == (Tag("work", "PR open", f"#{pull.number}"), pull.url)
+    assert view.running == 0
+
+
+async def test_an_important_finding_starts_a_round_and_the_re_review_closes_it(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    tools()
+    engine.reviews[W1] = raising()
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.severity, f.state, f.closed_sha) == (
+        "reviewer", "important", "fixed", run.head_sha,
+    )  # fmt: skip
+    assert engine.of_kind(W1) == ["review", "re_review"]
+    [re_review] = [a for a in engine.asks if a.wo == W1 and a.kind == "re_review"]
+    assert re_review.ids == [str(f.id)]
+    events = await meridian_store.dev_events(run.id)
+    [fix] = [e for e in events if e.kind == "fix"]
+    assert fix.detail["finding"] == str(f.id) and fix.detail["round"] == 1
+    assert [e.detail.get("round") for e in events if e.kind == "review"] == [None, 1]
+
+
+async def test_round_three_bumps_the_tier_and_the_cap_leaves_findings_open(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, tools: Tools,
+) -> None:  # fmt: skip
+    tools()
+
+    async def stays(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "review":
+            return {"spec": [], "findings": [important(ask)]}
+        verdicts = [{"id": i, "verdict": "not_addressed", "note": "still"} for i in ask.ids]
+        return {"verdicts": verdicts, "new": []}
+
+    engine.reviews[W1] = stays
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre, run.tier_now) == ("pr_open", 5, "complex")
+    [f] = await meridian_store.findings(run.id)
+    assert f.state == "open"
+    assert engine.of_kind(W1) == ["review", *["re_review"] * 5]
+    bumps = [
+        (e.detail["round"], e.detail["from"], e.detail["to"])
+        for e in await meridian_store.dev_events(run.id)
+        if e.kind == "tier_bump" and e.detail["from"] != e.detail["to"]
+    ]
+    assert bumps == [(3, "standard", "complex")]
+    body = host.body(W1)
+    assert "## Open findings" in body and "S1 fails" in body
+    assert "Fix rounds: 5 of 5" in body
+
+
+async def test_a_dispute_is_answered_once_and_is_not_a_round(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    tools()
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed") if t.session.schema is FIX_SCHEMA else await good(t)
+
+    engine.scripts[W1] = disputes
+    engine.reviews[W1] = raising()
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 0)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.state, f.dispute, f.answer) == (
+        "dispute_rejected", "src/a.py:1 holds it", "the defect stands",
+    )  # fmt: skip
+    assert engine.of_kind(W1) == ["review", "answer"]
+    trail = await kinds(meridian_store, run.id)
+    assert trail.count("dispute") == 1 and trail.count("dispute_answer") == 1
+    assert "fix" not in trail
+
+
+async def test_a_weakened_check_is_raised_by_code_and_its_dispute_goes_to_the_owner(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    tools()
+
+    async def silences(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            return fix_answer(t, "disputed")
+        (t.cwd / "src").mkdir(exist_ok=True)
+        (t.cwd / "src" / "app.py").write_text("import os  # noqa\n")
+        git(t.cwd, "add", "src/app.py")
+        return await good(t)
+
+    engine.scripts[W1] = silences
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 0)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.severity, f.state, f.path, f.line) == (
+        "weakened-check", "important", "disputed", "src/app.py", 1,
+    )  # fmt: skip
+    assert (f.dispute, f.answer) == ("src/a.py:1 holds it", None)
+    assert engine.of_kind(W1) == ["review"]  # no reviewer answers a finding of code
+    [review] = [a for a in engine.asks if a.wo == W1]
+    assert str(f.id) in review.prompt  # the reviewer knows it
+
+
+async def test_a_failing_gate_check_goes_into_the_loop_as_a_round(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    tools(fail=W1)
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.severity, f.state, f.closed_sha) == (
+        "gate:check", "important", "fixed", run.head_sha,
+    )  # fmt: skip
+    assert "1 test failed" in f.scenario
+    assert (await kinds(meridian_store, run.id)).count("gate") == 2
+    assert engine.of_kind(W1) == ["review", "re_review"]  # the fix diff is re-reviewed
+
+
+async def test_a_nit_never_starts_a_round(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, tools: Tools,
+) -> None:  # fmt: skip
+    tools()
+    engine.reviews[W1] = raising("nit")
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 0)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.severity, f.state) == ("nit", "open")
+    assert len(engine.of(W1)) == 1  # the coding session only
+    assert "- nit (tests/test_it.py:1): S1 fails" in host.body(W1)
+
+
+async def until(store: MeridianStore, tdd: UUID, want: dict[str, str]) -> None:
+    for _ in range(600):
+        if {r.work_order: r.state for r in await store.dev_runs(tdd)} == want:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"never {want}")
+
+
+async def test_a_restart_interrupts_review_fixing_and_gate_runs(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    tools(hold=W3)
+    never = asyncio.Event()
+
+    async def held_review(ask: Ask) -> dict[str, object] | None:
+        await never.wait()
+        return None
+
+    async def held_fix(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            await never.wait()
+        return await good(t)
+
+    engine.reviews |= {W1: held_review, W1B: raising()}
+    engine.scripts[W1B] = held_fix
+    dev = make(review=True, parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await until(meridian_store, ready.tdd, {W1: "review", W1B: "fixing", W3: "gate"})
+    view = await view_of(dev, ready.tdd)
+    assert {wo: tag for wo, (_, tag) in states(view).items() if wo in (W1, W1B, W3)} == {
+        W1: Tag("work", "review"),
+        W1B: Tag("work", "fixing", "round 1 of 5 · standard"),
+        W3: Tag("work", "gate", "the checks and the scans"),
+    }
+    assert view.running == 3
+    await dev.aclose()
+    for run in await meridian_store.dev_runs(ready.tdd):
+        assert (run.state, run.stop_reason) == ("interrupted", "Meridian stopped"), run.work_order
+
+
+async def test_start_again_after_a_review_re_reviews_the_new_commits(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, tmp_path: Path,
+) -> None:  # fmt: skip
+    tools()
+
+    async def no_fix(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            return EngineTurn(True, {"answers": [], "tests": []}, None, {})
+        return await good(t)
+
+    engine.scripts[W1] = no_fix
+    engine.reviews[W1] = raising()
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("failed", 1)
+    assert run.error is not None and run.error.startswith("The fix round 1 gave no answer")
+    [f] = await meridian_store.findings(run.id)
+    assert run.reviewed_sha is not None and f.state == "open"
+
+    del engine.scripts[W1]
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    assert engine.of_kind(W1) == ["review", "re_review"]  # no second full review
+    [re_review] = [a for a in engine.asks if a.wo == W1 and a.kind == "re_review"]
+    assert re_review.ids == [str(f.id)]
+    [f] = await meridian_store.findings(run.id)
+    assert f.state == "fixed"
+    brief = (tmp_path / "work" / "runs" / str(run.id) / "brief.md").read_text()
+    assert "## The findings still open" in brief and str(f.id) in brief
+
+
+async def test_a_missing_gate_tool_fails_the_run_with_its_line(
+    make: Make, ready: Integration, meridian_store: MeridianStore, tools: Tools,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    path = tools()
+    (path / "srt").unlink()
+    dirs = [d for d in os.environ["PATH"].split(os.pathsep) if not (Path(d) / "srt").exists()]
+    monkeypatch.setenv("PATH", os.pathsep.join(dirs))
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    line = "The gate needs srt: install it (see the RUNBOOK)"
+    assert (run.state, run.error) == ("failed", line)
+    assert (await kinds(meridian_store, run.id))[-1] == "failed"
+    assert states(await view_of(dev, ready.tdd))[W1] == ("failed", Tag("you", "failed", line))

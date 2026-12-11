@@ -26,6 +26,7 @@ from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.integrations.github import GitHubTracker
+from meridian.adapters.integrations.github_pulls import GitHubPulls
 from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
@@ -219,9 +220,12 @@ def _development(
     current = _engine(config, make_engine)
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
+    client = httpx.AsyncClient(timeout=30)  # the pull requests of every GitHub host
+    stack.push_async_callback(client.aclose)  # LIFO: after the runs end
+    hosts = {h: GitHubPulls(t, client) for h, t in config.trackers.items() if t.kind == "github"}
     development = DevelopmentService(
         store, service, tickets, config.trackers, declaration, current, config.development,
-        config.limits,
+        config.limits, hosts=hosts, portal_origin=config.portal_origin,
     )  # fmt: skip
 
     async def close(engine: ClosableEngine) -> None:
