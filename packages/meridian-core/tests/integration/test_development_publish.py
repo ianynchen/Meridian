@@ -199,7 +199,7 @@ def test_the_pr_body_has_the_parts_and_the_key() -> None:
         report={"summary": "Built it", "calls": ["Used a queue"], "tests": []},
         review="REVIEW-TEXT: 1 met, 1 not met",
         spec=[SpecEntry("REQ-1", True, "a.py:3", "ok"), SpecEntry("REQ-2", False, None, "no")],
-        open_findings=[finding],
+        findings=[finding],
         link="https://portal/projects/p/plans",
         run_id=run_id,
     )
@@ -209,6 +209,41 @@ def test_the_pr_body_has_the_parts_and_the_key() -> None:
         assert part in body
     assert "In Meridian: https://portal/projects/p/plans" in body
     assert body.rstrip().endswith(f"meridian-key: {run_id}")
+
+
+def test_the_pr_body_lists_each_finding_for_the_owner_with_its_dispute() -> None:
+    run_id = uuid4()
+
+    def row(
+        state: str, source: str = "reviewer", dispute: str | None = None,
+        answer: str | None = None, path: str | None = "a.py",
+    ) -> FindingRow:  # fmt: skip
+        return FindingRow(
+            id=uuid4(), run_id=run_id, stage="pre_pr", round=1, source=source,
+            severity="important", path=path, line=3 if path else None, quote=None,
+            scenario=f"S {state}", why="", detail={}, state=state,  # type: ignore[arg-type]
+            raised_sha=None, closed_sha=None, dispute=dispute, answer=answer,
+        )  # fmt: skip
+
+    body = pr_body(
+        order={"id": "WO-1", "title": "Build it"}, proof="- SC-1", report={}, review="R",
+        spec=[], link="https://portal/p", run_id=run_id,
+        findings=[
+            row("open", "gate:check", path=None), row("fixed"), row("dropped"),
+            row("disputed", "weakened-check", dispute="the test moved to /Users/bob/x"),
+            row("dispute_accepted", dispute="a.py:3 is dead", answer="agreed"),
+            row("dispute_rejected", dispute="a.py:3 holds it", answer="the defect stands"),
+        ],
+    )  # fmt: skip
+    section = body.split("## Open findings\n\n")[1].split("\n\nIn Meridian")[0]
+    assert section.splitlines() == [
+        "- important, open, gate:check: S open",
+        "- important, disputed, weakened-check at a.py:3: S disputed",
+        "  - Dispute: the test moved to <path>",
+        "- important, dispute_rejected, reviewer at a.py:3: S dispute_rejected",
+        "  - Dispute: a.py:3 holds it",
+        "  - Answer: the defect stands",
+    ]
 
 
 async def test_the_ticket_gets_the_pr_comment_and_moves_to_started(world: World) -> None:

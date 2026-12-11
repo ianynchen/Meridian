@@ -1471,6 +1471,43 @@ async def test_a_dispute_is_answered_once_and_is_not_a_round(
     assert "fix" not in trail
 
 
+async def test_a_dispute_with_a_new_commit_gets_a_re_review_of_that_commit(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    shas: list[str] = []
+
+    async def disputes_with_a_test(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            shas.append(commit(t.cwd, "tests/test_proof.py", "a test for the dispute"))
+            return fix_answer(t, "disputed")
+        return await good(t)
+
+    engine.scripts[W1] = disputes_with_a_test
+    engine.reviews[W1] = raising()
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 0)  # a dispute is not a round
+    assert engine.of_kind(W1) == ["review", "answer", "re_review"]
+    [re_review] = [a for a in engine.asks if a.wo == W1 and a.kind == "re_review"]
+    assert "a test for the dispute" in re_review.prompt
+    assert run.reviewed_sha == shas[0] == run.head_sha
+
+
+async def test_a_fixed_spec_finding_counts_its_entry_as_met_in_the_pr_body(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, tools: Tools,
+) -> None:  # fmt: skip
+    spec = [{"ref": "SC-9", "met": False, "where": None, "note": "no test"}]
+    engine.reviews[W1] = reviewing(review={"spec": spec, "findings": []})
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.detail["spec"], f.state, run.state) == ("SC-9", "fixed", "pr_open")
+    body = host.body(W1)
+    assert "- met SC-9: no test" in body and "Spec: 1 of 1 entries met." in body
+
+
 async def test_a_weakened_check_is_raised_by_code_and_its_dispute_goes_to_the_owner(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools,
@@ -1526,7 +1563,7 @@ async def test_a_nit_never_starts_a_round(
     [f] = await meridian_store.findings(run.id)
     assert (f.severity, f.state) == ("nit", "open")
     assert len(engine.of(W1)) == 1  # the coding session only
-    assert "- nit (tests/test_it.py:1): S1 fails" in host.body(W1)
+    assert "- nit, open, reviewer at tests/test_it.py:1: S1 fails" in host.body(W1)
 
 
 async def until(store: MeridianStore, tdd: UUID, want: dict[str, str]) -> None:
@@ -1601,6 +1638,34 @@ async def test_start_again_after_a_review_re_reviews_the_new_commits(
     assert f.state == "fixed"
     brief = (tmp_path / "work" / "runs" / str(run.id) / "brief.md").read_text()
     assert "## The findings still open" in brief and str(f.id) in brief
+
+
+async def test_start_again_after_a_gate_failure_runs_the_gate_before_a_round(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    tools(fail=W1)
+
+    async def no_fix(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            return EngineTurn(True, {"answers": [], "tests": []}, None, {})
+        return await good(t)
+
+    engine.scripts[W1] = no_fix
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("failed", 1)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.state) == ("gate:check", "open")
+
+    del engine.scripts[W1]
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)  # the gate passed: no round
+    [f] = await meridian_store.findings(run.id)
+    assert (f.state, f.closed_sha) == ("fixed", run.head_sha)
+    assert [s.schema is FIX_SCHEMA for s in engine.of(W1)] == [False, True, False]
 
 
 async def test_start_again_with_no_new_commit_and_no_finding_opens_no_reviewer(

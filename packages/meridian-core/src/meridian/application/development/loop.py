@@ -165,6 +165,11 @@ class ReviewLoop:
         )  # fmt: skip
         self._brief = await coder.read_brief()
         self._instructions = await self._ws.instructions(self._run)
+        # after Start again: an open gate finding waits for the gate, which checks it first
+        self._waiting = {
+            f.id for f in await self._store.findings(self._run.id)
+            if f.state == "open" and f.source.startswith("gate:")
+        }  # fmt: skip
         await self._review()
         while True:
             await self._fix_rounds()
@@ -234,11 +239,12 @@ class ReviewLoop:
                 await self._move("review", rounds_pre=n - 1)
             else:
                 await self._move("review")
-                assert run.reviewed_sha is not None  # step 1 set it
-                await self._re_review(
-                    [f for f in todo if f.id in fixed and f.source == "reviewer"],
-                    run.reviewed_sha, head, _text(coding.report),
-                )  # fmt: skip
+            assert run.reviewed_sha is not None  # step 1 set it
+            # also a round of disputes only: a dispute can come with a commit (a test)
+            await self._re_review(
+                [f for f in todo if f.id in fixed and f.source == "reviewer"],
+                run.reviewed_sha, head, _text(coding.report),
+            )  # fmt: skip
             await self._weakened(head)
 
     async def _gate(self) -> bool:
@@ -268,7 +274,7 @@ class ReviewLoop:
         if host is None:
             raise _Stop(f"No GitHub token for {name}")
         findings = await self._store.findings(run.id)
-        spec = await self._spec()
+        spec = await self._spec(findings)
         pushed = await publish(
             store=self._store, tickets=self._tickets, host=host, run=run, repo=self._repo,
             owner_repo=repo_path(self._repo.url), workspaces=self._ws, order=self._brief.order,
@@ -425,12 +431,14 @@ class ReviewLoop:
             if f.state == "open" and f.severity == "important" and f.id not in self._waiting
         ]  # fmt: skip
 
-    async def _spec(self) -> list[SpecEntry]:
-        """The spec entries of the last full review (also of an earlier drive of the run)."""
+    async def _spec(self, findings: Sequence[FindingRow]) -> list[SpecEntry]:
+        """The spec entries of the last full review (also of an earlier drive of the run). An
+        entry is met now when its spec finding is fixed or its dispute was accepted."""
+        done = {f.detail.get("spec") for f in findings if f.state in ("fixed", "dispute_accepted")}
         for e in reversed(await self._store.dev_events(self._run.id)):
             if e.kind == "review" and isinstance(entries := e.detail.get("entries"), list):
                 return [
-                    SpecEntry(str(x["ref"]), bool(x["met"]), cast("str | None", x["where"]), str(x["note"]))
+                    SpecEntry(str(x["ref"]), bool(x["met"]) or x["ref"] in done, cast("str | None", x["where"]), str(x["note"]))
                     for x in cast(list[dict[str, object]], entries)
                 ]  # fmt: skip
         return []

@@ -23,6 +23,9 @@ from meridian.application.tickets.service import TicketService
 
 log = logging.getLogger(__name__)
 
+#: The states that the owner reads in the PR body: open, or a dispute that waits on the owner.
+FOR_OWNER = ("open", "disputed", "dispute_rejected")
+
 REWRITE = NewFinding("gate:push", "important", "Commit on top; do not rewrite pushed commits")
 
 
@@ -37,11 +40,12 @@ def pr_body(
     report: Mapping[str, object],
     review: str,
     spec: Sequence[SpecEntry],
-    open_findings: Sequence[FindingRow],
+    findings: Sequence[FindingRow],
     link: str,
     run_id: UUID,
 ) -> str:
-    """The PR description. The agent's texts are cleaned; it ends with the key line."""
+    """The PR description. The agent's texts are cleaned; it ends with the key line. The open
+    findings are those in `FOR_OWNER`, each with its dispute and the reviewer's answer."""
     raw = report.get("calls")
     calls = [str(c) for c in raw] if isinstance(raw, list) else []
     goal = _text(order.get("goal") or "")
@@ -60,15 +64,20 @@ def pr_body(
     if spec:
         rows = (f"- {'met' if e.met else 'NOT MET'} {e.ref}: {_text(e.note)}" for e in spec)
         parts.append("## Spec coverage\n\n" + "\n".join(rows))
-    if open_findings:
-        rows = (
-            f"- {f.severity}{f' ({f.path}:{f.line})' if f.path and f.line else ''}: {_text(f.scenario)}"
-            for f in open_findings
-        )
-        parts.append("## Open findings\n\n" + "\n".join(rows))
+    if owner := [_finding(f) for f in findings if f.state in FOR_OWNER]:
+        parts.append("## Open findings\n\n" + "\n".join(owner))
     parts.append(f"In Meridian: {link}")
     parts.append(f"meridian-key: {run_id}")
     return "\n\n".join(parts) + "\n"
+
+
+def _finding(f: FindingRow) -> str:
+    place = f" at {_text(f.path)}:{f.line}" if f.path and f.line else ""
+    lines = [f"- {f.severity}, {f.state}, {_text(f.source)}{place}: {_text(f.scenario)}"]
+    lines += [
+        f"  - {k}: {_text(v)}" for k, v in (("Dispute", f.dispute), ("Answer", f.answer)) if v
+    ]
+    return "\n".join(lines)
 
 
 async def publish(
@@ -101,7 +110,7 @@ async def publish(
     if pull is None:
         body = pr_body(
             order=order, proof=proof, report=report, review=review, spec=spec,
-            open_findings=[f for f in findings if f.state == "open"], link=link, run_id=run.id,
+            findings=findings, link=link, run_id=run.id,
         )  # fmt: skip
         title = f"{_text(order.get('id', ''))}: {_text(order.get('title', ''))}"
         pull = await host.open_pull(
