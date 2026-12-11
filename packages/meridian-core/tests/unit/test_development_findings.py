@@ -1,0 +1,118 @@
+import pytest
+
+from meridian.application.development.findings import check_quotes, merge_same, weakened_checks
+from meridian.application.development.ports import NewFinding
+
+
+def _diff(
+    path: str,
+    added: list[tuple[int, str]] = (),  # type: ignore[assignment]
+    removed: list[tuple[int, str]] = (),  # type: ignore[assignment]
+    deleted: bool = False,
+) -> str:
+    """Text shaped as `git diff -U0 --no-renames` prints it: one hunk per changed line."""
+    out = [f"diff --git a/{path} b/{path}"]
+    if deleted:
+        out.append("deleted file mode 100644")
+    out += [
+        "index 1111111..2222222 100644",
+        f"--- a/{path}",
+        f"+++ {'/dev/null' if deleted else 'b/' + path}",
+    ]
+    for n, text in removed:
+        out += [f"@@ -{n} +{n - 1},0 @@", f"-{text}"]
+    for n, text in added:
+        out += [f"@@ -{n - 1},0 +{n} @@", f"+{text}"]
+    return "\n".join(out) + "\n"
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "@pytest.mark.skip(reason='x')", "@pytest.mark.xfail", "pytest.skip('x')",
+        "x = f()  # noqa: E501", "y = g()  # type: ignore[attr]", "// eslint-disable-next-line",
+        "// @ts-ignore", "it.skip('works', () => {})", "@unittest.skip('x')",
+    ],
+)  # fmt: skip
+def test_a_new_silence_is_a_finding(added: str) -> None:
+    [f] = weakened_checks(_diff("src/a.py", added=[(10, added)]), {})
+    assert (f.source, f.severity, f.path, f.line, f.quote) == (
+        "weakened-check",
+        "important",
+        "src/a.py",
+        10,
+        added,
+    )
+
+
+def test_a_deleted_test_function_and_file_are_findings() -> None:
+    [f] = weakened_checks(_diff("tests/test_a.py", removed=[(4, "def test_one():")]), {})
+    assert f.path == "tests/test_a.py" and "test_one" in f.scenario
+    [g] = weakened_checks(
+        _diff("tests/test_a.py", removed=[(1, "def test_one():")], deleted=True), {}
+    )
+    assert g.path == "tests/test_a.py" and "deleted" in g.scenario
+
+
+def test_a_test_moved_in_the_same_diff_is_not_a_finding() -> None:
+    diff = _diff("tests/test_a.py", removed=[(4, "def test_one():")]) + _diff(
+        "tests/test_b.py", added=[(1, "def test_one():")]
+    )
+    assert weakened_checks(diff, {}) == []
+
+
+def test_a_lower_fail_under_is_a_finding() -> None:
+    base = "[tool.coverage.report]\nfail_under = 90\n"
+    head = "[tool.coverage.report]\nfail_under = 80\n"
+    diff = _diff("pyproject.toml", added=[(2, "fail_under = 80")], removed=[(2, "fail_under = 90")])
+    found = weakened_checks(
+        diff, {("base", "pyproject.toml"): base, ("head", "pyproject.toml"): head}
+    )
+    assert sorted((f.line, f.quote) for f in found) == [
+        (2, "fail_under = 80"),
+        (2, "fail_under = 90"),
+    ]
+    assert all("tool.coverage.report" in f.scenario for f in found)
+
+
+def test_a_dependency_change_in_pyproject_is_not_a_finding() -> None:
+    head = '[project]\ndependencies = [\n  "a",\n]\n'
+    diff = _diff("pyproject.toml", added=[(3, '  "a",')])
+    assert weakened_checks(diff, {("head", "pyproject.toml"): head}) == []
+
+
+def test_any_change_under_workflows_or_to_claude_md_is_a_finding() -> None:
+    for path in (".github/workflows/ci.yml", "CLAUDE.md", "docs/AGENTS.md"):
+        [f] = weakened_checks(_diff(path, added=[(2, "x")]), {})
+        assert f.path == path and f.severity == "important"
+
+
+def test_a_line_that_was_already_silenced_is_not_new() -> None:
+    assert weakened_checks(_diff("src/a.py", removed=[(3, "x = f()  # noqa")]), {}) == []
+
+
+def test_the_quote_check_drops_a_wrong_path_line_or_quote() -> None:
+    lines = {("a.py", 3): "    return x\r"}
+    kept, dropped = check_quotes(
+        [
+            NewFinding("reviewer", "important", "s", path="a.py", line=3, quote="return x"),
+            NewFinding("reviewer", "important", "s", path="gone.py", line=1, quote="x"),
+            NewFinding("reviewer", "important", "s", path="a.py", line=99, quote="x"),
+            NewFinding("reviewer", "important", "s", path="a.py", line=3, quote="return y"),
+            NewFinding("reviewer", "important", "spec gap"),
+        ],
+        lambda p, n: lines.get((p, n)),
+    )
+    assert len(kept) == 2 and [r for _, r in dropped] == [
+        "gone.py:1 is not a line at the head",
+        "a.py:99 is not a line at the head",
+        "the quote does not match a.py:3",
+    ]
+
+
+def test_merge_same_keeps_one_per_place_and_source_class() -> None:
+    a = NewFinding("reviewer:x", "important", "s1", why="w1", path="a.py", line=1)
+    b = NewFinding("reviewer:y", "nit", "s2", why="w2", path="a.py", line=1)
+    c = NewFinding("weakened-check", "important", "s3", path="a.py", line=1)
+    [m1, m2] = merge_same([a, b, c])
+    assert m1.scenario == "s1" and m1.why == "w1\nw2" and m2 is c
