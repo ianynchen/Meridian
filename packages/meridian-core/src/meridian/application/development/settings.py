@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from meridian.application.docmodel.queue import Tier
+from meridian.application.docmodel.queue import TIERS, Tier
 
 #: The package registries that the check command of a repo needs: Python, npm, Maven and Gradle.
 #: The Gradle download moves to GitHub, and Gradle plugins come from plugins-artifacts (live check).
@@ -31,3 +31,13 @@ class DevelopmentSettings:
     coder: Mapping[Tier, str]
     parallel: int = 2
     allowed_domains: tuple[str, ...] = DEFAULT_DOMAINS
+
+
+def next_tier(tier: Tier) -> Tier:
+    """One tier up; `complex` stays `complex`."""
+    return TIERS[min(TIERS.index(tier) + 1, len(TIERS) - 1)]
+
+
+def reviewer_tier(tier: Tier) -> Tier:
+    """The reviewer is one tier above the coder, never below `standard` (Sonnet)."""
+    return max(next_tier(tier), "standard", key=TIERS.index)

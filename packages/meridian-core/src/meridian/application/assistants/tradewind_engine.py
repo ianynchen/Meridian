@@ -294,12 +294,15 @@ class TradewindEngine:
         verb: str | None = None,
         web: WebScope | None = None,
         workspace: Workspace | None = None,
+        profile: str | None = None,
     ) -> AgentSession:
         # A canonical UUID keeps the folder directly under the scratch folder.
         if str(uuid.UUID(session_id)) != session_id:
             raise ValueError(f"session_id must be a canonical UUID string: {session_id!r}")
         if workspace is not None and (tools or web is not None):
             raise ValueError("a session with a workspace takes no tools and no web")
+        if workspace is not None and profile is not None:
+            raise ValueError("a session with a workspace takes its profile from the workspace")
         limit = limits_for(self._settings.limits, verb).tool_calls
         if workspace is not None:
             return await self._open_workspace(
@@ -308,7 +311,7 @@ class TradewindEngine:
         web_options = _web_options(web, self.capabilities(verb or "default")) if web else {}
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
-        profile = self._settings.profile_for(verb)
+        profile = profile or self._settings.profile_for(verb)
         broker = AllowOnly({t.name for t in tools}, limit) if tools else None
         if broker is None:
             options = SessionOptions(
