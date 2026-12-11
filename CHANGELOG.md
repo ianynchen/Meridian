@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- A coding run can build a Maven repo (MERIDIAN-168). Java does not read the sandbox's
+  `HTTPS_PROXY`, so the agent's shell runs `java-proxy.sh` (`CLAUDE_ENV_FILE`) before each
+  command; it writes the proxy into the run's Gradle and Maven settings. The default
+  `allowed_domains` add `plugins-artifacts.gradle.org`, `github.com` and
+  `release-assets.githubusercontent.com` (the Gradle download and plugins). Gradle still needs
+  Tradewind's `allow_local_binding`.
 - A work order has a tier (MERIDIAN-152). Declaration v28: a work order of a plan has `tier`
   (`small`, `standard` or `complex`) and `tier_reason`. The plan agent gives them (`plan.md`
   version 5). A fix run gives them to a work order that it adds or changes.

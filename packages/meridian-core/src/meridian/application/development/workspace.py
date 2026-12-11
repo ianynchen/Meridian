@@ -35,6 +35,7 @@ _ALLOWED_KEYS = re.compile(
     r"|commit\.gpgsign"
 )
 _CHANGED = "The git settings of the clone changed."
+_JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,8 @@ class RunFolder:
     brief: Path
     report: Path
     record: Path  # the full documents, for an id that the brief names and does not show
-    #: The caches stay in the run folder, and git never asks for a password.
+    #: The caches stay in the run folder, git never asks for a password, and Java tools get the
+    #: sandbox's proxy.
     env: dict[str, str]
 
 
@@ -79,6 +81,7 @@ class Workspaces:
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
+                "CLAUDE_ENV_FILE": str(_JAVA_PROXY),  # Gradle and Maven get the sandbox proxy
             },
         )
 

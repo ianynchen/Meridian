@@ -838,6 +838,9 @@ def test_development_has_defaults(tmp_path: Path) -> None:
                 "repo.maven.apache.org",
                 "services.gradle.org",
                 "plugins.gradle.org",
+                "plugins-artifacts.gradle.org",
+                "github.com",
+                "release-assets.githubusercontent.com",
             ),
         )
     )

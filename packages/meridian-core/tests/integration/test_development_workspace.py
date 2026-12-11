@@ -79,7 +79,8 @@ async def test_prepare_makes_the_branch_base_and_identity(ws: Workspaces, origin
     assert (folder.repo / "a.txt").exists()
     assert not (folder.repo / ".git" / "objects" / "info" / "alternates").exists()
     assert folder.env["GIT_TERMINAL_PROMPT"] == "0"
-    assert all(str(folder.root) in v for k, v in folder.env.items() if k != "GIT_TERMINAL_PROMPT")
+    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE"}
+    assert all(str(folder.root) in v for k, v in folder.env.items() if k not in own)
     assert (ws._work_dir / "repos" / f"app-{str(repo.id)[:8]}.git").is_dir()
 
 
@@ -89,6 +90,43 @@ def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspac
     cache = folder.root / "cache"
     assert folder.env["UV_TOOL_DIR"] == str(cache / "uv-tools")
     assert folder.env["MAVEN_OPTS"] == f"-Dmaven.repo.local={cache / 'm2'}"
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> None:
+    # Java ignores HTTPS_PROXY, and its port and password are new in each session: the agent's
+    # shell runs CLAUDE_ENV_FILE before each command (live check: Gradle and Maven pass with it,
+    # fail without it)
+    if not shutil.which(shell):
+        pytest.skip(f"no {shell}")
+    folder = ws.folder(uuid4())
+    cache = folder.root / "cache"
+    env = {**folder.env, "PATH": os.environ["PATH"], "HTTPS_PROXY": "http://u:p4ss@127.0.0.1:51234"}
+    script = '. "$CLAUDE_ENV_FILE" && printf %s "$MAVEN_ARGS"'
+    done = subprocess.run(
+        [shell, "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+    assert done.stdout == f"-s {cache / 'm2-settings.xml'}"
+    assert done.stderr == ""
+    gradle = (cache / "gradle" / "gradle.properties").read_text().splitlines()
+    for line in ("https.proxyHost=127.0.0.1", "https.proxyPort=51234", "https.proxyUser=u",
+                 "https.proxyPassword=p4ss", "http.proxyHost=127.0.0.1",
+                 "jdk.http.auth.tunneling.disabledSchemes="):  # fmt: skip
+        assert f"systemProp.{line}" in gradle
+    maven = (cache / "m2-settings.xml").read_text()
+    https = "<protocol>https</protocol><host>127.0.0.1</host><port>51234</port>"
+    assert f"{https}<username>u</username><password>p4ss</password>" in maven
+    assert "<protocol>http</protocol>" in maven
+
+
+def test_without_a_proxy_the_env_file_does_nothing(ws: Workspaces) -> None:
+    folder = ws.folder(uuid4())
+    env = {**folder.env, "PATH": os.environ["PATH"]}
+    # it runs before each command of the agent: no output, no error
+    script = '. "$CLAUDE_ENV_FILE" && printf %s "${MAVEN_ARGS-unset}"'
+    done = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, check=True)
+    assert (done.stdout, done.stderr) == ("unset", "")
+    assert not (folder.root / "cache").exists()
 
 
 async def test_no_identity_fails(ws: Workspaces, origin: Path, owner_config: Path) -> None:
