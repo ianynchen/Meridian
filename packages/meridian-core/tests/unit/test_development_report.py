@@ -128,3 +128,29 @@ def test_clean_prose_keeps_an_api_path() -> None:
         "What does GET /orders/{id} return when <path> is gone?"
     )
     assert clean("feat: add /orders route", [ROOT], prose=True) == "feat: add /orders route"
+
+
+def test_each_problem_of_a_fix_answer() -> None:
+    from meridian.application.development.report import fix_problems
+
+    def ask(*entries: dict[str, str], state: CloneState = GOOD) -> list[str]:
+        return fix_problems(
+            {"answers": list(entries), "tests": []}, {"a", "b"}, {"c2", "c2full"}, state
+        )
+
+    ok_a = {"id": "a", "action": "fixed", "commit": "c2", "evidence": ""}
+    ok_b = {"id": "b", "action": "disputed", "commit": "", "evidence": "x.py:1 `y`"}
+    assert ask(ok_a, ok_b) == []
+    assert ask(ok_a) == ["`answers` has no entry for the finding b."]
+    assert ask(ok_a, ok_a, ok_b) == ["`answers` has two entries for the finding a."]
+    assert ask(ok_a, ok_b, {**ok_b, "id": "z"}) == [
+        "`answers` has an entry for z, which is not a finding of this round."
+    ]
+    assert ask({**ok_a, "commit": "c1"}, ok_b) == [
+        "The finding a is `fixed` with c1, which is not a commit of this round."
+    ]
+    assert ask(ok_a, {**ok_b, "evidence": " "}) == ["The finding b is `disputed` without evidence."]
+    dirty = CloneState(BRANCH, "c2", GOOD.commits, ("a.py",))
+    assert ask(ok_a, ok_b, state=dirty) == [
+        "These files are not committed: a.py. Commit the finished work or undo it."
+    ]

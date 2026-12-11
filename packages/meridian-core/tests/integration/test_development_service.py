@@ -22,7 +22,8 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn, Workspace
 from meridian.application.assistants.prompts import code_prompt, code_system
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.ports import DevRunRow
+from meridian.application.development.coding import CodingRun
+from meridian.application.development.ports import DevRunRow, FindingRow, NewEvent
 from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import SCHEMA
 from meridian.application.development.service import (
@@ -1020,3 +1021,94 @@ async def test_a_run_whose_work_order_left_the_plan_stops(
     assert (run.state, run.stop_reason) == ("stopped", "The work order left the plan")
     assert (await kinds(meridian_store, run.id))[-1] == "stopped"
     assert (await run_of(meridian_store, ready.tdd, W1)).state == "coded"
+
+
+# -- fix rounds
+
+
+def finding(run: DevRunRow) -> FindingRow:
+    return FindingRow(
+        uuid4(), run.id, "pre_pr", 1, "reviewer", "important", "src/a.py", 3, "x = 1",
+        "S1", "wrong", {}, "open", None, None, None, None,
+    )  # fmt: skip
+
+
+async def fixing(
+    make: Make, ready: Integration, engine: FakeEngine, store: MeridianStore,
+    service: AuthoringService, tickets: TicketService, tmp_path: Path, tier: str = "standard",  # noqa: F811
+) -> tuple[CodingRun, DevRunRow]:  # fmt: skip
+    """A coded run of W1 put in `fixing`, and the CodingRun that fixes it."""
+    dev = make()
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(store, ready.tdd, W1)
+    if tier != run.tier_now:
+        assert await store.change_run(
+            run.id, "coded", "coded", NewEvent("meridian", "tier_bump"), tier_now=tier
+        )
+    assert await store.change_run(run.id, "coded", "fixing", NewEvent("meridian", "fixing"))
+    run = await run_of(store, ready.tdd, W1)
+    read = await tickets.tickets_view(ready.tdd) and await tickets.read(ready.tdd)
+    assert read and read.found
+    repo = next(r for r in read.found[1] if r.id == run.repo_id)
+    assert dev._job is not None
+    coding = CodingRun(store, service, load_declaration(), run, repo, dev._job, state="fixing")
+    return coding, run
+
+
+def fixed_with_commit(sha: list[str], fid: list[UUID]) -> Script:
+    async def script(t: Turn) -> EngineTurn:
+        sha[:] = [commit(t.cwd, "src/a.py", "fix it")]
+        report = {
+            "answers": [
+                {"id": str(fid[0]), "action": "fixed", "commit": sha[0][:7], "evidence": ""}
+            ],
+            "tests": [],
+        }
+        return EngineTurn(True, report, None, {"input_tokens": 10})
+
+    return script
+
+
+@pytest.mark.parametrize(
+    "tier,profile,bump",
+    [
+        ("standard", "sonnet", "complex"),
+        ("small", "haiku", "standard"),
+        ("complex", "opus", "complex"),
+    ],
+)
+async def test_fix_rounds(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    service: AuthoringService, tickets: TicketService, tmp_path: Path,  # noqa: F811
+    tier: str, profile: str, bump: str,
+) -> None:  # fmt: skip
+    coding, run = await fixing(
+        make, ready, engine, meridian_store, service, tickets, tmp_path, tier
+    )
+    f = finding(run)
+    sha: list[str] = []
+    engine.scripts[W1] = fixed_with_commit(sha, [f.id])
+    n = len(engine.opened)
+    out = await coding.fix(1, [f])
+    assert out.failed is None and out.answers == {f.id: ("fixed", sha[0][:7])}
+    one = engine.opened[n]
+    assert one["session_id"] == run.session_id and one["verb"] == "code"
+    assert isinstance(one["workspace"], Workspace) and one["workspace"].profile == profile
+
+    sha.clear()
+    out = await coding.fix(3, [f])
+    assert out.failed is None
+    three = engine.opened[n + 1]
+    got = await run_of(meridian_store, ready.tdd, W1)
+    assert got.tier_now == bump and three["session_id"] == got.session_id != run.session_id
+    assert (
+        three["workspace"].profile
+        == {"small": "sonnet", "standard": "opus", "complex": "opus"}[tier]
+    )  # type: ignore[attr-defined]
+    [bump_event] = [
+        e
+        for e in await meridian_store.dev_events(run.id)
+        if e.kind == "tier_bump" and e.detail.get("round") == 3
+    ]
+    assert bump_event.detail == {"from": tier, "to": bump, "round": 3}

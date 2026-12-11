@@ -46,6 +46,39 @@ SCHEMA: dict[str, object] = {
         },
     },
 }
+FIX_SCHEMA: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["answers", "tests"],
+    "properties": {
+        "answers": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["id", "action", "commit", "evidence"],
+                "properties": {
+                    "id": _TEXT,
+                    "action": {"enum": ["fixed", "disputed"]},
+                    "commit": {
+                        "type": "string",
+                        "description": "The short SHA; empty if disputed.",
+                    },
+                    "evidence": {"type": "string", "description": "Empty if fixed."},
+                },
+            },
+        },
+        "tests": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["command", "result"],
+                "properties": {"command": _TEXT, "result": _TEXT},
+            },
+        },
+    },
+}
 _GAP_FIELDS = ("missing", "touches", "question")
 _SHOWN = 3  # the uncommitted files that a problem names
 
@@ -108,6 +141,44 @@ def report_problems(
                 problems.append(
                     f"The test file {path} of the scenario {scenario} is not in the last commit."
                 )
+    return problems
+
+
+def fix_problems(
+    answer: Mapping[str, object], ids: Collection[str], commits: Collection[str], state: CloneState
+) -> list[str]:
+    """What is wrong with a fix round's `answer`, one line each; [] when nothing is. `ids`:
+    the findings of the round; `commits`: the short and full SHAs since the round began."""
+    problems = []
+    entries = [e for e in _list(answer.get("answers")) if isinstance(e, Mapping)]
+    seen: set[str] = set()
+    for entry in entries:
+        fid = str(entry.get("id", ""))
+        if fid not in ids:
+            problems.append(
+                f"`answers` has an entry for {fid}, which is not a finding of this round."
+            )
+            continue
+        if fid in seen:
+            problems.append(f"`answers` has two entries for the finding {fid}.")
+            continue
+        seen.add(fid)
+        if entry.get("action") == "fixed":
+            sha = str(entry.get("commit", ""))
+            if sha not in commits:
+                problems.append(
+                    f"The finding {fid} is `fixed` with {sha or 'no commit'}, which is not a commit of this round."
+                )
+        elif not str(entry.get("evidence", "")).strip():
+            problems.append(f"The finding {fid} is `disputed` without evidence.")
+    problems += [f"`answers` has no entry for the finding {i}." for i in sorted(set(ids) - seen)]
+    if state.dirty:
+        shown = ", ".join(state.dirty[:_SHOWN])
+        more = len(state.dirty) - _SHOWN
+        problems.append(
+            f"These files are not committed: {shown}{f' and {more} more' if more > 0 else ''}."
+            " Commit the finished work or undo it."
+        )
     return problems
 
 

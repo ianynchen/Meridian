@@ -8,7 +8,7 @@ import contextlib
 import logging
 import os
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
@@ -16,20 +16,34 @@ from uuid import UUID, uuid4
 
 from meridian.application.assistants.budget import Limits, limits_for, over_token_cap
 from meridian.application.assistants.engine import AgentEngine, AgentSession, Workspace
-from meridian.application.assistants.prompts import code_prompt, code_system
+from meridian.application.assistants.prompts import (
+    code_fix_prompt,
+    code_fresh_prompt,
+    code_prompt,
+    code_system,
+)
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.brief import brief, record
-from meridian.application.development.ports import DevelopmentStore, DevRunRow, NewEvent
+from meridian.application.development.ports import (
+    DevelopmentStore,
+    DevRunRow,
+    FindingRow,
+    NewEvent,
+    RunState,
+)
 from meridian.application.development.report import (
+    FIX_SCHEMA,
     SCHEMA,
     clean,
+    fix_problems,
     gap_of,
     in_clone,
     report_problems,
     test_paths,
 )
-from meridian.application.development.settings import DevelopmentSettings
+from meridian.application.development.review import findings_text
+from meridian.application.development.settings import DevelopmentSettings, next_tier
 from meridian.application.development.workspace import CloneState, RunFolder, Workspaces
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.ports import RepoRow
@@ -45,6 +59,9 @@ HOME_DENY = (
     ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
 )  # fmt: skip
 _NO_ANSWER = "The low-level TDD has the answer."
+#: The fix rounds of a run; rounds 1 and 2 resume the coding session, the later ones are fresh.
+CAP = 5
+RESUMED = 2
 
 
 class RunGone(Exception):
@@ -72,6 +89,15 @@ class Outcome:
     gap: dict[str, str] | None = None
 
 
+@dataclass(frozen=True)
+class FixOutcome:
+    """The answer of a fix round: for each finding `fixed` with its commit or `disputed` with
+    its evidence; `failed` is one clean line when the round gave no valid answer."""
+
+    answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]]
+    failed: str | None
+
+
 def hide_of(folder: RunFolder) -> tuple[str, ...]:
     """The forms of the run folder that a text shows as `.`."""
     return (str(folder.root), os.path.realpath(folder.root))
@@ -90,6 +116,9 @@ def repair_prompt(problems: Sequence[str]) -> str:
     )
 
 
+type Check = Callable[[Mapping[str, object], CloneState], Awaitable[list[str]]]
+
+
 def _duration(seconds: float | None) -> str:
     if seconds is not None and seconds >= 60 and seconds % 60 == 0:
         return f"{seconds / 60:g} minutes"
@@ -105,6 +134,7 @@ class CodingRun:
         run: DevRunRow,
         repo: RepoRow,
         job: Job,
+        state: RunState = "coding",
     ) -> None:
         self._store = store
         self._authoring = authoring
@@ -116,7 +146,9 @@ class CodingRun:
         self._hide = hide_of(self._folder)
         self._profile = job.settings.coder[run.tier_now]
         self._actor = f"agent:{self._profile}"
+        self._state: RunState = state  # the state that `change_run` expects
         self._session: AgentSession | None = None
+        self._reopen: Callable[[], Awaitable[None]] = self._open_code
         self._shas: set[str] = set()  # the commits that have an event
         self._refused = 0  # the refusals of the session that have an event
         self.report: dict[str, object] | None = None
@@ -130,31 +162,43 @@ class CodingRun:
         proof, first = await self._files()
         events = await self._store.dev_events(self._run.id)
         self._shas = {e.sha for e in events if e.kind == "commit" and e.sha}
+        reason = await self._guarded(first, lambda r, st: self._problems(r, st, proof))
+        if reason is not None:
+            return self._failed(reason)
+        assert self.report is not None
+        gap = gap_of(self.report) if self.report.get("status") == "design_gap" else None
+        return Outcome("stopped" if gap else "coded", None, self.report, gap)
+
+    async def _guarded(self, first: str, check: Check) -> str | None:
+        """The turns of the session under the limits of the verb `code`: None when the agent
+        gave a report that `check` accepts (it is `self.report`), else the reason. Raises on an
+        error that is not the agent's; the session is closed in each case."""
         limits = limits_for(self._job.limits, VERB)
         # one cap for the whole session, all turns, as the other runs of Meridian have it
         cap = asyncio.timeout(limits.time_cap_seconds)
         try:
             async with cap:
-                return await self._turns(first, proof, limits)
+                return await self._turns(first, limits, check)
         except RunGone:
             raise  # the run is not this session's now: no write
         except Exception as error:
             await self._record_left()
             if isinstance(error, TimeoutError) and cap.expired():
-                return self._failed(
+                return (
                     f"The session reached its time limit of {_duration(limits.time_cap_seconds)}."
                 )
             raise
         finally:
             if self._session is not None:
                 await self._session.close()
+                self._session = None  # a next round opens its own
             logger.info("coding run %s: usage %s", self._run.id, self.usage)
 
-    async def _turns(self, first: str, proof: Sequence[str], limits: Limits) -> Outcome:
+    async def _turns(self, first: str, limits: Limits, check: Check) -> str | None:
         prompt, reason = first, "The session gave no report."
         for _ in attempt_numbers(limits.max_attempts):
             if self._session is None:
-                await self._open()
+                await self._reopen()
             session = self._session
             assert session is not None
             turn = await session.turn(prompt)
@@ -163,9 +207,7 @@ class CodingRun:
             if turn.structured_output is not None:
                 self.report = dict(turn.structured_output)
             if session.tool_limit_reached:
-                return self._failed(
-                    f"The session reached its limit of {limits.tool_calls} tool calls."
-                )
+                return f"The session reached its limit of {limits.tool_calls} tool calls."
             if not turn.ok or turn.structured_output is None:
                 why = turn.reason or "no structured output"
                 reason = f"The session gave no report: {why}"
@@ -178,30 +220,33 @@ class CodingRun:
                 )
             else:
                 assert self.report is not None
-                problems = await self._problems(self.report, state, proof)
+                problems = await check(self.report, state)
                 if not problems:
-                    gap = gap_of(self.report) if self.report.get("status") == "design_gap" else None
-                    return Outcome("stopped" if gap else "coded", None, self.report, gap)
+                    return None
                 reason = f"The agent's report has a problem: {problems[0]}"
                 prompt = repair_prompt(problems)
             if (over := over_token_cap(self.usage, limits)) is not None:
                 reason = f"The session reached its token limit: {over}."
                 break
-        return self._failed(reason)
+        return reason
 
     def _failed(self, reason: str) -> Outcome:
         return Outcome("failed", clean(reason, self._hide), self.report)
 
-    async def _open(self) -> None:
-        run, folder, ws = self._run, self._folder, self._job.workspaces
+    async def _open_code(self) -> None:
+        run = self._run
         session_id = str(uuid4())
         started = NewEvent(
             "meridian", "started", sha=run.base_sha,
             detail={"session": session_id, "tier": run.tier_now, "profile": self._profile},
         )  # fmt: skip
-        if not await self._store.change_run(
-            run.id, "coding", "coding", started, base_sha=run.base_sha, session_id=session_id
-        ):
+        await self._open(session_id, SCHEMA, started, base_sha=run.base_sha, session_id=session_id)
+
+    async def _open(
+        self, sid: str, schema: dict[str, object], event: NewEvent, **fields: object
+    ) -> None:
+        run, folder, ws = self._run, self._folder, self._job.workspaces
+        if not await self._store.change_run(run.id, self._state, self._state, event, **fields):
             raise RunGone
         home = Path.home()
         workspace = Workspace(
@@ -215,13 +260,72 @@ class CodingRun:
             local_binding=await ws.uses_gradle(run),
         )
         self._session = await self._job.engine.open_session(
-            session_id=session_id,
+            session_id=sid,
             system_prompt=code_system(),
-            output_schema=SCHEMA,
+            output_schema=schema,
             verb=VERB,
             workspace=workspace,
         )
         self._refused = 0
+
+    async def fix(self, round: int, findings: Sequence[FindingRow]) -> FixOutcome:
+        """One fix round: rounds 1 and 2 resume the coding session; later rounds go one tier up
+        (`complex` stays) in a fresh session. The run is `fixing`."""
+        run, folder = self._run, self._folder
+        self._shas = {
+            e.sha for e in await self._store.dev_events(run.id) if e.kind == "commit" and e.sha
+        }
+        self.report = None
+        start = (await self._job.workspaces.state(run)).head
+        text, ids = findings_text(findings), {str(f.id) for f in findings}
+        sid = run.session_id
+        if round <= RESUMED:
+            prompt = code_fix_prompt(round, CAP, text)
+        else:
+            old, new = run.tier_now, next_tier(run.tier_now)
+            sid = str(uuid4())
+            event = NewEvent(
+                "meridian", "tier_bump", detail={"from": old, "to": new, "round": round}
+            )
+            if not await self._store.change_run(
+                run.id, "fixing", "fixing", event, tier_now=new, session_id=sid
+            ):
+                raise RunGone
+            self._run = run = replace(run, tier_now=new, session_id=sid)
+            self._profile = self._job.settings.coder[new]
+            self._actor = f"agent:{self._profile}"
+            prompt = code_fresh_prompt(
+                round, round, CAP, str(folder.brief), str(folder.report), run.base_sha or "", text
+            )
+        assert sid is not None
+
+        async def reopen() -> None:
+            detail = {
+                "session": sid,
+                "tier": run.tier_now,
+                "profile": self._profile,
+                "round": round,
+            }
+            await self._open(sid, FIX_SCHEMA, NewEvent("meridian", "started", detail=detail))
+
+        self._reopen = reopen
+
+        async def check(answer: Mapping[str, object], state: CloneState) -> list[str]:
+            shas = [c for c, _ in state.commits]
+            new_shas = shas[shas.index(start) + 1 :] if start in shas else shas
+            known = {x for c in new_shas for x in (c, *(c[:n] for n in range(7, len(c))))}
+            return fix_problems(answer, ids, known, state)
+
+        reason = await self._guarded(prompt, check)
+        if reason is not None or self.report is None:
+            return FixOutcome({}, clean(reason or "The session gave no report.", self._hide))
+        answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]] = {}
+        for e in self.report["answers"]:
+            fixed = e["action"] == "fixed"
+            answers[UUID(e["id"])] = (
+                ("fixed", e["commit"]) if fixed else ("disputed", e["evidence"])
+            )
+        return FixOutcome(answers, None)
 
     async def _problems(
         self, report: Mapping[str, object], state: CloneState, proof: Sequence[str]
@@ -246,7 +350,7 @@ class CodingRun:
                 self._actor, "commit", sha=sha,
                 detail={"subject": clean(subject, self._hide, prose=True)},
             )  # fmt: skip
-            await self._store.change_run(run.id, "coding", "coding", event, head_sha=sha)
+            await self._store.change_run(run.id, self._state, self._state, event, head_sha=sha)
             self._shas.add(sha)
         if self._session is not None:
             lines = await self._session.refusals()
