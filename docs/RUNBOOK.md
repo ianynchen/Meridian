@@ -1886,10 +1886,15 @@ complex = "opus"
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
   control is off, and the API answers 409 "The run has started".
 
-- The gate needs four tools on the machine of `meridian serve`: `srt`
-  (`npm install -g @anthropic-ai/sandbox-runtime`), `gitleaks` and `semgrep`
-  (`brew install gitleaks semgrep`), and `pip-audit` (`uv tool install pip-audit`). A tool that
-  is missing fails the run with "The gate needs <tool>: install it (see the RUNBOOK)".
+- The gate needs these tools on the machine of `meridian serve`:
+  - always: `gitleaks` and `semgrep` (`brew install gitleaks semgrep`);
+  - when the repo has a check command or the plan has checks: `srt`
+    (`npm install -g @anthropic-ai/sandbox-runtime`);
+  - only for a repo with `uv.lock`: `uv` and `pip-audit` (`uv tool install pip-audit`);
+  - only for a repo with `package-lock.json`: `npm`.
+
+  A tool that is missing fails the run with "The gate needs <tool>: install it (see the
+  RUNBOOK)".
 
 ### The review, the fix loop and the gate
 
@@ -1900,8 +1905,8 @@ runs one tier above the start tier (once). A finding that the coder disputes goe
 reviewer, or to you when the finding is about the code itself.
 
 When no finding is open, the gate runs. It runs the check command of the repo, then the
-scanners: `gitleaks` (secrets), `semgrep` (code patterns) and `pip-audit` (known bad
-dependencies). The scanners ignore the repo's own `.gitleaks.toml`, `.gitleaksignore` and
+scanners: `gitleaks` (secrets), `semgrep` (code patterns), and `pip-audit` or `npm audit`
+(known bad dependencies, for a repo with `uv.lock` or `package-lock.json`). The scanners ignore the repo's own `.gitleaks.toml`, `.gitleaksignore` and
 `nosemgrep` comments. A change to those files is a weakened-check finding. A clean gate pushes
 the branch and opens the pull request.
 
@@ -1934,8 +1939,8 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | waiting | All slots are full (`parallel`), or development is paused | Nothing. Resume, if it is paused |
 | coding | The agent works. The page shows the tier, the profile, the minutes and the commits | Nothing |
 | coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
-| review | The reviewer reads the change. The page shows the round | Nothing |
-| fixing | The coder fixes the findings. The page shows the round, the tier and the minutes | Nothing |
+| review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
+| fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round) | Nothing |
 | gate | The check command and the scans run | Nothing |
 | pr_open | The pull request is open. The page shows its number as a link | Read and merge the PR on GitHub. The run stays `pr_open` until MERIDIAN-155, also when its work order leaves the plan |
 | stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again" |
