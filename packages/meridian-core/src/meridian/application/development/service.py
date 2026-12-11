@@ -654,14 +654,16 @@ class DevelopmentService:
         return f"{self._origin}/projects/{project}/plans"
 
     async def _close(self, run: DevRunRow, job: Job, end: LoopOutcome) -> None:
-        """The loop's last state change: `pr_open` with its `pr_opened` event, or `failed`."""
-        fields: dict[str, object] = {"ended_at": _now()}
+        """The loop's last state change: `pr_open` with its `pr_opened` event, or `failed`. A run
+        with an open PR has not ended: its `ended_at` (of the coding session) is cleared."""
         if end.pull is not None and end.opened is not None:
             event = end.opened
-            fields |= {"pr_number": end.pull.number, "pr_url": end.pull.url}
+            fields: dict[str, object] = {
+                "ended_at": None, "pr_number": end.pull.number, "pr_url": end.pull.url,
+            }  # fmt: skip
         else:
             event = NewEvent("meridian", "failed", detail={"reason": end.reason})
-            fields["error"] = end.reason
+            fields = {"ended_at": _now(), "error": end.reason}
         await self._write(run, end.expect, end.state, event, fields)
 
     async def _code(self, run: DevRunRow, job: Job) -> Outcome | None:

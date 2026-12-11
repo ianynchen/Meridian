@@ -248,7 +248,8 @@ class _Gate:
             path, line, rule = result["path"], result["start"]["line"], result["check_id"]
             if path not in texts:  # semgrep's own `lines` needs a login
                 text = await self.ws.text_at(self.run, ref, path)
-                texts[path] = text.splitlines() if text else []
+                lines = (text or "").split("\n")  # as git numbers lines: not splitlines()
+                texts[path] = lines[:-1] if lines[-1] == "" else lines
             quote = texts[path][line - 1] if 0 < line <= len(texts[path]) else None
             message = result.get("extra", {}).get("message", "")
             finding = NewFinding(

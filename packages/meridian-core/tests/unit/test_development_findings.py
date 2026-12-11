@@ -132,3 +132,18 @@ def test_merge_same_keeps_findings_without_a_place() -> None:
     a = NewFinding("reviewer", "important", "gap one")
     b = NewFinding("reviewer", "nit", "gap two")
     assert merge_same([a, b]) == [a, b]
+
+
+def test_a_form_feed_in_a_line_does_not_move_the_line_numbers() -> None:
+    # str.splitlines() also splits at \x0c (and \x85, \u2028, a lone \r); git does not
+    diff = (
+        "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n"
+        "@@ -0,0 +1,2 @@\n+s = '\x0c+'\n+y = 1  # noqa\n"
+    )
+    [f] = weakened_checks(diff, {})
+    assert (f.line, f.quote) == (2, "y = 1  # noqa")
+    head = "a = 1\x0c\n[tool.ruff]\n"
+    [g] = weakened_checks(
+        _diff("pyproject.toml", added=[(2, "[tool.ruff]")]), {("head", "pyproject.toml"): head}
+    )
+    assert g.line == 2 and "in [tool.ruff]" in g.scenario

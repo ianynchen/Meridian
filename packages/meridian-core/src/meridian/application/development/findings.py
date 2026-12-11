@@ -50,7 +50,7 @@ def _parse(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
     files: list[tuple[str, bool, list[tuple[str, int, str]]]] = []
     old = new = 0
     in_hunk = False
-    for raw in diff.splitlines():
+    for raw in diff.split("\n"):  # not splitlines(): a form feed in a line is no new line
         if raw.startswith("diff --git "):
             files.append((raw.rsplit(" b/", 1)[-1], False, []))
             in_hunk = False
@@ -71,7 +71,7 @@ def _parse(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
 
 def _section(text: str, line: int) -> str:
     name = ""
-    for t in text.splitlines()[:line]:
+    for t in text.split("\n")[:line]:
         if m := re.match(r"^\s*\[+([^\]]+)\]+", t):
             name = m[1].strip()
     return name
@@ -119,9 +119,7 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
                     n,
                     text.strip(),
                 )
-            elif sign == "+" and _SILENCES.search(text):
-                m = _SILENCES.search(text)
-                assert m
+            elif sign == "+" and (m := _SILENCES.search(text)):
                 add(path, f'a new "{m[0].strip()}" silences a check at {path}:{n}', n, text.strip())
             elif (
                 sign == "-"

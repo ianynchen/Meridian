@@ -365,6 +365,17 @@ async def test_a_semgrep_result_has_its_place_and_quote_from_the_head(
     assert not any(f.severity == "important" and f.path == "old.py" for f in result.findings)
 
 
+async def test_a_semgrep_quote_is_the_line_that_git_numbers(
+    ws: Workspaces, origin: Path, bin_dir: Path
+) -> None:
+    result = {"check_id": "r", "path": "new.py", "start": {"line": 2}, "extra": {"message": "m"}}
+    tool(bin_dir, "semgrep", f"printf '%s' '{json.dumps({'results': [result], 'errors': []})}'\n")
+    run = await start(ws, origin)
+    commit(ws.folder(run.id).repo, {"new.py": "page = 1\x0c two\nz = eval(x)\n"})
+    [f] = (await gate(ws, run)).findings
+    assert (f.path, f.line, f.quote) == ("new.py", 2, "z = eval(x)")
+
+
 async def test_under_the_real_srt_a_check_writes_the_clone_and_never_reads_home_secrets(
     ws: Workspaces, origin: Path, bin_dir: Path
 ) -> None:

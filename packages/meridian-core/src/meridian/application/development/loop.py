@@ -99,6 +99,20 @@ def _key(f: NewFinding | FindingRow) -> tuple[object, ...]:
     return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
 
 
+def _keyed[F: (NewFinding, FindingRow)](
+    findings: Sequence[F],
+) -> list[tuple[tuple[object, ...], F]]:
+    """Each finding with its key and its count among equal keys: two equal lines in one file
+    (two `# noqa` lines) are two findings, and a moved line still keeps its finding."""
+    seen: Counter[tuple[object, ...]] = Counter()
+    out: list[tuple[tuple[object, ...], F]] = []
+    for f in findings:
+        key: tuple[object, ...] = _key(f)
+        seen[key] += 1
+        out.append(((*key, seen[key]), f))
+    return out
+
+
 class ReviewLoop:
     def __init__(
         self,
@@ -203,13 +217,16 @@ class ReviewLoop:
         ]  # fmt: skip
         package = await self._ws.package(run, run.base_sha, head, limit=self._prompt_chars)
         review = await (await self._reviewer()).review(_text(run.report), known, package)
-        kept, dropped = check_quotes(review.findings, await self._lines(review.findings, head))
-        kept = merge_same(kept + spec_findings(Review(review.spec, kept)))
-        await self._add_reviewers(kept, dropped, head)
         spec = [
-            replace(e, where=e.where and self._clean(e.where), note=self._clean(e.note))
+            replace(
+                e, ref=self._clean(e.ref), where=e.where and self._clean(e.where),
+                note=self._clean(e.note),
+            )
             for e in review.spec
-        ]
+        ]  # fmt: skip
+        kept, dropped = check_quotes(review.findings, await self._lines(review.findings, head))
+        kept = merge_same(kept + spec_findings(Review(spec, kept)))
+        await self._add_reviewers(kept, dropped, head)
         unmet = [e.ref for e in spec if not e.met]
         detail = {
             "spec": {"met": len(spec) - len(unmet), "not_met": len(unmet)}, "unmet": unmet,
@@ -364,12 +381,13 @@ class ReviewLoop:
         fixed; a known one is not added again. Returns the new ones."""
         rows = [f for f in await self._store.findings(self._run.id) if own(f.source)]
         self._waiting -= {f.id for f in rows}
-        now = {_key(f) for f in found}
-        for f in rows:
-            if f.state == "open" and _key(f) not in now:
+        now = {k for k, _ in _keyed(found)}
+        live = _keyed([f for f in rows if f.state in _KNOWN])
+        for k, f in live:
+            if f.state == "open" and k not in now:
                 await self._store.set_finding(f.id, "fixed", closed_sha=head)
-        known = {_key(f) for f in rows if f.state in _KNOWN}
-        new = list({_key(f): f for f in found if _key(f) not in known}.values())
+        known = {k for k, _ in live}
+        new = [f for k, f in _keyed(found) if k not in known]
         if new:
             await self._store.add_findings(
                 self._run.id, new, round=self._rounds, sha=head, actor="meridian"
@@ -380,7 +398,17 @@ class ReviewLoop:
         self, kept: Sequence[NewFinding], dropped: Sequence[tuple[NewFinding, str]], head: str
     ) -> None:
         """The reviewer's findings, cleaned; a dropped one is stored `dropped` with its reason."""
-        rows = [*kept, *(replace(f, detail={**f.detail, "dropped": why}) for f, why in dropped)]
+        # a dropped finding's place is the agent's text, not a line of the clone
+        rows = [
+            *kept,
+            *(
+                replace(
+                    f, path=f.path and self._clean(f.path), quote=f.quote and self._clean(f.quote),
+                    detail={**f.detail, "dropped": self._clean(why)},
+                )
+                for f, why in dropped
+            ),
+        ]  # fmt: skip
         rows = [replace(f, scenario=self._clean(f.scenario), why=self._clean(f.why)) for f in rows]
         added = await self._store.add_findings(
             self._run.id, rows, round=self._rounds, sha=head, actor=self._reviewer_actor

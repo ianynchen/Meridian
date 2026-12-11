@@ -469,7 +469,7 @@ async def test_remote_commit_without_origin_or_ref_raises(tmp_path: Path) -> Non
         await remote_commit(work, "main")
 
 
-def testsource_lines_name_the_remote_and_the_stale_fetch() -> None:
+def test_source_lines_name_the_remote_and_the_stale_fetch() -> None:
     reads = SourceReads(
         {"a": (Path("/a"), "c1"), "b": (Path("/b"), "c2")},
         {"a": "github.com/o/a", "b": "github.com/o/b"},
