@@ -628,6 +628,15 @@ async def test_a_workspace_session_gets_the_tools_and_the_limits_of_its_run(
     assert not (tmp_path / "scratch").exists()
 
 
+async def test_a_gradle_workspace_gets_local_binding(tmp_path: Path) -> None:
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    await _coding_session(engine, dataclasses.replace(_workspace(tmp_path), local_binding=True))
+    (_, options) = fake.ensured[0]
+    assert options.builtin.allow_local_binding is True
+
+
 async def test_a_workspace_session_has_the_six_tools_up_to_the_cap_of_code(
     tmp_path: Path,
 ) -> None:

@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -79,7 +80,8 @@ async def test_prepare_makes_the_branch_base_and_identity(ws: Workspaces, origin
     assert (folder.repo / "a.txt").exists()
     assert not (folder.repo / ".git" / "objects" / "info" / "alternates").exists()
     assert folder.env["GIT_TERMINAL_PROMPT"] == "0"
-    assert all(str(folder.root) in v for k, v in folder.env.items() if k != "GIT_TERMINAL_PROMPT")
+    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE"}
+    assert all(str(folder.root) in v for k, v in folder.env.items() if k not in own)
     assert (ws._work_dir / "repos" / f"app-{str(repo.id)[:8]}.git").is_dir()
 
 
@@ -89,6 +91,43 @@ def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspac
     cache = folder.root / "cache"
     assert folder.env["UV_TOOL_DIR"] == str(cache / "uv-tools")
     assert folder.env["MAVEN_OPTS"] == f"-Dmaven.repo.local={cache / 'm2'}"
+
+
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> None:
+    # Java ignores HTTPS_PROXY, and its port and password are new in each session: the agent's
+    # shell runs CLAUDE_ENV_FILE before each command (live check: Gradle and Maven pass with it,
+    # fail without it)
+    if not shutil.which(shell):
+        pytest.skip(f"no {shell}")
+    folder = ws.folder(uuid4())
+    cache = folder.root / "cache"
+    env = {**folder.env, "PATH": os.environ["PATH"], "HTTPS_PROXY": "http://u:p4ss@127.0.0.1:51234"}
+    script = '. "$CLAUDE_ENV_FILE" && printf %s "$MAVEN_ARGS"'
+    done = subprocess.run(
+        [shell, "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+    assert done.stdout == f"-s {cache / 'm2-settings.xml'}"
+    assert done.stderr == ""
+    gradle = (cache / "gradle" / "gradle.properties").read_text().splitlines()
+    for line in ("https.proxyHost=127.0.0.1", "https.proxyPort=51234", "https.proxyUser=u",
+                 "https.proxyPassword=p4ss", "http.proxyHost=127.0.0.1",
+                 "jdk.http.auth.tunneling.disabledSchemes="):  # fmt: skip
+        assert f"systemProp.{line}" in gradle
+    maven = (cache / "m2-settings.xml").read_text()
+    https = "<protocol>https</protocol><host>127.0.0.1</host><port>51234</port>"
+    assert f"{https}<username>u</username><password>p4ss</password>" in maven
+    assert "<protocol>http</protocol>" in maven
+
+
+def test_without_a_proxy_the_env_file_does_nothing(ws: Workspaces) -> None:
+    folder = ws.folder(uuid4())
+    env = {**folder.env, "PATH": os.environ["PATH"]}
+    # it runs before each command of the agent: no output, no error
+    script = '. "$CLAUDE_ENV_FILE" && printf %s "${MAVEN_ARGS-unset}"'
+    done = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, check=True)
+    assert (done.stdout, done.stderr) == ("unset", "")
+    assert not (folder.root / "cache").exists()
 
 
 async def test_no_identity_fails(ws: Workspaces, origin: Path, owner_config: Path) -> None:
@@ -144,14 +183,65 @@ async def test_a_failed_fetch_leaves_no_clone_and_no_path(
     assert not (ws.folder(run.id).root / "repo.tmp").exists()
 
 
-async def test_a_cancel_leaves_no_clone(ws: Workspaces, origin: Path) -> None:
+@pytest.mark.parametrize(
+    ("name", "gradle"),
+    [("gradlew", True), ("build.gradle.kts", True), ("settings.gradle", True),
+     ("pom.xml", False), ("sub/build.gradle", False)],
+)  # fmt: skip
+async def test_a_gradle_repo_is_one_with_gradle_at_its_root(
+    ws: Workspaces, origin: Path, name: str, gradle: bool
+) -> None:
+    # owner ruling (MERIDIAN-168): only a Gradle repo gets local binding, which also opens every
+    # local port of the machine to the agent
+    (origin / name).parent.mkdir(parents=True, exist_ok=True)
+    (origin / name).write_text("x\n")
+    sh(origin, "add", ".")
+    sh(origin, "commit", "-q", "-m", "build")
+    repo = make_repo(origin)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    assert await ws.uses_gradle(run) is gradle
+
+
+async def test_a_gradle_file_that_the_agent_commits_gives_no_local_binding(
+    ws: Workspaces, origin: Path
+) -> None:
+    # the repo's own content decides, never a commit of the agent (a later session would get it)
+    repo = make_repo(origin)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone = ws.folder(run.id).repo
+    (clone / "gradlew").write_text("x\n")
+    sh(clone, "add", "gradlew")
+    sh(clone, "commit", "-q", "-m", "gradle")
+    assert await ws.uses_gradle(run) is False
+
+
+async def test_a_cancel_leaves_no_clone(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the cancel comes at a known step (the clone is made, not yet in place): a fixed sleep let
+    # a fast machine finish `prepare` first
     repo, run = make_repo(origin), make_run(make_repo(origin))
+    at_checkout = asyncio.Event()
+    real = ws._git
+
+    async def git(cwd: Path | None, *args: str, **kwargs: Any) -> str:
+        if args[0] == "checkout":
+            at_checkout.set()
+            await asyncio.Event().wait()
+        return await real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(ws, "_git", git)
     task = asyncio.create_task(ws.prepare(run, repo))
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(at_checkout.wait(), 30)  # a failure before checkout fails fast
+    folder = ws.folder(run.id)
+    assert (folder.root / "repo.tmp").exists()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert not ws.folder(run.id).repo.exists()
+    assert not folder.repo.exists()
+    assert not (folder.root / "repo.tmp").exists()
 
 
 async def test_agent_written_hooks_and_config_never_run(ws: Workspaces, origin: Path) -> None:

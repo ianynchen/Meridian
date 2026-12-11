@@ -1852,7 +1852,9 @@ version ends at the commits. The review and the pull request come in later ticke
 work_dir = "~/meridian-work"     # an absolute folder, outside every Git repository
 parallel = 2                     # runs at the same time (default 2)
 allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
-                   "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org"]
+                   "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org",
+                   "plugins-artifacts.gradle.org", "github.com",
+                   "release-assets.githubusercontent.com"]
 
 [development.coder]              # each tier names a profile of [agents.profiles]
 small = "haiku"
@@ -1862,7 +1864,8 @@ complex = "opus"
 
 - `work_dir` and the whole `[development.coder]` table are required. `parallel` and
   `allowed_domains` are optional; the values above are the defaults. `allowed_domains` are the
-  only hosts that a command of the agent can reach.
+  only hosts that a command of the agent can reach. The Gradle download moves from
+  `services.gradle.org` to `github.com` and `release-assets.githubusercontent.com`.
 - Each profile that a tier names must have the backend `claude`. Another key in `[development]`
   or `[development.coder]` stops the start.
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
@@ -1977,8 +1980,21 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
   `~/.pgpass`, the bare clones, or the folder of another run.
-- Network: only the hosts of `allowed_domains`. Its environment holds `PATH`, `HOME`, `USER`,
-  `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of Meridian, and no token.
+- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo (see below).
+  Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
+  Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0` and `CLAUDE_ENV_FILE`, and no
+  token.
+- Java: the sandbox opens the network only through a proxy that it names in `HTTPS_PROXY`, with
+  a new port and password in each session. Java does not read this variable. So before each
+  command the agent's shell runs `java-proxy.sh` (`CLAUDE_ENV_FILE`). It writes the proxy into
+  the run's `cache/gradle/gradle.properties` and `cache/m2-settings.xml`, and sets
+  `MAVEN_ARGS=-s <that file>` (Maven 3.9 or later). A plain `./gradlew test` or `mvn test` then
+  works.
+- Local ports: Gradle opens a local socket for its file locks. So when the clone has `gradlew`,
+  `build.gradle(.kts)` or `settings.gradle(.kts)` at its root, the sandbox lets a command listen
+  on a local port. On macOS this also lets the agent connect to every local port of the machine
+  (live check, 2026-12-10), for example `meridian serve` or a browser's debug port. Every other
+  repo gets no local port: a test that starts its own local server fails there.
 
 ### Known limits
 

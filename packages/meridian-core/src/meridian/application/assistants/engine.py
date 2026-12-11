@@ -54,6 +54,8 @@ class Workspace:
     #: Never a secret: Tradewind stores it.
     env: Mapping[str, str]
     base_branch: str
+    #: A command may listen on a local port, and so also reach every local port of the machine.
+    local_binding: bool = False
 
 
 #: The value of an `open` scope that can search and can read no page.

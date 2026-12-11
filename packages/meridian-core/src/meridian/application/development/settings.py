@@ -6,7 +6,8 @@ from pathlib import Path
 
 from meridian.application.docmodel.queue import Tier
 
-#: The package registries that the check command of a repo needs: Python, npm and Gradle.
+#: The package registries that the check command of a repo needs: Python, npm, Maven and Gradle.
+#: The Gradle download moves to GitHub, and Gradle plugins come from plugins-artifacts (live check).
 DEFAULT_DOMAINS = (
     "pypi.org",
     "files.pythonhosted.org",
@@ -14,6 +15,9 @@ DEFAULT_DOMAINS = (
     "repo.maven.apache.org",
     "services.gradle.org",
     "plugins.gradle.org",
+    "plugins-artifacts.gradle.org",
+    "github.com",
+    "release-assets.githubusercontent.com",
 )
 
 

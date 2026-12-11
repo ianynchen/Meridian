@@ -35,6 +35,8 @@ _ALLOWED_KEYS = re.compile(
     r"|commit\.gpgsign"
 )
 _CHANGED = "The git settings of the clone changed."
+_JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
+_GRADLE = {"gradlew", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
 
 
 @dataclass(frozen=True)
@@ -44,7 +46,8 @@ class RunFolder:
     brief: Path
     report: Path
     record: Path  # the full documents, for an id that the brief names and does not show
-    #: The caches stay in the run folder, and git never asks for a password.
+    #: The caches stay in the run folder, git never asks for a password, and Java tools get the
+    #: sandbox's proxy.
     env: dict[str, str]
 
 
@@ -79,6 +82,7 @@ class Workspaces:
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
+                "CLAUDE_ENV_FILE": str(_JAVA_PROXY),  # Gradle and Maven get the sandbox proxy
             },
         )
 
@@ -238,6 +242,17 @@ class Workspaces:
             if name == path and meta.split()[:2] in (["100644", "blob"], ["100755", "blob"]):
                 return True
         return False
+
+    async def uses_gradle(self, run: DevRunRow) -> bool:
+        """Gradle needs local binding for its file locks. Only a repo with Gradle at the root of
+        its base commit gets it (owner ruling, MERIDIAN-168): it also lets the agent reach every
+        local port, so a Gradle file that the agent commits never counts."""
+        if run.base_sha is None:
+            return False
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        out = await self._git(repo, "ls-tree", "-z", "--name-only", run.base_sha)
+        return not _GRADLE.isdisjoint(out.split("\0"))
 
     def deny_read(self, run_id: UUID) -> tuple[Path, ...]:
         runs = self._work_dir / "runs"

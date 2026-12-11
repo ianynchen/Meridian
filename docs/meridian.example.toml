@@ -43,6 +43,9 @@ allowed_domains = [                       # the hosts that a command of the agen
     "repo.maven.apache.org",
     "services.gradle.org",
     "plugins.gradle.org",
+    "plugins-artifacts.gradle.org",
+    "github.com",                         # the Gradle download moves to GitHub
+    "release-assets.githubusercontent.com",
 ]
 
 [development.coder]                       # the profile that codes a work order of each tier;

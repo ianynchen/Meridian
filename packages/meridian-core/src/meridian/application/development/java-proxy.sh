@@ -1,0 +1,32 @@
+# The agent's shell runs this file before each command (CLAUDE_ENV_FILE). Java tools do not read
+# HTTPS_PROXY, and the sandbox gives its proxy a new port and password in each session: so this
+# writes them into the run's own Gradle and Maven settings.
+if [ -n "${HTTPS_PROXY:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
+  _p=${HTTPS_PROXY#*://}; _p=${_p%/}; _hp=${_p##*@}; _h=${_hp%:*}; _o=${_hp##*:}; _u=; _w=
+  case $_p in *@*) _c=${_p%@*}; _u=${_c%%:*}; _w=${_c#*:} ;; esac
+  mkdir -p "$GRADLE_USER_HOME"
+  {
+    for _s in http https; do
+      printf 'systemProp.%s.proxyHost=%s\nsystemProp.%s.proxyPort=%s\n' $_s "$_h" $_s "$_o"
+      printf 'systemProp.%s.proxyUser=%s\nsystemProp.%s.proxyPassword=%s\n' $_s "$_u" $_s "$_w"
+    done
+    # Java refuses Basic proxy auth for HTTPS by default
+    printf 'systemProp.jdk.http.auth.tunneling.disabledSchemes=\n'
+    printf 'systemProp.jdk.http.auth.proxying.disabledSchemes=\n'
+  } > "$GRADLE_USER_HOME/gradle.properties.new"
+  # a build that runs in the background must never read a half-written file
+  mv -f "$GRADLE_USER_HOME/gradle.properties.new" "$GRADLE_USER_HOME/gradle.properties"
+  _m="${GRADLE_USER_HOME%/*}/m2-settings.xml"
+  {
+    printf '<settings><proxies>'
+    for _s in http https; do
+      printf '<proxy><id>%s</id><active>true</active><protocol>%s</protocol>' $_s $_s
+      printf '<host>%s</host><port>%s</port><username>%s</username><password>%s</password></proxy>' \
+        "$_h" "$_o" "$_u" "$_w"
+    done
+    printf '</proxies></settings>\n'
+  } > "$_m.new"
+  mv -f "$_m.new" "$_m"
+  export MAVEN_ARGS="-s $_m"
+  unset _p _hp _h _o _u _w _c _s _m
+fi
