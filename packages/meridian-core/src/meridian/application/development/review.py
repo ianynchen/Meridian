@@ -1,0 +1,230 @@
+"""The reviewer of a change before the pull request (MERIDIAN-154): one fresh read-only
+session for each review, re-review or dispute answer. It reads the clone through the source
+tools and gives structured output; the service decides what the output does to the run."""
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import cast
+from uuid import UUID, uuid4
+
+from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.engine import AgentEngine, EngineTool
+from meridian.application.assistants.prompts import (
+    code_review_prompt,
+    code_review_system,
+    dispute_answer_prompt,
+    re_review_prompt,
+    retry_prompt,
+)
+from meridian.application.assistants.sessions import _source_lines, attempt_numbers
+from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
+from meridian.application.development.ports import FindingRow, NewFinding, Severity
+
+VERB = "code-review"
+_TEXT: dict[str, object] = {"type": "string"}
+_FINDING: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["severity", "path", "line", "quote", "scenario", "why"],
+    "properties": {
+        "severity": {"enum": ["important", "nit", "pre_existing"]},
+        "path": _TEXT,
+        "line": {"type": "integer"},
+        "quote": _TEXT,
+        "scenario": _TEXT,
+        "why": _TEXT,
+    },
+}
+
+
+def _object(**properties: object) -> dict[str, object]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(properties),
+        "properties": properties,
+    }
+
+
+def _list(item: dict[str, object]) -> dict[str, object]:
+    return {"type": "array", "items": item}
+
+
+REVIEW_SCHEMA = _object(
+    spec=_list(
+        _object(ref=_TEXT, met={"type": "boolean"}, where={"type": ["string", "null"]}, note=_TEXT)
+    ),
+    findings=_list(_FINDING),
+)
+RE_REVIEW_SCHEMA = _object(
+    verdicts=_list(_object(id=_TEXT, verdict={"enum": ["addressed", "not_addressed"]}, note=_TEXT)),
+    new=_list(_FINDING),
+)
+DISPUTE_SCHEMA = _object(decision={"enum": ["accept", "keep"]}, reason=_TEXT)
+
+
+class ReviewFailed(Exception):
+    """The reviewer gave no structured output in any attempt."""
+
+
+@dataclass(frozen=True)
+class SpecEntry:
+    ref: str
+    met: bool
+    where: str | None
+    note: str
+
+
+@dataclass(frozen=True)
+class Review:
+    spec: list[SpecEntry]
+    findings: list[NewFinding]
+
+
+@dataclass(frozen=True)
+class ReReview:
+    """The notes by finding id."""
+
+    addressed: dict[UUID, str]
+    not_addressed: dict[UUID, str]
+    new: list[NewFinding]
+
+
+def findings_text(findings: Sequence[FindingRow]) -> str:
+    """The `$findings` / `$known` block of a prompt: one JSON object for each finding."""
+    rows = []
+    for f in findings:
+        row: dict[str, object] = {
+            "id": str(f.id), "severity": f.severity, "source": f.source, "path": f.path,
+            "line": f.line, "quote": f.quote, "scenario": f.scenario,
+        }  # fmt: skip
+        if f.source in ("ci", "conflict") or f.source.startswith("gate:"):
+            row["detail"] = dict(f.detail)
+        rows.append(row)
+    return json.dumps(rows, indent=2)
+
+
+def spec_findings(review: Review) -> list[NewFinding]:
+    """One Important finding for each unmet spec entry that no finding of the reviewer covers
+    at its `where`."""
+    covered = {f"{f.path}:{f.line}" for f in review.findings}
+    covered |= {f.path for f in review.findings if f.path}
+    return [
+        NewFinding("reviewer", "important", f"{e.ref}: {e.note}", detail={"spec": e.ref})
+        for e in review.spec
+        if not e.met and e.where not in covered
+    ]
+
+
+def _new(raw: object) -> NewFinding:
+    f = cast(dict[str, object], raw)
+    return NewFinding(
+        "reviewer",
+        cast(Severity, f["severity"]),
+        str(f["scenario"]),
+        str(f["why"]),
+        str(f["path"]),
+        cast(int, f["line"]),
+        str(f["quote"]),
+    )
+
+
+class Reviewer:
+    def __init__(
+        self,
+        engine: AgentEngine,
+        profile: str,
+        reads: SourceReads,
+        *,
+        brief: str,
+        instructions: str,
+        limits: Limits,
+    ) -> None:
+        self._engine, self._profile, self._reads = engine, profile, reads
+        self._brief, self._instructions, self._limits = brief, instructions, limits
+
+    async def _ask(self, prompt: str, schema: dict[str, object]) -> dict[str, object]:
+        """One fresh session; a turn with no output is tried again in it."""
+        session = await self._engine.open_session(
+            session_id=str(uuid4()),
+            system_prompt=code_review_system(),
+            output_schema=schema,
+            tools=[
+                EngineTool(s.name, s.description, s.input_schema, getattr(self._reads, s.method))
+                for s in TOOL_SPECS
+            ],
+            verb=VERB,
+            profile=self._profile,
+        )
+        try:
+            reason = ""
+            for _ in attempt_numbers(self._limits.max_attempts):
+                turn = await session.turn(retry_prompt(reason) if reason else prompt)
+                if turn.ok and turn.structured_output is not None:
+                    return turn.structured_output
+                reason = turn.reason or "no structured output"
+            raise ReviewFailed(reason)
+        finally:
+            await session.close()
+
+    @property
+    def _sources(self) -> str:
+        return _source_lines(self._reads)
+
+    async def review(self, report: str, known: Sequence[FindingRow], package: str) -> Review:
+        out = await self._ask(
+            code_review_prompt(
+                self._sources,
+                self._brief,
+                report,
+                self._instructions,
+                findings_text(known),
+                package,
+            ),
+            REVIEW_SCHEMA,
+        )
+        spec = [
+            SpecEntry(str(e["ref"]), bool(e["met"]), cast("str | None", e["where"]), str(e["note"]))
+            for e in cast(list[dict[str, object]], out["spec"])
+        ]
+        return Review(spec, [_new(f) for f in cast(list[object], out["findings"])])
+
+    async def re_review(
+        self, findings: Sequence[FindingRow], fix_package: str, report: str
+    ) -> ReReview:
+        out = await self._ask(
+            re_review_prompt(
+                self._sources,
+                self._brief,
+                self._instructions,
+                findings_text(findings),
+                fix_package,
+                report,
+            ),
+            RE_REVIEW_SCHEMA,
+        )
+        known = {str(f.id): f.id for f in findings}
+        sorted_: dict[str, dict[UUID, str]] = {"addressed": {}, "not_addressed": {}}
+        for v in cast(list[dict[str, object]], out["verdicts"]):
+            if (id_ := known.get(str(v["id"]))) is not None:  # an unknown id is ignored
+                sorted_[str(v["verdict"])][id_] = str(v["note"])
+        return ReReview(
+            sorted_["addressed"],
+            sorted_["not_addressed"],
+            [_new(f) for f in cast(list[object], out["new"])],
+        )
+
+    async def answer(self, finding: FindingRow, dispute: str) -> tuple[bool, str]:
+        """(accepted, reason). The lens is the finding's source; empty for the reviewer's own."""
+        out = await self._ask(
+            dispute_answer_prompt(
+                "" if finding.source == "reviewer" else finding.source,
+                self._sources,
+                self._instructions,
+                findings_text([finding]),
+                dispute,
+            ),
+            DISPUTE_SCHEMA,
+        )
+        return out["decision"] == "accept", str(out["reason"])

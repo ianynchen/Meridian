@@ -728,3 +728,52 @@ def check_propose_prompt(name: str, url: str, branch: str, files: Sequence[tuple
         repo=f"Name: {name}\nURL: {strip_userinfo(url)}\nBranch: {branch}",
         files="\n\n".join(parts),
     )
+
+
+def code_review_system() -> str:
+    """The code-review verb's system prompt: the review, the re-review and the dispute answer."""
+    return _text("code-review-system.md")
+
+
+def code_review_prompt(
+    sources: str, brief: str, report: str, instructions: str, known: str, package: str
+) -> str:
+    """The first prompt of a review of the change."""
+    return Template(_text("code-review.md")).substitute(
+        sources=sources, brief=brief, report=report, instructions=instructions, known=known,
+        package=package,
+    )  # fmt: skip
+
+
+def re_review_prompt(
+    sources: str, brief: str, instructions: str, findings: str, fix_package: str, report: str
+) -> str:
+    """The prompt of a re-review of the findings that a fix claims to close."""
+    return Template(_text("re-review.md")).substitute(
+        sources=sources, brief=brief, instructions=instructions, findings=findings,
+        fix_package=fix_package, report=report,
+    )  # fmt: skip
+
+
+def dispute_answer_prompt(
+    lens: str, sources: str, instructions: str, finding: str, dispute: str
+) -> str:
+    """The prompt of the answer to a dispute of one finding."""
+    return Template(_text("dispute-answer.md")).substitute(
+        lens=lens, sources=sources, instructions=instructions, finding=finding, dispute=dispute
+    )
+
+
+def code_fix_prompt(round: int, cap: int, findings: str) -> str:
+    """The prompt of a fix turn in the coding session."""
+    return Template(_text("code-fix.md")).substitute(round=round, cap=cap, findings=findings)
+
+
+def code_fresh_prompt(
+    attempts: int, round: int, cap: int, brief_path: str, report_path: str, base: str, findings: str
+) -> str:
+    """The first prompt of a fresh coding session that fixes the findings."""
+    return Template(_text("code-fresh.md")).substitute(
+        attempts=attempts, round=round, cap=cap, brief_path=brief_path, report_path=report_path,
+        base=base, findings=findings,
+    )  # fmt: skip
