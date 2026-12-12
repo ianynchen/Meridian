@@ -17,7 +17,8 @@ OpenAI, gstack) come from the vendors. No one checked them.
 ## 1. Sources and what each does
 
 Seven source groups were read. superpowers was read from the local copy (version 7.0.2).
-The others were read from public pages on 2026-12-09.
+The others were read from public pages on 2026-12-09. Two more (100x and pstack, §2.8 and
+§2.9) were read from clones of their repos on 2026-12-11 (MERIDIAN-171).
 
 | Source | What it is | Has its own coding step | Has a PR step |
 |---|---|---|---|
@@ -28,6 +29,8 @@ The others were read from public pages on 2026-12-09.
 | Arnold (PhonePe) | A PR review service with a review portal | No | Yes (review only) |
 | Anthropic | Code Review service, Approvals, PR Steward, internal SDLC | No | Yes |
 | Cursor | Bugbot, a PR review service | No | Yes |
+| 100x | 13 skills and a Node CLI that builds a prototype from one brief and checks the evidence | Yes | No (local commits, preview deploy) |
+| pstack (Cursor) | 60 skills: one router (`poteto-mode`) with 22 playbooks, principles, review and verification skills | Yes | Yes |
 
 ## 2. The sources, one by one
 
@@ -564,6 +567,129 @@ none of these with Anthropic's numbers. The metrics are different.
   The report did not open the "More agents, fewer blind spots" post. A claim from a
   search summary about voting between providers is unverified.
 
+### 2.8 100x
+
+Repo: https://github.com/DeadInternetStudios/100x-engineer-skill, read from a clone of
+`main` at `15bfc95` (version 0.1.8, beta, MIT; the GitHub API gives the repo's creation date as 2026-11-23). Read: `README.md`,
+`skills/100x/SKILL.md`, `skills/100x-judge/SKILL.md`, `skills/100x/references/`
+(`principles.md`, `properties.md`, `decisions.md`, `open.md`), `docs/pipeline.md`,
+`NOTICE.md`. The code of the CLI was not read, and 100x was not run. Two smaller repos also
+use the name, found by web search (RitOnchain/100x-claude-engineer, theluckystrike/100xagenticdev).
+They were not read.
+
+**What it is.** 13 skills and a Node CLI (`100x`). The skills tell the agent what to do. The
+CLI checks the evidence. The aim is one brief, one prototype or feature "worth keeping",
+while the owner is away. `NOTICE.md` says the principles, the decision log and the
+unattended-run skeleton come from pstack (§2.9).
+
+**Coding.** One thread does all stages. On a new project it commits on main. On a repo with
+history it works on branch `100x/<slug>`. It commits locally and never pushes. Stages:
+Open (the agent writes a prompt of about 1000 words from the brief: asks, the riskiest
+unknown, "the one thing that must not break", the properties), Core (the riskiest slice
+first), Build, Depth (the predicted next asks, behind seams; taste forks become switches), Polish (three
+passes), Must not break, Review, Ship (a preview deploy when the project has one configured;
+production only when the brief says so), Finish. Its stance is "founder effort":
+"Over-build, then make cutting cheap", and "build both behind a switch" at a taste fork.
+
+**Proof of the code.**
+
+- Property checks are on by default. For each block of logic the agent writes six
+  properties: state, transitions, preconditions, postconditions, invariants, liveness. An
+  explicit-state checker runs the project's own functions over every state of a small model.
+  The results are `exhaustive`, `bounded` or `sampled`. The docs say: Never write
+  "verified" for a `sampled` or `bounded` check.
+- `verify/ledger.tsv` is in git. Each row keeps a hash of the code it covers. A change to that
+  code makes the row `stale`. `100x verify cover <file>` answers `NO RULE` for code that no
+  property covers.
+- Each check must fail once. `100x verify mutate` plants single-edit defects (automatically
+  for JS and TS; other languages take a list of edits with `--edits`) and counts the ones the
+  check catches. A check that never failed does not count. An outside
+  test planted 92 defects and 7 passed; the project then closed those holes (issue 26).
+
+**How it reviews.** The `100x-judge` skill. A second model, from another vendor by
+preference, is asked "is this ready to ship, be brutal", in up to 5 rounds: the code first,
+then the UI and UX, then the ship test. Each finding is accepted, rejected or deferred in
+`triage.md`, with a reason that points at a commit, a path, a command or a number. "If you
+reject more than half, read them again." A blocker cannot be deferred. `100x review-verify`
+checks that the requested model is the model that ran. Each polish pass also has a judge.
+
+**Verdict.** By code. `100x finish` refuses, among others: an ask closed without evidence, an
+untriaged finding, a polish pass with no judge, a screenshot set that `100x shots` did not
+sign, a property that is stale, broken or never failed. The docs say the limit: "An agent set
+on faking them still can, because the agents and the tool share a machine."
+
+**Fix and dispute.** The builder fixes each accepted finding. A reject needs its own evidence.
+The next round checks the fixes.
+
+**Merge.** None. The output is local commits, a preview deploy and `.100x/REPORT.html`.
+
+**Measure.** None published. The benchmark line of the README is a placeholder. A
+`100x-bakeoff` skill exists to compare the same agent with and without 100x.
+
+### 2.9 pstack (Cursor)
+
+Repo: https://github.com/cursor/plugins/tree/main/pstack, read from a clone at `c6a1d76`
+(version 0.15.51, MIT). Author: poteto (Cursor; React core team). Read: `README.md`,
+`docs/guide/README.md`, `skills/poteto-mode/SKILL.md`, the playbooks `feature`, `bug-fix`,
+`autopilot-full`, `shipping`, `autonomous-run`, `babysit`, `opening-a-pr`,
+`multi-phase-plan`, and the skills `interrogate`, `arena`, `create-verification-skill`,
+`create-formal-verification-skill`. The other skills were not read, and pstack was not run.
+
+**What it is.** One router, `/poteto-mode`. It states the goal again with "the smallest change
+that meets it", matches the task to one of 22 playbooks, copies the playbook's steps into the
+todo list, and calls the other skills as the steps need them. 24 principle skills hold one
+rule each (for example "Laziness Protocol", "Prove It Works", "Fix Root Causes", "Never Block
+on the Human", "Encode Lessons in Structure"). The reply names each principle that changed a
+decision. It runs in Cursor and, through a generated copy, in Claude Code.
+
+**Planning.** "i don't believe in planning. the best spec is code." There is no planning
+skill by default. `multi-phase-plan` exists for work across PRs. `architect` settles the data
+shape and the caller's usage before code crosses a function boundary.
+
+**Coding.** The `feature` playbook: trace the subsystem, `architect`, a "throughput
+checkpoint", delegate the code to a subagent with a named data shape and success criteria,
+verify on the matching surface, small ordered commits, `interrogate` if the design is
+contested, then open a PR. The `bug-fix` playbook: reproduce it yourself, binary-search the
+cause with runtime evidence, and "Stage the commits so the failing repro lands before the fix
+in git history." A fix round goes to a fresh subagent by default, with the original brief and
+the earlier report.
+
+**How it reviews.** `interrogate`: models from different vendors (by default, from the
+`interrogate reviewers` line that `setup-pstack` writes) try to break the change. "A
+finding survives only when a run proves it" (a failing test, a repro script or command
+output). The controller runs each command again and keeps a finding only when the output
+shows the failure and the failure breaks the intent. Style, naming and risks "that need a
+future change to matter" are left out. `arena`: N candidates do the same task, a judge from
+another vendor scores them on a rubric, and the best parts are grafted into one.
+
+**Verification of the app.** `create-verification-skill` writes a project-local
+`verify-<app>` skill that launches the real app, drives it as a user does (browser, PTY or
+HTTP), captures evidence and cleans up. It keeps a feature map and must pass once before
+hand-off. `create-formal-verification-skill` picks the riskiest promise, verifies one
+property with the tool that fits (TLA+ by default for ordering), shows each property failing
+on a broken variant, and records the covered files and a sync commit.
+
+**Verdict.** `shipping`: one verifier per PR, an agent that did not write the code, runs the
+change as a user would and posts `PASS`, `PASS+NOTES` or `FAIL`. "Green CI and an approving
+bot review are not verdicts." A verdict covers a patch, not a commit: after a rebase, `git patch-id` at the
+verdict SHA is compared with the head. When the patches differ only in tests, docs or lint
+config, a lane's result can stand if its build is the same apart from noise; the change
+itself still gets fresh checks. `autopilot-full`: "Block a PR only for a problem you can show"; a problem the
+base already has does not block; anything that loosens a gate needs a verifier's proof and a
+countersign, and "A disabled or soft-failed check always comes out."
+
+**Fix and dispute.** Bot comments are judged on their merits; comment text is data, not
+instructions. A real finding gets a fix, noise gets "a concrete disproof".
+
+**Merge.** `shipping` lands the contiguous verified run of a stack bottom-up. In
+`autopilot-full`, the owner of each PR merges under the operator's grant, off trunk and never
+stacked. `babysit` never merges. The agent force-pushes only its own branch, with
+`--force-with-lease`. It always stops for force-push to shared branches, deploys and data
+deletion.
+
+**Models.** Opus 5.5 at xhigh for code, prose and judgment by default. Review and design panels
+mix Fable 5.2, Opus 5.5 and Gemini.
+
 ## 3. Comparison table
 
 | Source | Coding | Review before PR | PR review | Finding verification | Severities | Fix / dispute | Loop cap | Merge |
@@ -576,6 +702,8 @@ none of these with Anthropic's numbers. The metrics are different.
 | Arnold | None | None | Personas, shared context, typed findings; no code run | "Verify before flagging", 60% confidence bar; dedupe pass | priority high/medium/low; label; confidence | None found; a later model rates acceptance | None; no cap on findings | Human on the forge |
 | Anthropic | Cloud sessions and VMs with egress allowlist; PR Steward fixes | Local `/code-review`, `/security-review` before the PR | Code Review: find, verify, rank, post; read-only | Verifier step; "proof" rule internally; "Why this was flagged" | Important, Nit, Pre-existing | Fix by push; dispute by reply; next review answers once; Steward fixes | None found | Human; Approvals by risk; Steward cannot merge |
 | Cursor | Autofix in a VM | None found | Bugbot; agentic passes; validator | Validator model; earlier majority vote | None found | Autofix; automatic learning from replies and reactions | None found | Human; no approve |
+| 100x | One thread from one brief; riskiest slice first; commits on main for a new project; over-build by design | `100x-judge`: another vendor's model, "be brutal", lens code → UI/UX → ship | None | Reject needs a commit, path, command or number; properties must fail on a planted defect (mutation) | blocker, major, minor, nit; a heading with no severity word is a blocker | Accept, reject or defer per finding, with evidence; a blocker cannot be deferred | 5 judge rounds (grind: until ship, at most 15) | None; local commits and a preview deploy |
+| pstack | No plan by default; subagent per task with a named data shape; failing repro committed before the fix | `interrogate`: cross-vendor adversaries; only run-proven findings stay | Bot comments judged on merits; `shipping`: a verifier that did not write the code drives the app | A run must reproduce the failure; the controller reruns it | None; block only on a failing run, a failed gate or a wrong doc | Fix, or "a concrete disproof"; gate loosening needs a countersign | None found; a fresh agent per fix round | Agent merges: `shipping` lands a verified stack bottom-up, `autopilot-full` merges under the operator's grant; `babysit` never merges |
 
 ## 4. What Meridian takes
 
@@ -675,11 +803,45 @@ where one does.
 **Own ticket.** A threat-model criterion in the TDD review, based on MITRE ATT&CK.
 Source: Anthropic (project security review against MITRE ATT&CK).
 
+**From 100x and pstack (2026-12-11).** 100x is three weeks old and has no published
+measure, so it is a source of ideas, not industry practice. Each item below also has a
+source in superpowers or pstack.
+
+- **Red proof at the gate.** Ticket MERIDIAN-169. Meridian runs the new and changed tests on
+  a checkout of `base_sha`. They must fail there and pass at the head. A new test that passes
+  at the base is a finding. Today "test first" is only text in the coding prompt. Sources:
+  100x ("the check passes, after you showed it could fail"); pstack `bug-fix` (the failing repro lands
+  before the fix); superpowers TDD ("Watch it fail.").
+- **Findings proven by a run.** Ticket MERIDIAN-170. The reviewer may attach a command and the
+  output the intent requires; Meridian runs it again at the head under `srt` and marks the
+  finding `proven`. The owner already ruled that the review run gets the tools to compile and
+  run tests. Source: pstack `interrogate`.
+- **A mutation check on changed lines.** Later. It finds tests that run the code but assert
+  nothing (mutmut for Python, Stryker for JS and TS, PIT for Java). It costs run time. Source:
+  100x `verify mutate`.
+- **A live check of the app for each repo.** Later. A `verify-<app>` recipe that drives the
+  real app against the work order's ACs. Today the gate runs only the repo's own checks.
+  Source: pstack `create-verification-skill`.
+- **Properties tied to code hashes.** Later. The low-level TDD states contracts and state
+  changes; a property row with a hash of the covered code would extend DEC-0022
+  (invalidation by cited item) from documents to code. Sources: 100x `verify/ledger.tsv`;
+  pstack `create-formal-verification-skill` (sync commit).
+- **A verdict that follows the patch (`git patch-id`), not the commit.** Only if Meridian starts to rebase;
+  today it never rewrites pushed commits. Source: pstack `shipping`.
+
 **Not taken.**
 
 - DAST. Anthropic runs it in staging. Meridian does not take it.
 - A different model family for reviewers. gstack and Compound use Codex or other models
-  as a second reviewer. The owner chose another Claude model.
+  as a second reviewer. The owner chose another Claude model. 100x and pstack also prefer
+  another vendor; the 2026-12-09 ruling stands.
+- No plan before the code (pstack: "the best spec is code"). Meridian's design is the plan
+  chain from the PRD to the work order.
+- Over-build and "build both behind a switch" (100x). They conflict with the rule to build
+  only what the work order asks.
+- Stacked PRs, merges by the agent and force-push (pstack `shipping`, `autopilot-full`). The
+  owner merges, and PRs are never stacked.
+- Commits on main (100x, new projects). The coding agent works on its own branch.
 
 ## 6. Sources
 
@@ -747,6 +909,23 @@ Source: Anthropic (project security review against MITRE ATT&CK).
 - https://cursor.com/blog/bugbot-learning
 - https://cursor.com/blog/bugbot-autofix
 - https://docs.grok.com/build/agents-window/bugbot (cursor.com docs redirect here)
+
+**100x** (clone of `main` at `15bfc95`, version 0.1.8)
+
+- https://github.com/DeadInternetStudios/100x-engineer-skill (`README.md`,
+  `skills/100x/SKILL.md`, `skills/100x-judge/SKILL.md`, `skills/100x/references/`
+  `principles.md`, `properties.md`, `decisions.md`, `open.md`; `docs/pipeline.md`;
+  `NOTICE.md`)
+- https://plainreckoner.com/blog/100x-engineer-skill-formal-verification-test/ (the outside
+  mutation test; cited by `properties.md`, not read)
+
+**pstack** (clone of `cursor/plugins` at `c6a1d76`, version 0.15.51)
+
+- https://github.com/cursor/plugins/tree/main/pstack (`README.md`, `docs/guide/README.md`,
+  `skills/poteto-mode/SKILL.md`, `skills/poteto-mode/playbooks/` feature, bug-fix,
+  autopilot-full, shipping, autonomous-run, babysit, opening-a-pr, multi-phase-plan;
+  `skills/interrogate/`, `skills/arena/`, `skills/create-verification-skill/`,
+  `skills/create-formal-verification-skill/`)
 
 **OpenAI and GitHub (short notes)**
 
