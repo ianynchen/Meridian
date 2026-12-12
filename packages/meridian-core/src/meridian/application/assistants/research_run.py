@@ -60,10 +60,10 @@ from meridian.application.assistants.sessions import (
     _built,
     _json,
     _Sessions,
-    _source_lines,
     _Sources,
     _Verb,
     add_usage,
+    source_lines,
 )
 from meridian.application.assistants.sources import SourceReads, check_evidence
 from meridian.application.authoring import (
@@ -306,7 +306,7 @@ class _ResearchRuns:
                     subject,
                     research_subject_part(subject, decisions, doc.doc_type),
                     research_web_part(_web_mode(web)),
-                    research_sources_part("" if own is None else _source_lines(own)),
+                    research_sources_part("" if own is None else source_lines(own)),
                     document,
                     parents,
                 )

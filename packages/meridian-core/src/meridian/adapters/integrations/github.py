@@ -131,6 +131,9 @@ class GitHubTracker:
     async def comment(self, handle: TicketHandle, text: str) -> None:
         await self._call("POST", f"{self._repo}/issues/{_n(handle)}/comments", json={"body": text})
 
+    async def start(self, handle: TicketHandle) -> None:
+        """GitHub has no started state: the PR link on the ticket is the signal."""
+
     async def close(self, handle: TicketHandle, text: str) -> None:
         await self.comment(handle, text)
         await self._call(

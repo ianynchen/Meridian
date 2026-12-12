@@ -34,9 +34,9 @@ from meridian.application.assistants.prompts import (
 from meridian.application.assistants.sessions import (
     _TEXT,
     _Sessions,
-    _source_lines,
     _Sources,
     add_usage,
+    source_lines,
 )
 from meridian.application.assistants.sources import SourceReads
 from meridian.application.authoring import (
@@ -168,7 +168,7 @@ class _ResearchChecks:
                 "\n\n".join(
                     f"## {s}\n\n{research_subject_part(s, doc_type=doc.doc_type)}" for s in subjects
                 ),
-                "none" if own is None else research_sources_part(_source_lines(own)),
+                "none" if own is None else research_sources_part(source_lines(own)),
                 document,
                 parents,
             )

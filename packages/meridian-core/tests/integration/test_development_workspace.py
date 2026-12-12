@@ -65,6 +65,7 @@ def make_run(repo: RepoRow) -> DevRunRow:
         tier_start="standard", tier_now="standard", session_id=None, report={},
         gap_document_id=None, gap_thread_id=None, stop_reason=None, error=None,
         created_at=now, started_at=None, ended_at=None,
+        rounds_pre=0, reviewed_sha=None, pr_number=None, pr_url=None,
     )  # fmt: skip
 
 
@@ -700,3 +701,67 @@ async def test_a_symlinked_git_folder_is_not_read(ws: Workspaces, origin: Path) 
 def test_the_run_folder_has_a_record_folder_beside_the_brief(ws: Workspaces) -> None:
     folder = ws.folder(uuid4())
     assert folder.record == folder.root / "record" and folder.brief.parent == folder.root
+
+
+async def _agent_commit(ws: Workspaces, origin: Path, files: dict[str, str]) -> tuple[Any, str]:
+    repo, run = make_repo(origin), make_run(make_repo(origin))
+    base = await ws.prepare(run, repo)
+    clone = ws.folder(run.id).repo
+    for name, text in files.items():
+        (clone / name).write_text(text)
+    sh(clone, "add", ".")
+    sh(clone, "commit", "-q", "-m", "agent change")
+    return replace(run, base_sha=base), base
+
+
+async def test_the_package_has_the_commits_the_stat_and_the_diff(
+    ws: Workspaces, origin: Path
+) -> None:
+    run, base = await _agent_commit(ws, origin, {"a.txt": "a\nb\n"})
+    head = await ws.head(run)
+    text = await ws.package(run, base, head, limit=10_000)
+    assert "agent change" in text and " a.txt | " in text and "@@" in text
+    assert await ws.changed_files(run, base, head) == ["a.txt"]
+    assert "@@ -1,0 +2 @@" in await ws.diff0(run, base, head)
+
+
+async def test_a_long_package_is_cut_with_a_note(ws: Workspaces, origin: Path) -> None:
+    run, base = await _agent_commit(ws, origin, {"a.txt": "line\n" * 500})
+    text = await ws.package(run, base, await ws.head(run), limit=200)
+    assert len(text) < 400
+    assert "The package is cut at 200 characters: read the other files with the tools." in text
+
+
+async def test_the_instruction_files_come_from_the_base_branch(
+    ws: Workspaces, origin: Path
+) -> None:
+    (origin / "CLAUDE.md").write_text("base rules")
+    sh(origin, "add", ".")
+    sh(origin, "commit", "-q", "-m", "rules")
+    run, _ = await _agent_commit(ws, origin, {"CLAUDE.md": "agent rules", "AGENTS.md": "agent"})
+    text = await ws.instructions(run)
+    assert "## CLAUDE.md" in text and "base rules" in text
+    assert "agent rules" not in text and "AGENTS.md" not in text
+
+
+async def test_no_instruction_files_is_the_empty_text(ws: Workspaces, origin: Path) -> None:
+    run, _ = await _agent_commit(ws, origin, {"b.txt": "b"})
+    assert await ws.instructions(run) == ""
+
+
+async def test_text_at_a_missing_path_is_none(ws: Workspaces, origin: Path) -> None:
+    run, base = await _agent_commit(ws, origin, {"b.txt": "b"})
+    assert await ws.text_at(run, base, "b.txt") is None
+    assert await ws.text_at(run, base, "a.txt") == "a\n"
+    assert await ws.text_at(run, base, "../x") is None
+
+
+async def test_the_instructions_ignore_a_moved_origin_ref(ws: Workspaces, origin: Path) -> None:
+    (origin / "CLAUDE.md").write_text("base rules")
+    sh(origin, "add", ".")
+    sh(origin, "commit", "-q", "-m", "rules")
+    run, _ = await _agent_commit(ws, origin, {"CLAUDE.md": "agent rules"})
+    sh(ws.folder(run.id).repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    text = await ws.instructions(run)
+    assert "base rules" in text and "agent rules" not in text
+    assert await ws.instructions(replace(run, base_sha=None)) == ""

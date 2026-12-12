@@ -151,6 +151,21 @@ class PlaneTracker:
             json={"comment_html": _html(text)},
         )
 
+    async def start(self, handle: TicketHandle) -> None:
+        state = (await self._call("GET", f"/work-items/{handle.external_id}/")).json()["state"]
+        group = state["group"] if isinstance(state, dict) else await self._group(state)
+        if group not in ("backlog", "unstarted"):
+            return
+        started = sorted(
+            (s for s in await self._all_states() if s["group"] == "started"),
+            key=lambda s: s["sequence"],
+        )
+        if not started:
+            raise TrackerError("The Plane project has no state in the started group")
+        await self._call(
+            "PATCH", f"/work-items/{handle.external_id}/", json={"state": started[0]["id"]}
+        )
+
     async def close(self, handle: TicketHandle, text: str) -> None:
         await self.comment(handle, text)
         cancelled = [s["id"] for s in await self._all_states() if s["group"] == "cancelled"]

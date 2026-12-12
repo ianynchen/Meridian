@@ -16,10 +16,14 @@ from psycopg_pool import AsyncConnectionPool
 from yoyo import get_backend, read_migrations
 
 from meridian.application.development.ports import (
+    ACTIVE,
     DevEventRow,
     DevQueueRow,
     DevRunRow,
+    FindingRow,
+    FindingState,
     NewEvent,
+    NewFinding,
     NewRun,
     RunState,
 )
@@ -138,13 +142,19 @@ def _yoyo_uri(dsn: str, schema: str) -> str:
 _DEV_RUN = (
     "id, tdd_id, plan_id, plan_revision_id, component, work_order, title, repo_id, branch,"
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
-    " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at"
+    " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
+    " rounds_pre, reviewed_sha, pr_number, pr_url"
+)
+_FINDING = (
+    "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
+    " state, raised_sha, closed_sha, dispute, answer"
 )
 #: The columns of a run that `change_run` may set; the name goes into SQL, so no other.
 _RUN_FIELDS = frozenset(
     {
         "plan_revision_id", "base_sha", "head_sha", "tier_now", "session_id", "report",
         "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
+        "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
     }
 )  # fmt: skip
 
@@ -1420,23 +1430,27 @@ class MeridianStore:
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
             )
+            # A coded run goes to review before a waiting one starts: review frees a slot sooner.
             cur = await conn.execute(
                 self._q(
-                    "UPDATE {s}.dev_run SET state = 'coding', started_at = COALESCE(started_at, now())"
+                    "UPDATE {s}.dev_run SET started_at = COALESCE(started_at, now()),"
+                    " state = CASE WHEN state = 'coded' THEN 'review' ELSE 'coding' END"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
-                    " WHERE r.state = 'waiting' AND NOT q.paused"
-                    " AND (SELECT count(*) FROM {s}.dev_run WHERE state = 'coding') < %s"
-                    " ORDER BY r.created_at, r.id LIMIT 1)"
+                    " WHERE r.state = ANY(%s) AND NOT q.paused"
+                    " AND (SELECT count(*) FROM {s}.dev_run"
+                    " WHERE state = ANY(%s)) < %s"
+                    " ORDER BY r.state <> 'coded', r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
-                (parallel,),
+                (["coded", "waiting"], list(ACTIVE), parallel),
             )
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
 
     async def change_run(
-        self, run_id: UUID, expect: RunState, state: RunState, event: NewEvent, **fields: object
-    ) -> bool:
+        self, run_id: UUID, expect: RunState, state: RunState, event: NewEvent | None,
+        **fields: object,
+    ) -> bool:  # fmt: skip
         if unknown := set(fields) - _RUN_FIELDS:
             raise ValueError(f"no such field: {', '.join(sorted(unknown))}")
         sets = [sql.SQL("state = %s")] + [
@@ -1452,7 +1466,8 @@ class MeridianStore:
             )
             if cur.rowcount == 0:
                 return False
-            await self._insert_event(conn, run_id, event)
+            if event is not None:
+                await self._insert_event(conn, run_id, event)
         return True
 
     async def add_event(self, run_id: UUID, event: NewEvent) -> None:
@@ -1485,13 +1500,65 @@ class MeridianStore:
                 self._q(
                     "WITH moved AS (UPDATE {s}.dev_run SET state = 'interrupted', stop_reason = %s,"
                     " ended_at = now()"
-                    " WHERE state = 'coding' RETURNING id)"
+                    " WHERE state = ANY(%s) RETURNING id)"
                     " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
                     " SELECT id, 'meridian', 'interrupted', %s FROM moved"
                 ),
-                (reason, Jsonb({"reason": reason})),
+                (reason, list(ACTIVE), Jsonb({"reason": reason})),
             )
             return cur.rowcount
+
+    async def add_findings(
+        self, run_id: UUID, findings: Sequence[NewFinding], *, round: int, sha: str | None,
+        actor: str,
+    ) -> list[FindingRow]:  # fmt: skip
+        rows: list[FindingRow] = []
+        async with self._tx() as conn:
+            for f in findings:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.dev_finding (id, run_id, stage, round, source, severity,"
+                        " path, line, quote, scenario, why, detail, state, raised_sha)"
+                        " VALUES (%s, %s, 'pre_pr', %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', %s)"
+                        f" RETURNING {_FINDING}"
+                    ),
+                    (
+                        uuid4(), run_id, round, f.source, f.severity, f.path, f.line, f.quote,
+                        f.scenario, f.why, Jsonb(f.detail), sha,
+                    ),
+                )  # fmt: skip
+                row = await _one(cur)
+                rows.append(FindingRow(**row))
+                await self._insert_event(
+                    conn, run_id,
+                    NewEvent(actor, "finding", sha, {"finding": str(row["id"]), "round": round}),
+                )  # fmt: skip
+        return rows
+
+    async def findings(self, run_id: UUID) -> list[FindingRow]:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_FINDING} FROM {{s}}.dev_finding WHERE run_id = %s"
+                    " ORDER BY created_at, id"
+                ),
+                (run_id,),
+            )
+            return [FindingRow(**r) for r in await cur.fetchall()]
+
+    async def set_finding(
+        self, finding_id: UUID, state: FindingState, *, closed_sha: str | None = None,
+        dispute: str | None = None, answer: str | None = None,
+    ) -> None:  # fmt: skip
+        # A text left out (None) keeps what the row has.
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q(
+                    "UPDATE {s}.dev_finding SET state = %s, closed_sha = COALESCE(%s, closed_sha),"
+                    " dispute = COALESCE(%s, dispute), answer = COALESCE(%s, answer) WHERE id = %s"
+                ),
+                (state, closed_sha, dispute, answer, finding_id),
+            )
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
         # A session lock on its own connection, out of the pool: the close releases it, also

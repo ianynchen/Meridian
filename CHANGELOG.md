@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The review before the PR (MERIDIAN-154). A `coded` run takes a slot for its review; a
+  reviewer (one tier above the coder, never below Sonnet) finds problems, the coder fixes them
+  in rounds, a gate runs the check command and the scanners (`srt`, `gitleaks`, `semgrep`,
+  `pip-audit`), and Meridian pushes and opens the PR. New run states: `review`, `fixing`,
+  `gate`, `pr_open`. The Plans page shows them, and the PR number as a link. API: a run has
+  `pr_url`. Install the tools: see the RUNBOOK ("The coding run").
 - A coding run can build a Maven or Gradle repo (MERIDIAN-168). Java does not read the sandbox's
   `HTTPS_PROXY`, so the agent's shell runs `java-proxy.sh` (`CLAUDE_ENV_FILE`) before each
   command; it writes the proxy into the run's Gradle and Maven settings. The default

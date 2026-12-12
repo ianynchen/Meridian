@@ -94,8 +94,10 @@ class AgentEngine(Protocol):
         verb: str | None = None,
         web: WebScope | None = None,
         workspace: Workspace | None = None,
+        profile: str | None = None,
     ) -> AgentSession:
-        """With `workspace`, the session works in its `cwd` with its profile and has the
+        """`profile` names the profile of a session without a workspace (else the verb's);
+        with a `workspace` it is a `ValueError`. With `workspace`, the session works in its `cwd` with its profile and has the
         engine's file and shell tools; `tools` or `web` with it is a `ValueError`. `verb` sets
         the cap of tool calls, also with a workspace."""
         ...

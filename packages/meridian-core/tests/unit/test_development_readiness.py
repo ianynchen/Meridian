@@ -40,6 +40,7 @@ def run(state: RunState, **fields: object) -> DevRunRow:
         base_sha=None, head_sha=None, state=state, tier_start="standard", tier_now="standard",
         session_id=None, report=None, gap_document_id=None, gap_thread_id=None, stop_reason=None,
         error=None, created_at=NOW, started_at=None, ended_at=None,
+        rounds_pre=0, reviewed_sha=None, pr_number=None, pr_url=None,
     )  # fmt: skip
     return replace(row, **fields)  # type: ignore[arg-type]
 
@@ -160,10 +161,27 @@ def test_tags() -> None:
     assert tag(run("coding"), profile="sonnet", done=True) == Tag(
         "work", "coding", "standard · sonnet"
     )
-    assert tag(run("coded")) == Tag("work", "coded", "waits for the review")
+    assert tag(run("coded")) == Tag("work", "coded", "waits for a slot for the review")
+    assert tag(run("review")) == Tag("work", "review")
+    assert tag(run("review", rounds_pre=2)) == Tag("work", "review", "round 2 of 5")
+    assert tag(run("fixing", rounds_pre=3, tier_now="complex")) == Tag(
+        "work", "fixing", "round 3 of 5 · complex"
+    )
+    assert tag(run("gate"), done=True) == Tag("work", "gate", "the checks and the scans")
+    assert tag(run("pr_open", pr_number=7)) == Tag("work", "PR open", "#7")
     for state, text in (("stopped", "The work order left the plan"),
                         ("interrupted", "Meridian stopped")):  # fmt: skip
         assert tag(run(state, stop_reason=text)) == Tag("you", state, text)  # type: ignore[arg-type]
     assert tag(run("failed", error="The session reached its limit of 400 tool calls.")) == Tag(
         "you", "failed", "The session reached its limit of 400 tool calls."
     )
+
+
+def test_repo_path_gives_the_owner_and_the_repo_of_an_ssh_url() -> None:
+    from meridian.application.development.readiness import repo_path
+
+    assert repo_path("git@github.com:o/r.git") == ("o", "r")
+    assert repo_path("ssh://git@github.com/o/r.git") == ("o", "r")
+    assert repo_path("ssh://git@github.com/o/r") == ("o", "r")
+    with pytest.raises(ValueError):
+        repo_path("https://github.com/o/r")

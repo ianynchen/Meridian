@@ -781,3 +781,19 @@ async def test_a_read_that_a_deny_rule_refuses_is_a_refusal(tmp_path: Path) -> N
     ]
     session = await engine.open_session(session_id=SID, system_prompt="sp", output_schema=SCHEMA)
     assert await session.refusals() == [f"Bash: cat {secret}", f"Read: {secret}"]
+
+
+async def test_a_session_on_a_named_profile(tmp_path: Path) -> None:
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    await engine.open_session(
+        session_id=SID, system_prompt="sp", output_schema=SCHEMA, verb="code-review",
+        profile="opus",
+    )  # fmt: skip
+    assert fake.ensured[0][1].profile == "opus"
+    with pytest.raises(ValueError, match="profile"):
+        await engine.open_session(
+            session_id=str(uuid.uuid4()), system_prompt="sp", output_schema=SCHEMA,
+            verb="code-review", profile="opus", workspace=_workspace(tmp_path),
+        )  # fmt: skip

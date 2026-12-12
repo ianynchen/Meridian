@@ -229,3 +229,18 @@ async def test_no_development_service_is_a_503(deps: AppDeps) -> None:  # noqa: 
         refused = await http.get(f"/documents/{ANY_ID}/development")
         assert refused.status_code == 503
         assert refused.json()["detail"] == "Development is not set up"
+
+
+def test_a_pr_open_run_gives_its_pr_url() -> None:
+    from meridian.adapters.api.schemas import DevelopmentOut
+    from meridian.application.development.service import DevelopmentView, OrderView, StartButton
+    from meridian.application.systems.service import Tag
+
+    row = OrderView(
+        plan_id=uuid4(), component="api", work_order="w1", title="T", wave=1, run_id=uuid4(),
+        state="pr_open", tag=Tag("work", "PR open", "#7"), again=None,
+        gap_document_id=None, gap_thread_id=None, pr_url="https://github.com/acme/api/pull/7",
+    )  # fmt: skip
+    view = DevelopmentView(StartButton(1, True, None), 1, False, 0, 0, 1, (row,))
+    out = DevelopmentOut.model_validate(view, from_attributes=True)
+    assert out.runs[0].pr_url == "https://github.com/acme/api/pull/7"

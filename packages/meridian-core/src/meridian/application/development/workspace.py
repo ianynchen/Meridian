@@ -7,11 +7,14 @@ and its config holds only the keys that Meridian and `git clone` write. Meridian
 values stay as a second lock."""
 
 import asyncio
+import contextlib
+import json
 import re
 import shutil
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from meridian.application.development.ports import DevRunRow
@@ -36,6 +39,11 @@ _ALLOWED_KEYS = re.compile(
 )
 _CHANGED = "The git settings of the clone changed."
 _JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
+#: The credential files and folders under the owner's home that a session never reads.
+HOME_DENY = (
+    ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
+    ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
+)  # fmt: skip
 _GRADLE = {"gradlew", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
 
 
@@ -203,6 +211,43 @@ class Workspaces:
             raise
         return sha
 
+    async def push(self, run: DevRunRow, repo: RepoRow) -> Literal["pushed", "rejected"]:
+        """Push the run's branch to the repo's URL, from the bare clone, never forced. The clone
+        is checked first: `git fetch <clone>` runs the upload-pack of the clone's config.
+        "rejected": the remote branch holds a commit that this branch does not (a rewrite)."""
+        clone = self.folder(run.id).repo
+        await self._check_clone(clone)
+        hide = [repo.url] if repo.url.startswith("/") else []
+        bare = self._work_dir / "repos" / f"{repo.name}-{str(repo.id)[:8]}.git"
+        ref = f"refs/heads/{run.branch}"
+        async with self._locks.setdefault(repo.id, asyncio.Lock()):
+            await self._git(
+                bare, "fetch", "--quiet", "--no-tags", "--", str(clone), f"+{ref}:{ref}",
+                timeout=_FETCH_TIMEOUT, bare=True,
+            )  # fmt: skip
+            # `git push` names a refusal on its second line, and a GitError keeps one line: ask
+            # for the remote tip first and refuse a non-fast-forward here.
+            ls = await self._git(
+                bare, "ls-remote", "--", repo.url, ref,
+                timeout=_FETCH_TIMEOUT, hide=hide, bare=True,
+            )  # fmt: skip
+            remote = ls.split()[0] if ls.strip() else None
+            if remote is not None and not await self._is_ancestor(bare, remote, ref):
+                return "rejected"
+            # a push that loses a race raises GitError: nothing is forced, so it is safe
+            await self._git(
+                bare, "push", "--quiet", "--", repo.url, f"{ref}:{ref}",
+                timeout=_FETCH_TIMEOUT, hide=hide, bare=True,
+            )  # fmt: skip
+        return "pushed"
+
+    async def _is_ancestor(self, bare: Path, commit: str, ref: str) -> bool:
+        try:  # a commit that the bare clone lacks is not an ancestor
+            await self._git(bare, "merge-base", "--is-ancestor", commit, ref, bare=True)
+        except GitError:
+            return False
+        return True
+
     async def state(self, run: DevRunRow) -> CloneState:
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
@@ -254,10 +299,111 @@ class Workspaces:
         out = await self._git(repo, "ls-tree", "-z", "--name-only", run.base_sha)
         return not _GRADLE.isdisjoint(out.split("\0"))
 
+    async def head(self, run: DevRunRow) -> str:
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        return (await self._git(repo, "rev-parse", "HEAD")).strip()
+
+    async def _diff(self, run: DevRunRow, since: str, head: str, *opts: str) -> str:
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        # no config may run a program: --no-ext-diff and --no-textconv. The text is the agent's
+        # own: the caller cleans it.
+        return await self._git(
+            repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color", *opts, since, head, "--"
+        )
+
+    async def package(self, run: DevRunRow, since: str, head: str, *, limit: int) -> str:
+        """What the reviewer reads: the commits, the stat and the diff with 10 lines of context."""
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        log = await self._git(repo, "log", "--oneline", "--no-color", f"{since}..{head}", "--")
+        stat = await self._diff(run, since, head, "--stat=200")
+        diff = await self._diff(run, since, head, "-U10")
+        text = f"{log}\n{stat}\n{diff}"
+        if len(text) <= limit:
+            return text
+        return f"{text[:limit]}\nThe package is cut at {limit} characters: read the other files with the tools."
+
+    async def diff0(self, run: DevRunRow, since: str, head: str) -> str:
+        return await self._diff(run, since, head, "-U0")
+
+    async def changed_files(self, run: DevRunRow, since: str, head: str) -> list[str]:
+        """The files added or changed (a rename counts as its new name); the deleted are left out."""
+        out = await self._diff(
+            run, since, head, "--name-only", "-z", "--no-renames", "--diff-filter=d"
+        )
+        return [x for x in out.split("\0") if x]
+
+    async def text_at(self, run: DevRunRow, ref: str, path: str) -> str | None:
+        """The text of a file at a commit, or None when the path is no file there."""
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        if not path or path.startswith("/") or ".." in path.split("/"):
+            return None
+        out = await self._git(repo, "ls-tree", "-z", ref, "--", path)
+        for entry in out.split("\0"):
+            meta, _, name = entry.partition("\t")
+            if name == path and meta.split()[:2] in (["100644", "blob"], ["100755", "blob"]):
+                return await self._git(repo, "show", "--no-textconv", f"{ref}:{path}")
+        return None
+
+    async def instructions(self, run: DevRunRow) -> str:
+        """CLAUDE.md and AGENTS.md at the base commit. Not `origin/<base>`: the agent can move that
+        ref in its clone, but not the hash that Meridian fetched."""
+        if run.base_sha is None:
+            return ""
+        parts = []
+        for name in ("CLAUDE.md", "AGENTS.md"):
+            text = await self.text_at(run, run.base_sha, name)
+            if text is not None:
+                parts.append(f"## {name}\n{text}")
+        return "\n\n".join(parts)
+
     def deny_read(self, run_id: UUID) -> tuple[Path, ...]:
         runs = self._work_dir / "runs"
         others = sorted(p for p in runs.iterdir() if p.name != str(run_id)) if runs.is_dir() else []
         return (self._work_dir / "repos", *others)
+
+    def srt_settings(
+        self, run: DevRunRow, into: Path, *, allowed_domains: Sequence[str], local_binding: bool
+    ) -> Path:
+        """The agent's sandbox profile as `srt` settings in `into`: the same write folder, read
+        deny list and network list. `into` is a new folder of Meridian's own outside the run
+        folder: a check can write the run folder, so it could replace a profile there."""
+        folder = self.folder(run.id)
+        deny = [*self.deny_read(run.id), *(Path.home() / n for n in HOME_DENY)]
+        network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
+        if local_binding:
+            network["allowLocalBinding"] = True
+        settings = {
+            "filesystem": {
+                "denyRead": [str(p) for p in dict.fromkeys(deny)],
+                "allowWrite": [str(folder.root)],
+                "denyWrite": [],
+            },
+            "network": network,
+        }
+        path = into / "srt-settings.json"
+        with path.open("x") as file:
+            json.dump(settings, file)
+        return path
+
+    @contextlib.asynccontextmanager
+    async def checkout(self, run: DevRunRow, ref: str) -> AsyncIterator[Path]:
+        """A detached checkout of `ref` in the run folder, for the scans that read files only: never
+        the clone's working tree, which the checks can change. Removed after."""
+        repo = self.folder(run.id).repo
+        path = self.folder(run.id).root / "checkout"
+        await self._check_clone(repo)
+        await asyncio.to_thread(shutil.rmtree, path, True)  # a gate that was stopped
+        await self._git(repo, "worktree", "prune")
+        await self._git(repo, "worktree", "add", "--quiet", "--detach", str(path), ref)
+        try:
+            yield path
+        finally:
+            await asyncio.to_thread(shutil.rmtree, path, True)
+            await self._git(repo, "worktree", "prune")
 
     async def remove(self, run_id: UUID) -> None:
         await asyncio.to_thread(shutil.rmtree, self.folder(run_id).root, True)

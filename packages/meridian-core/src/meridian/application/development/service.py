@@ -3,9 +3,10 @@ design.md, "The flow of one work order", "A design gap", "The Plans page", "Rest
 "Start wave", the slots, pause, Start again, the poll and the restart.
 
 Each run is a background task, as a ticket run and a scan are. The store holds the state; each
-step that can fail ends in one state change with its event. A run never stays `coding` with no
-task behind it: the final write is tried again until it lands, and a stop (`aclose`) or a
-start (`start`) makes each `coding` run `interrupted`.
+step that can fail ends in one state change with its event. A run never stays active (`ACTIVE`)
+with no task behind it: the final write is tried again until it lands, and a stop (`aclose`) or
+a start (`start`) makes each active run `interrupted`. A `coding` run ends `coded`; a `coded`
+run takes a slot again as `review`, and the review loop takes it to an open PR.
 """
 
 import asyncio
@@ -32,7 +33,10 @@ from meridian.application.development.coding import (
     hide_of,
     work_orders,
 )
+from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
+    ACTIVE,
+    CodeHost,
     DevelopmentStore,
     DevQueueRow,
     DevRunRow,
@@ -118,11 +122,12 @@ class OrderView:
     gap_thread_id: UUID | None
     started_at: datetime | None = None  # of a coding run: the start of its session
     commits: int = 0  # of a coding run
+    pr_url: str | None = None
 
 
 @dataclass(frozen=True)
 class DevelopmentView:
-    """`started_from`: the wave of the first start (None: not started); `running`: the coding
+    """`started_from`: the wave of the first start (None: not started); `running`: the active
     runs of all TDDs (the slots are shared); `waiting`: this TDD's runs that wait for a slot."""
 
     start: StartButton
@@ -165,10 +170,15 @@ class DevelopmentService:
         limits: Mapping[str, Limits],
         *,
         poll_seconds: float = 60.0,
+        hosts: Mapping[str, CodeHost] | None = None,
+        portal_origin: str = "",
     ) -> None:
         """`poll_seconds`: the time between two polls, and the age at which a ticket status
-        that the page reads is read again."""
+        that the page reads is read again. `hosts`: the pull requests of each GitHub host;
+        `portal_origin`: the portal of the PR body's link."""
         self._store = store
+        self._hosts = hosts or {}
+        self._origin = portal_origin.rstrip("/")
         self._authoring = authoring
         self._tickets = tickets
         self._trackers = trackers
@@ -223,7 +233,7 @@ class DevelopmentService:
                 if started.tdd_id == tdd_id
                 else await self._store.dev_runs(started.tdd_id)
             )
-            running += sum(r.state == "coding" for r in runs)
+            running += sum(r.state in ACTIVE for r in runs)
         shown = {(o.plan_id, o.work_order) for o in read.orders}
         newest = {(r.plan_id, r.work_order): r for r in read.runs}
         rows = [await self._row(read, o, paused) for o in read.orders]
@@ -249,7 +259,7 @@ class DevelopmentService:
         """The row of a wave work order with its newest run, or of a run outside the queue."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
         commits, profile, started_at = 0, None, None
-        if run is not None and run.state == "coding":
+        if run is not None and run.state in ("coding", "fixing"):  # a fix round has a session too
             events = await self._store.dev_events(run.id)
             commits = sum(e.kind == "commit" for e in events)
             # the session's own "started" event names the profile it started with; before the
@@ -293,6 +303,7 @@ class DevelopmentService:
             gap_thread_id=None if run is None else run.gap_thread_id,
             started_at=started_at,
             commits=commits,
+            pr_url=None if run is None else run.pr_url,
         )
 
     # -- the presses
@@ -353,7 +364,7 @@ class DevelopmentService:
     # -- serve
 
     async def start(self) -> None:
-        """At serve: the development lock is taken, each `coding` run of the last process
+        """At serve: the development lock is taken, each active run of the last process
         becomes `interrupted`, the free slots are filled and the poll starts. When another
         serve holds the lock, raises `DevelopmentLocked` and changes nothing."""
         self._release = await self._store.lock_development()
@@ -361,7 +372,7 @@ class DevelopmentService:
             self._closed.set()  # this instance starts no run, and its stop changes nothing
             raise DevelopmentLocked(LOCKED)
         if count := await self._store.interrupt_runs(STOPPED):
-            logger.info("%d coding runs interrupted at the start", count)
+            logger.info("%d active runs interrupted at the start", count)
         self._fill_soon()
         self._poll = asyncio.create_task(self._polling())
 
@@ -372,7 +383,7 @@ class DevelopmentService:
             await asyncio.sleep(0)  # let the discard callbacks run
 
     async def aclose(self) -> None:
-        """Cancel each run; each run that was coding is `interrupted` before this returns."""
+        """Cancel each run; each active run is `interrupted` before this returns."""
         if self._closed.is_set():
             return
         self._closed.set()
@@ -382,7 +393,7 @@ class DevelopmentService:
         await asyncio.gather(*tasks, return_exceptions=True)
         try:
             if count := await self._store.interrupt_runs(STOPPED):
-                logger.info("%d coding runs interrupted at the stop", count)
+                logger.info("%d active runs interrupted at the stop", count)
         finally:
             if self._release is not None:
                 await self._release()
@@ -590,8 +601,8 @@ class DevelopmentService:
             self._spawn(self._fill())
 
     async def _fill(self) -> None:
-        """Start a waiting run in each free slot. The store's `take_waiting` keeps the limit,
-        so two fills at once are safe."""
+        """Start a coded or waiting run in each free slot. The store's `take_waiting` keeps the
+        limit, so two fills at once are safe."""
         while (job := self._job) is not None and not self._closed.is_set():
             run = await self._store.take_waiting(job.settings.parallel)
             if run is None:
@@ -599,11 +610,61 @@ class DevelopmentService:
             self._spawn(self._run(run, job))
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
+        """By the state that `take_waiting` gave: `review` goes through the review loop,
+        `coding` through the coding session. Each end frees the slot."""
         try:
-            if (outcome := await self._code(run, job)) is not None:
+            if run.state == "review":
+                if (end := await self._review(run, job)) is not None:
+                    await _whole(self._close(run, job, end))
+            elif (outcome := await self._code(run, job)) is not None:
                 await _whole(self._settle(run, job, outcome))
         finally:
             self._fill_soon()
+
+    async def _review(self, run: DevRunRow, job: Job) -> LoopOutcome | None:
+        """The outcome to write; None when another serve changed the run."""
+        try:
+            read = await self._tickets.read(run.tdd_id)
+            repos = read.found[1] if read and read.found else ()
+            repo = next((r for r in repos if r.id == run.repo_id), None)
+            if read is None or repo is None:
+                return LoopOutcome(
+                    "failed", "The repo of the run is not in its system now.", "review"
+                )
+            loop = ReviewLoop(
+                self._store, self._authoring, self._declaration, self._tickets, self._hosts,
+                run, repo, job, link=await self._link(run), ticket=_ticket(read, run),
+            )  # fmt: skip
+            return await loop.drive()
+        except RunGone:
+            logger.warning("review run %s changed state: it ends here", run.id)
+            return None
+        except Exception as error:
+            logger.exception("review run %s of %s stopped on an error", run.id, run.work_order)
+            line = clean(first_line(error), hide_of(job.workspaces.folder(run.id)))
+            return LoopOutcome("failed", f"The run stopped on an error: {line}", "review")
+
+    async def _link(self, run: DevRunRow) -> str:
+        """The Plans page of the run's project: the root document above its TDD."""
+        project = run.tdd_id
+        while (
+            parent := (await self._authoring.document_view(project)).document.parent_id
+        ) is not None:
+            project = parent
+        return f"{self._origin}/projects/{project}/plans"
+
+    async def _close(self, run: DevRunRow, job: Job, end: LoopOutcome) -> None:
+        """The loop's last state change: `pr_open` with its `pr_opened` event, or `failed`. A run
+        with an open PR has not ended: its `ended_at` (of the coding session) is cleared."""
+        if end.pull is not None and end.opened is not None:
+            event = end.opened
+            fields: dict[str, object] = {
+                "ended_at": None, "pr_number": end.pull.number, "pr_url": end.pull.url,
+            }  # fmt: skip
+        else:
+            event = NewEvent("meridian", "failed", detail={"reason": end.reason})
+            fields = {"ended_at": _now(), "error": end.reason}
+        await self._write(run, end.expect, end.state, event, fields)
 
     async def _code(self, run: DevRunRow, job: Job) -> Outcome | None:
         """The outcome to write; None when the run is not `coding` now."""
@@ -648,13 +709,21 @@ class DevelopmentService:
         if outcome.state == "failed":
             event = NewEvent("meridian", "failed", detail={"reason": outcome.reason})
             fields["error"] = outcome.reason
+        await self._write(run, "coding", state, event, fields)
+
+    async def _write(
+        self, run: DevRunRow, expect: RunState, state: RunState, event: NewEvent,
+        fields: Mapping[str, object],
+    ) -> None:  # fmt: skip
+        """The last state change of a run task, tried again at each poll time until it lands
+        or Meridian stops."""
         while True:
             try:
-                if not await self._store.change_run(run.id, "coding", state, event, **fields):
-                    logger.warning("coding run %s was not coding at its end", run.id)
+                if not await self._store.change_run(run.id, expect, state, event, **fields):
+                    logger.warning("run %s was not %s at its end", run.id, expect)
                 return
             except Exception:
-                logger.exception("coding run %s: the end cannot be written; trying again", run.id)
+                logger.exception("run %s: the end cannot be written; trying again", run.id)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._closed.wait(), self._every)
             if self._closed.is_set():
@@ -709,3 +778,21 @@ class DevelopmentService:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _ticket(read: QueueRead, run: DevRunRow) -> TicketLinkRow | None:
+    """The made ticket of the run's work order, or None (no ticket target)."""
+    for item in read.orders:
+        if (item.plan_id, item.entry.ref[1]) == (run.plan_id, run.work_order) and not isinstance(
+            item.target, str
+        ):
+            target = item.target.target
+            return next(
+                (
+                    row for row in read.links
+                    if (row.plan_id, row.work_order, row.target, row.state)
+                    == (run.plan_id, run.work_order, target, "made")
+                ),
+                None,
+            )  # fmt: skip
+    return None

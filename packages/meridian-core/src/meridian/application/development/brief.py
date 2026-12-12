@@ -11,6 +11,8 @@ import re
 from collections.abc import Mapping, Sequence
 
 from meridian.application.authoring.render import item_lines, render_markdown
+from meridian.application.development.ports import FindingRow
+from meridian.application.development.review import findings_text
 from meridian.application.docmodel.work_orders import (
     TIER_FIELDS,
     named_ids,
@@ -43,10 +45,40 @@ def brief(
     base_branch: str,
     check_command: str | None,
     answers: Sequence[tuple[str, str]] = (),
+    open_findings: Sequence[FindingRow] = (),
 ) -> str:
     """The brief of the work order `work_order` of the component plan `plan`. `ancestors` holds
     the low-level TDD (the parent of the plan) and the FRD, by document type. `answers` are the
-    question and the answer of each design gap, on a new start."""
+    question and the answer of each design gap, and `open_findings` the findings still open, on
+    a new start."""
+    parts = brief_parts(
+        declaration, work_order, plan, ancestors, base_branch=base_branch,
+        check_command=check_command, answers=answers, open_findings=open_findings,
+    )  # fmt: skip
+    return render_brief(work_order, parts)
+
+
+def render_brief(work_order: Mapping[str, object], parts: Mapping[str, Sequence[str]]) -> str:
+    title = " ".join(str(work_order.get("title", "")).split())
+    out = [f"# {work_order.get('id')}: {title}"]
+    for heading, body in parts.items():
+        if body:
+            out.append(f"## {heading}\n\n" + "\n\n".join(body))
+    return "\n\n".join(out) + "\n"
+
+
+def brief_parts(
+    declaration: Declaration,
+    work_order: Mapping[str, object],
+    plan: StoredContent,
+    ancestors: Mapping[str, StoredContent],
+    *,
+    base_branch: str,
+    check_command: str | None,
+    answers: Sequence[tuple[str, str]] = (),
+    open_findings: Sequence[FindingRow] = (),
+) -> dict[str, list[str]]:
+    """The parts of the brief by heading (the PR body takes the proof part)."""
     plan_type = declaration.document_type(plan.document_type)
     section = work_order_section(plan_type)
     assert section is not None and section.item is not None and plan_type.parent is not None
@@ -95,13 +127,9 @@ def brief(
     parts["Checks"] = _checks(base_branch, check_command, plan)
     if answers:
         parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
-
-    title = " ".join(str(work_order.get("title", "")).split())
-    out = [f"# {work_order.get('id')}: {title}"]
-    for heading, body in parts.items():
-        if body:
-            out.append(f"## {heading}\n\n" + "\n\n".join(body))
-    return "\n\n".join(out) + "\n"
+    if open_findings:
+        parts["The findings still open"] = [_fenced(findings_text(open_findings))]
+    return parts
 
 
 def _items(

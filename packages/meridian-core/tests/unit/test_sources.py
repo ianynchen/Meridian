@@ -10,7 +10,7 @@ import pytest
 
 from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
 from meridian.application.assistants.item_reads import ItemReads
-from meridian.application.assistants.sessions import _source_lines
+from meridian.application.assistants.sessions import source_lines
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
     Evidence,
@@ -475,7 +475,7 @@ def test_source_lines_name_the_remote_and_the_stale_fetch() -> None:
         {"a": "github.com/o/a", "b": "github.com/o/b"},
         ["b"],
     )
-    assert _source_lines(reads) == (
+    assert source_lines(reads) == (
         "- a@c1 (github.com/o/a)\n- b@c2 (github.com/o/b, as of the last fetch)"
     )
 

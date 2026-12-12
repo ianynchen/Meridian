@@ -19,7 +19,16 @@ from meridian.application.tickets.ports import (
     WorkOrderRef,
 )
 
-EXPECTED_METHODS = ("create", "find", "block", "link_back", "read_status", "comment", "close")
+EXPECTED_METHODS = (
+    "create",
+    "find",
+    "block",
+    "link_back",
+    "read_status",
+    "comment",
+    "start",
+    "close",
+)
 HANDLE = TicketHandle("github.com", "github.com/acme/orders", "101", "#1", "https://x/1")
 
 
@@ -42,6 +51,9 @@ class _ConformingTracker:
         return "not_started"
 
     async def comment(self, handle: TicketHandle, text: str) -> None:
+        return None
+
+    async def start(self, handle: TicketHandle) -> None:
         return None
 
     async def close(self, handle: TicketHandle, text: str) -> None:

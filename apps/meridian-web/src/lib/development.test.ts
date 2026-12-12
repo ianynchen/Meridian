@@ -3,6 +3,7 @@ import {
   codingLine,
   gapHref,
   polls,
+  prHref,
   showDevColumn,
   startLines,
   statusLine,
@@ -29,6 +30,7 @@ const row = (r: Partial<Row>): Row => ({
   gap_thread_id: null,
   started_at: null,
   commits: 0,
+  pr_url: null,
   ...r,
 });
 
@@ -164,9 +166,13 @@ describe("polls", () => {
   it("reads again while a run codes or waits, and stops when none does", () => {
     expect(polls(view([row({ state: "coding" })]))).toBe(true);
     expect(polls(view([row({ state: "waiting" })]))).toBe(true);
-    expect(polls(view([row({ state: "coded" }), row({ state: null })]))).toBe(
+    expect(polls(view([row({ state: "merged" }), row({ state: null })]))).toBe(
       false,
     );
+    for (const state of ["review", "fixing", "gate"] as const)
+      expect(polls(view([row({ state })]))).toBe(true);
+    expect(polls(view([row({ state: "coded" })]))).toBe(true);
+    expect(polls(view([row({ state: "pr_open" })]))).toBe(false);
     expect(polls(null)).toBe(false);
   });
 });
@@ -225,6 +231,16 @@ describe("codingLine", () => {
     ).toBe("small · haiku · 0 min");
   });
 
+  it("gives the minutes of a fixing run too", () => {
+    const fixing = row({
+      run_id: "r",
+      state: "fixing",
+      tag: { kind: "work", text: "fixing", why: "round 2 of 5 · standard" },
+      started_at: "2026-12-10T10:00:00Z",
+    });
+    expect(codingLine(fixing, now)).toBe("round 2 of 5 · standard · 12 min");
+  });
+
   it("gives the API's line alone for a run that does not code", () => {
     expect(
       codingLine(
@@ -244,5 +260,13 @@ describe("gapHref", () => {
       gapHref(row({ gap_document_id: "doc", gap_thread_id: "thread" })),
     ).toBe("/documents/doc#item-thread");
     expect(gapHref(row({}))).toBeNull();
+  });
+});
+
+describe("prHref", () => {
+  it("links a pr_open run to its PR and no other run", () => {
+    const url = "https://github.com/acme/api/pull/7";
+    expect(prHref(row({ state: "pr_open", pr_url: url }))).toBe(url);
+    expect(prHref(row({ state: "coded", pr_url: null }))).toBeNull();
   });
 });

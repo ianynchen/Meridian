@@ -612,6 +612,12 @@ The parts of a run. Each part has one input and one output:
    completes. A design gap becomes a blocking item on the low-level TDD (`raise_items`, author
    `agent:coder`). The final state write is tried again until it lands. At `meridian serve`
    start and stop, each `coding` run becomes `interrupted`.
+6. **Review and gate** (MERIDIAN-154). Five modules. `findings.py`: the findings of a run and
+   their states. `review.py`: the reviewer, one read-only turn, one tier above the coder. `gate.py`:
+   the check command and the scanners. `publish.py`: the push (under the repo lock) and the
+   pull request. `loop.py`: the order of them. A `coded` run takes a slot as `review`. The loop
+   goes from `review` to `fixing` and back while an Important finding is open, also one that
+   the gate found. Then it goes to `gate` and `pr_open`. A failure ends in `failed`.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).

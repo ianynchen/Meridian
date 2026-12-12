@@ -307,6 +307,13 @@ class TicketService:
         and `KeyError` when no tracker has its host now."""
         return await self._tracker_for(self._target_of(row.target)).read_status(_handle(row))
 
+    async def note_pr(self, row: TicketLinkRow, url: str) -> None:
+        """Comment the PR on the made ticket `row`, then start it. Raises what the tracker
+        raises, and `KeyError` when no tracker has its host now."""
+        tracker, handle = self._tracker_for(self._target_of(row.target)), _handle(row)
+        await tracker.comment(handle, f"PR: {url}")
+        await tracker.start(handle)
+
     async def wait_idle(self) -> None:
         """Wait until every run this instance started has ended (tests, shutdown)."""
         while self._tasks:

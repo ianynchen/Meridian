@@ -1426,6 +1426,11 @@ td.ticket > a {
   white-space: normal;
 }
 
+/* A run's line can hold a long path with no break: it wraps, not past a phone's width. */
+.dev .why {
+  overflow-wrap: anywhere;
+}
+
 /* The tier under the title, quieter than it: a small control, then the plan's reason. */
 .queue-waves .tier {
   display: flex;

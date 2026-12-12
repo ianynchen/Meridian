@@ -199,9 +199,11 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     await asyncio.wait_for(started.wait(), 20)
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
-    # the coding runs stop first and their engine closes; the ticket runs end before the
-    # trackers' client closes, and both before the store
-    assert calls == ["development", "engine", "runs", "engine", "tickets", "client", "store"]
+    # the coding runs stop first, then their engine and the pull requests' client close; the
+    # ticket runs end before the trackers' client closes, and both before the store
+    assert calls == [
+        "development", "engine", "client", "runs", "engine", "tickets", "client", "store",
+    ]  # fmt: skip
 
 
 def test_a_loopback_bind_answers_only_the_loopback_names() -> None:

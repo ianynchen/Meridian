@@ -348,3 +348,40 @@ async def test_an_unknown_state_is_a_tracker_error(state: object) -> None:
     assert str(raised.value) == f"Plane said: unknown state {state_id}"
     if isinstance(state, str):
         assert [r.url.path for r in seen].count(f"{BASE}/states/") == 2
+
+
+async def test_start_moves_a_backlog_work_item_to_the_first_started_state() -> None:
+    patched: list[dict[str, object]] = []
+
+    def patch(request: httpx.Request) -> httpx.Response:
+        patched.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    tracker, _ = _tracker(
+        {
+            ("GET", f"{BASE}/states/"): httpx.Response(200, json=STATES),
+            ("GET", f"{BASE}/work-items/wi-7/"): httpx.Response(
+                200, json={**WORK_ITEM, "state": "s-back"}
+            ),
+            ("PATCH", f"{BASE}/work-items/wi-7/"): patch,
+        }
+    )
+
+    await tracker.start(HANDLE)
+
+    assert patched == [{"state": "s-doing"}]
+
+
+async def test_start_leaves_a_completed_work_item_alone() -> None:
+    tracker, seen = _tracker(
+        {
+            ("GET", f"{BASE}/states/"): httpx.Response(200, json=STATES),
+            ("GET", f"{BASE}/work-items/wi-7/"): httpx.Response(
+                200, json={**WORK_ITEM, "state": "s-done"}
+            ),
+        }
+    )
+
+    await tracker.start(HANDLE)
+
+    assert [r.method for r in seen if r.url.path.endswith("wi-7/")] == ["GET"]

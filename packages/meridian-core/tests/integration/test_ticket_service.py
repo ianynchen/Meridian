@@ -117,6 +117,10 @@ class FakeTracker:
         self._check()
         self._hub.calls.append(("comment", handle.url, text))
 
+    async def start(self, handle: TicketHandle) -> None:
+        self._check()
+        self._hub.calls.append(("start", handle.url, ""))
+
     async def close(self, handle: TicketHandle, text: str) -> None:
         self._check()
         self._hub.calls.append(("close", handle.url, text))
@@ -619,3 +623,19 @@ async def test_waiting_work_orders_get_no_ticket(
     view = await press(tickets, queue.tdd)
     assert [t.work_order for t in view.tickets] == [W3] and view.skipped == ()
     assert [c[1] for c in hub.of("create")] == [W3]
+
+
+async def test_note_pr_comments_the_url_then_starts_the_ticket(
+    tickets: TicketService, queued: Integration, hub: Hub, meridian_store: MeridianStore
+) -> None:
+    await press(tickets, queued.tdd)
+    row = next(r for r in await meridian_store.ticket_links(queued.tdd) if r.work_order == W1)
+    hub.calls.clear()
+
+    await tickets.note_pr(row, "https://github.com/o/r/pull/7")
+
+    assert row.url is not None
+    assert hub.calls == [
+        ("comment", row.url, "PR: https://github.com/o/r/pull/7"),
+        ("start", row.url, ""),
+    ]
