@@ -2028,7 +2028,8 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
   disputes it with a reason. A merge that the agent leaves unfinished is aborted, and the
   conflict stays open. Meridian then scans the run's own change for weakened checks, and runs a
   scoped re-review. The re-review reads the round's commits, or the run's own change after the
-  merge base when the round holds a base merge. Then it pushes (never forced) and sets the run back to
+  merge base when the round holds a base merge. On a repo with no CI, the round also runs the
+  gate on the new head. Then it pushes (never forced) and sets the run back to
   `pr_open`. The next poll gives the new head its verdict.
 - **The cap.** 5 rounds after the PR, counted apart from the rounds before it. Rounds 1 and 2
   resume the coding session. Rounds 3 to 5 start a new session one tier above the tier that the
