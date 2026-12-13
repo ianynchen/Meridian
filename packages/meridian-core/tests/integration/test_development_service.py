@@ -32,6 +32,7 @@ from meridian.application.development.ports import (
     DevRunRow,
     FindingRow,
     NewEvent,
+    NewFinding,
     PullRequest,
     PullState,
 )
@@ -39,6 +40,7 @@ from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import FIX_SCHEMA, SCHEMA
 from meridian.application.development.review import RE_REVIEW_SCHEMA, REVIEW_SCHEMA, findings_text
 from meridian.application.development.service import (
+    CLOSE_PR,
     DevelopmentLocked,
     DevelopmentRefused,
     DevelopmentService,
@@ -322,6 +324,8 @@ class Host:
     pulls: dict[str, PullRequest] = field(default_factory=dict)
     states: dict[int, PullState] = field(default_factory=dict)  # by PR number
     broken: set[int] = field(default_factory=set)  # PR numbers whose read raises
+    ci: dict[str, list[CiRun]] = field(default_factory=dict)  # by head sha
+    jobs: dict[int, list[CiJob]] = field(default_factory=dict)  # the failed jobs, by CI run id
     calls: list[tuple[Any, ...]] = field(default_factory=list)
 
     async def find_pull(self, owner: str, repo: str, branch: str) -> PullRequest | None:
@@ -341,10 +345,10 @@ class Host:
         return self.states[number]  # a PR with no script: KeyError, logged by the poll
 
     async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
-        return []
+        return self.ci.get(sha, [])
 
     async def failed_jobs(self, owner: str, repo: str, run_id: int) -> list[CiJob]:
-        return []
+        return self.jobs.get(run_id, [])
 
     async def job_log(self, owner: str, repo: str, job_id: int) -> str | None:
         return None
@@ -1682,6 +1686,7 @@ async def test_round_three_bumps_the_tier_once_and_the_cap_leaves_findings_open(
         if e.kind == "tier_bump"
     ]
     assert bumps == ([] if end == tier else [(3, tier, end)])
+    assert run.tier_pr == end  # the tier when the PR opened: the rounds after it bump from it
     # rounds 3, 4 and 5: each a fresh session at the new tier
     fixes = [o for s, o in zip(engine.sessions, engine.opened, strict=True) if s.wo == W1][1:]
     assert len({o["session_id"] for o in fixes[2:]}) == 3
@@ -2002,3 +2007,172 @@ async def test_a_missing_gate_tool_fails_the_run_with_its_line(
     assert (run.state, run.error) == ("failed", line) and run.ended_at is not None
     assert (await kinds(meridian_store, run.id))[-1] == "failed"
     assert states(await view_of(dev, ready.tdd))[W1] == ("failed", Tag("you", "failed", line))
+
+
+# -- the fix rounds after the PR
+
+RUN_URL = "https://github.com/acme/api/actions/runs/1"
+
+
+async def with_ci(systems: SystemsService) -> None:  # noqa: F811
+    """The api repo has CI: the poll reads its runs, a round runs no gate."""
+    found = await systems.system_named("Shop")
+    assert found is not None
+    [api] = [r for r in found[1] if r.name == "api"]
+    await systems.confirm_check(found[0].id, api.id, "make check", True)
+
+
+def ci_at(host: Host, run: DevRunRow, conclusion: str) -> None:
+    """The PR of `run` open at its head, with one CI run there that ended `conclusion`."""
+    assert run.pr_number is not None and run.head_sha is not None
+    host.states[run.pr_number] = green(run)
+    host.ci[run.head_sha] = [CiRun(1, "test", "completed", conclusion, RUN_URL)]
+    host.jobs[1] = [CiJob(11, "unit", f"{RUN_URL}/job/11")]
+
+
+async def red_round(
+    dev: DevelopmentService, host: Host, store: MeridianStore, tdd: UUID
+) -> DevRunRow:
+    """One poll of the head of W1 with red CI; the round it starts runs to its end."""
+    ci_at(host, await run_of(store, tdd, W1), "failure")
+    await dev.poll_once()
+    await dev.wait_idle()
+    return await run_of(store, tdd, W1)
+
+
+async def test_red_ci_on_an_open_pr_gets_a_round_then_green_closes_it(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, remotes: Path, systems: SystemsService,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await with_ci(systems)
+    before = await run_of(meridian_store, ready.tdd, W1)
+    assert (before.tier_pr, before.rounds_post) == ("standard", 0)
+    run = await red_round(dev, host, meridian_store, ready.tdd)
+    assert (run.state, run.rounds_post) == ("pr_open", 1)
+    assert run.head_sha == git(remotes / "api.git", "rev-parse", run.branch) != before.head_sha
+    [fix] = [s for s in engine.of(W1) if s.schema is FIX_SCHEMA]
+    assert "The CI job test / unit failed" in fix.prompts[0]
+    [ci] = [f for f in await meridian_store.findings(run.id) if f.source == "ci"]
+    assert (ci.state, ci.stage) == ("open", "pr")  # the CI of the new head closes it
+
+    ci_at(host, run, "success")  # the fake host's PR head is the pushed fix, its CI green
+    await dev.poll_once()
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [ci] = [f for f in await meridian_store.findings(run.id) if f.source == "ci"]
+    assert ci.state == "fixed"
+    assert (run.state, run.verdict, run.verdict_sha) == ("pr_open", "passes", run.head_sha)
+    assert len([s for s in engine.of(W1) if s.schema is FIX_SCHEMA]) == 1
+
+
+async def test_the_cap_leaves_the_findings_for_the_owner(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, systems: SystemsService,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await with_ci(systems)
+    for n in range(1, 6):
+        run = await red_round(dev, host, meridian_store, ready.tdd)
+        assert (run.state, run.rounds_post) == ("pr_open", n)
+    run = await red_round(dev, host, meridian_store, ready.tdd)  # the 5th round's head is red
+    assert (run.state, run.rounds_post, run.verdict) == ("pr_open", 5, "has_issues")
+    assert len([s for s in engine.of(W1) if s.schema is FIX_SCHEMA]) == 5  # no 6th round
+    assert [f.state for f in await meridian_store.findings(run.id) if f.source == "ci"] == ["open"]
+    assert run.verdict_reasons[0]["text"] == "CI failed on the head: test"
+
+
+async def test_start_again_is_refused_for_a_run_with_a_pr(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.pr_number is not None
+    assert await meridian_store.change_run(
+        run.id, "pr_open", "stopped", NewEvent("meridian", "stopped"), stop_reason="stopped"
+    )
+    with pytest.raises(DevelopmentRefused, match="^The run has an open PR$"):
+        await dev.start_again(run.id, operator())
+    [row] = [r for r in (await view_of(dev, ready.tdd)).runs if r.work_order == W1]
+    assert row.again is not None and (row.again.on, row.again.why) == (
+        False, "The run has an open PR",
+    )  # fmt: skip
+
+
+async def test_a_restart_during_a_round_polls_the_pr_again(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host
+) -> None:
+    dev = await run_wave(make, ready)
+    await dev.aclose()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    # the process that crashed: a round had the run
+    assert await meridian_store.change_run(
+        run.id, "pr_open", "fixing", NewEvent("meridian", "fixing"), rounds_post=1
+    )
+    again = make(engine=FakeEngine())
+    await again.start()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_post) == ("pr_open", 1)  # the round counts
+    assert (await kinds(meridian_store, run.id))[-1] == "interrupted"
+    assert run.pr_number is not None
+    host.states[run.pr_number] = green(run)
+    await again.poll_once()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.verdict, run.verdict_sha) == ("pr_open", "passes", run.head_sha)
+
+
+async def test_a_work_order_that_left_the_plan_during_a_round_is_stopped_by_the_next_poll(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, systems: SystemsService, service: AuthoringService,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await with_ci(systems)
+    gate = engine.hold(W1B)
+    engine.entered.pop(W1B)  # the coding session entered: wait for the round's
+    ci_at(host, await run_of(meridian_store, ready.tdd, W1B), "failure")
+    await dev.poll_once()
+    await engine.started(W1B)
+    view = await view_of(dev, ready.tdd)
+    assert states(view)[W1B] == (
+        "fixing", Tag("work", "fixing", "round 1 of 5 after the PR · standard"),
+    )  # fmt: skip
+    await drop(service, meridian_store, ready.api_plan, W1B)
+    await dev.poll_once()  # a run with a task keeps it
+    assert (await run_of(meridian_store, ready.tdd, W1B)).state == "fixing"
+    gate.set()
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1B)
+    assert run.state == "pr_open"
+    await dev.poll_once()
+    run = await run_of(meridian_store, ready.tdd, W1B)
+    assert (run.state, run.stop_reason) == ("stopped", "The work order left the plan")
+    assert ("add_comment", run.pr_number, CLOSE_PR) in host.named("add_comment")
+
+
+async def test_a_round_that_cannot_start_goes_back_to_pr_open(
+    make: Make, ready: Integration, meridian_store: MeridianStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    found = NewFinding("ci", "important", "The CI job test / unit failed")
+    await meridian_store.add_findings(
+        run.id, [found], round=0, sha=run.head_sha, actor="meridian", stage="pr"
+    )
+    assert await meridian_store.change_run(
+        run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=run.head_sha
+    )
+
+    async def down(run: DevRunRow) -> str:
+        raise RuntimeError("the document store is down")
+
+    monkeypatch.setattr(dev, "_link", down)
+    await dev.poll_once()  # the watch fails too; the slot takes the due run
+    await dev.wait_idle()
+    after = await run_of(meridian_store, ready.tdd, W1)
+    assert (after.state, after.rounds_post, after.verdict_sha) == ("pr_open", 1, None)
+    assert after.head_sha == run.head_sha
+    last = (await meridian_store.dev_events(run.id))[-1]
+    assert (last.kind, last.detail) == (
+        "failed", {"round": 1, "reason": "The round stopped on an error: the document store is down"},
+    )  # fmt: skip

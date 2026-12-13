@@ -160,7 +160,7 @@ def tag(
     """The state tag of a work order and the line under it. `waits`: the lowest wave that is
     not complete, when the work order is in a later one; `profile`: of a coding run's session
     (the page adds its minutes and its commits). A `fixing` run's round is `rounds_pre`, which
-    counts the round from its start."""
+    counts the round from its start, or `rounds_post` after the PR."""
     state = None if run is None else run.state
     if state == "merged":
         return Tag("ok", "merged")
@@ -179,6 +179,10 @@ def tag(
     if state == "review":
         return Tag("work", "review", f"round {run.rounds_pre} of {CAP}" if run.rounds_pre else None)
     if state == "fixing":
+        if run.pr_number is not None:  # a round after the PR
+            return Tag(
+                "work", "fixing", f"round {run.rounds_post} of {CAP} after the PR · {run.tier_now}"
+            )
         return Tag("work", "fixing", f"round {run.rounds_pre} of {CAP} · {run.tier_now}")
     if state == "gate":
         return Tag("work", "gate", "the checks and the scans")
