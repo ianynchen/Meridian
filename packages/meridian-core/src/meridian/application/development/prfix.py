@@ -1,0 +1,237 @@
+"""One fix round after the PR (MERIDIAN-173, "One round"): the clone at the PR head, the base
+merge of a due conflict, the coding session's fix and its answers, the checks of the round's own
+commits, the gate of a repo with no CI, and the push. Each end, also a failure, puts the run back
+in `pr_open`: a run with a PR is never `failed` or `interrupted`, so the poll keeps reading it."""
+
+import asyncio
+import json
+import logging
+from uuid import UUID
+
+from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, limits_for, size_for
+from meridian.application.authoring import AuthoringService
+from meridian.application.development.coding import (
+    Brief,
+    CodingRun,
+    FixOutcome,
+    Job,
+    RunGone,
+    first_line,
+    hide_of,
+)
+from meridian.application.development.findings import (
+    add_reviewer_findings,
+    check_quotes,
+    lines_at,
+    merge_same,
+    record_answers,
+    sync_findings,
+    weakened_findings,
+)
+from meridian.application.development.gate import GateUnavailable, run_gate
+from meridian.application.development.loop import NO_CAP, make_reviewer
+from meridian.application.development.ports import (
+    DevelopmentStore,
+    DevRunRow,
+    FindingRow,
+    NewEvent,
+)
+from meridian.application.development.report import clean
+from meridian.application.development.review import ReviewFailed
+from meridian.application.ports import RepoRow
+from meridian.domain.docmodel import Declaration
+
+logger = logging.getLogger(__name__)
+
+
+class _Stop(Exception):
+    """The round fails with this line."""
+
+
+class PrFixLoop:
+    def __init__(
+        self,
+        store: DevelopmentStore,
+        authoring: AuthoringService,
+        declaration: Declaration,
+        run: DevRunRow,
+        repo: RepoRow,
+        job: Job,
+        *,
+        link: str,
+        pr_head: str,
+    ) -> None:
+        """`run` is `fixing`, as `take_waiting` gave it (its `rounds_post` already counts this
+        round); `pr_head`: its `head_sha` then, the head of the PR."""
+        self._store, self._authoring, self._declaration = store, authoring, declaration
+        self._run, self._repo, self._job, self._link = run, repo, job, link
+        self._pr_head = pr_head
+        self._ws = job.workspaces
+        self._hide = hide_of(self._ws.folder(run.id))
+        self._n = run.rounds_post
+        self._prompt_chars = (
+            size_for(job.limits, "code-review", "prompt_chars", DEFAULT_PROMPT_CHARS)
+            or DEFAULT_PROMPT_CHARS
+        )
+
+    async def drive(self) -> None:
+        """The round, back to `pr_open`. Raises `RunGone` when another serve changed the run
+        (no write); a cancel goes through."""
+        try:
+            await self._round()
+            return
+        except RunGone:
+            raise
+        except _Stop as stop:
+            reason = str(stop)
+        except ReviewFailed as error:
+            reason = f"The reviewer gave no answer: {first_line(error)}"
+        except (GateUnavailable, TimeoutError) as error:
+            reason = first_line(error)
+        except Exception as error:
+            logger.exception("fix round %d of run %s stopped on an error", self._n, self._run.id)
+            reason = f"The round stopped on an error: {first_line(error)}"
+        await self._failed(reason)
+
+    async def _failed(self, reason: str) -> None:
+        """The failure end: the merge aborted, the run back at the PR head; the round counts."""
+        try:
+            await self._ws.abort_merge(self._run)
+        except Exception as error:  # noqa: BLE001 - the next round's reset ends the merge
+            logger.warning("fix round of run %s: the merge stays: %s", self._run.id, error)
+        detail = {"round": self._n, "reason": clean(reason, self._hide)}
+        event = NewEvent("meridian", "failed", detail=detail)
+        try:
+            await self._end(event, head_sha=self._pr_head)
+        except Exception:
+            logger.exception("fix round of run %s: the end cannot be written", self._run.id)
+
+    async def _round(self) -> None:
+        run, repo, ws = self._run, self._repo, self._ws
+        await ws.reset(run, repo, self._pr_head)
+        coder = CodingRun(
+            self._store, self._authoring, self._declaration, run, repo, self._job,
+            state="fixing",
+        )  # fmt: skip
+        brief = await coder.read_brief()
+        due = [
+            f for f in await self._store.findings(run.id)
+            if f.state == "open" and f.severity == "important" and f.stage == "pr"
+        ]  # fmt: skip
+        # no conflict now (the base changed again): the merge commit stays, the finding's next
+        # poll syncs it away
+        if any(f.source == "conflict" for f in due) and not await ws.merge_base(
+            run, repo, keep=True
+        ):
+            due = [f for f in due if f.source != "conflict"]
+        fixed: set[UUID] | None = None  # None: no session (the gate-only pass)
+        if due:
+            base_tier = run.tier_pr or run.tier_now
+            fork = await ws.fork(run, repo)
+            outcome = await coder.fix(self._n, due, base_tier=base_tier, base=fork)
+            if outcome.failed is not None:
+                raise _Stop(f"The fix round {self._n} gave no answer: {outcome.failed}")
+            run = await self._fresh()  # the tier and the session of the round
+            fixed = await self._answers(run, outcome, due, brief)
+            await ws.abort_merge(run)  # a merge the agent left: the conflict stays open
+        head = await ws.head(run)
+        if repo.has_ci is False:
+            await self._gate(run, brief, head)
+        if head != self._pr_head:
+            report = json.dumps(coder.report, indent=2)
+            await self._checks(run, brief, head, report)
+        fields: dict[str, object] = {"head_sha": self._pr_head}
+        if fixed is not None and not fixed:
+            fields["rounds_post"] = self._n - 1  # each answer a dispute: not a round
+        event = None
+        if head != self._pr_head:
+            if await ws.push(run, repo) == "pushed":
+                event = NewEvent("meridian", "push", head, {"branch": run.branch})
+                fields["head_sha"] = head
+            else:  # the owner pushed meanwhile: the next round starts from the PR head
+                event = NewEvent("meridian", "push", head, {"rejected": True})
+        await self._end(event, **fields)
+
+    async def _answers(
+        self, run: DevRunRow, outcome: FixOutcome, due: list[FindingRow], brief: Brief
+    ) -> set[UUID]:
+        head = await self._ws.head(run)
+        instructions = await self._ws.instructions(run)
+
+        async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
+            reviewer, actor = make_reviewer(
+                self._job, self._repo, run, head, brief=brief.text, instructions=instructions
+            )
+            accepted, reason = await reviewer.answer(f, text)
+            return accepted, reason, actor
+
+        return await record_answers(
+            self._store, run.id, outcome, due, head,
+            actor=f"agent:{self._job.settings.coder[run.tier_now]}", round=self._n,
+            clean=self._clean, answer=answer,
+        )  # fmt: skip
+
+    async def _gate(self, run: DevRunRow, brief: Brief, head: str) -> None:
+        """The gate of a repo with no CI on the round's head; the verdict reads its event."""
+        cap = limits_for(self._job.limits, "code").time_cap_seconds
+        result = await run_gate(
+            run=run, folder=self._ws.folder(run.id), workspaces=self._ws,
+            settings=self._job.settings, check_command=self._repo.check_command or "",
+            plan_checks=brief.checks, head=head,
+            deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
+            base=await self._ws.fork(run, self._repo),
+        )  # fmt: skip
+        new, _ = await sync_findings(
+            self._store, run.id, result.findings,
+            lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
+            stage="pr",
+        )  # fmt: skip
+        detail = {"round": self._n, "findings": len(new), "notes": result.notes}
+        await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
+
+    async def _checks(self, run: DevRunRow, brief: Brief, head: str, report: str) -> None:
+        """The weakened checks and the scoped re-review of the round's own commits."""
+        since = self._pr_head
+        found = await weakened_findings(self._ws, run, since, head)
+        await sync_findings(
+            self._store, run.id, found, lambda s: s == "weakened-check", head=head,
+            round=self._n, stage="pr",
+        )  # fmt: skip
+        todo = [
+            f for f in await self._store.findings(run.id)
+            if f.source == "reviewer" and f.stage == "pr" and f.state == "open"
+        ]  # fmt: skip
+        reviewer, actor = make_reviewer(
+            self._job, self._repo, run, head, brief=brief.text,
+            instructions=await self._ws.instructions(run),
+        )  # fmt: skip
+        package = await self._ws.package(run, since, head, limit=self._prompt_chars)
+        result = await reviewer.re_review(todo, package, report)
+        for fid in result.addressed:
+            await self._store.set_finding(fid, "fixed", closed_sha=head)
+        kept, dropped = check_quotes(result.new, await lines_at(self._ws, run, result.new, head))
+        kept = merge_same(kept)
+        await add_reviewer_findings(
+            self._store, run.id, kept, dropped, head=head, round=self._n, actor=actor,
+            clean=self._clean, stage="pr",
+        )  # fmt: skip
+        detail = {
+            "round": self._n, "addressed": [str(i) for i in result.addressed],
+            "not_addressed": [str(i) for i in result.not_addressed], "findings": len(kept),
+            "dropped": len(dropped),
+        }  # fmt: skip
+        await self._store.add_event(run.id, NewEvent("meridian", "review", head, detail))
+
+    async def _end(self, event: NewEvent | None, **fields: object) -> None:
+        if not await self._store.change_run(self._run.id, "fixing", "pr_open", event, **fields):
+            logger.warning("fix round of run %s: the run is not fixing at its end", self._run.id)
+
+    async def _fresh(self) -> DevRunRow:
+        run = await self._store.dev_run(self._run.id)
+        if run is None:
+            raise RunGone
+        self._run = run
+        return run
+
+    def _clean(self, text: str) -> str:
+        return clean(text, self._hide, limit=None, prose=True)

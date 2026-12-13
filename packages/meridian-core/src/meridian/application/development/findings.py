@@ -178,6 +178,46 @@ def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
     return list(out.values())
 
 
+async def lines_at(
+    workspaces: Workspaces, run: DevRunRow, findings: Sequence[NewFinding], head: str
+) -> Callable[[str, int], str | None]:
+    """`line_at` for the quote check: the files of `findings` read at `head` first."""
+    texts: dict[str, list[str]] = {}
+    for path in {f.path for f in findings if f.path}:
+        if (text := await workspaces.text_at(run, head, path)) is not None:
+            lines = text.split("\n")
+            texts[path] = lines[:-1] if lines[-1] == "" else lines
+
+    def line_at(path: str, n: int) -> str | None:
+        lines = texts.get(path, [])
+        return lines[n - 1] if 0 < n <= len(lines) else None
+
+    return line_at
+
+
+async def add_reviewer_findings(
+    store: DevelopmentStore, run_id: UUID, kept: Sequence[NewFinding],
+    dropped: Sequence[tuple[NewFinding, str]], *, head: str, round: int, actor: str,
+    clean: Callable[[str], str], stage: Literal["pre_pr", "pr"],
+) -> None:  # fmt: skip
+    """The reviewer's findings, cleaned; a dropped one is stored `dropped` with its reason."""
+    # a dropped finding's place is the agent's text, not a line of the clone
+    rows = [
+        *kept,
+        *(
+            replace(
+                f, path=f.path and clean(f.path), quote=f.quote and clean(f.quote),
+                detail={**f.detail, "dropped": clean(why)},
+            )
+            for f, why in dropped
+        ),
+    ]  # fmt: skip
+    rows = [replace(f, scenario=clean(f.scenario), why=clean(f.why)) for f in rows]
+    added = await store.add_findings(run_id, rows, round=round, sha=head, actor=actor, stage=stage)
+    for row in added[len(kept) :]:
+        await store.set_finding(row.id, "dropped")
+
+
 def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
     """A finding of code on a later head: its line moves, its quote (or first line) stays."""
     return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])

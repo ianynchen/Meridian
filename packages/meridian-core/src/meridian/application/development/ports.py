@@ -185,8 +185,9 @@ class DevelopmentStore(Protocol):
     ) -> bool:  # fmt: skip
         """The state, `fields` (a fixed set of columns; another name is a `ValueError`) and the
         event in one transaction. False when the state is not `expect`. No event (None) only
-        for a move between two steps inside the review loop (`ReviewLoop._move`): each step
-        writes its own events."""
+        for a move between two steps inside the review loop (`ReviewLoop._move`) and for the
+        end of a round after the PR that pushed nothing (`PrFixLoop`): each step writes its
+        own events."""
         ...
 
     async def add_event(self, run_id: UUID, event: NewEvent) -> None: ...
