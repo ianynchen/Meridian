@@ -1,0 +1,186 @@
+"""One poll of one open PR: its state on GitHub, a head pushed from outside, the merge of the base,
+CI, and the verdict with its commit status and PR comment. Each text from the host or from git is
+cleaned before it reaches a finding or an event: a CI log and a PR are data, never instructions."""
+
+from collections.abc import Callable, Mapping, Sequence
+
+from meridian.application.development.coding import hide_of
+from meridian.application.development.findings import sync_findings
+from meridian.application.development.ports import (
+    CodeHost,
+    DevelopmentStore,
+    DevRunRow,
+    NewEvent,
+    NewFinding,
+    PullState,
+    RunState,
+)
+from meridian.application.development.readiness import repo_path
+from meridian.application.development.report import clean, test_paths
+from meridian.application.development.verdict import (
+    OWN_STATUS,
+    Ci,
+    ci_of,
+    comment_of,
+    decide,
+    log_tail,
+    status_of,
+)
+from meridian.application.development.workspace import Workspaces
+from meridian.application.ports import RepoRow
+
+NO_LOG = "The log is not available."
+
+
+def _is_conflict(source: str) -> bool:
+    return source == "conflict"
+
+
+def _is_ci(source: str) -> bool:
+    return source == "ci"
+
+
+class PrWatch:
+    def __init__(
+        self, store: DevelopmentStore, host: CodeHost, workspaces: Workspaces, run: DevRunRow,
+        repo: RepoRow, *, proof: Sequence[str], link: str,
+    ) -> None:  # fmt: skip
+        self._store = store
+        self._host = host
+        self._ws = workspaces
+        self._run = run
+        self._repo = repo
+        self._proof = proof
+        self._link = link
+        self._owner, self._name = repo_path(repo.url)
+        self._hide = hide_of(workspaces.folder(run.id))
+
+    def _clean(self, text: str) -> str:
+        return clean(text, self._hide)
+
+    async def _change(self, state: RunState, event: NewEvent, **fields: object) -> bool:
+        return await self._store.change_run(self._run.id, "pr_open", state, event, **fields)
+
+    async def poll(self) -> None:
+        run = self._run
+        assert run.pr_number is not None  # a run in pr_open has its PR
+        pull = await self._host.pull(self._owner, self._name, run.pr_number)
+        if pull.state == "closed":
+            await self._end(pull)
+            return
+        head = pull.head_sha
+        if head != run.head_sha:
+            fast_forward = await self._ws.follow(run, self._repo, head)
+            detail = {"outside": True, "fast_forward": fast_forward}
+            if not await self._change(
+                "pr_open", NewEvent("meridian", "push", head, detail), head_sha=head
+            ):
+                return
+        if pull.mergeable is not None and pull.mergeable_state in ("dirty", "behind"):
+            if files := await self._ws.merge_base(run, self._repo):
+                names = [self._clean(f) for f in files]
+                scenario = f"The branch conflicts with {run.base_ref} in: {', '.join(names)}"
+                found = [NewFinding("conflict", "important", scenario, detail={"files": names})]
+                await self._sync(found, _is_conflict, head)
+            else:
+                if await self._ws.push(run, self._repo) == "pushed":
+                    new = await self._ws.head(run)
+                    event = NewEvent("meridian", "push", new, {"branch": run.branch})
+                    await self._change("pr_open", event, head_sha=new)
+                return  # the new head has no CI yet; a rejected push: the next poll reads it
+        elif pull.mergeable:
+            await self._sync([], _is_conflict, head)
+        ci = await self._ci(head) if self._repo.has_ci is not False else None
+        await self._verdict(pull, head, ci)
+
+    async def _end(self, pull: PullState) -> None:
+        if pull.merged:
+            by = f"github:{pull.merged_by}" if pull.merged_by else None
+            event = NewEvent("meridian", "merged", pull.head_sha)
+            await self._change("merged", event, merged_by=by, merged_at=pull.merged_at)
+        else:
+            await self._change("closed", NewEvent("meridian", "closed", pull.head_sha))
+
+    async def _sync(
+        self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str
+    ) -> None:
+        await sync_findings(self._store, self._run.id, found, own, head=head, round=0, stage="pr")
+
+    async def _ci(self, head: str) -> Ci:
+        o, n = self._owner, self._name
+        runs = await self._host.ci_runs(o, n, head)
+        statuses = await self._host.statuses(o, n, head)
+        ci = ci_of(runs, statuses)
+        if ci.result == "red":
+            found: list[NewFinding] = []
+            # by name: a run of the same name that passed gives no failed job
+            for r in (r for r in runs if r.name in ci.failed):
+                for job in await self._host.failed_jobs(o, n, r.id):
+                    text = await self._host.job_log(o, n, job.id)
+                    found.append(
+                        NewFinding(
+                            "ci", "important",
+                            self._clean(f"The CI job {r.name} / {job.name} failed"),
+                            detail={"url": self._clean(job.url), "log": self._tail(text)},
+                        )
+                    )  # fmt: skip
+            found += [
+                NewFinding("ci", "important", self._clean(f"The status {c} is {s}"))
+                for c, s in statuses.items()
+                if c != OWN_STATUS and s != "success"
+            ]
+            await self._sync(found, _is_ci, head)
+        elif ci.result == "green":
+            await self._sync([], _is_ci, head)
+        ci = Ci(ci.result, tuple(self._clean(x) for x in ci.failed))
+        detail = {"result": ci.result, "failed": list(ci.failed)}
+        events = await self._store.dev_events(self._run.id)
+        last = [e.detail for e in events if e.kind == "ci" and e.sha == head]
+        if not last or dict(last[-1]) != detail:
+            await self._store.add_event(self._run.id, NewEvent("meridian", "ci", head, detail))
+        return ci
+
+    def _tail(self, text: str | None) -> str:
+        if text is None:
+            return NO_LOG
+        # each line cleaned keeps the lines; the second cut holds the limits after the cleaning
+        lines = log_tail(text).splitlines()
+        return log_tail("\n".join(clean(x, self._hide, limit=None) for x in lines))
+
+    async def _verdict(self, pull: PullState, head: str, ci: Ci | None) -> None:
+        run, o, n = self._run, self._owner, self._name
+        events = await self._store.dev_events(run.id)
+        findings = await self._store.findings(run.id)
+        report = run.report if isinstance(run.report, Mapping) else {}
+        raw = report.get("tests")
+        tests = [t for t in raw if isinstance(t, Mapping)] if isinstance(raw, list) else []
+        present = {p for p in test_paths(report) if await self._ws.has_file(run, p, ref=head)}
+        decision = decide(
+            ci=ci,
+            gate_passed=any(e.kind == "gate" and e.sha == head for e in events),
+            findings=findings,
+            proof=self._proof,
+            tests=tests,
+            present=present,
+            mergeable=pull.mergeable,
+            mergeable_state=self._clean(pull.mergeable_state),
+        )
+        if (decision.value, head, decision.reasons) == (
+            run.verdict, run.verdict_sha, run.verdict_reasons,
+        ):  # fmt: skip
+            return
+        state, description = status_of(decision)
+        await self._host.set_status(
+            o, n, head, state=state, description=description, target_url=self._link
+        )
+        body = comment_of(decision, sha=head, findings=findings, link=self._link)
+        comment_id = run.verdict_comment_id
+        if comment_id is None or not await self._host.edit_comment(o, n, comment_id, body):
+            assert run.pr_number is not None
+            comment_id = await self._host.add_comment(o, n, run.pr_number, body)
+        detail = {"verdict": decision.value, "reasons": decision.reasons}
+        await self._change(
+            "pr_open", NewEvent("meridian", "verdict", head, detail),
+            verdict=decision.value, verdict_sha=head, verdict_reasons=decision.reasons,
+            verdict_comment_id=comment_id,
+        )  # fmt: skip
