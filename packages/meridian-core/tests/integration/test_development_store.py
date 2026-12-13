@@ -504,10 +504,11 @@ async def pr_open(
     return run.id
 
 
-async def no_ci_repo(store: MeridianStore) -> UUID:
-    system = await store.create_system("Shop", None)
-    repo = await store.add_repo(system.id, "git@github.com:acme/orders.git", "main", None, "orders")
-    await store.confirm_check(repo.id, "make check", False)
+async def no_ci_repo(store: MeridianStore, has_ci: bool | None = False, name: str = "a") -> UUID:
+    system = await store.create_system(f"Shop {name}", None)
+    repo = await store.add_repo(system.id, f"git@github.com:acme/{name}.git", "main", None, name)
+    if has_ci is not None:
+        await store.confirm_check(repo.id, "make check", has_ci)
     return repo.id
 
 
@@ -571,6 +572,33 @@ async def test_a_no_ci_head_without_a_gate_is_due_without_a_round(
     assert (await meridian_store.take_waiting(1)) is not None
 
 
+async def test_a_repo_with_ci_or_no_answer_gets_no_gate_only_pass(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    with_ci = await no_ci_repo(meridian_store, True, "ci")
+    unknown = await no_ci_repo(meridian_store, None, "unknown")
+    await pr_open(meridian_store, tdd_id, "WO-1", repo_id=with_ci, finding=None)
+    await pr_open(meridian_store, tdd_id, "WO-2", repo_id=unknown, finding=None)
+    assert await meridian_store.take_waiting(2) is None
+
+
+async def test_a_no_ci_run_at_the_cap_with_a_due_finding_is_not_due(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo = await no_ci_repo(meridian_store)
+    await pr_open(meridian_store, tdd_id, repo_id=repo, rounds_post=5)
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_no_ci_run_with_a_due_finding_takes_a_round(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo = await no_ci_repo(meridian_store)
+    run = await pr_open(meridian_store, tdd_id, repo_id=repo, rounds_post=2)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 3)
+
+
 async def test_a_paused_queue_gives_no_pr_run_a_slot(
     meridian_store: MeridianStore, tdd_id: UUID
 ) -> None:
@@ -589,6 +617,7 @@ async def test_a_restart_puts_a_fixing_pr_run_back_to_polling(
     assert await meridian_store.interrupt_runs("restart") == 2
     got = await meridian_store.dev_run(pr)
     assert got is not None and (got.state, got.stop_reason, got.ended_at) == ("pr_open", None, None)
+    assert got.rounds_post == 1  # the round of the take stays counted
     assert [(e.kind, e.detail) for e in await meridian_store.dev_events(pr)][-1] == (
         "interrupted", {"reason": "restart"}
     )  # fmt: skip

@@ -14,6 +14,9 @@ RunState = Literal[
     "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open",
     "stopped", "failed", "interrupted", "merged", "closed",
 ]  # fmt: skip
+#: The fix rounds of a run, before the PR and again after it; rounds 1 and 2 resume the coding
+#: session, the later ones are fresh.
+CAP = 5
 #: The states in which a run holds a slot of the parallel limit.
 ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate"})
 EventKind = Literal[
@@ -170,10 +173,10 @@ class DevelopmentStore(Protocol):
         queue that is not paused moves, in this order: a due `pr_open` run becomes `fixing`, else
         a `coded` run becomes `review`, else a `waiting` run becomes `coding`. A `pr_open` run is
         due when it has a `pr_number` and a `has_issues` verdict for its `head_sha`, and either
-        a round is due (`rounds_post` under 5 and an open Important finding of stage `pr`: the
-        same UPDATE adds 1 to `rounds_post`) or its repo has `has_ci = false` and no `gate`
-        event for `head_sha` (a gate-only pass: `rounds_post` stays). Two callers never take one
-        run or pass the limit."""
+        a round is due (`rounds_post` under `CAP` and an open Important finding of stage `pr`:
+        the same UPDATE adds 1 to `rounds_post`) or it has no such finding, its repo has
+        `has_ci = false` and no `gate` event is for `head_sha` (a gate-only pass: `rounds_post`
+        stays). Two callers never take one run or pass the limit."""
         ...
 
     async def change_run(

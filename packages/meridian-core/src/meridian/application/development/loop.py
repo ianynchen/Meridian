@@ -27,7 +27,6 @@ from meridian.application.assistants.budget import (
 from meridian.application.assistants.sources import SourceReads, normalize_remote
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import (
-    CAP,
     CodingRun,
     FixOutcome,
     Job,
@@ -45,6 +44,7 @@ from meridian.application.development.findings import (
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
+    CAP,
     CodeHost,
     DevelopmentStore,
     DevRunRow,

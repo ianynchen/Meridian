@@ -26,6 +26,7 @@ from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.brief import brief_parts, record, render_brief
 from meridian.application.development.ports import (
+    CAP,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -65,8 +66,6 @@ logger = logging.getLogger(__name__)
 
 VERB = "code"
 _NO_ANSWER = "The low-level TDD has the answer."
-#: The fix rounds of a run; rounds 1 and 2 resume the coding session, the later ones are fresh.
-CAP = 5
 RESUMED = 2
 
 

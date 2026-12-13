@@ -7,8 +7,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from meridian.application.development.coding import CAP
-from meridian.application.development.ports import ACTIVE, DevRunRow
+from meridian.application.development.ports import ACTIVE, CAP, DevRunRow
 from meridian.application.docmodel.placement import Placement
 from meridian.application.docmodel.queue import INTEGRATION, Tier
 from meridian.application.ports import RepoRow

@@ -18,6 +18,7 @@ from yoyo import get_backend, read_migrations
 
 from meridian.application.development.ports import (
     ACTIVE,
+    CAP,
     DevEventRow,
     DevQueueRow,
     DevRunRow,
@@ -140,13 +141,11 @@ def _yoyo_uri(dsn: str, schema: str) -> str:
     return urlunsplit(("postgresql+psycopg", parts.netloc, parts.path, urlencode(query), ""))
 
 
-def _round_due(run: str) -> str:
-    """A round is due on `run` (an alias of `dev_run`): under the cap after the PR (`CAP`, 5),
-    with an open Important finding of stage `pr`."""
+def _due_finding(run: str) -> str:
+    """`run` (an alias of `dev_run`) has an open Important finding of stage `pr`."""
     return (
-        f"{run}.rounds_post < 5 AND EXISTS (SELECT 1 FROM {{s}}.dev_finding"
-        f" WHERE run_id = {run}.id AND state = 'open' AND severity = 'important'"
-        " AND stage = 'pr')"
+        f"EXISTS (SELECT 1 FROM {{s}}.dev_finding WHERE run_id = {run}.id AND state = 'open'"
+        " AND severity = 'important' AND stage = 'pr')"
     )
 
 
@@ -1445,19 +1444,21 @@ class MeridianStore:
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
             )
             # A due PR run, then a coded run, then a waiting one: the nearer a run is to done,
-            # the sooner it frees its slot. The PR run's round counts in this same UPDATE.
+            # the sooner it frees its slot. The PR run's round counts in this same UPDATE; a due
+            # finding always makes a round (under `CAP`), the gate-only pass needs none.
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.dev_run d SET started_at = COALESCE(started_at, now()),"
                     " state = CASE state WHEN 'pr_open' THEN 'fixing' WHEN 'coded' THEN 'review'"
                     " ELSE 'coding' END,"
                     " rounds_post = rounds_post + CASE WHEN d.state = 'pr_open'"
-                    f" AND {_round_due('d')} THEN 1 ELSE 0 END"
+                    f" AND d.rounds_post < %s AND {_due_finding('d')} THEN 1 ELSE 0 END"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
                     " WHERE NOT q.paused AND (r.state = ANY(%s) OR r.state = 'pr_open'"
                     " AND r.pr_number IS NOT NULL"
                     " AND r.verdict = 'has_issues' AND r.verdict_sha = r.head_sha"
-                    f" AND ({_round_due('r')} OR EXISTS (SELECT 1 FROM {{s}}.system_repo"
+                    f" AND (r.rounds_post < %s AND {_due_finding('r')}"
+                    f" OR NOT {_due_finding('r')} AND EXISTS (SELECT 1 FROM {{s}}.system_repo"
                     " WHERE id = r.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
                     " FROM {s}.dev_event WHERE run_id = r.id AND kind = 'gate' AND sha = r.head_sha)))"
                     " AND (SELECT count(*) FROM {s}.dev_run"
@@ -1466,7 +1467,7 @@ class MeridianStore:
                     " r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
-                (["coded", "waiting"], list(ACTIVE), parallel),
+                (CAP, ["coded", "waiting"], CAP, list(ACTIVE), parallel),
             )
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
