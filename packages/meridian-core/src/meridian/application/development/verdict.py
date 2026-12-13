@@ -1,0 +1,93 @@
+"""The verdict of a pull request, its reasons, the commit status and the PR comment (pure)."""
+
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from meridian.application.development.ports import CiRun, FindingRow, Verdict
+
+OWN_STATUS = "meridian/review"
+MARK = "<!-- meridian-verdict -->"
+LOG_LINES = 80
+LOG_CHARS = 6000
+_GOOD = {"success", "neutral", "skipped"}
+
+
+@dataclass(frozen=True)
+class Ci:
+    result: Literal["running", "green", "red"]
+    failed: tuple[str, ...]  # run names, then status contexts
+
+
+@dataclass(frozen=True)
+class Decision:
+    value: Verdict
+    reasons: list[dict[str, str]]
+
+
+def ci_of(runs: Sequence[CiRun], statuses: Mapping[str, str]) -> Ci:
+    ctx = {c: s for c, s in statuses.items() if c != OWN_STATUS}
+    if not runs and not ctx:
+        return Ci("running", ())
+    if any(r.status != "completed" or r.conclusion is None for r in runs) or "pending" in ctx.values():  # fmt: skip
+        return Ci("running", ())
+    failed = [r.name for r in runs if r.conclusion not in _GOOD]
+    failed += sorted(c for c, s in ctx.items() if s != "success")
+    return Ci("red", tuple(dict.fromkeys(failed))) if failed else Ci("green", ())
+
+
+def decide(
+    *, ci: Ci | None, gate_passed: bool, findings: Sequence[FindingRow], proof: Sequence[str],
+    tests: Sequence[Mapping[str, object]], present: Collection[str], mergeable: bool | None,
+    mergeable_state: str,
+) -> Decision:  # fmt: skip
+    if (ci is not None and ci.result == "running") or mergeable is None:
+        return Decision("checking", [])
+    reasons: list[dict[str, str]] = []
+
+    def add(kind: str, text: str) -> None:
+        reasons.append({"kind": kind, "text": text})
+
+    if ci is None:
+        if not gate_passed:
+            add("ci", "The gate has not passed on the head")
+    elif ci.result == "red":
+        add("ci", f"CI failed on the head: {', '.join(ci.failed)}")
+    n = sum(
+        f.severity == "important" and f.state in ("open", "disputed", "dispute_rejected")
+        for f in findings
+    )
+    if n:
+        add("findings", "1 Important finding is not closed" if n == 1 else f"{n} Important findings are not closed")  # fmt: skip
+    for scenario in proof:
+        paths = [str(t.get("path", "")) for t in tests if t.get("scenario") == scenario]
+        if not paths:
+            add("tests", f"The scenario {scenario} has no test in the run report")
+        for p in paths:
+            if p not in present:
+                add("tests", f"The test file {p} of the scenario {scenario} is not at the head")
+    if not mergeable:
+        add("mergeable", f"The PR cannot be merged ({mergeable_state})")
+    return Decision("has_issues" if reasons else "passes", reasons)
+
+
+def status_of(d: Decision) -> tuple[str, str]:
+    if d.value == "checking":
+        return "pending", "CI is running"
+    if d.value == "passes":
+        return "success", "Passes: ready to merge"
+    return "failure", d.reasons[0]["text"][:140]
+
+
+def comment_of(d: Decision, *, sha: str, findings: Sequence[FindingRow], link: str) -> str:
+    lines = [MARK, f"Verdict: {d.value.replace('_', ' ')} (`{sha[:7]}`)", ""]
+    lines += [f"- {r['text']}" for r in d.reasons]
+    counts = Counter((f.severity, f.state) for f in findings)
+    lines += ["", *(f"{sev} {st} {n}" for (sev, st), n in sorted(counts.items()))]
+    lines += ["", f"In Meridian: {link}"]
+    return "\n".join(lines)
+
+
+def log_tail(text: str) -> str:
+    return "\n".join(text.splitlines()[-LOG_LINES:])[-LOG_CHARS:]
