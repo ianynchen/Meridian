@@ -122,10 +122,12 @@ class PrWatch:
         detail = {"result": ci.result, "failed": list(ci.failed)}
         events = await self._store.dev_events(self._run.id)
         last = [e.detail for e in events if e.kind == "ci" and e.sha == head]
-        # an open finding whose log was not there at the first red poll: the log is read again
+        # an open job finding of this head whose log was not there: the log is read again once
         stale = [
             f for f in await self._store.findings(self._run.id)
-            if f.source == "ci" and f.state == "open" and f.detail.get("log") == NO_LOG
+            if f.source == "ci" and f.state == "open" and f.raised_sha == head
+            and f.scenario.startswith("The CI job ")
+            and f.detail.get("log") == NO_LOG and not f.detail.get("retried")
         ]  # fmt: skip
         # the `ci` event is written after the sync: the same result on this head is recorded
         same = bool(last) and dict(last[-1]) == detail
@@ -162,8 +164,11 @@ class PrWatch:
             await self._sync(found, _is_ci, head)
             now = {f.scenario: f.detail for f in found}
             for f in stale:
-                if (new := now.get(f.scenario)) and new.get("log") != NO_LOG:
-                    await self._store.set_finding_detail(f.id, new)
+                if new := now.get(f.scenario):
+                    # a log still missing after the one re-read stays missing (GitHub expired it)
+                    await self._store.set_finding_detail(
+                        f.id, new if new.get("log") != NO_LOG else {**new, "retried": True}
+                    )
         elif ci.result == "green":
             await self._sync([], _is_ci, head)
         if not same:

@@ -255,7 +255,7 @@ async def test_red_ci_raises_one_finding_per_failed_job_with_its_log_tail(world:
 
     events = len(await world.store.dev_events(world.run_id))
     await world.poll()
-    # the same red head: only the log that was missing (lint) is read again
+    # the same red head: the jobs and the logs of the red runs are read again for the missing lint log
     assert world.host.named("failed_jobs") == [("failed_jobs", 1)] * 2
     assert world.host.named("job_log") == [("job_log", 11), ("job_log", 12)] * 2
     assert len(await world.findings("ci")) == 2
@@ -468,6 +468,27 @@ async def test_a_missing_log_is_read_again(world: World) -> None:
     await world.poll()
     assert world.host.named("job_log") == [("job_log", 11)] * 2
     assert len(await world.findings("ci")) == 1
+
+
+async def test_a_red_head_with_only_a_run_finding_reads_its_jobs_once(world: World) -> None:
+    world.host.runs = [replace(RED, conclusion="startup_failure")]
+    for _ in range(3):
+        await world.poll()
+    assert world.host.named("failed_jobs") == [("failed_jobs", 1)]
+
+
+async def test_a_log_missing_after_the_re_read_stays_missing(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    for _ in range(3):
+        await world.poll()
+    assert world.host.named("job_log") == [("job_log", 11)] * 2
+    [found] = await world.findings("ci")
+    assert found.detail == {
+        "url": "https://j/11",
+        "log": "The log is not available.",
+        "retried": True,
+    }
 
 
 async def test_a_rewritten_head_is_not_merged_and_still_gets_its_verdict(
