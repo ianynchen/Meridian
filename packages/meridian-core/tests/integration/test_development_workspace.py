@@ -495,19 +495,31 @@ async def test_fork_after_a_base_merge_is_the_merged_base_tip(
     ws: Workspaces, remote: Path, tmp_path: Path
 ) -> None:
     repo, run = await pushed_run(ws, remote)
-    assert await ws.fork(run) == run.base_sha
+    assert await ws.fork(run, repo) == run.base_sha
     other = hand_clone(tmp_path, remote)
     tip = commit(other, "base.txt", "b\n", "base moves")
     sh(other, "push", "-q", "origin", "main")
     assert await ws.merge_base(run, repo) == []
-    assert await ws.fork(run) == tip
+    assert await ws.fork(run, repo) == tip
 
 
 async def test_fork_ignores_a_moved_origin_ref_in_the_clone(ws: Workspaces, remote: Path) -> None:
-    _, run = await pushed_run(ws, remote)
+    repo, run = await pushed_run(ws, remote)
     clone = ws.folder(run.id).repo
     sh(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
-    assert await ws.fork(run) == run.base_sha
+    assert await ws.fork(run, repo) == run.base_sha
+
+
+async def test_fork_fetches_a_base_that_another_run_brought_into_the_mirror(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await pushed_run(ws, remote)
+    other = hand_clone(tmp_path, remote)
+    commit(other, "base.txt", "b\n", "base moves")
+    sh(other, "push", "-q", "origin", "main")
+    second = make_run(repo)
+    await ws.prepare(second, repo)  # the mirror takes the new base; the first clone lacks it
+    assert await ws.fork(run, repo) == run.base_sha
 
 
 async def test_deny_read_and_remove(ws: Workspaces, origin: Path) -> None:
