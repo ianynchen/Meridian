@@ -411,6 +411,105 @@ async def test_merge_base_runs_no_hook(ws: Workspaces, remote: Path, tmp_path: P
     assert not proof.exists()
 
 
+async def test_reset_drops_an_unpushed_commit(ws: Workspaces, remote: Path) -> None:
+    repo, run = await pushed_run(ws, remote)
+    pushed = await ws.head(run)
+    commit(ws.folder(run.id).repo, "extra.txt", "e\n", "unpushed")
+    await ws.reset(run, repo, pushed)
+    assert await ws.head(run) == pushed
+    assert not (ws.folder(run.id).repo / "extra.txt").exists()
+
+
+async def test_reset_moves_to_a_force_pushed_head(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await pushed_run(ws, remote)
+    other = hand_clone(tmp_path, remote)
+    sh(other, "checkout", "-q", "-B", run.branch, "origin/main")
+    sha = commit(other, "new.txt", "n\n", "rewritten")
+    sh(other, "push", "-q", "--force", "origin", run.branch)
+    await ws.reset(run, repo, sha)
+    assert await ws.head(run) == sha
+    assert not (ws.folder(run.id).repo / "mine.txt").exists()
+
+
+async def test_reset_a_sha_that_is_not_fetched_raises(ws: Workspaces, remote: Path) -> None:
+    repo, run = await pushed_run(ws, remote)
+    with pytest.raises(GitError):
+        await ws.reset(run, repo, "1" * 40)
+
+
+async def test_reset_aborts_a_merge_in_progress(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await conflicted_run(ws, remote, tmp_path)
+    pushed = await ws.head(run)
+    assert await ws.merge_base(run, repo, keep=True) == ["app.py"]
+    await ws.reset(run, repo, pushed)
+    assert not await ws.merging(run)
+    assert await ws.head(run) == pushed
+    assert (await ws.state(run)).dirty == ()
+
+
+async def test_reset_removes_untracked_files(ws: Workspaces, remote: Path) -> None:
+    repo, run = await pushed_run(ws, remote)
+    pushed = await ws.head(run)
+    (ws.folder(run.id).repo / "junk.txt").write_text("j")
+    await ws.reset(run, repo, pushed)
+    assert (await ws.state(run)).dirty == ()
+
+
+async def conflicted_run(ws: Workspaces, remote: Path, tmp_path: Path) -> tuple[RepoRow, DevRunRow]:
+    repo = make_repo(remote)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    commit(ws.folder(run.id).repo, "app.py", "mine\n", "mine")
+    assert await ws.push(run, repo) == "pushed"
+    other = hand_clone(tmp_path, remote)
+    commit(other, "app.py", "theirs\n", "theirs")
+    sh(other, "push", "-q", "origin", "main")
+    return repo, run
+
+
+async def test_merge_base_keep_leaves_the_conflict_open(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await conflicted_run(ws, remote, tmp_path)
+    assert await ws.merge_base(run, repo, keep=True) == ["app.py"]
+    assert await ws.merging(run)
+    clone = ws.folder(run.id).repo
+    assert sh(clone, "diff", "--name-only", "--diff-filter=U") == "app.py"
+
+
+async def test_abort_merge_ends_it(ws: Workspaces, remote: Path, tmp_path: Path) -> None:
+    repo, run = await conflicted_run(ws, remote, tmp_path)
+    before = await ws.head(run)
+    await ws.merge_base(run, repo, keep=True)
+    await ws.abort_merge(run)
+    assert not await ws.merging(run)
+    assert await ws.head(run) == before
+    await ws.abort_merge(run)  # nothing to abort: no error
+
+
+async def test_fork_after_a_base_merge_is_the_merged_base_tip(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await pushed_run(ws, remote)
+    assert await ws.fork(run) == run.base_sha
+    other = hand_clone(tmp_path, remote)
+    tip = commit(other, "base.txt", "b\n", "base moves")
+    sh(other, "push", "-q", "origin", "main")
+    assert await ws.merge_base(run, repo) == []
+    assert await ws.fork(run) == tip
+
+
+async def test_fork_ignores_a_moved_origin_ref_in_the_clone(ws: Workspaces, remote: Path) -> None:
+    _, run = await pushed_run(ws, remote)
+    clone = ws.folder(run.id).repo
+    sh(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+    assert await ws.fork(run) == run.base_sha
+
+
 async def test_deny_read_and_remove(ws: Workspaces, origin: Path) -> None:
     repo = make_repo(origin)
     a, b = make_run(repo), make_run(repo)
