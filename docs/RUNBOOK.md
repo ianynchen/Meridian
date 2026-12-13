@@ -1733,6 +1733,14 @@ token_command = ["gh", "auth", "token"]         # the token of your `gh` login
 - **Tokens.** Plane: a personal access token (Profile, Personal access tokens). GitHub with
   `gh auth token`: the `gh` login must have the `repo` scope. A fine-grained token needs Issues
   read and write on each repo that receives tickets.
+- **The token of a coding run's repo.** Meridian pushes the branch, opens the PR and polls it
+  (MERIDIAN-155) with the GitHub token of the repo's host. A fine-grained token needs these
+  permissions on each such repo:
+  - Actions: read (the CI runs, their jobs and the job logs);
+  - Commit statuses: read and write (the CI statuses, and the status `meridian/review`);
+  - Contents: read and write (Meridian pushes the branch and the commit that merges the base);
+  - Pull requests: read and write (open the PR, read it, and its one comment);
+  - Metadata: read (GitHub adds it).
 - **A restart applies a change.** `meridian serve` reads the trackers and runs each
   `token_command` once at its start. The Settings page parses `[[trackers]]` without running
   the command. After you change a tracker or a token, restart `meridian serve`.
@@ -1843,8 +1851,8 @@ The design is in `docs/superpowers/specs/2026-12-09-development-stage-design.md`
 page, "Start wave N" starts one coding agent for each work order of the wave. Each agent works
 in its own clone. It builds the work order test first, and it commits. It never pushes. When
 the agent is done, a reviewer reads the change, the agent fixes what the reviewer finds, a gate
-checks and scans the result, and Meridian opens the pull request (MERIDIAN-154). The merge
-comes in a later ticket (MERIDIAN-155).
+checks and scans the result, and Meridian opens the pull request (MERIDIAN-154). Then Meridian
+watches the PR and gives it a verdict, and you merge it on GitHub (MERIDIAN-155).
 
 ### Set-up
 
@@ -1942,7 +1950,9 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round) | Nothing |
 | gate | The check command and the scans run | Nothing |
-| pr_open | The pull request is open. The page shows its number as a link | Read and merge the PR on GitHub. The run stays `pr_open` until MERIDIAN-155, also when its work order leaves the plan |
+| pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (CI is running), "passes" (ready to merge) or "has issues" (the first reason) | Read the PR on GitHub. Merge it when it passes (see "The PR and its verdict") |
+| merged | You merged the PR on GitHub. The run records who merged it and when | Nothing |
+| closed | You closed the PR on GitHub without a merge | Nothing |
 | stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again" |
 | failed | An error, a limit, or a report that stayed wrong. The page shows one line, for example "The run stopped on an error: <text>" | Read the line. Fix the cause. "Start again" |
 | interrupted | `meridian serve` stopped or started while the run went ("Meridian stopped") | "Start again" |
@@ -1970,6 +1980,58 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 - **One serve for each database.** A second `meridian serve` on the same database (and schema)
   stops at its start with "Another meridian serve uses this database: development does not start
   here." It changes no run. Stop the first serve before you start a new one.
+
+### The PR and its verdict (MERIDIAN-155)
+
+While the PR is open, each poll (every 60 s) reads the PR, its CI runs and its commit statuses.
+Meridian does not merge the PR. You merge it on GitHub.
+
+- **What you see on the PR.** The commit status `meridian/review` on the head: `pending` "CI
+  is running", `success` "Passes: ready to merge", or `failure` with the first reason. Its link
+  opens the Plans page. And one comment of Meridian, which starts with
+  `<!-- meridian-verdict -->`. It has the verdict and the short head SHA, the reasons, the
+  counts of the findings, and the link to Meridian. Meridian edits this one comment when the
+  verdict changes. If you delete it, Meridian posts a new one.
+- **The verdict.** "checking" while CI runs, or while GitHub has not computed whether the PR
+  can merge. "passes" when all of these hold: CI is green (for a repo with no CI: the gate
+  passed on the head), no Important finding is open or disputed, each proof scenario of the work order has
+  its test file at the head, and the PR can merge. Else "has issues", with each reason. For
+  example: "CI failed on the head: test", or "1 Important finding is not closed".
+- **Red CI.** Each failed job is an Important finding, with the job's link and the last 80
+  lines of its log. A failed commit status of another tool is also a finding. When CI is green
+  again on a later head, the findings are fixed.
+- **A branch that is behind or in conflict.** Meridian merges the base branch into the branch
+  in the run's clone and pushes the merge commit. It never rebases and never force-pushes. A
+  conflict is an Important finding that names the files. Fix it on the branch yourself.
+- **A push from outside.** When you push to the branch, Meridian records it and brings its
+  clone up to that head when it can (a fast-forward).
+- **Merged or closed on GitHub.** The run becomes `merged` or `closed`. The ticket of the work
+  order is not changed yet (MERIDIAN-157).
+- **The work order left the plan.** The run stops, and Meridian adds a comment to the PR:
+  "Meridian stopped this run: the work order left the plan. Close this PR." Close it on GitHub.
+- The token needs the permissions in "`[[trackers]]`" ("The token of a coding run's repo").
+
+### The live test of the verdict
+
+The tests of the verdict use a fake GitHub. The test against the real GitHub API is
+`packages/meridian-core/tests/live/test_pr_verdict_live.py`; the owner runs it. It needs a
+private test repo with one workflow on `pull_request` that fails when a file `FAIL` is at the
+repo root, and passes otherwise. It needs a fine-grained token on that repo with the
+permissions above. It calls no model and needs no `MERIDIAN_RUN_AGENT_LIVE`. Without the two
+variables it is skipped, so CI never runs it.
+
+```
+MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
+MERIDIAN_LIVE_GITHUB_REPO=<owner>/<test repo> \
+MERIDIAN_LIVE_GITHUB_TOKEN="$(cat <token file>)" \
+  uv run pytest packages/meridian-core/tests/live/test_pr_verdict_live.py -q
+```
+
+It writes a branch `meridian-live-<time>` through the REST API (no git, no SSH), with one
+harmless file, and opens a PR. It polls until the verdict is "passes", and checks the status
+`meridian/review` and the one comment. Then it commits `FAIL` and polls until the verdict is
+"has issues", with a CI finding that has a log tail and the same comment, edited. At the end it
+closes the PR and deletes the branch. Each step waits at most 10 minutes.
 
 ### Where the clones are
 

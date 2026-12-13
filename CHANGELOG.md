@@ -5,6 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The PR verdict (MERIDIAN-155). The poll (every 60 s) reads each open PR of a run, its Actions
+  runs and its commit statuses, and gives it a verdict by code: `checking`, `passes` or
+  `has_issues`, with its reasons. Meridian writes it on the PR as the commit status
+  `meridian/review` and as one comment that it edits. Each failed CI job is an Important finding
+  (stage `pr`) with the job's log tail (80 lines at most). A branch that is behind or in
+  conflict gets the base merged in the run's clone and pushed, never forced; a conflict is a
+  finding that names the files. A PR merged or closed on GitHub makes the run `merged` or
+  `closed`. A `pr_open` run whose work order leaves the plan stops, and Meridian asks on the PR
+  to close it. Migration 0041 adds `verdict`, `verdict_sha`, `verdict_reasons`,
+  `verdict_comment_id`, `merged_by` and `merged_at` to `dev_run`. The Plans page shows
+  "checking", "passes" or "has issues" for an open PR. The GitHub token needs more permissions:
+  see the RUNBOOK ("`[[trackers]]`"). A live test against the real GitHub API
+  (`tests/live/test_pr_verdict_live.py`) runs only with `MERIDIAN_LIVE_GITHUB_REPO` and
+  `MERIDIAN_LIVE_GITHUB_TOKEN`.
 - The review before the PR (MERIDIAN-154). A `coded` run takes a slot for its review; a
   reviewer (one tier above the coder, never below Sonnet) finds problems, the coder fixes them
   in rounds, a gate runs the check command and the scanners (`srt`, `gitleaks`, `semgrep`,
