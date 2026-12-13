@@ -6,14 +6,15 @@ Each run is a background task, as a ticket run and a scan are. The store holds t
 step that can fail ends in one state change with its event. A run never stays active (`ACTIVE`)
 with no task behind it: the final write is tried again until it lands, and a stop (`aclose`) or
 a start (`start`) makes each active run `interrupted`. A `coding` run ends `coded`; a `coded`
-run takes a slot again as `review`, and the review loop takes it to an open PR.
+run takes a slot again as `review`, and the review loop takes it to an open PR. The poll watches
+each open PR (`PrWatch`): its verdict, and its end when it is merged or closed on GitHub.
 """
 
 import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -50,17 +51,20 @@ from meridian.application.development.readiness import (
     complete,
     component_repo,
     lowest_wave,
+    repo_path,
+    ssh_host,
     start_reason,
     tag,
     to_start,
 )
 from meridian.application.development.report import clean
 from meridian.application.development.settings import DevelopmentSettings
+from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel.queue import INTEGRATION
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.identity import coder
-from meridian.application.ports import TicketLinkRow
+from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.systems.service import Tag
 from meridian.application.tickets.model import TrackerSettings
 from meridian.application.tickets.service import NO_QUEUE, OUT_OF_DATE, QueueRead, TicketService
@@ -75,11 +79,12 @@ PAUSED = "Development is paused"
 NOT_STARTED = "Development has not started"
 GAP_CLOSED = "The item on the low-level TDD is closed"
 LOCKED = "Another meridian serve uses this database: development does not start here."
+CLOSE_PR = "Meridian stopped this run: the work order left the plan. Close this PR."
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
 _ENDED: frozenset[RunState] = frozenset({"merged", "closed"})
-#: The states that a poll stops when the work order left the plan; a coding run keeps its plan.
-_IDLE: frozenset[RunState] = frozenset({"waiting", "coded", "failed", "interrupted"})
+#: The states that a poll stops when the work order left the plan; a run with a task keeps it.
+_IDLE: frozenset[RunState] = frozenset({"waiting", "coded", "failed", "interrupted", "pr_open"})
 
 
 class DevelopmentRefused(Exception):
@@ -187,6 +192,7 @@ class DevelopmentService:
         self._job: Job | None = None
         self._set(engine, settings, limits)
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
+        self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
         self._tasks: set[asyncio.Task[None]] = set()
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
@@ -410,7 +416,8 @@ class DevelopmentService:
     async def poll_once(self) -> None:
         """One poll: for each started queue, a run whose work order left the plan stops; when
         the queue is not paused and the lowest wave that is not complete can start, it
-        starts; then the free slots are filled. A failure of one TDD stops no other."""
+        starts; then each open PR is watched and the free slots are filled. A failure of one
+        TDD or one PR stops no other."""
         try:
             queues = await self._store.started_queues()
         except Exception:
@@ -421,6 +428,7 @@ class DevelopmentService:
                 await self._step(queue)
             except Exception:
                 logger.exception("the development poll of %s failed", queue.tdd_id)
+        await self._watch_all(queues)
         try:
             await self._fill()
         except Exception:
@@ -455,9 +463,65 @@ class DevelopmentService:
             held = plans[run.plan_id]
             if held is not None and run.work_order not in held:
                 event = NewEvent("meridian", "stopped", detail={"reason": LEFT})
-                await self._store.change_run(
-                    run.id, run.state, "stopped", event, stop_reason=LEFT, ended_at=_now()
-                )
+                if (
+                    await self._store.change_run(
+                        run.id, run.state, "stopped", event, stop_reason=LEFT, ended_at=_now()
+                    )
+                    and run.state == "pr_open"
+                ):
+                    await self._close_pr(run)
+
+    async def _close_pr(self, run: DevRunRow) -> None:
+        """The PR comment of an open PR whose run `_left` stopped; an error is logged."""
+        try:
+            if run.pr_number is None:
+                raise LookupError("The run has no PR number")
+            repo = _repo_of(await self._tickets.read(run.tdd_id), run)
+            owner, name = repo_path(repo.url)
+            await self._host_of(repo).add_comment(owner, name, run.pr_number, CLOSE_PR)
+        except Exception as error:  # noqa: BLE001 - the stop stays; the owner sees it on the page
+            logger.warning("run %s: the PR comment cannot be posted: %s", run.id, first_line(error))
+
+    async def _watch_all(self, queues: Sequence[DevQueueRow]) -> None:
+        """One `PrWatch` poll of each open PR of each started queue, each in its own `try`."""
+        if (job := self._job) is None:
+            return
+        for queue in queues:
+            try:
+                runs = await self._store.dev_runs(queue.tdd_id)
+                for run in runs:
+                    if run.state != "pr_open":
+                        self._proofs.pop(run.id, None)
+                open_ = [r for r in runs if r.state == "pr_open"]
+                read = await self._tickets.read(queue.tdd_id) if open_ else None
+            except Exception:
+                logger.exception("the development poll cannot read the PRs of %s", queue.tdd_id)
+                continue
+            for run in open_:
+                try:
+                    await self._watch(run, read, job)
+                except Exception as error:  # noqa: BLE001 - the next poll tries again
+                    logger.warning(
+                        "the PR of run %s cannot be polled: %s", run.id, first_line(error)
+                    )
+
+    async def _watch(self, run: DevRunRow, read: QueueRead | None, job: Job) -> None:
+        if run.pr_number is None:
+            logger.warning("run %s is pr_open with no PR number: its PR is not polled", run.id)
+            return
+        repo = _repo_of(read, run)
+        host = self._host_of(repo)
+        if (proof := self._proofs.get(run.id)) is None:
+            coding = CodingRun(self._store, self._authoring, self._declaration, run, repo, job)
+            proof = self._proofs[run.id] = refs((await coding.read_brief()).order, "proof")
+        link = await self._link(run)
+        await PrWatch(self._store, host, job.workspaces, run, repo, proof=proof, link=link).poll()
+
+    def _host_of(self, repo: RepoRow) -> CodeHost:
+        name = ssh_host(repo.url) or repo.url
+        if (host := self._hosts.get(name)) is None:
+            raise LookupError(f"No GitHub token for {name}")
+        return host
 
     # -- reads
 
@@ -654,12 +718,14 @@ class DevelopmentService:
         return f"{self._origin}/projects/{project}/plans"
 
     async def _close(self, run: DevRunRow, job: Job, end: LoopOutcome) -> None:
-        """The loop's last state change: `pr_open` with its `pr_opened` event, or `failed`. A run
-        with an open PR has not ended: its `ended_at` (of the coding session) is cleared."""
+        """The loop's last state change: `pr_open` with its `pr_opened` event and its head, or
+        `failed`. A run with an open PR has not ended: its `ended_at` (of the coding session) is
+        cleared."""
         if end.pull is not None and end.opened is not None:
             event = end.opened
             fields: dict[str, object] = {
                 "ended_at": None, "pr_number": end.pull.number, "pr_url": end.pull.url,
+                "head_sha": event.sha,
             }  # fmt: skip
         else:
             event = NewEvent("meridian", "failed", detail={"reason": end.reason})
@@ -778,6 +844,14 @@ class DevelopmentService:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _repo_of(read: QueueRead | None, run: DevRunRow) -> RepoRow:
+    repos = read.found[1] if read and read.found else ()
+    repo = next((r for r in repos if r.id == run.repo_id), None)
+    if repo is None:
+        raise LookupError("The repo of the run is not in its system now.")
+    return repo
 
 
 def _ticket(read: QueueRead, run: DevRunRow) -> TicketLinkRow | None:

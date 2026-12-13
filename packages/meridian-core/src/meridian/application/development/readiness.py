@@ -188,7 +188,12 @@ def tag(
     if state == "gate":
         return Tag("work", "gate", "the checks and the scans")
     if state == "pr_open":
-        return Tag("work", "PR open", f"#{run.pr_number}")
+        if run.verdict == "passes":
+            return Tag("you", "passes", "ready to merge")
+        if run.verdict == "has_issues":
+            first = run.verdict_reasons[0]["text"] if run.verdict_reasons else None
+            return Tag("you", "has issues", first)
+        return Tag("work", "checking", "CI is running")
     if state in ("stopped", "failed", "interrupted"):
         return Tag("you", run.state, run.error if state == "failed" else run.stop_reason)
     return Tag("none", run.state)
