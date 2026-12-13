@@ -19,8 +19,9 @@ ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate"})
 EventKind = Literal[
     "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
     "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
-    "tier_bump",
+    "tier_bump", "ci", "verdict", "merged", "closed",
 ]  # fmt: skip
+Verdict = Literal["checking", "passes", "has_issues"]
 Severity = Literal["important", "nit", "pre_existing"]
 FindingState = Literal[
     "open", "fixed", "disputed", "dispute_accepted", "dispute_rejected", "overruled", "dropped"
@@ -80,6 +81,12 @@ class DevRunRow:
     reviewed_sha: str | None
     pr_number: int | None
     pr_url: str | None
+    verdict: Verdict | None = None
+    verdict_sha: str | None = None
+    verdict_reasons: list[dict[str, str]] = field(default_factory=list)
+    verdict_comment_id: int | None = None
+    merged_by: str | None = None
+    merged_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -182,9 +189,9 @@ class DevelopmentStore(Protocol):
 
     async def add_findings(
         self, run_id: UUID, findings: Sequence[NewFinding], *, round: int, sha: str | None,
-        actor: str,
+        actor: str, stage: Literal["pre_pr", "pr"] = "pre_pr",
     ) -> list[FindingRow]:  # fmt: skip
-        """One transaction: each finding as an `open` `pre_pr` row, with one `finding` event."""
+        """One transaction: each finding as an `open` row of `stage`, with one `finding` event."""
         ...
 
     async def findings(self, run_id: UUID) -> list[FindingRow]:
