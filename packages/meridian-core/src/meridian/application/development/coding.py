@@ -380,7 +380,8 @@ class CodingRun:
         return report_problems(report, state, self._run.branch, proof, found, clone)
 
     async def _record(self) -> CloneState:
-        """An event for each new commit (`head_sha` follows) and each new refusal."""
+        """An event for each new commit (`head_sha` follows it before the PR; after the PR it
+        stays the pushed head) and each new refusal."""
         run = self._run
         state = await self._job.workspaces.state(run)
         for sha, subject in state.commits:
@@ -390,7 +391,8 @@ class CodingRun:
                 self._actor, "commit", sha=sha,
                 detail={"subject": clean(subject, self._hide, prose=True)},
             )  # fmt: skip
-            await self._store.change_run(run.id, self._state, self._state, event, head_sha=sha)
+            fields = {} if run.pr_number is not None else {"head_sha": sha}
+            await self._store.change_run(run.id, self._state, self._state, event, **fields)
             self._shas.add(sha)
         if self._session is not None:
             lines = await self._session.refusals()

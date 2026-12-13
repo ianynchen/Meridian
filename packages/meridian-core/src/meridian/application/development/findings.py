@@ -223,7 +223,7 @@ def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
     return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
 
 
-def _keyed[F: (NewFinding, FindingRow)](
+def keyed[F: (NewFinding, FindingRow)](
     findings: Sequence[F],
 ) -> list[tuple[tuple[object, ...], F]]:
     """Each finding with its key and its count among equal keys: two equal lines in one file
@@ -240,18 +240,29 @@ def _keyed[F: (NewFinding, FindingRow)](
 async def sync_findings(
     store: DevelopmentStore, run_id: UUID, found: Sequence[NewFinding],
     own: Callable[[str], bool], *, head: str, round: int, stage: Literal["pre_pr", "pr"],
-    actor: str = "meridian",
+    actor: str = "meridian", refresh: bool = False,
 ) -> tuple[list[NewFinding], set[UUID]]:  # fmt: skip
     """The findings of one check of code: an open one that the check no longer gives is fixed;
-    a known one is not added again. Returns the new ones and the ids of the rows it read."""
+    a known one is not added again (with `refresh`, an open one takes the check's new detail:
+    a job red again on a later head shows its new log). Returns the new ones and the ids of the
+    rows it read."""
     rows = [f for f in await store.findings(run_id) if own(f.source)]
-    now = {k for k, _ in _keyed(found)}
-    live = _keyed([f for f in rows if f.state in KNOWN])
+    now = dict(keyed(found))
+    live = keyed([f for f in rows if f.state in KNOWN])
     for k, f in live:
-        if f.state == "open" and k not in now:
+        if f.state != "open":
+            continue
+        if (n := now.get(k)) is None:
             await store.set_finding(f.id, "fixed", closed_sha=head)
+        # a log still missing after its one re-read stays as it is (no re-read loop)
+        elif (
+            refresh
+            and dict(n.detail) != dict(f.detail)
+            and not (f.detail.get("retried") and n.detail.get("log") == f.detail.get("log"))
+        ):
+            await store.set_finding_detail(f.id, n.detail)
     known = {k for k, _ in live}
-    new = [f for k, f in _keyed(found) if k not in known]
+    new = [f for k, f in keyed(found) if k not in known]
     if new:
         await store.add_findings(run_id, new, round=round, sha=head, actor=actor, stage=stage)
     return new, {f.id for f in rows}

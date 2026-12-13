@@ -260,7 +260,10 @@ class Workspaces:
             run.base_sha
             or (await self._git(repo, "merge-base", "HEAD", f"origin/{run.base_ref}")).strip()
         )
-        log = await self._git(repo, "log", "--reverse", "-z", "--format=%H%x1f%s", f"{base}..HEAD")
+        # the first parents: a base merge after the PR brings the base's commits, not the run's
+        log = await self._git(
+            repo, "log", "--first-parent", "--reverse", "-z", "--format=%H%x1f%s", f"{base}..HEAD"
+        )
         commits = tuple(
             (sha, subject)
             for sha, _, subject in (x.partition("\x1f") for x in log.split("\0") if x)
@@ -349,20 +352,24 @@ class Workspaces:
                 return files
         return []
 
-    async def reset(self, run: DevRunRow, repo: RepoRow, sha: str) -> None:
+    async def reset(self, run: DevRunRow, repo: RepoRow, sha: str) -> str:
         """Put the clone on the PR head `sha`: end a merge in progress, then, when HEAD is not
-        `sha` or the tree has changes, `reset --hard` and remove the untracked files. A `sha` that
-        the fetch does not bring raises GitError."""
+        `sha` or the tree has changes, `reset --hard` and remove the untracked files. Returns the
+        tip of the branch that the fetch brought. A `sha` that the fetch does not bring raises
+        GitError."""
         clone = self.folder(run.id).repo
         await self._check_clone(clone)
         async with self._locks.setdefault(repo.id, asyncio.Lock()):
             await self._bring(run, repo, run.branch)
+            ref = f"refs/heads/{run.branch}"
+            tip = (await self._git(self._mirror(repo), "rev-parse", ref, bare=True)).strip()
         await self._git(clone, "cat-file", "-e", f"{sha}^{{commit}}")
         await self.abort_merge(run)
         status = await self._git(clone, "status", "--porcelain", "--ignore-submodules=all")
         if await self.head(run) != sha or status.strip():
             await self._git(clone, "reset", "--quiet", "--hard", sha)
             await self._git(clone, "clean", "--quiet", "-fd")
+        return tip
 
     async def merging(self, run: DevRunRow) -> bool:
         clone = self.folder(run.id).repo

@@ -211,6 +211,8 @@ async def test_a_conflict_round_resolves_and_pushes(world: World) -> None:
     parents = git(world.remote, "rev-list", "--parents", "-n1", resolved[0]).split()
     assert parents[1:] == [run.head_sha, world.remote_head("main")]  # a merge commit
     assert not (world.clone / ".git" / "MERGE_HEAD").exists()
+    # the base's commit that the merge brought is not the agent's
+    assert [e["sha"] for e in await world.events("commit")] == resolved
 
 
 async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(world: World) -> None:
@@ -473,10 +475,14 @@ async def test_a_failed_gate_only_pass_waits_for_the_next_poll(
     after = await world.drive(taken, replace(world.repo, has_ci=False))
     assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 0, sha)
     [failed] = await world.events("failed")
-    assert failed["round"] is None and "gitleaks" in str(failed["reason"])
+    assert (failed["sha"], failed["round"]) == (sha, None) and "gitleaks" in str(failed["reason"])
     assert not str(failed["reason"]).startswith("The round stopped on an error")
     await world.not_due_until_judged()
-    assert (await world.due()).rounds_post == 0  # one try for each poll, never a loop
+    # the poll judges the head again: one try for each head, never a loop
+    assert await world.store.change_run(
+        run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=sha
+    )
+    assert await world.store.take_waiting(5) is None
 
 
 async def test_a_raising_reviewer_ends_the_round_with_nothing_pushed(world: World) -> None:
@@ -526,3 +532,44 @@ async def test_a_run_changed_elsewhere_writes_nothing(world: World) -> None:
     assert len(await world.store.dev_events(run.id)) == trail
     assert world.remote_head(run.branch) == run.head_sha
     assert (await world.run()).state == "pr_open"
+
+
+async def test_the_owners_workflow_commit_on_the_pr_branch_is_not_a_weakened_check(
+    world: World,
+) -> None:
+    run = await world.run()
+    sha = world.push_outside(run.branch, ".github/workflows/ci.yml", "the owner edits CI")
+    taken = await world.due(RED, head_sha=sha, verdict_sha=sha)
+    after = await world.drive(taken)
+    assert world.remote_head(run.branch) == after.head_sha != sha  # the round pushed its fix
+    assert await world.findings("weakened-check") == []
+
+
+async def test_a_local_commit_of_a_round_leaves_the_head_at_the_pr_head(world: World) -> None:
+    run = await world.due(RED)
+    seen: list[str | None] = []
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "re_review":  # after the session's commits, before the push
+            seen.append((await world.run()).head_sha)
+        return None
+
+    world.engine.reviews[W1] = reviews
+    after = await world.drive(run)
+    assert seen == [run.head_sha]
+    assert after.head_sha != run.head_sha  # pushed
+
+
+async def test_a_head_the_owner_moved_before_the_round_ends_it_with_no_session(
+    world: World,
+) -> None:
+    run = await world.due(RED)
+    owner = world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    n = len(world.engine.sessions)
+    after = await world.drive(run)
+    assert len(world.engine.sessions) == n
+    assert (after.state, after.rounds_post, after.head_sha, after.verdict_sha) == (
+        "pr_open", 0, run.head_sha, None,
+    )  # fmt: skip
+    assert await world.events("failed") == [] and await world.events("push") == []
+    assert world.remote_head(run.branch) == owner

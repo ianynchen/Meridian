@@ -1460,7 +1460,9 @@ class MeridianStore:
                     f" AND (r.rounds_post < %s AND {_due_finding('r')}"
                     f" OR NOT {_due_finding('r')} AND EXISTS (SELECT 1 FROM {{s}}.system_repo"
                     " WHERE id = r.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
-                    " FROM {s}.dev_event WHERE run_id = r.id AND kind = 'gate' AND sha = r.head_sha)))"
+                    " FROM {s}.dev_event WHERE run_id = r.id AND sha = r.head_sha AND (kind = 'gate'"
+                    # a failed gate-only pass (no round) is tried once for each head
+                    " OR kind = 'failed' AND detail->>'round' IS NULL))))"
                     " AND (SELECT count(*) FROM {s}.dev_run"
                     " WHERE state = ANY(%s)) < %s"
                     " ORDER BY CASE r.state WHEN 'pr_open' THEN 0 WHEN 'coded' THEN 1 ELSE 2 END,"

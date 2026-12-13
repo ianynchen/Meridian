@@ -535,3 +535,36 @@ async def test_a_stale_behind_with_nothing_to_merge_goes_on_to_the_verdict(world
     run = await world.poll()
     assert await world.events("push") == []
     assert (run.head_sha, run.verdict_sha, run.verdict) == (head, head, "passes")
+
+
+async def test_a_job_red_again_on_a_new_head_gets_the_new_log(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    world.host.logs = {11: "log A\n"}
+    await world.poll()
+    new = commit(world.clone, "fix.txt", "f\n", "a round's fix")
+    assert await world.ws.push(await world.run(), world.repo) == "pushed"
+    world.set_pull(head_sha=new)
+    world.host.runs = [replace(RED, id=2)]
+    world.host.jobs = {2: [CiJob(21, "unit", "https://j/21")]}
+    world.host.logs = {21: "log B\n"}
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert (found.state, found.detail) == ("open", {"url": "https://j/21", "log": "log B"})
+
+
+async def test_a_conflict_on_new_files_gets_the_new_files(world: World) -> None:
+    other = world.hand_clone()
+    commit(other, "test_mine.py", "other\n", "the same file on main")
+    sh(other, "push", "-q", "origin", "main")
+    world.set_pull(mergeable=False, mergeable_state="dirty")
+    await world.poll()
+    # the head moves; the base now conflicts in a second file too
+    new = commit(world.clone, "b.txt", "mine\n", "a round's commit")
+    assert await world.ws.push(await world.run(), world.repo) == "pushed"
+    commit(other, "b.txt", "theirs\n", "main writes b.txt")
+    sh(other, "push", "-q", "origin", "main")
+    world.set_pull(head_sha=new)
+    await world.poll()
+    [found] = [f for f in await world.findings("conflict") if f.state == "open"]
+    assert found.detail == {"files": ["b.txt", "test_mine.py"]}

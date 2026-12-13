@@ -23,6 +23,7 @@ from meridian.application.development.coding import (
 from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
+    keyed,
     lines_at,
     merge_same,
     record_answers,
@@ -107,7 +108,9 @@ class PrFixLoop:
         except Exception as error:  # noqa: BLE001 - the next round's reset ends the merge
             logger.warning("fix round of run %s: the merge stays: %s", self._run.id, error)
         detail = {"round": self._round_no, "reason": clean(reason, self._hide)}
-        event = NewEvent("meridian", "failed", detail=detail)
+        # the gate-only pass's head: the taker tries it once for each head
+        sha = self._pr_head if self._round_no is None else None
+        event = NewEvent("meridian", "failed", sha, detail)
         try:
             await self._end(event, head_sha=self._pr_head, verdict_sha=None)
         except Exception:
@@ -122,7 +125,13 @@ class PrFixLoop:
         ]  # fmt: skip
         if not due:
             self._round_no = None
-        await ws.reset(run, repo, self._pr_head)
+        if await ws.reset(run, repo, self._pr_head) != self._pr_head:
+            # the owner pushed after the take: the next poll judges the new head first
+            fields: dict[str, object] = {"verdict_sha": None}
+            if self._round_no is not None:
+                fields["rounds_post"] = self._n - 1  # no session: not a round
+            await self._end(None, **fields)
+            return
         coder = CodingRun(
             self._store, self._authoring, self._declaration, run, repo, self._job,
             state="fixing",
@@ -153,7 +162,7 @@ class PrFixLoop:
             report = _MERGED if coder.report is None else json.dumps(coder.report, indent=2)
             await self._checks(run, brief, fork, head, report, merged=merged)
         # nothing pushed: the head waits for the poll's verdict before a slot takes it again
-        fields: dict[str, object] = {"head_sha": self._pr_head, "verdict_sha": None}
+        fields = {"head_sha": self._pr_head, "verdict_sha": None}
         if fixed is not None and not fixed:
             fields["rounds_post"] = self._n - 1  # each answer a dispute: not a round
         event = None
@@ -198,7 +207,7 @@ class PrFixLoop:
         new, _ = await sync_findings(
             self._store, run.id, result.findings,
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
-            stage="pr",
+            stage="pr", refresh=True,
         )  # fmt: skip
         detail = {"round": self._round_no, "findings": len(new), "notes": result.notes}
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
@@ -206,13 +215,21 @@ class PrFixLoop:
     async def _checks(
         self, run: DevRunRow, brief: Brief, fork: str, head: str, report: str, *, merged: bool
     ) -> None:
-        """The weakened checks of the run's own change (`fork..head`): one still in it stays,
-        one undone is fixed. The scoped re-review of the round's commits, or of the run's own
-        change when the round holds a base merge (the base's diff is not the agent's work)."""
-        found = await weakened_findings(self._ws, run, fork, head)
+        """The weakened checks of the run's own change (`fork..head`) that the PR head did not
+        hold (the owner's commits on the branch are not the agent's): an open one still in it
+        stays, one undone is fixed. The scoped re-review of the round's commits, or of the run's
+        own change when the round holds a base merge (the base's diff is not the agent's work)."""
+        already = {k for k, _ in keyed(await weakened_findings(self._ws, run, fork, self._pr_head))}
+        rows = await self._store.findings(run.id)
+        opened = [f for f in rows if f.source == "weakened-check" and f.state == "open"]
+        open_now = {k for k, _ in keyed(opened)}
+        found = [
+            f for k, f in keyed(await weakened_findings(self._ws, run, fork, head))
+            if k not in already or k in open_now
+        ]  # fmt: skip
         await sync_findings(
             self._store, run.id, found, lambda s: s == "weakened-check", head=head,
-            round=self._n, stage="pr",
+            round=self._n, stage="pr", refresh=True,
         )  # fmt: skip
         todo = [
             f for f in await self._store.findings(run.id)

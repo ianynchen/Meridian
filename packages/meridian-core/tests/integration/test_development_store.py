@@ -572,6 +572,34 @@ async def test_a_no_ci_head_without_a_gate_is_due_without_a_round(
     assert (await meridian_store.take_waiting(1)) is not None
 
 
+async def test_a_failed_gate_only_pass_is_tried_once_for_each_head(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo = await no_ci_repo(meridian_store)
+    run = await pr_open(meridian_store, tdd_id, repo_id=repo, finding=None)
+    assert await meridian_store.take_waiting(1) is not None
+    failed = NewEvent("meridian", "failed", "h1", {"round": None, "reason": "no gitleaks"})
+    assert await meridian_store.change_run(run, "fixing", "pr_open", failed)
+    assert await meridian_store.take_waiting(1) is None
+    # a failed round on the head does not hold the gate-only pass back
+    other = await pr_open(meridian_store, tdd_id, "WO-2", repo_id=repo, finding=None)
+    await meridian_store.add_event(
+        other, NewEvent("meridian", "failed", "h1", {"round": 1, "reason": "no answer"})
+    )
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and taken.id == other
+    # a new head tries again
+    assert await meridian_store.change_run(
+        run, "pr_open", "pr_open", None, head_sha="h2", verdict_sha="h2"
+    )
+    assert await meridian_store.change_run(other, "fixing", "pr_open", None)
+    assert await meridian_store.change_run(
+        other, "pr_open", "pr_open", NewEvent("meridian", "gate", sha="h1")
+    )
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and taken.id == run
+
+
 async def test_a_repo_with_ci_or_no_answer_gets_no_gate_only_pass(
     meridian_store: MeridianStore, tdd_id: UUID
 ) -> None:

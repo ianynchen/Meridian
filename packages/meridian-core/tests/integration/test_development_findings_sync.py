@@ -127,3 +127,35 @@ async def test_record_answers_without_a_reviewer_sends_every_dispute_to_the_owne
     assert states == {r1.id: "open", c1.id: "disputed", r2.id: "disputed"}
     kinds = [e.kind for e in await meridian_store.dev_events(run_id)]
     assert "dispute_answer" not in kinds and kinds.count("dispute") == 2
+
+
+async def test_sync_refresh_gives_a_kept_finding_the_new_detail(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    job = NewFinding("ci", "important", "The CI job test / unit failed", detail={"log": "A"})
+    await sync_findings(meridian_store, run_id, [job], is_ci, head="h1", round=0, stage="pr")
+    again = NewFinding("ci", "important", "The CI job test / unit failed", detail={"log": "B"})
+    # the loop before the PR keeps the first detail
+    await sync_findings(meridian_store, run_id, [again], is_ci, head="h2", round=1, stage="pre_pr")
+    [row] = await rows(meridian_store, run_id)
+    assert row.detail == {"log": "A"}
+    await sync_findings(
+        meridian_store, run_id, [again], is_ci, head="h2", round=1, stage="pr", refresh=True
+    )
+    [row] = await rows(meridian_store, run_id)
+    assert (row.state, row.detail) == ("open", {"log": "B"})
+
+
+async def test_sync_refresh_keeps_a_retried_log_that_is_still_missing(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    missing = {"url": "u", "log": "The log is not available."}
+    job = NewFinding("ci", "important", "The CI job test / unit failed", detail=missing)
+    await sync_findings(meridian_store, run_id, [job], is_ci, head="h1", round=0, stage="pr")
+    [row] = await rows(meridian_store, run_id)
+    await meridian_store.set_finding_detail(row.id, {**missing, "retried": True})
+    await sync_findings(
+        meridian_store, run_id, [job], is_ci, head="h1", round=0, stage="pr", refresh=True
+    )
+    [row] = await rows(meridian_store, run_id)
+    assert row.detail == {**missing, "retried": True}
