@@ -645,8 +645,9 @@ The parts of a run. Each part has one input and one output:
    `dev_run`. `take_waiting` takes, in this order, a due `pr_open` run (verdict `has_issues`
    on its head, an open Important finding of stage `pr`, under the cap), then `coded`, then
    `waiting`; a no-CI head with no gate gets a gate-only pass. The functions that the loop
-   before the PR and this loop share are in `findings.py`: `record_answers`,
-   `weakened_findings` and the reviewer set-up. At a restart a `fixing` run with a PR goes
+   before the PR and this loop share are in `findings.py`: `sync_findings`,
+   `record_answers`, `weakened_findings`, `check_quotes`, `lines_at`, `merge_same` and
+   `add_reviewer_findings`. The reviewer set-up (`make_reviewer`) is in `loop.py`. At a restart a `fixing` run with a PR goes
    back to `pr_open`; "Start again" is refused for a run with a PR.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is

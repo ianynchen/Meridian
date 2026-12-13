@@ -1950,7 +1950,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | coding | The agent works. The page shows the tier, the profile, the minutes and the commits | Nothing |
 | coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
-| fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR - <tier>" | Nothing |
+| fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>" | Nothing |
 | gate | The check command and the scans run | Nothing |
 | pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (CI is running), "passes" (ready to merge) or "has issues" (the first reason) | Read the PR on GitHub. Merge it when it passes (see "The PR and its verdict") |
 | merged | You merged the PR on GitHub. The run records who merged it and when | Nothing |
@@ -2026,16 +2026,21 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
   is `fixing`. Meridian resets the clone to the PR head. For a conflict it starts a merge of
   the base and keeps it open, and the agent finishes it. The agent fixes each finding, or
   disputes it with a reason. A merge that the agent leaves unfinished is aborted, and the
-  conflict stays open. Meridian then scans the run's own change for weakened checks, runs a
-  scoped re-review of the round's commits, pushes (never forced) and sets the run back to
+  conflict stays open. Meridian then scans the run's own change for weakened checks, and runs a
+  scoped re-review. The re-review reads the round's commits, or the run's own change after the
+  merge base when the round holds a base merge. Then it pushes (never forced) and sets the run back to
   `pr_open`. The next poll gives the new head its verdict.
 - **The cap.** 5 rounds after the PR, counted apart from the rounds before it. Rounds 1 and 2
   resume the coding session. Rounds 3 to 5 start a new session one tier above the tier that the
   run had when the PR opened. A round whose answers are all disputes does not count. After the
   cap, open findings wait for you at the merge: read them on the PR and decide.
 - **A repo with no CI.** A head with no gate gets a gate pass only: no session, not a round.
-- **A round that fails or pushes nothing.** The run goes back to `pr_open` with a `failed` event
-  and its reason. It waits for the next poll's verdict. A failed round counts.
+  It runs only when no Important finding of stage `pr` is open.
+- **A round that fails.** The run goes back to `pr_open` with a `failed` event and its reason.
+  A failed round counts.
+- **A round that pushes nothing and does not fail.** The run only goes back to `pr_open`, with
+  no `failed` event.
+- After both, the verdict is cleared and the run waits for the next poll's verdict.
 - **Disputes.** A finding that code raised (`ci`, `conflict`, `weakened-check`, `gate:*`) that
   the agent disputes becomes `disputed` and waits for you. No reviewer answers it.
 - **Restart.** A `fixing` run with a PR goes back to `pr_open` when `meridian serve` starts or

@@ -17,7 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   that fails or pushes nothing goes back to `pr_open`; a run with a PR is never `failed` or
   `interrupted`. A restart moves a `fixing` run with a PR back to `pr_open`. "Start again" is
   not offered for a run with a PR ("The run has an open PR"). The page shows "fixing - round n
-  of 5 after the PR - <tier>". The poll also makes a finding of a red CI run with no failed job,
+  of 5 after the PR · <tier>". The poll also makes a finding of a red CI run with no failed job,
   and reads a missing CI log once more. Migration 0042 adds `rounds_post` and `tier_pr` to
   `dev_run`.
 - The PR verdict (MERIDIAN-155). The poll (every 60 s) reads each open PR of a run, its Actions
