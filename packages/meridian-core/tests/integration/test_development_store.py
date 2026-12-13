@@ -1,7 +1,9 @@
 """The development run tables (migration 0039) and their store methods."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,7 +13,7 @@ from yoyo import get_backend, read_migrations
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.ports import NewEvent, NewFinding, NewRun
+from meridian.application.development.ports import NewEvent, NewFinding, NewRun, Severity
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
@@ -477,3 +479,118 @@ async def test_migration_0042_rolls_back_and_applies_again(
         await meridian_store.dev_run(one.id)
     await asyncio.to_thread(run, "apply")
     assert await meridian_store.change_run(one.id, "waiting", "waiting", None, rounds_post=1)
+
+
+async def pr_open(
+    store: MeridianStore, tdd_id: UUID, work_order: str = "WO-1", *, repo_id: UUID | None = None,
+    verdict: str = "has_issues", verdict_sha: str = "h1", rounds_post: int = 0,
+    finding: tuple[Severity, Literal["pre_pr", "pr"]] | None = ("important", "pr"),
+) -> UUID:  # fmt: skip
+    """A run with an open PR at head `h1`, and (severity, stage) of one open finding."""
+    one = new_run(work_order)
+    if repo_id is not None:
+        one = replace(one, repo_id=repo_id)
+    [run] = await store.start_development(tdd_id, 1, [one])
+    assert await store.change_run(
+        run.id, "waiting", "pr_open", None, pr_number=7, head_sha="h1",
+        verdict=verdict, verdict_sha=verdict_sha, rounds_post=rounds_post,
+    )  # fmt: skip
+    if finding is not None:
+        severity, stage = finding
+        await store.add_findings(
+            run.id, [NewFinding("ci", severity, "red")], round=0, sha="h1", actor="meridian",
+            stage=stage,
+        )  # fmt: skip
+    return run.id
+
+
+async def no_ci_repo(store: MeridianStore) -> UUID:
+    system = await store.create_system("Shop", None)
+    repo = await store.add_repo(system.id, "git@github.com:acme/orders.git", "main", None, "orders")
+    await store.confirm_check(repo.id, "make check", False)
+    return repo.id
+
+
+async def test_a_due_pr_run_takes_the_slot_before_a_coded_and_a_waiting_run(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    _, coded = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1"), new_run("WO-2")])
+    assert await meridian_store.change_run(coded.id, "waiting", "coded", None)
+    pr = await pr_open(meridian_store, tdd_id, "WO-3")
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (pr, "fixing", 1)
+    assert await meridian_store.take_waiting(1) is None  # the fixing run holds the slot
+
+
+async def test_a_checking_pr_run_is_not_due(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    await pr_open(meridian_store, tdd_id, verdict="checking")
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_verdict_of_an_older_head_is_not_due(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await pr_open(meridian_store, tdd_id, verdict_sha="h0")
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_pr_run_at_the_cap_is_not_due(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    await pr_open(meridian_store, tdd_id, rounds_post=5)
+    assert await meridian_store.take_waiting(1) is None
+    four = await pr_open(meridian_store, tdd_id, "WO-2", rounds_post=4)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.rounds_post) == (four, 5)
+
+
+async def test_only_findings_of_stage_pr_make_a_run_due(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await pr_open(meridian_store, tdd_id, "WO-1", finding=("important", "pre_pr"))
+    await pr_open(meridian_store, tdd_id, "WO-2", finding=("nit", "pr"))
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_no_ci_head_without_a_gate_is_due_without_a_round(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo = await no_ci_repo(meridian_store)
+    run = await pr_open(meridian_store, tdd_id, repo_id=repo, finding=None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 0)
+    # a gate on the head ends it: not due again
+    assert await meridian_store.change_run(
+        run, "fixing", "pr_open", NewEvent("meridian", "gate", sha="h1")
+    )
+    assert await meridian_store.take_waiting(1) is None
+    # the gate-only pass needs the poll's verdict on this head
+    other = await pr_open(
+        meridian_store, tdd_id, "WO-2", repo_id=repo, finding=None, verdict_sha="h0"
+    )
+    assert await meridian_store.take_waiting(1) is None
+    assert await meridian_store.change_run(other, "pr_open", "pr_open", None, verdict_sha="h1")
+    assert (await meridian_store.take_waiting(1)) is not None
+
+
+async def test_a_paused_queue_gives_no_pr_run_a_slot(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await pr_open(meridian_store, tdd_id)
+    await meridian_store.set_paused(tdd_id, True)
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_restart_puts_a_fixing_pr_run_back_to_polling(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    pr = await pr_open(meridian_store, tdd_id)
+    assert await meridian_store.take_waiting(2) is not None
+    [plain] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-2")])
+    assert await meridian_store.change_run(plain.id, "waiting", "fixing", None)
+    assert await meridian_store.interrupt_runs("restart") == 2
+    got = await meridian_store.dev_run(pr)
+    assert got is not None and (got.state, got.stop_reason, got.ended_at) == ("pr_open", None, None)
+    assert [(e.kind, e.detail) for e in await meridian_store.dev_events(pr)][-1] == (
+        "interrupted", {"reason": "restart"}
+    )  # fmt: skip
+    other = await meridian_store.dev_run(plain.id)
+    assert other is not None and (other.state, other.stop_reason) == ("interrupted", "restart")

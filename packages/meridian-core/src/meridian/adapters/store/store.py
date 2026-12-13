@@ -140,6 +140,16 @@ def _yoyo_uri(dsn: str, schema: str) -> str:
     return urlunsplit(("postgresql+psycopg", parts.netloc, parts.path, urlencode(query), ""))
 
 
+def _round_due(run: str) -> str:
+    """A round is due on `run` (an alias of `dev_run`): under the cap after the PR (`CAP`, 5),
+    with an open Important finding of stage `pr`."""
+    return (
+        f"{run}.rounds_post < 5 AND EXISTS (SELECT 1 FROM {{s}}.dev_finding"
+        f" WHERE run_id = {run}.id AND state = 'open' AND severity = 'important'"
+        " AND stage = 'pr')"
+    )
+
+
 _DEV_RUN = (
     "id, tdd_id, plan_id, plan_revision_id, component, work_order, title, repo_id, branch,"
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
@@ -1434,16 +1444,26 @@ class MeridianStore:
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
             )
-            # A coded run goes to review before a waiting one starts: review frees a slot sooner.
+            # A due PR run, then a coded run, then a waiting one: the nearer a run is to done,
+            # the sooner it frees its slot. The PR run's round counts in this same UPDATE.
             cur = await conn.execute(
                 self._q(
-                    "UPDATE {s}.dev_run SET started_at = COALESCE(started_at, now()),"
-                    " state = CASE WHEN state = 'coded' THEN 'review' ELSE 'coding' END"
+                    "UPDATE {s}.dev_run d SET started_at = COALESCE(started_at, now()),"
+                    " state = CASE state WHEN 'pr_open' THEN 'fixing' WHEN 'coded' THEN 'review'"
+                    " ELSE 'coding' END,"
+                    " rounds_post = rounds_post + CASE WHEN d.state = 'pr_open'"
+                    f" AND {_round_due('d')} THEN 1 ELSE 0 END"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
-                    " WHERE r.state = ANY(%s) AND NOT q.paused"
+                    " WHERE NOT q.paused AND (r.state = ANY(%s) OR r.state = 'pr_open'"
+                    " AND r.pr_number IS NOT NULL"
+                    " AND r.verdict = 'has_issues' AND r.verdict_sha = r.head_sha"
+                    f" AND ({_round_due('r')} OR EXISTS (SELECT 1 FROM {{s}}.system_repo"
+                    " WHERE id = r.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
+                    " FROM {s}.dev_event WHERE run_id = r.id AND kind = 'gate' AND sha = r.head_sha)))"
                     " AND (SELECT count(*) FROM {s}.dev_run"
                     " WHERE state = ANY(%s)) < %s"
-                    " ORDER BY r.state <> 'coded', r.created_at, r.id LIMIT 1)"
+                    " ORDER BY CASE r.state WHEN 'pr_open' THEN 0 WHEN 'coded' THEN 1 ELSE 2 END,"
+                    " r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
                 (["coded", "waiting"], list(ACTIVE), parallel),
@@ -1502,11 +1522,14 @@ class MeridianStore:
             return [DevEventRow(**r) for r in await cur.fetchall()]
 
     async def interrupt_runs(self, reason: str) -> int:
+        keep = "state = 'fixing' AND pr_number IS NOT NULL"  # a round after the PR: back to polling
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
-                    "WITH moved AS (UPDATE {s}.dev_run SET state = 'interrupted', stop_reason = %s,"
-                    " ended_at = now()"
+                    "WITH moved AS (UPDATE {s}.dev_run SET"
+                    f" state = CASE WHEN {keep} THEN 'pr_open' ELSE 'interrupted' END,"
+                    f" stop_reason = CASE WHEN {keep} THEN stop_reason ELSE %s END,"
+                    f" ended_at = CASE WHEN {keep} THEN ended_at ELSE now() END"
                     " WHERE state = ANY(%s) RETURNING id)"
                     " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
                     " SELECT id, 'meridian', 'interrupted', %s FROM moved"

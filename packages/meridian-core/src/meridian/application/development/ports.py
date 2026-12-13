@@ -166,9 +166,14 @@ class DevelopmentStore(Protocol):
     async def dev_run(self, run_id: UUID) -> DevRunRow | None: ...
 
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
-        """The oldest `coded` run becomes `review`, else the oldest `waiting` run becomes
-        `coding` (a queue that is not paused), when fewer than `parallel` runs (of all queues)
-        are in `ACTIVE`. Two callers never take one run or pass the limit."""
+        """When fewer than `parallel` runs (of all queues) are in `ACTIVE`, the oldest run of a
+        queue that is not paused moves, in this order: a due `pr_open` run becomes `fixing`, else
+        a `coded` run becomes `review`, else a `waiting` run becomes `coding`. A `pr_open` run is
+        due when it has a `pr_number` and a `has_issues` verdict for its `head_sha`, and either
+        a round is due (`rounds_post` under 5 and an open Important finding of stage `pr`: the
+        same UPDATE adds 1 to `rounds_post`) or its repo has `has_ci = false` and no `gate`
+        event for `head_sha` (a gate-only pass: `rounds_post` stays). Two callers never take one
+        run or pass the limit."""
         ...
 
     async def change_run(
@@ -186,7 +191,9 @@ class DevelopmentStore(Protocol):
     async def dev_events(self, run_id: UUID) -> list[DevEventRow]: ...
 
     async def interrupt_runs(self, reason: str) -> int:
-        """Each `ACTIVE` run becomes `interrupted`, with an event; returns how many."""
+        """Each `ACTIVE` run becomes `interrupted`, except a `fixing` run with a `pr_number`,
+        which goes back to `pr_open` (its PR stays open and polled); each gets an `interrupted`
+        event with `detail.reason`. Returns how many."""
         ...
 
     async def add_findings(
