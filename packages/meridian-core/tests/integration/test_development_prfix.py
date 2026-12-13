@@ -49,7 +49,6 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import SystemsService
 
-LINK = "https://portal.test/projects/p/plans"
 RED = NewFinding(
     "ci", "important", "The CI job test / unit failed",
     detail={"url": "https://github.com/acme/api/actions/runs/1", "log": "1 test failed"},
@@ -98,9 +97,13 @@ class World:
 
     async def drive(self, run: DevRunRow, repo: RepoRow | None = None) -> DevRunRow:
         assert run.head_sha is not None
+
+        async def read() -> RepoRow:
+            return repo or self.repo
+
         loop = PrFixLoop(
-            self.store, self.authoring, load_declaration(), run, repo or self.repo, self.job,
-            link=LINK, pr_head=run.head_sha,
+            self.store, self.authoring, load_declaration(), run, read, self.job,
+            pr_head=run.head_sha,
         )  # fmt: skip
         await loop.drive()
         return await self.run()

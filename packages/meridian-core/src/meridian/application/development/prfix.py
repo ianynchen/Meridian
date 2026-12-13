@@ -6,6 +6,7 @@ in `pr_open`: a run with a PR is never `failed` or `interrupted`, so the poll ke
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, limits_for, size_for
@@ -59,16 +60,17 @@ class PrFixLoop:
         authoring: AuthoringService,
         declaration: Declaration,
         run: DevRunRow,
-        repo: RepoRow,
+        repo: Callable[[], Awaitable[RepoRow]],
         job: Job,
         *,
-        link: str,
         pr_head: str,
     ) -> None:
         """`run` is `fixing`, as `take_waiting` gave it (its `rounds_post` already counts this
-        round); `pr_head`: its `head_sha` then, the head of the PR."""
+        round); `repo` reads the run's repo, the round's first step (its failure ends the round
+        as any other); `pr_head`: the run's `head_sha` then, the head of the PR."""
         self._store, self._authoring, self._declaration = store, authoring, declaration
-        self._run, self._repo, self._job, self._link = run, repo, job, link
+        self._run, self._read_repo, self._job = run, repo, job
+        self._repo: RepoRow  # read by `_round`
         self._pr_head = pr_head
         self._ws = job.workspaces
         self._hide = hide_of(self._ws.folder(run.id))
@@ -112,6 +114,7 @@ class PrFixLoop:
             logger.exception("fix round of run %s: the end cannot be written", self._run.id)
 
     async def _round(self) -> None:
+        self._repo = await self._read_repo()
         run, repo, ws = self._run, self._repo, self._ws
         due = [
             f for f in await self._store.findings(run.id)

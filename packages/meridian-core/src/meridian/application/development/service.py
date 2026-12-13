@@ -715,23 +715,16 @@ class DevelopmentService:
             return LoopOutcome("failed", f"The run stopped on an error: {line}", "review")
 
     async def _fix(self, run: DevRunRow, job: Job) -> None:
-        """One fix round after the PR; each of its ends puts the run back in `pr_open`."""
-        try:
-            repo = _repo_of(await self._tickets.read(run.tdd_id), run)
-            link = await self._link(run)
-        except Exception as error:
-            logger.exception("fix run %s of %s stopped on an error", run.id, run.work_order)
-            line = clean(first_line(error), hide_of(job.workspaces.folder(run.id)))
-            detail = {"round": run.rounds_post, "reason": f"The round stopped on an error: {line}"}
-            event = NewEvent("meridian", "failed", detail=detail)
-            # the head is not judged again: the poll writes its verdict before a slot takes it
-            await _whole(self._write(run, "fixing", "pr_open", event, {"verdict_sha": None}))
-            return
+        """One fix round after the PR; each of its ends, also a failure, puts the run back in
+        `pr_open`."""
+
+        async def repo() -> RepoRow:
+            return _repo_of(await self._tickets.read(run.tdd_id), run)
+
         assert run.head_sha is not None  # a run with a PR has its head
         loop = PrFixLoop(
-            self._store, self._authoring, self._declaration, run, repo, job,
-            link=link, pr_head=run.head_sha,
-        )  # fmt: skip
+            self._store, self._authoring, self._declaration, run, repo, job, pr_head=run.head_sha
+        )
         try:
             await loop.drive()
         except RunGone:
@@ -752,10 +745,9 @@ class DevelopmentService:
         PR has not ended: its `ended_at` (of the coding session) is cleared."""
         if end.pull is not None and end.opened is not None:
             event = end.opened
-            fresh = await self._store.dev_run(run.id)  # a round of the loop may bump the tier
             fields: dict[str, object] = {
                 "ended_at": None, "pr_number": end.pull.number, "pr_url": end.pull.url,
-                "head_sha": event.sha, "tier_pr": (fresh or run).tier_now,
+                "head_sha": event.sha, "tier_pr": end.tier,
             }  # fmt: skip
         else:
             event = NewEvent("meridian", "failed", detail={"reason": end.reason})

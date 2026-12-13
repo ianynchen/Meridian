@@ -2151,7 +2151,7 @@ async def test_a_work_order_that_left_the_plan_during_a_round_is_stopped_by_the_
 
 async def test_a_round_that_cannot_start_goes_back_to_pr_open(
     make: Make, ready: Integration, meridian_store: MeridianStore,
-    monkeypatch: pytest.MonkeyPatch,
+    tickets: TicketService, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:  # fmt: skip
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
@@ -2163,10 +2163,10 @@ async def test_a_round_that_cannot_start_goes_back_to_pr_open(
         run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=run.head_sha
     )
 
-    async def down(run: DevRunRow) -> str:
+    async def down(tdd_id: UUID) -> None:
         raise RuntimeError("the document store is down")
 
-    monkeypatch.setattr(dev, "_link", down)
+    monkeypatch.setattr(tickets, "read", down)  # the round reads the run's repo first
     await dev.poll_once()  # the watch fails too; the slot takes the due run
     await dev.wait_idle()
     after = await run_of(meridian_store, ready.tdd, W1)

@@ -65,6 +65,7 @@ from meridian.application.development.review import (
     spec_findings,
 )
 from meridian.application.development.settings import reviewer_tier
+from meridian.application.docmodel.queue import Tier
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.tickets.service import TicketService
 from meridian.domain.docmodel import Declaration
@@ -89,6 +90,7 @@ class LoopOutcome:
     expect: RunState
     pull: PullRequest | None = None
     opened: NewEvent | None = None  # the `pr_opened` event, written with `pr_open`
+    tier: Tier | None = None  # of `pr_open`: the run's tier then, after a round's bump
 
 
 class ReviewLoop:
@@ -169,7 +171,7 @@ class ReviewLoop:
                 continue  # an Important gate finding goes into a round, then the gate again
             pushed = await self._publish()
             if not isinstance(pushed, NewFinding):
-                return LoopOutcome("pr_open", None, self._state, *pushed)
+                return LoopOutcome("pr_open", None, self._state, *pushed, tier=self._run.tier_now)
             if not await self._due():
                 raise _Stop(f"The push was refused: {pushed.scenario}")
 
