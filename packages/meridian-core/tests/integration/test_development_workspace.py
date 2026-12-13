@@ -285,6 +285,132 @@ async def test_has_file_is_from_the_head(ws: Workspaces, origin: Path) -> None:
     assert not await ws.has_file(run, ".")
 
 
+@pytest.fixture
+def remote(tmp_path: Path, origin: Path) -> Path:
+    path = tmp_path / "remote.git"
+    sh(tmp_path, "clone", "-q", "--bare", str(origin), str(path))
+    return path
+
+
+def hand_clone(tmp_path: Path, remote: Path) -> Path:
+    other = tmp_path / "other"
+    sh(tmp_path, "clone", "-q", str(remote), str(other))
+    return other
+
+
+def commit(path: Path, name: str, text: str, message: str) -> str:
+    (path / name).write_text(text)
+    sh(path, "add", ".")
+    sh(path, "-c", "user.name=O", "-c", "user.email=o@x", "commit", "-q", "-m", message)
+    return sh(path, "rev-parse", "HEAD")
+
+
+async def pushed_run(ws: Workspaces, remote: Path) -> tuple[RepoRow, DevRunRow]:
+    repo = make_repo(remote)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone = ws.folder(run.id).repo
+    commit(clone, "mine.txt", "m\n", "mine")
+    assert await ws.push(run, repo) == "pushed"
+    return repo, run
+
+
+async def test_follow_fast_forwards_to_a_head_pushed_by_hand(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await pushed_run(ws, remote)
+    other = hand_clone(tmp_path, remote)
+    sh(other, "checkout", "-q", run.branch)
+    sha = commit(other, "hand.txt", "h\n", "by hand")
+    sh(other, "push", "-q", "origin", run.branch)
+    assert await ws.follow(run, repo, sha)
+    assert await ws.head(run) == sha
+
+
+async def test_follow_keeps_head_on_a_rewrite_but_fetches_the_commit(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await pushed_run(ws, remote)
+    before = await ws.head(run)
+    other = hand_clone(tmp_path, remote)
+    sh(other, "checkout", "-q", "-B", run.branch, "origin/main")
+    sha = commit(other, "new.txt", "n\n", "rewritten")
+    sh(other, "push", "-q", "--force", "origin", run.branch)
+    assert not await ws.follow(run, repo, sha)
+    assert await ws.head(run) == before
+    assert await ws.has_file(run, "new.txt", ref=sha)
+
+
+async def test_follow_does_not_move_a_dirty_clone(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await pushed_run(ws, remote)
+    before = await ws.head(run)
+    other = hand_clone(tmp_path, remote)
+    sh(other, "checkout", "-q", run.branch)
+    sha = commit(other, "hand.txt", "h\n", "by hand")
+    sh(other, "push", "-q", "origin", run.branch)
+    (ws.folder(run.id).repo / "wip.txt").write_text("w")
+    assert not await ws.follow(run, repo, sha)
+    assert await ws.head(run) == before
+
+
+async def test_follow_a_sha_that_is_not_fetched_raises(ws: Workspaces, remote: Path) -> None:
+    repo, run = await pushed_run(ws, remote)
+    with pytest.raises(GitError):
+        await ws.follow(run, repo, "1" * 40)
+
+
+async def test_merge_base_makes_a_merge_commit(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo, run = await pushed_run(ws, remote)
+    other = hand_clone(tmp_path, remote)
+    commit(other, "base.txt", "b\n", "base moves")
+    sh(other, "push", "-q", "origin", "main")
+    assert await ws.merge_base(run, repo) == []
+    clone = ws.folder(run.id).repo
+    assert len(sh(clone, "rev-list", "--parents", "-n1", "HEAD").split()) == 3
+    assert await ws.push(run, repo) == "pushed"
+
+
+async def test_merge_base_up_to_date_is_empty(ws: Workspaces, remote: Path) -> None:
+    repo, run = await pushed_run(ws, remote)
+    before = await ws.head(run)
+    assert await ws.merge_base(run, repo) == []
+    assert await ws.head(run) == before
+
+
+async def test_merge_base_on_a_conflict_names_the_files_and_aborts(
+    ws: Workspaces, remote: Path, tmp_path: Path
+) -> None:
+    repo = make_repo(remote)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    clone = ws.folder(run.id).repo
+    commit(clone, "app.py", "mine\n", "mine")
+    other = hand_clone(tmp_path, remote)
+    commit(other, "app.py", "theirs\n", "theirs")
+    sh(other, "push", "-q", "origin", "main")
+    before = await ws.head(run)
+    assert await ws.merge_base(run, repo) == ["app.py"]
+    assert (await ws.state(run)).dirty == ()
+    assert await ws.head(run) == before
+
+
+async def test_merge_base_runs_no_hook(ws: Workspaces, remote: Path, tmp_path: Path) -> None:
+    repo, run = await pushed_run(ws, remote)
+    other = hand_clone(tmp_path, remote)
+    commit(other, "base.txt", "b\n", "base moves")
+    sh(other, "push", "-q", "origin", "main")
+    proof = ws.folder(run.id).root / "ran"
+    hook = ws.folder(run.id).repo / ".git" / "hooks" / "pre-merge-commit"
+    hook.write_text(f"#!/bin/sh\ntouch {proof}\n")
+    hook.chmod(0o755)
+    assert await ws.merge_base(run, repo) == []
+    assert not proof.exists()
+
+
 async def test_deny_read_and_remove(ws: Workspaces, origin: Path) -> None:
     repo = make_repo(origin)
     a, b = make_run(repo), make_run(repo)
