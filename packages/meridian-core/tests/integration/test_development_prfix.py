@@ -202,6 +202,65 @@ async def test_a_conflict_round_resolves_and_pushes(world: World) -> None:
     assert not (world.clone / ".git" / "MERGE_HEAD").exists()
 
 
+async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(world: World) -> None:
+    # the base's own commit: a workflow change and a file of its own, beside the conflict
+    (world.remote / ".github/workflows").mkdir(parents=True)
+    (world.remote / ".github/workflows/ci.yml").write_text("on: [push]\n")
+    (world.remote / "docs").mkdir()
+    (world.remote / "docs/base_only.md").write_text("the base's own text\n")
+    git(world.remote, "add", ".github", "docs")
+    git(world.remote, "commit", "-q", "-m", "the base changes its workflow")
+    world.base_moves()
+
+    async def resolves(t: Turn) -> EngineTurn:
+        (t.cwd / "tests/test_it.py").write_text("# both\n")
+        git(t.cwd, "add", "tests/test_it.py")
+        git(t.cwd, "commit", "-q", "--no-edit")
+        return answer_all(t, "fixed", git(t.cwd, "rev-parse", "HEAD"))
+
+    world.engine.scripts[W1] = resolves
+    conflict = NewFinding(
+        "conflict", "important", "The branch conflicts with main in: tests/test_it.py",
+        detail={"files": ["tests/test_it.py"]},
+    )  # fmt: skip
+    run = await world.due(conflict)
+    after = await world.drive(run)
+    assert world.remote_head(run.branch) == after.head_sha != run.head_sha
+    assert await world.findings("weakened-check") == []  # the base's workflow is not the agent's
+    [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
+    assert "base_only.md" not in re_review.prompt and "ci.yml" not in re_review.prompt
+    assert "tests/test_it.py" in re_review.prompt  # the run's own change
+
+
+async def test_an_open_pre_pr_weakened_check_still_in_the_change_stays_open(
+    world: World,
+) -> None:
+    run = await world.run()
+    # a skip marker in the change before the PR, left open after the loop before the PR
+    other = world.tmp / "skip"
+    git(world.tmp, "clone", "-q", "-b", run.branch, str(world.remote), str(other))
+    (other / "tests/test_skip.py").write_text("import pytest\n\n\n@pytest.mark.skip\n")
+    git(other, "add", "tests/test_skip.py")
+    git(other, "commit", "-q", "-m", "skip it")
+    git(other, "push", "-q", "origin", run.branch)
+    sha = git(other, "rev-parse", "HEAD")
+    [kept] = await world.store.add_findings(
+        run.id,
+        [
+            NewFinding(
+                "weakened-check", "important", "a skip", path="tests/test_skip.py", line=4,
+                quote="@pytest.mark.skip",
+            )
+        ],
+        round=1, sha=sha, actor="meridian", stage="pre_pr",
+    )  # fmt: skip
+    taken = await world.due(RED, head_sha=sha, verdict_sha=sha)
+    after = await world.drive(taken)
+    assert after.head_sha != sha  # the round committed and pushed its fix
+    [w] = await world.findings("weakened-check")
+    assert (w.id, w.state, w.stage) == (kept.id, "open", "pre_pr")
+
+
 @pytest.mark.parametrize("ends", ["uncommitted", "disputed"])
 async def test_an_unfinished_merge_is_aborted_and_nothing_is_pushed(
     world: World, ends: str

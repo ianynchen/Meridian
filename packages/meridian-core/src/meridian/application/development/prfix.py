@@ -118,11 +118,11 @@ class PrFixLoop:
             f for f in await self._store.findings(run.id)
             if f.state == "open" and f.severity == "important" and f.stage == "pr"
         ]  # fmt: skip
+        # a base merge: each commit of the round ends it, so a new head holds a merge commit
+        merged = any(f.source == "conflict" for f in due)
         # no conflict now (the base changed again): the merge commit stays, the finding's next
         # poll syncs it away
-        if any(f.source == "conflict" for f in due) and not await ws.merge_base(
-            run, repo, keep=True
-        ):
+        if merged and not await ws.merge_base(run, repo, keep=True):
             due = [f for f in due if f.source != "conflict"]
         fixed: set[UUID] | None = None  # None: no session (the gate-only pass)
         if due:
@@ -135,11 +135,13 @@ class PrFixLoop:
             fixed = await self._answers(run, outcome, due, brief)
             await ws.abort_merge(run)  # a merge the agent left: the conflict stays open
         head = await ws.head(run)
+        # the run's own change starts here: the base commits that a merge brought are before it
+        fork = await ws.fork(run, repo)
         if repo.has_ci is False:
-            await self._gate(run, brief, head)
+            await self._gate(run, brief, head, fork)
         if head != self._pr_head:
             report = json.dumps(coder.report, indent=2)
-            await self._checks(run, brief, head, report)
+            await self._checks(run, brief, fork, head, report, merged=merged)
         fields: dict[str, object] = {"head_sha": self._pr_head}
         if fixed is not None and not fixed:
             fields["rounds_post"] = self._n - 1  # each answer a dispute: not a round
@@ -171,7 +173,7 @@ class PrFixLoop:
             clean=self._clean, answer=answer,
         )  # fmt: skip
 
-    async def _gate(self, run: DevRunRow, brief: Brief, head: str) -> None:
+    async def _gate(self, run: DevRunRow, brief: Brief, head: str, fork: str) -> None:
         """The gate of a repo with no CI on the round's head; the verdict reads its event."""
         cap = limits_for(self._job.limits, "code").time_cap_seconds
         result = await run_gate(
@@ -179,7 +181,7 @@ class PrFixLoop:
             settings=self._job.settings, check_command=self._repo.check_command or "",
             plan_checks=brief.checks, head=head,
             deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
-            base=await self._ws.fork(run, self._repo),
+            base=fork,
         )  # fmt: skip
         new, _ = await sync_findings(
             self._store, run.id, result.findings,
@@ -189,10 +191,13 @@ class PrFixLoop:
         detail = {"round": self._n, "findings": len(new), "notes": result.notes}
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
 
-    async def _checks(self, run: DevRunRow, brief: Brief, head: str, report: str) -> None:
-        """The weakened checks and the scoped re-review of the round's own commits."""
-        since = self._pr_head
-        found = await weakened_findings(self._ws, run, since, head)
+    async def _checks(
+        self, run: DevRunRow, brief: Brief, fork: str, head: str, report: str, *, merged: bool
+    ) -> None:
+        """The weakened checks of the run's own change (`fork..head`): one still in it stays,
+        one undone is fixed. The scoped re-review of the round's commits, or of the run's own
+        change when the round holds a base merge (the base's diff is not the agent's work)."""
+        found = await weakened_findings(self._ws, run, fork, head)
         await sync_findings(
             self._store, run.id, found, lambda s: s == "weakened-check", head=head,
             round=self._n, stage="pr",
@@ -205,6 +210,7 @@ class PrFixLoop:
             self._job, self._repo, run, head, brief=brief.text,
             instructions=await self._ws.instructions(run),
         )  # fmt: skip
+        since = fork if merged else self._pr_head
         package = await self._ws.package(run, since, head, limit=self._prompt_chars)
         result = await reviewer.re_review(todo, package, report)
         for fid in result.addressed:
