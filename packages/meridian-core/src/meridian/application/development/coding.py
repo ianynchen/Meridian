@@ -51,7 +51,7 @@ from meridian.application.development.workspace import (
     RunFolder,
     Workspaces,
 )
-from meridian.application.docmodel.queue import TIERS
+from meridian.application.docmodel.queue import TIERS, Tier
 from meridian.application.docmodel.work_orders import (
     refs,
     usable_checks,
@@ -285,10 +285,14 @@ class CodingRun:
         )
         self._refused = 0
 
-    async def fix(self, round: int, findings: Sequence[FindingRow]) -> FixOutcome:
+    async def fix(
+        self, round: int, findings: Sequence[FindingRow], *, base_tier: Tier | None = None,
+        base: str | None = None,
+    ) -> FixOutcome:  # fmt: skip
         """One fix round: rounds 1 and 2 resume the coding session; later rounds start a fresh
-        session one tier above `tier_start` (`complex` stays; never below `tier_now`). The tier
-        changes once, with its `tier_bump`. The run is `fixing`."""
+        session one tier above `base_tier` (default `tier_start`; `complex` stays; never below
+        `tier_now`). The tier changes once, with its `tier_bump`. `base`: the base commit in the
+        fresh prompt (default the run's). The run is `fixing`."""
         run, folder = self._run, self._folder
         self._shas = {
             e.sha for e in await self._store.dev_events(run.id) if e.kind == "commit" and e.sha
@@ -298,15 +302,16 @@ class CodingRun:
         text, ids = findings_text(findings), {str(f.id) for f in findings}
         sid = run.session_id
         fresh = code_fresh_prompt(
-            round, round, CAP, str(folder.brief), str(folder.report), run.base_sha or "", text
-        )
+            round, round, CAP, str(folder.brief), str(folder.report), base or run.base_sha or "",
+            text,
+        )  # fmt: skip
         prompt = fresh
         if round <= RESUMED:
             prompt = code_fix_prompt(round, CAP, text)
         else:
             sid = str(uuid4())  # written with the session's `started` event
             old = run.tier_now
-            new = max(next_tier(run.tier_start), old, key=TIERS.index)
+            new = max(next_tier(base_tier or run.tier_start), old, key=TIERS.index)
             if new != old:
                 event = NewEvent(
                     "meridian", "tier_bump", detail={"from": old, "to": new, "round": round}

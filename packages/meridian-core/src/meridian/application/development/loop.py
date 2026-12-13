@@ -10,11 +10,9 @@ trail; a state change between two steps writes no event of its own."""
 import asyncio
 import json
 import logging
-import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from fnmatch import fnmatch
 from typing import Literal, cast
 from uuid import UUID
 
@@ -35,12 +33,12 @@ from meridian.application.development.coding import (
     hide_of,
 )
 from meridian.application.development.findings import (
-    CONFIG_FILES,
     KNOWN,
     check_quotes,
     merge_same,
+    record_answers,
     sync_findings,
-    weakened_checks,
+    weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
@@ -49,7 +47,6 @@ from meridian.application.development.ports import (
     DevelopmentStore,
     DevRunRow,
     FindingRow,
-    FindingState,
     NewEvent,
     NewFinding,
     PullRequest,
@@ -72,10 +69,8 @@ from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
 
-_DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 #: The gate's deadline when the verb `code` has no time cap.
 _NO_CAP = 365 * 86400.0
-type _Side = Literal["base", "head"]
 
 
 class _Stop(Exception):
@@ -312,48 +307,24 @@ class ReviewLoop:
     ) -> set[UUID]:
         """The events of the fix answers, and the reviewer's one answer to each dispute of its
         own finding; a dispute of a finding of code goes to the owner. Returns the fixed ids."""
-        actor = f"agent:{self._job.settings.coder[self._run.tier_now]}"
-        rows, fixed = {f.id: f for f in todo}, set[UUID]()
-        for fid, (action, said) in outcome.answers.items():
-            if (f := rows.get(fid)) is None:
-                continue
-            text = self._clean(said)
-            detail: dict[str, object] = {"finding": str(fid), "round": self._rounds}
-            if action == "fixed":
-                fixed.add(fid)
-                if f.source != "reviewer":
-                    self._waiting.add(fid)
-                await self._store.add_event(
-                    self._run.id, NewEvent(actor, "fix", head, detail | {"commit": text})
-                )
-                continue
-            await self._store.add_event(
-                self._run.id, NewEvent(actor, "dispute", head, detail | {"evidence": text})
-            )
-            if f.source != "reviewer":
-                await self._store.set_finding(fid, "disputed", dispute=text)
-                continue
+
+        async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
             accepted, reason = await (await self._reviewer()).answer(f, text)
-            reason = self._clean(reason)
-            state: FindingState = "dispute_accepted" if accepted else "dispute_rejected"
-            await self._store.set_finding(fid, state, dispute=text, answer=reason)
-            answer = detail | {"accepted": accepted, "reason": reason}
-            await self._store.add_event(
-                self._run.id, NewEvent(self._reviewer_actor, "dispute_answer", head, answer)
-            )
+            return accepted, reason, self._reviewer_actor
+
+        fixed = await record_answers(
+            self._store, self._run.id, outcome, todo, head,
+            actor=f"agent:{self._job.settings.coder[self._run.tier_now]}", round=self._rounds,
+            clean=self._clean, answer=answer,
+        )  # fmt: skip
+        self._waiting |= {f.id for f in todo if f.id in fixed and f.source != "reviewer"}
         return fixed
 
     async def _weakened(self, head: str) -> None:
         """The weakened checks of `base..head`: a new one is added, one that is gone is fixed."""
-        run = self._run
-        assert run.base_sha is not None
-        diff = await self._ws.diff0(run, run.base_sha, head)
-        text_at: dict[tuple[_Side, str], str] = {}
-        for path in _DIFF_FILE.findall(diff):
-            if any(fnmatch(path.rsplit("/", 1)[-1], p) for p in CONFIG_FILES):
-                text_at[("base", path)] = await self._ws.text_at(run, run.base_sha, path) or ""
-                text_at[("head", path)] = await self._ws.text_at(run, head, path) or ""
-        await self._sync(weakened_checks(diff, text_at), lambda s: s == "weakened-check", head)
+        assert self._run.base_sha is not None
+        found = await weakened_findings(self._ws, self._run, self._run.base_sha, head)
+        await self._sync(found, lambda s: s == "weakened-check", head)
 
     async def _sync(
         self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str

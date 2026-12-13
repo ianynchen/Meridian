@@ -1,21 +1,26 @@
-"""Findings by code (no git; only `sync_findings` reads and writes the store): a diff that weakens
-the repo's checks, the quote check of a reviewer finding against the head, the merge of findings
-at one place, and the sync of one check's findings with the store."""
+"""Findings by code: a diff that weakens the repo's checks, the quote check of a reviewer finding
+against the head, the merge of findings at one place, and the sync of one check's findings with
+the store. The parts of a fix round that both loops share (the loop before the PR and the PR
+poll): the weakened checks of a range of the clone and the record of the fix answers."""
 
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from fnmatch import fnmatch
 from typing import Literal
 from uuid import UUID
 
+from meridian.application.development.coding import FixOutcome
 from meridian.application.development.ports import (
     DevelopmentStore,
+    DevRunRow,
     FindingRow,
     FindingState,
+    NewEvent,
     NewFinding,
 )
+from meridian.application.development.workspace import Workspaces
 
 CONFIG_FILES: tuple[str, ...] = (
     "pyproject.toml", "ruff.toml", "setup.cfg", "tox.ini", ".coveragerc", "biome.json",
@@ -34,6 +39,7 @@ _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
 _TEST_FILE = re.compile(
     r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.(js|ts|tsx|jsx))$"
 )
+_DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
 #: A finding of code in these states is known: a later check never raises it again.
@@ -209,3 +215,47 @@ async def sync_findings(
     if new:
         await store.add_findings(run_id, new, round=round, sha=head, actor=actor, stage=stage)
     return new, {f.id for f in rows}
+
+
+async def weakened_findings(
+    workspaces: Workspaces, run: DevRunRow, since: str, head: str
+) -> list[NewFinding]:
+    """The weakened checks of `since..head` in the clone of `run`."""
+    diff = await workspaces.diff0(run, since, head)
+    text_at: dict[tuple[_Side, str], str] = {}
+    for path in _DIFF_FILE.findall(diff):
+        if _is_config(path):
+            text_at[("base", path)] = await workspaces.text_at(run, since, path) or ""
+            text_at[("head", path)] = await workspaces.text_at(run, head, path) or ""
+    return weakened_checks(diff, text_at)
+
+
+async def record_answers(
+    store: DevelopmentStore, run_id: UUID, outcome: FixOutcome, todo: Sequence[FindingRow],
+    head: str, *, actor: str, round: int, clean: Callable[[str], str],
+    answer: Callable[[FindingRow, str], Awaitable[tuple[bool, str, str]]] | None,
+) -> set[UUID]:  # fmt: skip
+    """The events of the fix answers of `todo`. A dispute of a reviewer finding gets `answer`
+    (accepted, reason, the reviewer's actor); a dispute of a finding of code, or any dispute
+    with no `answer`, goes to the owner (`disputed`). Returns the fixed ids."""
+    rows, fixed = {f.id: f for f in todo}, set[UUID]()
+    for fid, (action, said) in outcome.answers.items():
+        if (f := rows.get(fid)) is None:
+            continue
+        text = clean(said)
+        detail: dict[str, object] = {"finding": str(fid), "round": round}
+        if action == "fixed":
+            fixed.add(fid)
+            await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
+            continue
+        await store.add_event(run_id, NewEvent(actor, "dispute", head, detail | {"evidence": text}))
+        if f.source != "reviewer" or answer is None:
+            await store.set_finding(fid, "disputed", dispute=text)
+            continue
+        accepted, reason, reviewer = await answer(f, text)
+        reason = clean(reason)
+        state: FindingState = "dispute_accepted" if accepted else "dispute_rejected"
+        await store.set_finding(fid, state, dispute=text, answer=reason)
+        said_back = detail | {"accepted": accepted, "reason": reason}
+        await store.add_event(run_id, NewEvent(reviewer, "dispute_answer", head, said_back))
+    return fixed

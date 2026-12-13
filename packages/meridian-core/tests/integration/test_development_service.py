@@ -1442,6 +1442,28 @@ async def test_fix_rounds(
     assert bumps == ([] if bump == tier else [{"from": tier, "to": bump, "round": 3}])
 
 
+async def test_fix_round_3_bumps_from_the_base_tier(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    service: AuthoringService, tickets: TicketService,  # noqa: F811
+) -> None:  # fmt: skip
+    coding, run = await fixing(make, ready, meridian_store, service, tickets, "small")
+    f = finding(run)
+    sha: list[str] = []
+    engine.scripts[W1] = fixed_with_commit(sha, [f.id])
+    n = len(engine.sessions)
+    assert run.head_sha is not None and run.head_sha != run.base_sha
+    out = await coding.fix(3, [f], base_tier="standard", base=run.head_sha)
+    assert out.failed is None
+    got = await run_of(meridian_store, ready.tdd, W1)
+    assert got.tier_now == "complex"
+    bumps = [e.detail for e in await meridian_store.dev_events(run.id) if e.kind == "tier_bump"]
+    assert bumps == [{"from": "small", "to": "complex", "round": 3}]
+    assert engine.sessions[n].prompts[0] == code_fresh_prompt(
+        3, 3, 5, str(coding._folder.brief), str(coding._folder.report), run.head_sha,
+        findings_text([f]),
+    )  # fmt: skip
+
+
 async def test_a_fix_round_past_its_time_cap_fails_with_its_line(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     service: AuthoringService, tickets: TicketService,  # noqa: F811

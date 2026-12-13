@@ -270,10 +270,12 @@ async def run_gate(
     plan_checks: Sequence[str],
     head: str,
     deadline: float,
+    base: str | None = None,
 ) -> GateResult:
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
-    time cap of the verb `code`. A missing tool raises `GateUnavailable` before any step runs."""
-    base = run.base_sha
+    time cap of the verb `code`. `base` starts the range of the run's own change (default: the
+    run's base commit). A missing tool raises `GateUnavailable` before any step runs."""
+    base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")
     commands = [c for c in (check_command, *plan_checks) if c.strip()]

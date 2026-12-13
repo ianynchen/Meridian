@@ -116,7 +116,7 @@ async def start(ws: Workspaces, origin: Path) -> DevRunRow:
 
 async def gate(
     ws: Workspaces, run: DevRunRow, check: str = "", plan_checks: tuple[str, ...] = (),
-    head: str | None = None, seconds: float = 300,
+    head: str | None = None, seconds: float = 300, base: str | None = None,
 ) -> GateResult:  # fmt: skip
     settings = DevelopmentSettings(
         work_dir=ws._work_dir, coder={}, allowed_domains=("pypi.org", "github.com")
@@ -124,7 +124,7 @@ async def gate(
     return await run_gate(
         run=run, folder=ws.folder(run.id), workspaces=ws, settings=settings,
         check_command=check, plan_checks=plan_checks, head=head or await ws.head(run),
-        deadline=asyncio.get_running_loop().time() + seconds,
+        deadline=asyncio.get_running_loop().time() + seconds, base=base,
     )  # fmt: skip
 
 
@@ -266,6 +266,35 @@ async def test_a_gitleaks_config_or_ignore_file_in_the_clone_hides_no_secret(
     (clone / ".git" / ".gitleaksignore").write_text(f"{sha}:t.txt:github-pat:1\n")
     [finding] = (await gate(ws, run)).findings
     assert finding.scenario == f"gitleaks github-pat in t.txt:1 (commit {sha[:7]})"
+
+
+async def test_gate_uses_the_given_base(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path
+) -> None:
+    run = await start(ws, origin)
+    clone = ws.folder(run.id).repo
+    commit(clone, {"mine.py": "x = 1\n"})
+    commit(origin, {"theirs.py": "y = 2\n"})  # the base moves on and the branch merges it in
+    base = sh(origin, "rev-parse", "HEAD")
+    sh(clone, "fetch", "-q", str(origin), "main")
+    sh(clone, "merge", "-q", "--no-edit", "FETCH_HEAD")
+    log = tmp_path / "scans.log"
+    tool(
+        bin_dir,
+        "semgrep",
+        f'echo "semgrep $*" >> "{log}"\nprintf \'{{"results": [], "errors": []}}\'\n',
+    )
+    tool(
+        bin_dir,
+        "gitleaks",
+        f'echo "gitleaks $*" >> "{log}"\n'
+        'while [ $# -gt 0 ]; do [ "$1" = --report-path ] && printf "[]" > "$2"; shift; done\n',
+    )
+    head = await ws.head(run)
+    assert (await gate(ws, run, head=head, base=base)).findings == []
+    gitleaks, semgrep = log.read_text().splitlines()
+    assert f" {base}..{head} " in gitleaks
+    assert semgrep.endswith(" mine.py")  # the scans see only the run's own files
 
 
 async def test_a_missing_tool_raises_gate_unavailable(
