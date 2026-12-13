@@ -294,11 +294,14 @@ class CodingRun:
         `tier_now`). The tier changes once, with its `tier_bump`. `base`: the base commit in the
         fresh prompt (default the run's). The run is `fixing`."""
         run, folder = self._run, self._folder
+        before = await self._job.workspaces.state(run)
+        start = before.head
+        # the clone's commits before the session (the owner's, the poll's base merge) are not
+        # the session's: they get no `commit` event
         self._shas = {
             e.sha for e in await self._store.dev_events(run.id) if e.kind == "commit" and e.sha
-        }
+        } | {c for c, _ in before.commits}
         self.report = None
-        start = (await self._job.workspaces.state(run)).head
         text, ids = findings_text(findings), {str(f.id) for f in findings}
         sid = run.session_id
         fresh = code_fresh_prompt(

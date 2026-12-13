@@ -124,10 +124,11 @@ class PrWatch:
         detail = {"result": ci.result, "failed": list(ci.failed)}
         events = await self._store.dev_events(self._run.id)
         last = [e.detail for e in events if e.kind == "ci" and e.sha == head]
-        # an open job finding of this head whose log was not there: the log is read again once
+        # an open job finding whose log was not there: the log is read again once (the sync
+        # refreshes a kept finding's detail on a new head, so the detail is this head's)
         stale = [
             f for f in await self._store.findings(self._run.id)
-            if f.source == "ci" and f.state == "open" and f.raised_sha == head
+            if f.source == "ci" and f.state == "open"
             and f.scenario.startswith("The CI job ")
             and f.detail.get("log") == NO_LOG and not f.detail.get("retried")
         ]  # fmt: skip

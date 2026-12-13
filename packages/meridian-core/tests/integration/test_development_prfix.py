@@ -215,6 +215,22 @@ async def test_a_conflict_round_resolves_and_pushes(world: World) -> None:
     assert [e["sha"] for e in await world.events("commit")] == resolved
 
 
+async def test_a_round_after_the_polls_base_merge_records_only_the_agents_commit(
+    world: World,
+) -> None:
+    run = await world.run()
+    commit(world.remote, "docs/base.md", "the base moves")
+    # the poll's merge of the base, pushed as the poll pushes it
+    assert await world.job.workspaces.merge_base(run, world.repo) == []
+    merged = git(world.clone, "rev-parse", "HEAD")
+    assert merged != run.head_sha
+    assert await world.job.workspaces.push(run, world.repo) == "pushed"
+    taken = await world.due(RED, head_sha=merged, verdict_sha=merged)
+    after = await world.drive(taken)
+    assert after.head_sha != merged
+    assert [e["sha"] for e in await world.events("commit")] == [after.head_sha]
+
+
 async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(world: World) -> None:
     # the base's own commit: a workflow change and a file of its own, beside the conflict
     (world.remote / ".github/workflows").mkdir(parents=True)

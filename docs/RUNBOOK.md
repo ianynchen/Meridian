@@ -2031,12 +2031,17 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
   merge base when the round holds a base merge. On a repo with no CI, the round also runs the
   gate on the new head. Then it pushes (never forced) and sets the run back to
   `pr_open`. The next poll gives the new head its verdict.
+- **The weakened-check scan** raises only what a round adds. Your own commits on the PR and
+  the commits of the base are not raised.
+- **Your push before the round.** When you push to the PR after the verdict and before the
+  round, the round gives its count back and waits for the next poll.
 - **The cap.** 5 rounds after the PR, counted apart from the rounds before it. Rounds 1 and 2
   resume the coding session. Rounds 3 to 5 start a new session one tier above the tier that the
   run had when the PR opened. A round whose answers are all disputes does not count. After the
   cap, open findings wait for you at the merge: read them on the PR and decide.
 - **A repo with no CI.** A head with no gate gets a gate pass only: no session, not a round.
   It runs only when no Important finding of stage `pr` is open.
+  A gate-only pass that fails is tried once per head.
 - **A round that fails.** The run goes back to `pr_open` with a `failed` event and its reason.
   A failed round counts.
 - **A round that pushes nothing and does not fail.** The run only goes back to `pr_open`, with

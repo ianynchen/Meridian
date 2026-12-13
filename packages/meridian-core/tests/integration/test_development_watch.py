@@ -553,6 +553,27 @@ async def test_a_job_red_again_on_a_new_head_gets_the_new_log(world: World) -> N
     assert (found.state, found.detail) == ("open", {"url": "https://j/21", "log": "log B"})
 
 
+async def test_a_log_missing_on_a_new_head_is_read_again(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    world.host.logs = {11: "log A\n"}
+    await world.poll()
+    new = commit(world.clone, "fix.txt", "f\n", "a round's fix")
+    assert await world.ws.push(await world.run(), world.repo) == "pushed"
+    world.set_pull(head_sha=new)
+    world.host.runs = [replace(RED, id=2)]
+    world.host.jobs = {2: [CiJob(21, "unit", "https://j/21")]}
+    await world.poll()  # the log of job 21 is not there yet
+    [found] = await world.findings("ci")
+    assert found.detail == {"url": "https://j/21", "log": "The log is not available."}
+
+    world.host.logs = {21: "log B\n"}
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert (found.state, found.detail) == ("open", {"url": "https://j/21", "log": "log B"})
+    assert world.host.named("job_log") == [("job_log", 11), ("job_log", 21), ("job_log", 21)]
+
+
 async def test_a_conflict_on_new_files_gets_the_new_files(world: World) -> None:
     other = world.hand_clone()
     commit(other, "test_mine.py", "other\n", "the same file on main")
