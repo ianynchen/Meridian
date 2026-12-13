@@ -3,12 +3,13 @@ documented REST responses (API version 2022-11-28). Never the real API."""
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 
 from meridian.adapters.integrations.github_pulls import GitHubPulls
-from meridian.application.development.ports import PullRequest
+from meridian.application.development.ports import CiJob, CiRun, PullRequest, PullState
 from meridian.application.tickets.model import TrackerSettings
 from meridian.application.tickets.ports import TrackerError
 
@@ -67,4 +68,123 @@ async def test_the_token_is_never_in_an_error_text() -> None:
 
     with pytest.raises(TrackerError) as error:
         await host.open_pull("o", "r", head="h", base="main", title="T", body="B")
+    assert TOKEN not in str(error.value)
+
+
+async def test_pull_reads_state_head_and_mergeable() -> None:
+    body = {
+        "state": "open", "merged": False, "merged_by": None, "merged_at": None,
+        "head": {"sha": "abc"}, "mergeable": None, "mergeable_state": "unknown",
+    }  # fmt: skip
+    host, _ = _host({("GET", f"{PULLS}/7"): httpx.Response(200, json=body)})
+
+    assert await host.pull("o", "r", 7) == PullState(
+        "open", False, None, None, "abc", None, "unknown"
+    )
+
+    merged = {
+        **body, "state": "closed", "merged": True, "merged_by": {"login": "octo"},
+        "merged_at": "2026-12-11T10:00:00Z", "mergeable": True, "mergeable_state": "clean",
+    }  # fmt: skip
+    host, _ = _host({("GET", f"{PULLS}/7"): httpx.Response(200, json=merged)})
+    state = await host.pull("o", "r", 7)
+    assert (state.merged, state.merged_by, state.mergeable) == (True, "octo", True)
+    assert state.merged_at == datetime(2026, 12, 11, 10, tzinfo=UTC)
+
+
+async def test_ci_runs_asks_by_head_sha() -> None:
+    runs = [
+        {"id": 1, "name": "ci", "status": "completed", "conclusion": "failure", "html_url": "u1"},
+        {"id": 2, "name": "lint", "status": "in_progress", "conclusion": None, "html_url": "u2"},
+    ]
+    host, seen = _host(
+        {("GET", "/repos/o/r/actions/runs"): httpx.Response(200, json={"workflow_runs": runs})}
+    )
+
+    assert await host.ci_runs("o", "r", "abc") == [
+        CiRun(1, "ci", "completed", "failure", "u1"),
+        CiRun(2, "lint", "in_progress", None, "u2"),
+    ]
+    assert dict(seen[0].url.params) == {"head_sha": "abc", "per_page": "100"}
+
+
+async def test_failed_jobs_keeps_only_failed_ones() -> None:
+    conclusions = ["success", "failure", "timed_out", "cancelled", "skipped"]
+    jobs = [
+        {"id": i, "name": f"j{i}", "conclusion": c, "html_url": f"u{i}"}
+        for i, c in enumerate(conclusions)
+    ]
+    host, seen = _host(
+        {("GET", "/repos/o/r/actions/runs/9/jobs"): httpx.Response(200, json={"jobs": jobs})}
+    )
+
+    assert await host.failed_jobs("o", "r", 9) == [
+        CiJob(1, "j1", "u1"), CiJob(2, "j2", "u2"), CiJob(3, "j3", "u3"),
+    ]  # fmt: skip
+    assert seen[0].url.params["filter"] == "latest"
+
+
+async def test_job_log_follows_the_redirect_without_the_token() -> None:
+    redirect = httpx.Response(302, headers={"Location": "https://logs.example/blob"})
+    host, seen = _host({
+        ("GET", "/repos/o/r/actions/jobs/4/logs"): redirect,
+        ("GET", "/blob"): httpx.Response(200, text="line 1\nline 2"),
+    })  # fmt: skip
+
+    assert await host.job_log("o", "r", 4) == "line 1\nline 2"
+    assert str(seen[1].url) == "https://logs.example/blob"
+    assert "Authorization" not in seen[1].headers
+
+
+async def test_job_log_gone_is_none() -> None:
+    path = "/repos/o/r/actions/jobs/4/logs"
+    for status in (404, 410):
+        host, _ = _host({("GET", path): httpx.Response(status)})
+        assert await host.job_log("o", "r", 4) is None
+    redirect = httpx.Response(302, headers={"Location": "https://logs.example/blob"})
+    host, _ = _host({("GET", path): redirect, ("GET", "/blob"): httpx.Response(410)})
+    assert await host.job_log("o", "r", 4) is None
+
+
+async def test_statuses_keep_the_newest_state_of_each_context() -> None:
+    body = [
+        {"context": "ci/x", "state": "success"},
+        {"context": "ci/x", "state": "pending"},
+        {"context": "meridian/review", "state": "failure"},
+    ]
+    host, seen = _host({("GET", "/repos/o/r/commits/abc/statuses"): httpx.Response(200, json=body)})
+
+    assert await host.statuses("o", "r", "abc") == {"ci/x": "success", "meridian/review": "failure"}
+    assert seen[0].url.params["per_page"] == "100"
+
+
+async def test_set_status_posts_the_fields() -> None:
+    host, seen = _host({("POST", "/repos/o/r/statuses/abc"): httpx.Response(201, json={})})
+
+    await host.set_status("o", "r", "abc", state="failure", description="D", target_url="U")
+
+    assert json.loads(seen[0].content) == {
+        "state": "failure", "description": "D", "target_url": "U", "context": "meridian/review",
+    }  # fmt: skip
+
+
+async def test_add_and_edit_comment() -> None:
+    comment = "/repos/o/r/issues/comments/5"
+    host, seen = _host({
+        ("POST", "/repos/o/r/issues/7/comments"): httpx.Response(201, json={"id": 5}),
+        ("PATCH", comment): httpx.Response(200, json={"id": 5}),
+    })  # fmt: skip
+
+    assert await host.add_comment("o", "r", 7, "B") == 5
+    assert json.loads(seen[0].content) == {"body": "B"}
+    assert await host.edit_comment("o", "r", 5, "B2") is True
+    assert await host.edit_comment("o", "r", 6, "B2") is False  # no route: 404
+
+
+async def test_errors_never_show_the_token() -> None:
+    reply = httpx.Response(500, json={"message": f"boom {TOKEN}"})
+    host, _ = _host({("GET", f"{PULLS}/7"): reply})
+
+    with pytest.raises(TrackerError) as error:
+        await host.pull("o", "r", 7)
     assert TOKEN not in str(error.value)

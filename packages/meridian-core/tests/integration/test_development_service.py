@@ -24,7 +24,15 @@ from meridian.application.assistants.engine import EngineTurn, Workspace
 from meridian.application.assistants.prompts import code_fresh_prompt, code_prompt, code_system
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import CodingRun, FixOutcome
-from meridian.application.development.ports import DevRunRow, FindingRow, NewEvent, PullRequest
+from meridian.application.development.ports import (
+    CiJob,
+    CiRun,
+    DevRunRow,
+    FindingRow,
+    NewEvent,
+    PullRequest,
+    PullState,
+)
 from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import FIX_SCHEMA, SCHEMA
 from meridian.application.development.review import RE_REVIEW_SCHEMA, REVIEW_SCHEMA, findings_text
@@ -320,6 +328,32 @@ class Host:
         n = len(self.opened)
         self.pulls[head] = PullRequest(n, f"https://github.com/{owner}/{repo}/pull/{n}")
         return self.pulls[head]
+
+    async def pull(self, owner: str, repo: str, number: int) -> PullState:
+        raise NotImplementedError
+
+    async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
+        raise NotImplementedError
+
+    async def failed_jobs(self, owner: str, repo: str, run_id: int) -> list[CiJob]:
+        raise NotImplementedError
+
+    async def job_log(self, owner: str, repo: str, job_id: int) -> str | None:
+        raise NotImplementedError
+
+    async def statuses(self, owner: str, repo: str, sha: str) -> dict[str, str]:
+        raise NotImplementedError
+
+    async def set_status(
+        self, owner: str, repo: str, sha: str, *, state: str, description: str, target_url: str
+    ) -> None:
+        raise NotImplementedError
+
+    async def add_comment(self, owner: str, repo: str, number: int, body: str) -> int:
+        raise NotImplementedError
+
+    async def edit_comment(self, owner: str, repo: str, comment_id: int, body: str) -> bool:
+        raise NotImplementedError
 
     def body(self, wo: str) -> str:
         return next(o["body"] for o in self.opened if o["head"] == f"meridian/{wo.lower()}")
