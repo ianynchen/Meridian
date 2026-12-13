@@ -28,26 +28,42 @@ class Decision:
 
 def ci_of(runs: Sequence[CiRun], statuses: Mapping[str, str]) -> Ci:
     ctx = {c: s for c, s in statuses.items() if c != OWN_STATUS}
-    if not runs and not ctx:
+    if not runs:
         return Ci("running", ())
-    if any(r.status != "completed" or r.conclusion is None for r in runs) or "pending" in ctx.values():  # fmt: skip
+    if (
+        any(r.status != "completed" or r.conclusion is None for r in runs)
+        or "pending" in ctx.values()
+    ):
         return Ci("running", ())
     failed = [r.name for r in runs if r.conclusion not in _GOOD]
     failed += sorted(c for c, s in ctx.items() if s != "success")
     return Ci("red", tuple(dict.fromkeys(failed))) if failed else Ci("green", ())
 
 
+def _findings_text(n: int) -> str:
+    if n == 1:
+        return "1 Important finding is not closed"
+    return f"{n} Important findings are not closed"
+
+
 def decide(
-    *, ci: Ci | None, gate_passed: bool, findings: Sequence[FindingRow], proof: Sequence[str],
-    tests: Sequence[Mapping[str, object]], present: Collection[str], mergeable: bool | None,
+    *,
+    ci: Ci | None,
+    gate_passed: bool,
+    findings: Sequence[FindingRow],
+    proof: Sequence[str],
+    tests: Sequence[Mapping[str, object]],
+    present: Collection[str],
+    mergeable: bool | None,
     mergeable_state: str,
-) -> Decision:  # fmt: skip
+) -> Decision:
     if (ci is not None and ci.result == "running") or mergeable is None:
         return Decision("checking", [])
     reasons: list[dict[str, str]] = []
 
     def add(kind: str, text: str) -> None:
-        reasons.append({"kind": kind, "text": text})
+        if not any(r["text"] == text for r in reasons):
+            reasons.append({"kind": kind, "text": text})
 
     if ci is None:
         if not gate_passed:
@@ -59,7 +75,7 @@ def decide(
         for f in findings
     )
     if n:
-        add("findings", "1 Important finding is not closed" if n == 1 else f"{n} Important findings are not closed")  # fmt: skip
+        add("findings", _findings_text(n))
     for scenario in proof:
         paths = [str(t.get("path", "")) for t in tests if t.get("scenario") == scenario]
         if not paths:

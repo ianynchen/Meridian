@@ -1,4 +1,3 @@
-# ruff: noqa: C408
 from uuid import uuid4
 
 from meridian.application.development.ports import CiRun, FindingRow
@@ -11,7 +10,7 @@ from meridian.application.development.verdict import (
     decide,
     log_tail,
     status_of,
-)  # fmt: skip
+)
 
 
 def run(name="test", status="completed", conclusion="success"):
@@ -19,16 +18,41 @@ def run(name="test", status="completed", conclusion="success"):
 
 
 def finding(severity="important", state="open"):
-    return FindingRow(uuid4(), uuid4(), "pr", 1, "ci", severity, None, None, None, "s", "w", {}, state, None, None, None, None)  # type: ignore[arg-type]  # fmt: skip
+    return FindingRow(
+        uuid4(),
+        uuid4(),
+        "pr",
+        1,
+        "ci",
+        severity,
+        None,
+        None,
+        None,
+        "s",
+        "w",
+        {},
+        state,
+        None,
+        None,
+        None,
+        None,
+    )  # type: ignore[arg-type]
 
 
 GREEN = Ci("green", ())
 
 
 def go(**kw):
-    args = dict(ci=GREEN, gate_passed=True, findings=[], proof=["S1"],
-                tests=[{"scenario": "S1", "path": "t.py", "name": "n"}],
-                present={"t.py"}, mergeable=True, mergeable_state="clean")  # fmt: skip
+    args = {
+        "ci": GREEN,
+        "gate_passed": True,
+        "findings": [],
+        "proof": ["S1"],
+        "tests": [{"scenario": "S1", "path": "t.py", "name": "n"}],
+        "present": {"t.py"},
+        "mergeable": True,
+        "mergeable_state": "clean",
+    }
     return decide(**{**args, **kw})
 
 
@@ -40,10 +64,15 @@ def test_ci_of():
     runs = [run(conclusion="success"), run(conclusion="neutral"), run(conclusion="skipped")]
     assert ci_of(runs, {"c": "success"}) == Ci("green", ())
     assert ci_of([run(conclusion="failure")], {}) == Ci("red", ("test",))
-    red = ci_of([run("b", conclusion="failure"), run("a", conclusion="failure")], {"z": "error", "ci/ext": "failure"})  # fmt: skip
+    red = ci_of(
+        [run("b", conclusion="failure"), run("a", conclusion="failure")],
+        {"z": "error", "ci/ext": "failure"},
+    )
     assert red.failed == ("b", "a", "ci/ext", "z")
     assert ci_of([run()], {"meridian/review": "failure"}).result == "green"
     assert ci_of([], {"meridian/review": "failure"}).result == "running"
+    assert ci_of([], {"ext": "success"}).result == "running"
+    assert ci_of([], {"ext": "failure"}).result == "running"
 
 
 def test_decide_passes_and_checking():
@@ -60,13 +89,21 @@ def test_decide_reasons():
         go(ci=None, gate_passed=False).reasons[0]["text"] == "The gate has not passed on the head"
     )
     assert go(ci=None, gate_passed=True).value == "passes"
-    assert go(findings=[finding()]).reasons == [{"kind": "findings", "text": "1 Important finding is not closed"}]  # fmt: skip
+    assert go(findings=[finding()]).reasons == [
+        {"kind": "findings", "text": "1 Important finding is not closed"}
+    ]
     two = go(findings=[finding(state="disputed"), finding(state="dispute_rejected")])
     assert two.reasons[0]["text"] == "2 Important findings are not closed"
     assert go(findings=[finding("nit"), finding(state="fixed")]).value == "passes"
-    assert go(tests=[]).reasons == [{"kind": "tests", "text": "The scenario S1 has no test in the run report"}]  # fmt: skip
-    assert go(present=set()).reasons == [{"kind": "tests", "text": "The test file t.py of the scenario S1 is not at the head"}]  # fmt: skip
-    assert go(mergeable=False, mergeable_state="dirty").reasons == [{"kind": "mergeable", "text": "The PR cannot be merged (dirty)"}]  # fmt: skip
+    assert go(tests=[]).reasons == [
+        {"kind": "tests", "text": "The scenario S1 has no test in the run report"}
+    ]
+    assert go(present=set()).reasons == [
+        {"kind": "tests", "text": "The test file t.py of the scenario S1 is not at the head"}
+    ]
+    assert go(mergeable=False, mergeable_state="dirty").reasons == [
+        {"kind": "mergeable", "text": "The PR cannot be merged (dirty)"}
+    ]
     every = go(ci=Ci("red", ("a",)), findings=[finding()], tests=[], mergeable=False)
     assert [r["kind"] for r in every.reasons] == ["ci", "findings", "tests", "mergeable"]
 
@@ -82,7 +119,13 @@ def test_comment_of():
     d = Decision("has_issues", [{"kind": "findings", "text": "1 Important finding is not closed"}])
     c = comment_of(d, sha="abcdef1234", findings=[finding()], link="http://l")
     assert c.splitlines()[0] == MARK
-    for part in ("has issues", "abcdef1", "1 Important finding is not closed", "important open 1", "In Meridian: http://l"):  # fmt: skip
+    for part in (
+        "has issues",
+        "abcdef1",
+        "1 Important finding is not closed",
+        "important open 1",
+        "In Meridian: http://l",
+    ):
         assert part in c
     assert "abcdef12" not in c
 
