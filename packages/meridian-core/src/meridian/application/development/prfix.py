@@ -39,9 +39,13 @@ from meridian.application.development.ports import (
 from meridian.application.development.report import clean
 from meridian.application.development.review import ReviewFailed
 from meridian.application.ports import RepoRow
+from meridian.application.systems.git import GitError
 from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
+
+#: The re-review's report when Meridian made the round's one commit: a base merge with no conflict.
+_MERGED = "Meridian merged the base; the merge had no conflict."
 
 
 class _Stop(Exception):
@@ -69,6 +73,7 @@ class PrFixLoop:
         self._ws = job.workspaces
         self._hide = hide_of(self._ws.folder(run.id))
         self._n = run.rounds_post
+        self._round_no: int | None = run.rounds_post  # None: the gate-only pass, not a round
         self._prompt_chars = (
             size_for(job.limits, "code-review", "prompt_chars", DEFAULT_PROMPT_CHARS)
             or DEFAULT_PROMPT_CHARS
@@ -86,7 +91,7 @@ class PrFixLoop:
             reason = str(stop)
         except ReviewFailed as error:
             reason = f"The reviewer gave no answer: {first_line(error)}"
-        except (GateUnavailable, TimeoutError) as error:
+        except (GateUnavailable, GitError, TimeoutError) as error:
             reason = first_line(error)
         except Exception as error:
             logger.exception("fix round %d of run %s stopped on an error", self._n, self._run.id)
@@ -99,25 +104,27 @@ class PrFixLoop:
             await self._ws.abort_merge(self._run)
         except Exception as error:  # noqa: BLE001 - the next round's reset ends the merge
             logger.warning("fix round of run %s: the merge stays: %s", self._run.id, error)
-        detail = {"round": self._n, "reason": clean(reason, self._hide)}
+        detail = {"round": self._round_no, "reason": clean(reason, self._hide)}
         event = NewEvent("meridian", "failed", detail=detail)
         try:
-            await self._end(event, head_sha=self._pr_head)
+            await self._end(event, head_sha=self._pr_head, verdict_sha=None)
         except Exception:
             logger.exception("fix round of run %s: the end cannot be written", self._run.id)
 
     async def _round(self) -> None:
         run, repo, ws = self._run, self._repo, self._ws
+        due = [
+            f for f in await self._store.findings(run.id)
+            if f.state == "open" and f.severity == "important" and f.stage == "pr"
+        ]  # fmt: skip
+        if not due:
+            self._round_no = None
         await ws.reset(run, repo, self._pr_head)
         coder = CodingRun(
             self._store, self._authoring, self._declaration, run, repo, self._job,
             state="fixing",
         )  # fmt: skip
         brief = await coder.read_brief()
-        due = [
-            f for f in await self._store.findings(run.id)
-            if f.state == "open" and f.severity == "important" and f.stage == "pr"
-        ]  # fmt: skip
         # a base merge: each commit of the round ends it, so a new head holds a merge commit
         merged = any(f.source == "conflict" for f in due)
         # no conflict now (the base changed again): the merge commit stays, the finding's next
@@ -140,9 +147,10 @@ class PrFixLoop:
         if repo.has_ci is False:
             await self._gate(run, brief, head, fork)
         if head != self._pr_head:
-            report = json.dumps(coder.report, indent=2)
+            report = _MERGED if coder.report is None else json.dumps(coder.report, indent=2)
             await self._checks(run, brief, fork, head, report, merged=merged)
-        fields: dict[str, object] = {"head_sha": self._pr_head}
+        # nothing pushed: the head waits for the poll's verdict before a slot takes it again
+        fields: dict[str, object] = {"head_sha": self._pr_head, "verdict_sha": None}
         if fixed is not None and not fixed:
             fields["rounds_post"] = self._n - 1  # each answer a dispute: not a round
         event = None
@@ -150,6 +158,7 @@ class PrFixLoop:
             if await ws.push(run, repo) == "pushed":
                 event = NewEvent("meridian", "push", head, {"branch": run.branch})
                 fields["head_sha"] = head
+                del fields["verdict_sha"]  # the new head is unjudged: it is not due anyway
             else:  # the owner pushed meanwhile: the next round starts from the PR head
                 event = NewEvent("meridian", "push", head, {"rejected": True})
         await self._end(event, **fields)
@@ -188,7 +197,7 @@ class PrFixLoop:
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
             stage="pr",
         )  # fmt: skip
-        detail = {"round": self._n, "findings": len(new), "notes": result.notes}
+        detail = {"round": self._round_no, "findings": len(new), "notes": result.notes}
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
 
     async def _checks(

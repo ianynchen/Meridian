@@ -3,6 +3,7 @@ services, real git (a local repo reached by its SSH URL) and a scripted coding s
 reviewer. The run comes to `pr_open` by the real path (a wave), then the store's taker moves it to
 `fixing` as the service does."""
 
+import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import uuid4
@@ -87,6 +88,13 @@ class World:
         taken = await self.store.take_waiting(5)
         assert taken is not None and (taken.id, taken.state) == (run.id, "fixing")
         return taken
+
+    async def not_due_until_judged(self) -> None:
+        """An end that pushed nothing leaves the head unjudged: no slot takes the run until
+        the poll writes the verdict again (`due` writes it as the poll does)."""
+        run = await self.run()
+        assert (run.state, run.verdict_sha) == ("pr_open", None)
+        assert await self.store.take_waiting(5) is None
 
     async def drive(self, run: DevRunRow, repo: RepoRow | None = None) -> DevRunRow:
         assert run.head_sha is not None
@@ -407,6 +415,8 @@ async def test_a_rejected_push_keeps_the_pr_head(world: World) -> None:
     assert world.remote_head(run.branch) == owner[0]
     [push] = await world.events("push")
     assert push["rejected"] is True
+    await world.not_due_until_judged()
+    assert (await world.due()).rounds_post == 2  # the poll judged the head again
 
 
 async def test_a_failed_session_goes_back_to_pr_open_and_counts(world: World) -> None:
@@ -426,6 +436,7 @@ async def test_a_failed_session_goes_back_to_pr_open_and_counts(world: World) ->
         "reason": "The fix round 1 gave no answer: The session gave no report: the model stopped",
     }  # fmt: skip
     assert world.remote_head(run.branch) == run.head_sha
+    await world.not_due_until_judged()
 
     world.engine.scripts[W1] = good  # the next round starts from the PR head
     again = await world.drive(await world.due())
@@ -443,9 +454,63 @@ async def test_the_no_ci_gate_only_pass_writes_a_gate_event_and_no_round(world: 
     after = await world.drive(taken, replace(world.repo, has_ci=False))
     assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 0, sha)
     gates = await world.events("gate")
-    assert gates[-1]["sha"] == sha and gates[-1]["findings"] == 0
+    assert (gates[-1]["sha"], gates[-1]["findings"], gates[-1]["round"]) == (sha, 0, None)
     assert len(world.engine.sessions) == n  # no session
     assert await world.events("push") == []
+
+
+async def test_a_failed_gate_only_pass_waits_for_the_next_poll(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda n: None if n == "gitleaks" else which(n))
+    run = await world.run()
+    sha = world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    taken = await world.due(head_sha=sha, verdict_sha=sha)
+    after = await world.drive(taken, replace(world.repo, has_ci=False))
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 0, sha)
+    [failed] = await world.events("failed")
+    assert failed["round"] is None and "gitleaks" in str(failed["reason"])
+    assert not str(failed["reason"]).startswith("The round stopped on an error")
+    await world.not_due_until_judged()
+    assert (await world.due()).rounds_post == 0  # one try for each poll, never a loop
+
+
+async def test_a_raising_reviewer_ends_the_round_with_nothing_pushed(world: World) -> None:
+    async def breaks(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "re_review":
+            raise RuntimeError("the reviewer broke")
+        return None
+
+    world.engine.reviews[W1] = breaks
+    run = await world.due(RED)
+    after = await world.drive(run)
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 1, run.head_sha)
+    assert world.remote_head(run.branch) == run.head_sha
+    assert await world.events("push") == []
+    [failed] = await world.events("failed")
+    assert failed["round"] == 1
+    assert failed["reason"] == "The round stopped on an error: the reviewer broke"
+    await world.not_due_until_judged()
+
+
+async def test_a_conflict_that_is_gone_is_merged_with_no_session(world: World) -> None:
+    commit(world.remote, "docs/base.md", "the base moves, with no conflict")
+    n = len(world.engine.sessions)
+    conflict = NewFinding(
+        "conflict", "important", "The branch conflicts with main in: tests/test_it.py",
+        detail={"files": ["tests/test_it.py"]},
+    )  # fmt: skip
+    run = await world.due(conflict)
+    after = await world.drive(run)
+    assert len(world.engine.sessions) == n  # nothing for the agent to do
+    assert (after.state, after.rounds_post) == ("pr_open", 1)
+    assert world.remote_head(run.branch) == after.head_sha != run.head_sha
+    parents = git(world.remote, "rev-list", "--parents", "-n1", after.head_sha or "").split()
+    assert parents[1:] == [run.head_sha, world.remote_head("main")]
+    [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
+    assert "Meridian merged the base; the merge had no conflict." in re_review.prompt
+    assert "docs/base.md" not in re_review.prompt
 
 
 async def test_a_run_changed_elsewhere_writes_nothing(world: World) -> None:
