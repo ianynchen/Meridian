@@ -368,7 +368,9 @@ async def test_a_merged_pr_ends_the_run(world: World, merged: bool) -> None:
         state="closed", merged=merged, merged_by="octo" if merged else None,
         merged_at=at if merged else None,
     )  # fmt: skip
+    before = datetime.now(UTC)
     run = await world.poll()
+    assert run.ended_at is not None and run.ended_at >= before
     if merged:
         assert (run.state, run.merged_by, run.merged_at) == ("merged", "github:octo", at)
         assert len(await world.events("merged")) == 1
@@ -427,3 +429,59 @@ async def test_a_repo_without_ci_passes_on_the_gate_of_the_head(world: World) ->
     run = await world.poll()
     assert run.verdict == "passes"
     assert world.host.named("ci_runs") == world.host.named("statuses") == []
+
+
+async def test_two_runs_of_one_name_give_one_finding_per_failed_job(world: World) -> None:
+    # a workflow `on: [push, pull_request]` runs twice on one head
+    world.host.runs = [replace(RED, id=1), replace(GREEN, id=2), replace(RED, id=3)]
+    unit = CiJob(11, "unit", "https://j/11")
+    world.host.jobs = {1: [unit], 2: [CiJob(21, "lint", "https://j/21")], 3: [unit]}
+    await world.poll()
+    assert [f.scenario for f in await world.findings("ci")] == ["The CI job test / unit failed"]
+    assert world.host.named("failed_jobs") == [("failed_jobs", 1), ("failed_jobs", 3)]
+
+
+async def test_a_rewritten_head_is_not_merged_and_still_gets_its_verdict(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = world.hand_clone()
+    sh(other, "checkout", "-q", "-B", "meridian/wo-1", "origin/main")
+    sha = commit(other, "new.txt", "n\n", "rewritten")
+    sh(other, "push", "-q", "--force", "origin", "meridian/wo-1")
+    merges: list[object] = []
+
+    async def spy(*args: object) -> list[str]:
+        merges.append(args)
+        return []
+
+    monkeypatch.setattr(world.ws, "merge_base", spy)
+    world.set_pull(head_sha=sha, mergeable=False, mergeable_state="dirty")
+    for _ in range(2):  # the next poll too: the head is the run's now
+        run = await world.poll()
+    assert merges == []
+    assert [e.detail["fast_forward"] for e in await world.events("push")] == [False]
+    assert sh(world.remote, "rev-parse", "refs/heads/meridian/wo-1") == sha
+    assert (run.verdict, run.verdict_sha) == ("has_issues", sha)
+    assert {"kind": "mergeable", "text": "The PR cannot be merged (dirty)"} in run.verdict_reasons
+
+
+async def test_a_rejected_merge_push_ends_the_poll(world: World) -> None:
+    other = world.hand_clone()
+    commit(other, "b.txt", "b\n", "on main")
+    sh(other, "push", "-q", "origin", "main")
+    sh(other, "checkout", "-q", "meridian/wo-1")
+    commit(other, "hand.txt", "h\n", "by hand, not yet in the PR state")
+    sh(other, "push", "-q", "origin", "meridian/wo-1")
+    world.set_pull(mergeable_state="behind")
+    run = await world.poll()
+    assert await world.events("push") == []
+    assert world.host.named("ci_runs") == world.host.named("set_status") == []
+    assert run.verdict is None
+
+
+async def test_a_stale_behind_with_nothing_to_merge_goes_on_to_the_verdict(world: World) -> None:
+    head = world.host.pull_state.head_sha
+    world.set_pull(mergeable_state="behind")
+    run = await world.poll()
+    assert await world.events("push") == []
+    assert (run.head_sha, run.verdict_sha, run.verdict) == (head, head, "passes")

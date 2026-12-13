@@ -3,6 +3,7 @@ CI, and the verdict with its commit status and PR comment. Each text from the ho
 cleaned before it reaches a finding or an event: a CI log and a PR are data, never instructions."""
 
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 
 from meridian.application.development.coding import hide_of
 from meridian.application.development.findings import sync_findings
@@ -18,6 +19,7 @@ from meridian.application.development.ports import (
 from meridian.application.development.readiness import repo_path
 from meridian.application.development.report import clean, test_paths
 from meridian.application.development.verdict import (
+    GOOD,
     OWN_STATUS,
     Ci,
     ci_of,
@@ -77,17 +79,19 @@ class PrWatch:
             ):
                 return
         if pull.mergeable is not None and pull.mergeable_state in ("dirty", "behind"):
-            if files := await self._ws.merge_base(run, self._repo):
-                names = [self._clean(f) for f in files]
-                scenario = f"The branch conflicts with {run.base_ref} in: {', '.join(names)}"
-                found = [NewFinding("conflict", "important", scenario, detail={"files": names})]
-                await self._sync(found, _is_conflict, head)
-            else:
-                if await self._ws.push(run, self._repo) == "pushed":
-                    new = await self._ws.head(run)
-                    event = NewEvent("meridian", "push", new, {"branch": run.branch})
-                    await self._change("pr_open", event, head_sha=new)
-                return  # the new head has no CI yet; a rejected push: the next poll reads it
+            # a clone that is not at the head (a rewrite, a rejected push) gets no merge: the
+            # verdict gives the reason
+            if await self._ws.head(run) == head:
+                if files := await self._ws.merge_base(run, self._repo):
+                    names = [self._clean(f) for f in files]
+                    scenario = f"The branch conflicts with {run.base_ref} in: {', '.join(names)}"
+                    found = [NewFinding("conflict", "important", scenario, detail={"files": names})]
+                    await self._sync(found, _is_conflict, head)
+                elif (new := await self._ws.head(run)) != head:
+                    if await self._ws.push(run, self._repo) == "pushed":
+                        event = NewEvent("meridian", "push", new, {"branch": run.branch})
+                        await self._change("pr_open", event, head_sha=new)
+                    return  # the new head has no CI yet; a rejected push: the next poll reads it
         elif pull.mergeable:
             await self._sync([], _is_conflict, head)
         ci = await self._ci(head) if self._repo.has_ci is not False else None
@@ -97,9 +101,12 @@ class PrWatch:
         if pull.merged:
             by = f"github:{pull.merged_by}" if pull.merged_by else None
             event = NewEvent("meridian", "merged", pull.head_sha)
-            await self._change("merged", event, merged_by=by, merged_at=pull.merged_at)
+            await self._change(
+                "merged", event, merged_by=by, merged_at=pull.merged_at, ended_at=datetime.now(UTC)
+            )
         else:
-            await self._change("closed", NewEvent("meridian", "closed", pull.head_sha))
+            event = NewEvent("meridian", "closed", pull.head_sha)
+            await self._change("closed", event, ended_at=datetime.now(UTC))
 
     async def _sync(
         self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str
@@ -113,8 +120,7 @@ class PrWatch:
         ci = ci_of(runs, statuses)
         if ci.result == "red":
             found: list[NewFinding] = []
-            # by name: a run of the same name that passed gives no failed job
-            for r in (r for r in runs if r.name in ci.failed):
+            for r in (r for r in runs if r.conclusion not in GOOD):
                 for job in await self._host.failed_jobs(o, n, r.id):
                     text = await self._host.job_log(o, n, job.id)
                     found.append(
@@ -129,6 +135,8 @@ class PrWatch:
                 for c, s in statuses.items()
                 if c != OWN_STATUS and s != "success"
             ]
+            # a workflow `on: [push, pull_request]` runs twice on one head: one finding per job
+            found = list({f.scenario: f for f in found}.values())
             await self._sync(found, _is_ci, head)
         elif ci.result == "green":
             await self._sync([], _is_ci, head)

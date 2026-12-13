@@ -11,7 +11,7 @@ OWN_STATUS = "meridian/review"
 MARK = "<!-- meridian-verdict -->"
 LOG_LINES = 80
 LOG_CHARS = 6000
-_GOOD = {"success", "neutral", "skipped"}
+GOOD = {"success", "neutral", "skipped"}
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ def ci_of(runs: Sequence[CiRun], statuses: Mapping[str, str]) -> Ci:
         or "pending" in ctx.values()
     ):
         return Ci("running", ())
-    failed = [r.name for r in runs if r.conclusion not in _GOOD]
+    failed = [r.name for r in runs if r.conclusion not in GOOD]
     failed += sorted(c for c, s in ctx.items() if s != "success")
     return Ci("red", tuple(dict.fromkeys(failed))) if failed else Ci("green", ())
 
