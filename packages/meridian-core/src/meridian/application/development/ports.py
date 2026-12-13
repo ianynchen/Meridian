@@ -87,6 +87,8 @@ class DevRunRow:
     verdict_comment_id: int | None = None
     merged_by: str | None = None
     merged_at: datetime | None = None
+    rounds_post: int = 0
+    tier_pr: Tier | None = None
 
 
 @dataclass(frozen=True)
@@ -202,6 +204,10 @@ class DevelopmentStore(Protocol):
         self, finding_id: UUID, state: FindingState, *, closed_sha: str | None = None,
         dispute: str | None = None, answer: str | None = None,
     ) -> None: ...  # fmt: skip
+
+    async def set_finding_detail(self, finding_id: UUID, detail: Mapping[str, object]) -> None:
+        """Replace the detail of a finding."""
+        ...
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
         """Take the development lock of this store, held until the release that it returns;

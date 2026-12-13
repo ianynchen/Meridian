@@ -429,3 +429,51 @@ async def test_migration_0041_rolls_back_and_applies_again(
         await meridian_store.dev_run(one.id)
     await asyncio.to_thread(run, "apply")
     assert await meridian_store.change_run(one.id, "waiting", "waiting", None, verdict="passes")
+
+
+async def test_rounds_post_and_tier_pr_round_trip(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert (run.rounds_post, run.tier_pr) == (0, None)
+    assert await meridian_store.change_run(
+        run.id, "waiting", "waiting", None, rounds_post=2, tier_pr="standard"
+    )
+    got = await meridian_store.dev_run(run.id)
+    assert got is not None and (got.rounds_post, got.tier_pr) == (2, "standard")
+    with pytest.raises(CheckViolation):
+        await meridian_store.change_run(run.id, "waiting", "waiting", None, tier_pr="huge")
+
+
+async def test_set_finding_detail_replaces_the_detail(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    [row] = await meridian_store.add_findings(
+        run.id, [NewFinding("ci", "important", "red", detail={"a": 1, "b": 2})],
+        round=0, sha="abc", actor="meridian", stage="pr",
+    )  # fmt: skip
+    await meridian_store.set_finding_detail(row.id, {"log": "tail"})
+    [found] = await meridian_store.findings(run.id)
+    assert found.detail == {"log": "tail"}
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0042_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0042-dev-pr-rounds")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    [one] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await asyncio.to_thread(run, "rollback")
+    with pytest.raises(UndefinedColumn):  # the select list names the dropped columns
+        await meridian_store.dev_run(one.id)
+    await asyncio.to_thread(run, "apply")
+    assert await meridian_store.change_run(one.id, "waiting", "waiting", None, rounds_post=1)

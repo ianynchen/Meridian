@@ -145,7 +145,7 @@ _DEV_RUN = (
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
     " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
-    " verdict_comment_id, merged_by, merged_at"
+    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr"
 )
 _FINDING = (
     "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
@@ -158,6 +158,7 @@ _RUN_FIELDS = frozenset(
         "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
         "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
+        "rounds_post", "tier_pr",
     }
 )  # fmt: skip
 
@@ -1564,6 +1565,13 @@ class MeridianStore:
                     " dispute = COALESCE(%s, dispute), answer = COALESCE(%s, answer) WHERE id = %s"
                 ),
                 (state, closed_sha, dispute, answer, finding_id),
+            )
+
+    async def set_finding_detail(self, finding_id: UUID, detail: Mapping[str, object]) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q("UPDATE {s}.dev_finding SET detail = %s WHERE id = %s"),
+                (Jsonb(detail), finding_id),
             )
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
