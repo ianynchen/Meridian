@@ -5,6 +5,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The loop after the PR (MERIDIAN-173). The coding agent now fixes red CI and a conflict on an
+  open PR. A `pr_open` run with the verdict `has_issues` on its head and an open Important
+  finding (stage `pr`) takes a free slot before `coded` and `waiting` runs, and goes to
+  `fixing` for one round. A round resets the clone to the PR head, merges the base when there
+  is a conflict (the agent finishes it), runs the coding session, scans for weakened checks,
+  re-reviews the round's commits, pushes (never forced) and goes back to `pr_open`. Rounds 1
+  and 2 resume the session; rounds 3 to 5 start a new session one tier above the tier of the
+  PR. The cap is 5 rounds after the PR; after it, open findings wait for you at the merge. A
+  repo with no CI gets a gate pass on a head that has none (no session, not a round). A round
+  that fails or pushes nothing goes back to `pr_open`; a run with a PR is never `failed` or
+  `interrupted`. A restart moves a `fixing` run with a PR back to `pr_open`. "Start again" is
+  not offered for a run with a PR ("The run has an open PR"). The page shows "fixing - round n
+  of 5 after the PR - <tier>". The poll also makes a finding of a red CI run with no failed job,
+  and reads a missing CI log once more. Migration 0042 adds `rounds_post` and `tier_pr` to
+  `dev_run`.
 - The PR verdict (MERIDIAN-155). The poll (every 60 s) reads each open PR of a run, its Actions
   runs and its commit statuses, and gives it a verdict by code: `checking`, `passes` or
   `has_issues`, with its reasons. Meridian writes it on the PR as the commit status

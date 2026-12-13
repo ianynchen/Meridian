@@ -1950,7 +1950,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | coding | The agent works. The page shows the tier, the profile, the minutes and the commits | Nothing |
 | coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
-| fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round) | Nothing |
+| fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR - <tier>" | Nothing |
 | gate | The check command and the scans run | Nothing |
 | pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (CI is running), "passes" (ready to merge) or "has issues" (the first reason) | Read the PR on GitHub. Merge it when it passes (see "The PR and its verdict") |
 | merged | You merged the PR on GitHub. The run records who merged it and when | Nothing |
@@ -1966,7 +1966,9 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   - the queue is out of date;
   - an earlier wave is not complete;
   - the work order is done;
-  - the design gap has an item that is still open.
+  - the design gap has an item that is still open;
+  - the run has a PR ("The run has an open PR"). A run with a PR is never `failed` or
+    `interrupted`: see "The loop after the PR".
 - **Pause development** and **Resume development**. A pause starts no new run of the TDD. A run
   that goes goes on, and the waiting runs stay waiting.
 - **A design gap.** The agent stops with `design_gap` when the gap touches another component, a
@@ -2004,7 +2006,8 @@ Meridian does not merge the PR. You merge it on GitHub.
   again on a later head, the findings are fixed.
 - **A branch that is behind or in conflict.** Meridian merges the base branch into the branch
   in the run's clone and pushes the merge commit. It never rebases and never force-pushes. A
-  conflict is an Important finding that names the files. Fix it on the branch yourself.
+  conflict is an Important finding that names the files. The coding agent fixes it (see "The
+  loop after the PR").
 - **A push from outside.** When you push to the branch, Meridian records it and brings its
   clone up to that head when it can (a fast-forward).
 - **Merged or closed on GitHub.** The run becomes `merged` or `closed`. The ticket of the work
@@ -2013,6 +2016,30 @@ Meridian does not merge the PR. You merge it on GitHub.
 - **The work order left the plan.** The run stops, and Meridian adds a comment to the PR:
   "Meridian stopped this run: the work order left the plan. Close this PR." Close it on GitHub.
 - The token needs the permissions in "`[[trackers]]`" ("The token of a coding run's repo").
+
+### The loop after the PR (MERIDIAN-173)
+
+When the verdict is `has_issues` on the head and an Important finding of stage `pr` is open (red
+CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. You do nothing.
+
+- **A round.** The run takes a free slot before runs that are `coded` or `waiting`, and its state
+  is `fixing`. Meridian resets the clone to the PR head. For a conflict it starts a merge of
+  the base and keeps it open, and the agent finishes it. The agent fixes each finding, or
+  disputes it with a reason. A merge that the agent leaves unfinished is aborted, and the
+  conflict stays open. Meridian then scans the run's own change for weakened checks, runs a
+  scoped re-review of the round's commits, pushes (never forced) and sets the run back to
+  `pr_open`. The next poll gives the new head its verdict.
+- **The cap.** 5 rounds after the PR, counted apart from the rounds before it. Rounds 1 and 2
+  resume the coding session. Rounds 3 to 5 start a new session one tier above the tier that the
+  run had when the PR opened. A round whose answers are all disputes does not count. After the
+  cap, open findings wait for you at the merge: read them on the PR and decide.
+- **A repo with no CI.** A head with no gate gets a gate pass only: no session, not a round.
+- **A round that fails or pushes nothing.** The run goes back to `pr_open` with a `failed` event
+  and its reason. It waits for the next poll's verdict. A failed round counts.
+- **Disputes.** A finding that code raised (`ci`, `conflict`, `weakened-check`, `gate:*`) that
+  the agent disputes becomes `disputed` and waits for you. No reviewer answers it.
+- **Restart.** A `fixing` run with a PR goes back to `pr_open` when `meridian serve` starts or
+  stops. A `fixing` run without a PR becomes `interrupted`, as before.
 
 ### The live test of the verdict
 

@@ -632,7 +632,22 @@ The parts of a run. Each part has one input and one output:
    `CodeHost` port (`GitHubPulls`); the job log is read from its redirect without the token.
    Migration 0041 adds `verdict`, `verdict_sha`, `verdict_reasons`, `verdict_comment_id`,
    `merged_by` and `merged_at` to `dev_run`. The poll's findings have the stage `pr`. Its
-   events are `push`, `ci`, `verdict`, `merged` and `closed`.
+   events are `push`, `ci`, `verdict`, `merged` and `closed`. A red CI run with no failed job
+   is a finding too, and a CI log that is missing is read once more.
+8. **The loop after the PR** (MERIDIAN-173). `prfix.py` (`PrFixLoop`) is one round after the
+   PR. It resets the clone to the PR head. A due conflict starts a base merge that stays open
+   for the agent. `CodingRun.fix(base_tier=, base=)` runs the session: rounds 1 and 2 resume
+   it, rounds 3 to 5 start a new one a tier above `tier_pr`. A merge that the agent left is
+   aborted. Then: the no-CI gate (`run_gate(base=)`), the weakened-check scan over the run's
+   own change (`fork..head`), a scoped re-review, the push (never forced), and back to
+   `pr_open`. A round that fails or pushes nothing also goes back to `pr_open`. The cap is 5
+   rounds after the PR (`rounds_post`). Migration 0042 adds `rounds_post` and `tier_pr` to
+   `dev_run`. `take_waiting` takes, in this order, a due `pr_open` run (verdict `has_issues`
+   on its head, an open Important finding of stage `pr`, under the cap), then `coded`, then
+   `waiting`; a no-CI head with no gate gets a gate-only pass. The functions that the loop
+   before the PR and this loop share are in `findings.py`: `record_answers`,
+   `weakened_findings` and the reviewer set-up. At a restart a `fixing` run with a PR goes
+   back to `pr_open`; "Start again" is refused for a run with a PR.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).
