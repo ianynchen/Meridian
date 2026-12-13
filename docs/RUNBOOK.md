@@ -1738,7 +1738,9 @@ token_command = ["gh", "auth", "token"]         # the token of your `gh` login
   permissions on each such repo:
   - Actions: read (the CI runs, their jobs and the job logs);
   - Commit statuses: read and write (the CI statuses, and the status `meridian/review`);
-  - Contents: read and write (Meridian pushes the branch and the commit that merges the base);
+  - Contents: read and write (the live test of the verdict writes its branch through the API,
+    and the merge of MERIDIAN-157 will use it; Meridian pushes the branch over SSH, not with the
+    token);
   - Pull requests: read and write (open the PR, read it, and its one comment);
   - Metadata: read (GitHub adds it).
 - **A restart applies a change.** `meridian serve` reads the trackers and runs each
@@ -1952,7 +1954,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | gate | The check command and the scans run | Nothing |
 | pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (CI is running), "passes" (ready to merge) or "has issues" (the first reason) | Read the PR on GitHub. Merge it when it passes (see "The PR and its verdict") |
 | merged | You merged the PR on GitHub. The run records who merged it and when | Nothing |
-| closed | You closed the PR on GitHub without a merge | Nothing |
+| closed | You closed the PR on GitHub without a merge. Meridian does not start the work order again, and its wave is not complete | Close the work order's ticket to complete the wave (the page then shows "done outside Meridian") |
 | stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again" |
 | failed | An error, a limit, or a report that stayed wrong. The page shows one line, for example "The run stopped on an error: <text>" | Read the line. Fix the cause. "Start again" |
 | interrupted | `meridian serve` stopped or started while the run went ("Meridian stopped") | "Start again" |
@@ -1994,8 +1996,8 @@ Meridian does not merge the PR. You merge it on GitHub.
   verdict changes. If you delete it, Meridian posts a new one.
 - **The verdict.** "checking" while CI runs, or while GitHub has not computed whether the PR
   can merge. "passes" when all of these hold: CI is green (for a repo with no CI: the gate
-  passed on the head), no Important finding is open or disputed, each proof scenario of the work order has
-  its test file at the head, and the PR can merge. Else "has issues", with each reason. For
+  passed on the head), no Important finding is open, disputed or dispute_rejected, each proof
+  scenario of the work order has its test file at the head, and the PR can merge. Else "has issues", with each reason. For
   example: "CI failed on the head: test", or "1 Important finding is not closed".
 - **Red CI.** Each failed job is an Important finding, with the job's link and the last 80
   lines of its log. A failed commit status of another tool is also a finding. When CI is green
@@ -2006,7 +2008,8 @@ Meridian does not merge the PR. You merge it on GitHub.
 - **A push from outside.** When you push to the branch, Meridian records it and brings its
   clone up to that head when it can (a fast-forward).
 - **Merged or closed on GitHub.** The run becomes `merged` or `closed`. The ticket of the work
-  order is not changed yet (MERIDIAN-157).
+  order is not changed yet (MERIDIAN-157). Meridian does not start a `closed` work order again:
+  close its ticket to complete the wave.
 - **The work order left the plan.** The run stops, and Meridian adds a comment to the PR:
   "Meridian stopped this run: the work order left the plan. Close this PR." Close it on GitHub.
 - The token needs the permissions in "`[[trackers]]`" ("The token of a coding run's repo").
@@ -2018,7 +2021,8 @@ The tests of the verdict use a fake GitHub. The test against the real GitHub API
 private test repo with one workflow on `pull_request` that fails when a file `FAIL` is at the
 repo root, and passes otherwise. It needs a fine-grained token on that repo with the
 permissions above. It calls no model and needs no `MERIDIAN_RUN_AGENT_LIVE`. Without the two
-variables it is skipped, so CI never runs it.
+variables it is skipped, so CI never runs it. With only one of the two set, the test fails (it
+is not skipped).
 
 ```
 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
