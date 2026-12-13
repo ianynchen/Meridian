@@ -8,7 +8,9 @@ import re
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,7 +26,15 @@ from meridian.application.assistants.engine import EngineTurn, Workspace
 from meridian.application.assistants.prompts import code_fresh_prompt, code_prompt, code_system
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import CodingRun, FixOutcome
-from meridian.application.development.ports import DevRunRow, FindingRow, NewEvent, PullRequest
+from meridian.application.development.ports import (
+    CiJob,
+    CiRun,
+    DevRunRow,
+    FindingRow,
+    NewEvent,
+    PullRequest,
+    PullState,
+)
 from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import FIX_SCHEMA, SCHEMA
 from meridian.application.development.review import RE_REVIEW_SCHEMA, REVIEW_SCHEMA, findings_text
@@ -305,10 +315,14 @@ ORIGIN = "https://portal.test"
 
 @dataclass
 class Host:
-    """The fake GitHub of the pull requests; numbers count from 1."""
+    """The fake GitHub of the pull requests; numbers count from 1. The poll's answers are
+    scripted: the state of each PR, no CI run and no status; each write is kept in `calls`."""
 
     opened: list[dict[str, str]] = field(default_factory=list)
     pulls: dict[str, PullRequest] = field(default_factory=dict)
+    states: dict[int, PullState] = field(default_factory=dict)  # by PR number
+    broken: set[int] = field(default_factory=set)  # PR numbers whose read raises
+    calls: list[tuple[Any, ...]] = field(default_factory=list)
 
     async def find_pull(self, owner: str, repo: str, branch: str) -> PullRequest | None:
         return self.pulls.get(branch)
@@ -320,6 +334,39 @@ class Host:
         n = len(self.opened)
         self.pulls[head] = PullRequest(n, f"https://github.com/{owner}/{repo}/pull/{n}")
         return self.pulls[head]
+
+    async def pull(self, owner: str, repo: str, number: int) -> PullState:
+        if number in self.broken:
+            raise RuntimeError("GitHub answered 502")
+        return self.states[number]  # a PR with no script: KeyError, logged by the poll
+
+    async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
+        return []
+
+    async def failed_jobs(self, owner: str, repo: str, run_id: int) -> list[CiJob]:
+        return []
+
+    async def job_log(self, owner: str, repo: str, job_id: int) -> str | None:
+        return None
+
+    async def statuses(self, owner: str, repo: str, sha: str) -> dict[str, str]:
+        return {}
+
+    async def set_status(
+        self, owner: str, repo: str, sha: str, *, state: str, description: str, target_url: str
+    ) -> None:
+        self.calls.append(("set_status", sha, state, description, target_url))
+
+    async def add_comment(self, owner: str, repo: str, number: int, body: str) -> int:
+        self.calls.append(("add_comment", number, body))
+        return 100 + len(self.calls)
+
+    async def edit_comment(self, owner: str, repo: str, comment_id: int, body: str) -> bool:
+        self.calls.append(("edit_comment", comment_id, body))
+        return True
+
+    def named(self, name: str) -> list[tuple[Any, ...]]:
+        return [c for c in self.calls if c[0] == name]
 
     def body(self, wo: str) -> str:
         return next(o["body"] for o in self.opened if o["head"] == f"meridian/{wo.lower()}")
@@ -446,7 +493,7 @@ async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
     await dev.wait_idle()
     view = await view_of(dev, ready.tdd)
     assert {wo: (s, t.text) for wo, (s, t) in states(view).items() if s} == {
-        W1: ("pr_open", "PR open"), W1B: ("pr_open", "PR open"), W3: ("pr_open", "PR open"),
+        W1: ("pr_open", "checking"), W1B: ("pr_open", "checking"), W3: ("pr_open", "checking"),
     }  # fmt: skip
     assert {wo: st for wo, st in states(view).items() if st[0] is None} == {
         W2: (None, Tag("none", "not started", "waits for wave 1")),
@@ -1127,7 +1174,7 @@ async def test_the_ticket_status_is_read_once_a_minute(
     hub.refuse.add("github.com")  # a ticket that cannot be read is not done
     view = await view_of(eager, ready.tdd)
     assert sorted(reads) == sorted([W1B, W3])
-    assert states(view)[W1B][1].text == "PR open"
+    assert states(view)[W1B][1].text == "checking"
 
 
 async def test_a_run_whose_work_order_left_the_plan_stops(
@@ -1147,6 +1194,162 @@ async def test_a_run_whose_work_order_left_the_plan_stops(
     assert (run.state, run.stop_reason) == ("stopped", "The work order left the plan")
     assert (await kinds(meridian_store, run.id))[-1] == "stopped"
     assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
+
+
+# -- the open PRs
+
+
+def green(run: DevRunRow) -> PullState:
+    """The PR of `run` open at the run's head, mergeable (the repo has no CI: the gate counts)."""
+    assert run.head_sha is not None
+    return PullState("open", False, None, None, run.head_sha, True, "clean")
+
+
+async def open_runs(store: MeridianStore, tdd: UUID) -> list[DevRunRow]:
+    return [r for r in await store.dev_runs(tdd) if r.state == "pr_open"]
+
+
+async def test_the_poll_gives_an_open_pr_its_verdict(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    service: AuthoringService,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = make()
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.pr_number is not None
+    host.states[run.pr_number] = green(run)  # the other PRs have no script: their poll fails
+    await dev.poll_once()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.verdict, run.verdict_sha) == ("pr_open", "passes", run.head_sha)
+    link = f"{ORIGIN}/projects/{await project_of(service, ready.tdd)}/plans"
+    assert host.named("set_status") == [
+        ("set_status", run.head_sha, "success", "Passes: ready to merge", link)
+    ]
+    [(_, number, body)] = host.named("add_comment")
+    assert number == run.pr_number and body.startswith("<!-- meridian-verdict -->")
+    view = await view_of(dev, ready.tdd)
+    assert states(view)[W1] == ("pr_open", Tag("you", "passes", "ready to merge"))
+    assert states(view)[W3] == ("pr_open", Tag("work", "checking", "CI is running"))
+
+
+async def test_a_pr_merged_on_github_starts_the_next_wave(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host
+) -> None:
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    at = datetime(2026, 12, 12, 9, 30, tzinfo=UTC)
+    for run in await open_runs(meridian_store, ready.tdd):
+        assert run.pr_number is not None
+        host.states[run.pr_number] = replace(
+            green(run), state="closed", merged=True, merged_by="octocat", merged_at=at
+        )
+    await dev.poll_once()  # the runs end; the queue step of this poll ran before
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.merged_by, run.merged_at) == ("merged", "github:octocat", at)
+    assert run.ended_at is not None and (await kinds(meridian_store, run.id))[-1] == "merged"
+    assert W2 not in [r.work_order for r in await meridian_store.dev_runs(ready.tdd)]
+    await dev.poll_once()  # wave 1 is complete: the next poll starts wave 2
+    w2 = await run_of(meridian_store, ready.tdd, W2)
+    assert (await meridian_store.dev_events(w2.id))[0].kind == "started"
+    assert (await meridian_store.dev_events(w2.id))[0].actor == "meridian"
+    await dev.wait_idle()
+
+
+async def test_a_pr_closed_on_github_is_not_started_again(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host
+) -> None:
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    for run in await open_runs(meridian_store, ready.tdd):
+        assert run.pr_number is not None
+        merged = run.work_order != W1
+        host.states[run.pr_number] = replace(green(run), state="closed", merged=merged)
+    await dev.poll_once()  # the runs end
+    await dev.poll_once()  # wave 1 is not complete, and its closed run does not start again
+    await dev.wait_idle()
+    runs = await meridian_store.dev_runs(ready.tdd)
+    assert [r.state for r in runs if r.work_order == W1] == ["closed"]
+    assert W2 not in [r.work_order for r in runs]
+
+
+async def test_a_pr_open_run_whose_work_order_left_the_plan_stops_with_a_comment(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    service: AuthoringService,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    before = await run_of(meridian_store, ready.tdd, W1B)
+    assert before.state == "pr_open" and before.pr_number is not None
+    host.states[before.pr_number] = green(before)
+    await drop(service, meridian_store, ready.api_plan, W1B)
+    await dev.poll_once()
+    run = await run_of(meridian_store, ready.tdd, W1B)
+    assert (run.state, run.stop_reason) == ("stopped", "The work order left the plan")
+    assert run.ended_at is not None and run.verdict is None  # stopped before the watch
+    assert (await kinds(meridian_store, run.id))[-1] == "stopped"
+    assert host.named("add_comment") == [(
+        "add_comment", before.pr_number,
+        "Meridian stopped this run: the work order left the plan. Close this PR.",
+    )]  # fmt: skip
+    assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
+
+
+async def test_a_pr_comment_that_fails_leaves_the_run_stopped(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    async def refused(*args: object) -> int:
+        raise RuntimeError("GitHub answered 502")
+
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    monkeypatch.setattr(host, "add_comment", refused)
+    await drop(service, meridian_store, ready.api_plan, W1B)
+    await dev.poll_once()
+    run = await run_of(meridian_store, ready.tdd, W1B)
+    assert (run.state, run.stop_reason) == ("stopped", "The work order left the plan")
+    assert "the PR comment cannot be posted: GitHub answered 502" in caplog.text
+
+
+async def test_an_error_on_one_pr_does_not_stop_the_others(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host
+) -> None:
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    first, *others = await open_runs(meridian_store, ready.tdd)  # in the order of the poll
+    assert first.pr_number is not None and others
+    host.broken.add(first.pr_number)
+    for run in others:
+        assert run.pr_number is not None
+        host.states[run.pr_number] = green(run)
+    await dev.poll_once()
+    assert (await meridian_store.dev_run(first.id)).verdict is None  # type: ignore[union-attr]
+    for run in others:
+        assert (await meridian_store.dev_run(run.id)).verdict == "passes"  # type: ignore[union-attr]
+
+
+async def test_after_a_restart_an_open_pr_is_polled_again(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host
+) -> None:
+    dev = make()
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    await dev.aclose()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.pr_number is not None
+    host.states[run.pr_number] = green(run)
+    again = make()
+    await again.start()
+    await again.poll_once()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.verdict) == ("pr_open", "passes")
 
 
 # -- fix rounds
@@ -1404,7 +1607,7 @@ async def test_a_clean_review_goes_through_the_gate_to_an_open_pr(
     assert "## Pre-PR review" in body and "Fix rounds: 0 of 5" in body
     view = await view_of(dev, ready.tdd)
     [row] = [r for r in view.runs if r.work_order == W1]
-    assert (row.tag, row.pr_url) == (Tag("work", "PR open", f"#{pull.number}"), pull.url)
+    assert (row.tag, row.pr_url) == (Tag("work", "checking", "CI is running"), pull.url)
     assert view.running == 0
 
 

@@ -37,8 +37,10 @@ from meridian.application.development.coding import (
 )
 from meridian.application.development.findings import (
     CONFIG_FILES,
+    KNOWN,
     check_quotes,
     merge_same,
+    sync_findings,
     weakened_checks,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
@@ -71,8 +73,6 @@ from meridian.domain.docmodel import Declaration
 logger = logging.getLogger(__name__)
 
 _DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
-#: A finding of code in these states is known: a later check never raises it again.
-_KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
 #: The gate's deadline when the verb `code` has no time cap.
 _NO_CAP = 365 * 86400.0
 type _Side = Literal["base", "head"]
@@ -92,25 +92,6 @@ class LoopOutcome:
     expect: RunState
     pull: PullRequest | None = None
     opened: NewEvent | None = None  # the `pr_opened` event, written with `pr_open`
-
-
-def _key(f: NewFinding | FindingRow) -> tuple[object, ...]:
-    """A finding of code on a later head: its line moves, its quote (or first line) stays."""
-    return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
-
-
-def _keyed[F: (NewFinding, FindingRow)](
-    findings: Sequence[F],
-) -> list[tuple[tuple[object, ...], F]]:
-    """Each finding with its key and its count among equal keys: two equal lines in one file
-    (two `# noqa` lines) are two findings, and a moved line still keeps its finding."""
-    seen: Counter[tuple[object, ...]] = Counter()
-    out: list[tuple[tuple[object, ...], F]] = []
-    for f in findings:
-        key: tuple[object, ...] = _key(f)
-        seen[key] += 1
-        out.append(((*key, seen[key]), f))
-    return out
 
 
 class ReviewLoop:
@@ -213,7 +194,7 @@ class ReviewLoop:
         assert run.base_sha is not None  # a coded run has its base
         known = [
             f for f in await self._store.findings(run.id)
-            if f.source != "reviewer" and f.state in _KNOWN
+            if f.source != "reviewer" and f.state in KNOWN
         ]  # fmt: skip
         package = await self._ws.package(run, run.base_sha, head, limit=self._prompt_chars)
         review = await (await self._reviewer()).review(_text(run.report), known, package)
@@ -379,19 +360,10 @@ class ReviewLoop:
     ) -> list[NewFinding]:
         """The findings of one check of code: an open one that the check no longer gives is
         fixed; a known one is not added again. Returns the new ones."""
-        rows = [f for f in await self._store.findings(self._run.id) if own(f.source)]
-        self._waiting -= {f.id for f in rows}
-        now = {k for k, _ in _keyed(found)}
-        live = _keyed([f for f in rows if f.state in _KNOWN])
-        for k, f in live:
-            if f.state == "open" and k not in now:
-                await self._store.set_finding(f.id, "fixed", closed_sha=head)
-        known = {k for k, _ in live}
-        new = [f for k, f in _keyed(found) if k not in known]
-        if new:
-            await self._store.add_findings(
-                self._run.id, new, round=self._rounds, sha=head, actor="meridian"
-            )
+        new, read = await sync_findings(
+            self._store, self._run.id, found, own, head=head, round=self._rounds, stage="pre_pr"
+        )
+        self._waiting -= read
         return new
 
     async def _add_reviewers(

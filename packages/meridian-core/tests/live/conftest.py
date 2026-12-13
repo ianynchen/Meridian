@@ -2,7 +2,8 @@
 
 They skip unless `MERIDIAN_RUN_AGENT_LIVE=1`; only the owner runs them, with approval
 each time (docs/RUNBOOK.md, "Live agent tests"). Every test body runs inside
-`asyncio.timeout(TIME_CAP_SECONDS)`.
+`asyncio.timeout(TIME_CAP_SECONDS)`. A module with `OWN_GATE = True` calls no model and skips
+on its own environment instead (`test_pr_verdict_live.py`).
 """
 
 import os
@@ -29,7 +30,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     skip = pytest.mark.skip(reason="live agent tests: set MERIDIAN_RUN_AGENT_LIVE=1")
     for item in items:
-        if "/tests/live/" in item.path.as_posix():
+        own = getattr(getattr(item, "module", None), "OWN_GATE", False)
+        if "/tests/live/" in item.path.as_posix() and not own:
             item.add_marker(skip)
 
 

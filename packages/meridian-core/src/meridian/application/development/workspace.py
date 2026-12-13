@@ -275,18 +275,74 @@ class Workspaces:
         dirty = tuple(x[3:] for x in status.split("\0") if x)
         return CloneState(branch, head, commits, dirty)
 
-    async def has_file(self, run: DevRunRow, path: str) -> bool:
+    async def has_file(self, run: DevRunRow, path: str, ref: str = "HEAD") -> bool:
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
         # the path comes from the agent's report: outside the tree, or empty, is not a file
         if not path or path.startswith("/") or ".." in path.split("/"):
             return False
-        out = await self._git(repo, "ls-tree", "-z", "HEAD", "--", path)
+        out = await self._git(repo, "ls-tree", "-z", ref, "--", path)
         for entry in out.split("\0"):
             meta, _, name = entry.partition("\t")
             if name == path and meta.split()[:2] in (["100644", "blob"], ["100755", "blob"]):
                 return True
         return False
+
+    async def _bring(self, run: DevRunRow, repo: RepoRow, branch: str) -> None:
+        """Fetch `branch` of the repo's URL into the mirror, then into the clone's
+        `origin/<branch>`. The caller holds the repo's lock and has checked the clone."""
+        clone = self.folder(run.id).repo
+        hide = [repo.url] if repo.url.startswith("/") else []
+        bare = self._work_dir / "repos" / f"{repo.name}-{str(repo.id)[:8]}.git"
+        ref = f"refs/heads/{branch}"
+        await self._git(
+            bare, "fetch", "--quiet", "--no-tags", "--", repo.url, f"+{ref}:{ref}",
+            timeout=_FETCH_TIMEOUT, hide=hide, bare=True,
+        )  # fmt: skip
+        await self._git(
+            clone, "fetch", "--quiet", "--no-tags", "--", str(bare),
+            f"+{ref}:refs/remotes/origin/{branch}", timeout=_FETCH_TIMEOUT,
+        )  # fmt: skip
+
+    async def follow(self, run: DevRunRow, repo: RepoRow, sha: str) -> bool:
+        """Bring a head that was pushed from outside into the clone, and fast-forward the clone to
+        it when HEAD is its ancestor and nothing is uncommitted. True when HEAD is `sha` at the
+        end. A `sha` that the fetch does not bring raises GitError."""
+        clone = self.folder(run.id).repo
+        await self._check_clone(clone)
+        async with self._locks.setdefault(repo.id, asyncio.Lock()):
+            await self._bring(run, repo, run.branch)
+        await self._git(clone, "cat-file", "-e", f"{sha}^{{commit}}")
+        head = await self.head(run)
+        if head != sha and not (await self.state(run)).dirty:
+            try:
+                await self._git(clone, "merge-base", "--is-ancestor", head, sha)
+            except GitError:  # a rewrite: the clone keeps its commits
+                return False
+            await self._git(clone, "merge", "--quiet", "--ff-only", sha)
+            head = await self.head(run)
+        return head == sha
+
+    async def merge_base(self, run: DevRunRow, repo: RepoRow) -> list[str]:
+        """Merge `origin/<base>` into the branch. `[]` when the merge is made or not needed; on a
+        conflict, the sorted conflicted paths, after `git merge --abort`."""
+        clone = self.folder(run.id).repo
+        await self._check_clone(clone)
+        async with self._locks.setdefault(repo.id, asyncio.Lock()):
+            await self._bring(run, repo, run.base_ref)
+            try:
+                await self._git(
+                    clone, "merge", "--quiet", "--no-edit", "-m",
+                    f"Merge origin/{run.base_ref} into {run.branch}", f"origin/{run.base_ref}",
+                )  # fmt: skip
+            except GitError:
+                out = await self._git(clone, "diff", "--name-only", "-z", "--diff-filter=U")
+                files = sorted(x for x in out.split("\0") if x)
+                if not files:  # a failure that is no conflict
+                    raise
+                await self._git(clone, "merge", "--abort")
+                return files
+        return []
 
     async def uses_gradle(self, run: DevRunRow) -> bool:
         """Gradle needs local binding for its file locks. Only a repo with Gradle at the root of

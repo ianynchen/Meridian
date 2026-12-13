@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
@@ -143,7 +144,8 @@ _DEV_RUN = (
     "id, tdd_id, plan_id, plan_revision_id, component, work_order, title, repo_id, branch,"
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
-    " rounds_pre, reviewed_sha, pr_number, pr_url"
+    " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
+    " verdict_comment_id, merged_by, merged_at"
 )
 _FINDING = (
     "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
@@ -155,6 +157,7 @@ _RUN_FIELDS = frozenset(
         "plan_revision_id", "base_sha", "head_sha", "tier_now", "session_id", "report",
         "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
+        "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
     }
 )  # fmt: skip
 
@@ -1456,7 +1459,10 @@ class MeridianStore:
         sets = [sql.SQL("state = %s")] + [
             sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields
         ]
-        values = [state, *(_json(v) if k == "report" else v for k, v in fields.items())]
+        values = [
+            state,
+            *(_json(v) if k in ("report", "verdict_reasons") else v for k, v in fields.items()),
+        ]
         async with self._tx() as conn:
             cur = await conn.execute(
                 sql.SQL("UPDATE {s}.dev_run SET {sets} WHERE id = %s AND state = %s").format(
@@ -1510,7 +1516,7 @@ class MeridianStore:
 
     async def add_findings(
         self, run_id: UUID, findings: Sequence[NewFinding], *, round: int, sha: str | None,
-        actor: str,
+        actor: str, stage: Literal["pre_pr", "pr"] = "pre_pr",
     ) -> list[FindingRow]:  # fmt: skip
         rows: list[FindingRow] = []
         async with self._tx() as conn:
@@ -1519,11 +1525,11 @@ class MeridianStore:
                     self._q(
                         "INSERT INTO {s}.dev_finding (id, run_id, stage, round, source, severity,"
                         " path, line, quote, scenario, why, detail, state, raised_sha)"
-                        " VALUES (%s, %s, 'pre_pr', %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', %s)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'open', %s)"
                         f" RETURNING {_FINDING}"
                     ),
                     (
-                        uuid4(), run_id, round, f.source, f.severity, f.path, f.line, f.quote,
+                        uuid4(), run_id, stage, round, f.source, f.severity, f.path, f.line, f.quote,
                         f.scenario, f.why, Jsonb(f.detail), sha,
                     ),
                 )  # fmt: skip

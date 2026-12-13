@@ -112,8 +112,12 @@ def test_lowest_wave_skips_complete_ones() -> None:
     ]
     assert lowest_wave(orders) == 2
     assert lowest_wave(orders[:2]) is None
-    # a closed run does not complete its work order: it can start again
-    assert to_start([order(run=run("closed"))], 1)[0].work_order == "WO-1"
+    # a closed run does not complete its work order, and code does not start it again: the
+    # owner closes its ticket
+    closed = [order(run=run("closed"))]
+    assert lowest_wave(closed) == 1
+    assert to_start(closed, 1) == []
+    assert reason(closed) == "Each work order of wave 1 has a run"
 
 
 def test_component_repo() -> None:
@@ -168,7 +172,15 @@ def test_tags() -> None:
         "work", "fixing", "round 3 of 5 · complex"
     )
     assert tag(run("gate"), done=True) == Tag("work", "gate", "the checks and the scans")
-    assert tag(run("pr_open", pr_number=7)) == Tag("work", "PR open", "#7")
+    checking = Tag("work", "checking", "CI is running")
+    assert tag(run("pr_open", pr_number=7)) == checking
+    assert tag(run("pr_open", verdict="checking")) == checking
+    assert tag(run("pr_open", verdict="passes")) == Tag("you", "passes", "ready to merge")
+    reasons = [{"kind": "ci", "text": "CI failed on the head: test"},
+               {"kind": "mergeable", "text": "The PR cannot be merged (dirty)"}]  # fmt: skip
+    assert tag(run("pr_open", verdict="has_issues", verdict_reasons=reasons)) == Tag(
+        "you", "has issues", "CI failed on the head: test"
+    )
     for state, text in (("stopped", "The work order left the plan"),
                         ("interrupted", "Meridian stopped")):  # fmt: skip
         assert tag(run(state, stop_reason=text)) == Tag("you", state, text)  # type: ignore[arg-type]

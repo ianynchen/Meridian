@@ -618,6 +618,21 @@ The parts of a run. Each part has one input and one output:
    pull request. `loop.py`: the order of them. A `coded` run takes a slot as `review`. The loop
    goes from `review` to `fixing` and back while an Important finding is open, also one that
    the gate found. Then it goes to `gate` and `pr_open`. A failure ends in `failed`.
+7. **The PR and its verdict** (MERIDIAN-155). Two modules. `verdict.py` (pure code): the CI
+   result of the Actions runs and the commit statuses (`running`, `green`, `red`), the verdict
+   (`checking`, `passes`, `has_issues`) and its reasons, the text of the commit status and the
+   text of the PR comment. `watch.py` (`PrWatch`): one poll of one `pr_open` run, in this
+   order: the PR's state (merged or closed on GitHub ends the run as `merged` or `closed`), a
+   head pushed from outside (recorded and followed in the clone), the merge of the base when
+   the PR is `behind` or `dirty` (pushed, never forced; a conflict is a finding), CI (a finding
+   for each failed job, with its log tail), then the verdict. The verdict goes to GitHub first
+   (the status `meridian/review` and one comment that Meridian edits), then to the run in one
+   transaction; nothing is written when it did not change. The service's poll runs one
+   `PrWatch` for each open PR, each in its own `try`. The GitHub calls go through the
+   `CodeHost` port (`GitHubPulls`); the job log is read from its redirect without the token.
+   Migration 0041 adds `verdict`, `verdict_sha`, `verdict_reasons`, `verdict_comment_id`,
+   `merged_by` and `merged_at` to `dev_run`. The poll's findings have the stage `pr`. Its
+   events are `push`, `ci`, `verdict`, `merged` and `closed`.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).

@@ -1,13 +1,21 @@
-"""Findings by code (pure, no git, no I/O): a diff that weakens the repo's checks, the quote
-check of a reviewer finding against the head, and the merge of findings at one place."""
+"""Findings by code (no git; only `sync_findings` reads and writes the store): a diff that weakens
+the repo's checks, the quote check of a reviewer finding against the head, the merge of findings
+at one place, and the sync of one check's findings with the store."""
 
 import re
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from fnmatch import fnmatch
 from typing import Literal
+from uuid import UUID
 
-from meridian.application.development.ports import NewFinding
+from meridian.application.development.ports import (
+    DevelopmentStore,
+    FindingRow,
+    FindingState,
+    NewFinding,
+)
 
 CONFIG_FILES: tuple[str, ...] = (
     "pyproject.toml", "ruff.toml", "setup.cfg", "tox.ini", ".coveragerc", "biome.json",
@@ -28,6 +36,8 @@ _TEST_FILE = re.compile(
 )
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
+#: A finding of code in these states is known: a later check never raises it again.
+KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
 
 
 def _is_config(path: str) -> bool:
@@ -160,3 +170,42 @@ def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
         elif f.why:
             out[key] = replace(first, why="\n".join(x for x in (first.why, f.why) if x))
     return list(out.values())
+
+
+def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
+    """A finding of code on a later head: its line moves, its quote (or first line) stays."""
+    return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
+
+
+def _keyed[F: (NewFinding, FindingRow)](
+    findings: Sequence[F],
+) -> list[tuple[tuple[object, ...], F]]:
+    """Each finding with its key and its count among equal keys: two equal lines in one file
+    (two `# noqa` lines) are two findings, and a moved line still keeps its finding."""
+    seen: Counter[tuple[object, ...]] = Counter()
+    out: list[tuple[tuple[object, ...], F]] = []
+    for f in findings:
+        key: tuple[object, ...] = finding_key(f)
+        seen[key] += 1
+        out.append(((*key, seen[key]), f))
+    return out
+
+
+async def sync_findings(
+    store: DevelopmentStore, run_id: UUID, found: Sequence[NewFinding],
+    own: Callable[[str], bool], *, head: str, round: int, stage: Literal["pre_pr", "pr"],
+    actor: str = "meridian",
+) -> tuple[list[NewFinding], set[UUID]]:  # fmt: skip
+    """The findings of one check of code: an open one that the check no longer gives is fixed;
+    a known one is not added again. Returns the new ones and the ids of the rows it read."""
+    rows = [f for f in await store.findings(run_id) if own(f.source)]
+    now = {k for k, _ in _keyed(found)}
+    live = _keyed([f for f in rows if f.state in KNOWN])
+    for k, f in live:
+        if f.state == "open" and k not in now:
+            await store.set_finding(f.id, "fixed", closed_sha=head)
+    known = {k for k, _ in live}
+    new = [f for k, f in _keyed(found) if k not in known]
+    if new:
+        await store.add_findings(run_id, new, round=round, sha=head, actor=actor, stage=stage)
+    return new, {f.id for f in rows}

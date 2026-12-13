@@ -1,10 +1,11 @@
 """The development run tables (migration 0039) and their store methods."""
 
 import asyncio
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from psycopg.errors import CheckViolation
+from psycopg.errors import CheckViolation, UndefinedColumn
 from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
@@ -370,3 +371,61 @@ async def test_migration_0040_rolls_back_and_applies_again(
         await meridian_store.change_run(two.id, "waiting", "review", ev)
     await asyncio.to_thread(run, "apply")
     assert await meridian_store.change_run(two.id, "waiting", "review", ev)
+
+
+async def test_the_verdict_columns_round_trip(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert await meridian_store.change_run(run.id, "waiting", "pr_open", None)
+    reasons = [{"kind": "ci", "text": "CI failed on the head: test"}]
+    assert await meridian_store.change_run(
+        run.id, "pr_open", "pr_open", NewEvent("meridian", "verdict", "abc", {"verdict": "has_issues"}),
+        verdict="has_issues", verdict_sha="abc", verdict_reasons=reasons, verdict_comment_id=99,
+    )  # fmt: skip
+    got = await meridian_store.dev_run(run.id)
+    assert got is not None
+    assert (got.verdict, got.verdict_sha, got.verdict_reasons, got.verdict_comment_id) == (
+        "has_issues", "abc", reasons, 99
+    )  # fmt: skip
+    assert (await meridian_store.dev_events(run.id))[-1].kind == "verdict"
+
+
+async def test_merged_columns(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert await meridian_store.change_run(run.id, "waiting", "pr_open", None)
+    at = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    assert await meridian_store.change_run(
+        run.id, "pr_open", "merged", NewEvent("meridian", "merged"),
+        merged_by="github:octo", merged_at=at,
+    )  # fmt: skip
+    got = await meridian_store.dev_run(run.id)
+    assert got is not None and (got.merged_by, got.merged_at) == ("github:octo", at)
+    assert got.verdict_reasons == [] and got.verdict is None
+
+
+async def test_add_findings_with_stage_pr(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    f = NewFinding("ci", "important", "The CI job test failed")
+    await meridian_store.add_findings(run.id, [f], round=0, sha="abc", actor="meridian", stage="pr")
+    await meridian_store.add_findings(run.id, [f], round=0, sha="abc", actor="meridian")
+    assert [x.stage for x in await meridian_store.findings(run.id)] == ["pr", "pre_pr"]
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0041_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0041-dev-verdict")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    [one] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await asyncio.to_thread(run, "rollback")
+    with pytest.raises(UndefinedColumn):  # the select list names the dropped columns
+        await meridian_store.dev_run(one.id)
+    await asyncio.to_thread(run, "apply")
+    assert await meridian_store.change_run(one.id, "waiting", "waiting", None, verdict="passes")

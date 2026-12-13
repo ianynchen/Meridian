@@ -19,8 +19,9 @@ ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate"})
 EventKind = Literal[
     "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
     "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
-    "tier_bump",
+    "tier_bump", "ci", "verdict", "merged", "closed",
 ]  # fmt: skip
+Verdict = Literal["checking", "passes", "has_issues"]
 Severity = Literal["important", "nit", "pre_existing"]
 FindingState = Literal[
     "open", "fixed", "disputed", "dispute_accepted", "dispute_rejected", "overruled", "dropped"
@@ -80,6 +81,12 @@ class DevRunRow:
     reviewed_sha: str | None
     pr_number: int | None
     pr_url: str | None
+    verdict: Verdict | None = None
+    verdict_sha: str | None = None
+    verdict_reasons: list[dict[str, str]] = field(default_factory=list)
+    verdict_comment_id: int | None = None
+    merged_by: str | None = None
+    merged_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -182,9 +189,9 @@ class DevelopmentStore(Protocol):
 
     async def add_findings(
         self, run_id: UUID, findings: Sequence[NewFinding], *, round: int, sha: str | None,
-        actor: str,
+        actor: str, stage: Literal["pre_pr", "pr"] = "pre_pr",
     ) -> list[FindingRow]:  # fmt: skip
-        """One transaction: each finding as an `open` `pre_pr` row, with one `finding` event."""
+        """One transaction: each finding as an `open` row of `stage`, with one `finding` event."""
         ...
 
     async def findings(self, run_id: UUID) -> list[FindingRow]:
@@ -208,6 +215,33 @@ class PullRequest:
     url: str
 
 
+@dataclass(frozen=True)
+class PullState:
+    state: Literal["open", "closed"]
+    merged: bool
+    merged_by: str | None
+    merged_at: datetime | None
+    head_sha: str
+    mergeable: bool | None  # None: GitHub has not computed it yet
+    mergeable_state: str
+
+
+@dataclass(frozen=True)
+class CiRun:
+    id: int
+    name: str
+    status: str
+    conclusion: str | None
+    url: str
+
+
+@dataclass(frozen=True)
+class CiJob:
+    id: int
+    name: str
+    url: str
+
+
 class CodeHost(Protocol):
     """The host of the pull requests of one repo host (GitHub)."""
 
@@ -218,3 +252,35 @@ class CodeHost(Protocol):
     async def open_pull(
         self, owner: str, repo: str, *, head: str, base: str, title: str, body: str
     ) -> PullRequest: ...
+
+    async def pull(self, owner: str, repo: str, number: int) -> PullState: ...
+
+    async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
+        """The Actions runs of the commit `sha`."""
+        ...
+
+    async def failed_jobs(self, owner: str, repo: str, run_id: int) -> list[CiJob]:
+        """The latest jobs of a run that failed, timed out or were cancelled."""
+        ...
+
+    async def job_log(self, owner: str, repo: str, job_id: int) -> str | None:
+        """The log of a job; None when it is gone (404 or 410)."""
+        ...
+
+    async def statuses(self, owner: str, repo: str, sha: str) -> dict[str, str]:
+        """Each commit status context of `sha` with its newest state."""
+        ...
+
+    async def set_status(
+        self, owner: str, repo: str, sha: str, *, state: str, description: str, target_url: str
+    ) -> None:
+        """Set the status of the context `meridian/review` on `sha`."""
+        ...
+
+    async def add_comment(self, owner: str, repo: str, number: int, body: str) -> int:
+        """Comment on the pull request; the id of the comment."""
+        ...
+
+    async def edit_comment(self, owner: str, repo: str, comment_id: int, body: str) -> bool:
+        """False when the comment is gone (404)."""
+        ...
