@@ -1,5 +1,6 @@
-"""The GitHub adapter of the `CodeHost` port (REST API 2022-11-28): find and open a pull
-request. The same token, headers and retry as `GitHubTracker`."""
+"""The GitHub adapter of the `CodeHost` port (REST API 2022-11-28): find, open and read a pull
+request; read its CI runs, jobs, logs and statuses; write a status and a comment. The same token,
+headers and retry as `GitHubTracker`."""
 
 from collections.abc import Collection
 from datetime import datetime
@@ -99,9 +100,9 @@ class GitHubPulls:
             follow_redirects=False,
             allow=(302, 404, 410),
         )
-        # Not via `_call`: the token must not reach the host of the redirect.
         if reply.status_code in (404, 410):
             return None
+        # Not via `_call`: the token must not reach the host of the redirect.
         blob = await with_retry(
             "GitHub",
             self._token,

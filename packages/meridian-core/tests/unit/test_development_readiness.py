@@ -112,8 +112,12 @@ def test_lowest_wave_skips_complete_ones() -> None:
     ]
     assert lowest_wave(orders) == 2
     assert lowest_wave(orders[:2]) is None
-    # a closed run does not complete its work order: it can start again
-    assert to_start([order(run=run("closed"))], 1)[0].work_order == "WO-1"
+    # a closed run does not complete its work order, and code does not start it again: the
+    # owner closes its ticket
+    closed = [order(run=run("closed"))]
+    assert lowest_wave(closed) == 1
+    assert to_start(closed, 1) == []
+    assert reason(closed) == "Each work order of wave 1 has a run"
 
 
 def test_component_repo() -> None:

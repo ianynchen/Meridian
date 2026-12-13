@@ -255,6 +255,9 @@ async def test_red_ci_raises_one_finding_per_failed_job_with_its_log_tail(world:
 
     events = len(await world.store.dev_events(world.run_id))
     await world.poll()
+    # the same red head: the jobs and the logs are not read again
+    assert world.host.named("failed_jobs") == [("failed_jobs", 1)]
+    assert world.host.named("job_log") == [("job_log", 11), ("job_log", 12)]
     assert len(await world.findings("ci")) == 2
     assert len(await world.store.dev_events(world.run_id)) == events
     assert [e.detail for e in await world.events("ci")] == [{"result": "red", "failed": ["test"]}]

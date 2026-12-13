@@ -1257,6 +1257,24 @@ async def test_a_pr_merged_on_github_starts_the_next_wave(
     await dev.wait_idle()
 
 
+async def test_a_pr_closed_on_github_is_not_started_again(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host
+) -> None:
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    for run in await open_runs(meridian_store, ready.tdd):
+        assert run.pr_number is not None
+        merged = run.work_order != W1
+        host.states[run.pr_number] = replace(green(run), state="closed", merged=merged)
+    await dev.poll_once()  # the runs end
+    await dev.poll_once()  # wave 1 is not complete, and its closed run does not start again
+    await dev.wait_idle()
+    runs = await meridian_store.dev_runs(ready.tdd)
+    assert [r.state for r in runs if r.work_order == W1] == ["closed"]
+    assert W2 not in [r.work_order for r in runs]
+
+
 async def test_a_pr_open_run_whose_work_order_left_the_plan_stops_with_a_comment(
     make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
     service: AuthoringService,  # noqa: F811
@@ -1278,6 +1296,25 @@ async def test_a_pr_open_run_whose_work_order_left_the_plan_stops_with_a_comment
         "Meridian stopped this run: the work order left the plan. Close this PR.",
     )]  # fmt: skip
     assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
+
+
+async def test_a_pr_comment_that_fails_leaves_the_run_stopped(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    service: AuthoringService, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    async def refused(*args: object) -> int:
+        raise RuntimeError("GitHub answered 502")
+
+    dev = make(parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    monkeypatch.setattr(host, "add_comment", refused)
+    await drop(service, meridian_store, ready.api_plan, W1B)
+    await dev.poll_once()
+    run = await run_of(meridian_store, ready.tdd, W1B)
+    assert (run.state, run.stop_reason) == ("stopped", "The work order left the plan")
+    assert "the PR comment cannot be posted: GitHub answered 502" in caplog.text
 
 
 async def test_an_error_on_one_pr_does_not_stop_the_others(

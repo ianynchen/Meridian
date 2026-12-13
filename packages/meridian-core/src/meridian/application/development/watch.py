@@ -118,6 +118,13 @@ class PrWatch:
         runs = await self._host.ci_runs(o, n, head)
         statuses = await self._host.statuses(o, n, head)
         ci = ci_of(runs, statuses)
+        ci = Ci(ci.result, tuple(self._clean(x) for x in ci.failed))
+        detail = {"result": ci.result, "failed": list(ci.failed)}
+        events = await self._store.dev_events(self._run.id)
+        last = [e.detail for e in events if e.kind == "ci" and e.sha == head]
+        # the `ci` event is written after the sync: the same result on this head is recorded
+        if last and dict(last[-1]) == detail:
+            return ci
         if ci.result == "red":
             found: list[NewFinding] = []
             for r in (r for r in runs if r.conclusion not in GOOD):
@@ -140,12 +147,7 @@ class PrWatch:
             await self._sync(found, _is_ci, head)
         elif ci.result == "green":
             await self._sync([], _is_ci, head)
-        ci = Ci(ci.result, tuple(self._clean(x) for x in ci.failed))
-        detail = {"result": ci.result, "failed": list(ci.failed)}
-        events = await self._store.dev_events(self._run.id)
-        last = [e.detail for e in events if e.kind == "ci" and e.sha == head]
-        if not last or dict(last[-1]) != detail:
-            await self._store.add_event(self._run.id, NewEvent("meridian", "ci", head, detail))
+        await self._store.add_event(self._run.id, NewEvent("meridian", "ci", head, detail))
         return ci
 
     def _tail(self, text: str | None) -> str:

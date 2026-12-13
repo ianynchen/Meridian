@@ -19,8 +19,6 @@ from meridian.application.tickets.service import OUT_OF_DATE
 NOT_SET_UP = "Development is not set up in meridian.toml"
 #: The states of a run that holds a slot, or waits for one.
 GOING = frozenset({"waiting", "coding"})
-#: The states of a run that is over for its work order: another run can start.
-_OVER = frozenset({"merged", "closed"})
 
 
 @dataclass(frozen=True)
@@ -52,14 +50,12 @@ def lowest_wave(orders: Sequence[Order]) -> int | None:
 
 
 def to_start(orders: Sequence[Order], wave: int | None) -> list[Order]:
-    """The component work orders of `wave` that are not complete and have no active run."""
+    """The component work orders of `wave` that are not complete and have no run. A run whose
+    PR was closed on GitHub is not started again: the owner closes its ticket."""
     return [
         o
         for o in orders
-        if o.wave == wave
-        and o.component != INTEGRATION
-        and not complete(o)
-        and (o.run is None or o.run.state in _OVER)
+        if o.wave == wave and o.component != INTEGRATION and not complete(o) and o.run is None
     ]
 
 
