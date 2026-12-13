@@ -122,13 +122,28 @@ class PrWatch:
         detail = {"result": ci.result, "failed": list(ci.failed)}
         events = await self._store.dev_events(self._run.id)
         last = [e.detail for e in events if e.kind == "ci" and e.sha == head]
+        # an open finding whose log was not there at the first red poll: the log is read again
+        stale = [
+            f for f in await self._store.findings(self._run.id)
+            if f.source == "ci" and f.state == "open" and f.detail.get("log") == NO_LOG
+        ]  # fmt: skip
         # the `ci` event is written after the sync: the same result on this head is recorded
-        if last and dict(last[-1]) == detail:
+        same = bool(last) and dict(last[-1]) == detail
+        if same and not stale:
             return ci
         if ci.result == "red":
             found: list[NewFinding] = []
             for r in (r for r in runs if r.conclusion not in GOOD):
-                for job in await self._host.failed_jobs(o, n, r.id):
+                jobs = await self._host.failed_jobs(o, n, r.id)
+                if not jobs:
+                    found.append(
+                        NewFinding(
+                            "ci", "important",
+                            self._clean(f"The CI run {r.name} ended {r.conclusion}"),
+                            detail={"url": self._clean(r.url), "log": NO_LOG},
+                        )
+                    )  # fmt: skip
+                for job in jobs:
                     text = await self._host.job_log(o, n, job.id)
                     found.append(
                         NewFinding(
@@ -145,9 +160,14 @@ class PrWatch:
             # a workflow `on: [push, pull_request]` runs twice on one head: one finding per job
             found = list({f.scenario: f for f in found}.values())
             await self._sync(found, _is_ci, head)
+            now = {f.scenario: f.detail for f in found}
+            for f in stale:
+                if (new := now.get(f.scenario)) and new.get("log") != NO_LOG:
+                    await self._store.set_finding_detail(f.id, new)
         elif ci.result == "green":
             await self._sync([], _is_ci, head)
-        await self._store.add_event(self._run.id, NewEvent("meridian", "ci", head, detail))
+        if not same:
+            await self._store.add_event(self._run.id, NewEvent("meridian", "ci", head, detail))
         return ci
 
     def _tail(self, text: str | None) -> str:

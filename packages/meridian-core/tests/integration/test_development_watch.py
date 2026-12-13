@@ -255,9 +255,9 @@ async def test_red_ci_raises_one_finding_per_failed_job_with_its_log_tail(world:
 
     events = len(await world.store.dev_events(world.run_id))
     await world.poll()
-    # the same red head: the jobs and the logs are not read again
-    assert world.host.named("failed_jobs") == [("failed_jobs", 1)]
-    assert world.host.named("job_log") == [("job_log", 11), ("job_log", 12)]
+    # the same red head: only the log that was missing (lint) is read again
+    assert world.host.named("failed_jobs") == [("failed_jobs", 1)] * 2
+    assert world.host.named("job_log") == [("job_log", 11), ("job_log", 12)] * 2
     assert len(await world.findings("ci")) == 2
     assert len(await world.store.dev_events(world.run_id)) == events
     assert [e.detail for e in await world.events("ci")] == [{"result": "red", "failed": ["test"]}]
@@ -442,6 +442,32 @@ async def test_two_runs_of_one_name_give_one_finding_per_failed_job(world: World
     await world.poll()
     assert [f.scenario for f in await world.findings("ci")] == ["The CI job test / unit failed"]
     assert world.host.named("failed_jobs") == [("failed_jobs", 1), ("failed_jobs", 3)]
+
+
+async def test_a_red_run_with_no_failed_job_gets_a_finding(world: World) -> None:
+    world.host.runs = [replace(RED, conclusion="startup_failure")]
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert found.scenario == "The CI run test ended startup_failure"
+    assert found.detail == {"url": RED.url, "log": "The log is not available."}
+
+
+async def test_a_missing_log_is_read_again(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert found.detail["log"] == "The log is not available."
+
+    world.host.logs = {11: "boom\n"}
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert found.detail == {"url": "https://j/11", "log": "boom"}
+    assert len(await world.events("ci")) == 1
+
+    await world.poll()
+    assert world.host.named("job_log") == [("job_log", 11)] * 2
+    assert len(await world.findings("ci")) == 1
 
 
 async def test_a_rewritten_head_is_not_merged_and_still_gets_its_verdict(
