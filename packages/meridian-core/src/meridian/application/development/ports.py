@@ -11,14 +11,14 @@ from meridian.application.docmodel.queue import Tier
 from meridian.application.ports import Json
 
 RunState = Literal[
-    "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open",
+    "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open", "pr_review",
     "stopped", "failed", "interrupted", "merged", "closed",
 ]  # fmt: skip
 #: The fix rounds of a run, before the PR and again after it; rounds 1 and 2 resume the coding
 #: session, the later ones are fresh.
 CAP = 5
 #: The states in which a run holds a slot of the parallel limit.
-ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate"})
+ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate", "pr_review"})
 EventKind = Literal[
     "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
     "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
@@ -92,6 +92,7 @@ class DevRunRow:
     merged_at: datetime | None = None
     rounds_post: int = 0
     tier_pr: Tier | None = None
+    pr_review_sha: str | None = None
 
 
 @dataclass(frozen=True)

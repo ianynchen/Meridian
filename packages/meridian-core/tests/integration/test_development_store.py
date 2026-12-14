@@ -481,6 +481,54 @@ async def test_migration_0042_rolls_back_and_applies_again(
     assert await meridian_store.change_run(one.id, "waiting", "waiting", None, rounds_post=1)
 
 
+def _migrate_0043(store: MeridianStore, action: str) -> None:
+    backend = get_backend(_yoyo_uri(store._dsn, store.schema_name))
+    last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0043-dev-pr-review")
+    with backend.lock():
+        if action == "rollback":
+            backend.rollback_migrations(backend.to_rollback(last))
+        else:
+            backend.apply_migrations(backend.to_apply(last))
+
+
+async def test_pr_review_sha_round_trips(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert run.pr_review_sha is None
+    assert await meridian_store.change_run(run.id, "waiting", "pr_open", None)
+    assert await meridian_store.change_run(run.id, "pr_open", "pr_review", None)
+    assert await meridian_store.change_run(
+        run.id, "pr_review", "pr_open", None, pr_review_sha="abc"
+    )
+    got = await meridian_store.dev_run(run.id)
+    assert got is not None and (got.state, got.pr_review_sha) == ("pr_open", "abc")
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0043_refuses_rollback_while_a_run_is_in_pr_review(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [one] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert await meridian_store.change_run(one.id, "waiting", "pr_review", None)
+    with pytest.raises(Exception, match="pr_review"):
+        await asyncio.to_thread(_migrate_0043, meridian_store, "rollback")
+    assert await meridian_store.change_run(one.id, "pr_review", "closed", None)
+    await asyncio.to_thread(_migrate_0043, meridian_store, "rollback")
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0043_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [one] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await asyncio.to_thread(_migrate_0043, meridian_store, "rollback")
+    with pytest.raises(UndefinedColumn):  # the select list names the dropped column
+        await meridian_store.dev_run(one.id)
+    with pytest.raises(CheckViolation):  # the old CHECK is back
+        await meridian_store.change_run(one.id, "waiting", "pr_review", None)
+    await asyncio.to_thread(_migrate_0043, meridian_store, "apply")
+    assert await meridian_store.change_run(one.id, "waiting", "pr_review", None)
+
+
 async def pr_open(
     store: MeridianStore, tdd_id: UUID, work_order: str = "WO-1", *, repo_id: UUID | None = None,
     verdict: str = "has_issues", verdict_sha: str = "h1", rounds_post: int = 0,

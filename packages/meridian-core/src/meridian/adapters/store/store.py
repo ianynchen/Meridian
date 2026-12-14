@@ -154,7 +154,7 @@ _DEV_RUN = (
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
     " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
-    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr"
+    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr, pr_review_sha"
 )
 _FINDING = (
     "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
@@ -167,7 +167,7 @@ _RUN_FIELDS = frozenset(
         "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
         "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
-        "rounds_post", "tier_pr",
+        "rounds_post", "tier_pr", "pr_review_sha",
     }
 )  # fmt: skip
 
