@@ -290,8 +290,8 @@ def test_duplicate_first_kept_stays() -> None:
 def test_id_in_two_groups_counts_once() -> None:
     fs = _fs("nit", "nit", "nit")
     kept, dropped = apply_verify(fs, {}, [["F1", "F2"], ["F2", "F3"]], str)
-    assert _ids(kept) == ["F1", "F3"]
-    assert [d[0].detail["duplicate_of"] for d in dropped] == ["F1"]
+    assert _ids(kept) == ["F1"]
+    assert [d[0].detail["duplicate_of"] for d in dropped] == ["F1", "F1"]
 
 
 def test_overlapping_groups_leave_every_duplicate_of_on_a_kept_id() -> None:
@@ -300,6 +300,15 @@ def test_overlapping_groups_leave_every_duplicate_of_on_a_kept_id() -> None:
     assert _ids(kept) == ["F1"]
     assert {d[0].detail["duplicate_of"] for d in dropped} == {"F1"}
     assert len(dropped) == 2
+    assert {d[0].detail["duplicate_of"] for d in dropped} <= set(_ids(kept))
+
+
+def test_chained_groups_merge_into_one_defect() -> None:
+    fs = _fs("nit", "nit", "nit", "nit")
+    kept, dropped = apply_verify(fs, {}, [["F1", "F2"], ["F3", "F4"], ["F1", "F3"]], str)
+    assert _ids(kept) == ["F1"]
+    assert [d[0].detail["duplicate_of"] for d in dropped] == ["F1", "F1", "F1"]
+    assert {d[0].detail["duplicate_of"] for d in dropped} <= set(_ids(kept))
 
 
 def test_pr_text() -> None:

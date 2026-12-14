@@ -185,11 +185,13 @@ def apply_verify(
             if e.severity != f.severity:
                 detail["lens_severity"] = f.severity
             kept[id_] = replace(f, severity=e.severity, detail=detail)
-    heads: set[str] = set()
+    sets: list[list[str]] = []  # groups that share an id are one defect; the first id stays kept
     for group in duplicates:
-        live = [i for i in dict.fromkeys(group) if i in kept]
-        live.sort(key=lambda i: i not in heads)  # the kept id of an earlier group stays first
-        heads.update(live[:1])
+        live = list(dict.fromkeys(i for i in group if i in kept))
+        hit = [s for s in sets if set(s) & set(live)]
+        merged = [i for s in (*hit, live) for i in s]
+        sets = [s for s in sets if s not in hit] + [list(dict.fromkeys(merged))]
+    for live in sets:
         for id_ in live[1:]:
             reason = f"Duplicate of {live[0]}"
             f = kept.pop(id_)

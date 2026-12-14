@@ -61,7 +61,8 @@ const POLLED = new Set([
   "pr_review",
 ]);
 
-/** The page reads the view again while a run codes, waits, is reviewed, fixes or is in the gate. */
+/** The page reads the view again while a run codes, waits, is reviewed, fixes, is in the gate or
+ * is in the PR review. */
 export function polls(v: View | null): boolean {
   return !!v?.runs.some((r) => POLLED.has(r.state ?? ""));
 }
