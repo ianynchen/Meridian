@@ -1,6 +1,6 @@
 """The brief of a coding run: the one file that holds all that the agent may build from."""
 
-from meridian.application.development.brief import brief
+from meridian.application.development.brief import brief, built_sections
 from meridian.application.docmodel import load_declaration
 from meridian.domain.authoring import StoredContent
 
@@ -38,6 +38,7 @@ LOW = content(
             module(2, "Reads the holds."),
             module(3, "Sends the reminder mail."),
         ),
+        "data-model": ({"id": "ENT-LIB3-01", "entity": "Loan", "fields": "due date"},),
         "contract-details": (
             {
                 "id": "CD-LIB3-01",
@@ -382,3 +383,17 @@ def test_the_design_item_that_a_kept_clarification_is_about_comes_in() -> None:
     p = p.model_copy(update={"structured": {**p.structured, "clarifications": (about,)}})
     text = brief(D, ORDER, p, ANCESTORS, base_branch="main", check_command=None)
     assert "Reads the holds." in part(text, "Design")
+
+
+def test_built_sections_maps_each_builds_id_to_its_section() -> None:
+    order = {**ORDER, "builds": ["ENT-LIB3-01", "CD-LIB3-01", "MOD-LIB3-01"]}
+    assert built_sections(D, order, ANCESTORS) == {
+        "ENT-LIB3-01": "data-model",
+        "CD-LIB3-01": "contract-details",
+        "MOD-LIB3-01": "internal-structure",
+    }
+
+
+def test_built_sections_leaves_out_an_id_not_in_the_tdd() -> None:
+    order = {**ORDER, "builds": ["ENT-LIB3-01", "ENT-LIB3-99"]}
+    assert built_sections(D, order, ANCESTORS) == {"ENT-LIB3-01": "data-model"}

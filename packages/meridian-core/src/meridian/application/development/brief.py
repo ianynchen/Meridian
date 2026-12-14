@@ -132,6 +132,25 @@ def brief_parts(
     return parts
 
 
+def built_sections(
+    declaration: Declaration,
+    work_order: Mapping[str, object],
+    ancestors: Mapping[str, StoredContent],
+) -> dict[str, str]:
+    """Each id of `builds` with the id of the section of the low-level TDD that holds it. An id
+    that the TDD does not hold is left out."""
+    low = ancestors.get("low-level-tdd")  # the only type that `builds` points into
+    if low is None:
+        return {}
+    held = {
+        v["id"]: section.id
+        for section in declaration.document_type(low.document_type).sections
+        for v in low.structured.get(section.id, ())
+        if isinstance(v.get("id"), str)
+    }
+    return {i: held[i] for i in refs(work_order, "builds") if i in held}
+
+
 def _items(
     declaration: Declaration, content: StoredContent | None
 ) -> dict[str, tuple[Item, Mapping[str, object]]]:
