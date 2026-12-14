@@ -186,7 +186,7 @@ async def world(meridian_store: MeridianStore, tmp_path: Path) -> World:
     opened = NewEvent("meridian", "pr_opened", head, {"number": 7})
     assert await meridian_store.change_run(
         stored.id, "waiting", "pr_open", opened, base_sha=base, head_sha=head, pr_number=7,
-        pr_url="https://github.com/o/app/pull/7", report=TESTS,
+        pr_url="https://github.com/o/app/pull/7", report=TESTS, pr_review_sha=head,
     )  # fmt: skip
     pull = PullState("open", False, None, None, head, True, "clean")
     return World(meridian_store, ws, remote, repo, stored.id, clone, Host(pull), tmp_path)
@@ -593,3 +593,22 @@ async def test_a_conflict_on_new_files_gets_the_new_files(world: World) -> None:
     await world.poll()
     [found] = [f for f in await world.findings("conflict") if f.state == "open"]
     assert found.detail == {"files": ["b.txt", "test_mine.py"]}
+
+
+async def test_the_poll_passes_the_review_facts_to_the_verdict(world: World) -> None:
+    head = world.host.pull_state.head_sha
+    assert await world.store.change_run(
+        world.run_id, "pr_open", "pr_open", None, pr_review_sha=None
+    )
+    run = await world.poll()
+    assert (run.verdict, run.verdict_reasons) == (
+        "checking", [{"kind": "review", "text": "The PR review has not run yet"}],
+    )  # fmt: skip
+    [status] = world.host.named("set_status")
+    assert status[2:4] == ("pending", "The PR review has not run yet")
+    failed = NewEvent("meridian", "failed", head, {"pr_review": True, "reason": "a lens broke"})
+    assert await world.store.change_run(world.run_id, "pr_open", "pr_open", failed)
+    run = await world.poll()
+    assert (run.verdict, run.verdict_reasons) == (
+        "has_issues", [{"kind": "review", "text": "The PR review failed: a lens broke"}],
+    )  # fmt: skip

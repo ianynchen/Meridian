@@ -194,7 +194,8 @@ def tag(
         if run.verdict == "has_issues":
             first = run.verdict_reasons[0]["text"] if run.verdict_reasons else None
             return Tag("you", "has issues", first)
-        return Tag("work", "checking", "CI is running")
+        first = run.verdict_reasons[0]["text"] if run.verdict_reasons else "CI is running"
+        return Tag("work", "checking", first)
     if state in ("stopped", "failed", "interrupted"):
         return Tag("you", run.state, run.error if state == "failed" else run.stop_reason)
     return Tag("none", run.state)

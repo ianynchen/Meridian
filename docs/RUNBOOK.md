@@ -2052,6 +2052,49 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
 - **Restart.** A `fixing` run with a PR goes back to `pr_open` when `meridian serve` starts or
   stops. A `fixing` run without a PR becomes `interrupted`, as before.
 
+### The PR review (MERIDIAN-174)
+
+Meridian reviews each PR once, before the first fix round. You do nothing.
+
+- **What you see.** The run takes a free slot before any fix round, `coded` run or `waiting` run.
+  Its tag is `PR review · <tier>`. When the review ends, the run goes back to `pr_open`. Until
+  then the verdict is `checking`, with the reason "The PR review has not run yet", and the
+  commit status `meridian/review` is `pending` with the same text.
+- **How it works.** Code picks the lenses. `correctness` and `spec` always run. `security`,
+  `data` and `concurrency` run when the changed files, the changed lines or the work order
+  items match their patterns. The lenses run at the same time and use one slot. Each lens reads
+  the PR title, the PR body and the PR comments as data. Meridian's own verdict comment is left
+  out. Code checks each finding (path, line and quote). Then one verifier keeps or drops each
+  finding, sets its severity and groups duplicates.
+- **The findings.** They have the stage `pr` and the source `reviewer:<lens>`. Only an
+  Important finding starts a fix round, and it counts in the verdict. A Nit is only recorded. A
+  Pre-existing finding is a risk that was in the code before the PR. It is recorded, never
+  starts a round and never counts in the verdict. You see it at the merge.
+- **A dispute.** When the agent disputes a lens finding, the same lens answers it, once, at the
+  head of the round.
+- **A failed review.** When a lens or the verifier fails, Meridian stores no finding. It writes
+  a `failed` event on the head, and the run goes back to `pr_open`. The verdict reason is "The
+  PR review failed: <reason>", first in the list. Meridian tries the review again only on a new
+  head. While CI runs, the verdict is still `checking`. After CI, it is `has_issues`, and a fix
+  round for red CI can still start. A new head can come from your push or from a fix round.
+- **Your pushes.** Your pushes do not start a new review. The review runs once for each PR. Each
+  fix round checks the open lens findings in its own re-review, and marks an addressed finding
+  `fixed`. It does not check Pre-existing findings.
+- **Restart.** A `pr_review` run goes back to `pr_open` when `meridian serve` starts. It has no
+  `failed` event, so the review runs again on the same head.
+- **A PR from before this change.** A `pr_open` run that has no review gets one on its head.
+- **Known issues.**
+  - You push while the review runs (low). The findings name the old head. The next fix round
+    resets to the new head, and its re-review checks each open finding there.
+  - A review failed on a head that nothing changes (low). The verdict says "The PR review
+    failed" until a new head comes. Push a commit, or decide at the merge.
+  - A risk that no pattern sees. `correctness` always runs. Tell us of the miss: it becomes a
+    new pattern and a test.
+  - A serve stop after the findings are stored and before the review is marked done (low). The
+    review runs again, and the findings are stored twice. The page shows both; a fix round
+    handles each one.
+  - A PR with more than 100 comments. Meridian reads only the first 100.
+
 ### The live test of the verdict
 
 The tests of the verdict use a fake GitHub. The test against the real GitHub API is

@@ -649,6 +649,22 @@ The parts of a run. Each part has one input and one output:
    `record_answers`, `weakened_findings`, `check_quotes`, `lines_at`, `merge_same` and
    `add_reviewer_findings`. The reviewer set-up (`make_reviewer`) is in `loop.py`. At a restart a `fixing` run with a PR goes
    back to `pr_open`; "Start again" is refused for a run with a PR.
+9. **The PR review** (MERIDIAN-174). `prreview.py` (`PrReview`) is one review of the PR head, in
+   the style of `PrFixLoop`: code picks the lenses (`pick_lenses`), the lenses run at the same
+   time under one slot, code checks each finding (path, line, quote; `outside_hunks`), one
+   verifier session keeps or drops each finding and groups duplicates, and the findings are
+   stored with the source `reviewer:<lens>`, the stage `pr` and the verifier's severity. Any
+   failure of a lens or of the verifier stores nothing and writes a `failed` event
+   (`{"pr_review": true, "reason": ...}`) on the head. `take_waiting` takes, in this order: a
+   `pr_open` run with `pr_review_sha IS NULL` and no failed review on its head (`pr_review`),
+   a due fix round or gate-only pass (`fixing`), `coded` (`review`), `waiting` (`coding`). A
+   restart moves a `pr_review` run to `pr_open`. `decide` takes `reviewed` and `review_failed`:
+   the review rules come before the CI wait, so a run that is not reviewed is `checking` with
+   the reason "The PR review has not run yet", and a failed review is the first reason (a
+   `checking` verdict while CI runs, `has_issues` after). The re-review of `PrFixLoop` takes the
+   open lens findings that are not `pre_existing`. A dispute of a lens finding goes to
+   `Reviewer.answer` with the lens text. Migration 0043 adds `pr_review_sha` to `dev_run` and
+   `pr_review` to the state check.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).

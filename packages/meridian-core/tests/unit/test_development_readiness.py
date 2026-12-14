@@ -206,3 +206,10 @@ def test_repo_path_gives_the_owner_and_the_repo_of_an_ssh_url() -> None:
     assert repo_path("ssh://git@github.com/o/r") == ("o", "r")
     with pytest.raises(ValueError):
         repo_path("https://github.com/o/r")
+
+
+def test_a_checking_tag_shows_its_first_reason():
+    reasons = [{"kind": "review", "text": "The PR review has not run yet"}]
+    assert tag(run("pr_open", verdict="checking", verdict_reasons=reasons)) == Tag(
+        "work", "checking", "The PR review has not run yet"
+    )
