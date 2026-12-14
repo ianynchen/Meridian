@@ -27,7 +27,6 @@ from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
 from meridian.application.development.ports import FindingRow, NewFinding, Severity
 
 VERB = "code-review"
-PR_VERB = "pr-review"
 LENSES = ("correctness", "spec", "security", "data", "concurrency")
 _TEXT: dict[str, object] = {"type": "string"}
 _FINDING: dict[str, object] = {
@@ -264,7 +263,6 @@ class Reviewer:
                 pr_lens(name), self._sources, self._brief, self._instructions, package, pr_text
             ),
             LENS_SCHEMA,
-            PR_VERB,
         )
         found = [_new(f, f"reviewer:{name}") for f in cast(list[object], out["findings"])]
         return LensReview(name, found, [str(u) for u in cast(list[object], out["unchecked"])])
@@ -277,7 +275,6 @@ class Reviewer:
             verify_system(),
             verify_prompt(self._sources, self._brief, self._instructions, package, findings),
             VERIFY_SCHEMA,
-            "verify",
         )
         entries = {
             str(e["id"]): VerifyEntry(
@@ -304,6 +301,5 @@ class Reviewer:
                 dispute,
             ),
             DISPUTE_SCHEMA,
-            PR_VERB if lens else VERB,
         )
         return out["decision"] == "accept", str(out["reason"])

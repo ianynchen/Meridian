@@ -1680,7 +1680,7 @@ async def test_a_clean_review_goes_through_the_gate_to_an_open_pr(
 
 
 @pytest.mark.unreviewed
-async def test_the_unreviewed_mark_leaves_the_pr_review_sha_null(
+async def test_the_unreviewed_mark_gives_the_pr_to_the_pr_review(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
 ) -> None:  # fmt: skip
     seen: list[tuple[str, str | None]] = []

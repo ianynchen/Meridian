@@ -212,7 +212,7 @@ async def test_a_lens_review_gives_findings_with_the_lens_source_and_unchecked(
     assert got.lens == "security" and got.unchecked == ["callers: read budget"]
     assert [(f.source, f.scenario) for f in got.findings] == [("reviewer:security", "s")]
     [opened] = engine.opened
-    assert opened["system_prompt"] == pr_review_system() and opened["verb"] == "pr-review"
+    assert opened["system_prompt"] == pr_review_system() and opened["verb"] == "code-review"
     assert "PKG" in engine.prompts[0] and "PRTEXT" in engine.prompts[0]
     assert pr_lens("security") in engine.prompts[0]
 
@@ -232,7 +232,7 @@ async def test_verify_gives_entries_by_id_and_the_duplicate_groups(tmp_path: Pat
         "b": VerifyEntry("drop", "important", "guard"),
     }
     assert dups == [["a", "b"]]
-    assert engine.opened[0]["verb"] == "verify" and "FINDINGS" in engine.prompts[0]
+    assert engine.opened[0]["verb"] == "code-review" and "FINDINGS" in engine.prompts[0]
 
 
 async def test_a_lens_findings_dispute_answer_uses_the_lens_and_the_pr_review_system_prompt(
@@ -241,7 +241,7 @@ async def test_a_lens_findings_dispute_answer_uses_the_lens_and_the_pr_review_sy
     engine = _Engine({"decision": "keep", "reason": "r"})
     await _reviewer(engine, tmp_path).answer(_row(source="reviewer:data"), "d")
     [opened] = engine.opened
-    assert opened["system_prompt"] == pr_review_system() and opened["verb"] == "pr-review"
+    assert opened["system_prompt"] == pr_review_system() and opened["verb"] == "code-review"
     assert pr_lens("data") in engine.prompts[0]
 
 

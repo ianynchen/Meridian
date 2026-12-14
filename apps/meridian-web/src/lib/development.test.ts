@@ -169,7 +169,7 @@ describe("polls", () => {
     expect(polls(view([row({ state: "merged" }), row({ state: null })]))).toBe(
       false,
     );
-    for (const state of ["review", "fixing", "gate"] as const)
+    for (const state of ["review", "fixing", "gate", "pr_review"] as const)
       expect(polls(view([row({ state })]))).toBe(true);
     expect(polls(view([row({ state: "coded" })]))).toBe(true);
     expect(polls(view([row({ state: "pr_open" })]))).toBe(false);
@@ -264,9 +264,10 @@ describe("gapHref", () => {
 });
 
 describe("prHref", () => {
-  it("links a pr_open run to its PR and no other run", () => {
+  it("links a pr_open or pr_review run to its PR and no other run", () => {
     const url = "https://github.com/acme/api/pull/7";
     expect(prHref(row({ state: "pr_open", pr_url: url }))).toBe(url);
+    expect(prHref(row({ state: "pr_review", pr_url: url }))).toBe(url);
     expect(prHref(row({ state: "coded", pr_url: null }))).toBeNull();
   });
 });

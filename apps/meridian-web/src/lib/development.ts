@@ -58,6 +58,7 @@ const POLLED = new Set([
   "review",
   "fixing",
   "gate",
+  "pr_review",
 ]);
 
 /** The page reads the view again while a run codes, waits, is reviewed, fixes or is in the gate. */
@@ -99,7 +100,9 @@ export function gapHref(r: Row): string | null {
     : null;
 }
 
-/** The PR of an open run. */
+/** The PR of an open run, or of one in its PR review. */
 export function prHref(r: Row): string | null {
-  return r.state === "pr_open" ? (r.pr_url ?? null) : null;
+  return r.state === "pr_open" || r.state === "pr_review"
+    ? (r.pr_url ?? null)
+    : null;
 }

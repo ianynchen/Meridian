@@ -1278,7 +1278,7 @@ export interface components {
             /** Started At */
             started_at: string | null;
             /** State */
-            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
+            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
             tag: components["schemas"]["TagOut"];
             /** Title */
             title: string;
