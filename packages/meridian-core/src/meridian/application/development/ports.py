@@ -14,6 +14,9 @@ RunState = Literal[
     "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open",
     "stopped", "failed", "interrupted", "merged", "closed",
 ]  # fmt: skip
+#: The fix rounds of a run, before the PR and again after it; rounds 1 and 2 resume the coding
+#: session, the later ones are fresh.
+CAP = 5
 #: The states in which a run holds a slot of the parallel limit.
 ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate"})
 EventKind = Literal[
@@ -87,6 +90,8 @@ class DevRunRow:
     verdict_comment_id: int | None = None
     merged_by: str | None = None
     merged_at: datetime | None = None
+    rounds_post: int = 0
+    tier_pr: Tier | None = None
 
 
 @dataclass(frozen=True)
@@ -164,9 +169,14 @@ class DevelopmentStore(Protocol):
     async def dev_run(self, run_id: UUID) -> DevRunRow | None: ...
 
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
-        """The oldest `coded` run becomes `review`, else the oldest `waiting` run becomes
-        `coding` (a queue that is not paused), when fewer than `parallel` runs (of all queues)
-        are in `ACTIVE`. Two callers never take one run or pass the limit."""
+        """When fewer than `parallel` runs (of all queues) are in `ACTIVE`, the oldest run of a
+        queue that is not paused moves, in this order: a due `pr_open` run becomes `fixing`, else
+        a `coded` run becomes `review`, else a `waiting` run becomes `coding`. A `pr_open` run is
+        due when it has a `pr_number` and a `has_issues` verdict for its `head_sha`, and either
+        a round is due (`rounds_post` under `CAP` and an open Important finding of stage `pr`:
+        the same UPDATE adds 1 to `rounds_post`) or it has no such finding, its repo has
+        `has_ci = false` and no `gate` event is for `head_sha` (a gate-only pass: `rounds_post`
+        stays). Two callers never take one run or pass the limit."""
         ...
 
     async def change_run(
@@ -175,8 +185,9 @@ class DevelopmentStore(Protocol):
     ) -> bool:  # fmt: skip
         """The state, `fields` (a fixed set of columns; another name is a `ValueError`) and the
         event in one transaction. False when the state is not `expect`. No event (None) only
-        for a move between two steps inside the review loop (`ReviewLoop._move`): each step
-        writes its own events."""
+        for a move between two steps inside the review loop (`ReviewLoop._move`) and for the
+        end of a round after the PR that pushed nothing (`PrFixLoop`): each step writes its
+        own events."""
         ...
 
     async def add_event(self, run_id: UUID, event: NewEvent) -> None: ...
@@ -184,7 +195,9 @@ class DevelopmentStore(Protocol):
     async def dev_events(self, run_id: UUID) -> list[DevEventRow]: ...
 
     async def interrupt_runs(self, reason: str) -> int:
-        """Each `ACTIVE` run becomes `interrupted`, with an event; returns how many."""
+        """Each `ACTIVE` run becomes `interrupted`, except a `fixing` run with a `pr_number`,
+        which goes back to `pr_open` (its PR stays open and polled); each gets an `interrupted`
+        event with `detail.reason`. Returns how many."""
         ...
 
     async def add_findings(
@@ -202,6 +215,10 @@ class DevelopmentStore(Protocol):
         self, finding_id: UUID, state: FindingState, *, closed_sha: str | None = None,
         dispute: str | None = None, answer: str | None = None,
     ) -> None: ...  # fmt: skip
+
+    async def set_finding_detail(self, finding_id: UUID, detail: Mapping[str, object]) -> None:
+        """Replace the detail of a finding."""
+        ...
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:
         """Take the development lock of this store, held until the release that it returns;

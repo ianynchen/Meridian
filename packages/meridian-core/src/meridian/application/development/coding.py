@@ -26,6 +26,7 @@ from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.brief import brief_parts, record, render_brief
 from meridian.application.development.ports import (
+    CAP,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -50,7 +51,7 @@ from meridian.application.development.workspace import (
     RunFolder,
     Workspaces,
 )
-from meridian.application.docmodel.queue import TIERS
+from meridian.application.docmodel.queue import TIERS, Tier
 from meridian.application.docmodel.work_orders import (
     refs,
     usable_checks,
@@ -65,8 +66,6 @@ logger = logging.getLogger(__name__)
 
 VERB = "code"
 _NO_ANSWER = "The low-level TDD has the answer."
-#: The fix rounds of a run; rounds 1 and 2 resume the coding session, the later ones are fresh.
-CAP = 5
 RESUMED = 2
 
 
@@ -286,28 +285,36 @@ class CodingRun:
         )
         self._refused = 0
 
-    async def fix(self, round: int, findings: Sequence[FindingRow]) -> FixOutcome:
+    async def fix(
+        self, round: int, findings: Sequence[FindingRow], *, base_tier: Tier | None = None,
+        base: str | None = None,
+    ) -> FixOutcome:  # fmt: skip
         """One fix round: rounds 1 and 2 resume the coding session; later rounds start a fresh
-        session one tier above `tier_start` (`complex` stays; never below `tier_now`). The tier
-        changes once, with its `tier_bump`. The run is `fixing`."""
+        session one tier above `base_tier` (default `tier_start`; `complex` stays; never below
+        `tier_now`). The tier changes once, with its `tier_bump`. `base`: the base commit in the
+        fresh prompt (default the run's). The run is `fixing`."""
         run, folder = self._run, self._folder
+        before = await self._job.workspaces.state(run)
+        start = before.head
+        # the clone's commits before the session (the owner's, the poll's base merge) are not
+        # the session's: they get no `commit` event
         self._shas = {
             e.sha for e in await self._store.dev_events(run.id) if e.kind == "commit" and e.sha
-        }
+        } | {c for c, _ in before.commits}
         self.report = None
-        start = (await self._job.workspaces.state(run)).head
         text, ids = findings_text(findings), {str(f.id) for f in findings}
         sid = run.session_id
         fresh = code_fresh_prompt(
-            round, round, CAP, str(folder.brief), str(folder.report), run.base_sha or "", text
-        )
+            round, round, CAP, str(folder.brief), str(folder.report), base or run.base_sha or "",
+            text,
+        )  # fmt: skip
         prompt = fresh
         if round <= RESUMED:
             prompt = code_fix_prompt(round, CAP, text)
         else:
             sid = str(uuid4())  # written with the session's `started` event
             old = run.tier_now
-            new = max(next_tier(run.tier_start), old, key=TIERS.index)
+            new = max(next_tier(base_tier or run.tier_start), old, key=TIERS.index)
             if new != old:
                 event = NewEvent(
                     "meridian", "tier_bump", detail={"from": old, "to": new, "round": round}
@@ -376,7 +383,8 @@ class CodingRun:
         return report_problems(report, state, self._run.branch, proof, found, clone)
 
     async def _record(self) -> CloneState:
-        """An event for each new commit (`head_sha` follows) and each new refusal."""
+        """An event for each new commit (`head_sha` follows it before the PR; after the PR it
+        stays the pushed head) and each new refusal."""
         run = self._run
         state = await self._job.workspaces.state(run)
         for sha, subject in state.commits:
@@ -386,7 +394,8 @@ class CodingRun:
                 self._actor, "commit", sha=sha,
                 detail={"subject": clean(subject, self._hide, prose=True)},
             )  # fmt: skip
-            await self._store.change_run(run.id, self._state, self._state, event, head_sha=sha)
+            fields = {} if run.pr_number is not None else {"head_sha": sha}
+            await self._store.change_run(run.id, self._state, self._state, event, **fields)
             self._shas.add(sha)
         if self._session is not None:
             lines = await self._session.refusals()

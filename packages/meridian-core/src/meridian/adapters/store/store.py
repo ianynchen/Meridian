@@ -18,6 +18,7 @@ from yoyo import get_backend, read_migrations
 
 from meridian.application.development.ports import (
     ACTIVE,
+    CAP,
     DevEventRow,
     DevQueueRow,
     DevRunRow,
@@ -140,12 +141,20 @@ def _yoyo_uri(dsn: str, schema: str) -> str:
     return urlunsplit(("postgresql+psycopg", parts.netloc, parts.path, urlencode(query), ""))
 
 
+def _due_finding(run: str) -> str:
+    """`run` (an alias of `dev_run`) has an open Important finding of stage `pr`."""
+    return (
+        f"EXISTS (SELECT 1 FROM {{s}}.dev_finding WHERE run_id = {run}.id AND state = 'open'"
+        " AND severity = 'important' AND stage = 'pr')"
+    )
+
+
 _DEV_RUN = (
     "id, tdd_id, plan_id, plan_revision_id, component, work_order, title, repo_id, branch,"
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
     " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
-    " verdict_comment_id, merged_by, merged_at"
+    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr"
 )
 _FINDING = (
     "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
@@ -158,6 +167,7 @@ _RUN_FIELDS = frozenset(
         "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
         "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
+        "rounds_post", "tier_pr",
     }
 )  # fmt: skip
 
@@ -1433,19 +1443,33 @@ class MeridianStore:
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
             )
-            # A coded run goes to review before a waiting one starts: review frees a slot sooner.
+            # A due PR run, then a coded run, then a waiting one: the nearer a run is to done,
+            # the sooner it frees its slot. The PR run's round counts in this same UPDATE; a due
+            # finding always makes a round (under `CAP`), the gate-only pass needs none.
             cur = await conn.execute(
                 self._q(
-                    "UPDATE {s}.dev_run SET started_at = COALESCE(started_at, now()),"
-                    " state = CASE WHEN state = 'coded' THEN 'review' ELSE 'coding' END"
+                    "UPDATE {s}.dev_run d SET started_at = COALESCE(started_at, now()),"
+                    " state = CASE state WHEN 'pr_open' THEN 'fixing' WHEN 'coded' THEN 'review'"
+                    " ELSE 'coding' END,"
+                    " rounds_post = rounds_post + CASE WHEN d.state = 'pr_open'"
+                    f" AND d.rounds_post < %s AND {_due_finding('d')} THEN 1 ELSE 0 END"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
-                    " WHERE r.state = ANY(%s) AND NOT q.paused"
+                    " WHERE NOT q.paused AND (r.state = ANY(%s) OR r.state = 'pr_open'"
+                    " AND r.pr_number IS NOT NULL"
+                    " AND r.verdict = 'has_issues' AND r.verdict_sha = r.head_sha"
+                    f" AND (r.rounds_post < %s AND {_due_finding('r')}"
+                    f" OR NOT {_due_finding('r')} AND EXISTS (SELECT 1 FROM {{s}}.system_repo"
+                    " WHERE id = r.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
+                    " FROM {s}.dev_event WHERE run_id = r.id AND sha = r.head_sha AND (kind = 'gate'"
+                    # a failed gate-only pass (no round) is tried once for each head
+                    " OR kind = 'failed' AND detail->>'round' IS NULL))))"
                     " AND (SELECT count(*) FROM {s}.dev_run"
                     " WHERE state = ANY(%s)) < %s"
-                    " ORDER BY r.state <> 'coded', r.created_at, r.id LIMIT 1)"
+                    " ORDER BY CASE r.state WHEN 'pr_open' THEN 0 WHEN 'coded' THEN 1 ELSE 2 END,"
+                    " r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
-                (["coded", "waiting"], list(ACTIVE), parallel),
+                (CAP, ["coded", "waiting"], CAP, list(ACTIVE), parallel),
             )
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
@@ -1501,11 +1525,14 @@ class MeridianStore:
             return [DevEventRow(**r) for r in await cur.fetchall()]
 
     async def interrupt_runs(self, reason: str) -> int:
+        keep = "state = 'fixing' AND pr_number IS NOT NULL"  # a round after the PR: back to polling
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
-                    "WITH moved AS (UPDATE {s}.dev_run SET state = 'interrupted', stop_reason = %s,"
-                    " ended_at = now()"
+                    "WITH moved AS (UPDATE {s}.dev_run SET"
+                    f" state = CASE WHEN {keep} THEN 'pr_open' ELSE 'interrupted' END,"
+                    f" stop_reason = CASE WHEN {keep} THEN stop_reason ELSE %s END,"
+                    f" ended_at = CASE WHEN {keep} THEN ended_at ELSE now() END"
                     " WHERE state = ANY(%s) RETURNING id)"
                     " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
                     " SELECT id, 'meridian', 'interrupted', %s FROM moved"
@@ -1564,6 +1591,13 @@ class MeridianStore:
                     " dispute = COALESCE(%s, dispute), answer = COALESCE(%s, answer) WHERE id = %s"
                 ),
                 (state, closed_sha, dispute, answer, finding_id),
+            )
+
+    async def set_finding_detail(self, finding_id: UUID, detail: Mapping[str, object]) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q("UPDATE {s}.dev_finding SET detail = %s WHERE id = %s"),
+                (Jsonb(detail), finding_id),
             )
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:

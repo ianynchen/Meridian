@@ -111,7 +111,9 @@ class PrWatch:
     async def _sync(
         self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str
     ) -> None:
-        await sync_findings(self._store, self._run.id, found, own, head=head, round=0, stage="pr")
+        await sync_findings(
+            self._store, self._run.id, found, own, head=head, round=0, stage="pr", refresh=True
+        )
 
     async def _ci(self, head: str) -> Ci:
         o, n = self._owner, self._name
@@ -122,13 +124,31 @@ class PrWatch:
         detail = {"result": ci.result, "failed": list(ci.failed)}
         events = await self._store.dev_events(self._run.id)
         last = [e.detail for e in events if e.kind == "ci" and e.sha == head]
+        # an open job finding whose log was not there: the log is read again once (the sync
+        # refreshes a kept finding's detail on a new head, so the detail is this head's)
+        stale = [
+            f for f in await self._store.findings(self._run.id)
+            if f.source == "ci" and f.state == "open"
+            and f.scenario.startswith("The CI job ")
+            and f.detail.get("log") == NO_LOG and not f.detail.get("retried")
+        ]  # fmt: skip
         # the `ci` event is written after the sync: the same result on this head is recorded
-        if last and dict(last[-1]) == detail:
+        same = bool(last) and dict(last[-1]) == detail
+        if same and not stale:
             return ci
         if ci.result == "red":
             found: list[NewFinding] = []
             for r in (r for r in runs if r.conclusion not in GOOD):
-                for job in await self._host.failed_jobs(o, n, r.id):
+                jobs = await self._host.failed_jobs(o, n, r.id)
+                if not jobs:
+                    found.append(
+                        NewFinding(
+                            "ci", "important",
+                            self._clean(f"The CI run {r.name} ended {r.conclusion}"),
+                            detail={"url": self._clean(r.url), "log": NO_LOG},
+                        )
+                    )  # fmt: skip
+                for job in jobs:
                     text = await self._host.job_log(o, n, job.id)
                     found.append(
                         NewFinding(
@@ -145,9 +165,17 @@ class PrWatch:
             # a workflow `on: [push, pull_request]` runs twice on one head: one finding per job
             found = list({f.scenario: f for f in found}.values())
             await self._sync(found, _is_ci, head)
+            now = {f.scenario: f.detail for f in found}
+            for f in stale:
+                if new := now.get(f.scenario):
+                    # a log still missing after the one re-read stays missing (GitHub expired it)
+                    await self._store.set_finding_detail(
+                        f.id, new if new.get("log") != NO_LOG else {**new, "retried": True}
+                    )
         elif ci.result == "green":
             await self._sync([], _is_ci, head)
-        await self._store.add_event(self._run.id, NewEvent("meridian", "ci", head, detail))
+        if not same:
+            await self._store.add_event(self._run.id, NewEvent("meridian", "ci", head, detail))
         return ci
 
     def _tail(self, text: str | None) -> str:

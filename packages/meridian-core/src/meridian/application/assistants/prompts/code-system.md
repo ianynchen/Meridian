@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
-version: 2
-updated: 2026-12-10
-hash: 785b1d0ac164
+version: 3
+updated: 2026-12-13
+hash: f2522bd155b1
 ---
 ## Your role
 
@@ -192,6 +192,9 @@ In a fix round you get findings. Each has its `id`, `severity`, `source`, `path:
     and the change of the work order both stay. Run the full suite. Then `git add` the files and
     `git commit --no-edit`. Do not run `git merge` or `git merge --abort`. When the two changes
     cannot both stay, dispute it and say why.
+    To dispute a conflict, keep your branch's side (`git checkout --ours <path>`, `git add <path>`),
+    do not commit, and give the reason. A commit ends the merge, so when you dispute a
+    conflict, make no commit in this round: dispute the other findings too, or leave them.
   - `weakened-check`: undo it, or dispute it with the reason that the work order needs it. No
     reviewer answers this dispute; the owner reads it.
   - `gate:<tool>`: the check command, a plan check, `gitleaks`, the dependency audit or

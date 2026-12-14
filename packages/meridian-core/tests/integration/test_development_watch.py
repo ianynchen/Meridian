@@ -255,9 +255,9 @@ async def test_red_ci_raises_one_finding_per_failed_job_with_its_log_tail(world:
 
     events = len(await world.store.dev_events(world.run_id))
     await world.poll()
-    # the same red head: the jobs and the logs are not read again
-    assert world.host.named("failed_jobs") == [("failed_jobs", 1)]
-    assert world.host.named("job_log") == [("job_log", 11), ("job_log", 12)]
+    # the same red head: the jobs and the logs of the red runs are read again for the missing lint log
+    assert world.host.named("failed_jobs") == [("failed_jobs", 1)] * 2
+    assert world.host.named("job_log") == [("job_log", 11), ("job_log", 12)] * 2
     assert len(await world.findings("ci")) == 2
     assert len(await world.store.dev_events(world.run_id)) == events
     assert [e.detail for e in await world.events("ci")] == [{"result": "red", "failed": ["test"]}]
@@ -444,6 +444,53 @@ async def test_two_runs_of_one_name_give_one_finding_per_failed_job(world: World
     assert world.host.named("failed_jobs") == [("failed_jobs", 1), ("failed_jobs", 3)]
 
 
+async def test_a_red_run_with_no_failed_job_gets_a_finding(world: World) -> None:
+    world.host.runs = [replace(RED, conclusion="startup_failure")]
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert found.scenario == "The CI run test ended startup_failure"
+    assert found.detail == {"url": RED.url, "log": "The log is not available."}
+
+
+async def test_a_missing_log_is_read_again(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert found.detail["log"] == "The log is not available."
+
+    world.host.logs = {11: "boom\n"}
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert found.detail == {"url": "https://j/11", "log": "boom"}
+    assert len(await world.events("ci")) == 1
+
+    await world.poll()
+    assert world.host.named("job_log") == [("job_log", 11)] * 2
+    assert len(await world.findings("ci")) == 1
+
+
+async def test_a_red_head_with_only_a_run_finding_reads_its_jobs_once(world: World) -> None:
+    world.host.runs = [replace(RED, conclusion="startup_failure")]
+    for _ in range(3):
+        await world.poll()
+    assert world.host.named("failed_jobs") == [("failed_jobs", 1)]
+
+
+async def test_a_log_missing_after_the_re_read_stays_missing(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    for _ in range(3):
+        await world.poll()
+    assert world.host.named("job_log") == [("job_log", 11)] * 2
+    [found] = await world.findings("ci")
+    assert found.detail == {
+        "url": "https://j/11",
+        "log": "The log is not available.",
+        "retried": True,
+    }
+
+
 async def test_a_rewritten_head_is_not_merged_and_still_gets_its_verdict(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -488,3 +535,57 @@ async def test_a_stale_behind_with_nothing_to_merge_goes_on_to_the_verdict(world
     run = await world.poll()
     assert await world.events("push") == []
     assert (run.head_sha, run.verdict_sha, run.verdict) == (head, head, "passes")
+
+
+async def test_a_job_red_again_on_a_new_head_gets_the_new_log(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    world.host.logs = {11: "log A\n"}
+    await world.poll()
+    new = commit(world.clone, "fix.txt", "f\n", "a round's fix")
+    assert await world.ws.push(await world.run(), world.repo) == "pushed"
+    world.set_pull(head_sha=new)
+    world.host.runs = [replace(RED, id=2)]
+    world.host.jobs = {2: [CiJob(21, "unit", "https://j/21")]}
+    world.host.logs = {21: "log B\n"}
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert (found.state, found.detail) == ("open", {"url": "https://j/21", "log": "log B"})
+
+
+async def test_a_log_missing_on_a_new_head_is_read_again(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    world.host.logs = {11: "log A\n"}
+    await world.poll()
+    new = commit(world.clone, "fix.txt", "f\n", "a round's fix")
+    assert await world.ws.push(await world.run(), world.repo) == "pushed"
+    world.set_pull(head_sha=new)
+    world.host.runs = [replace(RED, id=2)]
+    world.host.jobs = {2: [CiJob(21, "unit", "https://j/21")]}
+    await world.poll()  # the log of job 21 is not there yet
+    [found] = await world.findings("ci")
+    assert found.detail == {"url": "https://j/21", "log": "The log is not available."}
+
+    world.host.logs = {21: "log B\n"}
+    await world.poll()
+    [found] = await world.findings("ci")
+    assert (found.state, found.detail) == ("open", {"url": "https://j/21", "log": "log B"})
+    assert world.host.named("job_log") == [("job_log", 11), ("job_log", 21), ("job_log", 21)]
+
+
+async def test_a_conflict_on_new_files_gets_the_new_files(world: World) -> None:
+    other = world.hand_clone()
+    commit(other, "test_mine.py", "other\n", "the same file on main")
+    sh(other, "push", "-q", "origin", "main")
+    world.set_pull(mergeable=False, mergeable_state="dirty")
+    await world.poll()
+    # the head moves; the base now conflicts in a second file too
+    new = commit(world.clone, "b.txt", "mine\n", "a round's commit")
+    assert await world.ws.push(await world.run(), world.repo) == "pushed"
+    commit(other, "b.txt", "theirs\n", "main writes b.txt")
+    sh(other, "push", "-q", "origin", "main")
+    world.set_pull(head_sha=new)
+    await world.poll()
+    [found] = [f for f in await world.findings("conflict") if f.state == "open"]
+    assert found.detail == {"files": ["b.txt", "test_mine.py"]}

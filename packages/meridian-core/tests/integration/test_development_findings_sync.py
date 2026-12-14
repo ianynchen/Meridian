@@ -1,4 +1,5 @@
-"""`sync_findings`: the one rule for the findings of code, for the loop and the PR poll."""
+"""`sync_findings` and `record_answers`: the rules for findings that both loops share (the loop
+before the PR and the PR poll)."""
 
 from uuid import UUID
 
@@ -6,7 +7,8 @@ import pytest
 from test_development_store import make_tdd, new_run
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.development.findings import sync_findings
+from meridian.application.development.coding import FixOutcome
+from meridian.application.development.findings import record_answers, sync_findings
 from meridian.application.development.ports import FindingRow, NewFinding
 
 CI = NewFinding("ci", "important", "The job test failed", quote="boom")
@@ -61,3 +63,99 @@ async def test_sync_leaves_other_sources(meridian_store: MeridianStore, run_id: 
     _, read = await sync_findings(meridian_store, run_id, [], is_ci, head="h2", round=1, stage="pr")
     [row] = await rows(meridian_store, run_id)
     assert (row.state, row.closed_sha) == ("open", None) and read == set()
+
+
+async def three(store: MeridianStore, run_id: UUID) -> list[FindingRow]:
+    """A reviewer finding to fix, a `ci` finding and a reviewer finding to dispute."""
+    review = [NewFinding("reviewer", "important", "S1"), NewFinding("reviewer", "important", "S2")]
+    [r1, r2] = await store.add_findings(run_id, review, round=1, sha="h1", actor="agent:opus")
+    [c1] = await store.add_findings(run_id, [CI], round=1, sha="h1", actor="meridian")
+    return [r1, c1, r2]
+
+
+async def test_record_answers_fixed_and_disputed(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    r1, c1, r2 = await three(meridian_store, run_id)
+    asked: list[tuple[UUID, str]] = []
+
+    async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
+        asked.append((f.id, text))
+        return False, "still wrong", "agent:opus"
+
+    outcome = FixOutcome(
+        {r1.id: ("fixed", "abc1234"), c1.id: ("disputed", "flaky"), r2.id: ("disputed", "no")},
+        None,
+    )
+    fixed = await record_answers(
+        meridian_store, run_id, outcome, [r1, c1, r2], "h2", actor="agent:sonnet", round=2,
+        clean=lambda s: f"<{s}>", answer=answer,
+    )  # fmt: skip
+    assert fixed == {r1.id}
+    assert asked == [(r2.id, "<no>")]  # no reviewer answers a dispute of a finding of code
+    states = {r.id: (r.state, r.dispute, r.answer) for r in await rows(meridian_store, run_id)}
+    assert states == {
+        r1.id: ("open", None, None),  # the re-review closes it
+        c1.id: ("disputed", "<flaky>", None),
+        r2.id: ("dispute_rejected", "<no>", "<still wrong>"),
+    }
+    events = [
+        (e.actor, e.kind, e.sha, dict(e.detail))
+        for e in await meridian_store.dev_events(run_id)
+        if e.kind in ("fix", "dispute", "dispute_answer")
+    ]
+    assert events == [
+        ("agent:sonnet", "fix", "h2", {"finding": str(r1.id), "round": 2, "commit": "<abc1234>"}),
+        ("agent:sonnet", "dispute", "h2", {"finding": str(c1.id), "round": 2, "evidence": "<flaky>"}),
+        ("agent:sonnet", "dispute", "h2", {"finding": str(r2.id), "round": 2, "evidence": "<no>"}),
+        ("agent:opus", "dispute_answer", "h2",
+         {"finding": str(r2.id), "round": 2, "accepted": False, "reason": "<still wrong>"}),
+    ]  # fmt: skip
+
+
+async def test_record_answers_without_a_reviewer_sends_every_dispute_to_the_owner(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    r1, c1, r2 = await three(meridian_store, run_id)
+    outcome = FixOutcome({c1.id: ("disputed", "flaky"), r2.id: ("disputed", "no")}, None)
+    fixed = await record_answers(
+        meridian_store, run_id, outcome, [r1, c1, r2], "h2", actor="agent:sonnet", round=1,
+        clean=str.strip, answer=None,
+    )  # fmt: skip
+    assert fixed == set()
+    states = {r.id: r.state for r in await rows(meridian_store, run_id)}
+    assert states == {r1.id: "open", c1.id: "disputed", r2.id: "disputed"}
+    kinds = [e.kind for e in await meridian_store.dev_events(run_id)]
+    assert "dispute_answer" not in kinds and kinds.count("dispute") == 2
+
+
+async def test_sync_refresh_gives_a_kept_finding_the_new_detail(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    job = NewFinding("ci", "important", "The CI job test / unit failed", detail={"log": "A"})
+    await sync_findings(meridian_store, run_id, [job], is_ci, head="h1", round=0, stage="pr")
+    again = NewFinding("ci", "important", "The CI job test / unit failed", detail={"log": "B"})
+    # the loop before the PR keeps the first detail
+    await sync_findings(meridian_store, run_id, [again], is_ci, head="h2", round=1, stage="pre_pr")
+    [row] = await rows(meridian_store, run_id)
+    assert row.detail == {"log": "A"}
+    await sync_findings(
+        meridian_store, run_id, [again], is_ci, head="h2", round=1, stage="pr", refresh=True
+    )
+    [row] = await rows(meridian_store, run_id)
+    assert (row.state, row.detail) == ("open", {"log": "B"})
+
+
+async def test_sync_refresh_keeps_a_retried_log_that_is_still_missing(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    missing = {"url": "u", "log": "The log is not available."}
+    job = NewFinding("ci", "important", "The CI job test / unit failed", detail=missing)
+    await sync_findings(meridian_store, run_id, [job], is_ci, head="h1", round=0, stage="pr")
+    [row] = await rows(meridian_store, run_id)
+    await meridian_store.set_finding_detail(row.id, {**missing, "retried": True})
+    await sync_findings(
+        meridian_store, run_id, [job], is_ci, head="h1", round=0, stage="pr", refresh=True
+    )
+    [row] = await rows(meridian_store, run_id)
+    assert row.detail == {**missing, "retried": True}

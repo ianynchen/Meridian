@@ -1,0 +1,591 @@
+"""One fix round after the PR (`PrFixLoop`), with the real store, the real authoring and ticket
+services, real git (a local repo reached by its SSH URL) and a scripted coding session and
+reviewer. The run comes to `pr_open` by the real path (a wave), then the store's taker moves it to
+`fixing` as the service does."""
+
+import shutil
+from dataclasses import dataclass, replace
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from test_development_service import (  # noqa: F401
+    IDS,
+    LIMITS,
+    Ask,
+    FakeEngine,
+    Make,
+    Turn,
+    commit,
+    engine,
+    fix_answer,
+    gate_tools,
+    git,
+    good,
+    host,
+    make,
+    ready,
+    remotes,
+    run_of,
+    run_wave,
+    settings,
+    tools,
+)
+from test_integration_plan_checks import Integration, design  # noqa: F401
+from test_low_level_state import service  # noqa: F401
+from test_ticket_service import hub, queued, shop, systems, tickets  # noqa: F401
+from test_work_queue_service import W1
+
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.prompts import code_fresh_prompt
+from meridian.application.authoring import AuthoringService
+from meridian.application.development.coding import Job, RunGone
+from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding
+from meridian.application.development.prfix import PrFixLoop
+from meridian.application.development.review import findings_text
+from meridian.application.development.workspace import Workspaces
+from meridian.application.docmodel import load_declaration
+from meridian.application.ports import RepoRow
+from meridian.application.systems.service import SystemsService
+
+RED = NewFinding(
+    "ci", "important", "The CI job test / unit failed",
+    detail={"url": "https://github.com/acme/api/actions/runs/1", "log": "1 test failed"},
+)  # fmt: skip
+
+
+@dataclass
+class World:
+    store: MeridianStore
+    engine: FakeEngine
+    authoring: AuthoringService
+    job: Job
+    repo: RepoRow  # has_ci True: a round runs no gate
+    remote: Path
+    clone: Path
+    tmp: Path
+    run_id: object
+    mark: int = 0  # the events before the round
+
+    async def run(self) -> DevRunRow:
+        run = await self.store.dev_run(self.run_id)  # type: ignore[arg-type]
+        assert run is not None
+        return run
+
+    async def due(self, *found: NewFinding, **fields: object) -> DevRunRow:
+        """The PR head judged `has_issues` with `found` (stage `pr`), then taken as the service
+        takes it."""
+        run = await self.run()
+        if found:
+            await self.store.add_findings(
+                run.id, found, round=0, sha=run.head_sha, actor="meridian", stage="pr"
+            )
+        self.mark = len(await self.store.dev_events(run.id))
+        fields = {"verdict": "has_issues", "verdict_sha": run.head_sha, **fields}
+        assert await self.store.change_run(run.id, "pr_open", "pr_open", None, **fields)
+        taken = await self.store.take_waiting(5)
+        assert taken is not None and (taken.id, taken.state) == (run.id, "fixing")
+        return taken
+
+    async def not_due_until_judged(self) -> None:
+        """An end that pushed nothing leaves the head unjudged: no slot takes the run until
+        the poll writes the verdict again (`due` writes it as the poll does)."""
+        run = await self.run()
+        assert (run.state, run.verdict_sha) == ("pr_open", None)
+        assert await self.store.take_waiting(5) is None
+
+    async def drive(self, run: DevRunRow, repo: RepoRow | None = None) -> DevRunRow:
+        assert run.head_sha is not None
+
+        async def read() -> RepoRow:
+            return repo or self.repo
+
+        loop = PrFixLoop(
+            self.store, self.authoring, load_declaration(), run, read, self.job,
+            pr_head=run.head_sha,
+        )  # fmt: skip
+        await loop.drive()
+        return await self.run()
+
+    def remote_head(self, branch: str) -> str:
+        return git(self.remote, "rev-parse", branch)
+
+    def base_moves(self) -> str:
+        """A commit on `main` of the remote (its work tree is on `main`) that conflicts with
+        the branch's test file."""
+        return commit(self.remote, "tests/test_it.py", "the base changes the test")
+
+    def push_outside(self, branch: str, path: str, message: str) -> str:
+        """A commit on `branch` of the remote from another clone (the owner)."""
+        other = self.tmp / f"other-{uuid4().hex[:6]}"
+        git(self.tmp, "clone", "-q", "-b", branch, str(self.remote), str(other))
+        sha = commit(other, path, message)
+        git(other, "push", "-q", "origin", branch)
+        return sha
+
+    async def events(self, kind: str) -> list[dict[str, object]]:
+        return [
+            {"sha": e.sha, **e.detail}
+            for e in (await self.store.dev_events(self.run_id))[self.mark :]  # type: ignore[arg-type]
+            if e.kind == kind
+        ]
+
+    async def findings(self, source: str) -> list[FindingRow]:
+        return [
+            f for f in await self.store.findings(self.run_id)  # type: ignore[arg-type]
+            if f.source == source
+        ]  # fmt: skip
+
+
+@pytest.fixture
+async def world(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,  # noqa: F811
+    service: AuthoringService, systems: SystemsService, remotes: Path,  # noqa: F811
+    tmp_path: Path,
+) -> World:  # fmt: skip
+    """W1 at `pr_open` with its PR head pushed to `api.git`; the service is stopped."""
+    dev = await run_wave(make, ready)
+    await dev.aclose()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "pr_open" and run.pr_number is not None
+    found = await systems.system_named("Shop")
+    assert found is not None
+    repo = next(r for r in found[1] if r.id == run.repo_id)
+    sets = settings(tmp_path)
+    job = Job(engine, sets, Workspaces(sets.work_dir), LIMITS)
+    return World(
+        meridian_store, engine, service, job, replace(repo, has_ci=True), remotes / "api.git",
+        job.workspaces.folder(run.id).repo, tmp_path, run.id,
+    )  # fmt: skip
+
+
+def answer_all(t: Turn, action: str, sha: str = "") -> EngineTurn:
+    answers = [
+        {"id": i, "action": action, "commit": sha[:7], "evidence": "" if sha else "a.py:1 holds it"}
+        for i in dict.fromkeys(IDS.findall(t.prompt))
+    ]
+    return EngineTurn(True, {"answers": answers, "tests": []}, None, {"input_tokens": 10})
+
+
+async def test_a_red_ci_round_fixes_pushes_and_goes_back_to_pr_open(world: World) -> None:
+    run = await world.due(RED)
+    pr_head = run.head_sha
+    assert run.rounds_post == 1
+    after = await world.drive(run)
+    assert after.state == "pr_open" and after.rounds_post == 1
+    assert after.head_sha == git(world.clone, "rev-parse", "HEAD") != pr_head
+    assert world.remote_head(run.branch) == after.head_sha
+    [f] = await world.findings("ci")
+    assert f.state == "open"  # the next poll's CI closes it
+    [fix] = await world.events("fix")
+    assert (fix["finding"], fix["round"]) == (str(f.id), 1)
+    assert await world.events("push") == [{"sha": after.head_sha, "branch": run.branch}]
+    # rounds 1 and 2 resume the coding session
+    assert world.engine.opened[-1]["session_id"] == run.session_id
+    # the new head is not judged yet: no second round
+    assert await world.store.take_waiting(5) is None
+
+
+async def test_a_conflict_round_resolves_and_pushes(world: World) -> None:
+    world.base_moves()
+    resolved: list[str] = []
+
+    async def resolves(t: Turn) -> EngineTurn:
+        assert (t.cwd / ".git" / "MERGE_HEAD").exists()
+        (t.cwd / "tests/test_it.py").write_text("# both\n")
+        git(t.cwd, "add", "tests/test_it.py")
+        git(t.cwd, "commit", "-q", "--no-edit")
+        resolved.append(git(t.cwd, "rev-parse", "HEAD"))
+        return answer_all(t, "fixed", resolved[-1])
+
+    world.engine.scripts[W1] = resolves
+    conflict = NewFinding(
+        "conflict", "important", "The branch conflicts with main in: tests/test_it.py",
+        detail={"files": ["tests/test_it.py"]},
+    )  # fmt: skip
+    run = await world.due(conflict)
+    after = await world.drive(run)
+    assert after.state == "pr_open" and after.head_sha == resolved[0]
+    assert world.remote_head(run.branch) == resolved[0]
+    parents = git(world.remote, "rev-list", "--parents", "-n1", resolved[0]).split()
+    assert parents[1:] == [run.head_sha, world.remote_head("main")]  # a merge commit
+    assert not (world.clone / ".git" / "MERGE_HEAD").exists()
+    # the base's commit that the merge brought is not the agent's
+    assert [e["sha"] for e in await world.events("commit")] == resolved
+
+
+async def test_a_round_after_the_polls_base_merge_records_only_the_agents_commit(
+    world: World,
+) -> None:
+    run = await world.run()
+    commit(world.remote, "docs/base.md", "the base moves")
+    # the poll's merge of the base, pushed as the poll pushes it
+    assert await world.job.workspaces.merge_base(run, world.repo) == []
+    merged = git(world.clone, "rev-parse", "HEAD")
+    assert merged != run.head_sha
+    assert await world.job.workspaces.push(run, world.repo) == "pushed"
+    taken = await world.due(RED, head_sha=merged, verdict_sha=merged)
+    after = await world.drive(taken)
+    assert after.head_sha != merged
+    assert [e["sha"] for e in await world.events("commit")] == [after.head_sha]
+
+
+async def test_a_conflict_round_holds_the_base_commits_out_of_the_checks(world: World) -> None:
+    # the base's own commit: a workflow change and a file of its own, beside the conflict
+    (world.remote / ".github/workflows").mkdir(parents=True)
+    (world.remote / ".github/workflows/ci.yml").write_text("on: [push]\n")
+    (world.remote / "docs").mkdir()
+    (world.remote / "docs/base_only.md").write_text("the base's own text\n")
+    git(world.remote, "add", ".github", "docs")
+    git(world.remote, "commit", "-q", "-m", "the base changes its workflow")
+    world.base_moves()
+
+    async def resolves(t: Turn) -> EngineTurn:
+        (t.cwd / "tests/test_it.py").write_text("# both\n")
+        git(t.cwd, "add", "tests/test_it.py")
+        git(t.cwd, "commit", "-q", "--no-edit")
+        return answer_all(t, "fixed", git(t.cwd, "rev-parse", "HEAD"))
+
+    world.engine.scripts[W1] = resolves
+    conflict = NewFinding(
+        "conflict", "important", "The branch conflicts with main in: tests/test_it.py",
+        detail={"files": ["tests/test_it.py"]},
+    )  # fmt: skip
+    run = await world.due(conflict)
+    after = await world.drive(run)
+    assert world.remote_head(run.branch) == after.head_sha != run.head_sha
+    assert await world.findings("weakened-check") == []  # the base's workflow is not the agent's
+    [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
+    assert "base_only.md" not in re_review.prompt and "ci.yml" not in re_review.prompt
+    assert "tests/test_it.py" in re_review.prompt  # the run's own change
+
+
+async def test_an_open_pre_pr_weakened_check_still_in_the_change_stays_open(
+    world: World,
+) -> None:
+    run = await world.run()
+    # a skip marker in the change before the PR, left open after the loop before the PR
+    other = world.tmp / "skip"
+    git(world.tmp, "clone", "-q", "-b", run.branch, str(world.remote), str(other))
+    (other / "tests/test_skip.py").write_text("import pytest\n\n\n@pytest.mark.skip\n")
+    git(other, "add", "tests/test_skip.py")
+    git(other, "commit", "-q", "-m", "skip it")
+    git(other, "push", "-q", "origin", run.branch)
+    sha = git(other, "rev-parse", "HEAD")
+    [kept] = await world.store.add_findings(
+        run.id,
+        [
+            NewFinding(
+                "weakened-check", "important", "a skip", path="tests/test_skip.py", line=4,
+                quote="@pytest.mark.skip",
+            )
+        ],
+        round=1, sha=sha, actor="meridian", stage="pre_pr",
+    )  # fmt: skip
+    taken = await world.due(RED, head_sha=sha, verdict_sha=sha)
+    after = await world.drive(taken)
+    assert after.head_sha != sha  # the round committed and pushed its fix
+    [w] = await world.findings("weakened-check")
+    assert (w.id, w.state, w.stage) == (kept.id, "open", "pre_pr")
+
+
+@pytest.mark.parametrize("ends", ["uncommitted", "disputed"])
+async def test_an_unfinished_merge_is_aborted_and_nothing_is_pushed(
+    world: World, ends: str
+) -> None:
+    world.base_moves()
+
+    async def leaves(t: Turn) -> EngineTurn:
+        if ends == "uncommitted":  # a file resolved, not committed: the check refuses it
+            (t.cwd / "tests/test_it.py").write_text("# half\n")
+        else:  # the branch's side kept and staged: a clean tree, the merge still in progress
+            git(t.cwd, "checkout", "--ours", "tests/test_it.py")
+            git(t.cwd, "add", "tests/test_it.py")
+        return answer_all(t, "disputed")
+
+    world.engine.scripts[W1] = leaves
+    conflict = NewFinding(
+        "conflict", "important", "The branch conflicts with main in: tests/test_it.py",
+        detail={"files": ["tests/test_it.py"]},
+    )  # fmt: skip
+    run = await world.due(conflict)
+    after = await world.drive(run)
+    assert (after.state, after.head_sha) == ("pr_open", run.head_sha)
+    assert world.remote_head(run.branch) == run.head_sha
+    assert await world.events("push") == []
+    assert not (world.clone / ".git" / "MERGE_HEAD").exists()
+    assert git(world.clone, "rev-parse", "HEAD") == run.head_sha
+    [f] = await world.findings("conflict")
+    if ends == "uncommitted":
+        assert f.state == "open" and after.rounds_post == 1  # a failed round counts
+        [failed] = await world.events("failed")
+        assert failed["round"] == 1
+        assert str(failed["reason"]).startswith("The fix round 1 gave no answer:")
+    else:
+        assert f.state == "disputed" and after.rounds_post == 0  # a dispute is not a round
+
+
+@pytest.fixture
+async def small(service: AuthoringService, ready: Integration) -> None:  # noqa: F811
+    """W1 starts `small`: its `tier_start`."""
+    await service.set_queue_tier(ready.tdd, ready.api_plan, W1, "small")
+
+
+async def test_round_3_uses_a_fresh_session_one_tier_above_the_pr_tier(
+    small: None, world: World
+) -> None:
+    # the loop before the PR bumped `small` to `standard`; `tier_start` + 1 would stay
+    # `standard`, the PR tier + 1 is `complex`
+    before = await world.run()
+    assert await world.store.change_run(
+        before.id, "pr_open", "pr_open", None, tier_now="standard", tier_pr="standard",
+        rounds_post=2,
+    )  # fmt: skip
+    run = await world.due(RED)
+    assert run.rounds_post == 3
+    n = len(world.engine.opened)
+    after = await world.drive(run)
+    assert (after.state, after.tier_now, after.rounds_post) == ("pr_open", "complex", 3)
+    opened = world.engine.opened[n]
+    assert opened["session_id"] == after.session_id != run.session_id
+    assert opened["workspace"].profile == "opus"  # type: ignore[attr-defined]
+    [bump] = await world.events("tier_bump")
+    assert (bump["from"], bump["to"], bump["round"]) == ("standard", "complex", 3)
+    [f] = await world.findings("ci")
+    folder = world.job.workspaces.folder(run.id)
+    assert world.engine.sessions[n].prompts[0] == code_fresh_prompt(
+        3, 3, 5, str(folder.brief), str(folder.report), run.base_sha or "", findings_text([f])
+    )
+    [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
+    assert re_review.profile == "opus"  # the reviewer: one tier above the coder, Opus stays
+
+
+async def test_a_dispute_only_round_does_not_count(world: World) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    world.engine.scripts[W1] = disputes
+    run = await world.due(RED)
+    after = await world.drive(run)
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 0, run.head_sha)
+    [f] = await world.findings("ci")
+    assert (f.state, f.dispute) == ("disputed", "src/a.py:1 holds it")
+    assert [a.kind for a in world.engine.asks if a.kind == "answer"] == []  # the owner's
+    assert await world.events("push") == []
+
+
+async def test_a_skip_marker_added_by_the_agent_is_a_weakened_check_of_stage_pr(
+    world: World,
+) -> None:
+    async def skips(t: Turn) -> EngineTurn:
+        (t.cwd / "tests/test_it.py").write_text("import pytest\n\n\n@pytest.mark.skip\n")
+        git(t.cwd, "commit", "-q", "-am", "make CI green")
+        return answer_all(t, "fixed", git(t.cwd, "rev-parse", "HEAD"))
+
+    world.engine.scripts[W1] = skips
+    run = await world.due(RED)
+    after = await world.drive(run)
+    [w] = await world.findings("weakened-check")
+    assert (w.stage, w.state, w.severity, w.raised_sha) == (
+        "pr", "open", "important", after.head_sha,
+    )  # fmt: skip
+    assert w.quote == "@pytest.mark.skip"
+    assert world.remote_head(run.branch) == after.head_sha  # pushed: the verdict sees it
+
+
+async def test_the_scoped_re_review_finding_gets_stage_pr(world: World) -> None:
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "re_review":
+            return None
+        new = {
+            "severity": "important", "path": "src/fix.py", "line": 1,
+            "quote": ask.line("src/fix.py"), "scenario": "the fix breaks S1", "why": "wrong",
+        }  # fmt: skip
+        gone = {**new, "line": 9, "scenario": "a line that is not there"}
+        return {"verdicts": [], "new": [new, gone]}
+
+    world.engine.reviews[W1] = reviews
+    run = await world.due(RED)
+    after = await world.drive(run)
+    [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
+    # the round's own commits only: not the commit before the PR
+    assert "fix it" in re_review.prompt and "add a test" not in re_review.prompt
+    kept, dropped = await world.findings("reviewer")
+    assert (kept.stage, kept.state, kept.raised_sha, kept.scenario) == (
+        "pr", "open", after.head_sha, "the fix breaks S1",
+    )  # fmt: skip
+    assert (dropped.stage, dropped.state) == ("pr", "dropped")
+    review = (await world.events("review"))[-1]
+    assert (review["sha"], review["round"], review["findings"], review["dropped"]) == (
+        after.head_sha, 1, 1, 1,
+    )  # fmt: skip
+
+
+async def test_a_rejected_push_keeps_the_pr_head(world: World) -> None:
+    run = await world.due(RED)
+    owner: list[str] = []
+
+    async def races(t: Turn) -> EngineTurn:
+        owner.append(world.push_outside(run.branch, "docs/owner.md", "the owner's change"))
+        return fix_answer(t)
+
+    world.engine.scripts[W1] = races
+    after = await world.drive(run)
+    assert (after.state, after.head_sha) == ("pr_open", run.head_sha)
+    assert world.remote_head(run.branch) == owner[0]
+    [push] = await world.events("push")
+    assert push["rejected"] is True
+    await world.not_due_until_judged()
+    assert (await world.due()).rounds_post == 2  # the poll judged the head again
+
+
+async def test_a_failed_session_goes_back_to_pr_open_and_counts(world: World) -> None:
+    async def fails(t: Turn) -> EngineTurn:
+        if t.n == 1:
+            commit(t.cwd, "src/lost.py", "a commit of the failed round")
+        return EngineTurn(False, None, "the model stopped", {"input_tokens": 1})
+
+    world.engine.scripts[W1] = fails
+    run = await world.due(RED)
+    after = await world.drive(run)
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 1, run.head_sha)
+    assert after.error is None and after.ended_at is None
+    [failed] = await world.events("failed")
+    assert failed == {
+        "sha": None, "round": 1,
+        "reason": "The fix round 1 gave no answer: The session gave no report: the model stopped",
+    }  # fmt: skip
+    assert world.remote_head(run.branch) == run.head_sha
+    await world.not_due_until_judged()
+
+    world.engine.scripts[W1] = good  # the next round starts from the PR head
+    again = await world.drive(await world.due())
+    assert again.rounds_post == 2
+    log = git(world.remote, "log", "--format=%s", run.branch)
+    assert "fix it" in log and "a commit of the failed round" not in log
+
+
+async def test_the_no_ci_gate_only_pass_writes_a_gate_event_and_no_round(world: World) -> None:
+    run = await world.run()
+    sha = world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    n = len(world.engine.sessions)
+    taken = await world.due(head_sha=sha, verdict_sha=sha)
+    assert taken.rounds_post == 0
+    after = await world.drive(taken, replace(world.repo, has_ci=False))
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 0, sha)
+    gates = await world.events("gate")
+    assert (gates[-1]["sha"], gates[-1]["findings"], gates[-1]["round"]) == (sha, 0, None)
+    assert len(world.engine.sessions) == n  # no session
+    assert await world.events("push") == []
+
+
+async def test_a_failed_gate_only_pass_waits_for_the_next_poll(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda n: None if n == "gitleaks" else which(n))
+    run = await world.run()
+    sha = world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    taken = await world.due(head_sha=sha, verdict_sha=sha)
+    after = await world.drive(taken, replace(world.repo, has_ci=False))
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 0, sha)
+    [failed] = await world.events("failed")
+    assert (failed["sha"], failed["round"]) == (sha, None) and "gitleaks" in str(failed["reason"])
+    assert not str(failed["reason"]).startswith("The round stopped on an error")
+    await world.not_due_until_judged()
+    # the poll judges the head again: one try for each head, never a loop
+    assert await world.store.change_run(
+        run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=sha
+    )
+    assert await world.store.take_waiting(5) is None
+
+
+async def test_a_raising_reviewer_ends_the_round_with_nothing_pushed(world: World) -> None:
+    async def breaks(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "re_review":
+            raise RuntimeError("the reviewer broke")
+        return None
+
+    world.engine.reviews[W1] = breaks
+    run = await world.due(RED)
+    after = await world.drive(run)
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 1, run.head_sha)
+    assert world.remote_head(run.branch) == run.head_sha
+    assert await world.events("push") == []
+    [failed] = await world.events("failed")
+    assert failed["round"] == 1
+    assert failed["reason"] == "The round stopped on an error: the reviewer broke"
+    await world.not_due_until_judged()
+
+
+async def test_a_conflict_that_is_gone_is_merged_with_no_session(world: World) -> None:
+    commit(world.remote, "docs/base.md", "the base moves, with no conflict")
+    n = len(world.engine.sessions)
+    conflict = NewFinding(
+        "conflict", "important", "The branch conflicts with main in: tests/test_it.py",
+        detail={"files": ["tests/test_it.py"]},
+    )  # fmt: skip
+    run = await world.due(conflict)
+    after = await world.drive(run)
+    assert len(world.engine.sessions) == n  # nothing for the agent to do
+    assert (after.state, after.rounds_post) == ("pr_open", 1)
+    assert world.remote_head(run.branch) == after.head_sha != run.head_sha
+    parents = git(world.remote, "rev-list", "--parents", "-n1", after.head_sha or "").split()
+    assert parents[1:] == [run.head_sha, world.remote_head("main")]
+    [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
+    assert "Meridian merged the base; the merge had no conflict." in re_review.prompt
+    assert "docs/base.md" not in re_review.prompt
+
+
+async def test_a_run_changed_elsewhere_writes_nothing(world: World) -> None:
+    run = await world.due(RED)
+    # a restart elsewhere put the run back before the session opens
+    assert await world.store.change_run(run.id, "fixing", "pr_open", None)
+    trail = len(await world.store.dev_events(run.id))
+    with pytest.raises(RunGone):
+        await world.drive(run)
+    assert len(await world.store.dev_events(run.id)) == trail
+    assert world.remote_head(run.branch) == run.head_sha
+    assert (await world.run()).state == "pr_open"
+
+
+async def test_the_owners_workflow_commit_on_the_pr_branch_is_not_a_weakened_check(
+    world: World,
+) -> None:
+    run = await world.run()
+    sha = world.push_outside(run.branch, ".github/workflows/ci.yml", "the owner edits CI")
+    taken = await world.due(RED, head_sha=sha, verdict_sha=sha)
+    after = await world.drive(taken)
+    assert world.remote_head(run.branch) == after.head_sha != sha  # the round pushed its fix
+    assert await world.findings("weakened-check") == []
+
+
+async def test_a_local_commit_of_a_round_leaves_the_head_at_the_pr_head(world: World) -> None:
+    run = await world.due(RED)
+    seen: list[str | None] = []
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "re_review":  # after the session's commits, before the push
+            seen.append((await world.run()).head_sha)
+        return None
+
+    world.engine.reviews[W1] = reviews
+    after = await world.drive(run)
+    assert seen == [run.head_sha]
+    assert after.head_sha != run.head_sha  # pushed
+
+
+async def test_a_head_the_owner_moved_before_the_round_ends_it_with_no_session(
+    world: World,
+) -> None:
+    run = await world.due(RED)
+    owner = world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    n = len(world.engine.sessions)
+    after = await world.drive(run)
+    assert len(world.engine.sessions) == n
+    assert (after.state, after.rounds_post, after.head_sha, after.verdict_sha) == (
+        "pr_open", 0, run.head_sha, None,
+    )  # fmt: skip
+    assert await world.events("failed") == [] and await world.events("push") == []
+    assert world.remote_head(run.branch) == owner

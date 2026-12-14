@@ -10,11 +10,9 @@ trail; a state change between two steps writes no event of its own."""
 import asyncio
 import json
 import logging
-import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from fnmatch import fnmatch
 from typing import Literal, cast
 from uuid import UUID
 
@@ -27,7 +25,6 @@ from meridian.application.assistants.budget import (
 from meridian.application.assistants.sources import SourceReads, normalize_remote
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import (
-    CAP,
     CodingRun,
     FixOutcome,
     Job,
@@ -36,20 +33,22 @@ from meridian.application.development.coding import (
     hide_of,
 )
 from meridian.application.development.findings import (
-    CONFIG_FILES,
     KNOWN,
+    add_reviewer_findings,
     check_quotes,
+    lines_at,
     merge_same,
+    record_answers,
     sync_findings,
-    weakened_checks,
+    weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
+    CAP,
     CodeHost,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
-    FindingState,
     NewEvent,
     NewFinding,
     PullRequest,
@@ -66,16 +65,15 @@ from meridian.application.development.review import (
     spec_findings,
 )
 from meridian.application.development.settings import reviewer_tier
+from meridian.application.docmodel.queue import Tier
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.tickets.service import TicketService
 from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
 
-_DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 #: The gate's deadline when the verb `code` has no time cap.
-_NO_CAP = 365 * 86400.0
-type _Side = Literal["base", "head"]
+NO_CAP = 365 * 86400.0
 
 
 class _Stop(Exception):
@@ -92,6 +90,7 @@ class LoopOutcome:
     expect: RunState
     pull: PullRequest | None = None
     opened: NewEvent | None = None  # the `pr_opened` event, written with `pr_open`
+    tier: Tier | None = None  # of `pr_open`: the run's tier then, after a round's bump
 
 
 class ReviewLoop:
@@ -172,7 +171,7 @@ class ReviewLoop:
                 continue  # an Important gate finding goes into a round, then the gate again
             pushed = await self._publish()
             if not isinstance(pushed, NewFinding):
-                return LoopOutcome("pr_open", None, self._state, *pushed)
+                return LoopOutcome("pr_open", None, self._state, *pushed, tier=self._run.tier_now)
             if not await self._due():
                 raise _Stop(f"The push was refused: {pushed.scenario}")
 
@@ -205,7 +204,9 @@ class ReviewLoop:
             )
             for e in review.spec
         ]  # fmt: skip
-        kept, dropped = check_quotes(review.findings, await self._lines(review.findings, head))
+        kept, dropped = check_quotes(
+            review.findings, await lines_at(self._ws, self._run, review.findings, head)
+        )
         kept = merge_same(kept + spec_findings(Review(spec, kept)))
         await self._add_reviewers(kept, dropped, head)
         unmet = [e.ref for e in spec if not e.met]
@@ -254,7 +255,7 @@ class ReviewLoop:
         result = await run_gate(
             run=run, folder=self._folder, workspaces=self._ws, settings=self._job.settings,
             check_command=self._repo.check_command or "", plan_checks=self._brief.checks,
-            head=head, deadline=asyncio.get_running_loop().time() + (cap or _NO_CAP),
+            head=head, deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
         )  # fmt: skip
         new = await self._sync(
             result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head
@@ -298,7 +299,9 @@ class ReviewLoop:
         result = await (await self._reviewer()).re_review(todo, package, report)
         for fid in result.addressed:
             await self._store.set_finding(fid, "fixed", closed_sha=head)
-        kept, dropped = check_quotes(result.new, await self._lines(result.new, head))
+        kept, dropped = check_quotes(
+            result.new, await lines_at(self._ws, self._run, result.new, head)
+        )
         await self._add_reviewers(merge_same(kept), dropped, head)
         detail = {
             "round": self._rounds, "addressed": [str(i) for i in result.addressed],
@@ -312,48 +315,24 @@ class ReviewLoop:
     ) -> set[UUID]:
         """The events of the fix answers, and the reviewer's one answer to each dispute of its
         own finding; a dispute of a finding of code goes to the owner. Returns the fixed ids."""
-        actor = f"agent:{self._job.settings.coder[self._run.tier_now]}"
-        rows, fixed = {f.id: f for f in todo}, set[UUID]()
-        for fid, (action, said) in outcome.answers.items():
-            if (f := rows.get(fid)) is None:
-                continue
-            text = self._clean(said)
-            detail: dict[str, object] = {"finding": str(fid), "round": self._rounds}
-            if action == "fixed":
-                fixed.add(fid)
-                if f.source != "reviewer":
-                    self._waiting.add(fid)
-                await self._store.add_event(
-                    self._run.id, NewEvent(actor, "fix", head, detail | {"commit": text})
-                )
-                continue
-            await self._store.add_event(
-                self._run.id, NewEvent(actor, "dispute", head, detail | {"evidence": text})
-            )
-            if f.source != "reviewer":
-                await self._store.set_finding(fid, "disputed", dispute=text)
-                continue
+
+        async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
             accepted, reason = await (await self._reviewer()).answer(f, text)
-            reason = self._clean(reason)
-            state: FindingState = "dispute_accepted" if accepted else "dispute_rejected"
-            await self._store.set_finding(fid, state, dispute=text, answer=reason)
-            answer = detail | {"accepted": accepted, "reason": reason}
-            await self._store.add_event(
-                self._run.id, NewEvent(self._reviewer_actor, "dispute_answer", head, answer)
-            )
+            return accepted, reason, self._reviewer_actor
+
+        fixed = await record_answers(
+            self._store, self._run.id, outcome, todo, head,
+            actor=f"agent:{self._job.settings.coder[self._run.tier_now]}", round=self._rounds,
+            clean=self._clean, answer=answer,
+        )  # fmt: skip
+        self._waiting |= {f.id for f in todo if f.id in fixed and f.source != "reviewer"}
         return fixed
 
     async def _weakened(self, head: str) -> None:
         """The weakened checks of `base..head`: a new one is added, one that is gone is fixed."""
-        run = self._run
-        assert run.base_sha is not None
-        diff = await self._ws.diff0(run, run.base_sha, head)
-        text_at: dict[tuple[_Side, str], str] = {}
-        for path in _DIFF_FILE.findall(diff):
-            if any(fnmatch(path.rsplit("/", 1)[-1], p) for p in CONFIG_FILES):
-                text_at[("base", path)] = await self._ws.text_at(run, run.base_sha, path) or ""
-                text_at[("head", path)] = await self._ws.text_at(run, head, path) or ""
-        await self._sync(weakened_checks(diff, text_at), lambda s: s == "weakened-check", head)
+        assert self._run.base_sha is not None
+        found = await weakened_findings(self._ws, self._run, self._run.base_sha, head)
+        await self._sync(found, lambda s: s == "weakened-check", head)
 
     async def _sync(
         self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str
@@ -370,56 +349,20 @@ class ReviewLoop:
         self, kept: Sequence[NewFinding], dropped: Sequence[tuple[NewFinding, str]], head: str
     ) -> None:
         """The reviewer's findings, cleaned; a dropped one is stored `dropped` with its reason."""
-        # a dropped finding's place is the agent's text, not a line of the clone
-        rows = [
-            *kept,
-            *(
-                replace(
-                    f, path=f.path and self._clean(f.path), quote=f.quote and self._clean(f.quote),
-                    detail={**f.detail, "dropped": self._clean(why)},
-                )
-                for f, why in dropped
-            ),
-        ]  # fmt: skip
-        rows = [replace(f, scenario=self._clean(f.scenario), why=self._clean(f.why)) for f in rows]
-        added = await self._store.add_findings(
-            self._run.id, rows, round=self._rounds, sha=head, actor=self._reviewer_actor
-        )
-        for row in added[len(kept) :]:
-            await self._store.set_finding(row.id, "dropped")
-
-    async def _reviewer(self) -> Reviewer:
-        """A reviewer one tier above the coder, reading the clone at its head. `head` checks
-        the clone first: the coder's session is closed now."""
-        run = self._run
-        head = await self._ws.head(run)
-        profile = self._job.settings.coder[reviewer_tier(run.tier_now)]
-        self._reviewer_actor = f"agent:{profile}"
-        reads = SourceReads(
-            {self._repo.name: (self._folder.repo, head)},
-            remotes={self._repo.name: normalize_remote(self._repo.url)},
-            read_chars=size_for(self._job.limits, "code-review", "read_chars", DEFAULT_READ_CHARS),
-        )
-        return Reviewer(
-            self._job.engine, profile, reads, brief=self._brief.text,
-            instructions=self._instructions, limits=limits_for(self._job.limits, "code-review"),
+        await add_reviewer_findings(
+            self._store, self._run.id, kept, dropped, head=head, round=self._rounds,
+            actor=self._reviewer_actor, clean=self._clean, stage="pre_pr",
         )  # fmt: skip
 
-    async def _lines(
-        self, findings: Sequence[NewFinding], head: str
-    ) -> Callable[[str, int], str | None]:
-        """`line_at` for the quote check: the files of `findings` read at `head` first."""
-        texts: dict[str, list[str]] = {}
-        for path in {f.path for f in findings if f.path}:
-            if (text := await self._ws.text_at(self._run, head, path)) is not None:
-                lines = text.split("\n")
-                texts[path] = lines[:-1] if lines[-1] == "" else lines
-
-        def line_at(path: str, n: int) -> str | None:
-            lines = texts.get(path, [])
-            return lines[n - 1] if 0 < n <= len(lines) else None
-
-        return line_at
+    async def _reviewer(self) -> Reviewer:
+        """A reviewer one tier above the coder. `head` checks the clone first: the coder's
+        session is closed now."""
+        run = self._run
+        reviewer, self._reviewer_actor = make_reviewer(
+            self._job, self._repo, run, await self._ws.head(run), brief=self._brief.text,
+            instructions=self._instructions,
+        )  # fmt: skip
+        return reviewer
 
     async def _due(self) -> list[FindingRow]:
         """The open Important findings that a round can take, when one can still start."""
@@ -470,6 +413,23 @@ class ReviewLoop:
 
     def _clean(self, text: str) -> str:
         return clean(text, self._hide, limit=None, prose=True)
+
+
+def make_reviewer(
+    job: Job, repo: RepoRow, run: DevRunRow, head: str, *, brief: str, instructions: str
+) -> tuple[Reviewer, str]:
+    """A reviewer one tier above the coder of `run`, reading its clone at `head`, and its actor."""
+    profile = job.settings.coder[reviewer_tier(run.tier_now)]
+    reads = SourceReads(
+        {repo.name: (job.workspaces.folder(run.id).repo, head)},
+        remotes={repo.name: normalize_remote(repo.url)},
+        read_chars=size_for(job.limits, "code-review", "read_chars", DEFAULT_READ_CHARS),
+    )
+    reviewer = Reviewer(
+        job.engine, profile, reads, brief=brief, instructions=instructions,
+        limits=limits_for(job.limits, "code-review"),
+    )  # fmt: skip
+    return reviewer, f"agent:{profile}"
 
 
 def _text(report: object) -> str:

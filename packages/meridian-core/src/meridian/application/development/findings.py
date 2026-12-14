@@ -1,21 +1,26 @@
-"""Findings by code (no git; only `sync_findings` reads and writes the store): a diff that weakens
-the repo's checks, the quote check of a reviewer finding against the head, the merge of findings
-at one place, and the sync of one check's findings with the store."""
+"""Findings by code: a diff that weakens the repo's checks, the quote check of a reviewer finding
+against the head, the merge of findings at one place, and the sync of one check's findings with
+the store. The parts of a fix round that both loops share (the loop before the PR and the PR
+poll): the weakened checks of a range of the clone and the record of the fix answers."""
 
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from fnmatch import fnmatch
 from typing import Literal
 from uuid import UUID
 
+from meridian.application.development.coding import FixOutcome
 from meridian.application.development.ports import (
     DevelopmentStore,
+    DevRunRow,
     FindingRow,
     FindingState,
+    NewEvent,
     NewFinding,
 )
+from meridian.application.development.workspace import Workspaces
 
 CONFIG_FILES: tuple[str, ...] = (
     "pyproject.toml", "ruff.toml", "setup.cfg", "tox.ini", ".coveragerc", "biome.json",
@@ -34,6 +39,7 @@ _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
 _TEST_FILE = re.compile(
     r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.(js|ts|tsx|jsx))$"
 )
+_DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
 #: A finding of code in these states is known: a later check never raises it again.
@@ -172,12 +178,52 @@ def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
     return list(out.values())
 
 
+async def lines_at(
+    workspaces: Workspaces, run: DevRunRow, findings: Sequence[NewFinding], head: str
+) -> Callable[[str, int], str | None]:
+    """`line_at` for the quote check: the files of `findings` read at `head` first."""
+    texts: dict[str, list[str]] = {}
+    for path in {f.path for f in findings if f.path}:
+        if (text := await workspaces.text_at(run, head, path)) is not None:
+            lines = text.split("\n")
+            texts[path] = lines[:-1] if lines[-1] == "" else lines
+
+    def line_at(path: str, n: int) -> str | None:
+        lines = texts.get(path, [])
+        return lines[n - 1] if 0 < n <= len(lines) else None
+
+    return line_at
+
+
+async def add_reviewer_findings(
+    store: DevelopmentStore, run_id: UUID, kept: Sequence[NewFinding],
+    dropped: Sequence[tuple[NewFinding, str]], *, head: str, round: int, actor: str,
+    clean: Callable[[str], str], stage: Literal["pre_pr", "pr"],
+) -> None:  # fmt: skip
+    """The reviewer's findings, cleaned; a dropped one is stored `dropped` with its reason."""
+    # a dropped finding's place is the agent's text, not a line of the clone
+    rows = [
+        *kept,
+        *(
+            replace(
+                f, path=f.path and clean(f.path), quote=f.quote and clean(f.quote),
+                detail={**f.detail, "dropped": clean(why)},
+            )
+            for f, why in dropped
+        ),
+    ]  # fmt: skip
+    rows = [replace(f, scenario=clean(f.scenario), why=clean(f.why)) for f in rows]
+    added = await store.add_findings(run_id, rows, round=round, sha=head, actor=actor, stage=stage)
+    for row in added[len(kept) :]:
+        await store.set_finding(row.id, "dropped")
+
+
 def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
     """A finding of code on a later head: its line moves, its quote (or first line) stays."""
     return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
 
 
-def _keyed[F: (NewFinding, FindingRow)](
+def keyed[F: (NewFinding, FindingRow)](
     findings: Sequence[F],
 ) -> list[tuple[tuple[object, ...], F]]:
     """Each finding with its key and its count among equal keys: two equal lines in one file
@@ -194,18 +240,73 @@ def _keyed[F: (NewFinding, FindingRow)](
 async def sync_findings(
     store: DevelopmentStore, run_id: UUID, found: Sequence[NewFinding],
     own: Callable[[str], bool], *, head: str, round: int, stage: Literal["pre_pr", "pr"],
-    actor: str = "meridian",
+    actor: str = "meridian", refresh: bool = False,
 ) -> tuple[list[NewFinding], set[UUID]]:  # fmt: skip
     """The findings of one check of code: an open one that the check no longer gives is fixed;
-    a known one is not added again. Returns the new ones and the ids of the rows it read."""
+    a known one is not added again (with `refresh`, an open one takes the check's new detail:
+    a job red again on a later head shows its new log). Returns the new ones and the ids of the
+    rows it read."""
     rows = [f for f in await store.findings(run_id) if own(f.source)]
-    now = {k for k, _ in _keyed(found)}
-    live = _keyed([f for f in rows if f.state in KNOWN])
+    now = dict(keyed(found))
+    live = keyed([f for f in rows if f.state in KNOWN])
     for k, f in live:
-        if f.state == "open" and k not in now:
+        if f.state != "open":
+            continue
+        if (n := now.get(k)) is None:
             await store.set_finding(f.id, "fixed", closed_sha=head)
+        # a log still missing after its one re-read stays as it is (no re-read loop)
+        elif (
+            refresh
+            and dict(n.detail) != dict(f.detail)
+            and not (f.detail.get("retried") and n.detail.get("log") == f.detail.get("log"))
+        ):
+            await store.set_finding_detail(f.id, n.detail)
     known = {k for k, _ in live}
-    new = [f for k, f in _keyed(found) if k not in known]
+    new = [f for k, f in keyed(found) if k not in known]
     if new:
         await store.add_findings(run_id, new, round=round, sha=head, actor=actor, stage=stage)
     return new, {f.id for f in rows}
+
+
+async def weakened_findings(
+    workspaces: Workspaces, run: DevRunRow, since: str, head: str
+) -> list[NewFinding]:
+    """The weakened checks of `since..head` in the clone of `run`."""
+    diff = await workspaces.diff0(run, since, head)
+    text_at: dict[tuple[_Side, str], str] = {}
+    for path in _DIFF_FILE.findall(diff):
+        if _is_config(path):
+            text_at[("base", path)] = await workspaces.text_at(run, since, path) or ""
+            text_at[("head", path)] = await workspaces.text_at(run, head, path) or ""
+    return weakened_checks(diff, text_at)
+
+
+async def record_answers(
+    store: DevelopmentStore, run_id: UUID, outcome: FixOutcome, todo: Sequence[FindingRow],
+    head: str, *, actor: str, round: int, clean: Callable[[str], str],
+    answer: Callable[[FindingRow, str], Awaitable[tuple[bool, str, str]]] | None,
+) -> set[UUID]:  # fmt: skip
+    """The events of the fix answers of `todo`. A dispute of a reviewer finding gets `answer`
+    (accepted, reason, the reviewer's actor); a dispute of a finding of code, or any dispute
+    with no `answer`, goes to the owner (`disputed`). Returns the fixed ids."""
+    rows, fixed = {f.id: f for f in todo}, set[UUID]()
+    for fid, (action, said) in outcome.answers.items():
+        if (f := rows.get(fid)) is None:
+            continue
+        text = clean(said)
+        detail: dict[str, object] = {"finding": str(fid), "round": round}
+        if action == "fixed":
+            fixed.add(fid)
+            await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
+            continue
+        await store.add_event(run_id, NewEvent(actor, "dispute", head, detail | {"evidence": text}))
+        if f.source != "reviewer" or answer is None:
+            await store.set_finding(fid, "disputed", dispute=text)
+            continue
+        accepted, reason, reviewer = await answer(f, text)
+        reason = clean(reason)
+        state: FindingState = "dispute_accepted" if accepted else "dispute_rejected"
+        await store.set_finding(fid, state, dispute=text, answer=reason)
+        said_back = detail | {"accepted": accepted, "reason": reason}
+        await store.add_event(run_id, NewEvent(reviewer, "dispute_answer", head, said_back))
+    return fixed

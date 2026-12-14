@@ -171,6 +171,9 @@ def test_tags() -> None:
     assert tag(run("fixing", rounds_pre=3, tier_now="complex")) == Tag(
         "work", "fixing", "round 3 of 5 · complex"
     )
+    # a round after the PR counts `rounds_post`, apart from the rounds before it
+    after = run("fixing", pr_number=7, rounds_pre=4, rounds_post=2, tier_now="complex")
+    assert tag(after) == Tag("work", "fixing", "round 2 of 5 after the PR · complex")
     assert tag(run("gate"), done=True) == Tag("work", "gate", "the checks and the scans")
     checking = Tag("work", "checking", "CI is running")
     assert tag(run("pr_open", pr_number=7)) == checking

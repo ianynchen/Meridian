@@ -119,6 +119,9 @@ class Workspaces:
             pre=pre,
         )
 
+    def _mirror(self, repo: RepoRow) -> Path:
+        return self._work_dir / "repos" / f"{repo.name}-{str(repo.id)[:8]}.git"
+
     async def _identity(self) -> tuple[str, str]:
         # work_dir is in no repository, so this reads the owner's global config
         self._work_dir.mkdir(parents=True, exist_ok=True)
@@ -159,7 +162,7 @@ class Workspaces:
             )
         hide = [repo.url] if repo.url.startswith("/") else []
         name, email = await self._identity()
-        bare = self._work_dir / "repos" / f"{repo.name}-{str(repo.id)[:8]}.git"
+        bare = self._mirror(repo)
         tmp = folder.root / "repo.tmp"
         bare_tmp = bare.with_name(bare.name + ".tmp")
         try:
@@ -218,7 +221,7 @@ class Workspaces:
         clone = self.folder(run.id).repo
         await self._check_clone(clone)
         hide = [repo.url] if repo.url.startswith("/") else []
-        bare = self._work_dir / "repos" / f"{repo.name}-{str(repo.id)[:8]}.git"
+        bare = self._mirror(repo)
         ref = f"refs/heads/{run.branch}"
         async with self._locks.setdefault(repo.id, asyncio.Lock()):
             await self._git(
@@ -257,7 +260,10 @@ class Workspaces:
             run.base_sha
             or (await self._git(repo, "merge-base", "HEAD", f"origin/{run.base_ref}")).strip()
         )
-        log = await self._git(repo, "log", "--reverse", "-z", "--format=%H%x1f%s", f"{base}..HEAD")
+        # the first parents: a base merge after the PR brings the base's commits, not the run's
+        log = await self._git(
+            repo, "log", "--first-parent", "--reverse", "-z", "--format=%H%x1f%s", f"{base}..HEAD"
+        )
         commits = tuple(
             (sha, subject)
             for sha, _, subject in (x.partition("\x1f") for x in log.split("\0") if x)
@@ -293,7 +299,7 @@ class Workspaces:
         `origin/<branch>`. The caller holds the repo's lock and has checked the clone."""
         clone = self.folder(run.id).repo
         hide = [repo.url] if repo.url.startswith("/") else []
-        bare = self._work_dir / "repos" / f"{repo.name}-{str(repo.id)[:8]}.git"
+        bare = self._mirror(repo)
         ref = f"refs/heads/{branch}"
         await self._git(
             bare, "fetch", "--quiet", "--no-tags", "--", repo.url, f"+{ref}:{ref}",
@@ -323,9 +329,10 @@ class Workspaces:
             head = await self.head(run)
         return head == sha
 
-    async def merge_base(self, run: DevRunRow, repo: RepoRow) -> list[str]:
+    async def merge_base(self, run: DevRunRow, repo: RepoRow, *, keep: bool = False) -> list[str]:
         """Merge `origin/<base>` into the branch. `[]` when the merge is made or not needed; on a
-        conflict, the sorted conflicted paths, after `git merge --abort`."""
+        conflict, the sorted conflicted paths, after `git merge --abort` (with `keep`, the merge
+        stays in progress)."""
         clone = self.folder(run.id).repo
         await self._check_clone(clone)
         async with self._locks.setdefault(repo.id, asyncio.Lock()):
@@ -340,9 +347,51 @@ class Workspaces:
                 files = sorted(x for x in out.split("\0") if x)
                 if not files:  # a failure that is no conflict
                     raise
-                await self._git(clone, "merge", "--abort")
+                if not keep:
+                    await self._git(clone, "merge", "--abort")
                 return files
         return []
+
+    async def reset(self, run: DevRunRow, repo: RepoRow, sha: str) -> str:
+        """Put the clone on the PR head `sha`: end a merge in progress, then, when HEAD is not
+        `sha` or the tree has changes, `reset --hard` and remove the untracked files. Returns the
+        tip of the branch that the fetch brought. A `sha` that the fetch does not bring raises
+        GitError."""
+        clone = self.folder(run.id).repo
+        await self._check_clone(clone)
+        async with self._locks.setdefault(repo.id, asyncio.Lock()):
+            await self._bring(run, repo, run.branch)
+            ref = f"refs/heads/{run.branch}"
+            tip = (await self._git(self._mirror(repo), "rev-parse", ref, bare=True)).strip()
+        await self._git(clone, "cat-file", "-e", f"{sha}^{{commit}}")
+        await self.abort_merge(run)
+        status = await self._git(clone, "status", "--porcelain", "--ignore-submodules=all")
+        if await self.head(run) != sha or status.strip():
+            await self._git(clone, "reset", "--quiet", "--hard", sha)
+            await self._git(clone, "clean", "--quiet", "-fd")
+        return tip
+
+    async def merging(self, run: DevRunRow) -> bool:
+        clone = self.folder(run.id).repo
+        await self._check_clone(clone)
+        return (clone / ".git" / "MERGE_HEAD").exists()
+
+    async def abort_merge(self, run: DevRunRow) -> None:
+        if await self.merging(run):
+            await self._git(self.folder(run.id).repo, "merge", "--abort")
+
+    async def fork(self, run: DevRunRow, repo: RepoRow) -> str:
+        """The start of the run's own change: the merge base of HEAD and the base branch, read
+        from the mirror (the clone's `origin/` refs are the agent's to write)."""
+        clone = self.folder(run.id).repo
+        await self._check_clone(clone)
+        bare = self._mirror(repo)
+        async with self._locks.setdefault(repo.id, asyncio.Lock()):
+            ref = f"refs/heads/{run.base_ref}"
+            base = (await self._git(bare, "rev-parse", ref, bare=True)).strip()
+            # another run of the repo can have moved the mirror's base past what this clone holds
+            await self._git(clone, "fetch", "--quiet", "--no-tags", "--", str(bare), base)
+        return (await self._git(clone, "merge-base", base, "HEAD")).strip()
 
     async def uses_gradle(self, run: DevRunRow) -> bool:
         """Gradle needs local binding for its file locks. Only a repo with Gradle at the root of
