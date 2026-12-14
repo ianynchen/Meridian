@@ -9,7 +9,7 @@ import logging
 import os
 import shutil
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -24,7 +24,7 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.brief import brief_parts, record, render_brief
+from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
 from meridian.application.development.ports import (
     CAP,
     DevelopmentStore,
@@ -103,6 +103,7 @@ class Brief:
     proof: str
     checks: list[str]
     files: dict[str, str]
+    builds: dict[str, str] = field(default_factory=dict)  # built id -> its TDD section
 
 
 @dataclass(frozen=True)
@@ -439,6 +440,7 @@ class CodingRun:
         return Brief(
             order, render_brief(order, parts), "\n\n".join(parts["Proof"]), checks,
             record(self._declaration, titles, ancestors),
+            built_sections(self._declaration, order, ancestors),
         )  # fmt: skip
 
     async def _files(self) -> tuple[list[str], str]:

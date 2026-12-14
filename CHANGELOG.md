@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The PR review (MERIDIAN-174). Each PR gets one review before its first fix round. A `pr_open`
+  run with no review takes a free slot first (before fix rounds, `coded` and `waiting` runs) and
+  goes to the new state `pr_review`. Code picks the lenses (`correctness` and `spec` always;
+  `security`, `data` and `concurrency` by patterns over the changed files, the changed lines and
+  the work order items). The lenses run at the same time. Code checks each finding, then one
+  verifier keeps or drops it, sets its severity and groups duplicates. Findings have the source
+  `reviewer:<lens>` and the stage `pr`. Important findings start fix rounds; Pre-existing ones
+  never do and never count in the verdict. The verdict stays `checking` ("The PR review has not
+  run yet") until the review ran; a failed review is the first reason of the verdict ("The PR
+  review failed: <reason>") and is tried again on a new head only. The re-review of each fix
+  round checks the open lens findings. A dispute of a lens finding goes to that lens. A restart
+  runs an interrupted review again. Migration 0043 adds `pr_review_sha` to `dev_run` and
+  `pr_review` to the state check.
 - The loop after the PR (MERIDIAN-173). The coding agent now fixes red CI and a conflict on an
   open PR. A `pr_open` run with the verdict `has_issues` on its head and an open Important
   finding (stage `pr`) takes a free slot before `coded` and `waiting` runs, and goes to

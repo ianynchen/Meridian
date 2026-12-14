@@ -26,6 +26,7 @@ from test_development_service import (  # noqa: F401
     make,
     ready,
     remotes,
+    reviewed_prs,
     run_of,
     run_wave,
     settings,
@@ -589,3 +590,26 @@ async def test_a_head_the_owner_moved_before_the_round_ends_it_with_no_session(
     )  # fmt: skip
     assert await world.events("failed") == [] and await world.events("push") == []
     assert world.remote_head(run.branch) == owner
+
+
+async def test_the_re_review_checks_the_open_lens_findings(world: World) -> None:
+    seen: list[str] = []
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "re_review":
+            return None
+        seen.extend(IDS.findall(ask.prompt))
+        return {
+            "verdicts": [{"id": i, "verdict": "addressed", "note": "fixed"} for i in seen],
+            "new": [],
+        }
+
+    world.engine.reviews[W1] = reviews
+    lens = NewFinding("reviewer:security", "important", "SQL is built from input")
+    old = NewFinding("reviewer:security", "pre_existing", "an old risk")
+    run = await world.due(RED, lens, old)
+    await world.drive(run)
+    [sec, older] = sorted(await world.findings("reviewer:security"), key=lambda f: f.severity)
+    assert (sec.severity, sec.state) == ("important", "fixed")
+    assert (older.severity, older.state) == ("pre_existing", "open")
+    assert str(sec.id) in seen and str(older.id) not in seen

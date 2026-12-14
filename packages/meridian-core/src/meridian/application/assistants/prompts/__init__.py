@@ -764,6 +764,39 @@ def dispute_answer_prompt(
     )
 
 
+def pr_review_system() -> str:
+    """The system prompt of a lens of the pull request review and of its dispute answer."""
+    return _text("pr-review-system.md")
+
+
+def pr_lens(name: str) -> str:
+    """The focus of one lens: the body of `pr-lens-<name>.md`."""
+    return _text(f"pr-lens-{name}.md")
+
+
+def pr_review_prompt(
+    lens: str, sources: str, brief: str, instructions: str, package: str, pr_text: str
+) -> str:
+    """The first prompt of a lens."""
+    return Template(_text("pr-review.md")).substitute(
+        lens=lens, sources=sources, brief=brief, instructions=instructions, package=package,
+        pr_text=pr_text,
+    )  # fmt: skip
+
+
+def verify_system() -> str:
+    """The verify verb's system prompt."""
+    return _text("verify-system.md")
+
+
+def verify_prompt(sources: str, brief: str, instructions: str, package: str, findings: str) -> str:
+    """The first prompt of the verifier."""
+    return Template(_text("verify.md")).substitute(
+        sources=sources, brief=brief, instructions=instructions, package=package,
+        findings=findings,
+    )  # fmt: skip
+
+
 def code_fix_prompt(round: int, cap: int, findings: str) -> str:
     """The prompt of a fix turn in the coding session."""
     return Template(_text("code-fix.md")).substitute(round=round, cap=cap, findings=findings)

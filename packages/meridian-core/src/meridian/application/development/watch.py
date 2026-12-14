@@ -193,7 +193,14 @@ class PrWatch:
         raw = report.get("tests")
         tests = [t for t in raw if isinstance(t, Mapping)] if isinstance(raw, list) else []
         present = {p for p in test_paths(report) if await self._ws.has_file(run, p, ref=head)}
+        failed = [
+            str(e.detail.get("reason", ""))
+            for e in events
+            if e.kind == "failed" and e.sha == head and e.detail.get("pr_review")
+        ]
         decision = decide(
+            reviewed=run.pr_review_sha is not None,
+            review_failed=failed[-1] if failed else None,
             ci=ci,
             gate_passed=any(e.kind == "gate" and e.sha == head for e in events),
             findings=findings,

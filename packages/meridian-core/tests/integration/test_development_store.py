@@ -313,6 +313,7 @@ async def test_each_active_state_holds_a_slot_and_is_interrupted(
     assert await meridian_store.change_run(
         pr.id, "interrupted", "pr_open", NewEvent("meridian", "pr_opened"),
         rounds_pre=2, reviewed_sha="r1", pr_number=7, pr_url="https://x/7",
+        pr_review_sha="h1",
     )  # fmt: skip
     row = await meridian_store.dev_run(pr.id)
     assert row is not None
@@ -481,12 +482,62 @@ async def test_migration_0042_rolls_back_and_applies_again(
     assert await meridian_store.change_run(one.id, "waiting", "waiting", None, rounds_post=1)
 
 
+def _migrate_0043(store: MeridianStore, action: str) -> None:
+    backend = get_backend(_yoyo_uri(store._dsn, store.schema_name))
+    last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0043-dev-pr-review")
+    with backend.lock():
+        if action == "rollback":
+            backend.rollback_migrations(backend.to_rollback(last))
+        else:
+            backend.apply_migrations(backend.to_apply(last))
+
+
+async def test_pr_review_sha_round_trips(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert run.pr_review_sha is None
+    assert await meridian_store.change_run(run.id, "waiting", "pr_open", None)
+    assert await meridian_store.change_run(run.id, "pr_open", "pr_review", None)
+    assert await meridian_store.change_run(
+        run.id, "pr_review", "pr_open", None, pr_review_sha="abc"
+    )
+    got = await meridian_store.dev_run(run.id)
+    assert got is not None and (got.state, got.pr_review_sha) == ("pr_open", "abc")
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0043_refuses_rollback_while_a_run_is_in_pr_review(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [one] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert await meridian_store.change_run(one.id, "waiting", "pr_review", None)
+    with pytest.raises(Exception, match="pr_review"):
+        await asyncio.to_thread(_migrate_0043, meridian_store, "rollback")
+    assert await meridian_store.change_run(one.id, "pr_review", "closed", None)
+    await asyncio.to_thread(_migrate_0043, meridian_store, "rollback")
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0043_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [one] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await asyncio.to_thread(_migrate_0043, meridian_store, "rollback")
+    with pytest.raises(UndefinedColumn):  # the select list names the dropped column
+        await meridian_store.dev_run(one.id)
+    with pytest.raises(CheckViolation):  # the old CHECK is back
+        await meridian_store.change_run(one.id, "waiting", "pr_review", None)
+    await asyncio.to_thread(_migrate_0043, meridian_store, "apply")
+    assert await meridian_store.change_run(one.id, "waiting", "pr_review", None)
+
+
 async def pr_open(
     store: MeridianStore, tdd_id: UUID, work_order: str = "WO-1", *, repo_id: UUID | None = None,
     verdict: str = "has_issues", verdict_sha: str = "h1", rounds_post: int = 0,
     finding: tuple[Severity, Literal["pre_pr", "pr"]] | None = ("important", "pr"),
+    pr_review_sha: str | None = "h1",
 ) -> UUID:  # fmt: skip
-    """A run with an open PR at head `h1`, and (severity, stage) of one open finding."""
+    """A run with an open PR at head `h1` (reviewed unless `pr_review_sha` is None), and
+    (severity, stage) of one open finding."""
     one = new_run(work_order)
     if repo_id is not None:
         one = replace(one, repo_id=repo_id)
@@ -494,6 +545,7 @@ async def pr_open(
     assert await store.change_run(
         run.id, "waiting", "pr_open", None, pr_number=7, head_sha="h1",
         verdict=verdict, verdict_sha=verdict_sha, rounds_post=rounds_post,
+        pr_review_sha=pr_review_sha,
     )  # fmt: skip
     if finding is not None:
         severity, stage = finding
@@ -651,3 +703,95 @@ async def test_a_restart_puts_a_fixing_pr_run_back_to_polling(
     )  # fmt: skip
     other = await meridian_store.dev_run(plain.id)
     assert other is not None and (other.state, other.stop_reason) == ("interrupted", "restart")
+
+
+def failed_review(sha: str = "h1") -> NewEvent:
+    return NewEvent("meridian", "failed", sha, {"pr_review": True, "reason": "no answer"})
+
+
+async def test_a_pr_open_run_with_no_pr_review_is_taken_first(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    fix = await pr_open(meridian_store, tdd_id, "WO-1")
+    # CI failed on the PR (has_issues, an open Important finding) before the review had a slot
+    review = await pr_open(meridian_store, tdd_id, "WO-2", pr_review_sha=None)
+    _, coded = await meridian_store.start_development(tdd_id, 1, [new_run("WO-3"), new_run("WO-4")])
+    assert await meridian_store.change_run(coded.id, "waiting", "coded", None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (
+        review,
+        "pr_review",
+        0,
+    )
+    assert await meridian_store.change_run(review, "pr_review", "pr_open", None, pr_review_sha="h1")
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (fix, "fixing")
+
+
+async def test_a_failed_pr_review_on_the_head_is_not_taken_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, finding=None, pr_review_sha=None)
+    assert await meridian_store.take_waiting(1) is not None
+    assert await meridian_store.change_run(run, "pr_review", "pr_open", failed_review())
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_failed_pr_review_on_an_old_head_does_not_block_the_new_head(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, finding=None, pr_review_sha=None)
+    await meridian_store.add_event(run, failed_review("h0"))
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (run, "pr_review")
+
+
+async def test_a_reviewed_run_is_not_taken_for_a_review(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await pr_open(meridian_store, tdd_id, finding=None, pr_review_sha="h0")
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_run_whose_review_failed_on_its_head_goes_to_fixing_for_a_due_round(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, pr_review_sha=None)
+    await meridian_store.add_event(run, failed_review())
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 1)
+
+
+async def test_a_failed_pr_review_does_not_block_the_gate_only_pass(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo = await no_ci_repo(meridian_store)
+    run = await pr_open(meridian_store, tdd_id, repo_id=repo, finding=None)
+    await meridian_store.add_event(run, failed_review())
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 0)
+
+
+async def test_the_slot_limit_holds_for_a_pr_review(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await pr_open(meridian_store, tdd_id, "WO-1", finding=None, pr_review_sha=None)
+    await pr_open(meridian_store, tdd_id, "WO-2", finding=None, pr_review_sha=None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and taken.state == "pr_review"
+    assert await meridian_store.take_waiting(1) is None  # the review holds the slot
+    assert await meridian_store.take_waiting(2) is not None
+
+
+async def test_a_restart_puts_a_pr_review_run_back_to_pr_open(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, finding=None, pr_review_sha=None)
+    assert await meridian_store.take_waiting(1) is not None
+    assert await meridian_store.interrupt_runs("restart") == 1
+    got = await meridian_store.dev_run(run)
+    assert got is not None and (got.state, got.stop_reason, got.ended_at) == ("pr_open", None, None)
+    assert got.pr_review_sha is None
+    assert [(e.kind, e.detail) for e in await meridian_store.dev_events(run)][-1] == (
+        "interrupted", {"reason": "restart"}
+    )  # fmt: skip

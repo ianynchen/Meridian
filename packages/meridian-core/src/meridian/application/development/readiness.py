@@ -186,13 +186,16 @@ def tag(
         return Tag("work", "fixing", f"round {run.rounds_pre} of {CAP} · {run.tier_now}")
     if state == "gate":
         return Tag("work", "gate", "the checks and the scans")
+    if state == "pr_review":
+        return Tag("work", "PR review", run.tier_now)
     if state == "pr_open":
         if run.verdict == "passes":
             return Tag("you", "passes", "ready to merge")
         if run.verdict == "has_issues":
             first = run.verdict_reasons[0]["text"] if run.verdict_reasons else None
             return Tag("you", "has issues", first)
-        return Tag("work", "checking", "CI is running")
+        first = run.verdict_reasons[0]["text"] if run.verdict_reasons else "CI is running"
+        return Tag("work", "checking", first)
     if state in ("stopped", "failed", "interrupted"):
         return Tag("you", run.state, run.error if state == "failed" else run.stop_reason)
     return Tag("none", run.state)

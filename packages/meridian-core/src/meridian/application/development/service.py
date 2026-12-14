@@ -46,6 +46,7 @@ from meridian.application.development.ports import (
     RunState,
 )
 from meridian.application.development.prfix import PrFixLoop
+from meridian.application.development.prreview import PrReview
 from meridian.application.development.readiness import (
     NOT_SET_UP,
     Order,
@@ -678,14 +679,16 @@ class DevelopmentService:
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
         """By the state that `take_waiting` gave: `review` goes through the review loop,
-        `fixing` with a PR through one fix round, `coding` through the coding session. Each end
-        frees the slot."""
+        `fixing` with a PR through one fix round, `pr_review` through the PR review, `coding`
+        through the coding session. Each end frees the slot."""
         try:
             if run.state == "fixing" and run.pr_number is not None:
                 await self._fix(run, job)
             elif run.state == "review":
                 if (end := await self._review(run, job)) is not None:
                     await _whole(self._close(run, job, end))
+            elif run.state == "pr_review":
+                await self._review_pr(run, job)
             elif (outcome := await self._code(run, job)) is not None:
                 await _whole(self._settle(run, job, outcome))
         finally:
@@ -729,6 +732,20 @@ class DevelopmentService:
             await loop.drive()
         except RunGone:
             logger.warning("fix run %s changed state: it ends here", run.id)
+
+    async def _review_pr(self, run: DevRunRow, job: Job) -> None:
+        """The PR review; each of its ends, also a failure, puts the run back in `pr_open`."""
+
+        async def repo() -> RepoRow:
+            return _repo_of(await self._tickets.read(run.tdd_id), run)
+
+        review = PrReview(
+            self._store, self._authoring, self._declaration, run, repo, job, self._host_of
+        )
+        try:
+            await review.drive()
+        except RunGone:
+            logger.warning("PR review run %s changed state: it ends here", run.id)
 
     async def _link(self, run: DevRunRow) -> str:
         """The Plans page of the run's project: the root document above its TDD."""

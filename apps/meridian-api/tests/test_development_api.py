@@ -244,3 +244,19 @@ def test_a_pr_open_run_gives_its_pr_url() -> None:
     view = DevelopmentView(StartButton(1, True, None), 1, False, 0, 0, 1, (row,))
     out = DevelopmentOut.model_validate(view, from_attributes=True)
     assert out.runs[0].pr_url == "https://github.com/acme/api/pull/7"
+
+
+def test_the_api_state_holds_every_run_state() -> None:
+    from typing import get_args
+
+    from meridian.adapters.api.schemas import DevelopmentRunOut
+    from meridian.application.development.ports import RunState
+
+    api = get_args(
+        next(
+            a
+            for a in get_args(DevelopmentRunOut.model_fields["state"].annotation)
+            if a is not type(None)
+        )
+    )
+    assert set(api) == set(get_args(RunState))

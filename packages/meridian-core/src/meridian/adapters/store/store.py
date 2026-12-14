@@ -149,12 +149,22 @@ def _due_finding(run: str) -> str:
     )
 
 
+def _due_review(run: str) -> str:
+    """`run` (an alias of `dev_run`) is due for its one PR review: an open PR, no review yet, and
+    no failed review on its head."""
+    return (
+        f"({run}.state = 'pr_open' AND {run}.pr_number IS NOT NULL AND {run}.pr_review_sha IS NULL"
+        f" AND NOT EXISTS (SELECT 1 FROM {{s}}.dev_event WHERE run_id = {run}.id AND kind = 'failed'"
+        f" AND sha = {run}.head_sha AND detail->>'pr_review' IS NOT NULL))"
+    )
+
+
 _DEV_RUN = (
     "id, tdd_id, plan_id, plan_revision_id, component, work_order, title, repo_id, branch,"
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
     " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
-    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr"
+    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr, pr_review_sha"
 )
 _FINDING = (
     "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
@@ -167,7 +177,7 @@ _RUN_FIELDS = frozenset(
         "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
         "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
-        "rounds_post", "tier_pr",
+        "rounds_post", "tier_pr", "pr_review_sha",
     }
 )  # fmt: skip
 
@@ -1443,15 +1453,18 @@ class MeridianStore:
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
             )
-            # A due PR run, then a coded run, then a waiting one: the nearer a run is to done,
-            # the sooner it frees its slot. The PR run's round counts in this same UPDATE; a due
-            # finding always makes a round (under `CAP`), the gate-only pass needs none.
+            # A PR review, a due PR run, a coded run, then a waiting one: the nearer a run is to
+            # done, the sooner it frees its slot. The PR run's round counts in this same UPDATE;
+            # a due finding always makes a round (under `CAP`), the gate-only pass and the PR
+            # review need none.
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.dev_run d SET started_at = COALESCE(started_at, now()),"
-                    " state = CASE state WHEN 'pr_open' THEN 'fixing' WHEN 'coded' THEN 'review'"
-                    " ELSE 'coding' END,"
+                    " state = CASE d.state WHEN 'pr_open' THEN CASE WHEN"
+                    f" {_due_review('d')} THEN 'pr_review' ELSE 'fixing' END"
+                    " WHEN 'coded' THEN 'review' ELSE 'coding' END,"
                     " rounds_post = rounds_post + CASE WHEN d.state = 'pr_open'"
+                    f" AND NOT {_due_review('d')}"
                     f" AND d.rounds_post < %s AND {_due_finding('d')} THEN 1 ELSE 0 END"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
                     " WHERE NOT q.paused AND (r.state = ANY(%s) OR r.state = 'pr_open'"
@@ -1462,10 +1475,13 @@ class MeridianStore:
                     " WHERE id = r.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
                     " FROM {s}.dev_event WHERE run_id = r.id AND sha = r.head_sha AND (kind = 'gate'"
                     # a failed gate-only pass (no round) is tried once for each head
-                    " OR kind = 'failed' AND detail->>'round' IS NULL))))"
+                    " OR kind = 'failed' AND detail->>'round' IS NULL"
+                    " AND detail->>'pr_review' IS NULL)))"
+                    f" OR {_due_review('r')})"
                     " AND (SELECT count(*) FROM {s}.dev_run"
                     " WHERE state = ANY(%s)) < %s"
-                    " ORDER BY CASE r.state WHEN 'pr_open' THEN 0 WHEN 'coded' THEN 1 ELSE 2 END,"
+                    f" ORDER BY CASE WHEN {_due_review('r')} THEN 0 WHEN r.state = 'pr_open' THEN 1"
+                    " WHEN r.state = 'coded' THEN 2 ELSE 3 END,"
                     " r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
@@ -1525,7 +1541,8 @@ class MeridianStore:
             return [DevEventRow(**r) for r in await cur.fetchall()]
 
     async def interrupt_runs(self, reason: str) -> int:
-        keep = "state = 'fixing' AND pr_number IS NOT NULL"  # a round after the PR: back to polling
+        # a round or a review after the PR: back to polling
+        keep = "(state = 'fixing' AND pr_number IS NOT NULL OR state = 'pr_review')"
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(

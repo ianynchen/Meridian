@@ -11,6 +11,7 @@ OWN_STATUS = "meridian/review"
 MARK = "<!-- meridian-verdict -->"
 LOG_LINES = 80
 LOG_CHARS = 6000
+REVIEW_PENDING = "The PR review has not run yet"
 GOOD = {"success", "neutral", "skipped"}
 
 
@@ -56,15 +57,21 @@ def decide(
     present: Collection[str],
     mergeable: bool | None,
     mergeable_state: str,
+    reviewed: bool,
+    review_failed: str | None,
 ) -> Decision:
-    if (ci is not None and ci.result == "running") or mergeable is None:
-        return Decision("checking", [])
     reasons: list[dict[str, str]] = []
 
     def add(kind: str, text: str) -> None:
         if not any(r["text"] == text for r in reasons):
             reasons.append({"kind": kind, "text": text})
 
+    if not reviewed:  # the review rules come before the CI wait
+        if review_failed is None:
+            return Decision("checking", [{"kind": "review", "text": REVIEW_PENDING}])
+        add("review", f"The PR review failed: {review_failed}")
+    if (ci is not None and ci.result == "running") or mergeable is None:
+        return Decision("checking", reasons)
     if ci is None:
         if not gate_passed:
             add("ci", "The gate has not passed on the head")
@@ -90,7 +97,7 @@ def decide(
 
 def status_of(d: Decision) -> tuple[str, str]:
     if d.value == "checking":
-        return "pending", "CI is running"
+        return "pending", d.reasons[0]["text"][:140] if d.reasons else "CI is running"
     if d.value == "passes":
         return "success", "Passes: ready to merge"
     return "failure", d.reasons[0]["text"][:140]

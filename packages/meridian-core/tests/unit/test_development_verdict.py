@@ -52,6 +52,8 @@ def go(**kw):
         "present": {"t.py"},
         "mergeable": True,
         "mergeable_state": "clean",
+        "reviewed": True,
+        "review_failed": None,
     }
     return decide(**{**args, **kw})
 
@@ -134,3 +136,37 @@ def test_log_tail():
     text = "\n".join(str(i) for i in range(100))
     assert log_tail(text).splitlines() == [str(i) for i in range(20, 100)]
     assert len(log_tail("x" * 10000)) == 6000
+
+
+NOT_YET = {"kind": "review", "text": "The PR review has not run yet"}
+
+
+def test_not_reviewed_is_checking_with_the_review_reason():
+    assert go(reviewed=False) == Decision("checking", [NOT_YET])
+    assert go(reviewed=False, ci=Ci("running", ())) == Decision("checking", [NOT_YET])
+    assert go(reviewed=False, mergeable=None).reasons == [NOT_YET]
+
+
+def test_a_failed_review_is_the_first_reason_of_has_issues():
+    failed = {"kind": "review", "text": "The PR review failed: lens timed out"}
+    d = go(reviewed=False, review_failed="lens timed out", ci=Ci("red", ("a",)))
+    assert d.value == "has_issues"
+    assert d.reasons == [failed, {"kind": "ci", "text": "CI failed on the head: a"}]
+    assert go(reviewed=False, review_failed="lens timed out") == Decision("has_issues", [failed])
+
+
+def test_a_failed_review_while_ci_runs_is_checking_with_its_reason():
+    d = go(reviewed=False, review_failed="x", ci=Ci("running", ()))
+    assert d == Decision("checking", [{"kind": "review", "text": "The PR review failed: x"}])
+
+
+def test_reviewed_keeps_the_155_rules():
+    assert go(reviewed=True, review_failed="ignored") == Decision("passes", [])
+    assert go(reviewed=True, ci=Ci("running", ())) == Decision("checking", [])
+
+
+def test_status_of_a_checking_verdict_with_a_reason_gives_its_text():
+    assert status_of(Decision("checking", [NOT_YET])) == (
+        "pending",
+        "The PR review has not run yet",
+    )

@@ -35,10 +35,17 @@ from meridian.application.development.ports import (
     NewFinding,
     PullRequest,
     PullState,
+    PullText,
 )
 from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import FIX_SCHEMA, SCHEMA
-from meridian.application.development.review import RE_REVIEW_SCHEMA, REVIEW_SCHEMA, findings_text
+from meridian.application.development.review import (
+    LENS_SCHEMA,
+    RE_REVIEW_SCHEMA,
+    REVIEW_SCHEMA,
+    VERIFY_SCHEMA,
+    findings_text,
+)
 from meridian.application.development.service import (
     CLOSE_PR,
     DevelopmentLocked,
@@ -52,6 +59,25 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService, Tag
 from meridian.application.tickets.service import TicketService
+
+
+@pytest.fixture(autouse=True)
+def reviewed_prs(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """The PRs of these tests were reviewed already: a run that comes to `pr_open` carries a
+    `pr_review_sha`, so the taker never gives it to a PR review. `@pytest.mark.unreviewed`
+    turns it off."""
+    if request.node.get_closest_marker("unreviewed"):
+        return
+    change_run = MeridianStore.change_run
+
+    async def reviewed(self: MeridianStore, run_id: UUID, expect: Any, state: Any,
+                       event: Any, **fields: object) -> bool:  # fmt: skip
+        if state == "pr_open" and expect not in ("pr_open", "pr_review"):
+            fields.setdefault("pr_review_sha", "reviewed")
+        return await change_run(self, run_id, expect, state, event, **fields)
+
+    monkeypatch.setattr(MeridianStore, "change_run", reviewed)
+
 
 BUILT = Tag("work", "coded", "waits for a slot for the review")
 LIMITS = {"code": Limits(time_cap_seconds=60.0, tool_calls=400, max_attempts=3)}
@@ -163,13 +189,14 @@ class FakeSession:
 
 @dataclass
 class Ask:
-    """One reviewer turn: `kind` is "review", "re_review" or "answer"."""
+    """One reviewer turn: `kind` is "review", "re_review", "lens", "verify" or "answer"."""
 
     kind: str
     wo: str
     profile: str
     prompt: str
     clone: Path
+    system: str = ""
 
     @property
     def ids(self) -> list[str]:
@@ -180,7 +207,8 @@ class Ask:
         return (self.clone / path).read_text().splitlines()[n - 1]
 
 
-type Reviewing = Callable[[Ask], Awaitable[dict[str, object] | None]]
+#: The output of the turn; an `EngineTurn` is the turn itself (a turn with no output).
+type Reviewing = Callable[[Ask], Awaitable[dict[str, object] | EngineTurn | None]]
 
 
 async def clean_review(ask: Ask) -> dict[str, object] | None:
@@ -194,6 +222,10 @@ def default_review(ask: Ask) -> dict[str, object]:
     if ask.kind == "re_review":
         verdicts = [{"id": i, "verdict": "addressed", "note": "gone"} for i in ask.ids]
         return {"verdicts": verdicts, "new": []}
+    if ask.kind == "lens":
+        return {"findings": [], "unchecked": []}
+    if ask.kind == "verify":
+        return {"entries": [], "duplicates": []}
     return {"decision": "keep", "reason": "the defect stands"}
 
 
@@ -204,8 +236,11 @@ class ReviewSession:
         schema = kw["output_schema"]
         self.kind = (
             "review" if schema is REVIEW_SCHEMA
-            else "re_review" if schema is RE_REVIEW_SCHEMA else "answer"
+            else "re_review" if schema is RE_REVIEW_SCHEMA
+            else "lens" if schema is LENS_SCHEMA
+            else "verify" if schema is VERIFY_SCHEMA else "answer"
         )  # fmt: skip
+        self.system = str(kw["system_prompt"])
         tools = kw["tools"]
         assert isinstance(tools, list) and kw.get("workspace") is None
         [(clone, _)] = tools[0].handler.__self__.sources.values()
@@ -213,11 +248,14 @@ class ReviewSession:
         self.wo = (self.clone.parent / "brief.md").read_text().split(":", 1)[0][2:]
         self.engine = engine
         self.closed = False
+        engine.reviewers.append(self)
 
     async def turn(self, prompt: str) -> EngineTurn:
-        ask = Ask(self.kind, self.wo, self.profile, prompt, self.clone)
+        ask = Ask(self.kind, self.wo, self.profile, prompt, self.clone, self.system)
         self.engine.asks.append(ask)
         out = await self.engine.reviews.get(self.wo, clean_review)(ask)
+        if isinstance(out, EngineTurn):
+            return out
         return EngineTurn(True, out or default_review(ask), None, {"input_tokens": 5})
 
     async def close(self) -> None:
@@ -233,6 +271,7 @@ class FakeEngine:
     opened: list[dict[str, object]] = field(default_factory=list)
     sessions: list[FakeSession] = field(default_factory=list)
     asks: list[Ask] = field(default_factory=list)
+    reviewers: list[ReviewSession] = field(default_factory=list)
     fail: Exception | None = None
 
     async def open_session(self, **kw: object) -> FakeSession | ReviewSession:
@@ -343,6 +382,9 @@ class Host:
         if number in self.broken:
             raise RuntimeError("GitHub answered 502")
         return self.states[number]  # a PR with no script: KeyError, logged by the poll
+
+    async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
+        return PullText("", "", [])
 
     async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
         return self.ci.get(sha, [])
@@ -1635,6 +1677,43 @@ async def test_a_clean_review_goes_through_the_gate_to_an_open_pr(
     [row] = [r for r in view.runs if r.work_order == W1]
     assert (row.tag, row.pr_url) == (Tag("work", "checking", "CI is running"), pull.url)
     assert view.running == 0
+
+
+@pytest.mark.unreviewed
+async def test_the_unreviewed_mark_gives_the_pr_to_the_pr_review(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+) -> None:  # fmt: skip
+    seen: list[tuple[str, str | None]] = []
+
+    async def lens(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "lens":
+            run = await run_of(meridian_store, ready.tdd, W1)
+            seen.append((run.state, run.pr_review_sha))
+        return None
+
+    engine.reviews[W1] = lens
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    # the PR opened with no review set: the taker gave it to the PR review, which set it
+    assert seen and set(seen) == {("pr_review", None)}
+    assert run.pr_number is not None and run.pr_review_sha == run.head_sha
+
+
+@pytest.mark.unreviewed
+async def test_a_pr_review_run_goes_through_pr_review(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.pr_review_sha) == ("pr_open", run.head_sha)
+    assert engine.of_kind(W1) == ["review", "lens", "lens", "lens"]
+    [review] = [
+        e for e in await meridian_store.dev_events(run.id)
+        if e.kind == "review" and e.detail.get("stage") == "pr"
+    ]  # fmt: skip
+    assert review.sha == run.head_sha
+    assert review.detail["lenses"] == ["correctness", "spec", "security"]
+    assert (await view_of(dev, ready.tdd)).running == 0  # the slot is free
 
 
 async def test_an_important_finding_starts_a_round_and_the_re_review_closes_it(

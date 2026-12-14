@@ -58,9 +58,11 @@ const POLLED = new Set([
   "review",
   "fixing",
   "gate",
+  "pr_review",
 ]);
 
-/** The page reads the view again while a run codes, waits, is reviewed, fixes or is in the gate. */
+/** The page reads the view again while a run codes, waits, is reviewed, fixes, is in the gate or
+ * is in the PR review. */
 export function polls(v: View | null): boolean {
   return !!v?.runs.some((r) => POLLED.has(r.state ?? ""));
 }
@@ -99,7 +101,9 @@ export function gapHref(r: Row): string | null {
     : null;
 }
 
-/** The PR of an open run. */
+/** The PR of an open run, or of one in its PR review. */
 export function prHref(r: Row): string | null {
-  return r.state === "pr_open" ? (r.pr_url ?? null) : null;
+  return r.state === "pr_open" || r.state === "pr_review"
+    ? (r.pr_url ?? null)
+    : null;
 }

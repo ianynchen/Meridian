@@ -159,3 +159,24 @@ async def test_sync_refresh_keeps_a_retried_log_that_is_still_missing(
     )
     [row] = await rows(meridian_store, run_id)
     assert row.detail == {**missing, "retried": True}
+
+
+async def test_a_dispute_of_a_lens_finding_goes_to_the_answer(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    [f] = await meridian_store.add_findings(
+        run_id, [NewFinding("reviewer:security", "important", "S")], round=1, sha="h1",
+        actor="agent:opus",
+    )  # fmt: skip
+
+    async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
+        return False, "no", "agent:opus"
+
+    await record_answers(
+        meridian_store, run_id, FixOutcome({f.id: ("disputed", "x")}, None), [f], "h2",
+        actor="agent:sonnet", round=2, clean=lambda s: s, answer=answer,
+    )  # fmt: skip
+    [row] = await rows(meridian_store, run_id)
+    assert (row.state, row.answer) == ("dispute_rejected", "no")
+    kinds = [e.kind for e in await meridian_store.dev_events(run_id)]
+    assert "dispute_answer" in kinds

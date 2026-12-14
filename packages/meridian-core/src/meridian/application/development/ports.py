@@ -11,14 +11,14 @@ from meridian.application.docmodel.queue import Tier
 from meridian.application.ports import Json
 
 RunState = Literal[
-    "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open",
+    "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open", "pr_review",
     "stopped", "failed", "interrupted", "merged", "closed",
 ]  # fmt: skip
 #: The fix rounds of a run, before the PR and again after it; rounds 1 and 2 resume the coding
 #: session, the later ones are fresh.
 CAP = 5
 #: The states in which a run holds a slot of the parallel limit.
-ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate"})
+ACTIVE: frozenset[RunState] = frozenset({"coding", "review", "fixing", "gate", "pr_review"})
 EventKind = Literal[
     "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
     "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
@@ -92,6 +92,7 @@ class DevRunRow:
     merged_at: datetime | None = None
     rounds_post: int = 0
     tier_pr: Tier | None = None
+    pr_review_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -170,13 +171,15 @@ class DevelopmentStore(Protocol):
 
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
         """When fewer than `parallel` runs (of all queues) are in `ACTIVE`, the oldest run of a
-        queue that is not paused moves, in this order: a due `pr_open` run becomes `fixing`, else
+        queue that is not paused moves, in this order: a `pr_open` run due for its PR review (a
+        `pr_number`, `pr_review_sha` NULL, no `failed` event with `detail.pr_review` for its
+        `head_sha`) becomes `pr_review` (`rounds_post` stays), else a due `pr_open` run becomes `fixing`, else
         a `coded` run becomes `review`, else a `waiting` run becomes `coding`. A `pr_open` run is
         due when it has a `pr_number` and a `has_issues` verdict for its `head_sha`, and either
         a round is due (`rounds_post` under `CAP` and an open Important finding of stage `pr`:
         the same UPDATE adds 1 to `rounds_post`) or it has no such finding, its repo has
-        `has_ci = false` and no `gate` event is for `head_sha` (a gate-only pass: `rounds_post`
-        stays). Two callers never take one run or pass the limit."""
+        `has_ci = false` and no `gate` event is for `head_sha` and no `failed` event without a
+        `round` or `pr_review` (a gate-only pass: `rounds_post` stays). Two callers never take one run or pass the limit."""
         ...
 
     async def change_run(
@@ -195,8 +198,8 @@ class DevelopmentStore(Protocol):
     async def dev_events(self, run_id: UUID) -> list[DevEventRow]: ...
 
     async def interrupt_runs(self, reason: str) -> int:
-        """Each `ACTIVE` run becomes `interrupted`, except a `fixing` run with a `pr_number`,
-        which goes back to `pr_open` (its PR stays open and polled); each gets an `interrupted`
+        """Each `ACTIVE` run becomes `interrupted`, except a `fixing` run with a `pr_number` and a
+        `pr_review` run, which go back to `pr_open` (the PR stays open and polled); each gets an `interrupted`
         event with `detail.reason`. Returns how many."""
         ...
 
@@ -244,6 +247,15 @@ class PullState:
 
 
 @dataclass(frozen=True)
+class PullText:
+    """The text people wrote on a pull request: untrusted data for the reviewers."""
+
+    title: str
+    body: str
+    comments: list[str]
+
+
+@dataclass(frozen=True)
 class CiRun:
     id: int
     name: str
@@ -271,6 +283,10 @@ class CodeHost(Protocol):
     ) -> PullRequest: ...
 
     async def pull(self, owner: str, repo: str, number: int) -> PullState: ...
+
+    async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
+        """The title, body and first page of comments of a pull request."""
+        ...
 
     async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
         """The Actions runs of the commit `sha`."""

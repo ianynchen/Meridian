@@ -199,8 +199,9 @@ async def add_reviewer_findings(
     store: DevelopmentStore, run_id: UUID, kept: Sequence[NewFinding],
     dropped: Sequence[tuple[NewFinding, str]], *, head: str, round: int, actor: str,
     clean: Callable[[str], str], stage: Literal["pre_pr", "pr"],
-) -> None:  # fmt: skip
-    """The reviewer's findings, cleaned; a dropped one is stored `dropped` with its reason."""
+) -> list[FindingRow]:  # fmt: skip
+    """The reviewer's findings, cleaned; a dropped one is stored `dropped` with its reason.
+    Returns the rows, kept ones first."""
     # a dropped finding's place is the agent's text, not a line of the clone
     rows = [
         *kept,
@@ -216,6 +217,7 @@ async def add_reviewer_findings(
     added = await store.add_findings(run_id, rows, round=round, sha=head, actor=actor, stage=stage)
     for row in added[len(kept) :]:
         await store.set_finding(row.id, "dropped")
+    return added
 
 
 def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
@@ -286,7 +288,7 @@ async def record_answers(
     head: str, *, actor: str, round: int, clean: Callable[[str], str],
     answer: Callable[[FindingRow, str], Awaitable[tuple[bool, str, str]]] | None,
 ) -> set[UUID]:  # fmt: skip
-    """The events of the fix answers of `todo`. A dispute of a reviewer finding gets `answer`
+    """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding gets `answer`
     (accepted, reason, the reviewer's actor); a dispute of a finding of code, or any dispute
     with no `answer`, goes to the owner (`disputed`). Returns the fixed ids."""
     rows, fixed = {f.id: f for f in todo}, set[UUID]()
@@ -300,7 +302,7 @@ async def record_answers(
             await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
             continue
         await store.add_event(run_id, NewEvent(actor, "dispute", head, detail | {"evidence": text}))
-        if f.source != "reviewer" or answer is None:
+        if not (f.source == "reviewer" or f.source.startswith("reviewer:")) or answer is None:
             await store.set_finding(fid, "disputed", dispute=text)
             continue
         accepted, reason, reviewer = await answer(f, text)

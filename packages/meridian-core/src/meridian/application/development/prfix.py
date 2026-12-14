@@ -233,7 +233,8 @@ class PrFixLoop:
         )  # fmt: skip
         todo = [
             f for f in await self._store.findings(run.id)
-            if f.source == "reviewer" and f.stage == "pr" and f.state == "open"
+            if f.source.startswith("reviewer") and f.stage == "pr" and f.state == "open"
+            and f.severity != "pre_existing"
         ]  # fmt: skip
         reviewer, actor = make_reviewer(
             self._job, self._repo, run, head, brief=brief.text,

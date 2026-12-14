@@ -835,6 +835,7 @@ class DevelopmentRunOut(BaseModel):
             "fixing",
             "gate",
             "pr_open",
+            "pr_review",
             "stopped",
             "failed",
             "interrupted",
