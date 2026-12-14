@@ -55,14 +55,17 @@ from meridian.application.tickets.service import TicketService
 
 
 @pytest.fixture(autouse=True)
-def reviewed_prs(monkeypatch: pytest.MonkeyPatch) -> None:
+def reviewed_prs(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """The PRs of these tests were reviewed already: a run that comes to `pr_open` carries a
-    `pr_review_sha`, so the taker never gives it to a PR review."""
+    `pr_review_sha`, so the taker never gives it to a PR review. `@pytest.mark.unreviewed`
+    turns it off."""
+    if request.node.get_closest_marker("unreviewed"):
+        return
     change_run = MeridianStore.change_run
 
     async def reviewed(self: MeridianStore, run_id: UUID, expect: Any, state: Any,
                        event: Any, **fields: object) -> bool:  # fmt: skip
-        if state == "pr_open" and expect != "pr_open":
+        if state == "pr_open" and expect not in ("pr_open", "pr_review"):
             fields.setdefault("pr_review_sha", "reviewed")
         return await change_run(self, run_id, expect, state, event, **fields)
 
@@ -1651,6 +1654,16 @@ async def test_a_clean_review_goes_through_the_gate_to_an_open_pr(
     [row] = [r for r in view.runs if r.work_order == W1]
     assert (row.tag, row.pr_url) == (Tag("work", "checking", "CI is running"), pull.url)
     assert view.running == 0
+
+
+@pytest.mark.unreviewed
+async def test_the_unreviewed_mark_leaves_the_pr_review_sha_null(
+    make: Make, ready: Integration, meridian_store: MeridianStore,
+) -> None:  # fmt: skip
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    # the PR opened, and nothing set a review: the taker has already moved it on to `pr_review`
+    assert run.pr_number is not None and run.pr_review_sha is None
 
 
 async def test_an_important_finding_starts_a_round_and_the_re_review_closes_it(

@@ -45,4 +45,7 @@ known-first-party = ["meridian"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-markers = ["fresh_schema: the test gets its own migrated schema (it changes the schema)"]
+markers = [
+    "fresh_schema: the test gets its own migrated schema (it changes the schema)",
+    "unreviewed: the PR runs of the test keep `pr_review_sha` NULL (no `reviewed_prs` fixture)",
+]

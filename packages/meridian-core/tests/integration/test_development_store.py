@@ -713,9 +713,8 @@ async def test_a_pr_open_run_with_no_pr_review_is_taken_first(
     meridian_store: MeridianStore, tdd_id: UUID
 ) -> None:
     fix = await pr_open(meridian_store, tdd_id, "WO-1")
-    review = await pr_open(
-        meridian_store, tdd_id, "WO-2", finding=None, verdict="checking", pr_review_sha=None
-    )
+    # CI failed on the PR (has_issues, an open Important finding) before the review had a slot
+    review = await pr_open(meridian_store, tdd_id, "WO-2", pr_review_sha=None)
     _, coded = await meridian_store.start_development(tdd_id, 1, [new_run("WO-3"), new_run("WO-4")])
     assert await meridian_store.change_run(coded.id, "waiting", "coded", None)
     taken = await meridian_store.take_waiting(1)

@@ -61,7 +61,10 @@ ignore_missing_imports = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-markers = ["fresh_schema: the test gets its own migrated schema (it changes the schema)"]
+markers = [
+    "fresh_schema: the test gets its own migrated schema (it changes the schema)",
+    "unreviewed: the PR runs of the test keep `pr_review_sha` NULL (no `reviewed_prs` fixture)",
+]
 
 [tool.importlinter]
 # The contracts of ARCHITECTURE §3's table. They are stated once, here, because
