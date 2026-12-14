@@ -1,0 +1,462 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import type { components } from "@/lib/generated/api";
+import { createApi, errorDetail } from "@/lib/generated/client";
+import { projectOf } from "@/lib/projects";
+import {
+  briefLine,
+  findingCounts,
+  pollsWorkOrder,
+  roundsLine,
+  tierLine,
+  type WorkOrder,
+  walkGroups,
+} from "@/lib/workOrder";
+
+type Finding = WorkOrder["findings"][number];
+type TagKind = components["schemas"]["TagOut"]["kind"];
+
+const Tag = ({
+  kind,
+  children,
+}: {
+  kind: TagKind;
+  children: React.ReactNode;
+}) => <span className={`tag ${kind}`}>{children}</span>;
+
+const POLL_MS = 60000;
+const sha7 = (s: string | null) => (s ?? "").slice(0, 7);
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const STATE: Record<Finding["state"], [TagKind, string]> = {
+  open: ["you", "open"],
+  disputed: ["work", "disputed"],
+  dispute_rejected: ["you", "open · the reviewer kept it"],
+  dispute_accepted: ["ok", "dispute accepted"],
+  fixed: ["ok", "fixed"],
+  overruled: ["none", "overruled"],
+  dropped: ["none", "dropped"],
+};
+
+const WHO: Record<string, string> = {
+  reviewer: "Reviewer",
+  agent: "Agent",
+  meridian: "Meridian",
+  owner: "Owner",
+};
+const who = (actor: string) => WHO[actor] ?? actor;
+
+function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
+  const [kind, text] = STATE[f.state];
+  return (
+    <li className="wo-finding">
+      <p className="wo-fhead">
+        <strong>{f.severity === "important" ? "Important" : "Nit"}</strong>
+        <span>{f.source}</span>
+        <Tag kind={kind}>{text}</Tag>
+      </p>
+      {f.path && (
+        <p className="wo-where">
+          {f.path}
+          {f.line !== null && `:${f.line}`}
+        </p>
+      )}
+      {f.quote && <pre className="wo-quote">{f.quote}</pre>}
+      <p>{f.scenario}</p>
+      {f.history.length > 0 && (
+        <details open={historyOpen}>
+          <summary>History ({f.history.length})</summary>
+          <ol className="wo-history">
+            {f.history.map((h) => (
+              <li key={`${h.at}${h.kind}${h.actor}`}>
+                <strong>
+                  {who(h.actor)}
+                  {h.kind !== "finding" && `, ${h.kind.replace("_", " ")}`}
+                </strong>{" "}
+                <span className="wo-when">
+                  {when(h.at)}
+                  {h.sha && ` · ${sha7(h.sha)}`}
+                </span>
+                {h.text && <span className="wo-htext">{h.text}</span>}
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+    </li>
+  );
+}
+
+function Head({ v }: { v: WorkOrder }) {
+  const reasons = v.verdict_reasons.map((r) => r.text).filter(Boolean);
+  return (
+    <>
+      <div className="head">
+        <h1>
+          {v.title} <span className="id">{v.work_order}</span>
+        </h1>
+        <Tag kind={v.tag.kind}>{v.tag.text}</Tag>
+      </div>
+      <dl className="wo-facts">
+        <div>
+          <dt>Repo</dt>
+          <dd>{v.repo}</dd>
+        </div>
+        <div>
+          <dt>Branch</dt>
+          <dd className="wo-mono">{v.branch}</dd>
+        </div>
+        {v.pr_url && (
+          <div>
+            <dt>Pull request</dt>
+            <dd>
+              <a href={v.pr_url} target="_blank" rel="noreferrer">
+                #{v.pr_number}
+              </a>
+            </dd>
+          </div>
+        )}
+        {v.head_sha && (
+          <div>
+            <dt>Head</dt>
+            <dd className="wo-mono">{sha7(v.head_sha)}</dd>
+          </div>
+        )}
+        {v.ci && (
+          <div>
+            <dt>CI</dt>
+            <dd>
+              {v.ci} on <span className="wo-mono">{sha7(v.head_sha)}</span>
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt>Model</dt>
+          <dd>{tierLine(v)}</dd>
+        </div>
+        <div>
+          <dt>Rounds</dt>
+          <dd>{roundsLine(v)}</dd>
+        </div>
+      </dl>
+      {reasons.length > 0 && (
+        <ul className="wo-reasons">
+          {reasons.map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function Brief({ v }: { v: WorkOrder }) {
+  const line = briefLine(v);
+  const b = v.brief;
+  return (
+    <>
+      <h2>
+        Review brief{" "}
+        {b && v.head_sha === b.sha && (
+          <span className="id">for {sha7(b.sha)}</span>
+        )}
+      </h2>
+      {line && (
+        <p
+          className={b ? "id" : "lead"}
+          role={v.brief_failed ? "alert" : undefined}
+        >
+          {line}
+        </p>
+      )}
+      {b && (
+        <dl className="wo-brief">
+          <dt>What changed</dt>
+          <dd>{b.overview}</dd>
+          <dt>Tests</dt>
+          <dd>{b.tests}</dd>
+          <dt>Security</dt>
+          <dd>{b.security}</dd>
+          <dt>Your effort</dt>
+          <dd>
+            {b.effort} of 5: {b.effort_why}
+          </dd>
+        </dl>
+      )}
+    </>
+  );
+}
+
+function Walk({ v }: { v: WorkOrder }) {
+  const groups = walkGroups(v);
+  if (groups.length === 0) return null;
+  let n = 0;
+  return (
+    <>
+      <h2>Guided walk</h2>
+      {groups.map((g, i) => (
+        // the same group name can come twice, so the index is part of the key
+        // biome-ignore lint/suspicious/noArrayIndexKey: order is the identity
+        <div key={`${g.group}${i}`}>
+          {groups.length > 1 && <h3 className="wo-group">{g.group}</h3>}
+          <ol className="wo-walk" start={n + 1}>
+            {g.steps.map((s) => {
+              n += 1;
+              return (
+                <li key={s.path}>
+                  <span className="wo-step">
+                    {s.href ? (
+                      <a
+                        href={s.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="wo-mono"
+                      >
+                        {s.path}
+                      </a>
+                    ) : (
+                      <span className="wo-mono">{s.path}</span>
+                    )}{" "}
+                    <span className="wo-stat">
+                      +{s.added}
+                      {s.removed > 0 && ` −${s.removed}`}
+                    </span>
+                  </span>
+                  {s.sentence && <span>{s.sentence}</span>}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Findings({ v }: { v: WorkOrder }) {
+  const { open, closed } = findingCounts(v);
+  const own = v.findings.filter((f) => f.severity !== "pre_existing");
+  const opens = own
+    .filter((f) => f.open)
+    .sort(
+      (a, b) =>
+        Number(b.severity === "important") - Number(a.severity === "important"),
+    );
+  const closes = own.filter((f) => !f.open);
+  const pre = v.findings.filter((f) => f.severity === "pre_existing");
+  const unchecked = Object.entries(v.unchecked).filter(([, l]) => l.length > 0);
+  return (
+    <>
+      <h2>
+        Findings{" "}
+        <span className="id">
+          {open} open · {closed} closed
+        </span>
+      </h2>
+      {opens.length === 0 && <p className="lead">No finding is open.</p>}
+      <ul className="wo-findings">
+        {opens.map((f, i) => (
+          <FindingView key={f.id} f={f} historyOpen={i === 0} />
+        ))}
+      </ul>
+      {closes.length > 0 && (
+        <details>
+          <summary>Closed findings ({closes.length})</summary>
+          <ul className="wo-findings">
+            {closes.map((f) => (
+              <FindingView key={f.id} f={f} historyOpen={false} />
+            ))}
+          </ul>
+        </details>
+      )}
+      {pre.length > 0 && (
+        <>
+          <h3>Pre-existing ({pre.length})</h3>
+          <ul className="wo-pre">
+            {pre.map((f) => (
+              <li key={f.id}>
+                <span className="wo-mono">
+                  {f.path}
+                  {f.line !== null && `:${f.line}`}
+                </span>{" "}
+                {f.scenario}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {unchecked.length > 0 && (
+        <>
+          <h3>Not checked</h3>
+          <dl className="wo-unchecked">
+            {unchecked.map(([lens, lines]) => (
+              <div key={lens}>
+                <dt>{lens}</dt>
+                {lines.map((l) => (
+                  <dd key={l}>{l}</dd>
+                ))}
+              </div>
+            ))}
+          </dl>
+        </>
+      )}
+    </>
+  );
+}
+
+function Gate({ v }: { v: WorkOrder }) {
+  if (!v.gate) return null;
+  const notes = Array.isArray(v.gate.notes) ? (v.gate.notes as string[]) : [];
+  return (
+    <>
+      <h2>
+        Gate <span className="id">on {sha7(v.gate_sha)}</span>
+      </h2>
+      <p>
+        Round {String(v.gate.round)} · {String(v.gate.findings)}{" "}
+        {v.gate.findings === 1 ? "finding" : "findings"} from the gate.
+      </p>
+      {notes.length > 0 && (
+        <ul>
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function Audit({ v }: { v: WorkOrder }) {
+  return (
+    <details className="wo-audit">
+      <summary>Audit trail ({v.events.length} events)</summary>
+      <ol>
+        {v.events.map((e) => (
+          <li key={`${e.at}${e.kind}${e.actor}${JSON.stringify(e.detail)}`}>
+            <span className="wo-when">{when(e.at)}</span>
+            <strong>{e.kind}</strong>
+            <span>{who(e.actor)}</span>
+            {e.sha && <span className="wo-mono">{sha7(e.sha)}</span>}
+            {Object.keys(e.detail).length > 0 && (
+              <span className="wo-detail">{JSON.stringify(e.detail)}</span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function WorkOrderPage() {
+  const { id, workOrder } = useParams<{ id: string; workOrder: string }>();
+  const wo = decodeURIComponent(workOrder);
+  const tddParam = useSearchParams().get("tdd");
+  const [view, setView] = useState<WorkOrder | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [error, setError] = useState("");
+
+  // the TDD id comes from the link; without it, the project's TDDs are tried in turn
+  const read = useCallback(async () => {
+    try {
+      const api = createApi();
+      let tdds = tddParam ? [tddParam] : [];
+      if (!tddParam) {
+        const { data } = await api.GET("/documents");
+        const project = data && projectOf(data, id);
+        tdds = (project?.documents ?? [])
+          .filter((d) => d.doc_type === "tdd")
+          .map((d) => d.id);
+      }
+      for (const tdd of tdds) {
+        const { data, response } = await api.GET(
+          "/documents/{document_id}/development/work/{work_order}",
+          { params: { path: { document_id: tdd, work_order: wo } } },
+        );
+        if (data) {
+          setView(data);
+          setMissing(false);
+          setError("");
+          return;
+        }
+        if (response.status !== 404)
+          return setError("The page could not be read.");
+      }
+      setMissing(true);
+    } catch (e) {
+      setError(errorDetail(e));
+    }
+  }, [id, tddParam, wo]);
+
+  useEffect(() => {
+    void read();
+  }, [read]);
+  const polling = pollsWorkOrder(view);
+  useEffect(() => {
+    if (!polling) return;
+    const timer = setInterval(read, POLL_MS);
+    return () => clearInterval(timer);
+  }, [polling, read]);
+
+  const plans = `/projects/${id}/plans`;
+  if (missing)
+    return (
+      <main>
+        <p>No run of {wo}.</p>
+        <p>
+          <Link href={plans}>Back to Plans</Link>
+        </p>
+      </main>
+    );
+  if (!view)
+    return <main>{error ? <p role="alert">{error}</p> : <p>Loading…</p>}</main>;
+  return (
+    <main className="wo-page">
+      <p className="crumb">
+        <Link href="/projects">Projects</Link> / <Link href={plans}>Plans</Link>{" "}
+        / {wo}
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <Head v={view} />
+      <Brief v={view} />
+      <Walk v={view} />
+      <Findings v={view} />
+      {view.calls.length > 0 && (
+        <>
+          <h2>Design calls the agent made</h2>
+          <ul>
+            {view.calls.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <Gate v={view} />
+      <Audit v={view} />
+    </main>
+  );
+}
+
+/** The work order page (spec "The page"): read only; text only, no HTML from the model. */
+export default function Page() {
+  return (
+    <Suspense
+      fallback={
+        <main>
+          <p>Loading…</p>
+        </main>
+      }
+    >
+      <WorkOrderPage />
+    </Suspense>
+  );
+}

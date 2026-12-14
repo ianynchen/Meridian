@@ -51,7 +51,7 @@ export function statusLine(v: View): string {
   return v.paused ? `Development is paused. ${line}` : line;
 }
 
-const POLLED = new Set([
+export const POLLED = new Set([
   "waiting",
   "coding",
   "coded",

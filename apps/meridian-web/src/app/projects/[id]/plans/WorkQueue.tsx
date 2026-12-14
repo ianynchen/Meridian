@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   statusLine as devLine,
@@ -18,6 +19,7 @@ import {
   confirmLines as ticketLines,
   ticketsOff,
 } from "@/lib/tickets";
+import { workOrderHref } from "@/lib/workOrder";
 import {
   builtLine,
   builtStatus,
@@ -287,6 +289,7 @@ function withIds(text: string, ids: string[]) {
 
 /** The waves: a header row for each wave, then a row for each of its work orders. */
 function Waves({
+  tddId,
   queue,
   tickets,
   dev,
@@ -295,6 +298,7 @@ function Waves({
   onTier,
   onAgain,
 }: {
+  tddId: string;
   queue: Queue;
   tickets: Tickets | null;
   dev: DevView | null;
@@ -303,6 +307,7 @@ function Waves({
   onTier: (e: Entry, t: Tier) => Promise<void>;
   onAgain: (r: DevRow, pressed: HTMLButtonElement) => void;
 }) {
+  const { id: projectId } = useParams<{ id: string }>();
   const column = !!tickets && showTicketColumn(tickets);
   const devColumn = showDevColumn(dev);
   const rowOf = new Map(
@@ -339,7 +344,17 @@ function Waves({
           {w.entries.map((e) => (
             <tr key={`${e.component} ${e.work_order}`}>
               <th scope="row">
-                {e.title} <span className="id">{e.work_order}</span>
+                {e.title}{" "}
+                {rowOf.get(`${e.plan_id} ${e.work_order}`)?.run_id ? (
+                  <Link
+                    className="id"
+                    href={workOrderHref(projectId, tddId, e.work_order)}
+                  >
+                    {e.work_order}
+                  </Link>
+                ) : (
+                  <span className="id">{e.work_order}</span>
+                )}
                 {e.moved && (
                   <>
                     {" "}
@@ -790,6 +805,7 @@ export function WorkQueue({
                 that starts a work order.
               </p>
               <Waves
+                tddId={tddId}
                 queue={queue}
                 tickets={view}
                 dev={devView}
