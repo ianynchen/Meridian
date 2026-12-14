@@ -584,3 +584,22 @@ def test_the_code_system_prompt_names_the_record_folder() -> None:
 
     assert "folder `record` beside the brief" in code_system()
     assert "neither the brief nor the record" in code_system()
+
+
+def test_the_pr_review_prompts_fill_each_variable() -> None:
+    from meridian.application.assistants.prompts import (
+        pr_lens,
+        pr_review_prompt,
+        pr_review_system,
+        verify_prompt,
+        verify_system,
+    )
+
+    review = pr_review_prompt("LENSTEXT", "SRC", "BRIEF", "INSTR", "PKG", "PRTEXT")
+    verify = verify_prompt("SRC", "BRIEF", "INSTR", "PKG", "FINDINGS")
+    for text in (review, verify, pr_review_system(), verify_system(), pr_lens("security")):
+        assert "$" not in text.replace("$HOME", "")
+    for part in ("SRC", "BRIEF", "INSTR", "PKG", "LENSTEXT"):
+        assert part in review and (part in verify or part == "LENSTEXT")
+    assert "FINDINGS" in verify
+    assert "<untrusted_pull_request_text>\nPRTEXT\n</untrusted_pull_request_text>" in review

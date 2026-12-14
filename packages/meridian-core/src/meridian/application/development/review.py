@@ -5,7 +5,7 @@ tools and gives structured output; the service decides what the output does to t
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from meridian.application.assistants.budget import Limits
@@ -14,14 +14,21 @@ from meridian.application.assistants.prompts import (
     code_review_prompt,
     code_review_system,
     dispute_answer_prompt,
+    pr_lens,
+    pr_review_prompt,
+    pr_review_system,
     re_review_prompt,
     retry_prompt,
+    verify_prompt,
+    verify_system,
 )
 from meridian.application.assistants.sessions import attempt_numbers, source_lines
 from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
 from meridian.application.development.ports import FindingRow, NewFinding, Severity
 
 VERB = "code-review"
+PR_VERB = "pr-review"
+LENSES = ("correctness", "spec", "security", "data", "concurrency")
 _TEXT: dict[str, object] = {"type": "string"}
 _FINDING: dict[str, object] = {
     "type": "object",
@@ -61,6 +68,18 @@ RE_REVIEW_SCHEMA = _object(
     verdicts=_list(_object(id=_TEXT, verdict={"enum": ["addressed", "not_addressed"]}, note=_TEXT)),
     new=_list(_FINDING),
 )
+LENS_SCHEMA = _object(findings=_list(_FINDING), unchecked=_list(_TEXT))
+VERIFY_SCHEMA = _object(
+    entries=_list(
+        _object(
+            id=_TEXT,
+            decision={"enum": ["keep", "drop"]},
+            severity={"enum": ["important", "nit", "pre_existing"]},
+            reason=_TEXT,
+        )
+    ),
+    duplicates=_list(_list(_TEXT)),
+)
 DISPUTE_SCHEMA = _object(decision={"enum": ["accept", "keep"]}, reason=_TEXT)
 
 
@@ -91,6 +110,20 @@ class ReReview:
     new: list[NewFinding]
 
 
+@dataclass(frozen=True)
+class LensReview:
+    lens: str
+    findings: list[NewFinding]
+    unchecked: list[str]
+
+
+@dataclass(frozen=True)
+class VerifyEntry:
+    decision: Literal["keep", "drop"]
+    severity: Severity
+    reason: str
+
+
 def findings_text(findings: Sequence[FindingRow]) -> str:
     """The `$findings` / `$known` block of a prompt: one JSON object for each finding."""
     rows = []
@@ -116,10 +149,10 @@ def spec_findings(review: Review) -> list[NewFinding]:
     ]
 
 
-def _new(raw: object) -> NewFinding:
+def _new(raw: object, source: str = "reviewer") -> NewFinding:
     f = cast(dict[str, object], raw)
     return NewFinding(
-        "reviewer",
+        source,
         cast(Severity, f["severity"]),
         str(f["scenario"]),
         str(f["why"]),
@@ -143,17 +176,19 @@ class Reviewer:
         self._engine, self._profile, self._reads = engine, profile, reads
         self._brief, self._instructions, self._limits = brief, instructions, limits
 
-    async def _ask(self, prompt: str, schema: dict[str, object]) -> dict[str, object]:
+    async def _ask(
+        self, system: str, prompt: str, schema: dict[str, object], verb: str = VERB
+    ) -> dict[str, object]:
         """One fresh session; a turn with no output is tried again in it."""
         session = await self._engine.open_session(
             session_id=str(uuid4()),
-            system_prompt=code_review_system(),
+            system_prompt=system,
             output_schema=schema,
             tools=[
                 EngineTool(s.name, s.description, s.input_schema, getattr(self._reads, s.method))
                 for s in TOOL_SPECS
             ],
-            verb=VERB,
+            verb=verb,
             profile=self._profile,
         )
         try:
@@ -173,6 +208,7 @@ class Reviewer:
 
     async def review(self, report: str, known: Sequence[FindingRow], package: str) -> Review:
         out = await self._ask(
+            code_review_system(),
             code_review_prompt(
                 self._sources,
                 self._brief,
@@ -193,6 +229,7 @@ class Reviewer:
         self, findings: Sequence[FindingRow], fix_package: str, report: str
     ) -> ReReview:
         out = await self._ask(
+            code_review_system(),
             re_review_prompt(
                 self._sources,
                 self._brief,
@@ -219,16 +256,54 @@ class Reviewer:
             [_new(f) for f in cast(list[object], out["new"])],
         )
 
-    async def answer(self, finding: FindingRow, dispute: str) -> tuple[bool, str]:
-        """(accepted, reason). The lens is the finding's source; empty for the reviewer's own."""
+    async def lens(self, name: str, package: str, pr_text: str) -> LensReview:
+        """One lens of the pull request review."""
         out = await self._ask(
+            pr_review_system(),
+            pr_review_prompt(
+                pr_lens(name), self._sources, self._brief, self._instructions, package, pr_text
+            ),
+            LENS_SCHEMA,
+            PR_VERB,
+        )
+        found = [_new(f, f"reviewer:{name}") for f in cast(list[object], out["findings"])]
+        return LensReview(name, found, [str(u) for u in cast(list[object], out["unchecked"])])
+
+    async def verify(
+        self, package: str, findings: str
+    ) -> tuple[dict[str, VerifyEntry], list[list[str]]]:
+        """The verifier's entries by finding id, then its groups of duplicate ids."""
+        out = await self._ask(
+            verify_system(),
+            verify_prompt(self._sources, self._brief, self._instructions, package, findings),
+            VERIFY_SCHEMA,
+            "verify",
+        )
+        entries = {
+            str(e["id"]): VerifyEntry(
+                cast(Literal["keep", "drop"], e["decision"]),
+                cast(Severity, e["severity"]),
+                str(e["reason"]),
+            )
+            for e in cast(list[dict[str, object]], out["entries"])
+        }
+        groups = [[str(i) for i in g] for g in cast(list[list[object]], out["duplicates"])]
+        return entries, groups
+
+    async def answer(self, finding: FindingRow, dispute: str) -> tuple[bool, str]:
+        """(accepted, reason). A lens finding goes back to its lens (`reviewer:<lens>`); the
+        reviewer's own finding has an empty lens."""
+        lens = finding.source.removeprefix("reviewer:") if ":" in finding.source else ""
+        out = await self._ask(
+            pr_review_system() if lens else code_review_system(),
             dispute_answer_prompt(
-                "" if finding.source == "reviewer" else finding.source,
+                pr_lens(lens) if lens else "",
                 self._sources,
                 self._instructions,
                 findings_text([finding]),
                 dispute,
             ),
             DISPUTE_SCHEMA,
+            PR_VERB if lens else VERB,
         )
         return out["decision"] == "accept", str(out["reason"])
