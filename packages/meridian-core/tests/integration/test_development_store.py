@@ -834,6 +834,27 @@ async def test_a_due_fix_round_comes_before_the_brief(
     assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 3)
 
 
+async def test_a_due_brief_comes_before_a_coded_run(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    _, coded = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1"), new_run("WO-2")])
+    assert await meridian_store.change_run(coded.id, "waiting", "coded", None)
+    brief = await pr_open(
+        meridian_store, tdd_id, "WO-3", verdict="passes", finding=None, brief_sha=None
+    )
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (brief, "pr_brief")
+
+
+async def test_a_newer_fix_round_comes_before_an_older_brief(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await pr_open(meridian_store, tdd_id, "WO-1", verdict="passes", finding=None, brief_sha=None)
+    fix = await pr_open(meridian_store, tdd_id, "WO-2")
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (fix, "fixing")
+
+
 async def test_no_brief_while_checking_or_on_an_old_verdict(
     meridian_store: MeridianStore, tdd_id: UUID
 ) -> None:

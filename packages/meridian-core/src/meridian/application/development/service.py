@@ -874,7 +874,7 @@ class DevelopmentService:
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
         """By the state that `take_waiting` gave: `review` goes through the review loop,
-        `fixing` with a PR through one fix round, `pr_review` through the PR review, `coding`
+        `fixing` with a PR through one fix round, `pr_review` through the PR review, `pr_brief` through the review brief, `coding`
         through the coding session. Each end frees the slot."""
         try:
             if run.state == "fixing" and run.pr_number is not None:

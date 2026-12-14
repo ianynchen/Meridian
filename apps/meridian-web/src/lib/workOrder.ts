@@ -11,18 +11,28 @@ export function pollsWorkOrder(v: WorkOrder | null): boolean {
   return !!v && (POLLED.has(v.state) || v.brief_due);
 }
 
-/** What the Review brief section says besides the brief: why there is none, or that it is for an
- * older head. null: the brief is for the head. */
-export function briefLine(v: WorkOrder): string | null {
-  if (v.brief_failed !== null)
-    return `The review brief failed: ${v.brief_failed}`;
-  if (v.brief === null)
-    return v.brief_due
-      ? "The review brief waits for a slot."
-      : "The review brief is written when the PR waits on you.";
-  return v.brief.sha === v.head_sha
-    ? null
-    : `for ${sha7(v.brief.sha)}, the head is now ${sha7(v.head_sha)}`;
+/** The lines the Review brief section says besides the brief: why there is none, that a try
+ * failed, that the brief is for an older head. Empty: the brief is for the head. */
+export function briefLine(v: WorkOrder): string[] {
+  const failed =
+    v.brief_failed !== null
+      ? [`The review brief failed: ${v.brief_failed}`]
+      : [];
+  const writing =
+    v.state === "pr_brief" ? ["Meridian is writing the review brief."] : [];
+  if (v.brief === null) {
+    if (failed.length || writing.length) return [...failed, ...writing];
+    return [
+      v.brief_due
+        ? "The review brief waits for a slot."
+        : "The review brief is written when the PR waits on you.",
+    ];
+  }
+  const older =
+    v.brief.sha === v.head_sha
+      ? []
+      : [`for ${sha7(v.brief.sha)}, the head is now ${sha7(v.head_sha)}`];
+  return [...failed, ...older, ...writing];
 }
 
 /** "small → standard (haiku, then sonnet)"; one tier: "standard (sonnet)". */

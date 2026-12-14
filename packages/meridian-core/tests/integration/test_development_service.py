@@ -2381,7 +2381,7 @@ async def test_a_brief_for_an_older_head_is_shown_with_its_sha(
     )  # fmt: skip
     v = await dev.work_order(ready.tdd, W1)
     assert v is not None and v.brief is not None and v.brief.sha == "old0000"
-    assert v.head_sha != "old0000" and v.brief_due == await meridian_store.brief_due(run.id)
+    assert v.head_sha != "old0000" and v.brief_due is True
 
 
 async def test_a_run_with_no_pr_has_no_brief_and_no_walk(

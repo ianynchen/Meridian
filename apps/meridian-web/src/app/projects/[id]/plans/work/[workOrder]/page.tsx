@@ -161,7 +161,7 @@ function Head({ v }: { v: WorkOrder }) {
 }
 
 function Brief({ v }: { v: WorkOrder }) {
-  const line = briefLine(v);
+  const lines = briefLine(v);
   const b = v.brief;
   return (
     <>
@@ -171,14 +171,17 @@ function Brief({ v }: { v: WorkOrder }) {
           <span className="id">for {sha7(b.sha)}</span>
         )}
       </h2>
-      {line && (
+      {lines.map((line) => (
         <p
+          key={line}
           className={b ? "id" : "lead"}
-          role={v.brief_failed ? "alert" : undefined}
+          role={
+            line.startsWith("The review brief failed") ? "alert" : undefined
+          }
         >
           {line}
         </p>
-      )}
+      ))}
       {b && (
         <dl className="wo-brief">
           <dt>What changed</dt>

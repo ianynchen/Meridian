@@ -2086,6 +2086,11 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
 - **Restart.** A `pr_review` or `pr_brief` run goes back to `pr_open` when `meridian serve` starts. It has no
   `failed` event, so the review (or, for `pr_brief`, the brief) runs again on the same head.
 - **A PR from before this change.** A `pr_open` run that has no review gets one on its head.
+- **The review brief.** A failed brief is not tried again on that head. A new head gets a new brief.
+  At the first `meridian serve` start after the brief change, each `pr_open` run with a `passes` or
+  `has_issues` verdict on its head gets one reviewer turn for its brief (it holds a slot).
+- **The work order page.** `/projects/<id>/plans/work/<WO>` shows one work order: the run, the
+  review brief, the walk and the findings. The work order id in the Plans page's queue links to it.
 - **Known issues.**
   - You push while the review runs (low). The findings name the old head. The next fix round
     resets to the new head, and its re-review checks each open finding there.

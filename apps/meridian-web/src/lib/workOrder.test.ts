@@ -64,21 +64,40 @@ describe("pollsWorkOrder", () => {
 
 describe("briefLine", () => {
   it("says why there is no brief", () => {
-    expect(briefLine(wo())).toBe(
+    expect(briefLine(wo())).toEqual([
       "The review brief is written when the PR waits on you.",
-    );
-    expect(briefLine(wo({ brief_due: true }))).toBe(
+    ]);
+    expect(briefLine(wo({ brief_due: true }))).toEqual([
       "The review brief waits for a slot.",
-    );
-    expect(briefLine(wo({ brief_failed: "the model timed out" }))).toBe(
+    ]);
+    expect(briefLine(wo({ brief_failed: "the model timed out" }))).toEqual([
       "The review brief failed: the model timed out",
-    );
+    ]);
   });
   it("names an older head, and is silent for the current brief", () => {
-    expect(briefLine(wo({ brief: brief("4f10a2e1234") }))).toBe(
+    expect(briefLine(wo({ brief: brief("4f10a2e1234") }))).toEqual([
       "for 4f10a2e, the head is now 9c2e41b",
-    );
-    expect(briefLine(wo({ brief: brief("9c2e41b0000") }))).toBeNull();
+    ]);
+    expect(briefLine(wo({ brief: brief("9c2e41b0000") }))).toEqual([]);
+  });
+  it("shows the failure and the older head together", () => {
+    expect(
+      briefLine(wo({ brief: brief("4f10a2e1234"), brief_failed: "timed out" })),
+    ).toEqual([
+      "The review brief failed: timed out",
+      "for 4f10a2e, the head is now 9c2e41b",
+    ]);
+  });
+  it("says Meridian is writing the brief during pr_brief", () => {
+    expect(briefLine(wo({ state: "pr_brief" }))).toEqual([
+      "Meridian is writing the review brief.",
+    ]);
+    expect(
+      briefLine(wo({ state: "pr_brief", brief: brief("4f10a2e1234") })),
+    ).toEqual([
+      "for 4f10a2e, the head is now 9c2e41b",
+      "Meridian is writing the review brief.",
+    ]);
   });
 });
 
