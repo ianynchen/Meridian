@@ -208,10 +208,11 @@ does.
    - An entry for an unknown id is ignored.
    - A finding with no entry keeps the lens's severity, and gets the `verify` reason "The verifier
      gave no entry".
-   - In a duplicate group, unknown ids and dropped ids are left out first. The first kept id of
-     the group stays. Each other kept id is stored `dropped`, with `duplicate_of`. A group with
-     fewer than two kept ids does nothing. An id that is already a duplicate in an earlier group
-     is left out of a later group.
+   - In the duplicate groups, unknown ids and dropped ids are left out first. Groups that share
+     an id are one defect: they merge into one set. In each set, the id that comes first (in the
+     order of the groups, then in the order inside a group) stays. Each other id of the set is
+     stored `dropped`, with `duplicate_of` = that id. A set with fewer than two ids does nothing.
+     So each `duplicate_of` names a kept finding.
 6. The findings are stored (`add_reviewer_findings`, stage `pr`, round 0, actor of the verifier).
    The kept ones are stored `open`, with the verifier's severity. The other ones are stored
    `dropped`, with their reason. The verifier's `verify` reason is cleaned, as the `dropped`
