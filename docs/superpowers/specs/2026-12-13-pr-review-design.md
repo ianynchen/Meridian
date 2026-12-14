@@ -167,8 +167,9 @@ the body and the comments. The GitHub adapter makes two reads:
 
 `PrReview` does these steps:
 1. It drops each comment that holds the verdict mark (`<!-- meridian-verdict -->`).
-2. It cleans each part with `clean(part, hide, limit=None, prose=True)`. That removes the local
-   paths of the run and the `user:password@` of a URL, and keeps the lines.
+2. It cleans each line of each part on its own with `clean(line, hide, limit=None, prose=True)`
+   (`clean` joins a text into one line, so the lines are cleaned one by one, as the poll cleans a
+   CI log). That removes the local paths of the run and the `user:password@` of a URL.
 3. It removes each `<untrusted_pull_request_text>` and `</untrusted_pull_request_text>` tag in the
    text, so a comment cannot close the block.
 4. It cuts the whole text to `PR_TEXT_CHARS` (a constant in the code).
