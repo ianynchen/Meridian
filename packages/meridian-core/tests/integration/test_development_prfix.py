@@ -26,6 +26,7 @@ from test_development_service import (  # noqa: F401
     make,
     ready,
     remotes,
+    reviewed_prs,
     run_of,
     run_wave,
     settings,

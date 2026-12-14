@@ -53,6 +53,22 @@ from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService, Tag
 from meridian.application.tickets.service import TicketService
 
+
+@pytest.fixture(autouse=True)
+def reviewed_prs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The PRs of these tests were reviewed already: a run that comes to `pr_open` carries a
+    `pr_review_sha`, so the taker never gives it to a PR review."""
+    change_run = MeridianStore.change_run
+
+    async def reviewed(self: MeridianStore, run_id: UUID, expect: Any, state: Any,
+                       event: Any, **fields: object) -> bool:  # fmt: skip
+        if state == "pr_open" and expect != "pr_open":
+            fields.setdefault("pr_review_sha", "reviewed")
+        return await change_run(self, run_id, expect, state, event, **fields)
+
+    monkeypatch.setattr(MeridianStore, "change_run", reviewed)
+
+
 BUILT = Tag("work", "coded", "waits for a slot for the review")
 LIMITS = {"code": Limits(time_cap_seconds=60.0, tool_calls=400, max_attempts=3)}
 
