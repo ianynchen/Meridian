@@ -1952,7 +1952,8 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>" | Nothing |
 | gate | The check command and the scans run | Nothing |
-| pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (CI is running), "passes" (ready to merge) or "has issues" (the first reason) | Read the PR on GitHub. Merge it when it passes (see "The PR and its verdict") |
+| pr_review | Meridian's lenses review the PR (once for each PR). The page shows "PR review · <tier>" | Nothing |
+| pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (it shows its first reason: "The PR review has not run yet", or "CI is running"), "passes" (ready to merge) or "has issues" (the first reason) | Read the PR on GitHub. Merge it when it passes (see "The PR and its verdict") |
 | merged | You merged the PR on GitHub. The run records who merged it and when | Nothing |
 | closed | You closed the PR on GitHub without a merge. Meridian does not start the work order again, and its wave is not complete | Close the work order's ticket to complete the wave (the page then shows "done outside Meridian") |
 | stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again" |
@@ -1996,10 +1997,11 @@ Meridian does not merge the PR. You merge it on GitHub.
   `<!-- meridian-verdict -->`. It has the verdict and the short head SHA, the reasons, the
   counts of the findings, and the link to Meridian. Meridian edits this one comment when the
   verdict changes. If you delete it, Meridian posts a new one.
-- **The verdict.** "checking" while CI runs, or while GitHub has not computed whether the PR
-  can merge. "passes" when all of these hold: CI is green (for a repo with no CI: the gate
+- **The verdict.** "checking" while the PR review has not run, while CI runs, or while GitHub has not
+  computed whether the PR can merge. "passes" when all of these hold: the PR review ran on the PR, CI is green (for a repo with no CI: the gate
   passed on the head), no Important finding is open, disputed or dispute_rejected, each proof
-  scenario of the work order has its test file at the head, and the PR can merge. Else "has issues", with each reason. For
+  scenario of the work order has its test file at the head, and the PR can merge. Else "has issues", with each reason. A failed PR review gives "has issues" once CI ends, with
+  "The PR review failed: <reason>" first. For
   example: "CI failed on the head: test", or "1 Important finding is not closed".
 - **Red CI.** Each failed job is an Important finding, with the job's link and the last 80
   lines of its log. A failed commit status of another tool is also a finding. When CI is green
