@@ -4,6 +4,7 @@ import {
   briefLine,
   findingCounts,
   pollsWorkOrder,
+  readWorkOrder,
   roundsLine,
   tierLine,
   walkGroups,
@@ -138,5 +139,68 @@ describe("workOrderHref", () => {
     expect(workOrderHref("p1", "t1", "WO-ORD-01")).toBe(
       "/projects/p1/plans/work/WO-ORD-01?tdd=t1",
     );
+  });
+});
+
+describe("readWorkOrder", () => {
+  const view = wo();
+  const io = (
+    reads: Record<
+      string,
+      { data?: WorkOrder; status: number; message?: string }
+    >,
+    tdds: string[] | Error = [],
+  ) => ({
+    listTdds: async () => {
+      if (tdds instanceof Error) throw tdds;
+      return tdds;
+    },
+    read: async (t: string) => reads[t] ?? { status: 404 },
+  });
+
+  it("reads the TDD of the link", async () => {
+    expect(
+      await readWorkOrder("t1", io({ t1: { data: view, status: 200 } })),
+    ).toEqual({
+      kind: "found",
+      view,
+      tddId: "t1",
+    });
+  });
+  it("a 404 for the TDD of the link is missing", async () => {
+    expect(await readWorkOrder("t1", io({}, ["t2"]))).toEqual({
+      kind: "missing",
+    });
+  });
+  it("with no link, tries each TDD until one has the work order", async () => {
+    expect(
+      await readWorkOrder(
+        null,
+        io({ t2: { data: view, status: 200 } }, ["t1", "t2"]),
+      ),
+    ).toEqual({ kind: "found", view, tddId: "t2" });
+    expect(await readWorkOrder(null, io({}, ["t1", "t2"]))).toEqual({
+      kind: "missing",
+    });
+  });
+  it("a failed TDD list is an error, not missing", async () => {
+    expect(await readWorkOrder(null, io({}, new Error("down")))).toEqual({
+      kind: "error",
+      message: "Error: down",
+    });
+  });
+  it("a non-404 failure keeps its message and stops", async () => {
+    expect(
+      await readWorkOrder(
+        null,
+        io(
+          {
+            t1: { status: 500, message: "store is down" },
+            t2: { data: view, status: 200 },
+          },
+          ["t1", "t2"],
+        ),
+      ),
+    ).toEqual({ kind: "error", message: "store is down" });
   });
 });

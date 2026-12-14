@@ -67,3 +67,35 @@ export function workOrderHref(
 ): string {
   return `/projects/${projectId}/plans/work/${encodeURIComponent(workOrder)}?tdd=${tddId}`;
 }
+
+export type ReadResult =
+  | { kind: "found"; view: WorkOrder; tddId: string }
+  | { kind: "missing" }
+  | { kind: "error"; message: string };
+
+/** One read of the page: the TDD of the link, or each TDD of the project in turn. A 404 moves on
+ * to the next TDD; any other failure is an error, not "no run". */
+export async function readWorkOrder(
+  tddId: string | null,
+  io: {
+    listTdds: () => Promise<string[]>;
+    read: (
+      tddId: string,
+    ) => Promise<{ data?: WorkOrder; status: number; message?: string }>;
+  },
+): Promise<ReadResult> {
+  try {
+    for (const tdd of tddId ? [tddId] : await io.listTdds()) {
+      const r = await io.read(tdd);
+      if (r.data) return { kind: "found", view: r.data, tddId: tdd };
+      if (r.status !== 404)
+        return {
+          kind: "error",
+          message: r.message ?? "The page could not be read.",
+        };
+    }
+    return { kind: "missing" };
+  } catch (e) {
+    return { kind: "error", message: String(e) };
+  }
+}

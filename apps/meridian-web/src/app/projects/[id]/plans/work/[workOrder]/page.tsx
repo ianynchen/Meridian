@@ -10,6 +10,7 @@ import {
   briefLine,
   findingCounts,
   pollsWorkOrder,
+  readWorkOrder,
   roundsLine,
   tierLine,
   type WorkOrder,
@@ -37,14 +38,14 @@ const when = (iso: string) =>
     minute: "2-digit",
   });
 
-const STATE: Record<Finding["state"], [TagKind, string]> = {
+// the API leaves `dropped` findings out: the page never gets one
+const STATE: Record<Exclude<Finding["state"], "dropped">, [TagKind, string]> = {
   open: ["you", "open"],
   disputed: ["work", "disputed"],
   dispute_rejected: ["you", "open · the reviewer kept it"],
   dispute_accepted: ["ok", "dispute accepted"],
   fixed: ["ok", "fixed"],
   overruled: ["none", "overruled"],
-  dropped: ["none", "dropped"],
 };
 
 const WHO: Record<string, string> = {
@@ -56,7 +57,7 @@ const WHO: Record<string, string> = {
 const who = (actor: string) => WHO[actor] ?? actor;
 
 function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
-  const [kind, text] = STATE[f.state];
+  const [kind, text] = STATE[f.state as keyof typeof STATE];
   return (
     <li className="wo-finding">
       <p className="wo-fhead">
@@ -367,34 +368,34 @@ function WorkOrderPage() {
 
   // the TDD id comes from the link; without it, the project's TDDs are tried in turn
   const read = useCallback(async () => {
-    try {
-      const api = createApi();
-      let tdds = tddParam ? [tddParam] : [];
-      if (!tddParam) {
-        const { data } = await api.GET("/documents");
-        const project = data && projectOf(data, id);
-        tdds = (project?.documents ?? [])
+    const api = createApi();
+    const r = await readWorkOrder(tddParam, {
+      listTdds: async () => {
+        const { data, error: apiError } = await api.GET("/documents");
+        if (!data) throw new Error(errorDetail(apiError));
+        return (projectOf(data, id)?.documents ?? [])
           .filter((d) => d.doc_type === "tdd")
           .map((d) => d.id);
-      }
-      for (const tdd of tdds) {
-        const { data, response } = await api.GET(
+      },
+      read: async (tdd) => {
+        const {
+          data,
+          response,
+          error: apiError,
+        } = await api.GET(
           "/documents/{document_id}/development/work/{work_order}",
           { params: { path: { document_id: tdd, work_order: wo } } },
         );
-        if (data) {
-          setView(data);
-          setMissing(false);
-          setError("");
-          return;
-        }
-        if (response.status !== 404)
-          return setError("The page could not be read.");
-      }
-      setMissing(true);
-    } catch (e) {
-      setError(errorDetail(e));
-    }
+        return {
+          data,
+          status: response.status,
+          message: errorDetail(apiError),
+        };
+      },
+    });
+    setMissing(r.kind === "missing");
+    setError(r.kind === "error" ? r.message : "");
+    if (r.kind === "found") setView(r.view);
   }, [id, tddParam, wo]);
 
   useEffect(() => {
