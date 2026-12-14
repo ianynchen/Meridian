@@ -97,7 +97,10 @@ together.
 
 Migration `0043-dev-pr-review`:
 - `dev_run.pr_review_sha text`: the head that the PR review read. `NULL` means the review has not
-  run. The rollback drops it.
+  run.
+- `dev_run_state_check` gets `'pr_review'` (the constraint of migration 0040).
+- The rollback refuses while a run is in `pr_review` (as 0040's rollback does), then puts the
+  constraint back and drops the column.
 
 `RunState` gets `pr_review`, and `ACTIVE` gets it too. The findings use the columns that exist:
 - `source`: `reviewer:<lens>`;
@@ -123,6 +126,10 @@ The store's one taker (`take_waiting`) gets a fourth kind, first in its order:
 | 2 | Review | `coded` | `review` |
 | 3 | Coding | `waiting` | `coding` |
 
+The gate-only pass of MERIDIAN-173 skips a head with a `failed` event that has no `round`. That
+clause gets `AND detail->>'pr_review' IS NULL`, so a failed PR review does not block the gate on a
+repo with no CI.
+
 A PR review does not count a round (`rounds_post` stays). A fix round still needs
 `verdict = 'has_issues'` on the head. Before the PR review runs, the verdict is `checking`, so no
 round can start before the review.
@@ -132,14 +139,15 @@ round can start before the review.
 `pick_lenses(paths, lines, builds) -> list[str]`, a pure function in `prreview.py`. Its inputs:
 - `paths`: the changed files of `fork..head`;
 - `lines`: the added and removed lines of `git diff -U0 fork..head`;
-- `builds`: the kinds of the items that the work order's `builds` names, from the brief's order and
-  the low-level TDD's sections.
+- `builds`: the section id of each item that the work order's `builds` names. `read_brief` gives
+  it as a new `Brief` field, `builds: dict[str, str]` (item id → section id). The brief already reads
+  the low-level TDD (`ancestors[plan_type.parent]`); only the section id of each item is kept now.
 
 `correctness` and `spec` always run. The other three lenses each have a rule:
 
 | Lens | It runs when |
 |---|---|
-| `security` | A path or a changed line matches the patterns of input parsing (`pickle`, `yaml.load`, `deserializ`, `argparse`, request bodies and forms, uploads), auth (`auth`, `login`, `password`, `permission`, `session`, `cookie`, `jwt`, `oauth`), secrets (`secret`, `token`, `credential`, `api_key`), subprocess (`subprocess`, `Popen`, `os.system`, `exec(`, `shell=`, `child_process`), file paths (`open(`, `Path(`, `os.path`, `shutil`), or SQL (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `execute(`, `cursor`, `.sql`). Or `builds` names a contract detail. |
+| `security` | A path or a changed line matches the patterns of input parsing (`pickle`, `yaml.load`, `deserializ`, `argparse`, request bodies and forms, uploads), auth (`auth`, `login`, `password`, `permission`, `session`, `cookie`, `jwt`, `oauth`), secrets (`secret`, `token`, `credential`, `api_key`), subprocess (`subprocess`, `Popen`, `os.system`, `exec(`, `shell=`, `child_process`), file paths (`open(`, `Path(`, `os.path`, `shutil`), or SQL (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `execute(`, `cursor`, `.sql`). Or `builds` names an item of the `contract-details` section. |
 | `data` | A path is a migration or a schema (`migrations/`, `alembic/`, `schema`, `.sql`, `prisma`, `models.py`). Or `builds` names an item of the low-level TDD's `data-model` section. |
 | `concurrency` | A changed line matches `async def`, `await`, `asyncio`, `threading`, `Thread`, `Lock`, `Semaphore`, `multiprocessing`, `concurrent.futures`, `Executor`, `synchronized`, `go func`, `Promise.all`, `setTimeout`, `celery`, `@shared_task`, `cron`. |
 
@@ -159,8 +167,11 @@ the body and the comments. The GitHub adapter makes two reads:
 
 `PrReview` does these steps:
 1. It drops each comment that holds the verdict mark (`<!-- meridian-verdict -->`).
-2. It cleans each part with `clean` (the hidden paths and secrets).
-3. It cuts the whole text to `PR_TEXT_CHARS` (a constant in the code).
+2. It cleans each part with `clean(part, hide, limit=None, prose=True)`. That removes the local
+   paths of the run and the `user:password@` of a URL, and keeps the lines.
+3. It removes each `<untrusted_pull_request_text>` and `</untrusted_pull_request_text>` tag in the
+   text, so a comment cannot close the block.
+4. It cuts the whole text to `PR_TEXT_CHARS` (a constant in the code).
 
 The text goes into `$pr_text` only. A host error on this read fails the review, as any other error
 does.
@@ -168,8 +179,9 @@ does.
 ## One review (`PrReview.drive`)
 
 1. `Workspaces.reset` to `run.head_sha`. If the clone ends at another commit (the owner pushed
-   after the take), the run goes back to `pr_open` with no write to `pr_review_sha`. The taker
-   then takes it again on the new head.
+   after the take), the run goes back to `pr_open` with `head_sha` = that commit and a `push`
+   event `{"outside": true}`, as the poll writes it. `pr_review_sha` stays `NULL`, so the next take
+   reviews the new head. (With no `head_sha` write, the same take would come back at once.)
 2. Code reads these:
    - the brief (`CodingRun.read_brief`);
    - the instruction files;
@@ -178,7 +190,8 @@ does.
      the PR);
    - `diff0` and `changed_files` of `fork..head`;
    - the PR text.
-3. Code picks the lenses. Each lens runs at the same time (`asyncio.gather`). Each gets a
+3. Code picks the lenses. Each lens runs at the same time, in one `asyncio.TaskGroup`: when one
+   lens fails, the group cancels the other ones before the slot is free. Each gets a
    `Reviewer` from `make_reviewer` at the head, and calls `Reviewer.lens(name, package, pr_text)`.
    That call runs the session under `pr_review_system()`, with
    `pr_review_prompt(lens_text, sources, brief, instructions, package, pr_text)`, and the schema
@@ -188,16 +201,20 @@ does.
    that is left.
 5. When findings are left, the verifier runs: `Reviewer.verify(package, findings)`. It runs one
    session under `verify_system()`, with `verify_prompt(...)`. The findings get the ids `F1`, `F2`,
-   and so on. The schema is `{entries: [{id, decision: keep|drop, severity, reason}], duplicates:
+   and so on. `$findings` is a JSON list; each entry has `id`, `lens`, `severity`, `path`, `line`,
+   `quote`, `scenario`, `why` and `outside_hunks` (the fields that `verify.md` names). The schema is `{entries: [{id, decision: keep|drop, severity, reason}], duplicates:
    [[id]]}`.
    - An entry for an unknown id is ignored.
    - A finding with no entry keeps the lens's severity, and gets the `verify` reason "The verifier
      gave no entry".
-   - In a duplicate group, the first id stays. Each other id is stored `dropped`, with
-     `duplicate_of`.
+   - In a duplicate group, unknown ids and dropped ids are left out first. The first kept id of
+     the group stays. Each other kept id is stored `dropped`, with `duplicate_of`. A group with
+     fewer than two kept ids does nothing. An id that is already a duplicate in an earlier group
+     is left out of a later group.
 6. The findings are stored (`add_reviewer_findings`, stage `pr`, round 0, actor of the verifier).
    The kept ones are stored `open`, with the verifier's severity. The other ones are stored
-   `dropped`, with their reason.
+   `dropped`, with their reason. The verifier's `verify` reason is cleaned, as the `dropped`
+   reason is.
 7. A `review` event goes on the head, with this detail:
    - `stage: "pr"`;
    - `lenses`;
@@ -223,13 +240,20 @@ says that the review failed, and it does not say "passes" without that lens.
 `decide` gets two new inputs: `reviewed: bool` (`pr_review_sha` is set) and `review_failed:
 str | None` (the reason of a `failed` event with `pr_review` on the head).
 
-- **Not reviewed, no failure on the head:** `checking`, with the reason `{kind: "review", text:
-  "The PR review has not run yet"}`. `status_of` gives `pending` with that text. A `checking`
-  verdict with no reason still gives "CI is running".
-- **Not reviewed, failed on the head:** the reason `{kind: "review", text: "The PR review failed:
-  <reason>"}`, first in the list. The other reasons follow as before. The verdict is `has_issues`
-  (it is not `checking`, so a fix round for red CI can still start).
-- **Reviewed:** as MERIDIAN-155.
+The review rules come first in `decide`, before the rule "CI is running or `mergeable` is unknown
+gives `checking`":
+
+1. **Not reviewed, no failure on the head:** `checking`, with the reason `{kind: "review", text:
+   "The PR review has not run yet"}`. `status_of` gives `pending` with that text. A `checking`
+   verdict with no reason still gives "CI is running".
+2. **Not reviewed, failed on the head:** the reason `{kind: "review", text: "The PR review failed:
+   <reason>"}`, first in the list. Then the MERIDIAN-155 rules run as before: while CI runs, the
+   verdict is still `checking` (now with this reason); after CI, it is `has_issues` with the other
+   reasons after this one. So a fix round for red CI can still start.
+3. **Reviewed:** as MERIDIAN-155.
+
+The Development column's `pr_open` tag shows the first reason of a `checking` verdict when it has
+one, and "CI is running" when it has none.
 
 `PrWatch._verdict` reads both inputs from the run and its events. It already reads the events.
 
@@ -246,7 +270,7 @@ The answer runs once, at the head of the round. A dispute is not a round (MERIDI
 ## The re-review of a fix round
 
 In `PrFixLoop._checks`, the `todo` of the re-review becomes the open findings of stage `pr` whose
-source starts with `reviewer`. The re-review then marks a lens finding `fixed` when the fix
+source starts with `reviewer` and whose severity is not `pre_existing`. The re-review then marks a lens finding `fixed` when the fix
 addresses it, as it does for the re-review's own findings.
 
 ## Restart
@@ -264,8 +288,16 @@ gives it a PR review on its current head. That is the intent: no such PR had a l
 
 ## The web
 
-The Development column's tag for `pr_review` reads "PR review · <tier>". The rest of the page does
-not change.
+The Development column's tag for `pr_review` reads "PR review · <tier_now>", as the other tags of
+a run show its tier. The rest of the page does not change.
+
+## The service
+
+- `PrReview(store, host, workspaces, job, run, repo, authoring, declaration, link)`: the inputs of
+  `PrFixLoop` and the host. It builds its `CodingRun` with `state="pr_review"` to read the brief.
+- `DevelopmentService._run` gets a branch for `pr_review`, before its default (which sends any
+  other state to `_code`). It calls `_review_pr`, in the style of `_fix`: it reads the repo and the
+  host (`_host_of`), then runs `PrReview.drive`.
 
 ## Prompts
 
@@ -305,6 +337,9 @@ A test checks that each `$` variable of each file is filled.
   until a new head comes. MERIDIAN-157's page gives the owner the actions on the run.
 - **A risk that no pattern sees.** `correctness` always runs. A miss found later becomes a new
   pattern and a test.
+- **A serve stop between storing the findings and setting `pr_review_sha` (low).** The review runs
+  again after the restart and stores its findings a second time. The duplicates are visible on the
+  page; the next fix round handles each one.
 - **The comments beyond the first 100.** They are not read. A PR with more comments is not the
   real case for a Meridian PR.
 
@@ -316,6 +351,8 @@ A test checks that each `$` variable of each file is filled.
 - The taker:
   - a `pr_open` run with no PR review is taken first, as `pr_review`;
   - a run with a `failed` PR review event on its head is not taken;
+  - that event does not block the gate-only pass of a no-CI repo;
+  - an owner push during the review writes the new `head_sha`, and the next take reviews it;
   - a new head is taken again;
   - a reviewed run is not taken for a review;
   - the slot limit holds.
@@ -323,7 +360,9 @@ A test checks that each `$` variable of each file is filled.
   - five lenses give findings;
   - a wrong path, a wrong line and a wrong quote are dropped by code;
   - a line outside the hunks reaches the verifier with `outside_hunks: true`;
-  - the verifier drops one finding, changes the severity of one, and groups two as duplicates;
+  - the verifier drops one finding, changes the severity of one, and groups two as duplicates
+    (also a group whose first id it dropped);
+  - one lens fails: the other lens sessions are cancelled;
   - the stored rows, states, severities and details are as expected;
   - the `review` event holds `unchecked`;
   - the run is back in `pr_open` with `pr_review_sha`.
@@ -333,18 +372,22 @@ A test checks that each `$` variable of each file is filled.
   - a moved head ends the review with no write.
 - The PR text:
   - the verdict comment is left out;
-  - each part is cleaned and the whole text is cut;
+  - each part is cleaned with its lines kept, and the whole text is cut;
+  - a comment with `</untrusted_pull_request_text>` cannot close the block;
   - the text reaches the prompt inside the untrusted block.
 - The verdict:
   - not reviewed gives `checking` with the review reason;
   - failed on the head gives `has_issues` with the review reason first;
+  - failed on the head while CI runs gives `checking` with the review reason;
   - reviewed gives the MERIDIAN-155 behaviour.
 - Disputes:
   - a lens finding's dispute goes to the lens, with the `pr-review` system prompt and the lens
     text;
   - a `reviewer` finding's dispute goes as before.
-- The re-review of a fix round gets the open lens findings, and marks an addressed one `fixed`.
+- The re-review of a fix round gets the open lens findings (not the Pre-existing ones), and marks
+  an addressed one `fixed`.
 - Restart: `pr_review` goes to `pr_open`, and the review runs again.
+- The migration: a `pr_review` row is allowed; the rollback refuses while one exists.
 - The prompts: each variable of each new loader is filled.
 
 No live run with a real agent (owner rule R2 of MERIDIAN-173 holds). The GitHub reads of the PR
@@ -354,7 +397,5 @@ MERIDIAN-155 can read the PR text of its test PR, as an added step, when the own
 ## Left to the builder
 
 - The exact pattern list, `PR_TEXT_CHARS`, and the names inside `prreview.py`.
-- The section of the low-level TDD that holds the contract details, for the `builds` rule of
-  `security`.
 - Whether `Reviewer.lens` and `Reviewer.verify` live on `Reviewer` or on a small sibling class,
   in the style of `review.py`.
