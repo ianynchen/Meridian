@@ -192,6 +192,12 @@ def test_tags() -> None:
     )
 
 
+def test_the_pr_review_tag() -> None:
+    assert tag(run("pr_review", pr_number=7, tier_now="complex")) == Tag(
+        "work", "PR review", "complex"
+    )
+
+
 def test_repo_path_gives_the_owner_and_the_repo_of_an_ssh_url() -> None:
     from meridian.application.development.readiness import repo_path
 

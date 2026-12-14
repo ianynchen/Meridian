@@ -186,6 +186,8 @@ def tag(
         return Tag("work", "fixing", f"round {run.rounds_pre} of {CAP} · {run.tier_now}")
     if state == "gate":
         return Tag("work", "gate", "the checks and the scans")
+    if state == "pr_review":
+        return Tag("work", "PR review", run.tier_now)
     if state == "pr_open":
         if run.verdict == "passes":
             return Tag("you", "passes", "ready to merge")

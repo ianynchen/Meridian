@@ -199,8 +199,9 @@ async def add_reviewer_findings(
     store: DevelopmentStore, run_id: UUID, kept: Sequence[NewFinding],
     dropped: Sequence[tuple[NewFinding, str]], *, head: str, round: int, actor: str,
     clean: Callable[[str], str], stage: Literal["pre_pr", "pr"],
-) -> None:  # fmt: skip
-    """The reviewer's findings, cleaned; a dropped one is stored `dropped` with its reason."""
+) -> list[FindingRow]:  # fmt: skip
+    """The reviewer's findings, cleaned; a dropped one is stored `dropped` with its reason.
+    Returns the rows, kept ones first."""
     # a dropped finding's place is the agent's text, not a line of the clone
     rows = [
         *kept,
@@ -216,6 +217,7 @@ async def add_reviewer_findings(
     added = await store.add_findings(run_id, rows, round=round, sha=head, actor=actor, stage=stage)
     for row in added[len(kept) :]:
         await store.set_finding(row.id, "dropped")
+    return added
 
 
 def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
