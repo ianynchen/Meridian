@@ -19,6 +19,8 @@ from meridian.application.assistants.prompts import (
     pr_review_system,
     re_review_prompt,
     retry_prompt,
+    review_brief_prompt,
+    review_brief_system,
     verify_prompt,
     verify_system,
 )
@@ -78,6 +80,14 @@ VERIFY_SCHEMA = _object(
         )
     ),
     duplicates=_list(_list(_TEXT)),
+)
+BRIEF_SCHEMA = _object(
+    overview=_TEXT,
+    tests=_TEXT,
+    security=_TEXT,
+    effort={"type": "integer", "minimum": 1, "maximum": 5},
+    effort_why=_TEXT,
+    walk=_list(_object(path=_TEXT, group=_TEXT, sentence=_TEXT)),
 )
 DISPUTE_SCHEMA = _object(decision={"enum": ["accept", "keep"]}, reason=_TEXT)
 
@@ -286,6 +296,16 @@ class Reviewer:
         }
         groups = [[str(i) for i in g] for g in cast(list[list[object]], out["duplicates"])]
         return entries, groups
+
+    async def brief(
+        self, work_order: str, package: str, findings: str, gate: str, calls: str, tests: str
+    ) -> dict[str, object]:
+        """The review brief of one pull request head, as the schema shapes it."""
+        return await self._ask(
+            review_brief_system(),
+            review_brief_prompt(work_order, self._sources, package, findings, gate, calls, tests),
+            BRIEF_SCHEMA,
+        )
 
     async def answer(self, finding: FindingRow, dispute: str) -> tuple[bool, str]:
         """(accepted, reason). A lens finding goes back to its lens (`reviewer:<lens>`); the
