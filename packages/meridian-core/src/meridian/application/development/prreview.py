@@ -47,7 +47,7 @@ from meridian.domain.docmodel import Declaration
 logger = logging.getLogger(__name__)
 
 PR_TEXT_CHARS = 20000
-_TAG = re.compile(r"</?untrusted_pull_request_text>")
+_TAG = re.compile(r"</?untrusted_pull_request_text>", re.IGNORECASE)
 
 # Lowercase substrings, wide on purpose: a false pick costs one lens session.
 SECURITY_INPUT = (
@@ -185,8 +185,11 @@ def apply_verify(
             if e.severity != f.severity:
                 detail["lens_severity"] = f.severity
             kept[id_] = replace(f, severity=e.severity, detail=detail)
+    heads: set[str] = set()
     for group in duplicates:
         live = [i for i in dict.fromkeys(group) if i in kept]
+        live.sort(key=lambda i: i not in heads)  # the kept id of an earlier group stays first
+        heads.update(live[:1])
         for id_ in live[1:]:
             reason = f"Duplicate of {live[0]}"
             f = kept.pop(id_)
