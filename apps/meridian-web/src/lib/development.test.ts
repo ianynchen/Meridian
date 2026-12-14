@@ -169,7 +169,13 @@ describe("polls", () => {
     expect(polls(view([row({ state: "merged" }), row({ state: null })]))).toBe(
       false,
     );
-    for (const state of ["review", "fixing", "gate", "pr_review"] as const)
+    for (const state of [
+      "review",
+      "fixing",
+      "gate",
+      "pr_review",
+      "pr_brief",
+    ] as const)
       expect(polls(view([row({ state })]))).toBe(true);
     expect(polls(view([row({ state: "coded" })]))).toBe(true);
     expect(polls(view([row({ state: "pr_open" })]))).toBe(false);

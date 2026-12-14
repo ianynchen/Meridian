@@ -159,12 +159,41 @@ def _due_review(run: str) -> str:
     )
 
 
+def _due_fix(run: str) -> str:
+    """`run` (an alias of `dev_run`) is due for a fix round (under `CAP`, an open Important
+    finding of stage `pr`) or for the one gate-only pass of a head (no such finding, a repo with no
+    CI, no gate event on the head; a failed pass, with no round, is tried once for each head)."""
+    return (
+        f"({run}.state = 'pr_open' AND {run}.pr_number IS NOT NULL"
+        f" AND {run}.verdict = 'has_issues' AND {run}.verdict_sha = {run}.head_sha"
+        f" AND ({run}.rounds_post < {CAP} AND {_due_finding(run)}"
+        f" OR NOT {_due_finding(run)} AND EXISTS (SELECT 1 FROM {{s}}.system_repo"
+        f" WHERE id = {run}.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
+        f" FROM {{s}}.dev_event WHERE run_id = {run}.id AND sha = {run}.head_sha AND (kind = 'gate'"
+        " OR kind = 'failed' AND detail->>'round' IS NULL"
+        " AND detail->>'pr_review' IS NULL AND detail->>'brief' IS NULL))))"
+    )
+
+
+def _due_brief(run: str) -> str:
+    """`run` (an alias of `dev_run`) waits on the owner at its head, with nothing else due, and has
+    no brief for the head and no failed brief on it."""
+    return (
+        f"({run}.state = 'pr_open' AND {run}.pr_number IS NOT NULL"
+        f" AND {run}.verdict IN ('passes', 'has_issues') AND {run}.verdict_sha = {run}.head_sha"
+        f" AND NOT {_due_review(run)} AND NOT {_due_fix(run)}"
+        f" AND {run}.brief_sha IS DISTINCT FROM {run}.head_sha"
+        f" AND NOT EXISTS (SELECT 1 FROM {{s}}.dev_event WHERE run_id = {run}.id AND kind = 'failed'"
+        f" AND sha = {run}.head_sha AND detail->>'brief' IS NOT NULL))"
+    )
+
+
 _DEV_RUN = (
     "id, tdd_id, plan_id, plan_revision_id, component, work_order, title, repo_id, branch,"
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
     " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
-    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr, pr_review_sha"
+    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr, pr_review_sha, brief, brief_sha"
 )
 _FINDING = (
     "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
@@ -177,7 +206,7 @@ _RUN_FIELDS = frozenset(
         "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
         "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
-        "rounds_post", "tier_pr", "pr_review_sha",
+        "rounds_post", "tier_pr", "pr_review_sha", "brief", "brief_sha",
     }
 )  # fmt: skip
 
@@ -1447,45 +1476,47 @@ class MeridianStore:
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
 
+    async def brief_due(self, run_id: UUID) -> bool:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT EXISTS (SELECT 1 FROM {{s}}.dev_run d WHERE d.id = %s AND {_due_brief('d')})"
+                ),
+                (run_id,),
+            )
+            return bool((await _one(cur))["exists"])
+
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
         async with self._tx() as conn:
             # The limit is a count over rows, which a row lock cannot hold: one lock for all takers.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
             )
-            # A PR review, a due PR run, a coded run, then a waiting one: the nearer a run is to
+            # A PR review, a due PR run, a brief, a coded run, then a waiting one: the nearer a run is to
             # done, the sooner it frees its slot. The PR run's round counts in this same UPDATE;
             # a due finding always makes a round (under `CAP`), the gate-only pass and the PR
             # review need none.
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.dev_run d SET started_at = COALESCE(started_at, now()),"
-                    " state = CASE d.state WHEN 'pr_open' THEN CASE WHEN"
-                    f" {_due_review('d')} THEN 'pr_review' ELSE 'fixing' END"
+                    " state = CASE d.state WHEN 'pr_open' THEN CASE"
+                    f" WHEN {_due_review('d')} THEN 'pr_review'"
+                    f" WHEN {_due_brief('d')} THEN 'pr_brief' ELSE 'fixing' END"
                     " WHEN 'coded' THEN 'review' ELSE 'coding' END,"
                     " rounds_post = rounds_post + CASE WHEN d.state = 'pr_open'"
-                    f" AND NOT {_due_review('d')}"
+                    f" AND NOT {_due_review('d')} AND NOT {_due_brief('d')}"
                     f" AND d.rounds_post < %s AND {_due_finding('d')} THEN 1 ELSE 0 END"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
-                    " WHERE NOT q.paused AND (r.state = ANY(%s) OR r.state = 'pr_open'"
-                    " AND r.pr_number IS NOT NULL"
-                    " AND r.verdict = 'has_issues' AND r.verdict_sha = r.head_sha"
-                    f" AND (r.rounds_post < %s AND {_due_finding('r')}"
-                    f" OR NOT {_due_finding('r')} AND EXISTS (SELECT 1 FROM {{s}}.system_repo"
-                    " WHERE id = r.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
-                    " FROM {s}.dev_event WHERE run_id = r.id AND sha = r.head_sha AND (kind = 'gate'"
-                    # a failed gate-only pass (no round) is tried once for each head
-                    " OR kind = 'failed' AND detail->>'round' IS NULL"
-                    " AND detail->>'pr_review' IS NULL)))"
-                    f" OR {_due_review('r')})"
+                    " WHERE NOT q.paused AND (r.state = ANY(%s)"
+                    f" OR {_due_fix('r')} OR {_due_review('r')} OR {_due_brief('r')})"
                     " AND (SELECT count(*) FROM {s}.dev_run"
                     " WHERE state = ANY(%s)) < %s"
-                    f" ORDER BY CASE WHEN {_due_review('r')} THEN 0 WHEN r.state = 'pr_open' THEN 1"
-                    " WHEN r.state = 'coded' THEN 2 ELSE 3 END,"
+                    f" ORDER BY CASE WHEN {_due_review('r')} THEN 0 WHEN {_due_fix('r')} THEN 1"
+                    f" WHEN {_due_brief('r')} THEN 2 WHEN r.state = 'coded' THEN 3 ELSE 4 END,"
                     " r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
-                (CAP, ["coded", "waiting"], CAP, list(ACTIVE), parallel),
+                (CAP, ["coded", "waiting"], list(ACTIVE), parallel),
             )
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
@@ -1501,7 +1532,10 @@ class MeridianStore:
         ]
         values = [
             state,
-            *(_json(v) if k in ("report", "verdict_reasons") else v for k, v in fields.items()),
+            *(
+                _json(v) if k in ("report", "verdict_reasons", "brief") else v
+                for k, v in fields.items()
+            ),
         ]
         async with self._tx() as conn:
             cur = await conn.execute(
@@ -1541,8 +1575,8 @@ class MeridianStore:
             return [DevEventRow(**r) for r in await cur.fetchall()]
 
     async def interrupt_runs(self, reason: str) -> int:
-        # a round or a review after the PR: back to polling
-        keep = "(state = 'fixing' AND pr_number IS NOT NULL OR state = 'pr_review')"
+        # a round, a review or a brief after the PR: back to polling
+        keep = "(state = 'fixing' AND pr_number IS NOT NULL OR state IN ('pr_review', 'pr_brief'))"
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(

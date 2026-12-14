@@ -65,15 +65,19 @@ from meridian.application.tickets.service import TicketService
 def reviewed_prs(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """The PRs of these tests were reviewed already: a run that comes to `pr_open` carries a
     `pr_review_sha`, so the taker never gives it to a PR review. `@pytest.mark.unreviewed`
-    turns it off."""
+    turns it off. The same for the brief: a run that gets a `verdict_sha` also gets the
+    `brief_sha` of that head, unless `@pytest.mark.unbriefed`."""
     if request.node.get_closest_marker("unreviewed"):
         return
+    unbriefed = request.node.get_closest_marker("unbriefed") is not None
     change_run = MeridianStore.change_run
 
     async def reviewed(self: MeridianStore, run_id: UUID, expect: Any, state: Any,
                        event: Any, **fields: object) -> bool:  # fmt: skip
         if state == "pr_open" and expect not in ("pr_open", "pr_review"):
             fields.setdefault("pr_review_sha", "reviewed")
+        if "verdict_sha" in fields and not unbriefed:
+            fields.setdefault("brief_sha", fields["verdict_sha"])
         return await change_run(self, run_id, expect, state, event, **fields)
 
     monkeypatch.setattr(MeridianStore, "change_run", reviewed)
