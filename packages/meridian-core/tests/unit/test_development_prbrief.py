@@ -53,6 +53,11 @@ def test_check_walk_adds_left_out_files_at_the_end() -> None:
     assert check_walk([_w("a.py")], _STAT)[-1] == WalkStep("b.py", "Other files", "", 10, 0)
 
 
+def test_check_walk_gives_empty_text_for_a_missing_group_or_sentence() -> None:
+    [step] = check_walk([{"path": "a.py", "group": 3}], {"a.py": (3, 1)})
+    assert (step.group, step.sentence) == ("", "")
+
+
 def test_history_is_the_events_of_the_finding_in_order() -> None:
     f = _row()
     mine = {"finding": str(f.id)}

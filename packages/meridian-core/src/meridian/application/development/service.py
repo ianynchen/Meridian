@@ -45,6 +45,7 @@ from meridian.application.development.ports import (
     NewRun,
     RunState,
 )
+from meridian.application.development.prbrief import PrBrief
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.prreview import PrReview
 from meridian.application.development.readiness import (
@@ -689,6 +690,8 @@ class DevelopmentService:
                     await _whole(self._close(run, job, end))
             elif run.state == "pr_review":
                 await self._review_pr(run, job)
+            elif run.state == "pr_brief":
+                await self._brief_pr(run, job)
             elif (outcome := await self._code(run, job)) is not None:
                 await _whole(self._settle(run, job, outcome))
         finally:
@@ -746,6 +749,18 @@ class DevelopmentService:
             await review.drive()
         except RunGone:
             logger.warning("PR review run %s changed state: it ends here", run.id)
+
+    async def _brief_pr(self, run: DevRunRow, job: Job) -> None:
+        """The review brief; each of its ends, also a failure, puts the run back in `pr_open`."""
+
+        async def repo() -> RepoRow:
+            return _repo_of(await self._tickets.read(run.tdd_id), run)
+
+        brief = PrBrief(self._store, self._authoring, self._declaration, run, repo, job)
+        try:
+            await brief.drive()
+        except RunGone:
+            logger.warning("PR brief run %s changed state: it ends here", run.id)
 
     async def _link(self, run: DevRunRow) -> str:
         """The Plans page of the run's project: the root document above its TDD."""

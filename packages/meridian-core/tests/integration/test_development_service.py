@@ -40,6 +40,7 @@ from meridian.application.development.ports import (
 from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import FIX_SCHEMA, SCHEMA
 from meridian.application.development.review import (
+    BRIEF_SCHEMA,
     LENS_SCHEMA,
     RE_REVIEW_SCHEMA,
     REVIEW_SCHEMA,
@@ -67,14 +68,15 @@ def reviewed_prs(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
     `pr_review_sha`, so the taker never gives it to a PR review. `@pytest.mark.unreviewed`
     turns it off. The same for the brief: a run that gets a `verdict_sha` also gets the
     `brief_sha` of that head, unless `@pytest.mark.unbriefed`."""
-    if request.node.get_closest_marker("unreviewed"):
-        return
+    unreviewed = request.node.get_closest_marker("unreviewed") is not None
     unbriefed = request.node.get_closest_marker("unbriefed") is not None
     change_run = MeridianStore.change_run
 
     async def reviewed(self: MeridianStore, run_id: UUID, expect: Any, state: Any,
                        event: Any, **fields: object) -> bool:  # fmt: skip
-        if state == "pr_open" and expect not in ("pr_open", "pr_review"):
+        if state == "pr_open" and not unreviewed and expect not in (
+            "pr_open", "pr_review", "pr_brief",
+        ):  # fmt: skip
             fields.setdefault("pr_review_sha", "reviewed")
         if "verdict_sha" in fields and not unbriefed:
             fields.setdefault("brief_sha", fields["verdict_sha"])
@@ -193,7 +195,7 @@ class FakeSession:
 
 @dataclass
 class Ask:
-    """One reviewer turn: `kind` is "review", "re_review", "lens", "verify" or "answer"."""
+    """One reviewer turn: `kind` is "review", "re_review", "lens", "verify", "brief" or "answer"."""
 
     kind: str
     wo: str
@@ -242,7 +244,8 @@ class ReviewSession:
             "review" if schema is REVIEW_SCHEMA
             else "re_review" if schema is RE_REVIEW_SCHEMA
             else "lens" if schema is LENS_SCHEMA
-            else "verify" if schema is VERIFY_SCHEMA else "answer"
+            else "verify" if schema is VERIFY_SCHEMA
+            else "brief" if schema is BRIEF_SCHEMA else "answer"
         )  # fmt: skip
         self.system = str(kw["system_prompt"])
         tools = kw["tools"]
@@ -1718,6 +1721,27 @@ async def test_a_pr_review_run_goes_through_pr_review(
     assert review.sha == run.head_sha
     assert review.detail["lenses"] == ["correctness", "spec", "security"]
     assert (await view_of(dev, ready.tdd)).running == 0  # the slot is free
+
+
+@pytest.mark.unbriefed
+async def test_a_passing_run_gets_one_brief_per_head(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host,
+) -> None:  # fmt: skip
+    dev = make()
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.pr_number is not None
+    host.states[run.pr_number] = green(run)
+    await dev.poll_once()
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.verdict, run.brief_sha) == ("pr_open", "passes", run.head_sha)
+    assert engine.of_kind(W1).count("brief") == 1
+    await dev.poll_once()
+    await dev.wait_idle()
+    assert engine.of_kind(W1).count("brief") == 1
 
 
 async def test_an_important_finding_starts_a_round_and_the_re_review_closes_it(

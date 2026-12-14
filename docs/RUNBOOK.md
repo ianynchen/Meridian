@@ -2084,7 +2084,7 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
   fix round checks the open lens findings in its own re-review, and marks an addressed finding
   `fixed`. It does not check Pre-existing findings.
 - **Restart.** A `pr_review` or `pr_brief` run goes back to `pr_open` when `meridian serve` starts. It has no
-  `failed` event, so the review runs again on the same head.
+  `failed` event, so the review (or, for `pr_brief`, the brief) runs again on the same head.
 - **A PR from before this change.** A `pr_open` run that has no review gets one on its head.
 - **Known issues.**
   - You push while the review runs (low). The findings name the old head. The next fix round
