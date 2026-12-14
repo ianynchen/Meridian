@@ -247,6 +247,15 @@ class PullState:
 
 
 @dataclass(frozen=True)
+class PullText:
+    """The text people wrote on a pull request: untrusted data for the reviewers."""
+
+    title: str
+    body: str
+    comments: list[str]
+
+
+@dataclass(frozen=True)
 class CiRun:
     id: int
     name: str
@@ -274,6 +283,10 @@ class CodeHost(Protocol):
     ) -> PullRequest: ...
 
     async def pull(self, owner: str, repo: str, number: int) -> PullState: ...
+
+    async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
+        """The title, body and first page of comments of a pull request."""
+        ...
 
     async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
         """The Actions runs of the commit `sha`."""

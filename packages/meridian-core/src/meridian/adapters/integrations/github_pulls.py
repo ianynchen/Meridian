@@ -10,7 +10,7 @@ import httpx
 
 from meridian.adapters.integrations.github import API_VERSION
 from meridian.adapters.integrations.http import with_retry
-from meridian.application.development.ports import CiJob, CiRun, PullRequest, PullState
+from meridian.application.development.ports import CiJob, CiRun, PullRequest, PullState, PullText
 from meridian.application.tickets.model import TrackerSettings
 
 
@@ -69,6 +69,13 @@ class GitHubPulls:
             mergeable=pull.get("mergeable"),
             mergeable_state=pull.get("mergeable_state") or "unknown",
         )
+
+    async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
+        pull = (await self._call("GET", f"/repos/{owner}/{repo}/pulls/{number}")).json()
+        comments = await self._call(
+            "GET", f"/repos/{owner}/{repo}/issues/{number}/comments", params={"per_page": "100"}
+        )
+        return PullText(pull["title"], pull.get("body") or "", [c["body"] for c in comments.json()])
 
     async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
         reply = await self._call(

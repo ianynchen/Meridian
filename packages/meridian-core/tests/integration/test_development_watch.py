@@ -20,6 +20,7 @@ from meridian.application.development.ports import (
     FindingRow,
     NewEvent,
     PullState,
+    PullText,
 )
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces
@@ -71,6 +72,9 @@ class Host:
     async def pull(self, owner: str, repo: str, number: int) -> PullState:
         self.calls.append(("pull", owner, repo, number))
         return self.pull_state
+
+    async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
+        return PullText("", "", [])
 
     async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
         self.calls.append(("ci_runs", sha))

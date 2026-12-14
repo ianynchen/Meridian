@@ -35,6 +35,7 @@ from meridian.application.development.ports import (
     NewFinding,
     PullRequest,
     PullState,
+    PullText,
 )
 from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.report import FIX_SCHEMA, SCHEMA
@@ -362,6 +363,9 @@ class Host:
         if number in self.broken:
             raise RuntimeError("GitHub answered 502")
         return self.states[number]  # a PR with no script: KeyError, logged by the poll
+
+    async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
+        return PullText("", "", [])
 
     async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
         return self.ci.get(sha, [])

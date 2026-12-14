@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from meridian.adapters.integrations.github_pulls import GitHubPulls
-from meridian.application.development.ports import CiJob, CiRun, PullRequest, PullState
+from meridian.application.development.ports import CiJob, CiRun, PullRequest, PullState, PullText
 from meridian.application.tickets.model import TrackerSettings
 from meridian.application.tickets.ports import TrackerError
 
@@ -187,4 +187,31 @@ async def test_errors_never_show_the_token() -> None:
 
     with pytest.raises(TrackerError) as error:
         await host.pull("o", "r", 7)
+    assert TOKEN not in str(error.value)
+
+
+async def test_pull_text_reads_the_title_body_and_comments() -> None:
+    host, seen = _host({
+        ("GET", f"{PULLS}/7"): httpx.Response(200, json={"title": "T", "body": None}),
+        ("GET", "/repos/o/r/issues/7/comments"): httpx.Response(
+            200, json=[{"body": "one"}, {"body": "two"}]
+        ),
+    })  # fmt: skip
+
+    assert await host.pull_text("o", "r", 7) == PullText("T", "", ["one", "two"])
+    assert seen[1].url.params["per_page"] == "100"
+
+    host, _ = _host({
+        ("GET", f"{PULLS}/7"): httpx.Response(200, json={"title": "T", "body": "B"}),
+        ("GET", "/repos/o/r/issues/7/comments"): httpx.Response(200, json=[]),
+    })  # fmt: skip
+    assert await host.pull_text("o", "r", 7) == PullText("T", "B", [])
+
+
+async def test_pull_text_raises_on_a_host_error() -> None:
+    reply = httpx.Response(500, json={"message": f"boom {TOKEN}"})
+    host, _ = _host({("GET", f"{PULLS}/7"): reply})
+
+    with pytest.raises(TrackerError) as error:
+        await host.pull_text("o", "r", 7)
     assert TOKEN not in str(error.value)
