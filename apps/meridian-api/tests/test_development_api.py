@@ -260,3 +260,27 @@ def test_the_api_state_holds_every_run_state() -> None:
         )
     )
     assert set(api) == set(get_args(RunState))
+
+
+async def test_get_work_order_answers_the_view(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
+) -> None:
+    tdd_id, ids = await ready(client, engine, dev_deps)
+    base = f"/documents/{tdd_id}/development"
+    assert (await client.post(f"{base}/start", json={"wave": 1})).status_code == 200
+    got = await client.get(f"{base}/work/{ids['w1']}")
+    assert got.status_code == 200, got.text
+    body = got.json()
+    assert (body["work_order"], body["cap"], body["brief"], body["brief_due"]) == (
+        ids["w1"], 5, None, False,
+    )  # fmt: skip
+    assert body["tag"]["kind"] and body["tier_now"] and body["findings"] == []
+    assert body["events"] and body["unchecked"] == {} and body["gate"] is None
+
+
+async def test_get_work_order_404(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
+) -> None:
+    tdd_id, ids = await ready(client, engine, dev_deps)
+    got = await client.get(f"/documents/{tdd_id}/development/work/{ids['w1']}")
+    assert got.status_code == 404 and got.json()["detail"] == f"no run of {ids['w1']}"

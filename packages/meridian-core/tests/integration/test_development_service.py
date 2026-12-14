@@ -3,6 +3,7 @@ clones; the engine is a fake whose sessions commit in the run's clone (developme
 "The flow of one work order", "A design gap", "Restart")."""
 
 import asyncio
+import hashlib
 import os
 import re
 import subprocess
@@ -33,6 +34,7 @@ from meridian.application.development.ports import (
     FindingRow,
     NewEvent,
     NewFinding,
+    NewRun,
     PullRequest,
     PullState,
     PullText,
@@ -2283,3 +2285,102 @@ async def test_a_round_that_cannot_start_goes_back_to_pr_open(
     assert (last.kind, last.detail) == (
         "failed", {"round": 1, "reason": "The round stopped on an error: the document store is down"},
     )  # fmt: skip
+
+
+BRIEF = {
+    "sha": "abc1234", "overview": "o", "tests": "t", "security": "s", "effort": 2,
+    "effort_why": "w", "walk": [{"path": "a/b.py", "group": "G", "sentence": "x", "added": 3, "removed": 1}],
+}  # fmt: skip
+
+
+async def test_the_view_of_a_briefed_run(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.pr_url is not None
+    brief = {**BRIEF, "sha": run.head_sha}
+    await meridian_store.change_run(run.id, "pr_open", "pr_open", None, brief=brief)
+    sha = run.head_sha
+    mk = [NewFinding("reviewer", "important", "bad", path="a.py", line=2, quote="q"),
+          NewFinding("reviewer", "nit", "meh"), NewFinding("reviewer", "nit", "gone")]  # fmt: skip
+    [bad, nit, gone] = await meridian_store.add_findings(
+        run.id, mk, round=1, sha=sha, actor="agent:x", stage="pr"
+    )
+    await meridian_store.set_finding(gone.id, "dropped")
+    await meridian_store.set_finding(nit.id, "fixed", closed_sha=sha)
+    fid = {"finding": str(bad.id)}
+    for kind, actor, d in (
+        ("fix", "agent:c", {"commit": "c0ffee"}), ("dispute", "agent:c", {"evidence": "ev"}),
+        ("dispute_answer", "agent:r", {"accepted": False, "reason": "no"}),
+    ):  # fmt: skip
+        await meridian_store.add_event(run.id, NewEvent(actor, kind, sha, {**fid, **d}))  # type: ignore[arg-type]
+    await meridian_store.add_event(run.id, NewEvent("meridian", "ci", sha, {"result": "passing"}))
+    v = await dev.work_order(ready.tdd, W1)
+    assert v is not None
+    assert (v.work_order, v.repo != "", v.cap, v.ci, v.rounds_pre) == (W1, True, 5, "passing", 0)
+    assert [f.id for f in v.findings] == [bad.id, nit.id]  # open first; dropped absent
+    assert [(f.open, f.state) for f in v.findings] == [(True, "open"), (False, "fixed")]
+    assert [h.kind for h in v.findings[0].history] == [
+        "finding",
+        "fix",
+        "dispute",
+        "dispute_answer",
+    ]
+    assert [h.text for h in v.findings[0].history][1:] == ["c0ffee", "ev", "kept — no"]
+    assert v.brief is not None and v.brief.sha == sha and v.brief.effort == 2
+    digest = hashlib.sha256(b"a/b.py").hexdigest()
+    assert v.brief.walk[0].href == f"{run.pr_url}/files#diff-{digest}"
+    assert v.events[0].kind == "ci" and v.events[0].at >= v.events[-1].at
+    assert v.model_now is not None and v.tag.kind
+
+
+async def test_a_run_with_no_pr_has_no_brief_and_no_walk(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = make()
+    await dev.start_wave(ready.tdd, 1, operator())  # no wait: the run is waiting or coding
+    v = await dev.work_order(ready.tdd, W1)
+    assert v is not None
+    assert (v.pr_url, v.brief, v.brief_due, v.brief_failed, v.findings, v.gate, v.ci) == (
+        None, None, False, None, (), None, None,
+    )  # fmt: skip
+    await dev.wait_idle()
+
+
+async def test_the_newest_run_of_the_work_order_is_shown(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = await run_wave(make, ready)
+    old = await run_of(meridian_store, ready.tdd, W1)
+    await meridian_store.change_run(old.id, "pr_open", "closed", None)
+    again = NewRun(
+        old.plan_id, old.plan_revision_id, old.component, old.work_order, old.title,
+        old.repo_id, "meridian/second", old.base_ref, old.tier_start,
+    )  # fmt: skip
+    [new] = await meridian_store.start_development(ready.tdd, 1, [again])
+    v = await dev.work_order(ready.tdd, W1)
+    assert v is not None and v.run_id == new.id != old.id
+
+
+@pytest.mark.unbriefed
+async def test_brief_due_is_the_store_rule(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    sha = run.head_sha
+    await meridian_store.change_run(
+        run.id, "pr_open", "pr_open", None, verdict="passes", verdict_sha=sha, pr_review_sha=sha,
+        brief_sha=None,
+    )  # fmt: skip
+    v = await dev.work_order(ready.tdd, W1)
+    assert v is not None and v.brief_due is True
+    assert await meridian_store.brief_due(run.id) is True
+    await meridian_store.change_run(run.id, "pr_open", "pr_open", None, brief_sha=sha)
+    v = await dev.work_order(ready.tdd, W1)
+    assert v is not None and v.brief_due is False
+
+
+async def test_an_unknown_work_order_is_none(make: Make, ready: Integration) -> None:
+    assert await make().work_order(ready.tdd, "WO-NONE") is None

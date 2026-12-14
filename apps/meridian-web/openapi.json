@@ -169,6 +169,52 @@
         "title": "BriefDecisionOut",
         "type": "object"
       },
+      "BriefOut": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "integer"
+          },
+          "effort_why": {
+            "title": "Effort Why",
+            "type": "string"
+          },
+          "overview": {
+            "title": "Overview",
+            "type": "string"
+          },
+          "security": {
+            "title": "Security",
+            "type": "string"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "tests": {
+            "title": "Tests",
+            "type": "string"
+          },
+          "walk": {
+            "items": {
+              "$ref": "#/components/schemas/WalkLinkOut"
+            },
+            "title": "Walk",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sha",
+          "overview",
+          "tests",
+          "security",
+          "effort",
+          "effort_why",
+          "walk"
+        ],
+        "title": "BriefOut",
+        "type": "object"
+      },
       "BriefStatementOut": {
         "properties": {
           "cites": {
@@ -1426,7 +1472,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/FindingOut"
+                  "$ref": "#/components/schemas/meridian__adapters__api__schemas__FindingOut__1"
                 },
                 "type": "array"
               },
@@ -1441,6 +1487,48 @@
           "detail"
         ],
         "title": "ErrorOut",
+        "type": "object"
+      },
+      "EventOut": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha"
+          }
+        },
+        "required": [
+          "at",
+          "actor",
+          "kind",
+          "sha",
+          "detail"
+        ],
+        "title": "EventOut",
         "type": "object"
       },
       "EvidenceSummaryOut": {
@@ -1547,60 +1635,6 @@
         "title": "ExplanationOut",
         "type": "object"
       },
-      "FindingOut": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "field": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Field"
-          },
-          "item": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "section": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Section"
-          }
-        },
-        "required": [
-          "code",
-          "section",
-          "item",
-          "field",
-          "message"
-        ],
-        "title": "FindingOut",
-        "type": "object"
-      },
       "GateOut": {
         "properties": {
           "can_ratify": {
@@ -1656,6 +1690,47 @@
           "status"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "HistoryOut": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "actor",
+          "kind",
+          "sha",
+          "text"
+        ],
+        "title": "HistoryOut",
         "type": "object"
       },
       "InEffect": {
@@ -4947,6 +5022,51 @@
         "title": "WaitsOut",
         "type": "object"
       },
+      "WalkLinkOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "group",
+          "sentence",
+          "added",
+          "removed",
+          "href"
+        ],
+        "title": "WalkLinkOut",
+        "type": "object"
+      },
       "WaveOut": {
         "properties": {
           "entries": {
@@ -5072,6 +5192,479 @@
           "old_url"
         ],
         "title": "WaveTicketOut",
+        "type": "object"
+      },
+      "WorkOrderOut": {
+        "description": "One run of a work order: the work order page's read.",
+        "properties": {
+          "base_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Sha"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "brief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BriefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "brief_due": {
+            "title": "Brief Due",
+            "type": "boolean"
+          },
+          "brief_failed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief Failed"
+          },
+          "calls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "cap": {
+            "title": "Cap",
+            "type": "integer"
+          },
+          "ci": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/meridian__adapters__api__schemas__FindingOut__2"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "gate": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate"
+          },
+          "gate_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Sha"
+          },
+          "head_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Head Sha"
+          },
+          "model_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Now"
+          },
+          "model_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Start"
+          },
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "rounds_post": {
+            "title": "Rounds Post",
+            "type": "integer"
+          },
+          "rounds_pre": {
+            "title": "Rounds Pre",
+            "type": "integer"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "coding",
+              "coded",
+              "review",
+              "fixing",
+              "gate",
+              "pr_open",
+              "pr_review",
+              "pr_brief",
+              "stopped",
+              "failed",
+              "interrupted",
+              "merged",
+              "closed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tag": {
+            "$ref": "#/components/schemas/TagOut"
+          },
+          "tier_now": {
+            "enum": [
+              "small",
+              "standard",
+              "complex"
+            ],
+            "title": "Tier Now",
+            "type": "string"
+          },
+          "tier_start": {
+            "enum": [
+              "small",
+              "standard",
+              "complex"
+            ],
+            "title": "Tier Start",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unchecked": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Unchecked",
+            "type": "object"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "checking",
+                  "passes",
+                  "has_issues"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          },
+          "verdict_reasons": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Verdict Reasons",
+            "type": "array"
+          },
+          "verdict_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict Sha"
+          },
+          "work_order": {
+            "title": "Work Order",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "plan_id",
+          "work_order",
+          "title",
+          "state",
+          "tag",
+          "repo",
+          "branch",
+          "pr_url",
+          "pr_number",
+          "head_sha",
+          "base_sha",
+          "ci",
+          "tier_start",
+          "tier_now",
+          "model_start",
+          "model_now",
+          "rounds_pre",
+          "rounds_post",
+          "cap",
+          "verdict",
+          "verdict_sha",
+          "verdict_reasons",
+          "brief",
+          "brief_due",
+          "brief_failed",
+          "findings",
+          "unchecked",
+          "calls",
+          "gate",
+          "gate_sha",
+          "events"
+        ],
+        "title": "WorkOrderOut",
+        "type": "object"
+      },
+      "meridian__adapters__api__schemas__FindingOut__1": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "item",
+          "field",
+          "message"
+        ],
+        "title": "FindingOut",
+        "type": "object"
+      },
+      "meridian__adapters__api__schemas__FindingOut__2": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "important",
+              "nit",
+              "pre_existing"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "pre_pr",
+              "pr"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "fixed",
+              "disputed",
+              "dispute_accepted",
+              "dispute_rejected",
+              "overruled",
+              "dropped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "stage",
+          "severity",
+          "source",
+          "state",
+          "path",
+          "line",
+          "quote",
+          "scenario",
+          "open",
+          "history"
+        ],
+        "title": "FindingOut",
         "type": "object"
       }
     }
@@ -6461,6 +7054,95 @@
           }
         },
         "summary": "Start a wave"
+      }
+    },
+    "/documents/{document_id}/development/work/{work_order}": {
+      "get": {
+        "operationId": "get_work_order_documents__document_id__development_work__work_order__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_order",
+            "required": true,
+            "schema": {
+              "title": "Work Order",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "One work order's run: the page's read"
       }
     },
     "/documents/{document_id}/draft": {

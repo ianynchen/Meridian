@@ -868,6 +868,97 @@ class StartIn(BaseModel):
     wave: int
 
 
+class HistoryOut(BaseModel):
+    at: datetime
+    actor: str
+    kind: str
+    sha: str | None
+    text: str  # the commit, the evidence, "kept|accepted — <reason>"; empty for the finding
+
+
+class FindingOut(BaseModel):
+    id: UUID
+    stage: Literal["pre_pr", "pr"]
+    severity: Literal["important", "nit", "pre_existing"]
+    source: str
+    state: Literal[
+        "open", "fixed", "disputed", "dispute_accepted", "dispute_rejected", "overruled", "dropped"
+    ]
+    path: str | None
+    line: int | None
+    quote: str | None
+    scenario: str
+    open: bool
+    history: list[HistoryOut]
+
+
+class EventOut(BaseModel):
+    at: datetime
+    actor: str
+    kind: str
+    sha: str | None
+    detail: dict[str, Any]
+
+
+class WalkLinkOut(BaseModel):
+    path: str
+    group: str
+    sentence: str
+    added: int
+    removed: int
+    href: str | None  # the PR's file view; None with no PR
+
+
+class BriefOut(BaseModel):
+    sha: str
+    overview: str
+    tests: str
+    security: str
+    effort: int
+    effort_why: str
+    walk: list[WalkLinkOut]
+
+
+class WorkOrderOut(BaseModel):
+    """One run of a work order: the work order page's read."""
+
+    run_id: UUID
+    plan_id: UUID
+    work_order: str
+    title: str
+    state: Literal[
+        "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open", "pr_review",
+        "pr_brief", "stopped", "failed", "interrupted", "merged", "closed",
+    ]  # fmt: skip
+    tag: TagOut
+    repo: str
+    branch: str
+    pr_url: str | None
+    pr_number: int | None
+    head_sha: str | None
+    base_sha: str | None
+    ci: str | None  # the result on the head
+    tier_start: Literal["small", "standard", "complex"]
+    tier_now: Literal["small", "standard", "complex"]
+    model_start: str | None
+    model_now: str | None
+    rounds_pre: int
+    rounds_post: int
+    cap: int
+    verdict: Literal["checking", "passes", "has_issues"] | None
+    verdict_sha: str | None
+    verdict_reasons: list[dict[str, str]]
+    brief: BriefOut | None
+    brief_due: bool
+    brief_failed: str | None
+    findings: list[FindingOut]
+    unchecked: dict[str, list[str]]  # by lens, of the last review
+    calls: list[str]
+    gate: dict[str, Any] | None
+    gate_sha: str | None
+    events: list[EventOut]  # newest first
+
+
 class SystemDocumentOut(BaseModel):
     name: str
     markdown: str
