@@ -41,7 +41,6 @@ from meridian.application.development.ports import (
     CAP,
     CodeHost,
     DevelopmentStore,
-    DevEventRow,
     DevQueueRow,
     DevRunRow,
     FindingState,
@@ -50,7 +49,7 @@ from meridian.application.development.ports import (
     RunState,
     Severity,
 )
-from meridian.application.development.prbrief import PrBrief, history
+from meridian.application.development.prbrief import PrBrief, history, history_text
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.prreview import PrReview
 from meridian.application.development.publish import FOR_OWNER
@@ -252,17 +251,6 @@ class WorkOrderView:
 _RANK = {"important": 0, "nit": 1, "pre_existing": 2}
 
 
-def _text(e: DevEventRow) -> str:
-    d = e.detail
-    if e.kind == "fix":
-        return str(d.get("commit", ""))
-    if e.kind == "dispute":
-        return str(d.get("evidence", ""))
-    if e.kind == "dispute_answer":
-        return f"{'accepted' if d.get('accepted') else 'kept'} — {d.get('reason', '')}"
-    return ""
-
-
 @dataclass(frozen=True)
 class _Read:
     queue: QueueRead
@@ -388,9 +376,7 @@ class DevelopmentService:
             else ""
         )
         head = run.head_sha
-        last = {
-            k: next((e for e in reversed(events) if e.kind == k), None) for k in ("review", "gate")
-        }
+        last = {k: next((e for e in reversed(events) if e.kind == k), None) for k in ("gate",)}
         ci = next((e for e in reversed(events) if e.kind == "ci" and e.sha == head), None)
         failed = next(
             (
@@ -425,7 +411,15 @@ class DevelopmentService:
                 walk,
             )  # fmt: skip
         coder = {} if self._job is None else self._job.settings.coder
-        unchecked = last["review"].detail.get("unchecked") if last["review"] else None
+        # only a PR review writes `unchecked`; a re-review of a fix round does not
+        unchecked = next(
+            (
+                e.detail["unchecked"]
+                for e in reversed(events)
+                if e.kind == "review" and "unchecked" in e.detail
+            ),
+            None,
+        )
         calls = run.report.get("calls") if isinstance(run.report, dict) else None
         return WorkOrderView(
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
@@ -443,7 +437,7 @@ class DevelopmentService:
                 FindingView(
                     f.id, f.stage, f.severity, f.source, f.state, f.path, f.line, f.quote,
                     f.scenario, f.state in FOR_OWNER,
-                    tuple(HistoryView(e.at, e.actor, e.kind, e.sha, _text(e)) for e in history(f, events)),
+                    tuple(HistoryView(e.at, e.actor, e.kind, e.sha, history_text(e)) for e in history(f, events)),
                 )
                 for f in shown
             ),

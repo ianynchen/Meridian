@@ -2299,28 +2299,48 @@ async def test_the_view_of_a_briefed_run(
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
     assert run.pr_url is not None
-    brief = {**BRIEF, "sha": run.head_sha}
-    await meridian_store.change_run(run.id, "pr_open", "pr_open", None, brief=brief)
     sha = run.head_sha
-    mk = [NewFinding("reviewer", "important", "bad", path="a.py", line=2, quote="q"),
-          NewFinding("reviewer", "nit", "meh"), NewFinding("reviewer", "nit", "gone")]  # fmt: skip
-    [bad, nit, gone] = await meridian_store.add_findings(
-        run.id, mk, round=1, sha=sha, actor="agent:x", stage="pr"
+    brief = {**BRIEF, "sha": sha}
+    await meridian_store.change_run(
+        run.id, "pr_open", "pr_open", None, brief=brief, report={"calls": ["use a set", "no cache"]}
     )
+    # inserted in the wrong order: a closed Important, an open Nit, then an open Important
+    [closed] = await meridian_store.add_findings(
+        run.id, [NewFinding("reviewer", "important", "old")], round=1, sha=sha, actor="agent:x",
+        stage="pr",
+    )  # fmt: skip
+    await meridian_store.set_finding(closed.id, "fixed", closed_sha=sha)
+    [nit] = await meridian_store.add_findings(
+        run.id, [NewFinding("reviewer", "nit", "meh")], round=1, sha=sha, actor="agent:x",
+        stage="pr",
+    )  # fmt: skip
+    [bad, gone] = await meridian_store.add_findings(
+        run.id,
+        [NewFinding("reviewer", "important", "bad", path="a.py", line=2, quote="q"),
+         NewFinding("reviewer", "nit", "gone")],
+        round=2, sha=sha, actor="agent:x", stage="pr",
+    )  # fmt: skip
     await meridian_store.set_finding(gone.id, "dropped")
-    await meridian_store.set_finding(nit.id, "fixed", closed_sha=sha)
     fid = {"finding": str(bad.id)}
     for kind, actor, d in (
         ("fix", "agent:c", {"commit": "c0ffee"}), ("dispute", "agent:c", {"evidence": "ev"}),
         ("dispute_answer", "agent:r", {"accepted": False, "reason": "no"}),
     ):  # fmt: skip
         await meridian_store.add_event(run.id, NewEvent(actor, kind, sha, {**fid, **d}))  # type: ignore[arg-type]
-    await meridian_store.add_event(run.id, NewEvent("meridian", "ci", sha, {"result": "passing"}))
+    for kind, d in (
+        ("ci", {"result": "failing"}), ("ci", {"result": "passing"}),
+        ("gate", {"steps": [{"name": "lint", "ok": True}]}),
+        ("review", {"unchecked": {"security": ["the auth path"]}}),
+        ("failed", {"brief": True, "reason": "it timed out"}),
+    ):  # fmt: skip
+        await meridian_store.add_event(run.id, NewEvent("meridian", kind, sha, d))  # type: ignore[arg-type]
     v = await dev.work_order(ready.tdd, W1)
     assert v is not None
     assert (v.work_order, v.repo != "", v.cap, v.ci, v.rounds_pre) == (W1, True, 5, "passing", 0)
-    assert [f.id for f in v.findings] == [bad.id, nit.id]  # open first; dropped absent
-    assert [(f.open, f.state) for f in v.findings] == [(True, "open"), (False, "fixed")]
+    assert [f.id for f in v.findings] == [bad.id, nit.id, closed.id]  # open first; no dropped
+    assert [(f.open, f.state) for f in v.findings] == [
+        (True, "open"), (True, "open"), (False, "fixed"),
+    ]  # fmt: skip
     assert [h.kind for h in v.findings[0].history] == [
         "finding",
         "fix",
@@ -2331,8 +2351,37 @@ async def test_the_view_of_a_briefed_run(
     assert v.brief is not None and v.brief.sha == sha and v.brief.effort == 2
     digest = hashlib.sha256(b"a/b.py").hexdigest()
     assert v.brief.walk[0].href == f"{run.pr_url}/files#diff-{digest}"
-    assert v.events[0].kind == "ci" and v.events[0].at >= v.events[-1].at
+    assert v.brief_failed == "it timed out"
+    assert v.unchecked == {"security": ["the auth path"]}
+    assert v.calls == ("use a set", "no cache")
+    assert v.gate == {"steps": [{"name": "lint", "ok": True}]} and v.gate_sha == sha
+    assert [e.kind for e in v.events][:2] == ["failed", "review"]  # newest first
     assert v.model_now is not None and v.tag.kind
+
+
+async def test_a_re_review_does_not_clear_the_unchecked_lines(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    for d in ({"unchecked": {"spec": ["x"]}}, {"lenses": ["spec"]}):
+        await meridian_store.add_event(run.id, NewEvent("meridian", "review", run.head_sha, d))
+    v = await dev.work_order(ready.tdd, W1)
+    assert v is not None and v.unchecked == {"spec": ["x"]}
+
+
+async def test_a_brief_for_an_older_head_is_shown_with_its_sha(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    await meridian_store.change_run(
+        run.id, "pr_open", "pr_open", None, brief={**BRIEF, "sha": "old0000"}, brief_sha="old0000",
+        verdict="passes", verdict_sha=run.head_sha, pr_review_sha=run.head_sha,
+    )  # fmt: skip
+    v = await dev.work_order(ready.tdd, W1)
+    assert v is not None and v.brief is not None and v.brief.sha == "old0000"
+    assert v.head_sha != "old0000" and v.brief_due == await meridian_store.brief_due(run.id)
 
 
 async def test_a_run_with_no_pr_has_no_brief_and_no_walk(

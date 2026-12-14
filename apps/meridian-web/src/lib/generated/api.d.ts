@@ -1467,7 +1467,7 @@ export interface components {
             /** Detail */
             detail: string;
             /** Findings */
-            findings?: components["schemas"]["meridian__adapters__api__schemas__FindingOut__1"][] | null;
+            findings?: components["schemas"]["FindingOut"][] | null;
         };
         /** EventOut */
         EventOut: {
@@ -1532,6 +1532,19 @@ export interface components {
             plain: string;
             /** Says */
             says: components["schemas"]["SaysOut"][];
+        };
+        /** FindingOut */
+        FindingOut: {
+            /** Code */
+            code: string;
+            /** Field */
+            field: string | null;
+            /** Item */
+            item: string | null;
+            /** Message */
+            message: string;
+            /** Section */
+            section: string | null;
         };
         /** GateOut */
         GateOut: {
@@ -2756,6 +2769,43 @@ export interface components {
             /** Work Order */
             work_order: string;
         };
+        /** WorkFindingOut */
+        WorkFindingOut: {
+            /** History */
+            history: components["schemas"]["HistoryOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line */
+            line: number | null;
+            /** Open */
+            open: boolean;
+            /** Path */
+            path: string | null;
+            /** Quote */
+            quote: string | null;
+            /** Scenario */
+            scenario: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "important" | "nit" | "pre_existing";
+            /** Source */
+            source: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "pre_pr" | "pr";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "fixed" | "disputed" | "dispute_accepted" | "dispute_rejected" | "overruled" | "dropped";
+        };
         /**
          * WorkOrderOut
          * @description One run of a work order: the work order page's read.
@@ -2779,7 +2829,7 @@ export interface components {
             /** Events */
             events: components["schemas"]["EventOut"][];
             /** Findings */
-            findings: components["schemas"]["meridian__adapters__api__schemas__FindingOut__2"][];
+            findings: components["schemas"]["WorkFindingOut"][];
             /** Gate */
             gate: {
                 [key: string]: unknown;
@@ -2844,56 +2894,6 @@ export interface components {
             verdict_sha: string | null;
             /** Work Order */
             work_order: string;
-        };
-        /** FindingOut */
-        meridian__adapters__api__schemas__FindingOut__1: {
-            /** Code */
-            code: string;
-            /** Field */
-            field: string | null;
-            /** Item */
-            item: string | null;
-            /** Message */
-            message: string;
-            /** Section */
-            section: string | null;
-        };
-        /** FindingOut */
-        meridian__adapters__api__schemas__FindingOut__2: {
-            /** History */
-            history: components["schemas"]["HistoryOut"][];
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Line */
-            line: number | null;
-            /** Open */
-            open: boolean;
-            /** Path */
-            path: string | null;
-            /** Quote */
-            quote: string | null;
-            /** Scenario */
-            scenario: string;
-            /**
-             * Severity
-             * @enum {string}
-             */
-            severity: "important" | "nit" | "pre_existing";
-            /** Source */
-            source: string;
-            /**
-             * Stage
-             * @enum {string}
-             */
-            stage: "pre_pr" | "pr";
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "open" | "fixed" | "disputed" | "dispute_accepted" | "dispute_rejected" | "overruled" | "dropped";
         };
     };
     responses: never;

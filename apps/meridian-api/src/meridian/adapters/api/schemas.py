@@ -876,7 +876,7 @@ class HistoryOut(BaseModel):
     text: str  # the commit, the evidence, "kept|accepted — <reason>"; empty for the finding
 
 
-class FindingOut(BaseModel):
+class WorkFindingOut(BaseModel):
     id: UUID
     stage: Literal["pre_pr", "pr"]
     severity: Literal["important", "nit", "pre_existing"]
@@ -951,7 +951,7 @@ class WorkOrderOut(BaseModel):
     brief: BriefOut | None
     brief_due: bool
     brief_failed: str | None
-    findings: list[FindingOut]
+    findings: list[WorkFindingOut]
     unchecked: dict[str, list[str]]  # by lens, of the last review
     calls: list[str]
     gate: dict[str, Any] | None

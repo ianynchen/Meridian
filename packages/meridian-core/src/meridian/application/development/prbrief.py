@@ -55,15 +55,24 @@ def history(finding: FindingRow, events: Sequence[DevEventRow]) -> list[DevEvent
     )
 
 
-def _line(e: DevEventRow) -> str | None:
+def history_text(e: DevEventRow) -> str:
+    """What one event of a finding says: the commit of a fix, the evidence of a dispute, "kept
+    — <reason>" or "accepted — <reason>" of an answer; empty for any other kind."""
     d = e.detail
     if e.kind == "fix":
-        return f"fix: {d.get('commit')}"
+        return str(d.get("commit"))
     if e.kind == "dispute":
-        return f"dispute: {d.get('evidence')}"
+        return str(d.get("evidence"))
     if e.kind == "dispute_answer":
-        return f"answer: {'accepted' if d.get('accepted') else 'kept'} — {d.get('reason')}"
-    return None
+        return f"{'accepted' if d.get('accepted') else 'kept'} — {d.get('reason')}"
+    return ""
+
+
+_PREFIX = {"fix": "fix", "dispute": "dispute", "dispute_answer": "answer"}
+
+
+def _line(e: DevEventRow) -> str | None:
+    return f"{_PREFIX[e.kind]}: {history_text(e)}" if e.kind in _PREFIX else None
 
 
 def brief_findings_text(findings: Sequence[FindingRow], events: Sequence[DevEventRow]) -> str:

@@ -1472,7 +1472,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/meridian__adapters__api__schemas__FindingOut__1"
+                  "$ref": "#/components/schemas/FindingOut"
                 },
                 "type": "array"
               },
@@ -1633,6 +1633,60 @@
           "effect"
         ],
         "title": "ExplanationOut",
+        "type": "object"
+      },
+      "FindingOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          }
+        },
+        "required": [
+          "code",
+          "section",
+          "item",
+          "field",
+          "message"
+        ],
+        "title": "FindingOut",
         "type": "object"
       },
       "GateOut": {
@@ -5194,6 +5248,112 @@
         "title": "WaveTicketOut",
         "type": "object"
       },
+      "WorkFindingOut": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "important",
+              "nit",
+              "pre_existing"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "pre_pr",
+              "pr"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "fixed",
+              "disputed",
+              "dispute_accepted",
+              "dispute_rejected",
+              "overruled",
+              "dropped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "stage",
+          "severity",
+          "source",
+          "state",
+          "path",
+          "line",
+          "quote",
+          "scenario",
+          "open",
+          "history"
+        ],
+        "title": "WorkFindingOut",
+        "type": "object"
+      },
       "WorkOrderOut": {
         "description": "One run of a work order: the work order page's read.",
         "properties": {
@@ -5268,7 +5428,7 @@
           },
           "findings": {
             "items": {
-              "$ref": "#/components/schemas/meridian__adapters__api__schemas__FindingOut__2"
+              "$ref": "#/components/schemas/WorkFindingOut"
             },
             "title": "Findings",
             "type": "array"
@@ -5505,166 +5665,6 @@
           "events"
         ],
         "title": "WorkOrderOut",
-        "type": "object"
-      },
-      "meridian__adapters__api__schemas__FindingOut__1": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "string"
-          },
-          "field": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Field"
-          },
-          "item": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "section": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Section"
-          }
-        },
-        "required": [
-          "code",
-          "section",
-          "item",
-          "field",
-          "message"
-        ],
-        "title": "FindingOut",
-        "type": "object"
-      },
-      "meridian__adapters__api__schemas__FindingOut__2": {
-        "properties": {
-          "history": {
-            "items": {
-              "$ref": "#/components/schemas/HistoryOut"
-            },
-            "title": "History",
-            "type": "array"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "line": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Line"
-          },
-          "open": {
-            "title": "Open",
-            "type": "boolean"
-          },
-          "path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Path"
-          },
-          "quote": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quote"
-          },
-          "scenario": {
-            "title": "Scenario",
-            "type": "string"
-          },
-          "severity": {
-            "enum": [
-              "important",
-              "nit",
-              "pre_existing"
-            ],
-            "title": "Severity",
-            "type": "string"
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          },
-          "stage": {
-            "enum": [
-              "pre_pr",
-              "pr"
-            ],
-            "title": "Stage",
-            "type": "string"
-          },
-          "state": {
-            "enum": [
-              "open",
-              "fixed",
-              "disputed",
-              "dispute_accepted",
-              "dispute_rejected",
-              "overruled",
-              "dropped"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "stage",
-          "severity",
-          "source",
-          "state",
-          "path",
-          "line",
-          "quote",
-          "scenario",
-          "open",
-          "history"
-        ],
-        "title": "FindingOut",
         "type": "object"
       }
     }

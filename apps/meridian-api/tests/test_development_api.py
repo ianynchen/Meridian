@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -19,6 +19,7 @@ from test_work_queue_api import two_plans
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
+from meridian.application.development.ports import NewEvent, NewFinding
 from meridian.application.development.service import DevelopmentService
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.docmodel import load_declaration
@@ -276,6 +277,24 @@ async def test_get_work_order_answers_the_view(
     )  # fmt: skip
     assert body["tag"]["kind"] and body["tier_now"] and body["findings"] == []
     assert body["events"] and body["unchecked"] == {} and body["gate"] is None
+    store = dev_deps.development._store  # type: ignore[union-attr]
+    [run] = [r for r in await store.dev_runs(UUID(tdd_id)) if r.work_order == ids["w1"]]
+    [f] = await store.add_findings(
+        run.id, [NewFinding("reviewer", "nit", "meh", path="a.py")], round=1, sha=None,
+        actor="agent:x", stage="pr",
+    )  # fmt: skip
+    await store.add_event(run.id, NewEvent("meridian", "gate", "abc", {"steps": []}))
+    await store.add_event(
+        run.id, NewEvent("meridian", "review", "abc", {"unchecked": {"spec": ["x"]}})
+    )
+    await store.change_run(run.id, run.state, run.state, None, report={"calls": ["a call"]})
+    body = (await client.get(f"{base}/work/{ids['w1']}")).json()
+    assert [(x["id"], x["history"][0]["kind"]) for x in body["findings"]] == [
+        (str(f.id), "finding")
+    ]
+    assert (body["unchecked"], body["calls"], body["gate"], body["gate_sha"]) == (
+        {"spec": ["x"]}, ["a call"], {"steps": []}, "abc",
+    )  # fmt: skip
 
 
 async def test_get_work_order_404(
