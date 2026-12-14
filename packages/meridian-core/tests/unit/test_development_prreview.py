@@ -61,6 +61,19 @@ def test_docs_only_gives_the_two_base_lenses() -> None:
         "DELETE FROM t",
         "cur.execute(q)",
         "cursor = c.cursor()",
+        "Files.readString(Path.of(p))",
+        "fs.readFile(p)",
+        "new File(p)",
+        "path.join(a, b)",
+        "const b = req.body",
+        "@RequestBody Foo f",
+        "JSON.parse(s)",
+        "new ObjectInputStream(i)",
+        "apiKey = k",
+        "PRIVATE_KEY = k",
+        "new ProcessBuilder(c)",
+        "cp.execSync(c)",
+        "eval(s)",
     ],
 )
 def test_security_by_line(line: str) -> None:
@@ -85,6 +98,9 @@ def test_security_by_contract_details() -> None:
         "a.sql",
         "prisma/x.txt",
         "app/models.py",
+        "src/models/x.txt",
+        "db/migration/1.txt",
+        "x/UserEntity.java",
     ],
 )
 def test_data_by_path(path: str) -> None:
@@ -118,6 +134,13 @@ def test_data_not_picked_by_a_line() -> None:
         "setTimeout(f, 1)",
         "import celery",
         "@shared_task",
+        "CompletableFuture.supplyAsync(f)",
+        "setInterval(f, 1)",
+        "private volatile int x",
+        "AtomicInteger n",
+        "@Scheduled(cron = c)",
+        "asyncio.create_task(c)",
+        "async function f() {}",
         "0 * * * * cron",
     ],
 )
@@ -190,6 +213,23 @@ def test_verify_text() -> None:
             "quote": "q", "scenario": "sc", "why": "w", "outside_hunks": True,
         }
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize("how", ["keep", "drop", "none", "dup"])
+def test_detail_of_the_finding_is_kept(how: str) -> None:
+    fs = [(i, replace(f, detail={"outside_hunks": True})) for i, f in _fs("important", "important")]
+    entries = {"F1": _keep(), "F2": _keep()}
+    groups: list[list[str]] = []
+    if how == "drop":
+        entries["F1"] = VerifyEntry("drop", "important", "no")
+    elif how == "none":
+        entries = {}
+    elif how == "dup":
+        groups = [["F1", "F2"]]
+    kept, dropped = apply_verify(fs, entries, groups, str)
+    assert all(f.detail["outside_hunks"] is True for _, f in kept)
+    assert all(f.detail["outside_hunks"] is True for f, _ in dropped)
+    assert len(kept) + len(dropped) == 2
 
 
 def _fs(*sevs: str) -> list[tuple[str, NewFinding]]:

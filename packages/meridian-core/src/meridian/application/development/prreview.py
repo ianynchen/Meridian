@@ -17,18 +17,29 @@ _TAG = re.compile(r"</?untrusted_pull_request_text>")
 # Lowercase substrings, wide on purpose: a false pick costs one lens session.
 SECURITY_INPUT = (
     "pickle", "yaml.load", "deserializ", "argparse", "request.body", "request.form",
-    "request.json", "formdata", "multipart", "upload",
+    "request.json", "formdata", "multipart", "upload", "req.body", "req.query", "req.params",
+    "requestbody", "requestparam", "json.parse", "objectinputstream",
 )  # fmt: skip
 SECURITY_AUTH = ("auth", "login", "password", "permission", "session", "cookie", "jwt", "oauth")
-SECURITY_SECRETS = ("secret", "token", "credential", "api_key")
-SECURITY_SUBPROCESS = ("subprocess", "popen", "os.system", "exec(", "shell=", "child_process")
-SECURITY_FILES = ("open(", "path(", "os.path", "shutil")
+SECURITY_SECRETS = ("secret", "token", "credential", "api_key", "apikey", "private_key")
+SECURITY_SUBPROCESS = (
+    "subprocess", "popen", "os.system", "exec(", "shell=", "child_process", "processbuilder",
+    "spawn(", "execsync", "eval(",
+)  # fmt: skip
+SECURITY_FILES = (
+    "open(", "path(", "os.path", "shutil", "path.of(", "paths.get(", "files.", "file(", "fs.",
+    "path.join", "readfile", "writefile",
+)  # fmt: skip
 SECURITY_SQL = ("select", "insert", "update", "delete", "execute(", "cursor", ".sql")
-DATA_PATHS = ("migrations/", "alembic/", "schema", ".sql", "prisma", "models.py")
+DATA_PATHS = (
+    "migration", "alembic/", "schema", ".sql", "prisma", "models.py", "models/", "entity",
+    "entities",
+)  # fmt: skip
 CONCURRENCY_LINES = (
-    "async def", "await", "asyncio", "threading", "thread", "lock", "semaphore",
-    "multiprocessing", "concurrent.futures", "executor", "synchronized", "go func",
-    "promise.all", "settimeout", "celery", "@shared_task", "cron",
+    "async", "await", "asyncio", "threading", "thread", "lock", "semaphore",
+    "multiprocessing", "concurrent", "executor", "synchronized", "go func",
+    "promise.all", "settimeout", "celery", "@shared_task", "cron", "setinterval",
+    "completablefuture", "volatile", "atomic", "@scheduled", "@async", "taskgroup", "create_task",
 )  # fmt: skip
 _SECURITY = (
     SECURITY_INPUT + SECURITY_AUTH + SECURITY_SECRETS + SECURITY_SUBPROCESS + SECURITY_FILES
@@ -37,7 +48,8 @@ _SECURITY = (
 
 
 def _hits(texts: Sequence[str], patterns: Sequence[str]) -> bool:
-    return any(p in t.lower() for t in texts for p in patterns)
+    lowered = [t.lower() for t in texts]
+    return any(p in t for t in lowered for p in patterns)
 
 
 def pick_lenses(paths: Sequence[str], lines: Sequence[str], builds: Mapping[str, str]) -> list[str]:
@@ -129,12 +141,12 @@ def apply_verify(
     for id_, f in findings:
         e = entries.get(id_)
         if e is None:
-            kept[id_] = replace(f, detail={"verify": "The verifier gave no entry"})
+            kept[id_] = replace(f, detail={**f.detail, "verify": "The verifier gave no entry"})
         elif e.decision == "drop":
             reason = clean(e.reason)
-            dropped[id_] = (replace(f, detail={"dropped": reason}), reason)
+            dropped[id_] = (replace(f, detail={**f.detail, "dropped": reason}), reason)
         else:
-            detail: dict[str, object] = {"verify": clean(e.reason)}
+            detail: dict[str, object] = {**f.detail, "verify": clean(e.reason)}
             if e.severity != f.severity:
                 detail["lens_severity"] = f.severity
             kept[id_] = replace(f, severity=e.severity, detail=detail)
