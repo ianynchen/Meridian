@@ -106,7 +106,7 @@ Two sources, severity Important, with the path of the test file:
 
 | Source | Case | Text |
 |---|---|---|
-| `gate:red-proof` | green on the old code | "The test <name> passes on the code before the change, so it does not prove the scenario <scenario>. Command: `<command>`. Change the test so that it fails without the change. If the work order adds no new behaviour (a refactor), dispute this and say so." |
+| `gate:red-proof` | green on the old code | "The command of the test <name> exits 0 on the code before the change, so it does not prove the scenario <scenario>. Command: `<command>`. Change the test or the command so that it fails without the change. If the work order adds no new behaviour (a refactor), dispute this and say so.", then the last lines of the output of that run |
 | `gate:proof-command` | red on the new code | "The command of the test <name> fails on the change: `<command>`", then the exit code and the last lines of the output |
 
 The gate knows a finding again by its source, its test file, its scenario and its test name, not by its
@@ -118,11 +118,21 @@ no longer gives is `fixed`. For `gate:red-proof` this includes a finding whose d
 **A dispute of `gate:proof-command`** waits for the owner, as for each gate finding today.
 
 **A dispute of `gate:red-proof` goes to the reviewer, not to the owner** (owner, 2026-12-15). This is an exception to the
-parent spec ("No reviewer answers a code-raised finding"), for the refactor case. The finding itself is
-true there: the test does pass on the old code. The question is if the work order adds new behaviour
-for that scenario, and the reviewer can judge that. It gets its own prompt, with the brief, the diff of
-the run and the dispute. The rule of the prompt: accept only when the scenario holds on the code before
-the change by intent (a refactor, or behaviour that the work order keeps); else reject.
+parent spec ("No reviewer answers a code-raised finding"). The finding itself is true: the command does
+exit 0 on the old code. The question is if that needs a fix, and the reviewer can judge that. It gets
+its own prompt, with the brief, the diff of the run, the finding with its output, and the dispute. The
+rule of the prompt: accept only in these two cases, else reject.
+
+- **No new behaviour.** The scenario holds on the code before the change by intent (a refactor, or
+  behaviour that the work order keeps).
+- **No test of the old code** (added after the final review). The output or the diff shows that the
+  command did not test the code before the change: no test ran, or the file of the test also holds the
+  new code. The test itself checks the scenario. And no small correction gives the proof: no option of
+  the test tool makes the command fail when no test runs, and the repo keeps its tests in the code files.
+
+The agent disputes only these two. In each other case it corrects the test or the command. Example:
+`pnpm --filter billing test` exits 0 when the old code has no package `billing`; with
+`--fail-if-no-match` it fails.
 
 - Accepted: the finding is closed (`dispute_accepted`).
 - Rejected: the finding is `dispute_rejected` and waits for the owner at the merge, as a rejected
@@ -156,7 +166,9 @@ no CI, the gate of a fix round includes this step.
 - A scenario for a new module is red on the old code because the import fails. That is a weak proof.
   The reviewer still reads the test.
 - A test in the same file as the code (Rust `mod tests`): the code stays with the test, so the test
-  passes on the "old" code. The agent disputes it, and the reviewer decides.
+  passes on the "old" code. In a new module, the old code does not name the file, so `cargo test` runs 0
+  tests and exits 0. The agent disputes it with the output, and the reviewer accepts when the test
+  checks the scenario. Such a scenario has no red proof.
 - The time: each test runs two times in each gate. It counts in the gate's time limit.
 - Old build output (Maven, Gradle, TypeScript) can make an old-code run use a new class. These tools
   compile again when a source file changes; the live test of a first Java repo must check it.

@@ -1,5 +1,5 @@
 """The red proof step of the gate (MERIDIAN-169): each test of a proof scenario passes on the new
-code and fails on the code before the change. A test that is green on the old code proves nothing,
+code and fails on the code before the change. A command that is green on the old code proves nothing,
 and a command that is red on the new code is wrong: each is a finding."""
 
 import asyncio
@@ -71,6 +71,7 @@ async def red_proof(
             limits[command] = 3 * (time() - began) + EXTRA_SECONDS
 
     red: set[str] = set()
+    green: dict[str, str] = {}  # on the old code: the output, which can show that no test ran
     if limits:
         named = set(paths.values())
         async with workspaces.old_code(run, base, head, lambda p: is_test(p) or p in named):
@@ -79,13 +80,15 @@ async def red_proof(
                 # a `.pyc` of the old code can look valid for a head file of the same size
                 quiet = f"export PYTHONDONTWRITEBYTECODE=1; {command}"
                 try:
-                    code, _ = await call(quiet, min(own, deadline))
+                    code, tail = await call(quiet, min(own, deadline))
                 except TimeoutError:
                     if own >= deadline:  # the gate's limit, not the test's
                         raise
                     code = 1  # it waits for something that only the new code does
                 if code:
                     red.add(command)
+                else:
+                    green[command] = tail
 
     hide = hide_of(folder)
     findings = []
@@ -103,10 +106,11 @@ async def red_proof(
         else:
             source = RED_PROOF
             text = (
-                f"The test {name} passes on the code before the change, so it does not prove the"
-                f" scenario {t.scenario}. Command: `{command}`. Change the test so that it fails"
-                " without the change. If the work order adds no new behaviour (a refactor),"
-                " dispute this and say so."
+                f"The command of the test {name} exits 0 on the code before the change, so it does"
+                f" not prove the scenario {t.scenario}. Command: `{command}`. Change the test or the"
+                " command so that it fails without the change. If the work order adds no new"
+                " behaviour (a refactor), dispute this and say so. The output of that run:\n"
+                f"{green[t.command].strip('\n') or '(no output)'}"
             )
         detail = {"scenario": t.scenario, "name": name, "command": command}
         findings.append(NewFinding(source, "important", text, path=paths[t.path], detail=detail))

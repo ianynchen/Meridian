@@ -108,7 +108,7 @@ def commit(cwd: Path, path: str = "tests/test_it.py", message: str = "add a test
 
 
 #: A good red proof with no code: green on the new code, red while the old code is in the clone.
-PROVES = "test ! -f ../old-code"
+PROVES = "test ! -f ../.meridian-old-code"
 #: In a fake `srt`: run the command of a proof test (`test`, `grep`, `sh`) for real.
 RUNS_PROOF = 'case "$5" in *"; test "*|*"; grep "*|*"; sh "*) shift 2; exec "$@";; esac\n'
 
@@ -1033,7 +1033,7 @@ async def test_serve_repairs_the_clones_before_its_first_run(
     await dev.start_again(run.id, operator())
     await dev.wait_idle()
     assert seen == {run.work_order: True}
-    assert not (workspaces.folder(run.id).root / "old-code").exists()
+    assert not (workspaces.folder(run.id).root / ".meridian-old-code").exists()
 
 
 class FlakyStore:
@@ -2307,7 +2307,7 @@ async def test_the_reviewers_answer_to_the_dispute_of_a_red_proof_ends_the_loop(
     [ask] = [a for a in engine.asks if a.wo == W1 and a.kind == "answer"]
     brief = (ask.clone.parent / "brief.md").read_text()
     assert "+x = 'the moved code'" in ask.prompt and brief in ask.prompt
-    assert ("passes on the code before the change" in host.body(W1)) is (decision == "keep")
+    assert ("exits 0 on the code before the change" in host.body(W1)) is (decision == "keep")
 
 
 async def test_the_dispute_of_a_proof_command_goes_to_the_owner(

@@ -622,18 +622,19 @@ The parts of a run. Each part has one input and one output:
    the gate found. Then it goes to `gate` and `pr_open`. A failure ends in `failed`.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
-   test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's report).
-   It runs each command on the head, then inside `Workspaces.old_code`, which restores each file
-   that `base..head` adds, changes or deletes to the base, except the test files (`is_test`, and the
-   paths of the entries). The clone goes back to its head at the end, also after an error or a
-   cancel. The context manager writes the marker file `old-code` in the run folder first and removes
-   it last: `Workspaces.restore_left` repairs each folder with the marker at `meridian serve` start
-   (`DevelopmentService.start`), and `prepare` does it at "Start again". Its output is the findings
-   `gate:red-proof` (green on the old code) and `gate:proof-command` (red on the new code), and one
-   note. `finding_key` knows them by source, path, scenario and test name, not by text. The answer
-   of a fix round has a list `proof`: `FixOutcome.proof` holds its entries, and `merge_proof`
-   replaces the entries of the scenarios that changed in `run.report`. After the PR the loop stores
-   them only when the round's commits are in the PR.
+   test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's
+   report). It runs each command on the head, then inside `Workspaces.old_code`, which restores each
+   file that `base..head` adds, changes or deletes to the base, except the test files (`is_test`,
+   and the paths of the entries). The clone goes back to its head at the end, also after an error or
+   a cancel. The context manager writes the marker file `.meridian-old-code` in the run folder first
+   and removes it last: `Workspaces.restore_left` repairs each folder with the marker at
+   `meridian serve` start (`DevelopmentService.start`), and `prepare` does it at "Start again". Its output is
+   the findings `gate:red-proof` (green on the old code, with the output of that run) and
+   `gate:proof-command` (red on the new code), and one note. `finding_key` knows them by source,
+   path, scenario and test name, not by text. The answer of a fix round has a list `proof`:
+   `FixOutcome.proof` holds its entries, and `merge_proof` replaces the entries of the scenarios
+   that changed in `run.report`. After the PR, `prfix.py` stores them only when the round's commits
+   are in the PR.
    One exception to "no reviewer answers a finding that code raised": `record_answers` gives a
    dispute of `gate:red-proof` to `Reviewer.answer` (prompt `dispute-red-proof.md`, with the brief
    and the package of the run's own change). Accepted is `dispute_accepted`, rejected is

@@ -47,8 +47,9 @@ HOME_DENY = (
     ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
     ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
 )  # fmt: skip
-#: The empty file in the run folder while the clone holds the old code.
-_OLD_CODE = "old-code"
+#: The empty file in the run folder while the clone holds the old code. The agent can write there:
+#: the name is one that nobody picks.
+_OLD_CODE = ".meridian-old-code"
 _PATHS_AT_ONCE = 200
 _GRADLE = {"gradlew", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
 
@@ -590,8 +591,8 @@ class Workspaces:
 
     async def restore_left(self) -> int:
         """At serve: each clone that a hard stop left on the old code goes back to its HEAD (the
-        restore does not move it). Returns how many. A run folder with no marker is never changed;
-        a link or a clone that git refuses is logged and left."""
+        restore does not move it). Returns how many. A run folder with no marker, or with a link,
+        is never changed; a clone that git refuses is logged and left."""
         runs = self._work_dir / "runs"
         count = 0
         for root in sorted(runs.iterdir()) if runs.is_dir() else []:

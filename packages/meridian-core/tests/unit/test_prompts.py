@@ -586,6 +586,18 @@ def test_the_code_system_prompt_names_the_record_folder() -> None:
     assert "neither the brief nor the record" in code_system()
 
 
+def test_the_red_proof_prompts_know_a_command_that_ran_no_test() -> None:
+    from meridian.application.assistants.prompts import code_system, dispute_red_proof_prompt
+
+    coder = " ".join(code_system().split())
+    assert "`pnpm --filter billing --fail-if-no-match test`" in coder
+    assert "keeps its tests in the code files" in coder
+    reviewer = " ".join(dispute_red_proof_prompt("s", "b", "i", "p", "{}", "d").split())
+    assert "The output shows that no test ran" in reviewer
+    assert "No small correction gives the proof" in reviewer
+    assert "The test passed there" not in reviewer
+
+
 def test_the_pr_review_prompts_fill_each_variable() -> None:
     from meridian.application.assistants.prompts import (
         pr_lens,

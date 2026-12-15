@@ -458,7 +458,7 @@ def at_head(ws: Workspaces, run: DevRunRow) -> bool:
         texts == ("new\n", True)
         and not (folder.repo / "src/gone.txt").exists()
         and not sh(folder.repo, "status", "--porcelain")
-        and not (folder.root / "old-code").exists()
+        and not (folder.root / ".meridian-old-code").exists()
     )
 
 
@@ -478,12 +478,23 @@ async def test_a_test_that_passes_on_the_old_code_is_a_finding(
     assert (f.source, f.severity, f.path, f.line) == ("gate:red-proof", "important", PROOF, None)
     assert f.detail == {"scenario": "SC-1", "name": "test_a", "command": "grep -q . src/a.txt"}
     assert f.scenario == (
-        "The test test_a passes on the code before the change, so it does not prove the scenario"
-        " SC-1. Command: `grep -q . src/a.txt`. Change the test so that it fails without the"
-        " change. If the work order adds no new behaviour (a refactor), dispute this and say so."
+        "The command of the test test_a exits 0 on the code before the change, so it does not prove"
+        " the scenario SC-1. Command: `grep -q . src/a.txt`. Change the test or the command so that"
+        " it fails without the change. If the work order adds no new behaviour (a refactor), dispute"
+        " this and say so. The output of that run:\n(no output)"
     )
     assert result.notes == [red(0, 1), NO_LOCK]
     assert at_head(ws, changed)
+
+
+async def test_a_command_that_runs_no_test_on_the_old_code_shows_its_output(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    # as `cargo test`, when the module of the test is not in the old code
+    command = "n=0; [ -f src/new.txt ] && n=1; pwd; echo running $n tests"
+    [f] = (await gate(ws, changed, tests=(proof_of(command),))).findings
+    assert f.source == "gate:red-proof"
+    assert f.scenario.endswith(" The output of that run:\n./repo\nrunning 0 tests")
 
 
 async def test_a_command_that_fails_on_the_change_is_a_finding_and_does_not_run_on_the_old_code(

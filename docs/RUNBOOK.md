@@ -1945,8 +1945,9 @@ code. The agent gives the `command` of each test in its report. The design is in
   entries with the same command run it once.
 - **What you see.** The note "Red proof: 3 of 3 tests failed on the code before the change." in the
   gate section of the work order page and in the PR text. A finding has the path of the test file:
-  - `gate:red-proof`: the test passes on the old code, so it proves nothing. The agent changes the test
-    or disputes the finding.
+  - `gate:red-proof`: the command exits 0 on the old code, so it proves nothing. The text has the output
+    of that run: it shows if the test passed there or if no test ran. The agent changes the test or the
+    command, or disputes the finding.
   - `gate:proof-command`: the command fails on the new code. The text has the exit code and the end of
     the output. The agent fixes the command or the code.
 
@@ -1954,17 +1955,24 @@ code. The agent gives the `command` of each test in its report. The design is in
   is fixed with a new `proof` entry in the agent's answer: no commit is needed.
 - **A dispute.** A dispute of `gate:red-proof` goes to the reviewer, once, with the brief and the diff
   of the run. Example: a work order moves the refund code to its own module, and `test_refund_total`
-  passes before and after. The agent disputes: "No new behaviour." The reviewer accepts when the brief
-  says that the behaviour was there before and stays. Accepted: no gate raises the finding again, and
-  it does not count in the verdict. Rejected: it counts, and waits for you at the merge (you can
-  overrule it). It becomes `fixed` when the check no longer gives it. A dispute of `gate:proof-command`
-  goes to you, as for each other finding of code.
+  passes before and after. The agent disputes: "No new behaviour." The reviewer accepts in two cases:
+  - the brief says that the behaviour was there before and stays;
+  - the command did not test the old code (no test ran, or the file of the test holds the new code), the
+    test checks the scenario, and no small correction gives the proof. Example: a Rust repo with its
+    tests in `mod tests`.
+
+  Accepted: no gate raises the finding again, and it does not count in the verdict. Rejected: it counts,
+  and waits for you at the merge (you can overrule it). It becomes `fixed` when the check no longer
+  gives it. In a repo with no CI, a press of "Fix the checks" opens each gate finding that counts again,
+  also a rejected one: the agent can dispute it again, and the reviewer then answers a second time.
+  A dispute of `gate:proof-command` goes to you, as for each other finding of code.
 - **A run from before this change.** Its report has no test commands. The note says "Red proof: not
   done (the report has no test commands)", and there is no finding.
 - **A hard stop of the computer** during the step can leave the old code in the clone. The file
-  `old-code` in the run folder marks that. At the start of `meridian serve` and at "Start again",
-  Meridian puts the clone back on its head. A clone that it cannot repair (a link, or git refuses) is
-  logged and left.
+  `.meridian-old-code` in the run folder marks that. At the start of `meridian serve` and at "Start
+  again", Meridian puts the clone back on its head. When git refuses the clone at the start of
+  `meridian serve`, Meridian logs it and leaves the clone. At "Start again" a git error fails the run,
+  and the page shows it.
 
 **Known issues.**
 
@@ -1972,21 +1980,33 @@ code. The agent gives the `command` of each test in its report. The design is in
   test of it is red there. The reviewer reads the test. Nothing to do.
 - A compiled module (Gradle, Java) fails as a whole on the old code, so each of its tests is red
   (low). Same as above.
-- A test in the same file as the code (Rust `mod tests`). The file stays at the new version, so the
-  test passes on the old code and `gate:red-proof` is raised. The agent disputes it, and the reviewer
-  decides. If it rejects, overrule the finding at the merge.
+- A test in the same file as the code (Rust `mod tests`). The file stays at the new version. So the test
+  passes on the old code, or, in a new module, `cargo test` runs 0 tests and exits 0. `gate:red-proof`
+  is raised each time. The agent disputes it with the output, and the reviewer accepts when the test
+  checks the scenario. If it rejects, overrule the finding at the merge.
+- A command that exits 0 when no test runs. Example: the work order adds a package to a pnpm workspace,
+  and `pnpm --filter billing test` finds no package in the old code. `gate:red-proof` shows the output,
+  and the agent corrects the command (`--fail-if-no-match`). Nothing to do.
 - Old build output in the clone (`target`, `build`, `dist`). A test can use the new code, and
   `gate:red-proof` is raised for the wrong reason. Overrule it at the merge.
 - A test that needs a service that the sandbox does not allow. It fails on the new code
-  (`gate:proof-command`) and waits for you. Add the host to `allowed_domains`, or overrule it.
+  (`gate:proof-command`). The agent cannot fix that: it uses its rounds or disputes the finding, and
+  then the finding waits for you.
+  - A host on the web: add it to `allowed_domains` in `[development]` and restart `meridian serve`. This
+    helps a run that starts later or that you start again. It does not help a PR that is open in a repo
+    with CI, because no gate runs there.
+  - A service on this machine (`localhost`, for example a database): not allowed, also not with an entry
+    in `allowed_domains`. Only a Gradle repo gets local ports (see "What the agent cannot do").
+  - Else overrule the finding at the merge.
 - One command for several tests (low). Example: the command runs a whole file. One red test counts for
   all of its tests. Read the tests in the PR review.
 - A test command that fails on the new code can leave an untracked file in the clone, as a check
-  command can (low). The agent can commit it in a later round. Ask for its removal with a note.
-- A file that the run stops to track but keeps ignored on disk is lost when the old code is put back
-  (low). A nested git repo that a test makes stays. Make the file again in the clone.
+  command can (low). The agent can commit it in a later round. When the PR is open, ask for its removal
+  with a note.
+- A file that the run stops to track but keeps ignored on disk is lost at each gate, when the old code is
+  put back (low). It is not in the PR. A nested git repo that a test makes stays.
 - A `.pyc` of the new code can look valid for the old file when both are written in the same second
-  with the same size (low). `gate:red-proof` is then false. Dispute it, or overrule it.
+  with the same size (low). `gate:red-proof` is then false. Overrule it at the merge.
 - An old report with commands for only some tests (low). The note counts the others as not failed.
 - A rejected red proof finding closes when a later round breaks the same test, and comes back as a new
   one after the repair (low). The verdict stays correct.
