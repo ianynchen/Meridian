@@ -56,7 +56,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.development.publish import publish
 from meridian.application.development.readiness import repo_path, ssh_host
-from meridian.application.development.report import clean
+from meridian.application.development.report import clean, merge_proof
 from meridian.application.development.review import (
     Review,
     Reviewer,
@@ -66,6 +66,7 @@ from meridian.application.development.review import (
 )
 from meridian.application.development.settings import reviewer_tier
 from meridian.application.docmodel.queue import Tier
+from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.tickets.service import TicketService
 from meridian.domain.docmodel import Declaration
@@ -227,17 +228,22 @@ class ReviewLoop:
                 self._store, self._authoring, self._declaration, await self._fresh(),
                 self._repo, self._job, state="fixing",
             )  # fmt: skip
-            outcome = await coding.fix(n, todo)
+            outcome = await coding.fix(n, todo, proof=refs(self._brief.order, "proof"))
             if outcome.failed is not None:
                 raise _Stop(f"The fix round {n} gave no answer: {outcome.failed}")
             run = await self._fresh()  # the tier and the session of the round
             head = await self._ws.head(run)
             fixed = await self._answers(outcome, todo, head)
+            # the round's `proof` entries replace those of their scenarios in the report
+            stored: dict[str, object] = {}
+            if outcome.proof:
+                old = run.report if isinstance(run.report, Mapping) else {}
+                stored["report"] = merge_proof(old, outcome.proof)
             if not fixed:
                 self._rounds = n - 1
-                await self._move("review", rounds_pre=n - 1)
+                await self._move("review", rounds_pre=n - 1, **stored)
             else:
-                await self._move("review")
+                await self._move("review", **stored)
             assert run.reviewed_sha is not None  # step 1 set it
             # also a round of disputes only: a dispute can come with a commit (a test)
             await self._re_review(
@@ -399,7 +405,9 @@ class ReviewLoop:
         ]  # fmt: skip
         return "\n".join(f"- {x}" for x in lines)
 
-    async def _move(self, state: RunState, event: NewEvent | None = None, **fields: object) -> None:
+    async def _move(
+        self, state: RunState, event: NewEvent | None = None, /, **fields: object
+    ) -> None:
         if not await self._store.change_run(self._run.id, self._state, state, event, **fields):
             raise RunGone
         self._state = state

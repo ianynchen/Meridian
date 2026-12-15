@@ -1,8 +1,8 @@
 ---
 description: The prompt of a fix round from round 3. A fresh coding session, one tier up, takes over the work order from the run report and fixes or disputes the open findings.
-version: 1
-updated: 2026-12-09
-hash: 620c500f91bf
+version: 2
+updated: 2026-12-15
+hash: 3aa27e7ad7b5
 ---
 # You own this work order now
 
@@ -42,4 +42,6 @@ $findings
    the tests with each command and its output tail.
 7. Give your answer, one entry for each finding id of this list and no other: `id`, `action`
    (`fixed` or `disputed`), and `commit` (the short SHA) or `evidence`. Also give `tests`: each
-   test command that you ran, and its result.
+   test command that you ran, and its result. Also give `proof`: all tests of each scenario whose
+   test or command changed, each with `scenario`, `path`, `name` and `command`. `proof` is empty
+   when none changed. A wrong `command` alone is `fixed` with an empty `commit`.

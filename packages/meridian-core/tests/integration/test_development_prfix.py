@@ -167,7 +167,9 @@ def answer_all(t: Turn, action: str, sha: str = "") -> EngineTurn:
         {"id": i, "action": action, "commit": sha[:7], "evidence": "" if sha else "a.py:1 holds it"}
         for i in dict.fromkeys(IDS.findall(t.prompt))
     ]
-    return EngineTurn(True, {"answers": answers, "tests": []}, None, {"input_tokens": 10})
+    return EngineTurn(
+        True, {"answers": answers, "tests": [], "proof": []}, None, {"input_tokens": 10}
+    )
 
 
 async def test_a_red_ci_round_fixes_pushes_and_goes_back_to_pr_open(world: World) -> None:

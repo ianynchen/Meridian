@@ -41,6 +41,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.development.report import clean
 from meridian.application.development.review import ReviewFailed
+from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError
 from meridian.domain.docmodel import Declaration
@@ -152,7 +153,9 @@ class PrFixLoop:
         if due:
             base_tier = run.tier_pr or run.tier_now
             fork = await ws.fork(run, repo)
-            outcome = await coder.fix(self._n, due, base_tier=base_tier, base=fork)
+            outcome = await coder.fix(
+                self._n, due, base_tier=base_tier, base=fork, proof=refs(brief.order, "proof")
+            )
             if outcome.failed is not None:
                 raise _Stop(f"The fix round {self._n} gave no answer: {outcome.failed}")
             run = await self._fresh()  # the tier and the session of the round

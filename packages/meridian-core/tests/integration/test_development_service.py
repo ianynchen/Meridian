@@ -108,7 +108,7 @@ def commit(cwd: Path, path: str = "tests/test_it.py", message: str = "add a test
 
 
 def answer(proof: list[str], path: str = "tests/test_it.py", **over: object) -> EngineTurn:
-    tests = [{"scenario": p, "path": path, "name": "test_it"} for p in proof]
+    tests = [{"scenario": p, "path": path, "name": "test_it", "command": "run it"} for p in proof]
     report = {"status": "done", "summary": "Built.", "calls": [], "tests": tests, "gap": None}
     return EngineTurn(True, report | over, None, {"input_tokens": 10})
 
@@ -157,7 +157,9 @@ def fix_answer(t: Turn, action: str = "fixed") -> EngineTurn:
         }
         for i in IDS.findall(t.prompt)
     ]
-    return EngineTurn(True, {"answers": answers, "tests": []}, None, {"input_tokens": 10})
+    return EngineTurn(
+        True, {"answers": answers, "tests": [], "proof": []}, None, {"input_tokens": 10}
+    )
 
 
 async def good(t: Turn) -> EngineTurn:
@@ -1643,6 +1645,7 @@ def fixed_with_commit(sha: list[str], fid: list[UUID]) -> Script:
                 {"id": str(fid[0]), "action": "fixed", "commit": sha[0][:7], "evidence": ""}
             ],
             "tests": [],
+            "proof": [],
         }
         return EngineTurn(True, report, None, {"input_tokens": 10})
 
@@ -1747,7 +1750,7 @@ async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
         if t.session is engine.sessions[n] and t.n == 1:
             return EngineTurn(False, None, "API refusal", {}, session_lost=True)
         if t.n == 1:  # the new session: a bad answer first, the repair turn then
-            return EngineTurn(True, {"answers": [], "tests": []}, None, {})
+            return EngineTurn(True, {"answers": [], "tests": [], "proof": []}, None, {})
         return await good_turn(t)
 
     n = len(engine.opened)
@@ -2089,6 +2092,40 @@ async def test_a_weakened_check_is_raised_by_code_and_its_dispute_goes_to_the_ow
     assert str(f.id) in review.prompt  # the reviewer knows it
 
 
+async def test_a_fix_round_corrects_the_test_list(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    async def renames(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            (t.cwd / "src").mkdir(exist_ok=True)
+            (t.cwd / "src" / "app.py").write_text("import os  # noqa\n")
+            git(t.cwd, "add", "src/app.py")
+            return await good(t)
+        (t.cwd / "src" / "app.py").write_text("import os\n")
+        git(t.cwd, "add", "src/app.py")
+        sha = commit(t.cwd, "tests/test_renamed.py", "rename the test")
+        entry = {
+            "scenario": t.proof[0], "path": "tests/test_renamed.py", "name": "test_renamed",
+            "command": "pytest tests/test_renamed.py",
+        }  # fmt: skip
+        [i] = IDS.findall(t.prompt)
+        fixed = {"id": i, "action": "fixed", "commit": sha[:7], "evidence": ""}
+        report = {"answers": [fixed], "tests": [], "proof": [entry]}
+        return EngineTurn(True, report, None, {"input_tokens": 10})
+
+    engine.scripts[W1] = renames
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    assert isinstance(run.report, dict)
+    [test] = run.report["tests"]
+    assert (test["path"], test["command"]) == (
+        "tests/test_renamed.py",
+        "pytest tests/test_renamed.py",
+    )
+
+
 async def test_two_equal_silencing_lines_in_one_file_are_two_findings(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools,
@@ -2218,7 +2255,7 @@ async def test_start_again_after_a_review_re_reviews_the_new_commits(
 
     async def no_fix(t: Turn) -> EngineTurn:
         if t.session.schema is FIX_SCHEMA:
-            return EngineTurn(True, {"answers": [], "tests": []}, None, {})
+            return EngineTurn(True, {"answers": [], "tests": [], "proof": []}, None, {})
         return await good(t)
 
     engine.scripts[W1] = no_fix
@@ -2252,7 +2289,7 @@ async def test_start_again_after_a_gate_failure_runs_the_gate_before_a_round(
 
     async def no_fix(t: Turn) -> EngineTurn:
         if t.session.schema is FIX_SCHEMA:
-            return EngineTurn(True, {"answers": [], "tests": []}, None, {})
+            return EngineTurn(True, {"answers": [], "tests": [], "proof": []}, None, {})
         return await good(t)
 
     engine.scripts[W1] = no_fix
