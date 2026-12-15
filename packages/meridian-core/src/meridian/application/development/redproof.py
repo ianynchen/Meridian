@@ -76,8 +76,10 @@ async def red_proof(
         async with workspaces.old_code(run, base, head, lambda p: is_test(p) or p in named):
             for command, limit in limits.items():
                 own = time() + limit
+                # a `.pyc` of the old code can look valid for a head file of the same size
+                quiet = f"export PYTHONDONTWRITEBYTECODE=1; {command}"
                 try:
-                    code, _ = await call(command, min(own, deadline))
+                    code, _ = await call(quiet, min(own, deadline))
                 except TimeoutError:
                     if own >= deadline:  # the gate's limit, not the test's
                         raise

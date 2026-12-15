@@ -8,6 +8,7 @@ import secrets
 import shutil
 import string
 import subprocess
+import sys
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -589,6 +590,40 @@ async def test_the_tests_stay_while_the_old_code_is_in(ws: Workspaces, changed: 
     for name in ("helper.txt", "test_a.sh", "named.txt", "gone.txt"):
         assert name in seen
     assert "new.txt" not in seen and "b.txt" not in seen
+
+
+async def test_only_the_old_code_runs_with_no_python_bytecode(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    command = 'echo "[$PYTHONDONTWRITEBYTECODE]" >> ../log'
+    [f] = (await gate(ws, changed, tests=(proof_of(command),))).findings
+    assert (ws.folder(changed.id).root / "log").read_text() == "[]\n[1]\n"
+    assert f.detail["command"] == command and f"Command: `{command}`." in f.scenario
+
+
+def imported_cap(clone: Path) -> str:
+    show = [sys.executable, "-c", "import cap; print(cap.CAP)"]
+    return subprocess.run(
+        show, cwd=clone, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+async def test_after_the_proof_python_imports_the_heads_code(
+    ws: Workspaces, origin: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+    commit(origin, {"cap.py": "CAP = 10\n"})
+    run = await start(ws, origin)
+    clone = ws.folder(run.id).repo
+    commit(clone, {"cap.py": "CAP = 20\n", PROOF: "x\n"})  # the same size
+    os.utime(clone / "cap.py", (1_000_000_000, 1_000_000_000))  # the agent wrote it long ago
+    code = "import os, cap; print(int(os.stat('cap.py').st_mtime), file=open('../time', 'w'))"
+    command = f'"{sys.executable}" -c "{code}; assert cap.CAP == 20"'
+    assert (await gate(ws, run, tests=(proof_of(command),))).notes == [red(1, 1), NO_LOCK]
+    # Python compares the size and the whole second: the head came back in the second of the old
+    old = int((ws.folder(run.id).root / "time").read_text())
+    os.utime(clone / "cap.py", (old, old))
+    assert imported_cap(clone) == "20"
 
 
 async def test_a_proof_command_needs_srt(
