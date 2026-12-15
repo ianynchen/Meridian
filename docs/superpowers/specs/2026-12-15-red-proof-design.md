@@ -50,10 +50,14 @@ the change. It proves nothing about the new cap, CI is green, and nobody sees it
   agent gets the repair prompt.
 - **After a fix round.** A fix can rename or move a test, so the answer of a fix round gets a required
   list `proof` with the same four fields. It holds only the entries that changed, so it is mostly
-  empty. An entry replaces the entries of the same scenario in `run.report`. The checks of an entry
+  empty. For a scenario that changed, it gives all the tests of that scenario: they replace the
+  scenario's entries in `run.report`. The checks of an entry
   are those of the coding answer (its file is in the last commit, its command is not blank, its
   scenario is one of the work order). This also repairs an old gap: today a moved test file gives the
   verdict reason "The test file … is not at the head", and nothing can correct it.
+- **When it is stored.** The gate of the round uses the new entries at once. Before the PR they are
+  stored at once too. After the PR they are stored only when the round's commits are in the PR: a
+  rejected push must not leave a report that names a test that the PR does not have.
 - The prompts `code.md`, `code-system.md`, `code-fix.md` and `code-fresh.md` say what the command is,
   and that Meridian runs it on the code before the change, where it must fail.
 
@@ -68,7 +72,9 @@ in the same sandbox, environment and time limit as the check commands.
 2. **Put the old code back, in the clone.** Each file that the run changed goes back to the base
    commit, and each file that the run added goes away. The test files stay as they are at the head.
 3. **On the old code.** Run each command that passed in step 1. Exit code 0 is a finding. Another
-   exit code is the proof.
+   exit code is the proof. A test can wait without end for something that only the new code does. So
+   each command here has its own limit: 3 times its time on the new code, plus 5 minutes. A command
+   that reaches it is red, which is the proof.
 4. **Put the clone back on its head,** also after an error, a timeout or a stop: tracked files as in
    the head commit, untracked files that git does not ignore removed, as `reset` does for a PR round.
 
@@ -80,37 +86,47 @@ has none, so each command would fail there for the wrong reason, and the proof w
 **A test file** is a path that an entry names, or a path that the weakened-check scan takes as a test
 (`_is_test`). That rule does not know Java, Kotlin, Go and Ruby tests now. It gets a folder `test` or
 `spec` in the path, and the names `*Test.java`, `*Test.kt`, `*_test.go` and `*_spec.rb`. So a deleted
-test in these languages also becomes a weakened-check finding, which is right.
+test in these languages also becomes a weakened-check finding, which is right. A file in a
+`__snapshots__` folder also stays at the head: an old snapshot would make a new UI test pass on the old
+code.
 
 **A hard stop of the computer** between steps 2 and 4 would leave the old code in the clone, and "Start
 again" would open the coding session on it. So step 2 first writes a marker file in the run folder,
-and step 4 removes it. When a run starts and the marker is there, Meridian does step 4 first.
+and step 4 removes it. When `meridian serve` starts, it does step 4 for each run folder that has the
+marker, before the first poll and the first run.
 
 **The base** is the base that the gate already uses: the run's base commit before the PR, and the start
 of the run's own change after a base merge.
 
 ## The findings
 
-Source `gate:red-proof`, severity Important, the path of the test file.
+Two sources, severity Important, with the path of the test file:
 
-| Case | Text |
-|---|---|
-| green on the old code | "The test <name> passes on the code before the change, so it does not prove the scenario <scenario>. Command: `<command>`. Change the test so that it fails without the change. If the work order adds no new behaviour (a refactor), dispute this and say so." |
-| red on the new code | "The command of the test <name> fails on the change (exit <n>): `<command>`", then the last lines of the output |
+| Source | Case | Text |
+|---|---|---|
+| `gate:red-proof` | green on the old code | "The test <name> passes on the code before the change, so it does not prove the scenario <scenario>. Command: `<command>`. Change the test so that it fails without the change. If the work order adds no new behaviour (a refactor), dispute this and say so." |
+| `gate:proof-command` | red on the new code | "The command of the test <name> fails on the change: `<command>`", then the exit code and the last lines of the output |
 
-The first line of each text is the same at a later head, so the gate knows the finding again.
+The gate knows a finding again by its source, its test file, its scenario and its test name, not by its
+text: the command and the exit code can change.
 
-**A fix** works as for the other gate findings: the next gate runs the step again, and a finding that
-it no longer gives is `fixed`.
+**A fix** works as for the other gate findings: the next gate runs the step again, and a finding that it
+no longer gives is `fixed`. For `gate:red-proof` this includes a finding whose dispute was rejected.
 
-**A dispute goes to the reviewer, not to the owner** (proposal, for the refactor case). Today a dispute
-of a gate finding waits for the owner. The reviewer has the brief and the code, so it can say if the
-test correctly passes on the old code.
+**A dispute of `gate:proof-command`** waits for the owner, as for each gate finding today.
 
-- Accepted: the finding is closed (`dispute_accepted`). A later gate does not raise the same finding
-  again.
-- Not accepted: the finding is `dispute_rejected`. It waits for the owner at the merge, as a rejected
+**A dispute of `gate:red-proof` goes to the reviewer, not to the owner.** This is an exception to the
+parent spec ("No reviewer answers a code-raised finding"), for the refactor case. The finding itself is
+true there: the test does pass on the old code. The question is if the work order adds new behaviour
+for that scenario, and the reviewer can judge that. It gets its own prompt, with the brief, the diff of
+the run and the dispute. The rule of the prompt: accept only when the scenario holds on the code before
+the change by intent (a refactor, or behaviour that the work order keeps); else reject.
+
+- Accepted: the finding is closed (`dispute_accepted`).
+- Rejected: the finding is `dispute_rejected` and waits for the owner at the merge, as a rejected
   dispute of a reviewer finding does. The owner can overrule it.
+- A later gate raises neither of them again. Without that rule, a rejected dispute gives a new finding
+  and a new dispute without end, because a round with only disputes does not count for the cap.
 
 Example: a work order moves the refund code to its own module. `test_refund_total` passes before and
 after the move. The agent disputes: "No new behaviour: the test holds the present total." The
@@ -140,16 +156,21 @@ no CI, the gate of a fix round includes this step.
 - A test in the same file as the code (Rust `mod tests`): the code stays with the test, so the test
   passes on the "old" code. The agent disputes it, and the reviewer decides.
 - The time: each test runs two times in each gate. It counts in the gate's time limit.
+- Old build output (Maven, Gradle, TypeScript) can make an old-code run use a new class. These tools
+  compile again when a source file changes; the live test of a first Java repo must check it.
 
 ## Tests (through the real path, test first)
 
 - The gate on a real git clone with real commands: a test that proves the change; a test that passes on
   the old code; a command that fails at the head; an added, a changed and a deleted code file; a
   helper file in the test folder.
+- A command that hangs on the old code is red at its own limit, and the run goes on.
 - The clone is at its head after each end of the step: good, error, timeout, cancel, and the marker of
-  a hard stop.
-- The loop: the finding goes into a fix round; a renamed test in `proof` closes it; an accepted dispute
-  is not raised by the next gate; a rejected one waits for the owner.
+  a hard stop at the start of serve.
+- The loop: the finding goes into a fix round; a renamed test in `proof` closes it; the next gate raises
+  neither an accepted nor a rejected dispute again; a test that is right later closes a rejected one.
+- The reviewer's prompt for the dispute has the brief, the diff and the dispute.
+- A rejected push after the PR leaves the entries of `run.report` as they were.
 - The report checks: no command, a `proof` entry with an unknown scenario or a missing file.
 - The PR gate of a repo with no CI gives the same result.
 - An old report with no commands gives the note and no finding.
