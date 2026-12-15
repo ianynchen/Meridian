@@ -1,14 +1,14 @@
 # Meridian
 
-Meridian is a project tool for the work that comes before code. Agents write the
-documents of a project, code checks them, and one person directs and approves each
-step.
+Meridian is a project tool that takes a product idea to a merged pull request. Agents
+write the documents of a project and then the code, code checks them, and one person
+directs and approves each step.
 
 A project goes through these stages:
 
 ```
-product brief → PRD → FRD → TDD → low-level TDD → plan → work orders
-                                  (one for each component)
+product brief → PRD → FRD → TDD → low-level TDD → plan → work orders → tickets → pull requests
+                                  (one low-level TDD and one plan for each component)
 ```
 
 Each document is checked against the document before it. It is also checked against
@@ -24,8 +24,12 @@ product.
 | Stage | State |
 |---|---|
 | Product brief, PRD, FRD, TDD, low-level TDD | Built |
-| Plan, work orders | Not built yet |
-| Systems, Decisions and Entities pages | Not built yet |
+| Plans and their work orders, the integration plan, the work queue in waves | Built |
+| Systems: their repositories and the architecture scans | Built |
+| Tickets from the work queue, in Plane or GitHub | Built |
+| Development: a coding agent for each component work order, the review, the checks, the pull request, and merge or close from the portal | Built |
+| Development of integration work orders (they change more than one repository) | Not built yet |
+| Decisions and Entities pages | Not built yet |
 
 `docs/PROJECT.md` has the status of each part. `CHANGELOG.md` has each change.
 
@@ -37,6 +41,10 @@ product.
   check, then the person's decision. An agent's opinion never decides an approval gate.
 - **One person directs and approves.** The owner answers the questions that block a
   document, reads the list of the decisions in the design, and ratifies the document.
+- **Agents write the code too.** On the Plans page the owner starts a wave of work orders.
+  A coding agent builds each one in its own clone, another agent reviews it, and code runs
+  the checks. Meridian opens the pull request, reads its CI and fixes what is red. The
+  owner merges.
 - **The pages show what needs the owner.** A project page shows where each project is
   and what waits on the owner. A design has an owner brief: what it is, how it works,
   the decisions that matter, the risks.
@@ -78,6 +86,10 @@ architecture tests enforce them (`docs/ARCHITECTURE.md` §3).
   key file)
 - Network access to GitHub for the first install: one dependency, `binnacle-core`, comes
   from there
+
+The development stage needs more: `git` with SSH access to your repositories, `srt`,
+`gitleaks` and `semgrep`, a GitHub token, and the tables `[development]` and `[[trackers]]`
+in the configuration. `docs/RUNBOOK.md` has the list. The rest of Meridian runs without them.
 
 ## Quick start
 
@@ -144,7 +156,7 @@ What you can set:
 | --- | --- | --- |
 | A model | `[agents.profiles.<name>]`: `backend` (`claude`, `codex`, or `langchain` for Claude by API key), `model` | `model = "claude-opus-5-5"` |
 | The thinking depth of a model | `effort` in the profile: `low`, `medium`, `high`, `xhigh`, `max` (Claude and Codex) | `effort = "high"` |
-| The model for a kind of agent | `[agents.types.<type>]`: `drafter`, `designer`, `editor`, `reviewer`, `recorder`, `researcher` | `[agents.types.reviewer]` `profile = "opus"` |
+| The model for a kind of agent | `[agents.types.<type>]`: `drafter`, `designer`, `editor`, `reviewer`, `recorder`, `researcher`, `coder` (limits only) | `[agents.types.reviewer]` `profile = "opus"` |
 | The model for one verb | `[agents.verbs]`, a profile name or a table | `review = "codex"` |
 | The limits of a run | `time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars` in `[agents]`, a type table or a verb table | `time_cap_seconds = 900` |
 | The soft token caps | `input_tokens`, `output_tokens`, in the same three places | `output_tokens = 20000` |
@@ -152,6 +164,9 @@ What you can set:
 | The limits of one tool | `[agents.types.<type>.tools.<tool>]`: `max_calls`, `result_chars`, `timeout_seconds` | `max_calls = 40` |
 | The passes of a review | `[agents]`: `consistency_pass`, `rating_pass`, `explain_pass`, `completeness_pass`, `owner_brief_pass` | `explain_pass = true` |
 | The source repositories | `[[sources]]`: `name`, `path`, `ref` | `path = "~/code/my-service"` |
+| The architecture scans | `[sextant]`: `command`, `profile` | `profile = "sonnet"` |
+| The coding runs | `[development]`: `work_dir`, `parallel`, `allowed_domains`, and `[development.coder]`, a profile for each tier | `parallel = 2` |
+| The ticket systems | `[[trackers]]`: `host`, `kind` (`plane` or `github`), `token_file` or `token_command` | `kind = "github"` |
 
 Rules:
 
