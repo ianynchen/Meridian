@@ -56,6 +56,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.development.publish import publish
 from meridian.application.development.readiness import repo_path, ssh_host
+from meridian.application.development.redproof import proof_tests
 from meridian.application.development.report import clean, merge_proof
 from meridian.application.development.review import (
     Review,
@@ -255,13 +256,14 @@ class ReviewLoop:
     async def _gate(self) -> bool:
         """Step 3: the gate at the head; True when its Important finding goes into a round."""
         await self._move("gate")
-        run = self._run
+        run = await self._fresh()  # a fix round can have changed the report's tests
         head = await self._ws.head(run)
         cap = limits_for(self._job.limits, "code").time_cap_seconds
         result = await run_gate(
             run=run, folder=self._folder, workspaces=self._ws, settings=self._job.settings,
             check_command=self._repo.check_command or "", plan_checks=self._brief.checks,
             head=head, deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
+            tests=proof_tests(run.report, refs(self._brief.order, "proof")),
         )  # fmt: skip
         new = await self._sync(
             result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head

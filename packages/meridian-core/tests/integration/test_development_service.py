@@ -107,8 +107,22 @@ def commit(cwd: Path, path: str = "tests/test_it.py", message: str = "add a test
     return git(cwd, "rev-parse", "HEAD")
 
 
-def answer(proof: list[str], path: str = "tests/test_it.py", **over: object) -> EngineTurn:
-    tests = [{"scenario": p, "path": path, "name": "test_it", "command": "run it"} for p in proof]
+#: A good red proof with no code: green on the new code, red while the old code is in the clone.
+PROVES = "test ! -f ../old-code"
+#: In a fake `srt`: run the command of a proof test (`test`, `grep`, `sh`) for real.
+RUNS_PROOF = 'case "$5" in *"; test "*|*"; grep "*|*"; sh "*) shift 2; exec "$@";; esac\n'
+
+
+def entries(
+    proof: list[str], path: str = "tests/test_it.py", command: str = PROVES
+) -> list[dict[str, str]]:
+    return [{"scenario": p, "path": path, "name": "test_it", "command": command} for p in proof]
+
+
+def answer(
+    proof: list[str], path: str = "tests/test_it.py", command: str = PROVES, **over: object
+) -> EngineTurn:
+    tests = entries(proof, path, command)
     report = {"status": "done", "summary": "Built.", "calls": [], "tests": tests, "gap": None}
     return EngineTurn(True, report | over, None, {"input_tokens": 10})
 
@@ -1831,7 +1845,8 @@ def gate_tools(tools: Tools) -> None:
 @pytest.fixture
 def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tools:
     """Fake `srt`, `gitleaks` and `semgrep` first on `PATH`. The fake `srt` runs in the run's
-    clone: it fails once for the work order `fail` and sleeps for the work order `hold`."""
+    clone: it fails once for the work order `fail` and sleeps for the work order `hold`. It runs
+    the commands of the proof tests; each other command is green."""
 
     def install(fail: str = "", hold: str = "") -> Path:
         path = tmp_path / "bin"
@@ -1844,7 +1859,7 @@ def tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Tools:
                 f'case "$wo" in *"{fail}:"*) [ -f ../failed ] || '
                 '{ touch ../failed; echo "1 test failed"; exit 1; };; esac\n'
             )
-        tool(path, "srt", srt + "exit 0\n")
+        tool(path, "srt", srt + RUNS_PROOF + "exit 0\n")
         tool(
             path,
             "gitleaks",
@@ -2142,7 +2157,7 @@ async def test_a_fix_round_corrects_the_test_list(
         sha = commit(t.cwd, "tests/test_renamed.py", "rename the test")
         entry = {
             "scenario": t.proof[0], "path": "tests/test_renamed.py", "name": "test_renamed",
-            "command": "pytest tests/test_renamed.py",
+            "command": f"{PROVES} # renamed",
         }  # fmt: skip
         [i] = IDS.findall(t.prompt)
         fixed = {"id": i, "action": "fixed", "commit": sha[:7], "evidence": ""}
@@ -2157,8 +2172,75 @@ async def test_a_fix_round_corrects_the_test_list(
     [test] = run.report["tests"]
     assert (test["path"], test["command"]) == (
         "tests/test_renamed.py",
-        "pytest tests/test_renamed.py",
+        f"{PROVES} # renamed",
     )
+
+
+def with_file(t: Turn, path: str, text: str) -> str:
+    (t.cwd / path).parent.mkdir(exist_ok=True)
+    (t.cwd / path).write_text(text)
+    git(t.cwd, "add", path)
+    git(t.cwd, "commit", "-q", "-m", f"write {path}")
+    return git(t.cwd, "rev-parse", "HEAD")
+
+
+def all_fixed(t: Turn, sha: str = "", proof: list[dict[str, str]] | None = None) -> EngineTurn:
+    """Each finding of the prompt `fixed`, with `proof` as the changed test entries."""
+    answers = [
+        {"id": i, "action": "fixed", "commit": sha[:7], "evidence": ""}
+        for i in dict.fromkeys(IDS.findall(t.prompt))
+    ]
+    report = {"answers": answers, "tests": [], "proof": proof or []}
+    return EngineTurn(True, report, None, {"input_tokens": 10})
+
+
+async def test_a_test_that_proves_nothing_goes_into_a_fix_round(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, tools: Tools,
+) -> None:  # fmt: skip
+    async def weak_then_right(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            return all_fixed(t, with_file(t, "tests/test_it.py", "grep -q . src/it.py\n"))
+        with_file(t, "src/it.py", "x = 1\n")
+        with_file(t, "tests/test_it.py", "grep -q . README.md\n")  # green with no change too
+        return answer(t.proof, command="sh tests/test_it.py")
+
+    engine.scripts[W1] = weak_then_right
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    found = await meridian_store.findings(run.id)
+    assert {(f.source, f.path, f.state, f.closed_sha) for f in found} == {
+        ("gate:red-proof", "tests/test_it.py", "fixed", run.head_sha)
+    }
+    gates = [e for e in await meridian_store.dev_events(run.id) if e.kind == "gate"]
+    assert [e.detail["notes"][0] for e in gates] == [  # type: ignore[index]
+        f"Red proof: {n} of 1 tests failed on the code before the change." for n in (0, 1)
+    ]
+    assert "- Red proof: 1 of 1 tests failed on the code before the change." in host.body(W1)
+
+
+async def test_a_corrected_command_closes_its_finding_without_a_commit(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    async def typo_then_right(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            return all_fixed(t, proof=entries(t.proof))
+        commit(t.cwd)
+        return answer(t.proof, command="grep -q . tests/test_itt.py")
+
+    engine.scripts[W1] = typo_then_right
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    found = await meridian_store.findings(run.id)
+    assert {(f.source, f.state, f.closed_sha) for f in found} == {
+        ("gate:proof-command", "fixed", run.head_sha)
+    }
+    assert isinstance(run.report, dict)
+    assert {t["command"] for t in run.report["tests"]} == {PROVES}
+    assert (await kinds(meridian_store, run.id)).count("commit") == 1
 
 
 async def test_two_equal_silencing_lines_in_one_file_are_two_findings(

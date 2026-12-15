@@ -1,6 +1,6 @@
-"""The gate (development stage spec, "The gate"), at the head of a run. The repo's check command
-and the plan's checks run code that the agent wrote: so they run inside `srt`, with the agent's
-sandbox profile. Then Meridian's code runs gitleaks, the dependency audit and semgrep outside the
+"""The gate (development stage spec, "The gate"), at the head of a run. The repo's check command,
+the plan's checks and the red proof run code that the agent wrote: so they run inside `srt`, with
+the agent's sandbox profile. Then Meridian's code runs gitleaks, the dependency audit and semgrep outside the
 sandbox, on files only and with no credentials. A failure is an Important finding; an audit or
 semgrep result that is also at the base is `pre_existing`."""
 
@@ -19,6 +19,7 @@ from typing import Any
 from meridian.application.assistants.workspace import ENV_ALLOW
 from meridian.application.development.coding import hide_of
 from meridian.application.development.ports import DevRunRow, NewFinding
+from meridian.application.development.redproof import ProofTest, red_proof
 from meridian.application.development.report import clean
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.workspace import RunFolder, Workspaces
@@ -122,7 +123,8 @@ class _Gate:
     async def call(self, argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
         return await _call(argv, cwd=cwd, env=self.env, deadline=self.deadline)
 
-    async def check(self, command: str, settings: Path) -> NewFinding | None:
+    async def shell(self, command: str, settings: Path, deadline: float) -> tuple[int, str]:
+        """The exit code of a command in the sandbox, and the cleaned last lines of its output."""
         env = {k: v for k, v in os.environ.items() if any(fnmatchcase(k, p) for p in ENV_ALLOW)}
         java = self.folder.env["CLAUDE_ENV_FILE"]  # Gradle and Maven get the sandbox's proxy
         argv = [
@@ -137,14 +139,17 @@ class _Gate:
             argv,
             cwd=self.folder.repo,
             env=env | self.folder.env,
-            deadline=self.deadline,
+            deadline=deadline,
             merge=True,
         )
+        return code, _clean("\n".join(out.splitlines()[-_TAIL:]), self.hide)
+
+    async def check(self, command: str, settings: Path) -> NewFinding | None:
+        code, tail = await self.shell(command, settings, self.deadline)
         if not code:
             return None
-        tail = "\n".join(out.splitlines()[-_TAIL:])
-        scenario = _clean(f"`{command}` failed (exit {code}):\n{tail}", self.hide)
-        return NewFinding("gate:check", "important", scenario)
+        failed = _clean(f"`{command}` failed (exit {code}):", self.hide)
+        return NewFinding("gate:check", "important", f"{failed}\n{tail}".rstrip("\n"))
 
     async def gitleaks(self, base: str, head: str) -> list[NewFinding]:
         # gitleaks reads a `.gitleaksignore` in its cwd and in the folder that it scans, even with
@@ -271,15 +276,18 @@ async def run_gate(
     head: str,
     deadline: float,
     base: str | None = None,
+    tests: Sequence[ProofTest] = (),
 ) -> GateResult:
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
     time cap of the verb `code`. `base` starts the range of the run's own change (default: the
-    run's base commit). A missing tool raises `GateUnavailable` before any step runs."""
+    run's base commit). `tests`: the tests of the proof scenarios, for the red proof. A missing
+    tool raises `GateUnavailable` before any step runs."""
     base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")
     commands = [c for c in (check_command, *plan_checks) if c.strip()]
-    tools = {n: _exe(n) for n in (*(["srt"] if commands else []), "gitleaks", "semgrep")}
+    sandbox = bool(commands or tests)
+    tools = {n: _exe(n) for n in (*(["srt"] if sandbox else []), "gitleaks", "semgrep")}
     locks = [n for n in _LOCKS if await workspaces.text_at(run, head, n) is not None]
     if "uv.lock" in locks:
         tools |= {n: _exe(n) for n in ("uv", "pip-audit")}
@@ -288,7 +296,7 @@ async def run_gate(
     gate = _Gate(run, folder, workspaces, tools, deadline)
 
     findings: list[NewFinding] = []
-    local_binding = bool(commands) and await workspaces.uses_gradle(run)
+    local_binding = sandbox and await workspaces.uses_gradle(run)
     with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
             run, Path(tmp), allowed_domains=settings.allowed_domains, local_binding=local_binding
@@ -296,6 +304,11 @@ async def run_gate(
         for command in commands:
             if finding := await gate.check(command, path):
                 findings.append(finding)
+        proof, note = await red_proof(
+            run, workspaces, tests, base=base, head=head, deadline=deadline,
+            call=lambda command, until: gate.shell(command, path, until),
+        )  # fmt: skip
+        findings += proof
 
     # after the checks: this checks the clone's git settings again before gitleaks reads it
     changed = await workspaces.changed_files(run, base, head)
@@ -306,4 +319,4 @@ async def run_gate(
         async with workspaces.checkout(run, base) as tree:
             old = {key for key, _ in await gate.scans(tree, changed, base)}
         findings += [replace(f, severity="pre_existing") if k in old else f for k, f in new.items()]
-    return GateResult(findings, [] if locks else [_NO_LOCK])
+    return GateResult(findings, [x for x in (note, None if locks else _NO_LOCK) if x])

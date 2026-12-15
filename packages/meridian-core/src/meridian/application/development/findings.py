@@ -13,6 +13,8 @@ from uuid import UUID
 
 from meridian.application.development.coding import FixOutcome
 from meridian.application.development.ports import (
+    PROOF_COMMAND,
+    RED_PROOF,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -223,7 +225,10 @@ async def add_reviewer_findings(
 
 
 def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
-    """A finding of code on a later head: its line moves, its quote (or first line) stays."""
+    """A finding of code on a later head: its line moves, its quote (or first line) stays.
+    One of the red proof step is the test's: its command and its exit code can change."""
+    if f.source in (RED_PROOF, PROOF_COMMAND):
+        return (f.source, f.path, f.detail.get("scenario"), f.detail.get("name"))
     return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
 
 

@@ -4,11 +4,12 @@ import pytest
 
 from meridian.application.development.findings import (
     check_quotes,
+    finding_key,
     is_test,
     merge_same,
     weakened_checks,
 )
-from meridian.application.development.ports import NewFinding
+from meridian.application.development.ports import PROOF_COMMAND, RED_PROOF, NewFinding
 
 
 def _diff(
@@ -170,3 +171,13 @@ def test_a_form_feed_in_a_line_does_not_move_the_line_numbers() -> None:
 )
 def test_is_test_knows_the_test_files_of_each_language(path: str, expected: bool) -> None:
     assert is_test(path) is expected
+
+
+@pytest.mark.parametrize("source", [RED_PROOF, PROOF_COMMAND])
+def test_a_red_proof_finding_is_known_by_its_test_not_by_its_text(source: str) -> None:
+    def key(text: str, **detail: str) -> tuple[object, ...]:
+        test = {"scenario": "SC-1", "name": "test_a", "command": text} | detail
+        return finding_key(NewFinding(source, "important", text, path="tests/a.py", detail=test))
+
+    assert key("the command `pytst` fails") == key("the command `pytest` fails")
+    assert key("x") != key("x", scenario="SC-2") and key("x") != key("x", name="test_b")

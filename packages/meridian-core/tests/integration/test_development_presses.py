@@ -11,6 +11,7 @@ import pytest
 from test_development_service import (  # noqa: F401
     FIX_SCHEMA,
     RUN_URL,
+    RUNS_PROOF,
     FakeEngine,
     Host,
     Make,
@@ -562,7 +563,7 @@ async def test_a_red_check_of_a_repo_with_no_ci_has_a_way_out(
 ) -> None:  # fmt: skip
     # `make check` is red until the agent's fix is there; before the PR the agent disputes it
     red = '[ -f src/fix.py ] || { echo "1 test failed"; exit 1; }\n'
-    tool(tmp_path / "bin", "srt", red)
+    tool(tmp_path / "bin", "srt", RUNS_PROOF + red)
 
     async def disputes(t: Turn) -> EngineTurn:
         return fix_answer(t, "disputed") if t.session.schema is FIX_SCHEMA else await good(t)

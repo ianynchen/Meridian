@@ -18,8 +18,10 @@ from uuid import uuid4
 import pytest
 
 from meridian.application.assistants.workspace import ENV_ALLOW
+from meridian.application.development import redproof
 from meridian.application.development.gate import GateResult, GateUnavailable, run_gate
 from meridian.application.development.ports import DevRunRow
+from meridian.application.development.redproof import ProofTest, proof_tests, red_proof
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow
@@ -117,6 +119,7 @@ async def start(ws: Workspaces, origin: Path) -> DevRunRow:
 async def gate(
     ws: Workspaces, run: DevRunRow, check: str = "", plan_checks: tuple[str, ...] = (),
     head: str | None = None, seconds: float = 300, base: str | None = None,
+    tests: tuple[ProofTest, ...] = (),
 ) -> GateResult:  # fmt: skip
     settings = DevelopmentSettings(
         work_dir=ws._work_dir, coder={}, allowed_domains=("pypi.org", "github.com")
@@ -125,6 +128,7 @@ async def gate(
         run=run, folder=ws.folder(run.id), workspaces=ws, settings=settings,
         check_command=check, plan_checks=plan_checks, head=head or await ws.head(run),
         deadline=asyncio.get_running_loop().time() + seconds, base=base,
+        tests=tests,
     )  # fmt: skip
 
 
@@ -416,3 +420,181 @@ async def test_under_the_real_srt_a_check_writes_the_clone_and_never_reads_home_
     assert (ws.folder(run.id).repo / "written").exists()
     assert finding.source == "gate:check"
     assert "\nls: " in finding.scenario  # `ls` was refused, not `touch`
+
+
+# -- the red proof step
+
+NO_LOCK = "dependency audit: skipped (no uv.lock or package-lock.json)"
+PROOF = "tests/test_a.sh"
+
+
+def proof_of(
+    command: str, scenario: str = "SC-1", name: str = "test_a", path: str = PROOF
+) -> ProofTest:
+    return ProofTest(scenario, name, path, command)
+
+
+def red(n: int, of: int) -> str:
+    return f"Red proof: {n} of {of} tests failed on the code before the change."
+
+
+@pytest.fixture
+async def changed(ws: Workspaces, origin: Path, bin_dir: Path) -> DevRunRow:
+    """A run whose one commit changes `src/a.txt`, adds `src/new.txt` and the test, and deletes
+    `src/gone.txt`."""
+    commit(origin, {"src/a.txt": "old\n", "src/gone.txt": "x\n"})
+    run = await start(ws, origin)
+    clone = ws.folder(run.id).repo
+    (clone / "src/gone.txt").unlink()
+    commit(clone, {"src/a.txt": "new\n", "src/new.txt": "x\n", PROOF: "x\n"})
+    return run
+
+
+def at_head(ws: Workspaces, run: DevRunRow) -> bool:
+    folder = ws.folder(run.id)
+    texts = (folder.repo / "src/a.txt").read_text(), (folder.repo / "src/new.txt").exists()
+    return (
+        texts == ("new\n", True)
+        and not (folder.repo / "src/gone.txt").exists()
+        and not sh(folder.repo, "status", "--porcelain")
+        and not (folder.root / "old-code").exists()
+    )
+
+
+async def test_a_test_that_fails_on_the_old_code_is_the_proof(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    result = await gate(ws, changed, tests=(proof_of("grep -q new src/a.txt"),))
+    assert result == GateResult([], [red(1, 1), NO_LOCK])
+    assert at_head(ws, changed)
+
+
+async def test_a_test_that_passes_on_the_old_code_is_a_finding(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    result = await gate(ws, changed, tests=(proof_of("grep -q . src/a.txt"),))
+    [f] = result.findings
+    assert (f.source, f.severity, f.path, f.line) == ("gate:red-proof", "important", PROOF, None)
+    assert f.detail == {"scenario": "SC-1", "name": "test_a", "command": "grep -q . src/a.txt"}
+    assert f.scenario == (
+        "The test test_a passes on the code before the change, so it does not prove the scenario"
+        " SC-1. Command: `grep -q . src/a.txt`. Change the test so that it fails without the"
+        " change. If the work order adds no new behaviour (a refactor), dispute this and say so."
+    )
+    assert result.notes == [red(0, 1), NO_LOCK]
+    assert at_head(ws, changed)
+
+
+async def test_a_command_that_fails_on_the_change_is_a_finding_and_does_not_run_on_the_old_code(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    folder = ws.folder(changed.id)
+    command = "echo ran >> ../log; pwd; echo two; exit 3"
+    result = await gate(ws, changed, tests=(proof_of(command, path=f"{folder.repo}/{PROOF}"),))
+    [f] = result.findings
+    assert (f.source, f.severity, f.path) == ("gate:proof-command", "important", PROOF)
+    assert f.detail == {"scenario": "SC-1", "name": "test_a", "command": command}
+    assert f.scenario == (
+        f"The command of the test test_a fails on the change: `{command}`\nexit 3\n./repo\ntwo"
+    )
+    assert (folder.root / "log").read_text() == "ran\n"
+    assert result.notes == [red(0, 1), NO_LOCK]
+
+
+async def test_a_command_that_hangs_on_the_old_code_is_red(
+    ws: Workspaces, changed: DevRunRow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(redproof, "EXTRA_SECONDS", 0.5)
+    pid = ws.folder(changed.id).root / "pid"
+    hangs = f"[ -f src/new.txt ] || {{ sleep 60 & echo $! > {pid}; wait; }}"
+    # a test after it still runs: the run goes on
+    tests = (proof_of(hangs), proof_of("grep -q . src/a.txt", name="test_b"))
+    began = time.monotonic()
+    result = await gate(ws, changed, tests=tests)
+    assert time.monotonic() - began < 30
+    assert [f.detail["name"] for f in result.findings] == ["test_b"]
+    assert result.notes == [red(1, 2), NO_LOCK]
+    assert gone(int(pid.read_text())) and at_head(ws, changed)
+
+
+async def test_the_gates_deadline_still_ends_the_gate(ws: Workspaces, changed: DevRunRow) -> None:
+    with pytest.raises(TimeoutError, match="time limit of the run"):
+        await gate(ws, changed, seconds=4, tests=(proof_of("[ -f src/new.txt ] || sleep 60"),))
+    assert at_head(ws, changed)
+
+
+async def test_the_gates_deadline_is_never_a_red_test(ws: Workspaces, changed: DevRunRow) -> None:
+    async def call(command: str, until: float) -> tuple[int, str]:
+        if not (ws.folder(changed.id).repo / "src/new.txt").exists():
+            raise TimeoutError("the gate's limit")
+        return 0, ""
+
+    assert changed.base_sha is not None
+    with pytest.raises(TimeoutError, match="the gate's limit"):
+        await red_proof(
+            changed, ws, [proof_of("x")], base=changed.base_sha, head=await ws.head(changed),
+            call=call, deadline=asyncio.get_running_loop().time() + 60,
+        )  # fmt: skip
+    assert at_head(ws, changed)
+
+
+async def test_one_command_of_two_scenarios_runs_once(ws: Workspaces, changed: DevRunRow) -> None:
+    command = "echo ran >> ../log; grep -q . src/a.txt"
+    tests = (proof_of(command), proof_of(command, scenario="SC-2"))
+    result = await gate(ws, changed, tests=tests)
+    # once on the new code and once on the old code; one test, a finding for each scenario
+    assert (ws.folder(changed.id).root / "log").read_text() == "ran\nran\n"
+    assert [f.detail["scenario"] for f in result.findings] == ["SC-1", "SC-2"]
+    assert result.notes == [red(0, 1), NO_LOCK]
+
+
+async def test_a_report_with_no_commands_gives_a_note_and_no_finding(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    old = {"tests": [{"scenario": "SC-1", "path": PROOF, "name": "test_a"}]}
+    result = await gate(ws, changed, tests=tuple(proof_tests(old, ["SC-1"])))
+    assert result == GateResult(
+        [], ["Red proof: not done (the report has no test commands)", NO_LOCK]
+    )
+    # a work order with no proof, and a test of no proof scenario: neither a note nor a finding
+    assert proof_tests(old, []) == proof_tests(old, ["SC-2"]) == proof_tests(None, ["SC-1"]) == []
+    assert await gate(ws, changed) == GateResult([], [NO_LOCK])
+
+
+async def test_the_scans_after_the_proof_read_the_head(
+    ws: Workspaces, changed: DevRunRow, bin_dir: Path, tmp_path: Path
+) -> None:
+    log, clone = tmp_path / "scan.log", ws.folder(changed.id).repo
+    tool(
+        bin_dir, "gitleaks",
+        f'cat "{clone}/src/a.txt" > "{log}"\n'
+        'while [ $# -gt 0 ]; do [ "$1" = --report-path ] && printf "[]" > "$2"; shift; done\n',
+    )  # fmt: skip
+    tool(
+        bin_dir, "semgrep",
+        f'cat src/a.txt >> "{log}"\nprintf \'{{"results": [], "errors": []}}\'\n',
+    )  # fmt: skip
+    result = await gate(ws, changed, tests=(proof_of("echo x > src/a.txt"),))
+    assert [f.source for f in result.findings] == ["gate:red-proof"]
+    assert log.read_text() == "new\nnew\n"
+
+
+async def test_the_tests_stay_while_the_old_code_is_in(ws: Workspaces, changed: DevRunRow) -> None:
+    folder = ws.folder(changed.id)
+    commit(folder.repo, {"tests/helper.txt": "x\n", "checks/named.txt": "x\n", "lib/b.txt": "x\n"})
+    command = "ls src tests checks lib > ../log 2>&1; grep -q new src/a.txt"
+    test = proof_of(command, path=f"{os.path.realpath(folder.repo)}/checks/named.txt")
+    assert (await gate(ws, changed, tests=(test,))).notes == [red(1, 1), NO_LOCK]
+    seen = (folder.root / "log").read_text()
+    for name in ("helper.txt", "test_a.sh", "named.txt", "gone.txt"):
+        assert name in seen
+    assert "new.txt" not in seen and "b.txt" not in seen
+
+
+async def test_a_proof_command_needs_srt(
+    ws: Workspaces, changed: DevRunRow, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda n: None if n == "srt" else which(n))
+    with pytest.raises(GateUnavailable, match="needs srt"):
+        await gate(ws, changed, tests=(proof_of("true"),))
