@@ -3,7 +3,7 @@
 Parent: MERIDIAN-149. Spec: `2026-12-09-development-stage-design.md`. Research:
 `docs/research/coding-and-review.md` §5 (100x, pstack, superpowers TDD "Watch it fail.").
 
-It builds on MERIDIAN-178 (PR #161), which changes the gate's findings after the PR.
+It builds on MERIDIAN-178 (PR #161). Approved by the owner on 2026-12-15.
 
 ## Why
 
@@ -115,7 +115,7 @@ no longer gives is `fixed`. For `gate:red-proof` this includes a finding whose d
 
 **A dispute of `gate:proof-command`** waits for the owner, as for each gate finding today.
 
-**A dispute of `gate:red-proof` goes to the reviewer, not to the owner.** This is an exception to the
+**A dispute of `gate:red-proof` goes to the reviewer, not to the owner** (owner, 2026-12-15). This is an exception to the
 parent spec ("No reviewer answers a code-raised finding"), for the refactor case. The finding itself is
 true there: the test does pass on the old code. The question is if the work order adds new behaviour
 for that scenario, and the reviewer can judge that. It gets its own prompt, with the brief, the diff of
