@@ -160,6 +160,11 @@ def _bare(item: Mapping[str, object]) -> dict[str, object]:
     return {k: v for k, v in item.items() if k not in _SAVED | TIER_FIELDS}
 
 
+def _differs(before: Mapping[str, object], after: Mapping[str, object]) -> bool:
+    """Whether the ticket of a work order shows a change between two of its items."""
+    return _bare(before) != _bare(after)
+
+
 def _name(target: IssuesTarget, links: Sequence[TicketLinkRow]) -> str:
     """The target's name: "GitHub acme/orders"; "Plane BILL" from a made ticket's number
     ("BILL-7"), else "Plane <workspace>/<first 8 characters of the project id>"."""
@@ -313,6 +318,32 @@ class TicketService:
         tracker, handle = self._tracker_for(self._target_of(row.target)), _handle(row)
         await tracker.comment(handle, f"PR: {url}")
         await tracker.start(handle)
+
+    async def pr_merged(self, row: TicketLinkRow, url: str) -> None:
+        """Complete the made ticket `row` with `Merged in <url>`; a ticket that is done already
+        is left alone. Raises what the tracker raises, and `KeyError` as `note_pr` does."""
+        tracker, handle = self._tracker_for(self._target_of(row.target)), _handle(row)
+        if await tracker.read_status(handle) != "done":
+            await tracker.complete(handle, f"Merged in {url}")
+
+    async def pr_closed(self, row: TicketLinkRow, url: str, reason: str | None) -> None:
+        """Comment on the made ticket `row` that the PR closed with no merge; the state stays."""
+        why = f" Reason: {reason}." if reason else ""
+        text = (
+            f"The PR was closed without a merge: {url}.{why}"
+            " Close this ticket when the work is merged in another PR."
+        )
+        await self._tracker_for(self._target_of(row.target)).comment(_handle(row), text)
+
+    async def changed_since(self, plan_id: UUID, work_order: str, revision_id: UUID) -> int | None:
+        """The `seq` of the plan's latest revision when the work order's own item differs from
+        its item in `revision_id`; None when it does not, or when the item is gone."""
+        latest = (await self._authoring.document_view(plan_id)).latest_revision
+        if latest is None or latest.id == revision_id:
+            return None
+        before = _item(await self._authoring.stored_revision(revision_id), work_order)
+        after = _item(StoredContent.model_validate(latest.content), work_order)
+        return latest.seq if after and _differs(before, after) else None
 
     async def wait_idle(self) -> None:
         """Wait until every run this instance started has ended (tests, shutdown)."""
@@ -479,7 +510,7 @@ class TicketService:
         assert row.plan_revision_id is not None  # a made row has it
         before = _item(await self._authoring.stored_revision(row.plan_revision_id), row.work_order)
         after = _item(StoredContent.model_validate(now.content), row.work_order)
-        if _bare(before) != _bare(after):
+        if _differs(before, after):
             await tracker(row).comment(
                 _handle(row), f"The work order changed (plan revision {now.seq}). See Meridian."
             )

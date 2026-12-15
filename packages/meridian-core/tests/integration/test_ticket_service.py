@@ -19,7 +19,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel.placement import Placement
 from meridian.application.identity import agent, operator
-from meridian.application.ports import RepoRow, SystemRow
+from meridian.application.ports import RepoRow, SystemRow, TicketLinkRow
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.ports import (
@@ -124,6 +124,11 @@ class FakeTracker:
     async def close(self, handle: TicketHandle, text: str) -> None:
         self._check()
         self._hub.calls.append(("close", handle.url, text))
+        self._hub.status[handle.url] = "done"
+
+    async def complete(self, handle: TicketHandle, text: str) -> None:
+        self._check()
+        self._hub.calls.append(("complete", handle.url, text))
         self._hub.status[handle.url] = "done"
 
 
@@ -639,3 +644,85 @@ async def test_note_pr_comments_the_url_then_starts_the_ticket(
         ("comment", row.url, "PR: https://github.com/o/r/pull/7"),
         ("start", row.url, ""),
     ]
+
+
+async def _made(tickets: TicketService, queued: Integration, store: MeridianStore) -> TicketLinkRow:
+    await press(tickets, queued.tdd)
+    return next(r for r in await store.ticket_links(queued.tdd) if r.work_order == W1)
+
+
+async def test_pr_merged_completes_a_started_ticket(
+    tickets: TicketService, queued: Integration, hub: Hub, meridian_store: MeridianStore
+) -> None:
+    row = await _made(tickets, queued, meridian_store)
+    assert row.url is not None
+    hub.status[row.url] = "started"
+    hub.calls.clear()
+
+    await tickets.pr_merged(row, "https://github.com/o/r/pull/7")
+
+    assert hub.calls == [("complete", row.url, "Merged in https://github.com/o/r/pull/7")]
+
+
+async def test_pr_merged_leaves_a_done_ticket_alone(
+    tickets: TicketService, queued: Integration, hub: Hub, meridian_store: MeridianStore
+) -> None:
+    row = await _made(tickets, queued, meridian_store)
+    assert row.url is not None
+    hub.status[row.url] = "done"
+    hub.calls.clear()
+
+    await tickets.pr_merged(row, "https://github.com/o/r/pull/7")
+
+    assert hub.calls == []
+
+
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [
+        (
+            None,
+            "The PR was closed without a merge: U. Close this ticket when the work is merged in another PR.",
+        ),
+        (
+            "Wrong approach",
+            "The PR was closed without a merge: U. Reason: Wrong approach. Close this ticket when the work is merged in another PR.",
+        ),
+    ],
+)
+async def test_pr_closed_comments_and_keeps_the_state(
+    tickets: TicketService,
+    queued: Integration,
+    hub: Hub,
+    meridian_store: MeridianStore,
+    reason: str | None,
+    text: str,
+) -> None:
+    row = await _made(tickets, queued, meridian_store)
+    assert row.url is not None
+    hub.calls.clear()
+
+    await tickets.pr_closed(row, "U", reason)
+
+    assert hub.calls == [("comment", row.url, text)]
+    assert hub.status.get(row.url, "not_started") == "not_started"
+
+
+async def test_changed_since(
+    tickets: TicketService,
+    queued: Integration,
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+) -> None:
+    row = await _made(tickets, queued, meridian_store)
+    assert row.plan_revision_id is not None
+    same = await tickets.changed_since(row.plan_id, W1, row.plan_revision_id)
+    assert same is None  # the latest is the same revision
+    await edit(service, meridian_store, queued.api_plan, "work-orders", 0,
+               tier="complex", tier_reason="Two writers.")  # fmt: skip
+    await ratify(service, meridian_store, queued.api_plan)
+    assert await tickets.changed_since(row.plan_id, W1, row.plan_revision_id) is None  # tier only
+    await edit(service, meridian_store, queued.api_plan, "work-orders", 0, goal="It serves all.")
+    await ratify(service, meridian_store, queued.api_plan)
+    seq = (await meridian_store.latest_revision(queued.api_plan)).seq  # type: ignore[union-attr]
+    assert await tickets.changed_since(row.plan_id, W1, row.plan_revision_id) == seq

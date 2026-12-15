@@ -1,5 +1,5 @@
 """The GitHub adapter of the `CodeHost` port (REST API 2022-11-28): find, open and read a pull
-request; read its CI runs, jobs, logs and statuses; write a status and a comment. The same token,
+request; read its CI runs, jobs, logs and statuses; write a status and a comment; merge and close a pull request. The same token,
 headers and retry as `GitHubTracker`."""
 
 from collections.abc import Collection
@@ -10,7 +10,14 @@ import httpx
 
 from meridian.adapters.integrations.github import API_VERSION
 from meridian.adapters.integrations.http import with_retry
-from meridian.application.development.ports import CiJob, CiRun, PullRequest, PullState, PullText
+from meridian.application.development.ports import (
+    CiJob,
+    CiRun,
+    MergeRefused,
+    PullRequest,
+    PullState,
+    PullText,
+)
 from meridian.application.tickets.model import TrackerSettings
 
 
@@ -153,3 +160,17 @@ class GitHubPulls:
             allow=(404,),
         )
         return reply.status_code != 404
+
+    async def merge_pull(self, owner: str, repo: str, number: int, *, sha: str) -> None:
+        reply = await self._call(
+            "PUT",
+            f"/repos/{owner}/{repo}/pulls/{number}/merge",
+            json={"sha": sha, "merge_method": "squash"},
+            allow=(405, 409, 422),
+        )
+        if not reply.is_success:
+            message = str(reply.json().get("message") or reply.reason_phrase)
+            raise MergeRefused(message.replace(self._token, "***"), moved=reply.status_code == 409)
+
+    async def close_pull(self, owner: str, repo: str, number: int) -> None:
+        await self._call("PATCH", f"/repos/{owner}/{repo}/pulls/{number}", json={"state": "closed"})

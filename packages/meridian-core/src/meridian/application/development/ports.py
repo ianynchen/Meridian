@@ -285,6 +285,15 @@ class CiJob:
     url: str
 
 
+class MergeRefused(RuntimeError):
+    """GitHub refused the merge (405, 409 or 422); the text is GitHub's `message`. `moved`: the
+    head is not the `sha` sent (409)."""
+
+    def __init__(self, message: str, *, moved: bool) -> None:
+        super().__init__(message)
+        self.moved = moved
+
+
 class CodeHost(Protocol):
     """The host of the pull requests of one repo host (GitHub)."""
 
@@ -331,3 +340,10 @@ class CodeHost(Protocol):
     async def edit_comment(self, owner: str, repo: str, comment_id: int, body: str) -> bool:
         """False when the comment is gone (404)."""
         ...
+
+    async def merge_pull(self, owner: str, repo: str, number: int, *, sha: str) -> None:
+        """Squash-merge the pull request if its head is `sha`. Raises `MergeRefused` (405, 409,
+        422) or `TrackerError`."""
+        ...
+
+    async def close_pull(self, owner: str, repo: str, number: int) -> None: ...

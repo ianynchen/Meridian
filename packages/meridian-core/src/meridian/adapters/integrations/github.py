@@ -141,3 +141,11 @@ class GitHubTracker:
             f"{self._repo}/issues/{_n(handle)}",
             json={"state": "closed", "state_reason": "not_planned"},
         )
+
+    async def complete(self, handle: TicketHandle, text: str) -> None:
+        await self.comment(handle, text)
+        await self._call(
+            "PATCH",
+            f"{self._repo}/issues/{_n(handle)}",
+            json={"state": "closed", "state_reason": "completed"},
+        )

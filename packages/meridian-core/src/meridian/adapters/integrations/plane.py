@@ -174,3 +174,15 @@ class PlaneTracker:
         await self._call(
             "PATCH", f"/work-items/{handle.external_id}/", json={"state": cancelled[0]}
         )
+
+    async def complete(self, handle: TicketHandle, text: str) -> None:
+        await self.comment(handle, text)
+        completed = sorted(
+            (s for s in await self._all_states() if s["group"] == "completed"),
+            key=lambda s: s["sequence"],
+        )
+        if not completed:
+            raise TrackerError("The Plane project has no state in the completed group")
+        await self._call(
+            "PATCH", f"/work-items/{handle.external_id}/", json={"state": completed[0]["id"]}
+        )

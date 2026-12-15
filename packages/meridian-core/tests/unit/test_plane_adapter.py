@@ -216,6 +216,44 @@ async def test_close_comments_then_sets_the_first_cancelled_state() -> None:
     assert json.loads(writes[1].content) == {"state": "s-cancel"}
 
 
+async def test_complete_sets_the_first_completed_state() -> None:
+    states = {
+        **STATES,
+        "results": [
+            {"id": "s-late", "name": "Shipped", "group": "completed", "sequence": 9},
+            *STATES["results"],
+        ],
+    }
+    tracker, seen = _tracker(
+        {
+            ("POST", f"{BASE}/work-items/wi-7/comments/"): httpx.Response(201, json={"id": "c-1"}),
+            ("GET", f"{BASE}/states/"): httpx.Response(200, json=states),
+            ("PATCH", f"{BASE}/work-items/wi-7/"): httpx.Response(200, json=WORK_ITEM),
+        }
+    )
+
+    await tracker.complete(HANDLE, "Merged in https://github.com/o/r/pull/7")
+
+    writes = [r for r in seen if r.method != "GET"]
+    assert [r.method for r in writes] == ["POST", "PATCH"]
+    assert json.loads(writes[1].content) == {"state": "s-done"}
+
+
+async def test_complete_with_no_completed_state_is_a_tracker_error() -> None:
+    states = {**STATES, "results": [s for s in STATES["results"] if s["group"] != "completed"]}
+    tracker, _ = _tracker(
+        {
+            ("POST", f"{BASE}/work-items/wi-7/comments/"): httpx.Response(201, json={"id": "c-1"}),
+            ("GET", f"{BASE}/states/"): httpx.Response(200, json=states),
+        }
+    )
+
+    with pytest.raises(
+        TrackerError, match="^The Plane project has no state in the completed group$"
+    ):
+        await tracker.complete(HANDLE, "Merged in x")
+
+
 async def test_a_429_then_201_succeeds_after_waiting_retry_after(no_sleep: list[float]) -> None:
     replies = iter(
         [httpx.Response(429, headers={"Retry-After": "7"}), httpx.Response(201, json=WORK_ITEM)]
