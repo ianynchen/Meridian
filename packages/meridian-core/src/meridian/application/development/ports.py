@@ -253,8 +253,10 @@ class DevelopmentStore(Protocol):
         the PR moves to the loop after it, whose rounds take only the stage `pr`."""
         ...
 
-    async def set_finding_detail(self, finding_id: UUID, detail: Mapping[str, object]) -> None:
-        """Replace the detail of a finding."""
+    async def set_finding_detail(
+        self, finding_id: UUID, scenario: str, detail: Mapping[str, object]
+    ) -> None:
+        """Replace the text and the detail of a finding."""
         ...
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:

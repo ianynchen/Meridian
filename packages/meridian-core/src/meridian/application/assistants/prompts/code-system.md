@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
-version: 4
+version: 5
 updated: 2026-12-15
-hash: 175500fc920f
+hash: eb6576655042
 ---
 ## Your role
 
@@ -203,6 +203,10 @@ In a fix round you get findings. Each has its `id`, `severity`, `source`, `path:
     scenario. Change the test so that it fails without the change. Dispute it only when the work
     order adds no new behaviour for the scenario (a refactor), and quote the words of the brief
     that say so.
+  - `gate:proof-command`: the command or its test fails on the change. The finding shows the
+    command that ran last and the end of its output. Correct the test; or correct the command and
+    give it in `proof` (`fixed`, with an empty `commit` when only the command changed). A dispute
+    goes to the owner.
   - `weakened-check`: undo it, or dispute it with the reason that the work order needs it. No
     reviewer answers this dispute; the owner reads it.
   - `gate:<tool>`: the check command, a plan check, `gitleaks`, the dependency audit or

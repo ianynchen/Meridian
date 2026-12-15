@@ -45,10 +45,18 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import code_fresh_prompt
 from meridian.application.authoring import AuthoringService
+from meridian.application.development.actions import Button, actions
 from meridian.application.development.coding import Job, RunGone
-from meridian.application.development.ports import CAP, DevRunRow, FindingRow, NewFinding
+from meridian.application.development.ports import (
+    CAP,
+    RED_PROOF,
+    DevRunRow,
+    FindingRow,
+    NewFinding,
+)
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.review import findings_text
+from meridian.application.development.verdict import decide
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
 from meridian.application.ports import RepoRow
@@ -829,6 +837,57 @@ async def test_the_gate_of_a_round_uses_the_rounds_own_test_list(world: World, e
         assert after.head_sha == run.head_sha
         assert after.report == run.report
         assert states == {("open", None)}
+
+
+async def test_a_rejected_dispute_after_the_pr_waits_for_the_owner(world: World) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    world.engine.scripts[W1] = disputes
+    found = proof_finding(await world.run(), "gate:red-proof")
+    run = await with_list(world, *found, command=NOTHING)
+    after = await world.drive(run, replace(world.repo, has_ci=False))
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 0, run.head_sha)
+    [gate] = await world.events("gate")
+    assert "Red proof: 0 of 1 tests failed on the code before the change." in gate["notes"]  # type: ignore[operator]
+    [f] = await world.findings("gate:red-proof")  # no second one
+    assert (f.state, f.answer, f.scenario) == (
+        "dispute_rejected", "the defect stands", "the text of the last gate",
+    )  # fmt: skip
+    assert [a.kind for a in world.engine.asks].count("answer") == 1
+    said = decide(
+        ci=None, gate_passed=True, findings=[f], proof=[], tests=[], present=[], mergeable=True,
+        mergeable_state="clean", reviewed=True, review_failed=None,
+    )  # fmt: skip
+    assert (said.value, [r["kind"] for r in said.reasons]) == ("has_issues", ["findings"])
+    judged = {
+        "verdict": said.value, "verdict_sha": after.head_sha, "verdict_reasons": said.reasons,
+    }  # fmt: skip
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, **judged)
+    assert not await world.store.fix_due(run.id)  # no round: the owner decides at the merge
+    assert actions(await world.run(), fix_due=False, has_ci=False).merge == Button(True, None)
+
+
+async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(world: World) -> None:
+    commit(world.remote, "docs/base_only.md", "the base moves")
+    world.base_moves()
+
+    async def resolves(t: Turn) -> EngineTurn:
+        (t.cwd / "tests/test_it.py").write_text("# both\n")
+        git(t.cwd, "add", "tests/test_it.py")
+        git(t.cwd, "commit", "-q", "--no-edit")
+        sha, [red] = git(t.cwd, "rev-parse", "HEAD"), await world.findings("gate:red-proof")
+        return EngineTurn(True, {"tests": [], "proof": [], "answers": [
+            {"id": i, "action": "disputed", "commit": "", "evidence": "a refactor"}
+            if i == str(red.id) else {"id": i, "action": "fixed", "commit": sha, "evidence": ""}
+            for i in dict.fromkeys(IDS.findall(t.prompt))
+        ]}, None, {"input_tokens": 10})  # fmt: skip
+
+    world.engine.scripts[W1] = resolves
+    conflict = NewFinding("conflict", "important", "It conflicts in: tests/test_it.py")
+    await world.drive(await world.due(conflict, *proof_finding(await world.run(), RED_PROOF)))
+    [ask] = [a for a in world.engine.asks if a.kind == "answer"]
+    assert "+# both" in ask.prompt and "base_only.md" not in ask.prompt
 
 
 async def test_a_command_corrected_after_the_pr_is_stored_with_no_push(world: World) -> None:

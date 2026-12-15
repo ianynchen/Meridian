@@ -176,8 +176,9 @@ class PrWatch:
                 if new := now.get(f.scenario):
                     # a log still missing after the one re-read stays missing (GitHub expired it)
                     await self._store.set_finding_detail(
-                        f.id, new if new.get("log") != NO_LOG else {**new, "retried": True}
-                    )
+                        f.id, f.scenario,
+                        new if new.get("log") != NO_LOG else {**new, "retried": True},
+                    )  # fmt: skip
         elif ci.result == "green":
             await self._sync([], _is_ci, head)
         if not same:

@@ -2243,6 +2243,92 @@ async def test_a_corrected_command_closes_its_finding_without_a_commit(
     assert (await kinds(meridian_store, run.id)).count("commit") == 1
 
 
+async def test_a_second_wrong_command_is_the_one_of_the_next_round(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    prompts: list[str] = []
+
+    async def wrong_twice(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            prompts.append(t.prompt)
+            wrong = "grep -q . tests/second.py"
+            return all_fixed(t, proof=entries(t.proof, command=PROVES if prompts[1:] else wrong))
+        commit(t.cwd)
+        return answer(t.proof, command="grep -q . tests/first.py")
+
+    engine.scripts[W1] = wrong_twice
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 2)
+    [f] = await meridian_store.findings(run.id)
+    assert f.state == "fixed"
+    assert "tests/first.py" in prompts[0]
+    # the command and its output: a round never works on the error of an older command
+    assert "tests/second.py" in prompts[1] and "tests/first.py" not in prompts[1]
+
+
+async def disputes_the_gate(t: Turn) -> EngineTurn:
+    """A change whose test is green on the old code too (a refactor); each finding disputed."""
+    if t.session.schema is FIX_SCHEMA:
+        return fix_answer(t, "disputed")
+    with_file(t, "src/moved.py", "x = 'the moved code'\n")
+    commit(t.cwd)
+    return answer(t.proof, command="grep -q . tests/test_it.py")
+
+
+@pytest.mark.parametrize(
+    ("decision", "state"), [("accept", "dispute_accepted"), ("keep", "dispute_rejected")]
+)
+async def test_the_reviewers_answer_to_the_dispute_of_a_red_proof_ends_the_loop(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, tools: Tools, decision: str, state: str,
+) -> None:  # fmt: skip
+    async def once(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "answer":
+            return None
+        assert engine.of_kind(W1).count("answer") == 1  # a second ask would loop without end
+        return {"decision": decision, "reason": "`builds` moves it"}
+
+    engine.scripts[W1] = disputes_the_gate
+    engine.reviews[W1] = once
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.error, run.rounds_pre) == ("pr_open", None, 0)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.state, f.dispute, f.answer) == (
+        "gate:red-proof", state, "src/a.py:1 holds it", "`builds` moves it",
+    )  # fmt: skip
+    assert engine.of_kind(W1) == ["review", "answer"]  # asked once
+    events = await meridian_store.dev_events(run.id)
+    assert [e.detail["findings"] for e in events if e.kind == "gate"] == [1, 0]
+    [answered] = [e for e in events if e.kind == "dispute_answer"]
+    assert (answered.actor, answered.detail["accepted"]) == ("agent:opus", decision == "accept")
+    [ask] = [a for a in engine.asks if a.wo == W1 and a.kind == "answer"]
+    brief = (ask.clone.parent / "brief.md").read_text()
+    assert "+x = 'the moved code'" in ask.prompt and brief in ask.prompt
+    assert ("passes on the code before the change" in host.body(W1)) is (decision == "keep")
+
+
+async def test_the_dispute_of_a_proof_command_goes_to_the_owner(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    async def disputes(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            return fix_answer(t, "disputed")
+        commit(t.cwd)
+        return answer(t.proof, command="grep -q . tests/test_itt.py")
+
+    engine.scripts[W1] = disputes
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 0)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.state, f.answer) == ("gate:proof-command", "disputed", None)
+    assert engine.of_kind(W1) == ["review"]
+
+
 async def test_two_equal_silencing_lines_in_one_file_are_two_findings(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools,

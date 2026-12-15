@@ -764,6 +764,16 @@ def dispute_answer_prompt(
     )
 
 
+def dispute_red_proof_prompt(
+    sources: str, brief: str, instructions: str, package: str, finding: str, dispute: str
+) -> str:
+    """The prompt of the answer to a dispute of a red proof finding."""
+    return Template(_text("dispute-red-proof.md")).substitute(
+        sources=sources, brief=brief, instructions=instructions, package=package, finding=finding,
+        dispute=dispute,
+    )  # fmt: skip
+
+
 def pr_review_system() -> str:
     """The system prompt of a lens of the pull request review and of its dispute answer."""
     return _text("pr-review-system.md")

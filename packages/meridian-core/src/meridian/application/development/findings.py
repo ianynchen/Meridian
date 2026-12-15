@@ -48,6 +48,8 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
 #: A finding of code in these states is known: a later check never raises it again.
 KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
+#: The reviewer answered the dispute of these: a later check never raises them again either.
+_ANSWERED: frozenset[FindingState] = frozenset({"dispute_accepted", "dispute_rejected"})
 
 
 def _is_config(path: str) -> bool:
@@ -253,18 +255,20 @@ async def sync_findings(
     closing: list[UUID] | None = None,
 ) -> tuple[list[NewFinding], set[UUID]]:  # fmt: skip
     """The findings of one check of code: an open one that the check no longer gives is fixed;
-    a known one is not added again (with `refresh`, it takes the check's new detail, also when it
-    is `disputed`: a job red again on a later head shows its new log). With `settled`, a `disputed`
+    a known one is not added again. One of the gate, and with `refresh` each one, takes the check's
+    new text and detail, also when it is `disputed`: a round works on the last command and its
+    output, and a job red again on a later head shows its new log. With `settled`, a `disputed`
     one that the check no longer gives is fixed too: the check itself answered the dispute (a job
-    that is green after a re-run). With `closing`, the ids to fix go there and the caller fixes
-    them. Returns the new ones and the ids of the rows it read."""
+    that is green after a re-run). One whose dispute was answered keeps its text and is not added
+    again; a rejected one that the check no longer gives is fixed. With `closing`, the ids to fix
+    go there and the caller fixes them. Returns the new ones and the ids of the rows it read."""
     rows = [f for f in await store.findings(run_id) if own(f.source)]
     now = dict(keyed(found))
-    live = keyed([f for f in rows if f.state in KNOWN])
+    live = keyed([f for f in rows if f.state in KNOWN | _ANSWERED])
     for k, f in live:
         n = now.get(k)
         if n is None:
-            if f.state != "open" and not settled:
+            if f.state == "dispute_accepted" or f.state == "disputed" and not settled:
                 continue
             if closing is None:
                 await store.set_finding(f.id, "fixed", closed_sha=head)
@@ -272,11 +276,12 @@ async def sync_findings(
                 closing.append(f.id)
         # a log still missing after its one re-read stays as it is (no re-read loop)
         elif (
-            refresh
-            and dict(n.detail) != dict(f.detail)
+            (refresh or f.source.startswith("gate:"))
+            and f.state in KNOWN
+            and (n.scenario, dict(n.detail)) != (f.scenario, dict(f.detail))
             and not (f.detail.get("retried") and n.detail.get("log") == f.detail.get("log"))
         ):
-            await store.set_finding_detail(f.id, n.detail)
+            await store.set_finding_detail(f.id, n.scenario, n.detail)
     known = {k for k, _ in live}
     new = [f for k, f in keyed(found) if k not in known]
     if new:
@@ -302,9 +307,10 @@ async def record_answers(
     head: str, *, actor: str, round: int, clean: Callable[[str], str],
     answer: Callable[[FindingRow, str], Awaitable[tuple[bool, str, str]]] | None,
 ) -> set[UUID]:  # fmt: skip
-    """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding gets `answer`
-    (accepted, reason, the reviewer's actor); a dispute of a finding of code or of an owner's note,
-    or any dispute with no `answer`, goes to the owner (`disputed`). Returns the fixed ids."""
+    """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding, or of a red
+    proof finding, gets `answer` (accepted, reason, the reviewer's actor); a dispute of another
+    finding of code or of an owner's note, or any dispute with no `answer`, goes to the owner
+    (`disputed`). Returns the fixed ids."""
     rows, fixed = {f.id: f for f in todo}, set[UUID]()
     for fid, (action, said) in outcome.answers.items():
         if (f := rows.get(fid)) is None:
@@ -316,7 +322,8 @@ async def record_answers(
             await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
             continue
         await store.add_event(run_id, NewEvent(actor, "dispute", head, detail | {"evidence": text}))
-        if not (f.source == "reviewer" or f.source.startswith("reviewer:")) or answer is None:
+        answered = f.source in ("reviewer", RED_PROOF) or f.source.startswith("reviewer:")
+        if not answered or answer is None:
             await store.set_finding(fid, "disputed", dispute=text)
             continue
         accepted, reason, reviewer = await answer(f, text)

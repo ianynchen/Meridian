@@ -35,6 +35,7 @@ from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.loop import NO_CAP, make_reviewer
 from meridian.application.development.ports import (
     CAP,
+    RED_PROOF,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -207,7 +208,11 @@ class PrFixLoop:
             reviewer, actor = make_reviewer(
                 self._job, self._repo, run, head, brief=brief.text, instructions=instructions
             )
-            accepted, reason = await reviewer.answer(f, text)
+            package = ""
+            if f.source == RED_PROOF:
+                fork = await self._ws.fork(run, self._repo)  # after the round's base merge
+                package = await self._ws.package(run, fork, head, limit=self._prompt_chars)
+            accepted, reason = await reviewer.answer(f, text, package)
             return accepted, reason, actor
 
         return await record_answers(
@@ -229,7 +234,7 @@ class PrFixLoop:
         new, _ = await sync_findings(
             self._store, run.id, result.findings,
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
-            stage="pr", refresh=True, settled=True, closing=self._closing,
+            stage="pr", settled=True, closing=self._closing,
         )  # fmt: skip
         detail = {"round": self._round_no, "findings": len(new), "notes": result.notes}
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
@@ -252,7 +257,7 @@ class PrFixLoop:
         ]  # fmt: skip
         await sync_findings(
             self._store, run.id, found, lambda s: s == "weakened-check", head=head,
-            round=self._n, stage="pr", refresh=True, closing=self._closing,
+            round=self._n, stage="pr", closing=self._closing,
         )  # fmt: skip
         todo = [
             f for f in await self._store.findings(run.id)

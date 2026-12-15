@@ -448,7 +448,7 @@ async def test_rounds_post_and_tier_pr_round_trip(
         await meridian_store.change_run(run.id, "waiting", "waiting", None, tier_pr="huge")
 
 
-async def test_set_finding_detail_replaces_the_detail(
+async def test_set_finding_detail_replaces_the_text_and_the_detail(
     meridian_store: MeridianStore, tdd_id: UUID
 ) -> None:
     [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
@@ -456,9 +456,9 @@ async def test_set_finding_detail_replaces_the_detail(
         run.id, [NewFinding("ci", "important", "red", detail={"a": 1, "b": 2})],
         round=0, sha="abc", actor="meridian", stage="pr",
     )  # fmt: skip
-    await meridian_store.set_finding_detail(row.id, {"log": "tail"})
+    await meridian_store.set_finding_detail(row.id, "redder", {"log": "tail"})
     [found] = await meridian_store.findings(run.id)
-    assert found.detail == {"log": "tail"}
+    assert (found.scenario, found.detail) == ("redder", {"log": "tail"})
 
 
 @pytest.mark.fresh_schema

@@ -45,6 +45,7 @@ from meridian.application.development.findings import (
 from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
     CAP,
+    RED_PROOF,
     CodeHost,
     DevelopmentStore,
     DevRunRow,
@@ -322,10 +323,16 @@ class ReviewLoop:
         self, outcome: FixOutcome, todo: Sequence[FindingRow], head: str
     ) -> set[UUID]:
         """The events of the fix answers, and the reviewer's one answer to each dispute of its
-        own finding; a dispute of a finding of code goes to the owner. Returns the fixed ids."""
+        own finding or of a red proof finding; a dispute of another finding of code goes to the
+        owner. Returns the fixed ids."""
 
         async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
-            accepted, reason = await (await self._reviewer()).answer(f, text)
+            package = ""
+            if f.source == RED_PROOF:
+                base = self._run.base_sha
+                assert base is not None  # a coded run has its base
+                package = await self._ws.package(self._run, base, head, limit=self._prompt_chars)
+            accepted, reason = await (await self._reviewer()).answer(f, text, package)
             return accepted, reason, self._reviewer_actor
 
         fixed = await record_answers(

@@ -11,15 +11,17 @@ from meridian.application.assistants.prompts import (
     code_review_prompt,
     code_review_system,
     dispute_answer_prompt,
+    dispute_red_proof_prompt,
     pr_lens,
     pr_review_system,
     re_review_prompt,
     review_brief_system,
 )
 from meridian.application.assistants.sources import SourceReads
-from meridian.application.development.ports import FindingRow, NewFinding
+from meridian.application.development.ports import RED_PROOF, FindingRow, NewFinding
 from meridian.application.development.review import (
     BRIEF_SCHEMA,
+    DISPUTE_SCHEMA,
     VERB,
     Review,
     Reviewer,
@@ -170,6 +172,7 @@ def test_each_prompt_function_fills_every_name() -> None:
         code_review_prompt("s", "b", "r", "i", "[]", "p"),
         re_review_prompt("s", "b", "i", "[]", "fp", "r"),
         dispute_answer_prompt("lens", "s", "i", "{}", "d"),
+        dispute_red_proof_prompt("s", "b", "i", "p", "{}", "d"),
         code_fix_prompt(1, 3, "[]"),
         code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]"),
     ]
@@ -253,6 +256,38 @@ async def test_a_reviewer_findings_dispute_answer_is_unchanged(tmp_path: Path) -
     await _reviewer(engine, tmp_path).answer(_row(), "d")
     [opened] = engine.opened
     assert opened["system_prompt"] == code_review_system() and opened["verb"] == "code-review"
+
+
+@pytest.mark.parametrize(("decision", "accepted"), [("accept", True), ("keep", False)])
+async def test_the_dispute_of_a_red_proof_has_the_brief_and_the_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision: str, accepted: bool
+) -> None:
+    monkeypatch.setattr("meridian.application.development.review.pr_lens", lambda name: 1 / 0)
+    engine = _Engine({"decision": decision, "reason": "`R1` moves it"})
+    row = _row(source=RED_PROOF, scenario="THE FINDING", detail={"command": "THE COMMAND"})
+    got = await _reviewer(engine, tmp_path).answer(row, "THE DISPUTE", "THE PACKAGE")
+    assert got == (accepted, "`R1` moves it")
+    [opened], [prompt] = engine.opened, engine.prompts
+    assert opened["system_prompt"] == code_review_system()
+    assert opened["output_schema"] == DISPUTE_SCHEMA and opened["verb"] == VERB
+    for part in (
+        "THE BRIEF", "BASE RULES", "THE PACKAGE", "THE FINDING", "THE COMMAND", "THE DISPUTE",
+        "- repo@abc123",
+    ):  # fmt: skip
+        assert part in prompt
+
+
+@pytest.mark.parametrize("source", ["reviewer", "reviewer:data"])
+async def test_the_dispute_of_a_reviewers_finding_keeps_its_prompt(
+    tmp_path: Path, source: str
+) -> None:
+    engine = _Engine({"decision": "keep", "reason": "r"})
+    reviewer, row = _reviewer(engine, tmp_path), _row(source=source)
+    await reviewer.answer(row, "d")
+    lens = pr_lens("data") if source == "reviewer:data" else ""
+    assert engine.prompts == [
+        dispute_answer_prompt(lens, reviewer._sources, "BASE RULES", findings_text([row]), "d")
+    ]
 
 
 async def test_brief_asks_once_with_the_brief_prompts(tmp_path: Path) -> None:
