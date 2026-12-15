@@ -328,7 +328,7 @@ class TicketService:
 
     async def pr_closed(self, row: TicketLinkRow, url: str, reason: str | None) -> None:
         """Comment on the made ticket `row` that the PR closed with no merge; the state stays."""
-        why = f" Reason: {reason}." if reason else ""
+        why = f" Reason: {reason.rstrip('.')}." if reason else ""
         text = (
             f"The PR was closed without a merge: {url}.{why}"
             " Close this ticket when the work is merged in another PR."
@@ -336,9 +336,10 @@ class TicketService:
         await self._tracker_for(self._target_of(row.target)).comment(_handle(row), text)
 
     async def changed_since(self, plan_id: UUID, work_order: str, revision_id: UUID) -> int | None:
-        """The `seq` of the plan's latest revision when the work order's own item differs from
-        its item in `revision_id`; None when it does not, or when the item is gone."""
-        latest = (await self._authoring.document_view(plan_id)).latest_revision
+        """The `seq` of the plan's latest ratified revision when the work order's own item
+        differs from its item in `revision_id`; None when it does not, when the item is gone,
+        or when no ratified revision is newer."""
+        latest = await self._authoring.ratified_revision(plan_id)
         if latest is None or latest.id == revision_id:
             return None
         before = _item(await self._authoring.stored_revision(revision_id), work_order)

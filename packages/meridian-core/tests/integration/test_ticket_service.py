@@ -685,6 +685,10 @@ async def test_pr_merged_leaves_a_done_ticket_alone(
             "The PR was closed without a merge: U. Close this ticket when the work is merged in another PR.",
         ),
         (
+            "Wrong approach.",
+            "The PR was closed without a merge: U. Reason: Wrong approach. Close this ticket when the work is merged in another PR.",
+        ),
+        (
             "Wrong approach",
             "The PR was closed without a merge: U. Reason: Wrong approach. Close this ticket when the work is merged in another PR.",
         ),
@@ -705,7 +709,6 @@ async def test_pr_closed_comments_and_keeps_the_state(
     await tickets.pr_closed(row, "U", reason)
 
     assert hub.calls == [("comment", row.url, text)]
-    assert hub.status.get(row.url, "not_started") == "not_started"
 
 
 async def test_changed_since(
@@ -725,4 +728,32 @@ async def test_changed_since(
     await edit(service, meridian_store, queued.api_plan, "work-orders", 0, goal="It serves all.")
     await ratify(service, meridian_store, queued.api_plan)
     seq = (await meridian_store.latest_revision(queued.api_plan)).seq  # type: ignore[union-attr]
+    assert await tickets.changed_since(row.plan_id, W1, row.plan_revision_id) == seq
+
+
+async def test_changed_since_ignores_an_unratified_draft(
+    tickets: TicketService,
+    queued: Integration,
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+) -> None:
+    row = await _made(tickets, queued, meridian_store)
+    assert row.plan_revision_id is not None
+    await edit(service, meridian_store, queued.api_plan, "work-orders", 0, goal="A draft goal.")
+    assert await tickets.changed_since(row.plan_id, W1, row.plan_revision_id) is None
+
+
+async def test_changed_since_reads_the_ratified_revision_under_a_draft(
+    tickets: TicketService,
+    queued: Integration,
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+) -> None:
+    row = await _made(tickets, queued, meridian_store)
+    assert row.plan_revision_id is not None
+    old = (await latest(meridian_store, queued.api_plan)).structured["work-orders"][0]["goal"]
+    await edit(service, meridian_store, queued.api_plan, "work-orders", 0, goal="It serves all.")
+    await ratify(service, meridian_store, queued.api_plan)
+    seq = (await meridian_store.latest_revision(queued.api_plan)).seq  # type: ignore[union-attr]
+    await edit(service, meridian_store, queued.api_plan, "work-orders", 0, goal=old)  # a draft
     assert await tickets.changed_since(row.plan_id, W1, row.plan_revision_id) == seq

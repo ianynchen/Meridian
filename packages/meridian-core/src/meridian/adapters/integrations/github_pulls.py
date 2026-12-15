@@ -1,6 +1,6 @@
 """The GitHub adapter of the `CodeHost` port (REST API 2022-11-28): find, open and read a pull
-request; read its CI runs, jobs, logs and statuses; write a status and a comment; merge and close a pull request. The same token,
-headers and retry as `GitHubTracker`."""
+request; read its CI runs, jobs, logs and statuses; write a status and a comment; merge and close
+a pull request. The same token, headers and retry as `GitHubTracker`."""
 
 from collections.abc import Collection
 from datetime import datetime
