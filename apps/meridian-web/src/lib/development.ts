@@ -51,7 +51,7 @@ export function statusLine(v: View): string {
   return v.paused ? `Development is paused. ${line}` : line;
 }
 
-const POLLED = new Set([
+export const POLLED = new Set([
   "waiting",
   "coding",
   "coded",
@@ -59,10 +59,11 @@ const POLLED = new Set([
   "fixing",
   "gate",
   "pr_review",
+  "pr_brief",
 ]);
 
 /** The page reads the view again while a run codes, waits, is reviewed, fixes, is in the gate or
- * is in the PR review. */
+ * is in the PR review or the review brief. */
 export function polls(v: View | null): boolean {
   return !!v?.runs.some((r) => POLLED.has(r.state ?? ""));
 }
@@ -101,9 +102,11 @@ export function gapHref(r: Row): string | null {
     : null;
 }
 
-/** The PR of an open run, or of one in its PR review. */
+/** The PR of an open run, or of one in its PR review or its review brief. */
 export function prHref(r: Row): string | null {
-  return r.state === "pr_open" || r.state === "pr_review"
+  return r.state === "pr_open" ||
+    r.state === "pr_review" ||
+    r.state === "pr_brief"
     ? (r.pr_url ?? null)
     : null;
 }

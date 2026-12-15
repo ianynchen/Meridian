@@ -10,7 +10,7 @@ from uuid import UUID
 from binnacle_core import Actor
 from fastapi import APIRouter, HTTPException
 
-from meridian.adapters.api.schemas import DevelopmentOut, ErrorOut, StartIn
+from meridian.adapters.api.schemas import DevelopmentOut, ErrorOut, StartIn, WorkOrderOut
 from meridian.application.development.service import DevelopmentService
 from meridian.application.tickets.service import NO_QUEUE
 
@@ -36,6 +36,13 @@ def development_router(development: DevelopmentService | None, actor: Actor) -> 
     @router.get("", summary="The runs of a TDD's work orders, and the presses")
     async def get_development(document_id: UUID) -> DevelopmentOut:
         return await view(document_id)
+
+    @router.get("/work/{work_order}", summary="One work order's run: the page's read")
+    async def get_work_order(document_id: UUID, work_order: str) -> WorkOrderOut:
+        found = await need().work_order(document_id, work_order)
+        if found is None:
+            raise LookupError(f"no run of {work_order}")
+        return WorkOrderOut.model_validate(found, from_attributes=True)
 
     @router.post("/start", summary="Start a wave")
     async def start_wave(document_id: UUID, body: StartIn) -> DevelopmentOut:

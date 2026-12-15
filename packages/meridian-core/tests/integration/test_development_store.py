@@ -534,9 +534,10 @@ async def pr_open(
     store: MeridianStore, tdd_id: UUID, work_order: str = "WO-1", *, repo_id: UUID | None = None,
     verdict: str = "has_issues", verdict_sha: str = "h1", rounds_post: int = 0,
     finding: tuple[Severity, Literal["pre_pr", "pr"]] | None = ("important", "pr"),
-    pr_review_sha: str | None = "h1",
+    pr_review_sha: str | None = "h1", brief_sha: str | None = "h1",
 ) -> UUID:  # fmt: skip
-    """A run with an open PR at head `h1` (reviewed unless `pr_review_sha` is None), and
+    """A run with an open PR at head `h1` (reviewed unless `pr_review_sha` is None, briefed unless
+    `brief_sha` is None), and
     (severity, stage) of one open finding."""
     one = new_run(work_order)
     if repo_id is not None:
@@ -545,7 +546,7 @@ async def pr_open(
     assert await store.change_run(
         run.id, "waiting", "pr_open", None, pr_number=7, head_sha="h1",
         verdict=verdict, verdict_sha=verdict_sha, rounds_post=rounds_post,
-        pr_review_sha=pr_review_sha,
+        pr_review_sha=pr_review_sha, brief_sha=brief_sha,
     )  # fmt: skip
     if finding is not None:
         severity, stage = finding
@@ -795,3 +796,165 @@ async def test_a_restart_puts_a_pr_review_run_back_to_pr_open(
     assert [(e.kind, e.detail) for e in await meridian_store.dev_events(run)][-1] == (
         "interrupted", {"reason": "restart"}
     )  # fmt: skip
+
+
+def _migrate_0044(store: MeridianStore, action: str) -> None:
+    backend = get_backend(_yoyo_uri(store._dsn, store.schema_name))
+    last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0044-dev-pr-brief")
+    with backend.lock():
+        if action == "rollback":
+            backend.rollback_migrations(backend.to_rollback(last))
+        else:
+            backend.apply_migrations(backend.to_apply(last))
+
+
+def failed_brief(sha: str = "h1") -> NewEvent:
+    return NewEvent("meridian", "failed", sha, {"brief": True, "reason": "x"})
+
+
+async def test_a_passing_head_is_due_for_its_brief(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, verdict="passes", finding=None, brief_sha=None)
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "pr_brief", 0)
+
+
+async def test_a_brief_is_due_at_the_round_cap(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    run = await pr_open(meridian_store, tdd_id, rounds_post=5, brief_sha=None)
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "pr_brief", 5)
+
+
+async def test_a_due_fix_round_comes_before_the_brief(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, rounds_post=2, brief_sha=None)
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 3)
+
+
+async def test_a_due_brief_comes_before_a_coded_run(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    _, coded = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1"), new_run("WO-2")])
+    assert await meridian_store.change_run(coded.id, "waiting", "coded", None)
+    brief = await pr_open(
+        meridian_store, tdd_id, "WO-3", verdict="passes", finding=None, brief_sha=None
+    )
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (brief, "pr_brief")
+
+
+async def test_a_newer_fix_round_comes_before_an_older_brief(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await pr_open(meridian_store, tdd_id, "WO-1", verdict="passes", finding=None, brief_sha=None)
+    fix = await pr_open(meridian_store, tdd_id, "WO-2")
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (fix, "fixing")
+
+
+async def test_no_brief_while_checking_or_on_an_old_verdict(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    await pr_open(meridian_store, tdd_id, "WO-1", verdict="checking", finding=None, brief_sha=None)
+    await pr_open(
+        meridian_store,
+        tdd_id,
+        "WO-2",
+        verdict="passes",
+        verdict_sha="h0",
+        finding=None,
+        brief_sha=None,
+    )
+    assert await meridian_store.take_waiting(2) is None
+
+
+async def test_no_brief_again_for_a_briefed_head(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, verdict="passes", finding=None, brief_sha=None)
+    assert await meridian_store.change_run(run, "pr_open", "pr_open", None, brief_sha="h1")
+    assert await meridian_store.take_waiting(2) is None
+
+
+async def test_a_failed_brief_is_not_tried_again_on_its_head(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, verdict="passes", finding=None, brief_sha=None)
+    await meridian_store.add_event(run, failed_brief())
+    assert await meridian_store.take_waiting(2) is None
+    assert await meridian_store.change_run(
+        run, "pr_open", "pr_open", None, head_sha="h2", verdict_sha="h2", pr_review_sha="h2"
+    )
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and (taken.id, taken.state) == (run, "pr_brief")
+
+
+async def test_a_failed_brief_does_not_stop_the_gate_only_pass(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo = await no_ci_repo(meridian_store)
+    run = await pr_open(meridian_store, tdd_id, repo_id=repo, finding=None, brief_sha=None)
+    await meridian_store.add_event(run, failed_brief())
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 0)
+
+
+async def test_the_review_comes_before_the_brief(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(
+        meridian_store, tdd_id, verdict="passes", finding=None, pr_review_sha=None, brief_sha=None
+    )
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and (taken.id, taken.state) == (run, "pr_review")
+
+
+async def test_the_brief_holds_a_slot(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    await pr_open(meridian_store, tdd_id, "WO-1", verdict="passes", finding=None, brief_sha=None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and taken.state == "pr_brief"
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-2")])
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_stop_puts_pr_brief_back_to_pr_open(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, verdict="passes", finding=None, brief_sha=None)
+    assert await meridian_store.take_waiting(1) is not None
+    assert await meridian_store.interrupt_runs("x") == 1
+    got = await meridian_store.dev_run(run)
+    assert got is not None and (got.state, got.stop_reason, got.ended_at) == ("pr_open", None, None)
+    assert [(e.kind, e.detail) for e in await meridian_store.dev_events(run)][-1] == (
+        "interrupted", {"reason": "x"}
+    )  # fmt: skip
+
+
+async def test_brief_due_is_the_store_rule(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    due = await pr_open(
+        meridian_store, tdd_id, "WO-1", verdict="passes", finding=None, brief_sha=None
+    )
+    not_due = await pr_open(
+        meridian_store, tdd_id, "WO-2", verdict="checking", finding=None, brief_sha=None
+    )
+    assert await meridian_store.brief_due(due) is True
+    assert await meridian_store.brief_due(not_due) is False
+
+
+@pytest.mark.fresh_schema
+async def test_the_rollback_of_0044_is_refused_while_a_run_is_in_pr_brief(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [one] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert await meridian_store.change_run(one.id, "waiting", "pr_brief", None)
+    with pytest.raises(Exception, match="pr_brief"):
+        await asyncio.to_thread(_migrate_0044, meridian_store, "rollback")
+    assert await meridian_store.change_run(one.id, "pr_brief", "closed", None)
+    await asyncio.to_thread(_migrate_0044, meridian_store, "rollback")
+    with pytest.raises(UndefinedColumn):
+        await meridian_store.dev_run(one.id)
+    await asyncio.to_thread(_migrate_0044, meridian_store, "apply")
+    assert await meridian_store.change_run(one.id, "closed", "closed", None, brief_sha="a")

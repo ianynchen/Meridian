@@ -440,6 +440,19 @@ class Workspaces:
         )
         return [x for x in out.split("\0") if x]
 
+    async def numstat(self, run: DevRunRow, since: str, head: str) -> dict[str, tuple[int, int]]:
+        """(added, removed) lines of each file added or changed, in diff order; a binary file
+        counts (0, 0) and a deleted file is left out."""
+        out = await self._diff(
+            run, since, head, "--numstat", "-z", "--no-renames", "--diff-filter=d"
+        )
+        stat: dict[str, tuple[int, int]] = {}
+        for entry in out.split("\0"):
+            if entry:
+                added, removed, path = entry.split("\t", 2)
+                stat[path] = (0, 0) if added == "-" else (int(added), int(removed))
+        return stat
+
     async def text_at(self, run: DevRunRow, ref: str, path: str) -> str | None:
         """The text of a file at a commit, or None when the path is no file there."""
         repo = self.folder(run.id).repo

@@ -12,6 +12,7 @@ each open PR (`PrWatch`): its verdict, and its end when it is merged or closed o
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
@@ -37,16 +38,21 @@ from meridian.application.development.coding import (
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
+    CAP,
     CodeHost,
     DevelopmentStore,
     DevQueueRow,
     DevRunRow,
+    FindingState,
     NewEvent,
     NewRun,
     RunState,
+    Severity,
 )
+from meridian.application.development.prbrief import PrBrief, history, history_text
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.prreview import PrReview
+from meridian.application.development.publish import FOR_OWNER
 from meridian.application.development.readiness import (
     NOT_SET_UP,
     Order,
@@ -63,7 +69,7 @@ from meridian.application.development.report import clean
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces
-from meridian.application.docmodel.queue import INTEGRATION
+from meridian.application.docmodel.queue import INTEGRATION, Tier
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.identity import coder
 from meridian.application.ports import RepoRow, TicketLinkRow
@@ -144,6 +150,105 @@ class DevelopmentView:
     waiting: int
     parallel: int
     runs: tuple[OrderView, ...]
+
+
+@dataclass(frozen=True)
+class HistoryView:
+    """`text`: the commit of a `fix`, the evidence of a `dispute`, "kept|accepted — <reason>" of
+    an answer; empty for the `finding` event."""
+
+    at: datetime
+    actor: str
+    kind: str
+    sha: str | None
+    text: str
+
+
+@dataclass(frozen=True)
+class FindingView:
+    id: UUID
+    stage: str
+    severity: Severity
+    source: str
+    state: FindingState
+    path: str | None
+    line: int | None
+    quote: str | None
+    scenario: str
+    open: bool
+    history: tuple[HistoryView, ...]
+
+
+@dataclass(frozen=True)
+class EventView:
+    at: datetime
+    actor: str
+    kind: str
+    sha: str | None
+    detail: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class WalkLink:
+    path: str
+    group: str
+    sentence: str
+    added: int
+    removed: int
+    href: str | None  # the PR's file view; None with no PR
+
+
+@dataclass(frozen=True)
+class BriefView:
+    sha: str
+    overview: str
+    tests: str
+    security: str
+    effort: int
+    effort_why: str
+    walk: tuple[WalkLink, ...]
+
+
+@dataclass(frozen=True)
+class WorkOrderView:
+    """One run of a work order: the work order page's read (docs/superpowers/specs/
+    2026-12-14-work-order-page-design.md, "The page")."""
+
+    run_id: UUID
+    plan_id: UUID
+    work_order: str
+    title: str
+    state: RunState
+    tag: Tag
+    repo: str
+    branch: str
+    pr_url: str | None
+    pr_number: int | None
+    head_sha: str | None
+    base_sha: str | None
+    ci: str | None
+    tier_start: Tier
+    tier_now: Tier
+    model_start: str | None
+    model_now: str | None
+    rounds_pre: int
+    rounds_post: int
+    cap: int
+    verdict: str | None
+    verdict_sha: str | None
+    verdict_reasons: Sequence[Mapping[str, str]]
+    brief: BriefView | None
+    brief_due: bool
+    brief_failed: str | None
+    findings: tuple[FindingView, ...]
+    unchecked: Mapping[str, Sequence[str]]
+    calls: tuple[str, ...]
+    gate: Mapping[str, object] | None
+    gate_sha: str | None
+    events: tuple[EventView, ...]
+
+
+_RANK = {"important": 0, "nit": 1, "pre_existing": 2}
 
 
 @dataclass(frozen=True)
@@ -255,6 +360,96 @@ class DevelopmentService:
             parallel=0 if self._job is None else self._job.settings.parallel,
             runs=tuple(rows),
         )
+
+    async def work_order(self, tdd_id: UUID, work_order: str) -> WorkOrderView | None:
+        """The newest run of `work_order` among the runs of the TDD; None when it has none."""
+        runs = [r for r in await self._store.dev_runs(tdd_id) if r.work_order == work_order]
+        if not runs:
+            return None
+        run = max(runs, key=lambda r: r.created_at)
+        events = await self._store.dev_events(run.id)
+        found = await self._store.findings(run.id)
+        read = await self._tickets.read(run.tdd_id)
+        repo = (
+            next((r.name for r in read.found[1] if r.id == run.repo_id), "")
+            if read and read.found
+            else ""
+        )
+        head = run.head_sha
+        last = {k: next((e for e in reversed(events) if e.kind == k), None) for k in ("gate",)}
+        ci = next((e for e in reversed(events) if e.kind == "ci" and e.sha == head), None)
+        failed = next(
+            (
+                e
+                for e in reversed(events)
+                if e.kind == "failed" and e.detail.get("brief") and e.sha == head
+            ),
+            None,
+        )
+        shown = [f for f in found if f.state != "dropped"]
+        shown.sort(
+            key=lambda f: (
+                (0, _RANK[f.severity], f.round)
+                if f.state in FOR_OWNER
+                else (1, f.round, _RANK[f.severity])
+            )
+        )
+        pr = run.pr_url
+        brief = None
+        if run.brief:
+            walk = tuple(
+                WalkLink(
+                    w["path"], w["group"], w["sentence"], w["added"], w["removed"],
+                    None if pr is None
+                    else f"{pr}/files#diff-{hashlib.sha256(w['path'].encode()).hexdigest()}",
+                )
+                for w in run.brief["walk"]
+            )  # fmt: skip
+            b = run.brief
+            brief = BriefView(
+                b["sha"], b["overview"], b["tests"], b["security"], b["effort"], b["effort_why"],
+                walk,
+            )  # fmt: skip
+        coder = {} if self._job is None else self._job.settings.coder
+        # only a PR review writes `unchecked`; a re-review of a fix round does not
+        unchecked = next(
+            (
+                e.detail["unchecked"]
+                for e in reversed(events)
+                if e.kind == "review" and "unchecked" in e.detail
+            ),
+            None,
+        )
+        calls = run.report.get("calls") if isinstance(run.report, dict) else None
+        return WorkOrderView(
+            run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
+            state=run.state, tag=tag(run), repo=repo, branch=run.branch, pr_url=pr,
+            pr_number=run.pr_number, head_sha=head, base_sha=run.base_sha,
+            ci=None if ci is None else str(ci.detail.get("result")),
+            tier_start=run.tier_start, tier_now=run.tier_now,
+            model_start=coder.get(run.tier_start), model_now=coder.get(run.tier_now),
+            rounds_pre=run.rounds_pre, rounds_post=run.rounds_post, cap=CAP,
+            verdict=run.verdict, verdict_sha=run.verdict_sha,
+            verdict_reasons=run.verdict_reasons, brief=brief,
+            brief_due=await self._store.brief_due(run.id),
+            brief_failed=None if failed is None else str(failed.detail.get("reason", "")),
+            findings=tuple(
+                FindingView(
+                    f.id, f.stage, f.severity, f.source, f.state, f.path, f.line, f.quote,
+                    f.scenario, f.state in FOR_OWNER,
+                    tuple(HistoryView(e.at, e.actor, e.kind, e.sha, history_text(e)) for e in history(f, events)),
+                )
+                for f in shown
+            ),
+            unchecked=unchecked if isinstance(unchecked, dict) else {},
+            calls=tuple(str(c) for c in calls) if isinstance(calls, list) else (),
+            gate=None if last["gate"] is None else last["gate"].detail,
+            gate_sha=None if last["gate"] is None else last["gate"].sha,
+            events=tuple(
+                EventView(e.at, e.actor, e.kind, e.sha, e.detail)
+                for e in sorted(events, key=lambda e: e.id, reverse=True)
+            ),
+        )  # fmt: skip
 
     async def has_run(self, tdd_id: UUID, plan_id: UUID, work_order: str) -> bool:
         """A run of the work order that is not `merged` or `closed` (the tier is then fixed)."""
@@ -679,7 +874,7 @@ class DevelopmentService:
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
         """By the state that `take_waiting` gave: `review` goes through the review loop,
-        `fixing` with a PR through one fix round, `pr_review` through the PR review, `coding`
+        `fixing` with a PR through one fix round, `pr_review` through the PR review, `pr_brief` through the review brief, `coding`
         through the coding session. Each end frees the slot."""
         try:
             if run.state == "fixing" and run.pr_number is not None:
@@ -689,6 +884,8 @@ class DevelopmentService:
                     await _whole(self._close(run, job, end))
             elif run.state == "pr_review":
                 await self._review_pr(run, job)
+            elif run.state == "pr_brief":
+                await self._brief_pr(run, job)
             elif (outcome := await self._code(run, job)) is not None:
                 await _whole(self._settle(run, job, outcome))
         finally:
@@ -746,6 +943,18 @@ class DevelopmentService:
             await review.drive()
         except RunGone:
             logger.warning("PR review run %s changed state: it ends here", run.id)
+
+    async def _brief_pr(self, run: DevRunRow, job: Job) -> None:
+        """The review brief; each of its ends, also a failure, puts the run back in `pr_open`."""
+
+        async def repo() -> RepoRow:
+            return _repo_of(await self._tickets.read(run.tdd_id), run)
+
+        brief = PrBrief(self._store, self._authoring, self._declaration, run, repo, job)
+        try:
+            await brief.drive()
+        except RunGone:
+            logger.warning("PR brief run %s changed state: it ends here", run.id)
 
     async def _link(self, run: DevRunRow) -> str:
         """The Plans page of the run's project: the root document above its TDD."""

@@ -12,9 +12,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import get_args
 
-from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.coding import CodingRun, Job, RunGone, first_line, hide_of
+from meridian.application.development.coding import CodingRun, Job, first_line
 from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
@@ -30,6 +29,7 @@ from meridian.application.development.ports import (
     PullText,
     Severity,
 )
+from meridian.application.development.prstep import PrStep, Stop
 from meridian.application.development.readiness import repo_path
 from meridian.application.development.report import clean
 from meridian.application.development.review import (
@@ -41,7 +41,6 @@ from meridian.application.development.review import (
 )
 from meridian.application.development.verdict import MARK
 from meridian.application.ports import RepoRow
-from meridian.application.systems.git import GitError
 from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
@@ -222,11 +221,12 @@ def pr_text(text: PullText, hide: tuple[str, ...]) -> str:
 DUPLICATE = "A duplicate of a kept finding"
 
 
-class _Stop(Exception):
-    """The review fails with this line."""
+class PrReview(PrStep):
+    STATE = "pr_review"
+    KEY = "pr_review"
+    NOUN = "review"
+    LOG = "PR review"
 
-
-class PrReview:
     def __init__(
         self,
         store: DevelopmentStore,
@@ -237,47 +237,12 @@ class PrReview:
         job: Job,
         host: Callable[[RepoRow], CodeHost],
     ) -> None:
-        """`run` is `pr_review`, as `take_waiting` gave it; `repo` reads the run's repo and
-        `host` gives the repo's code host: steps of the review, whose failure ends it as any
-        other."""
-        assert run.head_sha is not None and run.pr_number is not None  # a run with a PR
-        self._store, self._authoring, self._declaration = store, authoring, declaration
-        self._run, self._read_repo, self._job, self._host_of = run, repo, job, host
-        self._head, self._number = run.head_sha, run.pr_number
-        self._ws = job.workspaces
-        self._hide = hide_of(self._ws.folder(run.id))
-        self._prompt_chars = (
-            size_for(job.limits, "code-review", "prompt_chars", DEFAULT_PROMPT_CHARS)
-            or DEFAULT_PROMPT_CHARS
-        )
+        """`run` is `pr_review`, as `take_waiting` gave it; `host` gives the repo's code host:
+        a step of the review, whose failure ends it as any other."""
+        super().__init__(store, authoring, declaration, run, repo, job)
+        self._host_of = host
 
-    async def drive(self) -> None:
-        """The review, back to `pr_open`. Raises `RunGone` when another serve changed the run
-        (no write); a cancel goes through."""
-        try:
-            await self._review()
-            return
-        except RunGone:
-            raise
-        except _Stop as stop:
-            reason = str(stop)
-        except (GitError, TimeoutError) as error:
-            reason = first_line(error)
-        except Exception as error:
-            logger.exception("the PR review of run %s stopped on an error", self._run.id)
-            reason = f"The review stopped on an error: {first_line(error)}"
-        await self._failed(reason)
-
-    async def _failed(self, reason: str) -> None:
-        """No finding; a `failed` event on the head, which the taker does not take again;
-        `pr_review_sha` stays NULL."""
-        detail = {"pr_review": True, "reason": clean(reason, self._hide)}
-        try:
-            await self._end(NewEvent("meridian", "failed", self._head, detail))
-        except Exception:
-            logger.exception("the PR review of run %s: the end cannot be written", self._run.id)
-
-    async def _review(self) -> None:
+    async def _run_step(self) -> None:
         run, ws, head = self._run, self._ws, self._head
         repo = await self._read_repo()
         host = self._host_of(repo)
@@ -307,7 +272,7 @@ class PrReview:
             try:
                 return await reviewer()[0].lens(name, package, text)
             except ReviewFailed as error:
-                raise _Stop(f"The {name} lens gave no answer: {first_line(error)}") from error
+                raise Stop(f"The {name} lens gave no answer: {first_line(error)}") from error
 
         try:
             async with asyncio.TaskGroup() as group:  # a failure cancels the other lenses
@@ -330,7 +295,7 @@ class PrReview:
             try:
                 entries, groups = await verifier.verify(package, given)
             except ReviewFailed as error:
-                raise _Stop(f"The verifier gave no answer: {first_line(error)}") from error
+                raise Stop(f"The verifier gave no answer: {first_line(error)}") from error
             kept, dropped = apply_verify(ids, entries, groups, self._clean)
         rows = await add_reviewer_findings(
             self._store, run.id, [f for _, f in kept], [], head=head, round=0, actor=actor,
@@ -355,10 +320,3 @@ class PrReview:
             **{s: severities[s] for s in get_args(Severity)},
         }  # fmt: skip
         await self._end(NewEvent("meridian", "review", head, detail), pr_review_sha=head)
-
-    async def _end(self, event: NewEvent, **fields: object) -> None:
-        if not await self._store.change_run(self._run.id, "pr_review", "pr_open", event, **fields):
-            logger.warning("PR review of run %s: the run is not pr_review at its end", self._run.id)
-
-    def _clean(self, text: str) -> str:
-        return clean(text, self._hide, limit=None, prose=True)

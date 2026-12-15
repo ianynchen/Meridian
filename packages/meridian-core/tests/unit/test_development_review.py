@@ -14,10 +14,13 @@ from meridian.application.assistants.prompts import (
     pr_lens,
     pr_review_system,
     re_review_prompt,
+    review_brief_system,
 )
 from meridian.application.assistants.sources import SourceReads
 from meridian.application.development.ports import FindingRow, NewFinding
 from meridian.application.development.review import (
+    BRIEF_SCHEMA,
+    VERB,
     Review,
     Reviewer,
     ReviewFailed,
@@ -250,3 +253,28 @@ async def test_a_reviewer_findings_dispute_answer_is_unchanged(tmp_path: Path) -
     await _reviewer(engine, tmp_path).answer(_row(), "d")
     [opened] = engine.opened
     assert opened["system_prompt"] == code_review_system() and opened["verb"] == "code-review"
+
+
+async def test_brief_asks_once_with_the_brief_prompts(tmp_path: Path) -> None:
+    out = {
+        "overview": "o",
+        "tests": "t",
+        "security": "s",
+        "effort": 2,
+        "effort_why": "w",
+        "walk": [],
+    }
+    engine = _Engine(out)
+    got = await _reviewer(engine, tmp_path).brief("WO", "PKG", "FINDS", "GATE", "CALLS", "TESTS")
+    [opened] = engine.opened
+    assert got == out and len(engine.prompts) == 1
+    assert opened["system_prompt"] == review_brief_system() and opened["verb"] == VERB
+    assert all(x in engine.prompts[0] for x in ("WO", "PKG", "FINDS", "GATE", "CALLS", "TESTS"))
+    assert BRIEF_SCHEMA["required"] == [
+        "overview",
+        "tests",
+        "security",
+        "effort",
+        "effort_why",
+        "walk",
+    ]

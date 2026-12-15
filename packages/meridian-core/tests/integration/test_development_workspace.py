@@ -962,6 +962,17 @@ async def test_the_package_has_the_commits_the_stat_and_the_diff(
     assert "@@ -1,0 +2 @@" in await ws.diff0(run, base, head)
 
 
+async def test_numstat_counts_lines_and_leaves_deleted_files_out(
+    ws: Workspaces, origin: Path
+) -> None:
+    run, base = await _agent_commit(ws, origin, {"b.txt": "a\nb\n", "bin.dat": "\0\1\2"})
+    clone = ws.folder(run.id).repo
+    sh(clone, "rm", "-q", "a.txt")
+    sh(clone, "commit", "-q", "-m", "drop a")
+    stat = await ws.numstat(run, base, await ws.head(run))
+    assert stat == {"b.txt": (2, 0), "bin.dat": (0, 0)}
+
+
 async def test_a_long_package_is_cut_with_a_note(ws: Workspaces, origin: Path) -> None:
     run, base = await _agent_commit(ws, origin, {"a.txt": "line\n" * 500})
     text = await ws.package(run, base, await ws.head(run), limit=200)

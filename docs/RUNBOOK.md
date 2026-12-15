@@ -1953,6 +1953,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>" | Nothing |
 | gate | The check command and the scans run | Nothing |
 | pr_review | Meridian's lenses review the PR (once for each PR). The page shows "PR review · <tier>" | Nothing |
+| pr_brief | Meridian writes the review brief of the head that waits on you. The page shows "Writing the review brief · <tier>" | Nothing |
 | pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (it shows its first reason: "The PR review has not run yet", or "CI is running"), "passes" (ready to merge) or "has issues" (the first reason) | Read the PR on GitHub. Merge it when it passes (see "The PR and its verdict") |
 | merged | You merged the PR on GitHub. The run records who merged it and when | Nothing |
 | closed | You closed the PR on GitHub without a merge. Meridian does not start the work order again, and its wave is not complete | Close the work order's ticket to complete the wave (the page then shows "done outside Meridian") |
@@ -2082,9 +2083,14 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
 - **Your pushes.** Your pushes do not start a new review. The review runs once for each PR. Each
   fix round checks the open lens findings in its own re-review, and marks an addressed finding
   `fixed`. It does not check Pre-existing findings.
-- **Restart.** A `pr_review` run goes back to `pr_open` when `meridian serve` starts. It has no
-  `failed` event, so the review runs again on the same head.
+- **Restart.** A `pr_review` or `pr_brief` run goes back to `pr_open` when `meridian serve` starts. It has no
+  `failed` event, so the review (or, for `pr_brief`, the brief) runs again on the same head.
 - **A PR from before this change.** A `pr_open` run that has no review gets one on its head.
+- **The review brief.** A failed brief is not tried again on that head. A new head gets a new brief.
+  At the first `meridian serve` start after the brief change, each `pr_open` run with a `passes` or
+  `has_issues` verdict on its head gets one reviewer turn for its brief (it holds a slot).
+- **The work order page.** `/projects/<id>/plans/work/<WO>` shows one work order: the run, the
+  review brief, the walk and the findings. The work order id in the Plans page's queue links to it.
 - **Known issues.**
   - You push while the review runs (low). The findings name the old head. The next fix round
     resets to the new head, and its re-review checks each open finding there.

@@ -797,6 +797,21 @@ def verify_prompt(sources: str, brief: str, instructions: str, package: str, fin
     )  # fmt: skip
 
 
+def review_brief_system() -> str:
+    """The system prompt of the review brief turn."""
+    return _text("review-brief-system.md")
+
+
+def review_brief_prompt(
+    work_order: str, sources: str, package: str, findings: str, gate: str, calls: str, tests: str
+) -> str:
+    """The prompt of the review brief turn."""
+    return Template(_text("review-brief.md")).substitute(
+        work_order=work_order, sources=sources, package=package, findings=findings, gate=gate,
+        calls=calls, tests=tests,
+    )  # fmt: skip
+
+
 def code_fix_prompt(round: int, cap: int, findings: str) -> str:
     """The prompt of a fix turn in the coding session."""
     return Template(_text("code-fix.md")).substitute(round=round, cap=cap, findings=findings)

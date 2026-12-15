@@ -295,6 +295,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/development/work/{work_order}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One work order's run: the page's read */
+        get: operations["get_work_order_documents__document_id__development_work__work_order__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/draft": {
         parameters: {
             query?: never;
@@ -1057,6 +1074,23 @@ export interface components {
             /** Id */
             id: string;
         };
+        /** BriefOut */
+        BriefOut: {
+            /** Effort */
+            effort: number;
+            /** Effort Why */
+            effort_why: string;
+            /** Overview */
+            overview: string;
+            /** Security */
+            security: string;
+            /** Sha */
+            sha: string;
+            /** Tests */
+            tests: string;
+            /** Walk */
+            walk: components["schemas"]["WalkLinkOut"][];
+        };
         /** BriefStatementOut */
         BriefStatementOut: {
             /** Cites */
@@ -1278,7 +1312,7 @@ export interface components {
             /** Started At */
             started_at: string | null;
             /** State */
-            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
+            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
             tag: components["schemas"]["TagOut"];
             /** Title */
             title: string;
@@ -1435,6 +1469,24 @@ export interface components {
             /** Findings */
             findings?: components["schemas"]["FindingOut"][] | null;
         };
+        /** EventOut */
+        EventOut: {
+            /** Actor */
+            actor: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Detail */
+            detail: {
+                [key: string]: unknown;
+            };
+            /** Kind */
+            kind: string;
+            /** Sha */
+            sha: string | null;
+        };
         /**
          * EvidenceSummaryOut
          * @description The latest review run's evidence check (design-evidence §1.4): the source commit it
@@ -1523,6 +1575,22 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** HistoryOut */
+        HistoryOut: {
+            /** Actor */
+            actor: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Kind */
+            kind: string;
+            /** Sha */
+            sha: string | null;
+            /** Text */
+            text: string;
         };
         /** InEffect */
         InEffect: {
@@ -2648,6 +2716,21 @@ export interface components {
             /** Work Orders */
             work_orders: components["schemas"]["WaitOut"][];
         };
+        /** WalkLinkOut */
+        WalkLinkOut: {
+            /** Added */
+            added: number;
+            /** Group */
+            group: string;
+            /** Href */
+            href: string | null;
+            /** Path */
+            path: string;
+            /** Removed */
+            removed: number;
+            /** Sentence */
+            sentence: string;
+        };
         /** WaveOut */
         WaveOut: {
             /** Entries */
@@ -2683,6 +2766,132 @@ export interface components {
             title: string;
             /** Url */
             url: string | null;
+            /** Work Order */
+            work_order: string;
+        };
+        /** WorkFindingOut */
+        WorkFindingOut: {
+            /** History */
+            history: components["schemas"]["HistoryOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line */
+            line: number | null;
+            /** Open */
+            open: boolean;
+            /** Path */
+            path: string | null;
+            /** Quote */
+            quote: string | null;
+            /** Scenario */
+            scenario: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "important" | "nit" | "pre_existing";
+            /** Source */
+            source: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "pre_pr" | "pr";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "fixed" | "disputed" | "dispute_accepted" | "dispute_rejected" | "overruled" | "dropped";
+        };
+        /**
+         * WorkOrderOut
+         * @description One run of a work order: the work order page's read.
+         */
+        WorkOrderOut: {
+            /** Base Sha */
+            base_sha: string | null;
+            /** Branch */
+            branch: string;
+            brief: components["schemas"]["BriefOut"] | null;
+            /** Brief Due */
+            brief_due: boolean;
+            /** Brief Failed */
+            brief_failed: string | null;
+            /** Calls */
+            calls: string[];
+            /** Cap */
+            cap: number;
+            /** Ci */
+            ci: string | null;
+            /** Events */
+            events: components["schemas"]["EventOut"][];
+            /** Findings */
+            findings: components["schemas"]["WorkFindingOut"][];
+            /** Gate */
+            gate: {
+                [key: string]: unknown;
+            } | null;
+            /** Gate Sha */
+            gate_sha: string | null;
+            /** Head Sha */
+            head_sha: string | null;
+            /** Model Now */
+            model_now: string | null;
+            /** Model Start */
+            model_start: string | null;
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /** Pr Number */
+            pr_number: number | null;
+            /** Pr Url */
+            pr_url: string | null;
+            /** Repo */
+            repo: string;
+            /** Rounds Post */
+            rounds_post: number;
+            /** Rounds Pre */
+            rounds_pre: number;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "stopped" | "failed" | "interrupted" | "merged" | "closed";
+            tag: components["schemas"]["TagOut"];
+            /**
+             * Tier Now
+             * @enum {string}
+             */
+            tier_now: "small" | "standard" | "complex";
+            /**
+             * Tier Start
+             * @enum {string}
+             */
+            tier_start: "small" | "standard" | "complex";
+            /** Title */
+            title: string;
+            /** Unchecked */
+            unchecked: {
+                [key: string]: string[];
+            };
+            /** Verdict */
+            verdict: ("checking" | "passes" | "has_issues") | null;
+            /** Verdict Reasons */
+            verdict_reasons: {
+                [key: string]: string;
+            }[];
+            /** Verdict Sha */
+            verdict_sha: string | null;
             /** Work Order */
             work_order: string;
         };
@@ -3753,6 +3962,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DevelopmentOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    get_work_order_documents__document_id__development_work__work_order__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                work_order: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderOut"];
                 };
             };
             /** @description Bad Request */
