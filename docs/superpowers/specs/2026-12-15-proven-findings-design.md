@@ -4,8 +4,7 @@ Parent: MERIDIAN-149. Specs: `2026-12-09-development-stage-design.md`, `2026-12-
 `2026-12-15-red-proof-design.md`. Research: `docs/research/coding-and-review.md` §2.9 (pstack
 `interrogate`: "A finding survives only when a run proves it").
 
-It builds on MERIDIAN-169 (PR #163): it uses the part that puts the clone back on its head. The code of
-this work starts after that merge.
+It builds on MERIDIAN-169 (PR #163): it uses the part that puts the clone back on its head.
 
 ## Why
 
@@ -71,17 +70,23 @@ What it does, in this order:
 
 Output: `run <n>: exit <code>`, then the last 200 lines of the output. The text is cleaned as the gate
 cleans it. `<n>` counts the runs of the session from 1. A command that reaches its time limit gives
-`run <n>: stopped after 10 minutes`. The output counts in the read budget of the session, as a file does.
+`run <n>: stopped after <time>`. The output counts in the read budget of the session, as a file does.
 
 **A hard stop of the computer** can leave the files in the clone. The tool uses the marker file of
 MERIDIAN-169: at its start, `meridian serve` puts such a clone back on its head. A left file that git
 ignores stays in that one case (recorded).
 
-**The limits.** 10 minutes for one command and 20 commands for one session. The 10 minutes start when the
-command starts, not when it waits for another lens. Both are shipped values of the verb `code-review` in
-the limits table that each verb has, so the owner can change them in `meridian.toml` (`timeout_seconds` and
-`max_calls` of the tool `run`). With an `allowed_tools` list that does not name `run`, the reviewer works
-without the tool, as today.
+**The time.** One command has at most 10 minutes. All commands of one session end at the latest 25 minutes after
+the session starts, and the wait for another lens counts. So a command gets the shorter of 10 minutes and the time
+that is left. With no time left, the tool answers "the run time is used; write your answer now", and the reviewer
+gives its other findings with `proof: null`. Example: a lens starts its second command after 20 minutes; that command
+gets 5 minutes. The two values are constants in the code. They are not in `meridian.toml`: today no limit of the
+development reviewer is. The 25 minutes also keep each tool call below the 30 minutes after which Tradewind ends a
+silent turn.
+
+**The end of a session.** When a session ends, also by an error or a cancel, Meridian stops its running command and
+waits until the clone is back on its head. Only then does the review go on, so a fix round never starts in a clone with
+a repro file. This matters when one lens fails and the others are cancelled.
 
 **Who gets it:** the review before the PR, the re-review, each lens, the verifier, and the answer to a
 dispute. The session that writes the review brief does not get it: it judges nothing.
@@ -110,13 +115,15 @@ The findings that code makes from an unmet spec entry have no proof.
 
 ## Where the proof goes
 
-- **The verifier** gets the proof of each finding. It may drop a proven finding only for one of two reasons,
-  and it names the reason: the expected result is not what the brief or the contract asks for, or the command
-  does not use the code as a real caller does. It can use `run` to decide a finding that it would drop today
+- **The verifier** gets the proof of each finding. It may drop a proven finding only for one of two reasons:
+  the expected result is not what the brief or the contract asks for (`wrong_expected`), or the command does not use
+  the code as a real caller does (`not_real_use`). It gives that reason in a new field of its answer, `proof_wrong`, else
+  `null`. Code keeps a proven finding that the verifier drops with `null`, with the verifier's text. It can use `run` to decide a finding that it would drop today
   because it "cannot decide".
-- **Duplicates.** The verifier puts the strongest finding of a group first, and code keeps the first. When the
-  first is not proven and another one is, code keeps the first proven one. The same holds when Meridian joins two
-  reviewer findings at one place before the PR: the joined finding keeps the proof.
+- **Duplicates.** The verifier groups the findings of one defect, and code keeps the first of the group with its text and
+  its severity. When the first is not proven and another one is, the kept finding gets the proof of the first proven
+  one. The same holds when Meridian joins two reviewer findings at one place before the PR. So a proof never changes a
+  severity.
 - **The coding agent** gets the proof with the finding, in each fix round. The prompt says: write the files, run
   the command and see the wrong line first; then fix; then see the expected result. Add the case to the repo's
   tests when no test covers it. The files of the proof do not go into the commit as they are.
@@ -148,6 +155,10 @@ answers, say today "You cannot run code". They change to:
 ## Constraints
 
 - No migration: the proof is in the `detail` of the finding (JSON).
+- The command and the files are stored exactly, with their lines and spaces: the coding agent must run them again. The
+  usual cleaner makes one line of a text, so a Python file would not run. They hold no local path: the reviewer works
+  from the root of the clone, and it sees `.` in the output in place of the run folder. The PR text cleans the command
+  and the line, as each text there.
 - The command runs only under `srt`, as the commands of the coding agent do. The reviewer reads text of the PR that
   others can write, and it now can run commands: the sandbox gives it the same rights as the coding agent, which
   reads the same findings. No new risk class.
@@ -156,7 +167,8 @@ answers, say today "You cannot run code". They change to:
 
 ## Known limits (recorded, not built)
 
-- The PR review takes longer: the runs of up to five lenses and the verifier go one after the other.
+- The PR review takes longer: the lenses share the clone. Their commands add at most 25 minutes, and those of the
+  verifier at most 25 more. In a repo with slow tests, some lenses get no time to prove a finding.
 - A line can be true and prove nothing (a wrong `expected`). The verifier checks this after the PR; before the PR the
   coding agent can dispute it.
 - A command can change an ignored file (a build folder, an installed package). The next run and the gate see that. The
@@ -176,12 +188,15 @@ and the opened proof follows the work order page as it is.
   time limit and a cancel; the marker of a hard stop is repaired at the start of serve.
 - Refused: a path outside the clone, through a link, and of an existing file. A commit by the command fails, and the
   head does not move.
-- Two sessions that run at the same time do not see each other's files, and waiting does not use the 10 minutes.
-- The limit of 20 commands, and `allowed_tools` without `run`.
+- Two sessions that run at the same time do not see each other's files.
+- The time: a command past its limit; a wait past the 25 minutes; a call after them.
+- A lens that fails while another one runs a command: the clone is at its head before the run leaves `pr_review`.
 - The proof check: a right line; a line that is not in the output; a run number that does not exist; a blank line.
   A failed check keeps the finding and its severity.
 - An Important finding with `proof: null` goes into a fix round as today.
-- The proof is in the fix prompt, the re-review prompt and the verifier prompt. A duplicate group keeps the proven one.
+- The proof is in the fix prompt, the re-review prompt and the verifier prompt, and a Python file in it runs after the
+  store and the prompt. A duplicate group keeps its first finding, with the proof of another one.
+- A proven finding that the verifier drops: kept with `null`, dropped with each of the two reasons.
 - The API and the page: a proven finding, a refused proof, and an old finding with no proof.
 - Live, with the subscription and not in CI: one work order with a planted bug, from the review with a proof to the
   fix and the re-review; and one PR review.
