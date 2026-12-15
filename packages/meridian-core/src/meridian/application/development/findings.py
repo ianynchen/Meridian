@@ -37,8 +37,10 @@ _SILENCES = re.compile(
 _PY_TEST = re.compile(r"^\s*(?:async\s+)?def (test_\w+)")
 _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
 _TEST_FILE = re.compile(
-    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.(js|ts|tsx|jsx))$"
+    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.(js|ts|tsx|jsx)"
+    r"|[^/]*Test\.(java|kt)|[^/]*_test\.go|[^/]*_spec\.rb)$"
 )
+_TEST_DIRS = frozenset({"tests", "__tests__", "test", "spec", "__snapshots__"})
 _DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
@@ -50,9 +52,9 @@ def _is_config(path: str) -> bool:
     return any(fnmatch(path.rsplit("/", 1)[-1], p) for p in CONFIG_FILES)
 
 
-def _is_test(path: str) -> bool:
-    parts = path.split("/")
-    return bool(_TEST_FILE.search(path)) or "tests" in parts[:-1] or "__tests__" in parts[:-1]
+def is_test(path: str) -> bool:
+    folders = path.split("/")[:-1]
+    return bool(_TEST_FILE.search(path)) or any(f in _TEST_DIRS for f in folders)
 
 
 def _test_name(text: str) -> str | None:
@@ -117,7 +119,7 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
                     t.strip() if s == "+" else None,
                 )
             continue
-        if deleted and _is_test(path):
+        if deleted and is_test(path):
             add(path, f"the test file {path} is deleted")
             continue
         for sign, n, text in ls:
@@ -139,7 +141,7 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
                 add(path, f'a new "{m[0].strip()}" silences a check at {path}:{n}', n, text.strip())
             elif (
                 sign == "-"
-                and _is_test(path)
+                and is_test(path)
                 and (name := _test_name(text))
                 and name not in added_tests
             ):

@@ -2,7 +2,12 @@ from collections.abc import Sequence
 
 import pytest
 
-from meridian.application.development.findings import check_quotes, merge_same, weakened_checks
+from meridian.application.development.findings import (
+    check_quotes,
+    is_test,
+    merge_same,
+    weakened_checks,
+)
 from meridian.application.development.ports import NewFinding
 
 
@@ -147,3 +152,21 @@ def test_a_form_feed_in_a_line_does_not_move_the_line_numbers() -> None:
         _diff("pyproject.toml", added=[(2, "[tool.ruff]")]), {("head", "pyproject.toml"): head}
     )
     assert g.line == 2 and "in [tool.ruff]" in g.scenario
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("src/test/java/a/RefundTest.java", True),
+        ("lib/RefundTest.kt", True),
+        ("refund/cap_test.go", True),
+        ("spec/cap_spec.rb", True),
+        ("src/__snapshots__/Foo.test.tsx.snap", True),
+        ("tests/helper.py", True),
+        ("src/contest.py", False),
+        ("src/latest/a.py", False),
+        ("app/Testing.java", False),
+    ],
+)
+def test_is_test_knows_the_test_files_of_each_language(path: str, expected: bool) -> None:
+    assert is_test(path) is expected

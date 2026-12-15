@@ -987,6 +987,41 @@ async def test_a_start_after_a_crash_interrupts_the_runs_that_were_coding(
     assert commits[0] == made[W1] and len(commits) == 2  # the commit of the crashed session stays
 
 
+async def test_serve_repairs_the_clones_before_its_first_run(
+    make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path,
+    systems: SystemsService,  # noqa: F811
+) -> None:  # fmt: skip
+    # a process that died inside `old_code`: the clone of W1 holds the code before its commit
+    await make(parallel=0).start_wave(ready.tdd, 1, operator())
+    found = await systems.system_named("Shop")
+    assert found is not None
+    [api] = [r for r in found[1] if r.name == "api"]
+    workspaces = Workspaces(tmp_path / "work")
+    run = await meridian_store.take_waiting(1)
+    assert run is not None and run.repo_id == api.id
+    base = await workspaces.prepare(run, api)
+    clone = workspaces.folder(run.id).repo
+    head = commit(clone, "src/part.py", "part one")
+    stuck = workspaces.old_code(run, base, head, lambda _: False)  # kept: a drop would leave it
+    await stuck.__aenter__()
+    assert not (clone / "src/part.py").exists()
+
+    seen: dict[str, bool] = {}
+
+    async def look(t: Turn) -> EngineTurn:
+        seen[t.wo] = (t.cwd / "src/part.py").exists()
+        return await good(t)
+
+    fresh = FakeEngine(scripts={run.work_order: look})
+    dev = make(engine=fresh, parallel=2)
+    await dev.start()
+    await dev.wait_idle()
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    assert seen == {run.work_order: True}
+    assert not (workspaces.folder(run.id).root / "old-code").exists()
+
+
 class FlakyStore:
     """The real store, whose first write of a `coded` end fails."""
 
