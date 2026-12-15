@@ -55,6 +55,8 @@ the change. It proves nothing about the new cap, CI is green, and nobody sees it
   are those of the coding answer (its file is in the last commit, its command is not blank, its
   scenario is one of the work order). This also repairs an old gap: today a moved test file gives the
   verdict reason "The test file … is not at the head", and nothing can correct it.
+- **A fix of the command only.** A wrong command needs no commit. So a finding of this step may be `fixed`
+  with an empty `commit` when `proof` has an entry for its scenario.
 - **When it is stored.** The gate of the round uses the new entries at once. Before the PR they are
   stored at once too. After the PR they are stored only when the round's commits are in the PR: a
   rejected push must not leave a report that names a test that the PR does not have.
