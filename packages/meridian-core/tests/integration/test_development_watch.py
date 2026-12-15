@@ -22,6 +22,7 @@ from meridian.application.development.ports import (
     PullState,
     PullText,
 )
+from meridian.application.development.prend import PrEnd
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow
@@ -127,13 +128,16 @@ class World:
         assert run is not None
         return run
 
+    def watch(self, run: DevRunRow) -> PrWatch:
+        end = PrEnd(self.store, self.ws, None, run, None)  # type: ignore[arg-type]  # no ticket
+        return PrWatch(
+            self.store, self.host, self.ws, run, self.repo,  # type: ignore[arg-type]
+            proof=["SC-1"], link=LINK, end=end,
+        )  # fmt: skip
+
     async def poll(self) -> DevRunRow:
         """A new watch on the run as stored, as the service builds it on each poll."""
-        watch = PrWatch(
-            self.store, self.host, self.ws, await self.run(), self.repo,  # type: ignore[arg-type]
-            proof=["SC-1"], link=LINK,
-        )  # fmt: skip
-        await watch.poll()
+        await self.watch(await self.run()).poll()
         return await self.run()
 
     def set_pull(self, **changes: Any) -> None:
@@ -419,10 +423,7 @@ async def test_a_run_that_left_pr_open_ends_the_poll(world: World) -> None:
     sh(other, "checkout", "-q", "meridian/wo-1")
     world.set_pull(head_sha=commit(other, "hand.txt", "h\n", "by hand"))
     sh(other, "push", "-q", "origin", "meridian/wo-1")
-    await PrWatch(
-        world.store, world.host, world.ws, run, world.repo,  # type: ignore[arg-type]
-        proof=["SC-1"], link=LINK,
-    ).poll()  # fmt: skip
+    await world.watch(run).poll()
     assert await world.events("push") == []
     assert world.host.named("ci_runs") == world.host.named("set_status") == []
 

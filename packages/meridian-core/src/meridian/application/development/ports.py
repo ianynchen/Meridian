@@ -25,7 +25,7 @@ ACTIVE: frozenset[RunState] = frozenset(
 EventKind = Literal[
     "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
     "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
-    "tier_bump", "ci", "verdict", "merged", "closed", "brief",
+    "tier_bump", "ci", "verdict", "merged", "closed", "brief", "merge", "close",
 ]  # fmt: skip
 Verdict = Literal["checking", "passes", "has_issues"]
 Severity = Literal["important", "nit", "pre_existing"]

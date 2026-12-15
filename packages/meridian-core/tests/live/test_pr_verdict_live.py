@@ -42,6 +42,7 @@ from meridian.adapters.integrations.github import API_VERSION
 from meridian.adapters.integrations.github_pulls import GitHubPulls
 from meridian.adapters.store import MeridianStore
 from meridian.application.development.ports import DevRunRow, NewEvent
+from meridian.application.development.prend import PrEnd
 from meridian.application.development.verdict import MARK, OWN_STATUS
 from meridian.application.development.watch import NO_LOG, PrWatch
 from meridian.application.development.workspace import RunFolder, Workspaces
@@ -73,13 +74,16 @@ pytestmark = [
 
 @dataclass
 class NoGit:
-    """The workspaces of the run with only what `PrWatch` calls here: a fresh PR (not behind)
-    and no proof. Any other call fails loudly."""
+    """The workspaces of the run with only what `PrWatch` and `PrEnd` call here: a fresh PR (not
+    behind) and no proof. Any other call fails loudly."""
 
     work: Path
 
     def folder(self, run_id: UUID) -> RunFolder:
         return Workspaces(self.work).folder(run_id)
+
+    async def remove(self, run_id: UUID) -> None:
+        await Workspaces(self.work).remove(run_id)
 
 
 class Repo:
@@ -169,9 +173,11 @@ class Case:
     async def poll(self) -> DevRunRow:
         run = await self.store.dev_run(self.run_id)
         assert run is not None
+        ws = NoGit(self.work)
+        end = PrEnd(self.store, ws, None, run, None)  # type: ignore[arg-type]  # no ticket
         watch = PrWatch(
-            self.store, self.pulls, NoGit(self.work), run, self.repo,  # type: ignore[arg-type]
-            proof=[], link=LINK,
+            self.store, self.pulls, ws, run, self.repo,  # type: ignore[arg-type]
+            proof=[], link=LINK, end=end,
         )  # fmt: skip
         await watch.poll()
         run = await self.store.dev_run(self.run_id)

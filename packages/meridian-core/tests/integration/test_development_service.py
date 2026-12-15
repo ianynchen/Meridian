@@ -9,7 +9,7 @@ import re
 import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -55,6 +55,7 @@ from meridian.application.development.service import (
     DevelopmentRefused,
     DevelopmentService,
     DevelopmentView,
+    _ticket,
 )
 from meridian.application.development.settings import DEFAULT_DOMAINS, DevelopmentSettings
 from meridian.application.development.workspace import Workspaces
@@ -366,7 +367,8 @@ ORIGIN = "https://portal.test"
 @dataclass
 class Host:
     """The fake GitHub of the pull requests; numbers count from 1. The poll's answers are
-    scripted: the state of each PR, no CI run and no status; each write is kept in `calls`."""
+    scripted: the state of each PR, no CI run and no status; each write, and each read of a
+    PR or of its CI, is kept in `calls`."""
 
     opened: list[dict[str, str]] = field(default_factory=list)
     pulls: dict[str, PullRequest] = field(default_factory=dict)
@@ -388,6 +390,7 @@ class Host:
         return self.pulls[head]
 
     async def pull(self, owner: str, repo: str, number: int) -> PullState:
+        self.calls.append(("pull", number))
         if number in self.broken:
             raise RuntimeError("GitHub answered 502")
         return self.states[number]  # a PR with no script: KeyError, logged by the poll
@@ -396,6 +399,7 @@ class Host:
         return PullText("", "", [])
 
     async def ci_runs(self, owner: str, repo: str, sha: str) -> list[CiRun]:
+        self.calls.append(("ci_runs", sha))
         return self.ci.get(sha, [])
 
     async def failed_jobs(self, owner: str, repo: str, run_id: int) -> list[CiJob]:
@@ -1288,28 +1292,81 @@ async def test_the_poll_gives_an_open_pr_its_verdict(
     assert states(view)[W3] == ("pr_open", Tag("work", "checking", "CI is running"))
 
 
-async def test_a_pr_merged_on_github_starts_the_next_wave(
-    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host
-) -> None:
-    dev = make(parallel=3)
-    await dev.start_wave(ready.tdd, 1, operator())
-    await dev.wait_idle()
-    at = datetime(2026, 12, 12, 9, 30, tzinfo=UTC)
-    for run in await open_runs(meridian_store, ready.tdd):
+AT = datetime(2026, 12, 12, 9, 30, tzinfo=UTC)
+
+
+async def merge_all(store: MeridianStore, host: Host, tdd: UUID) -> None:
+    """Each open PR of the TDD is merged on GitHub by octocat."""
+    for run in await open_runs(store, tdd):
         assert run.pr_number is not None
         host.states[run.pr_number] = replace(
-            green(run), state="closed", merged=True, merged_by="octocat", merged_at=at
+            green(run), state="closed", merged=True, merged_by="octocat", merged_at=AT
         )
-    await dev.poll_once()  # the runs end; the queue step of this poll ran before
+
+
+async def ticket_of(tickets: TicketService, tdd: UUID, wo: str) -> str:  # noqa: F811
+    """The URL of the made ticket of `wo`."""
+    read = await tickets.read(tdd)
+    assert read is not None
+    [url] = [r.url for r in read.links if r.work_order == wo and r.state == "made"]
+    assert url is not None
+    return url
+
+
+def folder_of(tmp_path: Path, run: DevRunRow) -> Path:
+    return Workspaces(tmp_path / "work").folder(run.id).root
+
+
+async def test_a_merge_seen_at_the_first_poll_starts_the_next_wave(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    tickets: TicketService, hub: Hub, tmp_path: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await dev.aclose()
+    await merge_all(meridian_store, host, ready.tdd)  # on GitHub, while Meridian is stopped
+    before = await run_of(meridian_store, ready.tdd, W1)
+    assert folder_of(tmp_path, before).exists()
+    dev = make()
+    await dev.start()
+    await dev.poll_once()
     run = await run_of(meridian_store, ready.tdd, W1)
-    assert (run.state, run.merged_by, run.merged_at) == ("merged", "github:octocat", at)
+    assert (run.state, run.merged_by, run.merged_at) == ("merged", "github:octocat", AT)
     assert run.ended_at is not None and (await kinds(meridian_store, run.id))[-1] == "merged"
-    assert W2 not in [r.work_order for r in await meridian_store.dev_runs(ready.tdd)]
-    await dev.poll_once()  # wave 1 is complete: the next poll starts wave 2
-    w2 = await run_of(meridian_store, ready.tdd, W2)
-    assert (await meridian_store.dev_events(w2.id))[0].kind == "started"
-    assert (await meridian_store.dev_events(w2.id))[0].actor == "meridian"
+    url = await ticket_of(tickets, ready.tdd, W1)
+    assert [c for c in hub.of("complete") if c[1] == url] == [
+        ("complete", url, f"Merged in {run.pr_url}")
+    ]
+    assert not folder_of(tmp_path, run).exists()
+    w2 = await run_of(meridian_store, ready.tdd, W2)  # the same poll started wave 2
+    first = (await meridian_store.dev_events(w2.id))[0]
+    assert (first.kind, first.actor) == ("started", "meridian")
     await dev.wait_idle()
+
+
+async def test_advance_starts_the_next_wave_and_fills_the_slots(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tickets: TicketService, hub: Hub,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await tickets_done(tickets, hub, ready.tdd, W1, W1B, W3)
+    await dev._advance(ready.tdd)
+    await dev.wait_idle()
+    assert (await run_of(meridian_store, ready.tdd, W2)).state == "pr_open"
+
+
+async def test_a_paused_queue_starts_nothing_after_a_merge(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    tickets: TicketService, hub: Hub, tmp_path: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await merge_all(meridian_store, host, ready.tdd)
+    await dev.pause(ready.tdd, operator())
+    await dev.poll_once()
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "merged" and not folder_of(tmp_path, run).exists()
+    assert hub.status[await ticket_of(tickets, ready.tdd, W1)] == "done"
+    assert W2 not in [r.work_order for r in await meridian_store.dev_runs(ready.tdd)]
 
 
 async def test_a_pr_closed_on_github_is_not_started_again(
@@ -1351,6 +1408,106 @@ async def test_a_pr_open_run_whose_work_order_left_the_plan_stops_with_a_comment
         "Meridian stopped this run: the work order left the plan. Close this PR.",
     )]  # fmt: skip
     assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
+
+
+async def test_a_stopped_run_with_a_pr_is_read_only_for_its_end(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    service: AuthoringService, systems: SystemsService, tickets: TicketService,  # noqa: F811
+    hub: Hub, tmp_path: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await with_ci(systems)
+    before = await run_of(meridian_store, ready.tdd, W1B)
+    assert before.pr_number is not None
+    host.states[before.pr_number] = green(before)
+    await drop(service, meridian_store, ready.api_plan, W1B)
+    await service.build_queue(ready.tdd, operator())  # the queue has no W1B now
+    await dev.poll_once()
+    assert (await run_of(meridian_store, ready.tdd, W1B)).state == "stopped"
+    host.calls.clear()
+    await dev.poll_once()
+    numbers = {r.pr_number for r in await meridian_store.dev_runs(ready.tdd)}
+    # the other PRs have no script: their poll ends at the read
+    assert sorted(host.calls) == sorted(("pull", n) for n in numbers)
+    run = await run_of(meridian_store, ready.tdd, W1B)
+    assert (run.state, run.verdict) == ("stopped", None)
+
+    host.states[before.pr_number] = replace(green(before), state="closed")
+    await dev.poll_once()
+    run = await run_of(meridian_store, ready.tdd, W1B)
+    assert run.state == "closed" and not folder_of(tmp_path, run).exists()
+    # its made ticket, though the queue has no W1B
+    url = await ticket_of(tickets, ready.tdd, W1B)
+    text = (
+        f"The PR was closed without a merge: {run.pr_url}."
+        " Close this ticket when the work is merged in another PR."
+    )
+    assert hub.of("comment")[-1] == ("comment", url, text)
+    host.calls.clear()
+    await dev.poll_once()
+    assert ("pull", run.pr_number) not in host.calls  # an ended run is not read again
+
+
+async def test_the_newest_made_ticket_of_a_work_order_that_left_the_queue(
+    make: Make, ready: Integration, meridian_store: MeridianStore,
+    tickets: TicketService,  # noqa: F811
+) -> None:  # fmt: skip
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    read = await tickets.read(ready.tdd)
+    assert read is not None
+    [link] = [r for r in read.links if r.work_order == W1]
+    assert link.made_at is not None
+    newer = replace(link, target="github.com/acme/new", made_at=link.made_at + timedelta(days=1))
+    moved = replace(newer, state="moved", made_at=link.made_at + timedelta(days=2))
+    links = [link, newer, moved]
+    assert _ticket(replace(read, links=links), run) == link  # its present target
+    assert _ticket(replace(read, links=links, orders=[]), run) == newer
+
+
+async def test_the_taker_waits_for_the_lock(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    await make_due(meridian_store, run)
+    async with dev._prs:
+        fill = asyncio.create_task(dev._fill())
+        done, _ = await asyncio.wait({fill}, timeout=0.5)
+        assert not done
+        assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
+    await fill
+    await dev.wait_idle()
+    assert (await run_of(meridian_store, ready.tdd, W1)).rounds_post == 1
+
+
+async def test_a_run_that_ended_while_the_poll_waited_is_not_ended_twice(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    tickets: TicketService, hub: Hub, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.pr_number is not None
+    host.states[run.pr_number] = replace(green(run), state="closed")
+    read, seen = tickets.read, asyncio.Event()
+
+    async def spy(tdd_id: UUID) -> object:
+        try:
+            return await read(tdd_id)
+        finally:
+            seen.set()
+
+    monkeypatch.setattr(tickets, "read", spy)  # the poll reads the queue after the runs
+    before = len(hub.calls)
+    async with dev._prs:
+        poll = asyncio.create_task(dev.poll_once())
+        await asyncio.wait_for(seen.wait(), 30)
+        assert await meridian_store.change_run(
+            run.id, "pr_open", "closed", NewEvent("meridian", "closed")
+        )
+    await poll
+    assert hub.calls[before:] == []
+    assert (await kinds(meridian_store, run.id)).count("closed") == 1
 
 
 async def test_a_pr_comment_that_fails_leaves_the_run_stopped(
@@ -2258,19 +2415,24 @@ async def test_a_work_order_that_left_the_plan_during_a_round_is_stopped_by_the_
     assert ("add_comment", run.pr_number, CLOSE_PR) in host.named("add_comment")
 
 
+async def make_due(store: MeridianStore, run: DevRunRow) -> None:
+    """The `pr_open` run is due for a fix round: a red CI job on its head."""
+    found = NewFinding("ci", "important", "The CI job test / unit failed")
+    await store.add_findings(
+        run.id, [found], round=0, sha=run.head_sha, actor="meridian", stage="pr"
+    )
+    assert await store.change_run(
+        run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=run.head_sha
+    )
+
+
 async def test_a_round_that_cannot_start_goes_back_to_pr_open(
     make: Make, ready: Integration, meridian_store: MeridianStore,
     tickets: TicketService, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
 ) -> None:  # fmt: skip
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
-    found = NewFinding("ci", "important", "The CI job test / unit failed")
-    await meridian_store.add_findings(
-        run.id, [found], round=0, sha=run.head_sha, actor="meridian", stage="pr"
-    )
-    assert await meridian_store.change_run(
-        run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=run.head_sha
-    )
+    await make_due(meridian_store, run)
 
     async def down(tdd_id: UUID) -> None:
         raise RuntimeError("the document store is down")

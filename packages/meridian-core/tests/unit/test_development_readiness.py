@@ -153,6 +153,8 @@ def test_tags() -> None:
     assert tag(None, done=True) == Tag("ok", "done outside Meridian")
     assert tag(run("failed"), done=True) == Tag("ok", "done outside Meridian")
     assert tag(run("merged")) == Tag("ok", "merged")
+    assert tag(run("closed")) == Tag("none", "closed", "the wave waits for its ticket")
+    assert tag(run("closed"), done=True) == Tag("ok", "done outside Meridian")
     assert tag(run("waiting")) == Tag("none", "waiting for a slot")
     assert tag(run("waiting"), paused=True) == Tag(
         "none", "waiting for a slot", "Development is paused"

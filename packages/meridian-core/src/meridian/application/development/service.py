@@ -7,7 +7,8 @@ step that can fail ends in one state change with its event. A run never stays ac
 with no task behind it: the final write is tried again until it lands, and a stop (`aclose`) or
 a start (`start`) makes each active run `interrupted`. A `coding` run ends `coded`; a `coded`
 run takes a slot again as `review`, and the review loop takes it to an open PR. The poll watches
-each open PR (`PrWatch`): its verdict, and its end when it is merged or closed on GitHub.
+each open PR (`PrWatch`): its verdict, and its end (`PrEnd`) when it is merged or closed; then it
+starts the next wave. One lock (`_prs`) keeps the taker off a run whose PR is polled.
 """
 
 import asyncio
@@ -50,6 +51,7 @@ from meridian.application.development.ports import (
     Severity,
 )
 from meridian.application.development.prbrief import PrBrief, history, history_text
+from meridian.application.development.prend import PrEnd
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.prreview import PrReview
 from meridian.application.development.publish import FOR_OWNER
@@ -304,6 +306,9 @@ class DevelopmentService:
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
         self._pausing = asyncio.Lock()  # a pause never lands between a poll's check and start
+        # held by each call of the taker, each poll of one PR and each stop of `_left`; never
+        # over an agent session
+        self._prs = asyncio.Lock()
         self._release: Callable[[], Awaitable[None]] | None = None  # of the development lock
 
     def _set(
@@ -611,10 +616,10 @@ class DevelopmentService:
                 await self.poll_once()
 
     async def poll_once(self) -> None:
-        """One poll: for each started queue, a run whose work order left the plan stops; when
-        the queue is not paused and the lowest wave that is not complete can start, it
-        starts; then each open PR is watched and the free slots are filled. A failure of one
-        TDD or one PR stops no other."""
+        """One poll: for each started queue, a run whose work order left the plan stops; then
+        each PR is watched; then, for each queue that is not paused, the lowest wave that is not
+        complete starts when it can (so a merge starts the next wave in the same poll); then the
+        free slots are filled. A failure of one TDD or one PR stops no other."""
         try:
             queues = await self._store.started_queues()
         except Exception:
@@ -622,24 +627,35 @@ class DevelopmentService:
             return
         for queue in queues:
             try:
-                await self._step(queue)
+                await self._left(queue.tdd_id)
             except Exception:
                 logger.exception("the development poll of %s failed", queue.tdd_id)
         await self._watch_all(queues)
+        for queue in queues:
+            try:
+                await self._step(queue.tdd_id)
+            except Exception:
+                logger.exception("the development poll cannot start a wave of %s", queue.tdd_id)
         try:
             await self._fill()
         except Exception:
             logger.exception("the development poll cannot fill the slots")
 
-    async def _step(self, queue: DevQueueRow) -> None:
-        await self._left(queue.tdd_id)
-        if queue.paused or self._job is None:
+    async def _advance(self, tdd_id: UUID) -> None:
+        """After the end of one PR: the next wave of its TDD when it can start, then the slots."""
+        await self._step(tdd_id)
+        await self._fill()
+
+    async def _step(self, tdd_id: UUID) -> None:
+        """Start the lowest wave of the TDD that is not complete, when it can start."""
+        queue = await self._store.dev_queue(tdd_id)
+        if queue is None or queue.paused or self._job is None:
             return
-        read = await self._read(queue.tdd_id, 0.0)
+        read = await self._read(tdd_id, 0.0)
         if read is None or read.lowest is None or self._why(read, read.lowest) is not None:
             return
         async with self._pausing:
-            now = await self._store.dev_queue(queue.tdd_id)
+            now = await self._store.dev_queue(tdd_id)
             if now is not None and not now.paused:
                 await self._start(read, read.lowest, "meridian")
 
@@ -660,12 +676,11 @@ class DevelopmentService:
             held = plans[run.plan_id]
             if held is not None and run.work_order not in held:
                 event = NewEvent("meridian", "stopped", detail={"reason": LEFT})
-                if (
-                    await self._store.change_run(
+                async with self._prs:
+                    stopped = await self._store.change_run(
                         run.id, run.state, "stopped", event, stop_reason=LEFT, ended_at=_now()
                     )
-                    and run.state == "pr_open"
-                ):
+                if stopped and run.state == "pr_open":
                     await self._close_pr(run)
 
     async def _close_pr(self, run: DevRunRow) -> None:
@@ -680,7 +695,8 @@ class DevelopmentService:
             logger.warning("run %s: the PR comment cannot be posted: %s", run.id, first_line(error))
 
     async def _watch_all(self, queues: Sequence[DevQueueRow]) -> None:
-        """One `PrWatch` poll of each open PR of each started queue, each in its own `try`."""
+        """One `PrWatch` poll of each PR of each started queue, each in its own `try` and under
+        the lock. The run is read again there: a press or the taker may have changed it."""
         if (job := self._job) is None:
             return
         for queue in queues:
@@ -689,30 +705,41 @@ class DevelopmentService:
                 for run in runs:
                     if run.state != "pr_open":
                         self._proofs.pop(run.id, None)
-                open_ = [r for r in runs if r.state == "pr_open"]
-                read = await self._tickets.read(queue.tdd_id) if open_ else None
+                polled = [r for r in runs if _polled(r)]
+                read = await self._tickets.read(queue.tdd_id) if polled else None
             except Exception:
                 logger.exception("the development poll cannot read the PRs of %s", queue.tdd_id)
                 continue
-            for run in open_:
+            for run in polled:
                 try:
-                    await self._watch(run, read, job)
+                    async with self._prs:
+                        now = await self._store.dev_run(run.id)
+                        if now is not None and _polled(now):
+                            await self._watch(now, read, job)
                 except Exception as error:  # noqa: BLE001 - the next poll tries again
                     logger.warning(
                         "the PR of run %s cannot be polled: %s", run.id, first_line(error)
                     )
 
     async def _watch(self, run: DevRunRow, read: QueueRead | None, job: Job) -> None:
+        """One poll of the PR of `run`, as it is now; the caller holds `_prs`."""
         if run.pr_number is None:
             logger.warning("run %s is pr_open with no PR number: its PR is not polled", run.id)
             return
         repo = _repo_of(read, run)
+        assert read is not None  # it gave the repo
         host = self._host_of(repo)
-        if (proof := self._proofs.get(run.id)) is None:
+        proof = self._proofs.get(run.id)
+        if run.state == "stopped":  # read only for its end: no verdict
+            proof = []
+        elif proof is None:
             coding = CodingRun(self._store, self._authoring, self._declaration, run, repo, job)
             proof = self._proofs[run.id] = refs((await coding.read_brief()).order, "proof")
         link = await self._link(run)
-        await PrWatch(self._store, host, job.workspaces, run, repo, proof=proof, link=link).poll()
+        end = PrEnd(self._store, job.workspaces, self._tickets, run, _ticket(read, run))
+        await PrWatch(
+            self._store, host, job.workspaces, run, repo, proof=proof, link=link, end=end
+        ).poll()
 
     def _host_of(self, repo: RepoRow) -> CodeHost:
         name = ssh_host(repo.url) or repo.url
@@ -867,7 +894,8 @@ class DevelopmentService:
         """Start a coded or waiting run in each free slot. The store's `take_waiting` keeps the
         limit, so two fills at once are safe."""
         while (job := self._job) is not None and not self._closed.is_set():
-            run = await self._store.take_waiting(job.settings.parallel)
+            async with self._prs:
+                run = await self._store.take_waiting(job.settings.parallel)
             if run is None:
                 return
             self._spawn(self._run(run, job))
@@ -1094,6 +1122,11 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _polled(run: DevRunRow) -> bool:
+    """The poll reads the PR of the run: an open one, or the PR of a run that left the plan."""
+    return run.state == "pr_open" or (run.state == "stopped" and run.pr_number is not None)
+
+
 def _repo_of(read: QueueRead | None, run: DevRunRow) -> RepoRow:
     repos = read.found[1] if read and read.found else ()
     repo = next((r for r in repos if r.id == run.repo_id), None)
@@ -1103,18 +1136,12 @@ def _repo_of(read: QueueRead | None, run: DevRunRow) -> RepoRow:
 
 
 def _ticket(read: QueueRead, run: DevRunRow) -> TicketLinkRow | None:
-    """The made ticket of the run's work order, or None (no ticket target)."""
+    """The made ticket of the run's work order at its present target, or None (no ticket target);
+    the newest made one when the work order is not in the queue now."""
+    key = (run.plan_id, run.work_order)
+    made = [r for r in read.links if (r.plan_id, r.work_order, r.state) == (*key, "made")]
     for item in read.orders:
-        if (item.plan_id, item.entry.ref[1]) == (run.plan_id, run.work_order) and not isinstance(
-            item.target, str
-        ):
-            target = item.target.target
-            return next(
-                (
-                    row for row in read.links
-                    if (row.plan_id, row.work_order, row.target, row.state)
-                    == (run.plan_id, run.work_order, target, "made")
-                ),
-                None,
-            )  # fmt: skip
-    return None
+        if (item.plan_id, item.entry.ref[1]) == key:
+            target = None if isinstance(item.target, str) else item.target.target
+            return next((r for r in made if r.target == target), None)
+    return max(made, key=lambda r: r.made_at.timestamp() if r.made_at else 0.0, default=None)

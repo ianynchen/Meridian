@@ -200,4 +200,6 @@ def tag(
         return Tag("work", "checking", first)
     if state in ("stopped", "failed", "interrupted"):
         return Tag("you", run.state, run.error if state == "failed" else run.stop_reason)
+    if state == "closed":
+        return Tag("none", "closed", "the wave waits for its ticket")
     return Tag("none", run.state)
