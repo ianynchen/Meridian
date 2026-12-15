@@ -2,7 +2,7 @@
 description: The prompt of the answer to a dispute of a red proof finding, under the system prompt of the code-review verb. The reviewer decides, once, if the scenario held before the change by intent of the brief (a refactor), or if the command did not test the code before the change and cannot.
 version: 2
 updated: 2026-12-15
-hash: b820e202ace6
+hash: 9b2989ef8c1f
 ---
 # A dispute of a red proof finding
 
@@ -77,7 +77,9 @@ $dispute
    - the diff adds no new behaviour for this scenario.
 
    Name the words of the brief in `reason`.
-5. Give `accept` for case B when all three are true:
+5. Give `accept` for case B when all four are true:
+   - The command runs the test on the new code. When you are not sure, for
+     example a filter that matches no name, run the command in the clone.
    - The output shows that no test ran, or the diff shows that the file of the test also holds the
      new code. (Meridian keeps the files of the tests at the new version.)
    - The test checks the scenario. It runs the code that the change adds and compares the result with
