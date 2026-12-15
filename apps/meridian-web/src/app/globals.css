@@ -2465,6 +2465,38 @@ button.small:last-child {
   margin-left: 0.4rem;
 }
 
+/* The title takes the focus when a pressed button is gone; it is not a control, so it has no
+   ring. */
+.wo-page h1:focus {
+  outline: none;
+}
+
+.wo-page .head .act {
+  flex-wrap: wrap;
+}
+
+.wo-page > [role="alert"] {
+  margin-top: 0.9rem;
+}
+
+/* A row of buttons, each with its reason after it when it is off. */
+.wo-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0 0.25rem;
+}
+
+.wo-acts > * {
+  margin: 0;
+}
+
+/* The note and the close form start with their label. */
+form.queue-box > :first-child {
+  margin-top: 0;
+}
+
 .wo-mono {
   font: 0.8125rem / 1.4 var(--mono);
   overflow-wrap: anywhere;

@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import {
   briefLine,
+  changedLine,
   findingCounts,
+  mergeQuestion,
   pollsWorkOrder,
+  press,
   readWorkOrder,
   roundsLine,
+  ticketErrorLine,
   tierLine,
   walkGroups,
   workOrderHref,
@@ -53,12 +57,156 @@ const brief = (sha: string) =>
   }) as WorkOrder["brief"];
 
 describe("pollsWorkOrder", () => {
-  it("polls a polled state or a due brief, not a quiet run or no run", () => {
+  it("polls each state but merged and closed, and not with no run", () => {
+    const states = [
+      "waiting",
+      "coding",
+      "coded",
+      "review",
+      "fixing",
+      "gate",
+      "pr_open",
+      "pr_review",
+      "pr_brief",
+      "stopped",
+      "failed",
+      "interrupted",
+    ] as const;
+    for (const state of states)
+      expect(pollsWorkOrder(wo({ state }))).toBe(true);
+    expect(pollsWorkOrder(wo({ state: "merged" }))).toBe(false);
+    expect(pollsWorkOrder(wo({ state: "closed" }))).toBe(false);
     expect(pollsWorkOrder(null)).toBe(false);
-    expect(pollsWorkOrder(wo({ state: "coding" }))).toBe(true);
-    expect(pollsWorkOrder(wo({ state: "pr_brief" }))).toBe(true);
-    expect(pollsWorkOrder(wo())).toBe(false);
-    expect(pollsWorkOrder(wo({ brief_due: true }))).toBe(true);
+  });
+});
+
+describe("mergeQuestion", () => {
+  const found = (
+    severity: "important" | "nit" | "pre_existing",
+    open: boolean,
+  ) => ({ severity, open }) as WorkOrder["findings"][number];
+  const reason = (kind: string, text: string) => ({ kind, text });
+  const issues = (over: Partial<WorkOrder>) =>
+    wo({
+      verdict: "has_issues",
+      pr_number: 57,
+      ticket_number: "#42",
+      findings: [found("important", true), found("important", true)],
+      verdict_reasons: [
+        reason("findings", "2 Important findings are not closed"),
+      ],
+      ...over,
+    });
+
+  it("asks nothing for a PR that passes", () => {
+    expect(mergeQuestion(wo({ verdict: "passes" }))).toBeNull();
+  });
+  it("counts the open Important findings when they are the only reason", () => {
+    expect(
+      mergeQuestion(
+        issues({
+          findings: [
+            found("important", true),
+            found("important", true),
+            found("important", false),
+            found("nit", true),
+            found("pre_existing", true),
+          ],
+        }),
+      ),
+    ).toEqual({
+      title: "Merge with 2 open Important findings?",
+      reasons: ["2 Important findings are not closed"],
+      body: "Meridian records this as overruled by you, then merges head 9c2e41b of PR #57 with a squash and closes ticket #42. The next wave starts when this wave is complete.",
+    });
+    expect(
+      mergeQuestion(issues({ findings: [found("important", true)] }))?.title,
+    ).toBe("Merge with 1 open Important finding?");
+  });
+  it("names no count with a tests or a review reason", () => {
+    for (const r of [
+      reason("tests", "The scenario S1 has no test in the run report"),
+      reason("review", "The PR review failed: the model timed out"),
+    ]) {
+      const asked = mergeQuestion(
+        issues({
+          verdict_reasons: [
+            r,
+            reason("findings", "2 Important findings are not closed"),
+          ],
+        }),
+      );
+      expect(asked?.title).toBe("Merge with these issues?");
+      expect(asked?.reasons).toEqual([
+        r.text,
+        "2 Important findings are not closed",
+      ]);
+    }
+  });
+  it("leaves the ticket out when there is none, and gives its number as it is", () => {
+    expect(mergeQuestion(issues({ ticket_number: null }))?.body).toBe(
+      "Meridian records this as overruled by you, then merges head 9c2e41b of PR #57 with a squash. The next wave starts when this wave is complete.",
+    );
+    expect(mergeQuestion(issues({ ticket_number: "BILL-7" }))?.body).toContain(
+      "with a squash and closes ticket BILL-7. The next",
+    );
+  });
+});
+
+describe("ticketErrorLine", () => {
+  it("says what the owner does by hand", () => {
+    const error = "GitHub refused the token (401)";
+    expect(ticketErrorLine(wo({ state: "merged", ticket_error: error }))).toBe(
+      "The ticket was not closed: GitHub refused the token (401). Close it by hand.",
+    );
+    expect(ticketErrorLine(wo({ state: "closed", ticket_error: error }))).toBe(
+      "The ticket did not get the comment: GitHub refused the token (401). Close the ticket when the work is merged in another PR.",
+    );
+    // a message of GitHub can end with a full stop
+    expect(
+      ticketErrorLine(wo({ state: "merged", ticket_error: "Not allowed." })),
+    ).toBe("The ticket was not closed: Not allowed. Close it by hand.");
+    expect(
+      ticketErrorLine(wo({ state: "merged", ticket_error: null })),
+    ).toBeNull();
+  });
+});
+
+describe("changedLine", () => {
+  it("names the plan revision that changed the work order", () => {
+    expect(changedLine(wo({ changed: 4 }))).toBe(
+      "The work order changed (plan revision 4).",
+    );
+    expect(changedLine(wo({ changed: null }))).toBeNull();
+  });
+});
+
+describe("press", () => {
+  it("a refused note keeps its text", async () => {
+    const refused = async () => ({
+      error: { detail: "The work order left the plan." },
+    });
+    expect(await press(refused, "Use a set.")).toEqual({
+      text: "Use a set.",
+      error: "The work order left the plan.",
+      view: null,
+    });
+    const down = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    expect(await press(down, "Use a set.")).toEqual({
+      text: "Use a set.",
+      error: "TypeError: Failed to fetch",
+      view: null,
+    });
+  });
+  it("a success clears the text and gives the new view", async () => {
+    const view = wo({ verdict: "has_issues" });
+    expect(await press(async () => ({ data: view }), "Use a set.")).toEqual({
+      text: "",
+      error: "",
+      view,
+    });
   });
 });
 

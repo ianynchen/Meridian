@@ -269,6 +269,10 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/development/resume",
         "/documents/{document_id}/development/runs/{run_id}/again",
         "/documents/{document_id}/development/work/{work_order}",
+        "/documents/{document_id}/development/work/{work_order}/merge",
+        "/documents/{document_id}/development/work/{work_order}/note",
+        "/documents/{document_id}/development/work/{work_order}/retry",
+        "/documents/{document_id}/development/work/{work_order}/close",
     }
 
 

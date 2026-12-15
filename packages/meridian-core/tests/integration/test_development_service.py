@@ -1416,6 +1416,8 @@ async def test_a_pr_closed_on_github_is_not_started_again(
     assert states(await view_of(dev, ready.tdd))[W1] == (
         "closed", Tag("none", "closed", "the wave waits for its ticket"),
     )  # fmt: skip
+    page = await dev.work_order(ready.tdd, W1)
+    assert page is not None and page.tag == Tag("none", "closed", "the wave waits for its ticket")
 
 
 async def test_a_pr_open_run_whose_work_order_left_the_plan_stops_with_a_comment(
@@ -1469,6 +1471,8 @@ async def test_a_stopped_run_with_a_pr_is_read_only_for_its_end(
     assert run.state == "closed" and not folder_of(tmp_path, run).exists()
     # no wave of the queue waits for it
     assert states(await view_of(dev, ready.tdd))[W1B] == ("closed", Tag("none", "closed"))
+    page = await dev.work_order(ready.tdd, W1B)
+    assert page is not None and page.tag == Tag("none", "closed")
     # its made ticket, though the queue has no W1B
     url = await ticket_of(tickets, ready.tdd, W1B)
     text = (

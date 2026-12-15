@@ -431,6 +431,9 @@ class DevelopmentService:
                 walk,
             )  # fmt: skip
         coder = {} if self._job is None else self._job.settings.coder
+        queued = read is not None and any(
+            (o.plan_id, o.entry.ref[1]) == (run.plan_id, run.work_order) for o in read.orders
+        )
         # only a PR review writes `unchecked`; a re-review of a fix round does not
         unchecked = next(
             (
@@ -443,7 +446,7 @@ class DevelopmentService:
         calls = run.report.get("calls") if isinstance(run.report, dict) else None
         return WorkOrderView(
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
-            state=run.state, tag=tag(run), repo="" if repo is None else repo.name,
+            state=run.state, tag=tag(run, queued=queued), repo="" if repo is None else repo.name,
             branch=run.branch, pr_url=pr,
             pr_number=run.pr_number, head_sha=head, base_sha=run.base_sha,
             ci=None if ci is None else str(ci.detail.get("result")),
@@ -516,12 +519,11 @@ class DevelopmentService:
             waits=read.lowest if later else None,
             profile=profile,
             paused=paused,
+            queued=order is not None,
         )
         gap = None if run is None else run.gap_thread_id
         if gap is not None and not await self._open(gap):
             shown = replace(shown, why=GAP_CLOSED)
-        if order is None and run is not None and run.state == "closed":
-            shown = replace(shown, why=None)  # outside the queue: no wave waits for its ticket
         again = None
         if run is not None and run.state in _AGAIN:
             why = await self._again_reason(read, run, paused)

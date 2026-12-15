@@ -10,7 +10,15 @@ from uuid import UUID
 from binnacle_core import Actor
 from fastapi import APIRouter, HTTPException
 
-from meridian.adapters.api.schemas import DevelopmentOut, ErrorOut, StartIn, WorkOrderOut
+from meridian.adapters.api.schemas import (
+    CloseIn,
+    DevelopmentOut,
+    ErrorOut,
+    MergeIn,
+    NoteIn,
+    StartIn,
+    WorkOrderOut,
+)
 from meridian.application.development.service import DevelopmentService
 from meridian.application.tickets.service import NO_QUEUE
 
@@ -33,16 +41,41 @@ def development_router(development: DevelopmentService | None, actor: Actor) -> 
             raise LookupError(NO_QUEUE)
         return DevelopmentOut.model_validate(found, from_attributes=True)
 
+    async def page(document_id: UUID, work_order: str) -> WorkOrderOut:
+        found = await need().work_order(document_id, work_order)
+        if found is None:
+            raise LookupError(f"no run of {work_order}")
+        return WorkOrderOut.model_validate(found, from_attributes=True)
+
     @router.get("", summary="The runs of a TDD's work orders, and the presses")
     async def get_development(document_id: UUID) -> DevelopmentOut:
         return await view(document_id)
 
     @router.get("/work/{work_order}", summary="One work order's run: the page's read")
     async def get_work_order(document_id: UUID, work_order: str) -> WorkOrderOut:
-        found = await need().work_order(document_id, work_order)
-        if found is None:
-            raise LookupError(f"no run of {work_order}")
-        return WorkOrderOut.model_validate(found, from_attributes=True)
+        return await page(document_id, work_order)
+
+    @router.post("/work/{work_order}/merge", summary="Squash-merge the PR at the head shown")
+    async def merge(document_id: UUID, work_order: str, body: MergeIn) -> WorkOrderOut:
+        await need().merge(
+            document_id, work_order, sha=body.sha, overrule=body.overrule, actor=actor
+        )
+        return await page(document_id, work_order)
+
+    @router.post("/work/{work_order}/note", summary="Tell the agent what must change in the PR")
+    async def add_note(document_id: UUID, work_order: str, body: NoteIn) -> WorkOrderOut:
+        await need().add_note(document_id, work_order, body.text, actor)
+        return await page(document_id, work_order)
+
+    @router.post("/work/{work_order}/retry", summary="One more round for a conflict or red CI")
+    async def retry(document_id: UUID, work_order: str) -> WorkOrderOut:
+        await need().retry(document_id, work_order, actor)
+        return await page(document_id, work_order)
+
+    @router.post("/work/{work_order}/close", summary="Close the PR without a merge")
+    async def close_pr(document_id: UUID, work_order: str, body: CloseIn) -> WorkOrderOut:
+        await need().close_pr(document_id, work_order, body.reason, actor)
+        return await page(document_id, work_order)
 
     @router.post("/start", summary="Start a wave")
     async def start_wave(document_id: UUID, body: StartIn) -> DevelopmentOut:
