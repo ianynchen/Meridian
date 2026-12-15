@@ -1,6 +1,7 @@
 """`sync_findings` and `record_answers`: the rules for findings that both loops share (the loop
 before the PR and the PR poll)."""
 
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -170,6 +171,21 @@ async def test_sync_refresh_gives_a_kept_finding_the_new_detail(
     )
     [row] = await rows(meridian_store, run_id)
     assert (row.state, row.detail) == ("open", {"log": "B"})
+
+
+async def test_sync_refresh_gives_a_disputed_finding_the_new_detail(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    await disputed(meridian_store, run_id)
+    again = replace(CI, detail={"log": "B"})
+    await sync_findings(
+        meridian_store, run_id, [again], is_ci, head="h2", round=0, stage="pr", refresh=True,
+        settled=True,
+    )  # fmt: skip
+    [row] = await rows(meridian_store, run_id)
+    assert (row.state, row.detail, row.dispute) == (
+        "disputed", {"log": "B"}, "it fails on main too",
+    )  # fmt: skip
 
 
 async def test_sync_refresh_keeps_a_retried_log_that_is_still_missing(

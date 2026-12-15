@@ -243,21 +243,26 @@ async def sync_findings(
     store: DevelopmentStore, run_id: UUID, found: Sequence[NewFinding],
     own: Callable[[str], bool], *, head: str, round: int, stage: Literal["pre_pr", "pr"],
     actor: str = "meridian", refresh: bool = False, settled: bool = False,
+    closing: list[UUID] | None = None,
 ) -> tuple[list[NewFinding], set[UUID]]:  # fmt: skip
     """The findings of one check of code: an open one that the check no longer gives is fixed;
-    a known one is not added again (with `refresh`, an open one takes the check's new detail:
-    a job red again on a later head shows its new log). With `settled`, a `disputed` one that the
-    check no longer gives is fixed too: the check itself answered the dispute (a job that is green
-    after a re-run). Returns the new ones and the ids of the rows it read."""
+    a known one is not added again (with `refresh`, it takes the check's new detail, also when it
+    is `disputed`: a job red again on a later head shows its new log). With `settled`, a `disputed`
+    one that the check no longer gives is fixed too: the check itself answered the dispute (a job
+    that is green after a re-run). With `closing`, the ids to fix go there and the caller fixes
+    them. Returns the new ones and the ids of the rows it read."""
     rows = [f for f in await store.findings(run_id) if own(f.source)]
     now = dict(keyed(found))
     live = keyed([f for f in rows if f.state in KNOWN])
     for k, f in live:
         n = now.get(k)
-        if f.state != "open" and not (settled and n is None):
-            continue
         if n is None:
-            await store.set_finding(f.id, "fixed", closed_sha=head)
+            if f.state != "open" and not settled:
+                continue
+            if closing is None:
+                await store.set_finding(f.id, "fixed", closed_sha=head)
+            else:
+                closing.append(f.id)
         # a log still missing after its one re-read stays as it is (no re-read loop)
         elif (
             refresh

@@ -980,6 +980,21 @@ async def test_an_asked_run_at_the_cap_gets_one_round(
     assert await meridian_store.take_waiting(1) is None
 
 
+@pytest.mark.parametrize("rounds", [4, 5])
+async def test_a_restart_during_a_round_past_the_cap_keeps_its_ask(
+    meridian_store: MeridianStore, tdd_id: UUID, rounds: int
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, rounds_post=rounds)
+    await meridian_store.ask_round(run, None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.rounds_post, taken.asked) == (rounds + 1, False)
+    assert await meridian_store.interrupt_runs("restart") == 1
+    got = await meridian_store.dev_run(run)
+    past = rounds == 5
+    assert got is not None and (got.state, got.asked) == ("pr_open", past)
+    assert await meridian_store.fix_due(run) is past
+
+
 async def test_an_asked_run_with_no_finding_is_taken_once_and_counts_no_round(
     meridian_store: MeridianStore, tdd_id: UUID
 ) -> None:

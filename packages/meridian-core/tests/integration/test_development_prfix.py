@@ -15,6 +15,7 @@ from test_development_service import (  # noqa: F401
     Ask,
     FakeEngine,
     Make,
+    Script,
     Turn,
     commit,
     engine,
@@ -588,6 +589,7 @@ async def test_a_head_the_owner_moved_before_the_round_ends_it_with_no_session(
     assert (after.state, after.rounds_post, after.head_sha, after.verdict_sha) == (
         "pr_open", 0, run.head_sha, None,
     )  # fmt: skip
+    assert after.asked is False  # under the cap: the finding alone gives the next round
     assert await world.events("failed") == [] and await world.events("push") == []
     assert world.remote_head(run.branch) == owner
 
@@ -637,6 +639,83 @@ async def test_the_re_review_closes_an_owner_note(world: World) -> None:
     [note] = await world.findings("owner")
     assert (note.state, note.closed_sha) == ("fixed", after.head_sha)
     assert NOTE.scenario in prompts[0]
+
+
+def not_pushed(world: World, branch: str, ends: str) -> Script:
+    """A fix whose push does not land: the owner pushed during the round, or the remote is gone
+    (the test puts it back)."""
+
+    async def script(t: Turn) -> EngineTurn:
+        if ends == "rejected":
+            world.push_outside(branch, "docs/owner.md", "the owner's change")
+        else:
+            world.remote.rename(world.remote.with_suffix(".gone"))
+        return fix_answer(t)
+
+    return script
+
+
+GATE = NewFinding("gate:check", "important", "`make check` failed (exit 1):\n1 test failed")
+WEAK = NewFinding("weakened-check", "important", "a skip", path="tests/a.py", line=1, quote="skip")
+
+
+async def test_a_green_gate_closes_its_disputed_finding(world: World) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    world.engine.scripts[W1] = disputes
+    run = await world.due(GATE)
+    after = await world.drive(run, replace(world.repo, has_ci=False))  # the gate is green
+    assert (after.state, after.head_sha) == ("pr_open", run.head_sha)  # nothing to push
+    [f] = await world.findings("gate:check")
+    assert (f.state, f.closed_sha, f.dispute) == ("fixed", run.head_sha, "src/a.py:1 holds it")
+
+
+@pytest.mark.parametrize("ends", ["rejected", "failed"])
+async def test_a_round_closes_its_findings_only_with_its_push(world: World, ends: str) -> None:
+    no_ci = replace(world.repo, has_ci=False)  # the round runs the gate too: it is green
+    run = await world.due(NOTE, GATE, WEAK)
+    world.engine.scripts[W1] = not_pushed(world, run.branch, ends)
+    after = await world.drive(run, no_ci)
+    assert (after.state, after.head_sha) == ("pr_open", run.head_sha)
+    rows = await world.store.findings(run.id)
+    assert {f.source: (f.state, f.closed_sha) for f in rows} == {
+        "owner": ("open", None), "gate:check": ("open", None), "weakened-check": ("open", None),
+    }  # fmt: skip
+
+    head = run.head_sha
+    if ends == "failed":
+        world.remote.with_suffix(".gone").rename(world.remote)
+    else:  # the poll takes the owner's head
+        head = world.remote_head(run.branch)
+        assert await world.store.change_run(run.id, "pr_open", "pr_open", None, head_sha=head)
+    world.engine.scripts[W1] = good
+    after = await world.drive(await world.due(), no_ci)
+    assert after.head_sha == world.remote_head(run.branch) != head
+    rows = await world.store.findings(run.id)
+    assert {(f.state, f.closed_sha) for f in rows} == {("fixed", after.head_sha)}
+
+
+@pytest.mark.parametrize(
+    ("ends", "rounds", "asked"),
+    [("rejected", 5, True), ("rejected", 3, False), ("failed", 5, False)],
+)
+async def test_only_a_rejected_push_past_the_cap_asks_again(
+    world: World, ends: str, rounds: int, asked: bool
+) -> None:
+    run = await world.run()
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=rounds)
+    await world.store.ask_round(run.id, None)
+    run = await world.due(NOTE)
+    world.engine.scripts[W1] = not_pushed(world, run.branch, ends)
+    after = await world.drive(run)
+    # a lasting error must not ask without end
+    assert (after.state, after.rounds_post, after.asked) == ("pr_open", rounds + 1, asked)
+    # the poll judges the head again
+    assert await world.store.change_run(
+        run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=run.head_sha
+    )
+    assert await world.store.fix_due(run.id) is (ends == "rejected")
 
 
 async def test_a_disputed_note_goes_to_the_owner(world: World) -> None:
