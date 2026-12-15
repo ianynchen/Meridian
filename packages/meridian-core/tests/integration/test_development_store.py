@@ -958,3 +958,120 @@ async def test_the_rollback_of_0044_is_refused_while_a_run_is_in_pr_brief(
         await meridian_store.dev_run(one.id)
     await asyncio.to_thread(_migrate_0044, meridian_store, "apply")
     assert await meridian_store.change_run(one.id, "closed", "closed", None, brief_sha="a")
+
+
+AGAIN = NewEvent("user:owner", "again", "h1")
+
+
+async def test_an_asked_run_at_the_cap_gets_one_round(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, rounds_post=5)
+    await meridian_store.ask_round(run, AGAIN)
+    [*_, event] = await meridian_store.dev_events(run)
+    assert (event.actor, event.kind, event.sha) == ("user:owner", "again", "h1")
+    got = await meridian_store.dev_run(run)
+    assert got is not None and (got.state, got.asked) == ("pr_open", True)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None
+    assert (taken.id, taken.state, taken.rounds_post, taken.asked) == (run, "fixing", 6, False)
+    # the verdict is on the head and the finding is still open: one ask, one round
+    assert await meridian_store.change_run(run, "fixing", "pr_open", None)
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_an_asked_run_with_no_finding_is_taken_once_and_counts_no_round(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo = await no_ci_repo(meridian_store)
+    run = await pr_open(meridian_store, tdd_id, repo_id=repo, finding=None, rounds_post=5)
+    failed = NewEvent("meridian", "failed", "h1", {"round": None, "reason": "no gitleaks"})
+    await meridian_store.add_event(run, failed)
+    assert await meridian_store.take_waiting(1) is None
+    await meridian_store.ask_round(run, None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None
+    assert (taken.id, taken.state, taken.rounds_post, taken.asked) == (run, "fixing", 5, False)
+    assert await meridian_store.change_run(run, "fixing", "pr_open", failed)
+    assert await meridian_store.take_waiting(1) is None
+
+
+async def test_a_note_during_a_round_is_due_after_it(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, rounds_post=4)
+    assert await meridian_store.take_waiting(1) is not None  # round 5
+    await meridian_store.ask_round(run, None)
+    assert await meridian_store.take_waiting(2) is None  # the round goes on
+    assert await meridian_store.change_run(run, "fixing", "pr_open", None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 6)
+
+
+async def test_an_asked_run_that_passes_is_not_taken(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, verdict="passes", finding=None)
+    await meridian_store.ask_round(run, None)
+    assert await meridian_store.take_waiting(1) is None
+    old = await pr_open(meridian_store, tdd_id, "WO-2", verdict_sha="h0")
+    await meridian_store.ask_round(old, None)
+    assert await meridian_store.take_waiting(1) is None  # no verdict on its head yet
+
+
+async def test_an_asked_run_is_due_for_its_round_before_its_brief(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id, rounds_post=5, brief_sha=None)
+    assert await meridian_store.brief_due(run)
+    await meridian_store.ask_round(run, None)
+    assert not await meridian_store.brief_due(run)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state, taken.rounds_post) == (run, "fixing", 6)
+
+
+@pytest.mark.parametrize("state", ["pr_review", "pr_brief"])
+async def test_a_review_or_a_brief_keeps_the_ask(
+    meridian_store: MeridianStore, tdd_id: UUID, state: str
+) -> None:
+    run = await pr_open(
+        meridian_store, tdd_id, verdict="has_issues" if state == "pr_review" else "passes",
+        rounds_post=5, pr_review_sha=None if state == "pr_review" else "h1", brief_sha=None,
+    )  # fmt: skip
+    await meridian_store.ask_round(run, None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None
+    assert (taken.id, taken.state, taken.rounds_post, taken.asked) == (run, state, 5, True)
+
+
+async def test_fix_due_is_the_takers_rule(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    due = await pr_open(meridian_store, tdd_id, "WO-1")
+    capped = await pr_open(meridian_store, tdd_id, "WO-2", rounds_post=5)
+    assert await meridian_store.fix_due(due) is True
+    assert await meridian_store.fix_due(capped) is False
+    await meridian_store.ask_round(capped, None)
+    assert await meridian_store.fix_due(capped) is True
+    assert await meridian_store.take_waiting(1) is not None
+    assert await meridian_store.fix_due(due) is False  # its round goes on
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0045_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0045-dev-asked")
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    [one] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await asyncio.to_thread(run, "rollback")
+    with pytest.raises(UndefinedColumn):  # the select list names the dropped column
+        await meridian_store.dev_run(one.id)
+    await asyncio.to_thread(run, "apply")
+    got = await meridian_store.dev_run(one.id)
+    assert got is not None and got.asked is False

@@ -162,11 +162,12 @@ def _due_review(run: str) -> str:
 def _due_fix(run: str) -> str:
     """`run` (an alias of `dev_run`) is due for a fix round (under `CAP`, an open Important
     finding of stage `pr`) or for the one gate-only pass of a head (no such finding, a repo with no
-    CI, no gate event on the head; a failed pass, with no round, is tried once for each head)."""
+    CI, no gate event on the head; a failed pass, with no round, is tried once for each head), or
+    the owner asked for a round (`asked`: none of these limits holds)."""
     return (
         f"({run}.state = 'pr_open' AND {run}.pr_number IS NOT NULL"
         f" AND {run}.verdict = 'has_issues' AND {run}.verdict_sha = {run}.head_sha"
-        f" AND ({run}.rounds_post < {CAP} AND {_due_finding(run)}"
+        f" AND ({run}.asked OR {run}.rounds_post < {CAP} AND {_due_finding(run)}"
         f" OR NOT {_due_finding(run)} AND EXISTS (SELECT 1 FROM {{s}}.system_repo"
         f" WHERE id = {run}.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
         f" FROM {{s}}.dev_event WHERE run_id = {run}.id AND sha = {run}.head_sha AND (kind = 'gate'"
@@ -193,7 +194,8 @@ _DEV_RUN = (
     " base_ref, base_sha, head_sha, state, tier_start, tier_now, session_id, report,"
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
     " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
-    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr, pr_review_sha, brief, brief_sha"
+    " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr, pr_review_sha, brief, brief_sha,"
+    " asked"
 )
 _FINDING = (
     "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
@@ -206,7 +208,7 @@ _RUN_FIELDS = frozenset(
         "gap_document_id", "gap_thread_id", "stop_reason", "error", "started_at", "ended_at",
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
         "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
-        "rounds_post", "tier_pr", "pr_review_sha", "brief", "brief_sha",
+        "rounds_post", "tier_pr", "pr_review_sha", "brief", "brief_sha", "asked",
     }
 )  # fmt: skip
 
@@ -1486,6 +1488,24 @@ class MeridianStore:
             )
             return bool((await _one(cur))["exists"])
 
+    async def fix_due(self, run_id: UUID) -> bool:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT EXISTS (SELECT 1 FROM {{s}}.dev_run d WHERE d.id = %s AND {_due_fix('d')})"
+                ),
+                (run_id,),
+            )
+            return bool((await _one(cur))["exists"])
+
+    async def ask_round(self, run_id: UUID, event: NewEvent | None) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q("UPDATE {s}.dev_run SET asked = true WHERE id = %s"), (run_id,)
+            )
+            if event is not None:
+                await self._insert_event(conn, run_id, event)
+
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
         async with self._tx() as conn:
             # The limit is a count over rows, which a row lock cannot hold: one lock for all takers.
@@ -1494,8 +1514,8 @@ class MeridianStore:
             )
             # A PR review, a due PR run, a brief, a coded run, then a waiting one: the nearer a run is to
             # done, the sooner it frees its slot. The PR run's round counts in this same UPDATE;
-            # a due finding always makes a round (under `CAP`), the gate-only pass and the PR
-            # review need none.
+            # a due finding always makes a round (under `CAP`, or asked), the gate-only pass and
+            # the PR review need none. `asked` ends with the take for `fixing`: one ask, one round.
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.dev_run d SET started_at = COALESCE(started_at, now()),"
@@ -1505,7 +1525,9 @@ class MeridianStore:
                     " WHEN 'coded' THEN 'review' ELSE 'coding' END,"
                     " rounds_post = rounds_post + CASE WHEN d.state = 'pr_open'"
                     f" AND NOT {_due_review('d')} AND NOT {_due_brief('d')}"
-                    f" AND d.rounds_post < %s AND {_due_finding('d')} THEN 1 ELSE 0 END"
+                    f" AND (d.asked OR d.rounds_post < %s) AND {_due_finding('d')} THEN 1 ELSE 0 END,"
+                    " asked = asked AND NOT (d.state = 'pr_open'"
+                    f" AND NOT {_due_review('d')} AND NOT {_due_brief('d')})"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
                     " WHERE NOT q.paused AND (r.state = ANY(%s)"
                     f" OR {_due_fix('r')} OR {_due_review('r')} OR {_due_brief('r')})"

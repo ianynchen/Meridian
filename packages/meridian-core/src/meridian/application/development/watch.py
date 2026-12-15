@@ -106,8 +106,9 @@ class PrWatch:
         self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str
     ) -> None:
         await sync_findings(
-            self._store, self._run.id, found, own, head=head, round=0, stage="pr", refresh=True
-        )
+            self._store, self._run.id, found, own, head=head, round=0, stage="pr", refresh=True,
+            settled=True,
+        )  # fmt: skip
 
     async def _ci(self, head: str) -> Ci:
         o, n = self._owner, self._name

@@ -98,6 +98,7 @@ class DevRunRow:
     pr_review_sha: str | None = None
     brief: Json | None = None
     brief_sha: str | None = None
+    asked: bool = False  # the owner asked for a round, also past `CAP`; the taker clears it
 
 
 @dataclass(frozen=True)
@@ -179,20 +180,31 @@ class DevelopmentStore(Protocol):
         source)."""
         ...
 
+    async def fix_due(self, run_id: UUID) -> bool:
+        """The store's rule for a due fix round or gate-only pass, for one run (as `brief_due`)."""
+        ...
+
+    async def ask_round(self, run_id: UUID, event: NewEvent | None) -> None:
+        """Ask for one fix round, also past `CAP` (`asked`), in any state, with `event` in the same
+        transaction: a run that works now gets the round after its present step."""
+        ...
+
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
         """When fewer than `parallel` runs (of all queues) are in `ACTIVE`, the oldest run of a
         queue that is not paused moves, in this order: a `pr_open` run due for its PR review (a
         `pr_number`, `pr_review_sha` NULL, no `failed` event with `detail.pr_review` for its
-        `head_sha`) becomes `pr_review` (`rounds_post` stays), else a due `pr_open` run becomes `fixing`, else
-        a `coded` run becomes `review`, else a `waiting` run becomes `coding`. A `pr_open` run is
-        due when it has a `pr_number` and a `has_issues` verdict for its `head_sha`, and either
-        a round is due (`rounds_post` under `CAP` and an open Important finding of stage `pr`:
-        the same UPDATE adds 1 to `rounds_post`) or it has no such finding, its repo has
-        `has_ci = false` and no `gate` event is for `head_sha` and no `failed` event without a
-        `round`, `pr_review` or `brief` (a gate-only pass: `rounds_post` stays). After a fix round
-        and before a `coded` run, a `pr_open` run that waits on you (a `passes` or `has_issues`
-        verdict for its `head_sha`, nothing else due, `brief_sha` not its `head_sha`, no `failed`
-        event with `detail.brief` for its `head_sha`) becomes `pr_brief` (`rounds_post` stays).
+        `head_sha`) becomes `pr_review` (`rounds_post` stays), else a due `pr_open` run becomes
+        `fixing`, else a `coded` run becomes `review`, else a `waiting` run becomes `coding`. A
+        `pr_open` run is due when it has a `pr_number` and a `has_issues` verdict for its
+        `head_sha`, and one of these holds: a round is due (`rounds_post` under `CAP` and an open
+        Important finding of stage `pr`); it has no such finding, its repo has `has_ci = false`
+        and no `gate` event is for `head_sha` and no `failed` event without a `round`, `pr_review`
+        or `brief` (a gate-only pass); it is `asked`. The same UPDATE adds 1 to `rounds_post` when
+        it has such a finding, also past `CAP` for an asked run, and clears `asked`: one ask gives
+        one take for `fixing` (a review or a brief keeps it). After a fix round and before a
+        `coded` run, a `pr_open` run that waits on you (a `passes` or `has_issues` verdict for its
+        `head_sha`, nothing else due, `brief_sha` not its `head_sha`, no `failed` event with
+        `detail.brief` for its `head_sha`) becomes `pr_brief` (`rounds_post` stays).
         Two callers never take one run or pass the limit."""
         ...
 

@@ -333,6 +333,36 @@ async def test_dirty_with_a_conflict_raises_a_conflict_finding(world: World) -> 
     assert [r["kind"] for r in run.verdict_reasons] == ["findings", "mergeable"]
 
 
+async def test_a_conflicted_head_with_no_ci_run_gets_has_issues(world: World) -> None:
+    # GitHub runs no `pull_request` workflow while the PR has a conflict (MERIDIAN-182)
+    other = world.hand_clone()
+    commit(other, "test_mine.py", "other\n", "the same file on main")
+    sh(other, "push", "-q", "origin", "main")
+    world.set_pull(mergeable=False, mergeable_state="dirty")
+    world.host.runs = []
+    run = await world.poll()
+    [found] = await world.findings("conflict")
+    assert found.state == "open"
+    assert (run.verdict, run.verdict_sha) == ("has_issues", run.head_sha)
+    assert [r["kind"] for r in run.verdict_reasons] == ["findings", "mergeable"]
+    taken = await world.store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (run.id, "fixing")
+
+
+async def test_a_job_green_after_a_re_run_closes_its_disputed_finding(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    await world.poll()
+    [found] = await world.findings("ci")
+    await world.store.set_finding(found.id, "disputed", dispute="it fails on main too")
+    assert (await world.poll()).verdict == "has_issues"
+    world.host.runs = [GREEN]  # the owner ran the job again
+    run = await world.poll()
+    [found] = await world.findings("ci")
+    assert (found.state, found.closed_sha) == ("fixed", run.head_sha)
+    assert (run.verdict, run.verdict_sha) == ("passes", run.head_sha)
+
+
 async def test_a_resolved_conflict_is_fixed(world: World) -> None:
     other = world.hand_clone()
     commit(other, "test_mine.py", "other\n", "the same file on main")

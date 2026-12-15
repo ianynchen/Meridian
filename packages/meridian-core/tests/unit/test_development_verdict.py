@@ -83,6 +83,15 @@ def test_decide_passes_and_checking():
     assert go(mergeable=None).value == "checking"
 
 
+def test_a_conflict_does_not_wait_for_ci():
+    # GitHub runs no `pull_request` workflow while the PR has a conflict
+    d = go(ci=ci_of([], {}), mergeable=False, mergeable_state="dirty")
+    assert d == Decision(
+        "has_issues", [{"kind": "mergeable", "text": "The PR cannot be merged (dirty)"}]
+    )
+    assert go(ci=ci_of([], {}), mergeable=None, mergeable_state="unknown").value == "checking"
+
+
 def test_decide_reasons():
     d = go(ci=Ci("red", ("a", "b")))
     assert d.value == "has_issues"

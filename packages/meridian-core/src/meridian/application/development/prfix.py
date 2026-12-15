@@ -130,6 +130,7 @@ class PrFixLoop:
             fields: dict[str, object] = {"verdict_sha": None}
             if self._round_no is not None:
                 fields["rounds_post"] = self._n - 1  # no session: not a round
+                fields["asked"] = True  # the take cleared it: the new head gets the round
             await self._end(None, **fields)
             return
         coder = CodingRun(
@@ -217,8 +218,9 @@ class PrFixLoop:
     ) -> None:
         """The weakened checks of the run's own change (`fork..head`) that the PR head did not
         hold (the owner's commits on the branch are not the agent's): an open one still in it
-        stays, one undone is fixed. The scoped re-review of the round's commits, or of the run's
-        own change when the round holds a base merge (the base's diff is not the agent's work)."""
+        stays, one undone is fixed. The scoped re-review of the reviewers' open findings and the
+        owner's open notes, on the round's commits, or on the run's own change when the round holds
+        a base merge (the base's diff is not the agent's work)."""
         already = {k for k, _ in keyed(await weakened_findings(self._ws, run, fork, self._pr_head))}
         rows = await self._store.findings(run.id)
         opened = [f for f in rows if f.source == "weakened-check" and f.state == "open"]
@@ -233,8 +235,8 @@ class PrFixLoop:
         )  # fmt: skip
         todo = [
             f for f in await self._store.findings(run.id)
-            if f.source.startswith("reviewer") and f.stage == "pr" and f.state == "open"
-            and f.severity != "pre_existing"
+            if (f.source.startswith("reviewer") or f.source == "owner")
+            and f.stage == "pr" and f.state == "open" and f.severity != "pre_existing"
         ]  # fmt: skip
         reviewer, actor = make_reviewer(
             self._job, self._repo, run, head, brief=brief.text,

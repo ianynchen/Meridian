@@ -592,6 +592,74 @@ async def test_a_head_the_owner_moved_before_the_round_ends_it_with_no_session(
     assert world.remote_head(run.branch) == owner
 
 
+async def test_a_head_the_owner_moved_asks_again(world: World) -> None:
+    run = await world.run()
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=5)
+    await world.store.ask_round(run.id, None)
+    run = await world.due(RED)
+    assert (run.rounds_post, run.asked) == (6, False)
+    world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    n = len(world.engine.sessions)
+    after = await world.drive(run)
+    assert len(world.engine.sessions) == n
+    # no session went: the ask holds for the new head
+    assert (after.state, after.rounds_post, after.asked) == ("pr_open", 5, True)
+
+
+async def test_a_gate_only_pass_on_a_moved_head_asks_for_no_round(world: World) -> None:
+    run = await world.run()
+    sha = world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    taken = await world.due(head_sha=sha, verdict_sha=sha)
+    world.push_outside(run.branch, "docs/more.md", "one more change")
+    after = await world.drive(taken, replace(world.repo, has_ci=False))
+    assert (after.state, after.verdict_sha, after.asked) == ("pr_open", None, False)
+
+
+NOTE = NewFinding("owner", "important", "Say basket in the text, not cart")
+
+
+async def test_the_re_review_closes_an_owner_note(world: World) -> None:
+    prompts: list[str] = []
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "re_review":
+            return None
+        prompts.append(ask.prompt)
+        ids = IDS.findall(ask.prompt)
+        return {
+            "verdicts": [{"id": i, "verdict": "addressed", "note": "a.py:1"} for i in ids],
+            "new": [],
+        }
+
+    world.engine.reviews[W1] = reviews
+    run = await world.due(NOTE)
+    after = await world.drive(run)
+    [note] = await world.findings("owner")
+    assert (note.state, note.closed_sha) == ("fixed", after.head_sha)
+    assert NOTE.scenario in prompts[0]
+
+
+async def test_a_disputed_note_goes_to_the_owner(world: World) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    world.engine.scripts[W1] = disputes
+    await world.drive(await world.due(NOTE))
+    [note] = await world.findings("owner")
+    assert (note.state, note.dispute, note.answer) == ("disputed", "src/a.py:1 holds it", None)
+    assert [a.kind for a in world.engine.asks if a.kind == "answer"] == []
+
+
+async def test_a_round_past_the_cap_says_6_of_6(world: World) -> None:
+    run = await world.run()
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=5)
+    await world.store.ask_round(run.id, None)
+    n = len(world.engine.opened)
+    await world.drive(await world.due(RED))
+    prompt = world.engine.sessions[n].prompts[0]
+    assert "This is fix round 6 of 6. After round 6," in prompt
+
+
 async def test_the_re_review_checks_the_open_lens_findings(world: World) -> None:
     seen: list[str] = []
 
