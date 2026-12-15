@@ -160,6 +160,7 @@ class Workspaces:
         folder = self.folder(run.id)
         if folder.repo.exists():  # Start again: the commits stay
             await self._check_clone(folder.repo)
+            await self._repair(folder.root)  # a stop that the serve start could not repair
             return (
                 run.base_sha
                 or (
@@ -537,17 +538,24 @@ class Workspaces:
         that `keep` takes. After it, also after an error or a cancel, the clone is at `head`.
         A marker file lets `restore_left` repair a clone that a hard stop left on the old code."""
         folder = self.folder(run.id)
-        out = await self._diff(run, base, head, "--name-only", "-z", "--no-renames")
-        paths = [x for x in out.split("\0") if x and not keep(x)]
+        # the added paths first: a file that became a folder, or a rename of the letter case on a
+        # disk that ignores case, needs the new path gone before the old one comes back
+        steps = []
+        for only in ("A", "a"):
+            out = await self._diff(
+                run, base, head, "--name-only", "-z", "--no-renames", f"--diff-filter={only}"
+            )
+            steps.append([x for x in out.split("\0") if x and not keep(x)])
         # the agent can write the folder: a link there is removed, never followed
         folder.root.joinpath(_OLD_CODE).unlink(missing_ok=True)
         os.close(os.open(folder.root / _OLD_CODE, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
         try:
-            for i in range(0, len(paths), _PATHS_AT_ONCE):
-                await self._git(
-                    folder.repo, "restore", f"--source={base}", "--staged", "--worktree", "--",
-                    *paths[i : i + _PATHS_AT_ONCE],
-                )  # fmt: skip
+            for paths in steps:
+                for i in range(0, len(paths), _PATHS_AT_ONCE):
+                    await self._git(
+                        folder.repo, "restore", f"--source={base}", "--staged", "--worktree", "--",
+                        *paths[i : i + _PATHS_AT_ONCE],
+                    )  # fmt: skip
             yield
         finally:
             # the clean-up goes to its end also when this task is cancelled
@@ -555,14 +563,30 @@ class Workspaces:
             try:
                 await asyncio.shield(step)
             except asyncio.CancelledError:
-                await step
+                try:
+                    await step
+                except Exception:  # the cancel goes up; the marker stays for `restore_left`
+                    logger.exception("the clone was not put back from the old code")
                 raise
 
     async def _back(self, repo: Path, marker: Path, head: str) -> None:
         await self._check_clone(repo)
+        # a git that was killed half way leaves its lock; Meridian's own git has ended
+        (repo / ".git" / "index.lock").unlink(missing_ok=True)
         await self._git(repo, "reset", "--quiet", "--hard", head)
         await self._git(repo, "clean", "--quiet", "-fd")  # ignored files (node_modules) stay
         marker.unlink(missing_ok=True)
+
+    async def _repair(self, root: Path) -> bool:
+        """Put the clone of a run folder back from the old code when the marker is there (a
+        regular file: a link is never followed). The HEAD of the clone is the head to go back to."""
+        marker, repo = root / _OLD_CODE, root / "repo"
+        if root.is_symlink() or repo.is_symlink() or marker.is_symlink() or not marker.is_file():
+            return False
+        await self._check_clone(repo)
+        head = (await self._git(repo, "rev-parse", "HEAD")).strip()
+        await self._back(repo, marker, head)
+        return True
 
     async def restore_left(self) -> int:
         """At serve: each clone that a hard stop left on the old code goes back to its HEAD (the
@@ -571,19 +595,8 @@ class Workspaces:
         runs = self._work_dir / "runs"
         count = 0
         for root in sorted(runs.iterdir()) if runs.is_dir() else []:
-            marker, repo = root / _OLD_CODE, root / "repo"
             try:
-                if (
-                    root.is_symlink()
-                    or repo.is_symlink()
-                    or not marker.is_file()
-                    or marker.is_symlink()
-                ):
-                    continue
-                await self._check_clone(repo)
-                head = (await self._git(repo, "rev-parse", "HEAD")).strip()
-                await self._back(repo, marker, head)
-                count += 1
+                count += await self._repair(root)
             except (GitError, OSError) as e:
                 logger.warning("the clone %s was not put back from the old code: %s", root.name, e)
         return count
