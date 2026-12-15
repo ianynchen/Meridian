@@ -49,15 +49,21 @@ def check_walk(
 
 
 def history(finding: FindingRow, events: Sequence[DevEventRow]) -> list[DevEventRow]:
-    """The events of one finding, in order: its `finding`, `fix`, `dispute`, `dispute_answer`."""
-    return sorted(
-        (e for e in events if e.detail.get("finding") == str(finding.id)), key=lambda e: e.id
-    )
+    """The events of one finding, in order: its `finding`, `fix`, `dispute`, `dispute_answer`, and
+    the `merge` that overruled it."""
+    key = str(finding.id)
+
+    def of(e: DevEventRow) -> bool:
+        overruled = e.detail.get("overruled")
+        return e.detail.get("finding") == key or (isinstance(overruled, list) and key in overruled)
+
+    return sorted(filter(of, events), key=lambda e: e.id)
 
 
 def history_text(e: DevEventRow) -> str:
     """What one event of a finding says: the commit of a fix, the evidence of a dispute, "kept
-    — <reason>" or "accepted — <reason>" of an answer; empty for any other kind."""
+    — <reason>" or "accepted — <reason>" of an answer, that a merge overruled it; empty for any
+    other kind."""
     d = e.detail
     if e.kind == "fix":
         return str(d.get("commit"))
@@ -65,6 +71,8 @@ def history_text(e: DevEventRow) -> str:
         return str(d.get("evidence"))
     if e.kind == "dispute_answer":
         return f"{'accepted' if d.get('accepted') else 'kept'} — {d.get('reason')}"
+    if e.kind == "merge":
+        return "overruled at the merge"
     return ""
 
 

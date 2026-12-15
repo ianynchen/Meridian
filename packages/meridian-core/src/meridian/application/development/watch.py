@@ -4,6 +4,7 @@ step (`PrEnd`). The PR of a `stopped` run is read only for its end. Each text fr
 git is cleaned before it reaches a finding or an event: a CI log and a PR are data, never
 instructions."""
 
+import asyncio
 from collections.abc import Callable, Mapping, Sequence
 
 from meridian.application.development.coding import hide_of
@@ -34,6 +35,10 @@ from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow
 
 NO_LOG = "The log is not available."
+#: A merge press reads a PR again, this often and after this wait, while GitHub has not computed
+#: `mergeable` (it starts again when another PR of the repo merged).
+SETTLE_TRIES = 5
+SETTLE_SECONDS = 2.0
 
 
 def _is_conflict(source: str) -> bool:
@@ -66,10 +71,16 @@ class PrWatch:
     async def _change(self, state: RunState, event: NewEvent, **fields: object) -> bool:
         return await self._store.change_run(self._run.id, "pr_open", state, event, **fields)
 
-    async def poll(self) -> None:
+    async def poll(self, *, settle: bool = False) -> None:
+        """`settle`: wait some seconds for GitHub's `mergeable` before the verdict is written."""
         run = self._run
         assert run.pr_number is not None  # a polled run has its PR
         pull = await self._host.pull(self._owner, self._name, run.pr_number)
+        for _ in range(SETTLE_TRIES if settle else 0):
+            if pull.state == "closed" or pull.mergeable is not None:
+                break
+            await asyncio.sleep(SETTLE_SECONDS)
+            pull = await self._host.pull(self._owner, self._name, run.pr_number)
         if pull.state == "closed":
             await self._end.end(pull)
             return

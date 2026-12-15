@@ -8,7 +8,8 @@ with no task behind it: the final write is tried again until it lands, and a sto
 a start (`start`) makes each active run `interrupted`. A `coding` run ends `coded`; a `coded`
 run takes a slot again as `review`, and the review loop takes it to an open PR. The poll watches
 each open PR (`PrWatch`): its verdict, and its end (`PrEnd`) when it is merged or closed; then it
-starts the next wave. One lock (`_prs`) keeps the taker off a run whose PR is polled.
+starts the next wave. A press of the owner on a PR (merge, close) changes GitHub, then runs the
+same end step. One lock (`_prs`) keeps the taker off a run whose PR is polled or pressed.
 """
 
 import asyncio
@@ -16,7 +17,7 @@ import contextlib
 import hashlib
 import logging
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -27,6 +28,19 @@ from binnacle_core import Actor
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
 from meridian.application.authoring import AuthoringService
+from meridian.application.development.actions import (
+    MOVED,
+    NO_RETRY,
+    NOTE_CHARS,
+    REASON_CHARS,
+    Actions,
+    Button,
+    actions,
+    merge_refusal,
+    owner_text,
+    refusal,
+    retried,
+)
 from meridian.application.development.coding import (
     CodingRun,
     Job,
@@ -45,7 +59,9 @@ from meridian.application.development.ports import (
     DevQueueRow,
     DevRunRow,
     FindingState,
+    MergeRefused,
     NewEvent,
+    NewFinding,
     NewRun,
     RunState,
     Severity,
@@ -69,14 +85,17 @@ from meridian.application.development.readiness import (
 )
 from meridian.application.development.report import clean
 from meridian.application.development.settings import DevelopmentSettings
+from meridian.application.development.verdict import counted
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel.queue import INTEGRATION, Tier
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.identity import coder
 from meridian.application.ports import RepoRow, TicketLinkRow
+from meridian.application.systems.git import GitError
 from meridian.application.systems.service import Tag
 from meridian.application.tickets.model import TrackerSettings
+from meridian.application.tickets.ports import TrackerError
 from meridian.application.tickets.service import NO_QUEUE, OUT_OF_DATE, QueueRead, TicketService
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, ReviewItem
@@ -103,12 +122,6 @@ class DevelopmentRefused(Exception):
 
 class DevelopmentLocked(Exception):
     """Another process holds the development lock of the store."""
-
-
-@dataclass(frozen=True)
-class Button:
-    on: bool
-    why: str | None
 
 
 @dataclass(frozen=True)
@@ -248,6 +261,11 @@ class WorkOrderView:
     gate: Mapping[str, object] | None
     gate_sha: str | None
     events: tuple[EventView, ...]
+    actions: Actions
+    ticket_number: str | None
+    ticket_url: str | None
+    ticket_error: str | None  # of the `merged` or `closed` event
+    changed: int | None  # the plan's latest ratified revision, when the work order differs there
 
 
 _RANK = {"important": 0, "nit": 1, "pre_existing": 2}
@@ -306,8 +324,8 @@ class DevelopmentService:
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
         self._pausing = asyncio.Lock()  # a pause never lands between a poll's check and start
-        # held by each call of the taker, each poll of one PR and each stop of `_left`; never
-        # over an agent session
+        # held by each call of the taker, each poll of one PR, each press on a PR and each stop of
+        # `_left`; never over an agent session
         self._prs = asyncio.Lock()
         self._release: Callable[[], Awaitable[None]] | None = None  # of the development lock
 
@@ -368,18 +386,15 @@ class DevelopmentService:
 
     async def work_order(self, tdd_id: UUID, work_order: str) -> WorkOrderView | None:
         """The newest run of `work_order` among the runs of the TDD; None when it has none."""
-        runs = [r for r in await self._store.dev_runs(tdd_id) if r.work_order == work_order]
-        if not runs:
+        if (run := await self._newest(tdd_id, work_order)) is None:
             return None
-        run = max(runs, key=lambda r: r.created_at)
         events = await self._store.dev_events(run.id)
         found = await self._store.findings(run.id)
         read = await self._tickets.read(run.tdd_id)
-        repo = (
-            next((r.name for r in read.found[1] if r.id == run.repo_id), "")
-            if read and read.found
-            else ""
-        )
+        repo = _find_repo(read, run)
+        ticket = None if read is None else _ticket(read, run)
+        ended = next((e for e in reversed(events) if e.kind in _ENDED), None)
+        ticket_error = None if ended is None else ended.detail.get("ticket_error")
         head = run.head_sha
         last = {k: next((e for e in reversed(events) if e.kind == k), None) for k in ("gate",)}
         ci = next((e for e in reversed(events) if e.kind == "ci" and e.sha == head), None)
@@ -428,7 +443,8 @@ class DevelopmentService:
         calls = run.report.get("calls") if isinstance(run.report, dict) else None
         return WorkOrderView(
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
-            state=run.state, tag=tag(run), repo=repo, branch=run.branch, pr_url=pr,
+            state=run.state, tag=tag(run), repo="" if repo is None else repo.name,
+            branch=run.branch, pr_url=pr,
             pr_number=run.pr_number, head_sha=head, base_sha=run.base_sha,
             ci=None if ci is None else str(ci.detail.get("result")),
             tier_start=run.tier_start, tier_now=run.tier_now,
@@ -454,7 +470,18 @@ class DevelopmentService:
                 EventView(e.at, e.actor, e.kind, e.sha, e.detail)
                 for e in sorted(events, key=lambda e: e.id, reverse=True)
             ),
+            actions=await self._can(run, read),
+            ticket_number=None if ticket is None else ticket.number,
+            ticket_url=None if ticket is None else ticket.url,
+            ticket_error=None if ticket_error is None else str(ticket_error),
+            changed=None if run.state in _ENDED else await self._tickets.changed_since(
+                run.plan_id, run.work_order, run.plan_revision_id
+            ),
         )  # fmt: skip
+
+    async def _newest(self, tdd_id: UUID, work_order: str) -> DevRunRow | None:
+        runs = [r for r in await self._store.dev_runs(tdd_id) if r.work_order == work_order]
+        return max(runs, key=lambda r: r.created_at, default=None)
 
     async def has_run(self, tdd_id: UUID, plan_id: UUID, work_order: str) -> bool:
         """A run of the work order that is not `merged` or `closed` (the tier is then fixed)."""
@@ -493,6 +520,8 @@ class DevelopmentService:
         gap = None if run is None else run.gap_thread_id
         if gap is not None and not await self._open(gap):
             shown = replace(shown, why=GAP_CLOSED)
+        if order is None and run is not None and run.state == "closed":
+            shown = replace(shown, why=None)  # outside the queue: no wave waits for its ticket
         again = None
         if run is not None and run.state in _AGAIN:
             why = await self._again_reason(read, run, paused)
@@ -568,6 +597,157 @@ class DevelopmentService:
         if not changed:
             raise DevelopmentRefused("The run changed: read the page again")
         self._fill_soon()
+
+    # -- the presses on an open PR
+
+    async def merge(
+        self, tdd_id: UUID, work_order: str, *, sha: str, overrule: bool, actor: Actor
+    ) -> None:
+        """Squash-merge the PR at `sha`, the head that the page showed, after one fresh poll; then
+        its end step. With `overrule`, each finding that the verdict counts becomes `overruled`.
+        Returns also when the PR was merged or closed on GitHub before. Raises `LookupError` for
+        an unknown work order and `DevelopmentRefused` with the reason."""
+        async with self._prs:
+            run, read, job = await self._pressed(tdd_id, work_order)
+            if run.state != "pr_open" and (why := refusal(run, (await self._can(run, read)).merge)):
+                raise DevelopmentRefused(why)
+            with _refused(run, job):
+                await self._watch(run, read, job, settle=True)
+            now = await self._store.dev_run(run.id)
+            assert now is not None  # a run is never deleted
+            if now.state not in _ENDED:
+                can = await self._can(now, read)
+                if why := merge_refusal(now, can.merge, sha=sha, overrule=overrule):
+                    raise DevelopmentRefused(why)
+                await self._merge_pull(now, read, job, actor)
+        self._advance_soon(tdd_id)
+
+    async def _merge_pull(
+        self, run: DevRunRow, read: QueueRead | None, job: Job, actor: Actor
+    ) -> None:
+        with _refused(run, job):
+            host, place = self._place(run, read)
+        overruled = [f.id for f in await self._store.findings(run.id) if counted(f)]
+        detail = {
+            "overruled": [str(i) for i in overruled],
+            "reasons": [r["text"] for r in run.verdict_reasons],
+        }
+        event: NewEvent | None = NewEvent(actor.as_str(), "merge", run.head_sha, detail)
+        assert run.head_sha is not None  # a run with a PR has its head
+        try:
+            await host.merge_pull(*place, sha=run.head_sha)
+        except (MergeRefused, TrackerError) as error:
+            merged = False
+            with contextlib.suppress(TrackerError):
+                merged = (await host.pull(*place)).merged
+            if not merged:
+                if isinstance(error, MergeRefused) and error.moved:
+                    raise DevelopmentRefused(MOVED) from error
+                raise DevelopmentRefused(_said(error, run, job)) from error
+            if isinstance(error, MergeRefused):  # another person merged it, not this press
+                event, overruled = None, []
+        await self._end_pr(run, read, job, event, overruled)
+
+    async def add_note(self, tdd_id: UUID, work_order: str, text: str, actor: Actor) -> None:
+        """The owner's words as a finding on the PR, and one fix round for it, also past the cap.
+        Raises `ValueError` for a blank or too long text, else as `merge` does."""
+        text = owner_text(text, NOTE_CHARS)
+        async with self._prs:
+            run, read, job = await self._pressed(tdd_id, work_order)
+            if why := refusal(run, (await self._can(run, read)).note):
+                raise DevelopmentRefused(why)
+            await self._store.add_findings(
+                run.id, [NewFinding("owner", "important", text)], round=run.rounds_post,
+                sha=run.head_sha, actor=actor.as_str(), stage="pr",
+            )  # fmt: skip
+            await self._store.ask_round(run.id, None)
+        if run.state == "pr_open" and not self._closed.is_set():
+            self._spawn(self._judge(run, read, job))
+
+    async def _judge(self, run: DevRunRow, read: QueueRead | None, job: Job) -> None:
+        """One poll of the PR, so that the verdict counts the note and the taker can start."""
+        await self._poll_pr(run, read, job)
+        await self._fill()
+
+    async def retry(self, tdd_id: UUID, work_order: str, actor: Actor) -> None:
+        """One more fix round for a conflict or red checks that the agent left; a finding of such a
+        check that it disputed is open again. Raises as `merge` does."""
+        async with self._prs:
+            run, read, _ = await self._pressed(tdd_id, work_order)
+            can = await self._can(run, read)
+            if can.retry is None:
+                raise DevelopmentRefused(refusal(run, can.merge) or NO_RETRY)
+            for f in await self._store.findings(run.id):
+                if f.state == "disputed" and retried(f.source):
+                    await self._store.set_finding(f.id, "open")
+            await self._store.ask_round(run.id, NewEvent(actor.as_str(), "again", run.head_sha))
+        self._fill_soon()
+
+    async def close_pr(self, tdd_id: UUID, work_order: str, reason: str, actor: Actor) -> None:
+        """Close the PR with `reason` on it and on the ticket, then its end step; a PR that was
+        merged or closed on GitHub before only gets its end step. Raises as `add_note` does."""
+        reason = owner_text(reason, REASON_CHARS)
+        async with self._prs:
+            run, read, job = await self._pressed(tdd_id, work_order)
+            if why := refusal(run, (await self._can(run, read)).close):
+                raise DevelopmentRefused(why)
+            event = None
+            with _refused(run, job):
+                host, place = self._place(run, read)
+                if (await host.pull(*place)).state == "open":
+                    await host.add_comment(*place, f"Closed in Meridian: {reason}")
+                    await host.close_pull(*place)
+                    event = NewEvent(actor.as_str(), "close", run.head_sha, {"reason": reason})
+            await self._end_pr(run, read, job, event)
+        self._advance_soon(tdd_id)
+
+    async def _pressed(
+        self, tdd_id: UUID, work_order: str
+    ) -> tuple[DevRunRow, QueueRead | None, Job]:
+        """What a press starts from; the caller holds `_prs`."""
+        if (run := await self._newest(tdd_id, work_order)) is None:
+            raise LookupError(f"no run of {work_order}")
+        if (job := self._job) is None:
+            raise DevelopmentRefused(NOT_SET_UP)
+        return run, await self._tickets.read(tdd_id), job
+
+    async def _can(self, run: DevRunRow, read: QueueRead | None) -> Actions:
+        repo = _find_repo(read, run)
+        return actions(
+            run,
+            fix_due=await self._store.fix_due(run.id),
+            has_ci=None if repo is None else repo.has_ci,
+        )
+
+    def _place(
+        self, run: DevRunRow, read: QueueRead | None
+    ) -> tuple[CodeHost, tuple[str, str, int]]:
+        """The host of the PR of `run`, and its owner, repo and number there."""
+        assert run.pr_number is not None  # a button is on only with a PR
+        repo = _repo_of(read, run)
+        return self._host_of(repo), (*repo_path(repo.url), run.pr_number)
+
+    async def _end_pr(
+        self, run: DevRunRow, read: QueueRead | None, job: Job, event: NewEvent | None,
+        overruled: Sequence[UUID] = (),
+    ) -> None:  # fmt: skip
+        """GitHub merged or closed the PR: the owner's `event`, the overruled findings, the end
+        step. It never raises, as the press is done on GitHub: the next poll runs the end step."""
+        try:
+            if event is not None:
+                await self._store.add_event(run.id, event)
+            for finding_id in overruled:
+                await self._store.set_finding(finding_id, "overruled")
+            host, place = self._place(run, read)
+            pull = await host.pull(*place)
+            if pull.state == "closed":  # a late read gives it still open
+                await self._end_of(run, read, job).end(pull)
+        except Exception:
+            logger.exception("run %s: its PR ended, the end step waits for the next poll", run.id)
+
+    def _advance_soon(self, tdd_id: UUID) -> None:
+        if not self._closed.is_set():
+            self._spawn(self._advance(tdd_id))
 
     # -- serve
 
@@ -695,8 +875,7 @@ class DevelopmentService:
             logger.warning("run %s: the PR comment cannot be posted: %s", run.id, first_line(error))
 
     async def _watch_all(self, queues: Sequence[DevQueueRow]) -> None:
-        """One `PrWatch` poll of each PR of each started queue, each in its own `try` and under
-        the lock. The run is read again there: a press or the taker may have changed it."""
+        """One `PrWatch` poll of each PR of each started queue, each in its own `try`."""
         if (job := self._job) is None:
             return
         for queue in queues:
@@ -712,22 +891,28 @@ class DevelopmentService:
                 continue
             for run in polled:
                 try:
-                    async with self._prs:
-                        now = await self._store.dev_run(run.id)
-                        if now is not None and _polled(now):
-                            await self._watch(now, read, job)
+                    await self._poll_pr(run, read, job)
                 except Exception as error:  # noqa: BLE001 - the next poll tries again
                     logger.warning(
                         "the PR of run %s cannot be polled: %s", run.id, first_line(error)
                     )
 
-    async def _watch(self, run: DevRunRow, read: QueueRead | None, job: Job) -> None:
+    async def _poll_pr(self, run: DevRunRow, read: QueueRead | None, job: Job) -> None:
+        """One poll of the PR of `run` under the lock. The run is read again there: a press or the
+        taker may have changed it."""
+        async with self._prs:
+            now = await self._store.dev_run(run.id)
+            if now is not None and _polled(now):
+                await self._watch(now, read, job)
+
+    async def _watch(
+        self, run: DevRunRow, read: QueueRead | None, job: Job, *, settle: bool = False
+    ) -> None:
         """One poll of the PR of `run`, as it is now; the caller holds `_prs`."""
         if run.pr_number is None:
             logger.warning("run %s is pr_open with no PR number: its PR is not polled", run.id)
             return
         repo = _repo_of(read, run)
-        assert read is not None  # it gave the repo
         host = self._host_of(repo)
         proof = self._proofs.get(run.id)
         if run.state == "stopped":  # read only for its end: no verdict
@@ -736,10 +921,14 @@ class DevelopmentService:
             coding = CodingRun(self._store, self._authoring, self._declaration, run, repo, job)
             proof = self._proofs[run.id] = refs((await coding.read_brief()).order, "proof")
         link = await self._link(run)
-        end = PrEnd(self._store, job.workspaces, self._tickets, run, _ticket(read, run))
+        end = self._end_of(run, read, job)
         await PrWatch(
             self._store, host, job.workspaces, run, repo, proof=proof, link=link, end=end
-        ).poll()
+        ).poll(settle=settle)
+
+    def _end_of(self, run: DevRunRow, read: QueueRead | None, job: Job) -> PrEnd:
+        ticket = None if read is None else _ticket(read, run)
+        return PrEnd(self._store, job.workspaces, self._tickets, run, ticket)
 
     def _host_of(self, repo: RepoRow) -> CodeHost:
         name = ssh_host(repo.url) or repo.url
@@ -1127,10 +1316,26 @@ def _polled(run: DevRunRow) -> bool:
     return run.state == "pr_open" or (run.state == "stopped" and run.pr_number is not None)
 
 
-def _repo_of(read: QueueRead | None, run: DevRunRow) -> RepoRow:
+def _said(error: BaseException, run: DevRunRow, job: Job) -> str:
+    return clean(str(error), hide_of(job.workspaces.folder(run.id)))
+
+
+@contextlib.contextmanager
+def _refused(run: DevRunRow, job: Job) -> Iterator[None]:
+    """A press that GitHub, git or the repo's place stops is refused with the error's line."""
+    try:
+        yield
+    except (TrackerError, GitError, LookupError) as error:
+        raise DevelopmentRefused(_said(error, run, job)) from error
+
+
+def _find_repo(read: QueueRead | None, run: DevRunRow) -> RepoRow | None:
     repos = read.found[1] if read and read.found else ()
-    repo = next((r for r in repos if r.id == run.repo_id), None)
-    if repo is None:
+    return next((r for r in repos if r.id == run.repo_id), None)
+
+
+def _repo_of(read: QueueRead | None, run: DevRunRow) -> RepoRow:
+    if (repo := _find_repo(read, run)) is None:
         raise LookupError("The repo of the run is not in its system now.")
     return repo
 

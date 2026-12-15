@@ -68,10 +68,14 @@ class Host:
     contexts: dict[str, str] = field(default_factory=dict)
     comment_gone: bool = False
     status_fails: bool = False
+    unsettled: int = 0  # this many reads give `mergeable` null first
     calls: list[tuple[Any, ...]] = field(default_factory=list)
 
     async def pull(self, owner: str, repo: str, number: int) -> PullState:
         self.calls.append(("pull", owner, repo, number))
+        if self.unsettled:
+            self.unsettled -= 1
+            return replace(self.pull_state, mergeable=None, mergeable_state="unknown")
         return self.pull_state
 
     async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
@@ -135,9 +139,9 @@ class World:
             proof=["SC-1"], link=LINK, end=end,
         )  # fmt: skip
 
-    async def poll(self) -> DevRunRow:
+    async def poll(self, *, settle: bool = False) -> DevRunRow:
         """A new watch on the run as stored, as the service builds it on each poll."""
-        await self.watch(await self.run()).poll()
+        await self.watch(await self.run()).poll(settle=settle)
         return await self.run()
 
     def set_pull(self, **changes: Any) -> None:
@@ -239,6 +243,26 @@ async def test_mergeable_null_waits(
     run = await world.poll()
     assert merges == []
     assert run.verdict == "checking"
+
+
+@pytest.mark.parametrize(
+    ("settle", "unsettled", "reads", "verdict"),
+    [
+        (True, 2, 3, "passes"),
+        (True, 99, 6, "checking"),
+        (False, 2, 1, "checking"),
+    ],
+)
+async def test_mergeable_null_is_read_again(
+    world: World, monkeypatch: pytest.MonkeyPatch, settle: bool, unsettled: int, reads: int,
+    verdict: str,
+) -> None:  # fmt: skip
+    monkeypatch.setattr("meridian.application.development.watch.SETTLE_SECONDS", 0)
+    world.host.unsettled = unsettled
+    run = await world.poll(settle=settle)
+    assert len(world.host.named("pull")) == reads
+    assert run.verdict == verdict
+    assert len(await world.events("verdict")) == 1  # none was written before the last read
 
 
 async def test_red_ci_raises_one_finding_per_failed_job_with_its_log_tail(world: World) -> None:

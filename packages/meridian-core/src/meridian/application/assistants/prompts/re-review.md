@@ -1,8 +1,8 @@
 ---
 description: The prompt of a scoped re-review after a fix round, before or after the pull request. A fresh reviewer judges each open reviewer finding and looks for new defects that the fix diff causes.
-version: 1
-updated: 2026-12-09
-hash: c9cad654f9c5
+version: 2
+updated: 2026-12-15
+hash: e49be8470735
 ---
 # A scoped re-review
 
@@ -59,7 +59,8 @@ $report
 
 1. For each finding, give `id`, `verdict` and `note`:
    - `addressed`: the defect of the scenario no longer exists at the new head. "Attempted" is
-     not addressed: the specific defect must no longer exist.
+     not addressed: the specific defect must no longer exist. A finding of source `owner` is a
+     request of the owner: it is `addressed` when the new head does what it asks.
    - `not_addressed`: the scenario still gives the wrong result, or the fix only moved it.
    - `note`: one line, with the `path:line` that shows it.
 2. In `new`, give each new defect that the fix diff causes, with the same fields and proof as a
