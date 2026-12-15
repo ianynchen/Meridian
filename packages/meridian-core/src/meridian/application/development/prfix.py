@@ -178,8 +178,9 @@ class PrFixLoop:
                 del fields["verdict_sha"]  # the new head is unjudged: it is not due anyway
             else:  # the owner pushed meanwhile: the next round starts from the PR head
                 event = NewEvent("meridian", "push", head, {"rejected": True})
-                if self._n > CAP:
-                    fields["asked"] = True  # the take cleared it: what is open gets that round
+                # the take cleared the ask; a note of the last round under the cap has none
+                if self._n > CAP or self._n == CAP and any(f.source == "owner" for f in due):
+                    fields["asked"] = True  # what is open gets that round
         if in_pr:
             for fid in self._closing:
                 await self._store.set_finding(fid, "fixed", closed_sha=head)

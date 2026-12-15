@@ -2120,8 +2120,8 @@ after "Resume development".
   the conflict" again when the page shows it.
 - A round after the cap that fails (low). Example: the agent gives no answer in round 6, or GitHub
   cannot be reached at its push. Your note stays open, but no new round starts. The same holds for
-  round 5, the last one under the cap, also when your own push refuses its push. Add a new note, or
-  press the "Fix …" or "Resolve …" button when the page shows one.
+  round 5, the last one under the cap. Add a new note, or press the "Fix …" or "Resolve …" button
+  when the page shows one. A push that yours refuses is different: the note gets its next round.
 - A press while development is paused. The page says, for example, "The agent fixes the CI first.", but
   no round starts. Press "Resume development" on the Plans page.
 - A lost record of an overrule (low). Example: the network fails during the merge and also at the read

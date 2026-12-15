@@ -698,9 +698,9 @@ async def test_a_round_closes_its_findings_only_with_its_push(world: World, ends
 
 @pytest.mark.parametrize(
     ("ends", "rounds", "asked"),
-    [("rejected", 5, True), ("rejected", 3, False), ("failed", 5, False)],
+    [("rejected", 5, True), ("rejected", 4, True), ("rejected", 3, False), ("failed", 5, False)],
 )
-async def test_only_a_rejected_push_past_the_cap_asks_again(
+async def test_only_a_rejected_push_at_the_cap_asks_again(
     world: World, ends: str, rounds: int, asked: bool
 ) -> None:
     run = await world.run()

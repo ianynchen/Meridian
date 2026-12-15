@@ -700,7 +700,8 @@ The parts of a run. Each part has one input and one output:
     - **`asked`** (migration 0045, a column of `dev_run`). A note and a retry set it. An asked run with
       `has_issues` on its head is due for a fix round also past the cap. `take_waiting` clears it when
       it takes the run for `fixing`, so one ask gives one round. A round past the cap that a rejected push
-      or a restart ended is `asked` again.
+      or a restart ended is `asked` again; so is the last round under the cap when a rejected push ended
+      it and it had an owner's note.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).
