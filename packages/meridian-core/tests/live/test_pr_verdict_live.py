@@ -2,15 +2,17 @@
 
 The owner runs it (docs/RUNBOOK.md, "The live test of the verdict"). It proves the GitHub side
 for real: `GitHubPulls` (the PR, the Actions runs, the failed jobs, the job log through its 302
-redirect, the commit statuses, the PR comment) and `PrWatch`'s verdict on top of it, and the end of a run whose PR is merged on GitHub. The git side
-of `PrWatch` (follow, merge the base, push) is proven with real git in the integration tests, so
-this test uses no git and no SSH: it writes the branch through the REST API.
+redirect, the commit statuses, the PR comment, the merge and the close) and `PrWatch`'s verdict on
+top of it, and the end of a run whose PR is merged or closed. The git side of `PrWatch` (follow,
+merge the base, push) is proven with real git in the integration tests, so this test uses no git and
+no SSH: it writes the branch through the REST API.
 
 The test repo has one workflow on `pull_request` that fails when a file `FAIL` is at the repo
-root and passes otherwise. PR A gets a harmless file: it waits for `passes`, merges the PR through the REST API and
-expects the run to end `merged`. PR B (from the head of the default branch after that merge) gets a
-harmless file, then `FAIL`: it waits for `has_issues`. PR B is closed, never merged (`FAIL` must
-never reach the default branch), and both branches are deleted.
+root and passes otherwise; it allows squash merges. PR A gets two harmless commits: it waits for
+`passes`, sees a merge at the first commit refused, merges at the head with `merge_pull` and expects
+the run to end `merged`. PR B (from the head of the default branch after that merge) gets a harmless
+file, then `FAIL`: it waits for `has_issues`. PR B is closed with `close_pull`, never merged (`FAIL`
+must never reach the default branch), and its run ends `closed`. Both branches are deleted.
 
 The environment (it needs no `MERIDIAN_RUN_AGENT_LIVE`; it calls no model):
   MERIDIAN_LIVE_GITHUB_REPO   `owner/name` of the private test repo
@@ -41,7 +43,7 @@ from test_development_store import make_tdd, new_run
 from meridian.adapters.integrations.github import API_VERSION
 from meridian.adapters.integrations.github_pulls import GitHubPulls
 from meridian.adapters.store import MeridianStore
-from meridian.application.development.ports import DevRunRow, NewEvent
+from meridian.application.development.ports import DevRunRow, MergeRefused, NewEvent, RunState
 from meridian.application.development.prend import PrEnd
 from meridian.application.development.verdict import MARK, OWN_STATUS
 from meridian.application.development.watch import NO_LOG, PrWatch
@@ -57,8 +59,8 @@ API = "https://api.github.com"
 LINK = "https://meridian.test/projects/live/plans"
 STEP_SECONDS = 600
 POLL_SECONDS = 10
-MERGE_TRIES = 12  # x 5 s: up to 60 s for GitHub to report the merge
-MERGE_WAIT_SECONDS = 5
+END_TRIES = 12  # x 5 s: up to 60 s for GitHub to report the merge or the close
+END_WAIT_SECONDS = 5
 
 pytestmark = [
     pytest.mark.skipif(
@@ -167,6 +169,7 @@ class Case:
         assert await self.store.change_run(
             made.id, "waiting", "pr_open", opened, base_sha=base, head_sha=first,
             pr_number=self.number, pr_url=self.pr.url, report={"tests": []},
+            pr_review_sha=first,  # reviewed: without it the verdict waits for the PR review
         )  # fmt: skip
         return first
 
@@ -207,6 +210,17 @@ class Case:
                 )
             await asyncio.sleep(POLL_SECONDS)
 
+    async def end(self, state: RunState) -> DevRunRow:
+        """Poll until the run has the end `state`: GitHub may report the PR open for a moment."""
+        for _ in range(END_TRIES):
+            run = await self.poll()
+            if run.state != "pr_open":
+                break
+            await asyncio.sleep(END_WAIT_SECONDS)
+        assert run.state == state and run.ended_at is not None
+        assert state in [e.kind for e in await self.store.dev_events(self.run_id)]
+        return run
+
     async def comments(self) -> list[dict[str, Any]]:
         got = await self.gh.call(
             "GET", f"/issues/{self.number}/comments", params={"per_page": "100"}
@@ -214,7 +228,8 @@ class Case:
         return [c for c in got if str(c["body"]).startswith(MARK)]
 
     async def clean_up(self, close: bool) -> None:
-        """Close the PR (PR B) and delete the branch; one error must not stop the other."""
+        """Close the PR (PR B, when the test stopped before its own close) and delete the branch;
+        one error must not stop the other."""
         log = logging.getLogger(__name__)
         if close and self.number is not None:
             try:
@@ -240,27 +255,27 @@ async def test_the_verdict_on_a_real_pr(
     a = Case(live_store, gh, pulls, tmp_path / "work-a", default)
     b = Case(live_store, gh, pulls, tmp_path / "work-b", default)
     try:
-        # PR A, 1. a passing commit: passes, the status `meridian/review` is success, one comment
+        # PR A, 1. two passing commits: passes, the status `meridian/review` is success, one comment
         first = await a.open("a", stamp)
-        run = await a.settle(first)
+        head = await gh.put_file(a.branch, f"live/{a.branch}-2.txt", "a second harmless change\n")
+        run = await a.settle(head)
         assert (run.verdict, run.verdict_reasons) == ("passes", [])
-        assert (await pulls.statuses(a.owner, a.name, first)).get(OWN_STATUS) == "success"
+        assert (await pulls.statuses(a.owner, a.name, head)).get(OWN_STATUS) == "success"
         assert run.verdict_comment_id is not None
         assert [c["id"] for c in await a.comments()] == [run.verdict_comment_id]
 
-        # PR A, 2. merge it on GitHub: the next polls end the run as `merged`
-        await gh.call(
-            "PUT", f"/pulls/{a.number}/merge", json={"merge_method": "merge", "sha": first}
-        )
-        for _ in range(MERGE_TRIES):  # GitHub may report the PR open for a moment
-            run = await a.poll()
-            if run.state == "merged":
-                break
-            await asyncio.sleep(MERGE_WAIT_SECONDS)
-        assert run.state == "merged"
+        # PR A, 2. a merge at its first commit, which is not the head, is refused and merges nothing
+        assert a.number is not None
+        with pytest.raises(MergeRefused) as refused:
+            await pulls.merge_pull(a.owner, a.name, a.number, sha=first)
+        assert refused.value.moved
+        assert not (await pulls.pull(a.owner, a.name, a.number)).merged
+
+        # PR A, 3. merge it at its head: the next polls end the run as `merged`
+        await pulls.merge_pull(a.owner, a.name, a.number, sha=head)
+        run = await a.end("merged")
         assert run.merged_by is not None and run.merged_by.startswith("github:")
-        assert run.merged_at is not None and run.ended_at is not None
-        assert "merged" in [e.kind for e in await live_store.dev_events(a.run_id)]
+        assert run.merged_at is not None
 
         # PR B, from the default branch after the merge: a harmless commit passes; then a commit
         # that fails CI: has_issues with the CI reason, a CI finding with its log tail, and the
@@ -286,6 +301,12 @@ async def test_the_verdict_on_a_real_pr(
         [comment] = await b.comments()
         assert comment["id"] == comment_id and "has issues" in str(comment["body"])
         assert (await pulls.statuses(b.owner, b.name, second)).get(OWN_STATUS) == "failure"
+
+        # PR B is closed, not merged: the next polls end the run as `closed`
+        assert b.number is not None
+        await pulls.close_pull(b.owner, b.name, b.number)
+        run = await b.end("closed")
+        assert run.merged_at is None and run.merged_by is None
     finally:
         await b.clean_up(close=True)  # PR B is closed, never merged
         await a.clean_up(close=False)  # PR A is merged; its branch is deleted if it still exists
