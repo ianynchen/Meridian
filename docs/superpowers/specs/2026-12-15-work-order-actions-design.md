@@ -94,7 +94,10 @@ Under the lock:
 
 1. The newest run of the work order is read. Not `pr_open`: refused (see "When a button is off").
 2. **Fresh checks:** one full poll of the PR (head, conflict, CI, findings, verdict). When it finds
-   the PR merged or closed, the end step ran: the answer is the view.
+   the PR merged or closed, the end step ran: the answer is the view. After another PR of the same
+   repo merged, GitHub computes `mergeable` again and first answers `null`: the press then reads
+   the PR again every 2 s, at most 5 times, before the verdict is written. Still `null`: the
+   verdict is `checking`, as in a poll.
 3. The run is read again. Refused when:
    - the head is not `sha`: "The PR changed after you opened this page. Read it again.";
    - the button rule says no (below);
@@ -194,10 +197,17 @@ its ticket".
 
 `WorkOrderOut` gets: `merge`, `note`, `close` (each a button with `on` and `why`, or null when not
 shown), `ticket` (number and url, or null), `ticket_error` (of the `merged` or `closed` event, or
-null: "The ticket was not updated: <error>. Close it by hand."), and `changed` (the number of the
+null), and `changed` (the number of the
 plan's latest ratified revision when this work order's own item differs from the run's revision,
 else null: "The work order changed (plan revision 4)."). The ticket service already compares an
 item between two revisions; the same comparison is used.
+
+The text of a ticket error: after a merge "The ticket was not closed: <error>. Close it by hand.";
+after a close "The ticket did not get the comment: <error>. Close the ticket when the work is
+merged in another PR."
+
+The page reads again every 60 s until the run is `merged` or `closed` (today: not in `pr_open`
+without a due brief), because a note, a verdict or a merge on GitHub changes it in the background.
 
 The overruled findings show "overruled" (the tag exists) with the `merge` event in their history.
 
@@ -214,7 +224,8 @@ the text in an alert at the buttons and keeps what the owner typed.
 - The end step: merged and closed; with no ticket; with a ticket already done; with a ticket error;
   a stop before the state change, then a second run of the step.
 - Merge: each refusal; a moved head; CI that turned red after the page read; `overrule` false with
-  issues; the overruled rows and the event; the taker cannot take the run during the press; the
+  issues; `mergeable` null at first and
+  then true; the overruled rows and the event; the taker cannot take the run during the press; the
   last merge of a wave starts the next wave; a paused queue starts nothing.
 - The same end for a merge and a close done on GitHub, also for a `stopped` run with a PR.
 - Notes: a note on a `passes` PR starts a round; a note at the cap gives one round and not two; the
