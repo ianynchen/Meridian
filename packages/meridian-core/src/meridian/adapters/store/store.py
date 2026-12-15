@@ -1606,14 +1606,17 @@ class MeridianStore:
                     f" state = CASE WHEN {keep} THEN 'pr_open' ELSE 'interrupted' END,"
                     f" stop_reason = CASE WHEN {keep} THEN stop_reason ELSE %s END,"
                     f" ended_at = CASE WHEN {keep} THEN ended_at ELSE now() END,"
-                    # the take cleared the ask of a round past the cap: without it, no round is due
+                    # the take cleared the ask: without it, no round past the cap is due, also not
+                    # for a note of the last round under it
                     " asked = asked OR state = 'fixing' AND pr_number IS NOT NULL"
-                    " AND rounds_post > %s"
+                    " AND (rounds_post > %s OR rounds_post = %s AND EXISTS (SELECT 1"
+                    " FROM {s}.dev_finding f WHERE f.run_id = dev_run.id AND f.source = 'owner'"
+                    " AND f.state = 'open'))"
                     " WHERE state = ANY(%s) RETURNING id)"
                     " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
                     " SELECT id, 'meridian', 'interrupted', %s FROM moved"
                 ),
-                (reason, CAP, list(ACTIVE), Jsonb({"reason": reason})),
+                (reason, CAP, CAP, list(ACTIVE), Jsonb({"reason": reason})),
             )
             return cur.rowcount
 

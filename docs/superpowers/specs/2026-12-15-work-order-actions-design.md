@@ -165,7 +165,8 @@ says the rule.
   it.
 - **After the cap.** A note asks for one round: it sets `dev_run.asked` (migration 0045). An asked
   run with `has_issues` on its head is due also at the cap, and the taker clears `asked` as it takes
-  the run. So one ask gives at most one round past the cap, and that round takes each open finding.
+  the run. So one ask gives at most one round past the cap, and that round takes each open finding. A
+  round that the owner's own push or a restart ended does not use up the ask: the run is asked again.
   It counts in `rounds_post` (the page shows "after it 6 of 5"); the agent's prompt gets the round
   as its own limit ("round 6 of 6").
 - **The end of a note.** The scoped re-review of a round also gets the open notes, so "addressed"
@@ -206,7 +207,7 @@ the half-done merge, or fixes the code, and Meridian pushes. Three cases have no
 
    `POST …/work/{work_order}/retry` asks for one round as a note does (`asked`), with an `again`
    event by the owner, and it can be pressed again. Each `disputed` finding of source `conflict`,
-   `ci` or `gate:*` becomes `open` again, so the round merges the base and gives the agent the files
+   `ci` or (only in a repo with no CI) `gate:*` becomes `open` again in stage `pr`, so the round merges the base and gives the agent the files
    and the logs. It adds no finding of its own: a reviewer cannot see that CI is green, so such a
    finding would stay open after a good round. The server decides the button and its label.
 3. **CI green again after a dispute.** A failure that the code did not cause: the owner runs the job
@@ -228,8 +229,8 @@ Under the lock:
 1. The run is read; refused when the button is off.
 2. The PR is read. When it is closed or merged already, the end step runs and the answer is the
    view.
-3. A PR comment "Closed in Meridian: <reason>", then `PATCH /pulls/{n}` with `state: closed`. A
-   failure is a refusal with the message.
+3. A PR comment "Closed in Meridian: <reason>", then `PATCH /pulls/{n}` with `state: closed`. After
+   a failure the PR is read once: closed and not merged goes on; else a refusal with the message.
 4. The owner's `close` event with `{"reason": …}`, then the end step.
 
 The panel says: "The ticket stays open. Close it when the work is merged in another PR: the next

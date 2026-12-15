@@ -2127,6 +2127,9 @@ after "Resume development".
 - A lost record of an overrule (low). Example: the network fails during the merge and also at the read
   after it. The page shows a refusal. When GitHub did merge, the next poll ends the run as `merged`,
   but the audit trail has no `merge` event and the findings are not `overruled`.
+- A failed check that is not in the PR (low, only a repo with no CI). Example: the agent's commit of
+  round 5 breaks the check command, and then the push fails. The PR does not have that commit, but
+  the page says "The check command failed". Press "Fix the checks": a green check closes the finding.
 
 ### The loop after the PR (MERIDIAN-173)
 
@@ -2161,12 +2164,13 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
 - After both, the verdict is cleared and the run waits for the next poll's verdict.
 - **A fix that is not in the PR.** A finding or a note becomes `fixed` only when the round's commits are
   in the PR. Example: you push during the round, so Meridian's push is refused. The note stays open and
-  gets a new round under the cap, and also when the refused round was after the cap.
+  gets a new round, also when the refused round was the last one under the cap or after it.
 - **Disputes.** A finding that code raised (`ci`, `conflict`, `weakened-check`, `gate:*`) that
   the agent disputes becomes `disputed` and waits for you. No reviewer answers it. The same holds for
   your own note (`owner`).
 - **Restart.** A `fixing` run with a PR goes back to `pr_open` when `meridian serve` starts or
-  stops. A round after the cap that a restart ended starts again. A `fixing` run without a PR becomes
+  stops. A round after the cap that a restart ended starts again, and so does round 5 with a note of
+  yours. A `fixing` run without a PR becomes
   `interrupted`, as before.
 
 ### The PR review (MERIDIAN-174)

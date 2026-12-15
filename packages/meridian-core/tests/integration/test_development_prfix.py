@@ -43,7 +43,7 @@ from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import code_fresh_prompt
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import Job, RunGone
-from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding
+from meridian.application.development.ports import CAP, DevRunRow, FindingRow, NewFinding
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.review import findings_text
 from meridian.application.development.workspace import Workspaces
@@ -697,16 +697,19 @@ async def test_a_round_closes_its_findings_only_with_its_push(world: World, ends
 
 
 @pytest.mark.parametrize(
-    ("ends", "rounds", "asked"),
-    [("rejected", 5, True), ("rejected", 4, True), ("rejected", 3, False), ("failed", 5, False)],
-)
+    ("ends", "finding", "rounds", "asked"),
+    [
+        ("rejected", NOTE, 5, True), ("rejected", NOTE, 4, True), ("rejected", NOTE, 3, False),
+        ("rejected", RED, 5, True), ("rejected", RED, 4, False), ("failed", NOTE, 5, False),
+    ],
+)  # fmt: skip
 async def test_only_a_rejected_push_at_the_cap_asks_again(
-    world: World, ends: str, rounds: int, asked: bool
+    world: World, ends: str, finding: NewFinding, rounds: int, asked: bool
 ) -> None:
     run = await world.run()
     assert await world.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=rounds)
     await world.store.ask_round(run.id, None)
-    run = await world.due(NOTE)
+    run = await world.due(finding)
     world.engine.scripts[W1] = not_pushed(world, run.branch, ends)
     after = await world.drive(run)
     # a lasting error must not ask without end
@@ -715,7 +718,7 @@ async def test_only_a_rejected_push_at_the_cap_asks_again(
     assert await world.store.change_run(
         run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=run.head_sha
     )
-    assert await world.store.fix_due(run.id) is (ends == "rejected")
+    assert await world.store.fix_due(run.id) is (asked or rounds + 1 < CAP)
 
 
 async def test_a_disputed_note_goes_to_the_owner(world: World) -> None:
