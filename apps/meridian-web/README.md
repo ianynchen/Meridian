@@ -11,13 +11,14 @@ Three rules hold it to that, and two of them are checked:
    string, no embedded module. Its only backend dependency is the generated
    OpenAPI client. Checked by
    `packages/meridian-core/tests/architecture/test_package_dependencies.py`.
-3. Types are generated, never mirrored. `src/lib/generated/client.ts` is a
-   **placeholder** standing in for the generated client; its hand-written
-   `Health` type is the defect the generator removes.
+3. Types are generated, never mirrored. `pnpm gen:api` writes
+   `src/lib/generated/api.d.ts` from `openapi.json`, and `client.ts` is the typed
+   client over it. Checked by `scripts/check.sh`: it fails on stale types.
 
 The known tension is worth re-reading before adding a page: server components
 and server actions that fetch data directly are the framework's idiom and are
 exactly what rule 2 forbids. Server-side rendering is permitted; server-side
 data access is not.
 
-Scaffold only: one page, one placeholder client module, one test.
+The pages: projects (with the plans, the work queue and each work order), documents, systems and
+settings. The Decisions and Entities pages are not built yet: each one says what it will show.

@@ -1,10 +1,9 @@
 # meridian-api
 
-Meridian's HTTP adapter (ARCHITECTURE §6): the FastAPI application carrying the
-REST and MCP surfaces, and the mount point for `binnacle-router`'s
-`make_router(binnacle=…, get_actor=…)`.
+Meridian's HTTP adapter (ARCHITECTURE §6): the FastAPI application with the REST
+routes of the documents, settings, systems, tickets and the development stage.
+`meridian serve` runs it.
 
-Scaffold only. `make_app()` builds an app with a single `/health` endpoint;
-there is no REST surface, no MCP surface and no Binnacle mount yet. Deployment
-binds this process to local-only connections, so the Node tier is the sole
+Not built yet: the MCP surface and the mount of `binnacle-router`
+(`make_router(binnacle=…, get_actor=…)`). Deployment binds this process to local-only connections, so the Node tier is the sole
 ingress (DEC-0009 rule 1).

@@ -73,9 +73,12 @@ comes before speed and cost (owner, 2026-11).
 
 - Web surface today (apps/meridian-web, Next.js and React): the landing page (Projects, Systems,
   Decisions, Entities), the projects list, the project page (a project is a root PRD and the
-  documents under it, until Meridian has a project record), the new-project form, and the
+  documents under it, until Meridian has a project record), the new-project form, the
   document page (sections and blocks, the owner brief, "What needs you", items
-  with reply and accept, suggestions with a diff, runs, ratify).
+  with reply and accept, suggestions with a diff, runs, ratify), the Plans page (the dependency
+  map, the work queue, the tickets, the coding runs), the work order page (the review brief, the
+  pull request, merge, note and close), the Systems pages and the Settings page. The Decisions and
+  Entities pages are not built yet.
 - packages/meridian-ui is the shared component package. It holds only a placeholder today.
 - The web tier has no application logic and no data access; each write goes through the API
   (DEC-0009, NFR-6).

@@ -14,7 +14,7 @@ This distribution contributes `meridian.domain`, `meridian.application` and
 those adapter modules to the `meridian` namespace package; the runnable entry
 points live in `apps/` (`meridian-api`, `meridian-cli`).
 
-Delivered so far: decision lint and ingestion, and the document-model
-declaration with its generators (template, checks, output schema, format
-instructions). The `Actor` factory is `meridian.application.identity`, the
+It holds the decision lint and ingestion, the document model, the authoring
+runs and their gates, the work queue, the systems and their scans, the tickets,
+and the development stage (`docs/PROJECT.md` has the status of each). The `Actor` factory is `meridian.application.identity`, the
 single attestation site of P-5.
