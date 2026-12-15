@@ -118,7 +118,9 @@ Under the lock:
 for a `pr_open` run whose verdict is for its head and is `passes`, or is `has_issues` with reasons
 of the kinds `findings`, `tests` and `review` only. `review` ("The PR review failed: …") is my
 call: it came with MERIDIAN-174, Meridian does not review the same head again, and without it such
-a PR could never merge from the page.
+a PR could never merge from the page. In a repo with no CI, a counted `gate:check` finding (the repo's
+check command or one of the plan failed) is a reason of the kind `ci`, not `findings`: Merge is off, and
+"Fix the checks" gives the agent each counted `gate:*` finding, also one from before the PR.
 
 **When a button is off,** the page shows it disabled with its reason:
 

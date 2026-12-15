@@ -643,7 +643,8 @@ The parts of a run. Each part has one input and one output:
    it, rounds 3 to 5 start a new one a tier above `tier_pr`. A merge that the agent left is
    aborted. Then: the no-CI gate (`run_gate(base=)`), the weakened-check scan over the run's
    own change (`fork..head`), a scoped re-review, the push (never forced), and back to
-   `pr_open`. A round that fails or pushes nothing also goes back to `pr_open`. The cap is 5
+   `pr_open`. What these checks close becomes `fixed` only after the push. A round that fails or
+   pushes nothing also goes back to `pr_open`. The cap is 5
    rounds after the PR (`rounds_post`). Migration 0042 adds `rounds_post` and `tier_pr` to
    `dev_run`. `take_waiting` takes, in this order, a due `pr_open` run (verdict `has_issues`
    on its head, an open Important finding of stage `pr`, under the cap or `asked`,
@@ -687,16 +688,19 @@ The parts of a run. Each part has one input and one output:
     - **The buttons** (`actions.py`, pure code). `actions(run, fix_due, has_ci)` says which of
       "Merge", "Add a note", "Close the PR" and the retry button are on, and why one is off. The page
       shows its answer and the presses refuse with it, so the rule has one copy. The owner can overrule
-      the verdict reasons of the kinds `findings`, `tests` and `review`, never `ci` or `mergeable`.
+      the verdict reasons of the kinds `findings`, `tests` and `review`, never `ci` or `mergeable`. In a
+      repo with no CI, a counted `gate:check` finding is a `ci` reason (`decide`).
     - **The presses** (`service.py`). `merge` runs one full poll of the PR, refuses a head that is not
       the one of the page, calls `PUT …/merge` with that `sha` and `squash`, then writes the `merge`
       event, sets the counted findings to `overruled` and runs the end step. After a failed call it
       reads the PR once, so a lost answer of a merge is a merge. `close_pr` comments, closes and runs
-      the end step. `add_note` adds an Important finding with the source `owner`. `retry` opens the
-      disputed `conflict`, `ci` and `gate:*` findings again.
+      the end step; it reads the PR after a failed close in the same way. `add_note` adds an Important
+      finding with the source `owner`. `retry` opens the counted `conflict` and `ci` findings again, and
+      in a repo with no CI the `gate:*` ones; a `pre_pr` one moves to the stage `pr`.
     - **`asked`** (migration 0045, a column of `dev_run`). A note and a retry set it. An asked run with
       `has_issues` on its head is due for a fix round also past the cap. `take_waiting` clears it when
-      it takes the run for `fixing`, so one ask gives one round.
+      it takes the run for `fixing`, so one ask gives one round. A round past the cap that a rejected push
+      or a restart ended is `asked` again.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).

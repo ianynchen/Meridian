@@ -7,7 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Added
 - Merge, note and close from the work order page (MERIDIAN-178). "Merge" squash-merges the head that
   the page showed, after a fresh read of the PR. With open findings, a missing test or a failed PR
-  review it asks first and records them as overruled; red CI and a conflict keep it off. "Add a note"
+  review it asks first and records them as overruled; red CI (in a repo with no CI: a
+  failed check command) and a conflict keep it off. "Add a note"
   sends the owner's words to the agent as an Important finding and gives one fix round, also past the
   cap. "Resolve the conflict", "Fix the CI" and "Fix the checks" ask for one more round when the agent
   did not fix them. "Close the PR" puts the reason on the PR and on the ticket. After a merge or a
