@@ -27,6 +27,8 @@ from meridian.application.authoring import AuthoringService
 from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
 from meridian.application.development.ports import (
     CAP,
+    PROOF_COMMAND,
+    RED_PROOF,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -113,6 +115,7 @@ class FixOutcome:
 
     answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]]
     failed: str | None
+    proof: tuple[dict[str, object], ...] = ()  # the test entries that the round changed
 
 
 def hide_of(folder: RunFolder) -> tuple[str, ...]:
@@ -288,12 +291,13 @@ class CodingRun:
 
     async def fix(
         self, round: int, findings: Sequence[FindingRow], *, base_tier: Tier | None = None,
-        base: str | None = None,
+        base: str | None = None, proof: Sequence[str] = (),
     ) -> FixOutcome:  # fmt: skip
         """One fix round: rounds 1 and 2 resume the coding session; later rounds start a fresh
         session one tier above `base_tier` (default `tier_start`; `complex` stays; never below
         `tier_now`). The tier changes once, with its `tier_bump`. `base`: the base commit in the
-        fresh prompt (default the run's). The run is `fixing`."""
+        fresh prompt (default the run's). `proof`: the scenarios of the work order. The run is
+        `fixing`."""
         run, folder = self._run, self._folder
         before = await self._job.workspaces.state(run)
         start = before.head
@@ -303,7 +307,13 @@ class CodingRun:
             e.sha for e in await self._store.dev_events(run.id) if e.kind == "commit" and e.sha
         } | {c for c, _ in before.commits}
         self.report = None
-        text, ids = findings_text(findings), {str(f.id) for f in findings}
+        text = findings_text(findings)
+        scenarios = {  # the test scenario of a finding of the red proof step
+            str(f.id): s if f.source in (RED_PROOF, PROOF_COMMAND) and isinstance(
+                s := f.detail.get("scenario"), str
+            ) else None
+            for f in findings
+        }  # fmt: skip
         sid = run.session_id
         cap = max(CAP, round)  # an asked round past the cap is its own limit
         fresh = code_fresh_prompt(
@@ -359,7 +369,9 @@ class CodingRun:
             shas = [c for c, _ in state.commits]
             new_shas = shas[shas.index(start) + 1 :] if start in shas else shas
             known = {x for c in new_shas for x in (c, *(c[:n] for n in range(7, len(c))))}
-            return fix_problems(answer, ids, known, state)
+            entries = {"tests": answer.get("proof")}
+            found, clone = await self._found(entries)
+            return fix_problems(answer, scenarios, known, state, proof, found, clone)
 
         reason = await self._guarded(prompt, check)
         if reason is not None or self.report is None:
@@ -370,11 +382,16 @@ class CodingRun:
             answers[UUID(e["id"])] = (
                 ("fixed", e["commit"]) if fixed else ("disputed", e["evidence"])
             )
-        return FixOutcome(answers, None)
+        return FixOutcome(answers, None, tuple(self.report["proof"]))
 
     async def _problems(
         self, report: Mapping[str, object], state: CloneState, proof: Sequence[str]
     ) -> list[str]:
+        found, clone = await self._found(report)
+        return report_problems(report, state, self._run.branch, proof, found, clone)
+
+    async def _found(self, report: Mapping[str, object]) -> tuple[set[str], tuple[str, str]]:
+        """The test paths of `report` that are files at the head, and the forms of the clone."""
         ws, repo = self._job.workspaces, self._folder.repo
         clone = (str(repo), os.path.realpath(repo))
         found = set()
@@ -382,7 +399,7 @@ class CodingRun:
             rel = in_clone(path, clone)
             if rel is not None and "\0" not in rel and await ws.has_file(self._run, rel):
                 found.add(path)
-        return report_problems(report, state, self._run.branch, proof, found, clone)
+        return found, clone
 
     async def _record(self) -> CloneState:
         """An event for each new commit (`head_sha` follows it before the PR; after the PR it

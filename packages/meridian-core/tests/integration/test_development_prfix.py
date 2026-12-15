@@ -12,13 +12,16 @@ import pytest
 from test_development_service import (  # noqa: F401
     IDS,
     LIMITS,
+    PROVES,
     Ask,
     FakeEngine,
     Make,
     Script,
     Turn,
+    all_fixed,
     commit,
     engine,
+    entries,
     fix_answer,
     gate_tools,
     git,
@@ -42,10 +45,18 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import code_fresh_prompt
 from meridian.application.authoring import AuthoringService
+from meridian.application.development.actions import Button, actions
 from meridian.application.development.coding import Job, RunGone
-from meridian.application.development.ports import CAP, DevRunRow, FindingRow, NewFinding
+from meridian.application.development.ports import (
+    CAP,
+    RED_PROOF,
+    DevRunRow,
+    FindingRow,
+    NewFinding,
+)
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.review import findings_text
+from meridian.application.development.verdict import decide
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
 from meridian.application.ports import RepoRow
@@ -167,7 +178,9 @@ def answer_all(t: Turn, action: str, sha: str = "") -> EngineTurn:
         {"id": i, "action": action, "commit": sha[:7], "evidence": "" if sha else "a.py:1 holds it"}
         for i in dict.fromkeys(IDS.findall(t.prompt))
     ]
-    return EngineTurn(True, {"answers": answers, "tests": []}, None, {"input_tokens": 10})
+    return EngineTurn(
+        True, {"answers": answers, "tests": [], "proof": []}, None, {"input_tokens": 10}
+    )
 
 
 async def test_a_red_ci_round_fixes_pushes_and_goes_back_to_pr_open(world: World) -> None:
@@ -763,3 +776,143 @@ async def test_the_re_review_checks_the_open_lens_findings(world: World) -> None
     assert (sec.severity, sec.state) == ("important", "fixed")
     assert (older.severity, older.state) == ("pre_existing", "open")
     assert str(sec.id) in seen and str(older.id) not in seen
+
+
+NOTHING = "grep -q . tests/test_it.py"  # green on the old code too: the test files stay
+
+
+async def with_list(world: World, *found: NewFinding, command: str) -> DevRunRow:
+    """A due round; the run's report gives `command` for each test."""
+    run = await world.run()
+    assert isinstance(run.report, dict)
+    tests = [{**t, "command": command} for t in run.report["tests"]]
+    return await world.due(*found, report={**run.report, "tests": tests})
+
+
+def proof_finding(run: DevRunRow, source: str) -> list[NewFinding]:
+    assert isinstance(run.report, dict)
+    return [
+        NewFinding(
+            source, "important", "the text of the last gate", path=t["path"],
+            detail={"scenario": t["scenario"], "name": t["name"], "command": "x"},
+        )
+        for t in run.report["tests"]
+    ]  # fmt: skip
+
+
+async def renames(t: Turn) -> EngineTurn:
+    git(t.cwd, "mv", "tests/test_it.py", "tests/test_renamed.py")
+    git(t.cwd, "commit", "-q", "-m", "rename the test")
+    proof = entries(t.proof, "tests/test_renamed.py")
+    return all_fixed(t, git(t.cwd, "rev-parse", "HEAD"), proof)
+
+
+def listed(run: DevRunRow) -> set[tuple[str, str]]:
+    assert isinstance(run.report, dict)
+    return {(t["path"], t["command"]) for t in run.report["tests"]}
+
+
+@pytest.mark.parametrize("ends", ["pushed", "rejected"])
+async def test_the_gate_of_a_round_uses_the_rounds_own_test_list(world: World, ends: str) -> None:
+    found = proof_finding(await world.run(), "gate:red-proof")
+    run = await with_list(world, *found, command=NOTHING)
+
+    async def script(t: Turn) -> EngineTurn:
+        if ends == "rejected":
+            world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+        return await renames(t)
+
+    world.engine.scripts[W1] = script
+    after = await world.drive(run, replace(world.repo, has_ci=False))
+    # the gate ran the new command: the old one fails at this head, its file is gone
+    [gate] = await world.events("gate")
+    assert gate["findings"] == 0
+    assert "Red proof: 1 of 1 tests failed on the code before the change." in gate["notes"]  # type: ignore[operator]
+    states = {(f.state, f.closed_sha) for f in await world.findings("gate:red-proof")}
+    if ends == "pushed":
+        assert after.head_sha == world.remote_head(run.branch) != run.head_sha
+        assert listed(after) == {("tests/test_renamed.py", PROVES)}
+        assert states == {("fixed", after.head_sha)}
+    else:  # the PR has no renamed test
+        assert after.head_sha == run.head_sha
+        assert after.report == run.report
+        assert states == {("open", None)}
+
+
+async def test_a_rejected_dispute_after_the_pr_waits_for_the_owner(world: World) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    world.engine.scripts[W1] = disputes
+    found = proof_finding(await world.run(), "gate:red-proof")
+    run = await with_list(world, *found, command=NOTHING)
+    after = await world.drive(run, replace(world.repo, has_ci=False))
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 0, run.head_sha)
+    [gate] = await world.events("gate")
+    assert "Red proof: 0 of 1 tests failed on the code before the change." in gate["notes"]  # type: ignore[operator]
+    [f] = await world.findings("gate:red-proof")  # no second one
+    assert (f.state, f.answer, f.scenario) == (
+        "dispute_rejected", "the defect stands", "the text of the last gate",
+    )  # fmt: skip
+    assert [a.kind for a in world.engine.asks].count("answer") == 1
+    said = decide(
+        ci=None, gate_passed=True, findings=[f], proof=[], tests=[], present=[], mergeable=True,
+        mergeable_state="clean", reviewed=True, review_failed=None,
+    )  # fmt: skip
+    assert (said.value, [r["kind"] for r in said.reasons]) == ("has_issues", ["findings"])
+    judged = {
+        "verdict": said.value, "verdict_sha": after.head_sha, "verdict_reasons": said.reasons,
+    }  # fmt: skip
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, **judged)
+    assert not await world.store.fix_due(run.id)  # no round: the owner decides at the merge
+    assert actions(await world.run(), fix_due=False, has_ci=False).merge == Button(True, None)
+
+
+async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(world: World) -> None:
+    commit(world.remote, "docs/base_only.md", "the base moves")
+    world.base_moves()
+
+    async def resolves(t: Turn) -> EngineTurn:
+        (t.cwd / "tests/test_it.py").write_text("# both\n")
+        git(t.cwd, "add", "tests/test_it.py")
+        git(t.cwd, "commit", "-q", "--no-edit")
+        sha, [red] = git(t.cwd, "rev-parse", "HEAD"), await world.findings("gate:red-proof")
+        return EngineTurn(True, {"tests": [], "proof": [], "answers": [
+            {"id": i, "action": "disputed", "commit": "", "evidence": "a refactor"}
+            if i == str(red.id) else {"id": i, "action": "fixed", "commit": sha, "evidence": ""}
+            for i in dict.fromkeys(IDS.findall(t.prompt))
+        ]}, None, {"input_tokens": 10})  # fmt: skip
+
+    world.engine.scripts[W1] = resolves
+    conflict = NewFinding("conflict", "important", "It conflicts in: tests/test_it.py")
+    await world.drive(await world.due(conflict, *proof_finding(await world.run(), RED_PROOF)))
+    [ask] = [a for a in world.engine.asks if a.kind == "answer"]
+    assert "+# both" in ask.prompt and "base_only.md" not in ask.prompt
+
+
+async def test_a_command_corrected_after_the_pr_is_stored_with_no_push(world: World) -> None:
+    found = proof_finding(await world.run(), "gate:proof-command")
+    run = await with_list(world, *found, command="grep -q . tests/test_itt.py")
+
+    async def corrects(t: Turn) -> EngineTurn:
+        return all_fixed(t, proof=entries(t.proof))
+
+    world.engine.scripts[W1] = corrects
+    after = await world.drive(run, replace(world.repo, has_ci=False))
+    assert (after.state, after.rounds_post, after.head_sha) == ("pr_open", 1, run.head_sha)
+    assert await world.events("push") == []
+    assert listed(after) == {("tests/test_it.py", PROVES)}
+    states = {(f.state, f.closed_sha) for f in await world.findings("gate:proof-command")}
+    assert states == {("fixed", run.head_sha)}
+
+
+async def test_a_round_of_a_repo_with_ci_stores_the_list_and_runs_no_red_proof(
+    world: World,
+) -> None:
+    run = await with_list(world, RED, command=NOTHING)
+    world.engine.scripts[W1] = renames
+    after = await world.drive(run)
+    assert after.head_sha == world.remote_head(run.branch) != run.head_sha
+    assert listed(after) == {("tests/test_renamed.py", PROVES)}
+    assert await world.events("gate") == []
+    assert await world.findings("gate:red-proof") == []

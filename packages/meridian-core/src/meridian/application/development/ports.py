@@ -18,6 +18,10 @@ RunState = Literal[
 #: The fix rounds of a run, before the PR and again after it; rounds 1 and 2 resume the coding
 #: session, the later ones are fresh.
 CAP = 5
+#: The sources of the red proof step of the gate: a test that is green on the old code, and a
+#: command that is red on the new code.
+RED_PROOF = "gate:red-proof"
+PROOF_COMMAND = "gate:proof-command"
 #: The states in which a run holds a slot of the parallel limit.
 ACTIVE: frozenset[RunState] = frozenset(
     {"coding", "review", "fixing", "gate", "pr_review", "pr_brief"}
@@ -249,8 +253,10 @@ class DevelopmentStore(Protocol):
         the PR moves to the loop after it, whose rounds take only the stage `pr`."""
         ...
 
-    async def set_finding_detail(self, finding_id: UUID, detail: Mapping[str, object]) -> None:
-        """Replace the detail of a finding."""
+    async def set_finding_detail(
+        self, finding_id: UUID, scenario: str, detail: Mapping[str, object]
+    ) -> None:
+        """Replace the text and the detail of a finding."""
         ...
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:

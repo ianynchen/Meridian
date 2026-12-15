@@ -2,6 +2,7 @@
 before the PR and the PR poll)."""
 
 from dataclasses import replace
+from typing import Literal
 from uuid import UUID
 
 import pytest
@@ -10,13 +11,29 @@ from test_development_store import make_tdd, new_run
 from meridian.adapters.store import MeridianStore
 from meridian.application.development.coding import FixOutcome
 from meridian.application.development.findings import record_answers, sync_findings
-from meridian.application.development.ports import FindingRow, NewFinding
+from meridian.application.development.ports import (
+    PROOF_COMMAND,
+    RED_PROOF,
+    FindingRow,
+    FindingState,
+    NewFinding,
+)
 
 CI = NewFinding("ci", "important", "The job test failed", quote="boom")
 
 
 def is_ci(source: str) -> bool:
     return source == "ci"
+
+
+def is_gate(source: str) -> bool:
+    return source.startswith("gate:")
+
+
+def proof(source: str, command: str) -> NewFinding:
+    """A finding of the red proof step, as the gate gives it for `command`."""
+    detail = {"scenario": "SC-1", "name": "test_a", "command": command}
+    return NewFinding(source, "important", f"`{command}` is wrong", path="t.py", detail=detail)
 
 
 @pytest.fixture
@@ -195,7 +212,7 @@ async def test_sync_refresh_keeps_a_retried_log_that_is_still_missing(
     job = NewFinding("ci", "important", "The CI job test / unit failed", detail=missing)
     await sync_findings(meridian_store, run_id, [job], is_ci, head="h1", round=0, stage="pr")
     [row] = await rows(meridian_store, run_id)
-    await meridian_store.set_finding_detail(row.id, {**missing, "retried": True})
+    await meridian_store.set_finding_detail(row.id, row.scenario, {**missing, "retried": True})
     await sync_findings(
         meridian_store, run_id, [job], is_ci, head="h1", round=0, stage="pr", refresh=True
     )
@@ -222,3 +239,84 @@ async def test_a_dispute_of_a_lens_finding_goes_to_the_answer(
     assert (row.state, row.answer) == ("dispute_rejected", "no")
     kinds = [e.kind for e in await meridian_store.dev_events(run_id)]
     assert "dispute_answer" in kinds
+
+
+@pytest.mark.parametrize("stage", ["pre_pr", "pr"])
+@pytest.mark.parametrize("state", ["open", "disputed"])
+async def test_a_known_gate_finding_takes_the_text_and_the_detail_of_the_last_gate(
+    meridian_store: MeridianStore, run_id: UUID, stage: Literal["pre_pr", "pr"],
+    state: FindingState,
+) -> None:  # fmt: skip
+    check = NewFinding("gate:check", "important", "`make check` failed (exit 1):\n1 failed")
+    first = [proof(PROOF_COMMAND, "pytst"), check]
+    await sync_findings(meridian_store, run_id, first, is_gate, head="h1", round=0, stage=stage)
+    for f in await rows(meridian_store, run_id):
+        await meridian_store.set_finding(f.id, state)
+    # another wrong command; another output under the same first line
+    again = [
+        proof(PROOF_COMMAND, "pyttest"),
+        replace(check, scenario="`make check` failed (exit 1):\n2 failed"),
+    ]
+    new, _ = await sync_findings(
+        meridian_store, run_id, again, is_gate, head="h2", round=1, stage=stage
+    )
+    assert new == []
+    now = await rows(meridian_store, run_id)
+    assert {(f.scenario, f.detail.get("command"), f.state) for f in now} == {
+        (f.scenario, f.detail.get("command"), state) for f in again
+    }
+
+
+@pytest.mark.parametrize("state", ["dispute_accepted", "dispute_rejected"])
+async def test_an_answered_dispute_is_not_raised_again(
+    meridian_store: MeridianStore, run_id: UUID, state: FindingState
+) -> None:
+    first = proof(RED_PROOF, "pytest a")
+    [f] = await meridian_store.add_findings(run_id, [first], round=0, sha="h1", actor="meridian")
+    await meridian_store.set_finding(f.id, state, dispute="a refactor", answer="R1 says so")
+    answered = await rows(meridian_store, run_id)
+    again = [proof(RED_PROOF, "pytest b")]
+    new, _ = await sync_findings(
+        meridian_store, run_id, again, is_gate, head="h2", round=1, stage="pr", refresh=True,
+        settled=True,
+    )  # fmt: skip
+    assert new == []
+    assert await rows(meridian_store, run_id) == answered  # the answer is for the first text
+
+
+@pytest.mark.parametrize(
+    ("state", "after"),
+    [("dispute_rejected", ("fixed", "h2")), ("dispute_accepted", ("dispute_accepted", None))],
+)
+async def test_a_rejected_dispute_is_fixed_when_the_check_no_longer_gives_it(
+    meridian_store: MeridianStore, run_id: UUID, state: FindingState,
+    after: tuple[FindingState, str | None],
+) -> None:  # fmt: skip
+    first = proof(RED_PROOF, "pytest a")
+    [f] = await meridian_store.add_findings(run_id, [first], round=0, sha="h1", actor="meridian")
+    await meridian_store.set_finding(f.id, state)
+    await sync_findings(meridian_store, run_id, [], is_gate, head="h2", round=1, stage="pre_pr")
+    [row] = await rows(meridian_store, run_id)
+    assert (row.state, row.closed_sha) == after
+
+
+async def test_the_reviewer_answers_only_the_dispute_of_a_red_proof(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    found = [
+        proof(RED_PROOF, "a"), proof(PROOF_COMMAND, "a"), NewFinding("gate:check", "important", "S"),
+    ]  # fmt: skip
+    todo = await meridian_store.add_findings(run_id, found, round=1, sha="h1", actor="meridian")
+
+    async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
+        return True, "R1 moves it", "agent:opus"
+
+    outcome = FixOutcome({f.id: ("disputed", "a refactor") for f in todo}, None)
+    await record_answers(
+        meridian_store, run_id, outcome, todo, "h2", actor="agent:sonnet", round=1,
+        clean=lambda s: s, answer=answer,
+    )  # fmt: skip
+    assert {f.source: (f.state, f.answer) for f in await rows(meridian_store, run_id)} == {
+        RED_PROOF: ("dispute_accepted", "R1 moves it"), PROOF_COMMAND: ("disputed", None),
+        "gate:check": ("disputed", None),
+    }  # fmt: skip

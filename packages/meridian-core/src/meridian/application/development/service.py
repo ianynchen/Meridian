@@ -773,6 +773,11 @@ class DevelopmentService:
             raise DevelopmentLocked(LOCKED)
         if count := await self._store.interrupt_runs(STOPPED):
             logger.info("%d active runs interrupted at the start", count)
+        if self._job is not None:
+            try:
+                await self._job.workspaces.restore_left()
+            except Exception:  # a failed repair must not stop the start
+                logger.exception("the clones left on the old code were not repaired")
         self._fill_soon()
         self._poll = asyncio.create_task(self._polling())
 

@@ -1013,3 +1013,268 @@ async def test_the_instructions_ignore_a_moved_origin_ref(ws: Workspaces, origin
     text = await ws.instructions(run)
     assert "base rules" in text and "agent rules" not in text
     assert await ws.instructions(replace(run, base_sha=None)) == ""
+
+
+# -- the old code in the clone
+
+
+def keep_tests(path: str) -> bool:
+    return path.startswith("tests/")
+
+
+async def changed_run(ws: Workspaces, origin: Path) -> tuple[DevRunRow, str, str, Path]:
+    """A clone with a base commit and a head commit that changes, deletes and adds files."""
+    repo = make_repo(origin)
+    run = replace(make_run(repo), base_sha=None)
+    await ws.prepare(run, repo)
+    clone = ws.folder(run.id).repo
+    (clone / "src").mkdir()
+    (clone / "tests").mkdir()
+    for name, text in (
+        (".gitignore", "node_modules/\n"), ("src/a.py", "old\n"), ("src/gone.py", "gone\n"),
+        ("tests/t_a.py", "t old\n"),
+    ):  # fmt: skip
+        (clone / name).write_text(text)
+    base = commit(clone, "src/b.py", "b\n", "base")
+    (clone / "src/a.py").write_text("new\n")
+    (clone / "src/gone.py").unlink()
+    (clone / "src/new").mkdir()
+    (clone / "src/new/n.py").write_text("n\n")
+    (clone / "tests/t_a.py").write_text("t new\n")
+    head = commit(clone, "tests/t_b.py", "t b\n", "head")
+    return run, base, head, clone
+
+
+def tree(clone: Path) -> dict[str, str]:
+    return {
+        str(p.relative_to(clone)): p.read_text()
+        for p in sorted(clone.rglob("*"))
+        if p.is_file()
+        and ".git" not in p.relative_to(clone).parts
+        and "node_modules" not in p.parts
+    }
+
+
+async def test_old_code_puts_the_base_back_and_then_the_head(ws: Workspaces, origin: Path) -> None:
+    run, base, head, clone = await changed_run(ws, origin)
+    (clone / "node_modules").mkdir()
+    (clone / "node_modules/x").write_text("dep\n")
+    at_head = tree(clone)
+    async with ws.old_code(run, base, head, keep_tests):
+        assert (clone / "src/a.py").read_text() == "old\n"
+        assert (clone / "src/gone.py").read_text() == "gone\n"
+        assert not (clone / "src/new/n.py").exists()
+        assert (clone / "tests/t_a.py").read_text() == "t new\n"
+        assert (clone / "tests/t_b.py").read_text() == "t b\n"
+        assert (ws.folder(run.id).root / ".meridian-old-code").is_file()
+    assert tree(clone) == at_head
+    assert sh(clone, "status", "--porcelain") == ""
+    assert (clone / "node_modules/x").read_text() == "dep\n"
+    assert not (ws.folder(run.id).root / ".meridian-old-code").exists()
+    assert sh(clone, "rev-parse", "HEAD") == head
+
+
+async def test_old_code_works_with_a_folder_old_code_of_the_agent(
+    ws: Workspaces, origin: Path
+) -> None:
+    run, base, head, clone = await changed_run(ws, origin)
+    own = ws.folder(run.id).root / "old-code"  # as `git worktree add ../old-code <base>` makes it
+    own.mkdir()
+    async with ws.old_code(run, base, head, keep_tests):
+        assert (clone / "src/a.py").read_text() == "old\n"
+    assert (clone / "src/a.py").read_text() == "new\n"
+    assert own.is_dir()
+
+
+async def test_old_code_with_only_tests_changed_runs_no_restore(
+    ws: Workspaces, origin: Path
+) -> None:
+    run, base, head, clone = await changed_run(ws, origin)
+    async with ws.old_code(run, base, head, lambda _: True):
+        assert (clone / "src/a.py").read_text() == "new\n"
+    assert sh(clone, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("how", ["error", "cancel", "mess"])
+async def test_old_code_goes_back_to_the_head_after_an_error(
+    ws: Workspaces, origin: Path, how: str
+) -> None:
+    run, base, head, clone = await changed_run(ws, origin)
+    at_head = tree(clone)
+    entered = asyncio.Event()
+
+    async def inside() -> None:
+        async with ws.old_code(run, base, head, keep_tests):
+            if how == "mess":  # a command that leaves a file and changes a tracked one
+                (clone / "junk.txt").write_text("j\n")
+                (clone / "src/b.py").write_text("changed\n")
+            entered.set()
+            if how == "cancel":
+                await asyncio.Event().wait()
+            raise RuntimeError("boom")
+
+    task = asyncio.create_task(inside())
+    if how == "cancel":
+        await asyncio.wait_for(entered.wait(), 30)
+        task.cancel()
+    with pytest.raises(asyncio.CancelledError if how == "cancel" else RuntimeError):
+        await task
+    assert tree(clone) == at_head
+    assert sh(clone, "status", "--porcelain") == ""
+    assert not (ws.folder(run.id).root / ".meridian-old-code").exists()
+
+
+async def test_restore_left_repairs_a_clone_after_a_hard_stop(ws: Workspaces, origin: Path) -> None:
+    run, base, head, clone = await changed_run(ws, origin)
+    at_head = tree(clone)
+    cm = ws.old_code(run, base, head, keep_tests)
+    await cm.__aenter__()  # the process dies here: the context manager never leaves
+    assert (clone / "src/a.py").read_text() == "old\n"
+    other = replace(make_run(make_repo(origin)))
+    await ws.prepare(other, make_repo(origin))  # a run folder with no marker
+    (ws.folder(other.id).repo / "work.txt").write_text("uncommitted\n")
+
+    assert await Workspaces(ws._work_dir).restore_left() == 1
+    assert tree(clone) == at_head
+    assert sh(clone, "status", "--porcelain") == ""
+    assert not (ws.folder(run.id).root / ".meridian-old-code").exists()
+    assert (ws.folder(other.id).repo / "work.txt").read_text() == "uncommitted\n"
+    assert await Workspaces(ws._work_dir).restore_left() == 0
+
+
+async def test_restore_left_never_follows_a_link_or_a_bad_clone(
+    ws: Workspaces, origin: Path, tmp_path: Path
+) -> None:
+    run, _, _, clone = await changed_run(ws, origin)
+    root = ws.folder(run.id).root
+    # a real marked clone behind each link: a run that is a link, a repo that is a link, a marker
+    # that is a link; and a clone that git refuses
+    runs = ws._work_dir / "runs"
+    for name in ("run", "repo", "marker"):
+        out = tmp_path / f"outside-{name}"
+        shutil.copytree(root, out, symlinks=True)
+        (out / ".meridian-old-code").write_text("x")
+        (out / "repo/src/a.py").write_text("dirty\n")
+    (runs / "linked-run").symlink_to(tmp_path / "outside-run")
+    repo_link = runs / "linked-repo"
+    repo_link.mkdir()
+    (repo_link / ".meridian-old-code").write_text("x")
+    (repo_link / "repo").symlink_to(tmp_path / "outside-repo/repo")
+    marker_link = runs / "linked-marker"
+    marker_link.mkdir()
+    (marker_link / "repo").symlink_to(tmp_path / "outside-marker/repo")
+    (marker_link / ".meridian-old-code").symlink_to(tmp_path / "outside-marker/.meridian-old-code")
+    (root / ".meridian-old-code").write_text("garbage")
+    (clone / "src/a.py").write_text("dirty\n")
+    sh(clone, "config", "core.fsmonitor", "touch /tmp/never")  # git refuses this clone
+    assert await ws.restore_left() == 0  # logged, not raised
+    for out in ("outside-run", "outside-repo", "outside-marker"):
+        assert (tmp_path / out / "repo/src/a.py").read_text() == "dirty\n"
+    assert (clone / "src/a.py").read_text() == "dirty\n"
+
+
+async def test_a_cancel_during_the_restore_leaves_the_head(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, base, head, clone = await changed_run(ws, origin)
+    at_head = tree(clone)
+    real, stuck = ws._git, asyncio.Event()
+
+    async def git(cwd: Path | None, *args: str, **kwargs: Any) -> str:
+        if args[0] == "restore":  # a git that is killed half way leaves its lock
+            await real(cwd, *args, **kwargs)
+            (clone / ".git/index.lock").write_text("")
+            stuck.set()
+            await asyncio.Event().wait()
+        return await real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(ws, "_git", git)
+
+    async def enter() -> None:
+        async with ws.old_code(run, base, head, keep_tests):
+            raise AssertionError("never")
+
+    task = asyncio.create_task(enter())
+    await asyncio.wait_for(stuck.wait(), 30)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert tree(clone) == at_head
+    assert not (ws.folder(run.id).root / ".meridian-old-code").exists()
+    assert not (clone / ".git/index.lock").exists()
+
+
+async def test_restore_left_removes_the_lock_that_a_killed_git_left(
+    ws: Workspaces, origin: Path
+) -> None:
+    run, base, head, clone = await changed_run(ws, origin)
+    at_head = tree(clone)
+    cm = ws.old_code(run, base, head, keep_tests)
+    await cm.__aenter__()
+    (clone / ".git/index.lock").write_text("")
+    assert await Workspaces(ws._work_dir).restore_left() == 1
+    assert tree(clone) == at_head
+    assert sh(clone, "status", "--porcelain") == ""
+
+
+async def test_prepare_repairs_a_clone_with_a_marker_and_keeps_work_without(
+    ws: Workspaces, origin: Path
+) -> None:
+    repo = make_repo(origin)
+    run, base, head, clone = await changed_run(ws, origin)
+    run = replace(run, base_sha=base)
+    at_head = tree(clone)
+    cm = ws.old_code(run, base, head, keep_tests)
+    await cm.__aenter__()
+    await ws.prepare(run, repo)
+    assert tree(clone) == at_head
+    assert not (ws.folder(run.id).root / ".meridian-old-code").exists()
+    (clone / "work.txt").write_text("uncommitted\n")
+    await ws.prepare(run, repo)  # no marker: nothing is changed
+    assert (clone / "work.txt").read_text() == "uncommitted\n"
+
+
+async def old_tree_of(
+    ws: Workspaces, origin: Path, before: dict[str, str], after: dict[str, str | None]
+) -> tuple[Path, dict[str, str], dict[str, str]]:
+    """Run the old code over a change; the tree inside old_code and the tree at the base."""
+    repo = make_repo(origin)
+    run = make_run(repo)
+    await ws.prepare(run, repo)
+    clone = ws.folder(run.id).repo
+    for name, text in before.items():
+        (clone / name).parent.mkdir(parents=True, exist_ok=True)
+        (clone / name).write_text(text)
+    base = commit(clone, "keep.txt", "k\n", "base")
+    at_base = tree(clone)
+    sh(clone, "rm", "-rq", "--", *before)
+    for name, text in after.items():
+        if text is not None:
+            (clone / name).parent.mkdir(parents=True, exist_ok=True)
+            (clone / name).write_text(text)
+    head = commit(clone, "keep2.txt", "k\n", "head")
+    async with ws.old_code(run, base, head, lambda _: False):
+        inside = tree(clone)
+    assert sh(clone, "status", "--porcelain") == ""
+    return clone, inside, at_base
+
+
+async def test_old_code_puts_a_file_that_became_a_folder_back(ws: Workspaces, origin: Path) -> None:
+    _, inside, at_base = await old_tree_of(ws, origin, {"x": "file\n"}, {"x/y": "deep\n"})
+    assert inside == at_base
+
+
+async def test_old_code_puts_back_a_folder_that_became_a_file(ws: Workspaces, origin: Path) -> None:
+    _, inside, at_base = await old_tree_of(ws, origin, {"x/y": "deep\n"}, {"x": "file\n"})
+    assert inside == at_base
+
+
+async def test_old_code_puts_back_a_rename_of_only_the_letter_case(
+    ws: Workspaces, origin: Path, tmp_path: Path
+) -> None:
+    probe = tmp_path / "Probe"
+    probe.write_text("")
+    if not (tmp_path / "probe").exists():
+        pytest.skip("this disk keeps the case of names")
+    _, inside, at_base = await old_tree_of(ws, origin, {"Foo.py": "f\n"}, {"foo.py": "f\n"})
+    assert inside == at_base

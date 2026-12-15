@@ -6,7 +6,8 @@ in `pr_open`: a run with a PR is never `failed` or `interrupted`, so the poll ke
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from uuid import UUID
 
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, limits_for, size_for
@@ -34,13 +35,16 @@ from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.loop import NO_CAP, make_reviewer
 from meridian.application.development.ports import (
     CAP,
+    RED_PROOF,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
     NewEvent,
 )
-from meridian.application.development.report import clean
+from meridian.application.development.redproof import proof_tests
+from meridian.application.development.report import clean, merge_proof
 from meridian.application.development.review import ReviewFailed
+from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError
 from meridian.domain.docmodel import Declaration
@@ -149,13 +153,20 @@ class PrFixLoop:
         if merged and not await ws.merge_base(run, repo, keep=True):
             due = [f for f in due if f.source != "conflict"]
         fixed: set[UUID] | None = None  # None: no session (the gate-only pass)
+        stored: dict[str, object] = {}
         if due:
             base_tier = run.tier_pr or run.tier_now
             fork = await ws.fork(run, repo)
-            outcome = await coder.fix(self._n, due, base_tier=base_tier, base=fork)
+            outcome = await coder.fix(
+                self._n, due, base_tier=base_tier, base=fork, proof=refs(brief.order, "proof")
+            )
             if outcome.failed is not None:
                 raise _Stop(f"The fix round {self._n} gave no answer: {outcome.failed}")
             run = await self._fresh()  # the tier and the session of the round
+            if outcome.proof:
+                old = run.report if isinstance(run.report, Mapping) else {}
+                stored["report"] = merge_proof(old, outcome.proof)
+                run = replace(run, report=stored["report"])  # the gate below reads the new list
             fixed = await self._answers(run, outcome, due, brief)
             await ws.abort_merge(run)  # a merge the agent left: the conflict stays open
         head = await ws.head(run)
@@ -182,6 +193,7 @@ class PrFixLoop:
                 if self._n > CAP or self._n == CAP and any(f.source == "owner" for f in due):
                     fields["asked"] = True  # what is open gets that round
         if in_pr:
+            fields |= stored  # else the report would name a test that the PR does not have
             for fid in self._closing:
                 await self._store.set_finding(fid, "fixed", closed_sha=head)
         await self._end(event, **fields)
@@ -196,7 +208,11 @@ class PrFixLoop:
             reviewer, actor = make_reviewer(
                 self._job, self._repo, run, head, brief=brief.text, instructions=instructions
             )
-            accepted, reason = await reviewer.answer(f, text)
+            package = ""
+            if f.source == RED_PROOF:
+                fork = await self._ws.fork(run, self._repo)  # after the round's base merge
+                package = await self._ws.package(run, fork, head, limit=self._prompt_chars)
+            accepted, reason = await reviewer.answer(f, text, package)
             return accepted, reason, actor
 
         return await record_answers(
@@ -213,12 +229,12 @@ class PrFixLoop:
             settings=self._job.settings, check_command=self._repo.check_command or "",
             plan_checks=brief.checks, head=head,
             deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
-            base=fork,
+            base=fork, tests=proof_tests(run.report, refs(brief.order, "proof")),
         )  # fmt: skip
         new, _ = await sync_findings(
             self._store, run.id, result.findings,
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
-            stage="pr", refresh=True, settled=True, closing=self._closing,
+            stage="pr", settled=True, closing=self._closing,
         )  # fmt: skip
         detail = {"round": self._round_no, "findings": len(new), "notes": result.notes}
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
@@ -241,7 +257,7 @@ class PrFixLoop:
         ]  # fmt: skip
         await sync_findings(
             self._store, run.id, found, lambda s: s == "weakened-check", head=head,
-            round=self._n, stage="pr", refresh=True, closing=self._closing,
+            round=self._n, stage="pr", closing=self._closing,
         )  # fmt: skip
         todo = [
             f for f in await self._store.findings(run.id)

@@ -1899,7 +1899,7 @@ complex = "opus"
 
 - The gate needs these tools on the machine of `meridian serve`:
   - always: `gitleaks` and `semgrep` (`brew install gitleaks semgrep`);
-  - when the repo has a check command or the plan has checks: `srt`
+  - when the repo has a check command, the plan has checks or a proof scenario has a test command: `srt`
     (`npm install -g @anthropic-ai/sandbox-runtime`);
   - only for a repo with `uv.lock`: `uv` and `pip-audit` (`uv tool install pip-audit`);
   - only for a repo with `package-lock.json`: `npm`.
@@ -1913,13 +1913,104 @@ When a run is `coded`, it takes a slot for its review. The reviewer is one agent
 reads the change and cannot write. Its tier is one above the coder, and never below Sonnet.
 Each finding has a state. The coder fixes the findings in rounds. In rounds 3 to 5 the coder
 runs one tier above the start tier (once). A finding that the coder disputes goes back to the
-reviewer, or to you when the finding is about the code itself.
+reviewer, or to you when the finding is about the code itself. The one exception is a red proof
+finding, which goes to the reviewer (see "The red proof").
 
-When no finding is open, the gate runs. It runs the check command of the repo, then the
-scanners: `gitleaks` (secrets), `semgrep` (code patterns), and `pip-audit` or `npm audit`
+When no finding is open, the gate runs. It runs the check command of the repo, the red proof (see
+below), then the scanners: `gitleaks` (secrets), `semgrep` (code patterns), and `pip-audit` or `npm audit`
 (known bad dependencies, for a repo with `uv.lock` or `package-lock.json`). The scanners ignore the repo's own `.gitleaks.toml`, `.gitleaksignore` and
 `nosemgrep` comments. A change to those files is a weakened-check finding. A clean gate pushes
 the branch and opens the pull request.
+
+A `gate:*` finding that is known (`open` or `disputed`) takes the new text and detail of its check at
+each gate, before and after the PR. Example: `gate:check` fails again with another output, and the
+agent sees the last output. A finding that the reviewer answered (`dispute_accepted`,
+`dispute_rejected`) keeps its text.
+
+### The red proof (MERIDIAN-169)
+
+Meridian sees each test of a proof scenario fail on the code before the change and pass on the new
+code. The agent gives the `command` of each test in its report. The design is in
+`docs/superpowers/specs/2026-12-15-red-proof-design.md`.
+
+- **The step.** It runs in each gate, after the check commands and before the scans, in the clone and
+  under `srt`, with the environment of the check commands. Each command runs on the head. Then
+  Meridian puts the old code back: each file that the change adds, changes or deletes goes back to the
+  base commit (the run's base commit, or the start of the run's own change after a base merge). The
+  test files stay at the head. Each command that passed runs again. Exit code 0 is a finding. Another
+  exit code, also a time limit, is the proof. At the end the clone is at its head again, also after an
+  error, a timeout or a stop. A repo with CI gets no new step after the PR.
+- **The time.** Each test runs two times in each gate, and counts in the time limit of the gate. A
+  command on the old code has its own limit: 3 times its time on the new code, plus 300 seconds. Two
+  entries with the same command run it once.
+- **What you see.** The note "Red proof: 3 of 3 tests failed on the code before the change." in the
+  gate section of the work order page and in the PR text. A finding has the path of the test file:
+  - `gate:red-proof`: the command exits 0 on the old code, so it proves nothing. The text has the output
+    of that run: it shows if the test passed there or if no test ran. The agent changes the test or the
+    command, or disputes the finding.
+  - `gate:proof-command`: the command fails on the new code. The text has the exit code and the end of
+    the output. The agent fixes the command or the code.
+
+  The next gate runs the step again, and a finding that it no longer gives is `fixed`. A wrong command
+  is fixed with a new `proof` entry in the agent's answer: no commit is needed.
+- **A dispute.** A dispute of `gate:red-proof` goes to the reviewer, once, with the brief and the diff
+  of the run. Example: a work order moves the refund code to its own module, and `test_refund_total`
+  passes before and after. The agent disputes: "No new behaviour." The reviewer accepts in two cases:
+  - the brief says that the behaviour was there before and stays;
+  - the command did not test the old code (no test ran, or the file of the test holds the new code), the
+    test checks the scenario, and no small correction gives the proof. Example: a Rust repo with its
+    tests in `mod tests`.
+
+  Accepted: no gate raises the finding again, and it does not count in the verdict. Rejected: it counts,
+  and waits for you at the merge (you can overrule it). It becomes `fixed` when the check no longer
+  gives it. In a repo with no CI, a press of "Fix the checks" opens each gate finding that counts again,
+  also a rejected one: the agent can dispute it again, and the reviewer then answers a second time.
+  A dispute of `gate:proof-command` goes to you, as for each other finding of code.
+- **A run from before this change.** Its report has no test commands. The note says "Red proof: not
+  done (the report has no test commands)", and there is no finding.
+- **A hard stop of the computer** during the step can leave the old code in the clone. The file
+  `.meridian-old-code` in the run folder marks that. At the start of `meridian serve` and at "Start
+  again", Meridian puts the clone back on its head. When git refuses the clone at the start of
+  `meridian serve`, Meridian logs it and leaves the clone. At "Start again" a git error fails the run,
+  and the page shows it.
+
+**Known issues.**
+
+- A weak proof: an import fails on the old code (low). Example: the work order adds a module, so each
+  test of it is red there. The reviewer reads the test. Nothing to do.
+- A compiled module (Gradle, Java) fails as a whole on the old code, so each of its tests is red
+  (low). Same as above.
+- A test in the same file as the code (Rust `mod tests`). The file stays at the new version. So the test
+  passes on the old code, or, in a new module, `cargo test` runs 0 tests and exits 0. `gate:red-proof`
+  is raised each time. The agent disputes it with the output, and the reviewer accepts when the test
+  checks the scenario. If it rejects, overrule the finding at the merge.
+- A command that exits 0 when no test runs. Example: the work order adds a package to a pnpm workspace,
+  and `pnpm --filter billing test` finds no package in the old code. `gate:red-proof` shows the output,
+  and the agent corrects the command (`--fail-if-no-match`). Nothing to do.
+- Old build output in the clone (`target`, `build`, `dist`). A test can use the new code, and
+  `gate:red-proof` is raised for the wrong reason. Overrule it at the merge.
+- A test that needs a service that the sandbox does not allow. It fails on the new code
+  (`gate:proof-command`). The agent cannot fix that: it uses its rounds or disputes the finding, and
+  then the finding waits for you.
+  - A host on the web: add it to `allowed_domains` in `[development]` and restart `meridian serve`. This
+    helps a run that starts later or that you start again. It does not help a PR that is open in a repo
+    with CI, because no gate runs there.
+  - A service on this machine (`localhost`, for example a database): not allowed, also not with an entry
+    in `allowed_domains`. Only a Gradle repo gets local ports (see "What the agent cannot do").
+  - Else overrule the finding at the merge.
+- One command for several tests (low). Example: the command runs a whole file. One red test counts for
+  all of its tests. Read the tests in the PR review.
+- A test command that fails on the new code can leave an untracked file in the clone, as a check
+  command can (low). The agent can commit it in a later round. When the PR is open, ask for its removal
+  with a note.
+- A file that the run stops to track but keeps ignored on disk is lost at each gate, when the old code is
+  put back (low). It is not in the PR. A nested git repo that a test makes stays.
+- A `.pyc` of the new code can look valid for the old file when both are written in the same second
+  with the same size (low). `gate:red-proof` is then false. Overrule it at the merge.
+- An old report with commands for only some tests (low). The note counts the others as not failed.
+- A rejected red proof finding closes when a later round breaks the same test, and comes back as a new
+  one after the repair (low). The verdict stays correct.
+- After a rejected push the finding shows the text of the lost round until the next round (low).
 
 ### The limits
 
@@ -1952,7 +2043,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>" | Nothing |
-| gate | The check command and the scans run | Nothing |
+| gate | The check command, the red proof and the scans run | Nothing |
 | pr_review | Meridian's lenses review the PR (once for each PR). The page shows "PR review · <tier>" | Nothing |
 | pr_brief | Meridian writes the review brief of the head that waits on you. The page shows "Writing the review brief · <tier>" | Nothing |
 | pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (it shows its first reason: "The PR review has not run yet", or "CI is running"), "passes" (ready to merge) or "has issues" (the first reason) | Open the work order page. Merge the PR, add a note, or close it (see "Merge, add a note or close") |
@@ -2166,8 +2257,8 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
   in the PR. Example: you push during the round, so Meridian's push is refused. The note stays open and
   gets a new round, also when the refused round was the last one under the cap or after it.
 - **Disputes.** A finding that code raised (`ci`, `conflict`, `weakened-check`, `gate:*`) that
-  the agent disputes becomes `disputed` and waits for you. No reviewer answers it. The same holds for
-  your own note (`owner`).
+  the agent disputes becomes `disputed` and waits for you. No reviewer answers it, except a dispute of
+  `gate:red-proof` (see "The red proof"). The same holds for your own note (`owner`).
 - **Restart.** A `fixing` run with a PR goes back to `pr_open` when `meridian serve` starts or
   stops. A round after the cap that a restart ended starts again, and so does round 5 with a note of
   yours. A `fixing` run without a PR becomes

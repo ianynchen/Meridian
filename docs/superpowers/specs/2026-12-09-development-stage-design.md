@@ -359,13 +359,16 @@ the open findings stay `open` and go with the PR.
 - any change under `.github/workflows/`, or to `CLAUDE.md`/`AGENTS.md`.
 
 The agent may dispute it with a reason. No reviewer answers a code-raised finding: the dispute and
-the finding both go to the owner.
+the finding both go to the owner. (One exception, MERIDIAN-169: the reviewer answers a dispute of
+`gate:red-proof`; see `2026-12-15-red-proof-design.md`.)
 
 **The gate** (after the loop, and again on each new head after the PR when the repo has
 `has_ci = false`): at the head:
 - the check command and then the plan's `checks`, **in the same sandbox profile as the agent's
   Bash** (Anthropic's sandbox-runtime, `srt`, with the same write folder, read deny list, network
   list and blanked environment), because they run code the agent wrote;
+- in the same sandbox, the red proof (MERIDIAN-169): the command of each proof test passes on the new
+  code and fails on the code before the change; see `2026-12-15-red-proof-design.md`;
 - outside the sandbox, from Meridian's code, without credentials, on files only (they do not run
   the repo's code): `gitleaks` on the branch's commits; the dependency audit (`uv`: `pip-audit`;
   npm: `npm audit --omit=dev`; else skipped and noted); `semgrep` with a fixed ruleset

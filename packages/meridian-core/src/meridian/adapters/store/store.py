@@ -1672,11 +1672,13 @@ class MeridianStore:
                 (state, closed_sha, dispute, answer, stage, finding_id),
             )
 
-    async def set_finding_detail(self, finding_id: UUID, detail: Mapping[str, object]) -> None:
+    async def set_finding_detail(
+        self, finding_id: UUID, scenario: str, detail: Mapping[str, object]
+    ) -> None:
         async with self._tx() as conn:
             await conn.execute(
-                self._q("UPDATE {s}.dev_finding SET detail = %s WHERE id = %s"),
-                (Jsonb(detail), finding_id),
+                self._q("UPDATE {s}.dev_finding SET scenario = %s, detail = %s WHERE id = %s"),
+                (scenario, Jsonb(detail), finding_id),
             )
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:

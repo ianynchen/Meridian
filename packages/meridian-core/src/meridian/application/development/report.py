@@ -9,6 +9,23 @@ from meridian.application.development.workspace import CloneState
 from meridian.application.systems.model import strip_userinfo
 
 _TEXT: dict[str, object] = {"type": "string"}
+_TEST: dict[str, object] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["scenario", "path", "name", "command"],
+    "properties": {
+        "scenario": _TEXT,
+        "path": {
+            "type": "string",
+            "description": "The test file, relative to the root of the clone.",
+        },
+        "name": _TEXT,
+        "command": {
+            "type": "string",
+            "description": "The shell command that runs only this test, from the root of the clone.",
+        },
+    },
+}
 SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
@@ -17,22 +34,7 @@ SCHEMA: dict[str, object] = {
         "status": {"enum": ["done", "design_gap"]},
         "summary": _TEXT,
         "calls": {"type": "array", "items": _TEXT},
-        "tests": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["scenario", "path", "name"],
-                "properties": {
-                    "scenario": _TEXT,
-                    "path": {
-                        "type": "string",
-                        "description": "The test file, relative to the root of the clone.",
-                    },
-                    "name": _TEXT,
-                },
-            },
-        },
+        "tests": {"type": "array", "items": _TEST},
         "gap": {
             "anyOf": [
                 {
@@ -49,7 +51,7 @@ SCHEMA: dict[str, object] = {
 FIX_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["answers", "tests"],
+    "required": ["answers", "tests", "proof"],
     "properties": {
         "answers": {
             "type": "array",
@@ -77,6 +79,7 @@ FIX_SCHEMA: dict[str, object] = {
                 "properties": {"command": _TEXT, "result": _TEXT},
             },
         },
+        "proof": {"type": "array", "items": _TEST},
     },
 }
 _GAP_FIELDS = ("missing", "touches", "question")
@@ -131,25 +134,70 @@ def report_problems(
         if not entries:
             problems.append(f"`tests` has no entry for the scenario {scenario}.")
         for entry in entries:
-            path = str(entry.get("path", ""))
-            if in_clone(path, clone) is None:
-                problems.append(
-                    f"The test file {path} of the scenario {scenario} is outside the clone."
-                    " Give its path relative to the root of the clone."
-                )
-            elif path not in found:
-                problems.append(
-                    f"The test file {path} of the scenario {scenario} is not in the last commit."
-                )
+            problems += _entry_problems(entry, scenario, found, clone)
     return problems
 
 
-def fix_problems(
-    answer: Mapping[str, object], ids: Collection[str], commits: Collection[str], state: CloneState
+def _entry_problems(
+    entry: Mapping[str, object], scenario: str, found: Collection[str], clone: Sequence[str]
 ) -> list[str]:
-    """What is wrong with a fix round's `answer`, one line each; [] when nothing is. `ids`:
-    the findings of the round; `commits`: the short and full SHAs since the round began."""
+    """What is wrong with one test entry of `scenario`: its file and its command."""
+    path = str(entry.get("path", ""))
     problems = []
+    if in_clone(path, clone) is None:
+        problems.append(
+            f"The test file {path} of the scenario {scenario} is outside the clone."
+            " Give its path relative to the root of the clone."
+        )
+    elif path not in found:
+        problems.append(
+            f"The test file {path} of the scenario {scenario} is not in the last commit."
+        )
+    if not str(entry.get("command", "")).strip():
+        problems.append(
+            f"The test {entry.get('name', '')} of the scenario {scenario} has no command."
+        )
+    return problems
+
+
+def merge_proof(
+    report: Mapping[str, object], entries: Sequence[Mapping[str, object]]
+) -> dict[str, object]:
+    """`report` with the test entries of each scenario in `entries` replaced by `entries`."""
+    changed = {e.get("scenario") for e in entries}
+    kept = [
+        t
+        for t in _list(report.get("tests"))
+        if not isinstance(t, Mapping) or t.get("scenario") not in changed
+    ]
+    return {**report, "tests": [*kept, *entries]}
+
+
+def fix_problems(
+    answer: Mapping[str, object],
+    findings: Mapping[str, str | None],
+    commits: Collection[str],
+    state: CloneState,
+    proof: Sequence[str],
+    found: Collection[str],
+    clone: Sequence[str],
+) -> list[str]:
+    """What is wrong with a fix round's `answer`, one line each; [] when nothing is.
+    `findings`: the id of each finding of the round and its test scenario (None if it has
+    none); `commits`: the short and full SHAs since the round began; `proof`, `found`, `clone`:
+    as for `report_problems`, for the entries of `proof`."""
+    ids = findings.keys()
+    entries_of = [e for e in _list(answer.get("proof")) if isinstance(e, Mapping)]
+    problems = []
+    for entry in entries_of:
+        scenario = str(entry.get("scenario", ""))
+        if scenario in proof:
+            problems += _entry_problems(entry, scenario, found, clone)
+        else:
+            problems.append(
+                f"`proof` has an entry for {scenario}, which is not a scenario of the work order."
+            )
+    given = {e.get("scenario") for e in entries_of}
     entries = [e for e in _list(answer.get("answers")) if isinstance(e, Mapping)]
     seen: set[str] = set()
     for entry in entries:
@@ -165,7 +213,8 @@ def fix_problems(
         seen.add(fid)
         if entry.get("action") == "fixed":
             sha = str(entry.get("commit", ""))
-            if sha not in commits:
+            # a wrong command needs no commit: its new `proof` entry is the fix
+            if sha not in commits and not (not sha and findings[fid] in given - {None}):
                 problems.append(
                     f"The finding {fid} is `fixed` with {sha or 'no commit'}, which is not a commit of this round."
                 )

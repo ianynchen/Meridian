@@ -2,7 +2,14 @@
 
 import pytest
 
-from meridian.application.development.report import SCHEMA, clean, in_clone, report_problems
+from meridian.application.development.report import (
+    SCHEMA,
+    clean,
+    fix_problems,
+    in_clone,
+    merge_proof,
+    report_problems,
+)
 from meridian.application.development.workspace import CloneState
 
 BRANCH = "meridian/wo-1"
@@ -12,7 +19,14 @@ DONE: dict[str, object] = {
     "status": "done",
     "summary": "Built.",
     "calls": [],
-    "tests": [{"scenario": "IS-1", "path": "tests/test_a.py", "name": "test_a"}],
+    "tests": [
+        {
+            "scenario": "IS-1",
+            "path": "tests/test_a.py",
+            "name": "test_a",
+            "command": "uv run pytest tests/test_a.py::test_a",
+        }
+    ],
     "gap": None,
 }
 GAP: dict[str, object] = {
@@ -66,7 +80,10 @@ def test_a_test_path_is_relative_to_the_root_of_the_clone() -> None:
 
 
 def test_a_test_path_outside_the_clone_is_its_own_problem() -> None:
-    report = {**DONE, "tests": [{"scenario": "IS-1", "path": "/etc/a.py", "name": "test_a"}]}
+    report = {
+        **DONE,
+        "tests": [{"scenario": "IS-1", "path": "/etc/a.py", "name": "test_a", "command": "x"}],
+    }
     assert problems(report, found=frozenset()) == [
         (
             "The test file /etc/a.py of the scenario IS-1 is outside the clone. Give its path"
@@ -131,11 +148,15 @@ def test_clean_prose_keeps_an_api_path() -> None:
 
 
 def test_each_problem_of_a_fix_answer() -> None:
-    from meridian.application.development.report import fix_problems
-
     def ask(*entries: dict[str, str], state: CloneState = GOOD) -> list[str]:
         return fix_problems(
-            {"answers": list(entries), "tests": []}, {"a", "b"}, {"c2", "c2full"}, state
+            {"answers": list(entries), "tests": [], "proof": []},
+            {"a": None, "b": None},
+            {"c2", "c2full"},
+            state,
+            ("IS-1",),
+            set(),
+            CLONE,
         )
 
     ok_a = {"id": "a", "action": "fixed", "commit": "c2", "evidence": ""}
@@ -153,4 +174,63 @@ def test_each_problem_of_a_fix_answer() -> None:
     dirty = CloneState(BRANCH, "c2", GOOD.commits, ("a.py",))
     assert ask(ok_a, ok_b, state=dirty) == [
         "These files are not committed: a.py. Commit the finished work or undo it."
+    ]
+
+
+def test_a_test_with_no_command_is_a_problem() -> None:
+    [entry] = DONE["tests"]  # type: ignore[misc]
+    blank = {**DONE, "tests": [{**entry, "command": " "}]}
+    assert problems(blank) == ["The test test_a of the scenario IS-1 has no command."]
+    gap = {**GAP, "tests": [{**entry, "command": " "}]}
+    assert problems(gap) == []
+
+
+def test_merge_proof_replaces_each_test_of_the_scenario() -> None:
+    def t(scenario: str, name: str) -> dict[str, str]:
+        return {"scenario": scenario, "path": f"{name}.py", "name": name, "command": f"run {name}"}
+
+    report = {"summary": "S", "tests": [t("S1", "a"), t("S1", "b"), t("S2", "c")]}
+    new = t("S1", "z")
+    merged = merge_proof(report, [new])
+    assert merged == {"summary": "S", "tests": [t("S2", "c"), new]}
+    assert report["tests"] == [t("S1", "a"), t("S1", "b"), t("S2", "c")]
+
+
+def _fix(answer: dict[str, object], findings: dict[str, str | None]) -> list[str]:
+    found = {"tests/test_new.py"}
+    return fix_problems({"tests": [], **answer}, findings, {"c2"}, GOOD, ("S1",), found, CLONE)
+
+
+def _entry(**changes: str) -> dict[str, str]:
+    return {
+        "scenario": "S1", "path": "tests/test_new.py", "name": "test_a", "command": "run it",
+        **changes,
+    }  # fmt: skip
+
+
+def test_a_proof_entry_of_a_fix_round_is_checked() -> None:
+    fixed = {"id": "a", "action": "fixed", "commit": "c2", "evidence": ""}
+
+    def ask(*proof: dict[str, str]) -> list[str]:
+        return _fix({"answers": [fixed], "proof": list(proof)}, {"a": None})
+
+    assert ask(_entry()) == []
+    assert ask(_entry(scenario="S9")) == [
+        "`proof` has an entry for S9, which is not a scenario of the work order."
+    ]
+    assert ask(_entry(path="tests/gone.py")) == [
+        "The test file tests/gone.py of the scenario S1 is not in the last commit."
+    ]
+    assert ask(_entry(command=" ")) == ["The test test_a of the scenario S1 has no command."]
+
+
+def test_a_proof_finding_is_fixed_without_a_commit_when_its_command_changed() -> None:
+    fixed = {"id": "a", "action": "fixed", "commit": "", "evidence": ""}
+    answer = {"answers": [fixed], "proof": [_entry()]}
+    assert _fix(answer, {"a": "S1"}) == []
+    assert _fix({**answer, "proof": []}, {"a": "S1"}) == [
+        "The finding a is `fixed` with no commit, which is not a commit of this round."
+    ]
+    assert _fix(answer, {"a": None}) == [
+        "The finding a is `fixed` with no commit, which is not a commit of this round."
     ]

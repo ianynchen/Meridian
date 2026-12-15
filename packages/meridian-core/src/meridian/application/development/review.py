@@ -14,6 +14,7 @@ from meridian.application.assistants.prompts import (
     code_review_prompt,
     code_review_system,
     dispute_answer_prompt,
+    dispute_red_proof_prompt,
     pr_lens,
     pr_review_prompt,
     pr_review_system,
@@ -26,7 +27,7 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import attempt_numbers, source_lines
 from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
-from meridian.application.development.ports import FindingRow, NewFinding, Severity
+from meridian.application.development.ports import RED_PROOF, FindingRow, NewFinding, Severity
 
 VERB = "code-review"
 LENSES = ("correctness", "spec", "security", "data", "concurrency")
@@ -307,19 +308,23 @@ class Reviewer:
             BRIEF_SCHEMA,
         )
 
-    async def answer(self, finding: FindingRow, dispute: str) -> tuple[bool, str]:
+    async def answer(
+        self, finding: FindingRow, dispute: str, package: str = ""
+    ) -> tuple[bool, str]:
         """(accepted, reason). A lens finding goes back to its lens (`reviewer:<lens>`); the
-        reviewer's own finding has an empty lens."""
-        lens = finding.source.removeprefix("reviewer:") if ":" in finding.source else ""
-        out = await self._ask(
-            pr_review_system() if lens else code_review_system(),
-            dispute_answer_prompt(
-                pr_lens(lens) if lens else "",
-                self._sources,
-                self._instructions,
-                findings_text([finding]),
-                dispute,
-            ),
-            DISPUTE_SCHEMA,
-        )
+        reviewer's own finding has an empty lens. A red proof finding is judged by the brief and
+        the `package` of the run's own change."""
+        text = findings_text([finding])
+        if finding.source == RED_PROOF:
+            system = code_review_system()
+            prompt = dispute_red_proof_prompt(
+                self._sources, self._brief, self._instructions, package, text, dispute
+            )
+        else:
+            lens = finding.source.removeprefix("reviewer:") if ":" in finding.source else ""
+            system = pr_review_system() if lens else code_review_system()
+            prompt = dispute_answer_prompt(
+                pr_lens(lens) if lens else "", self._sources, self._instructions, text, dispute
+            )
+        out = await self._ask(system, prompt, DISPUTE_SCHEMA)
         return out["decision"] == "accept", str(out["reason"])

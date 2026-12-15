@@ -1,8 +1,8 @@
 ---
 description: The prompt of fix rounds 1 and 2 in the resumed coding session. It gives the open findings to fix or dispute.
-version: 1
-updated: 2026-12-09
-hash: e12dfd494358
+version: 2
+updated: 2026-12-15
+hash: 87dbb6f12b91
 ---
 # Fix round $round of $cap
 
@@ -37,3 +37,6 @@ $findings
    - `evidence`: the `path:line` and its quote, the test or the command output, when `disputed`.
 
    Also give `tests`: each test command that you ran, and its result.
+   Also give `proof`: all tests of each scenario whose test or command changed, each with
+   `scenario`, `path`, `name` and `command`. `proof` is empty when none changed. A wrong `command`
+   alone is `fixed` with an empty `commit`.
