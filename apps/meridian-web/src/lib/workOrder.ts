@@ -6,6 +6,16 @@ type WalkLink = components["schemas"]["WalkLinkOut"];
 
 const sha7 = (s: string | null) => (s ?? "").slice(0, 7);
 
+const WHO: Record<string, string> = {
+  reviewer: "Reviewer",
+  agent: "Agent",
+  meridian: "Meridian",
+  owner: "Owner",
+};
+/** The name of an event's actor; the owner's id is `human:<id>`. */
+export const who = (actor: string) =>
+  actor.startsWith("human:") ? "Owner" : (WHO[actor] ?? actor);
+
 /** The page reads again until the run ends: a note, a verdict or a merge on GitHub changes it in
  * the background. */
 export function pollsWorkOrder(v: WorkOrder | null): boolean {

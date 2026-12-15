@@ -70,14 +70,14 @@ export function useActions(
   const moved = stale && asked.merge !== v.head_sha;
   useEffect(() => {
     if (!stale) return;
-    next.current = [merge.current, title.current];
+    // not Merge for a new head: the owner reads the page first
+    next.current = moved ? [title.current] : [merge.current, title.current];
     setOpen(null);
     if (moved) setError(MOVED);
   }, [stale, moved]);
 
   function show(panel: typeof open, from: HTMLButtonElement) {
     opener.current = from;
-    setError("");
     setOpen(panel);
   }
   function cancel() {
@@ -95,7 +95,10 @@ export function useActions(
     setError("");
     const r = await press(call, text);
     if (!r.view) await reread(); // the page may be old: the buttons follow the store
-    next.current = [from, opener.current, title.current];
+    next.current =
+      r.error === MOVED
+        ? [title.current]
+        : [from, opener.current, title.current];
     if (r.view) {
       onView(r.view);
       setOpen(null);

@@ -17,6 +17,7 @@ import {
   tierLine,
   type WorkOrder,
   walkGroups,
+  who,
 } from "@/lib/workOrder";
 import { useActions } from "./Actions";
 
@@ -50,14 +51,6 @@ const STATE: Record<Exclude<Finding["state"], "dropped">, [TagKind, string]> = {
   fixed: ["ok", "fixed"],
   overruled: ["none", "overruled"],
 };
-
-const WHO: Record<string, string> = {
-  reviewer: "Reviewer",
-  agent: "Agent",
-  meridian: "Meridian",
-  owner: "Owner",
-};
-const who = (actor: string) => WHO[actor] ?? actor;
 
 function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
   const [kind, text] = STATE[f.state as keyof typeof STATE];

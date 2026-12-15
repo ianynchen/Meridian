@@ -12,6 +12,7 @@ import {
   ticketErrorLine,
   tierLine,
   walkGroups,
+  who,
   workOrderHref,
 } from "./workOrder";
 
@@ -55,6 +56,15 @@ const brief = (sha: string) =>
     effort_why: "",
     walk: [],
   }) as WorkOrder["brief"];
+
+describe("who", () => {
+  it("names the owner, not the actor id", () => {
+    expect(who("human:ianynchen")).toBe("Owner");
+    expect(who("owner")).toBe("Owner");
+    expect(who("meridian")).toBe("Meridian");
+    expect(who("agent:opus")).toBe("agent:opus");
+  });
+});
 
 describe("pollsWorkOrder", () => {
   it("polls each state but merged and closed, and not with no run", () => {
