@@ -1739,9 +1739,9 @@ token_command = ["gh", "auth", "token"]         # the token of your `gh` login
   - Actions: read (the CI runs, their jobs and the job logs);
   - Commit statuses: read and write (the CI statuses, and the status `meridian/review`);
   - Contents: read and write (the live test of the verdict writes its branch through the API,
-    and the merge of MERIDIAN-157 will use it; Meridian pushes the branch over SSH, not with the
+    and "Merge" on the work order page uses it; Meridian pushes the branch over SSH, not with the
     token);
-  - Pull requests: read and write (open the PR, read it, and its one comment);
+  - Pull requests: read and write (open the PR, read it, comment on it, and close it);
   - Metadata: read (GitHub adds it).
 - **A restart applies a change.** `meridian serve` reads the trackers and runs each
   `token_command` once at its start. The Settings page parses `[[trackers]]` without running
@@ -1854,7 +1854,8 @@ page, "Start wave N" starts one coding agent for each work order of the wave. Ea
 in its own clone. It builds the work order test first, and it commits. It never pushes. When
 the agent is done, a reviewer reads the change, the agent fixes what the reviewer finds, a gate
 checks and scans the result, and Meridian opens the pull request (MERIDIAN-154). Then Meridian
-watches the PR and gives it a verdict, and you merge it on GitHub (MERIDIAN-155).
+watches the PR and gives it a verdict (MERIDIAN-155), and you merge it from the work order page
+(MERIDIAN-178).
 
 ### Set-up
 
@@ -1954,10 +1955,10 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | gate | The check command and the scans run | Nothing |
 | pr_review | Meridian's lenses review the PR (once for each PR). The page shows "PR review · <tier>" | Nothing |
 | pr_brief | Meridian writes the review brief of the head that waits on you. The page shows "Writing the review brief · <tier>" | Nothing |
-| pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (it shows its first reason: "The PR review has not run yet", or "CI is running"), "passes" (ready to merge) or "has issues" (the first reason) | Read the PR on GitHub. Merge it when it passes (see "The PR and its verdict") |
-| merged | You merged the PR on GitHub. The run records who merged it and when | Nothing |
-| closed | You closed the PR on GitHub without a merge. Meridian does not start the work order again, and its wave is not complete | Close the work order's ticket to complete the wave (the page then shows "done outside Meridian") |
-| stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again" |
+| pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (it shows its first reason: "The PR review has not run yet", or "CI is running"), "passes" (ready to merge) or "has issues" (the first reason) | Open the work order page. Merge the PR, add a note, or close it (see "Merge, add a note or close") |
+| merged | The PR is merged, from the work order page or on GitHub. The run records who merged it and when. The ticket is closed and the run folder is gone | Nothing. If the page says "The ticket was not closed", close it by hand |
+| closed | The PR is closed without a merge, from the work order page or on GitHub. The run folder is gone and the ticket is open. Meridian does not start the work order again, and its wave is not complete | Close the ticket only when the work is merged in another PR. This completes the wave (the Plans page then shows "done outside Meridian") |
+| stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again". For a work order that left the plan: close its PR, when it has one |
 | failed | An error, a limit, or a report that stayed wrong. The page shows one line, for example "The run stopped on an error: <text>" | Read the line. Fix the cause. "Start again" |
 | interrupted | `meridian serve` stopped or started while the run went ("Meridian stopped") | "Start again" |
 
@@ -1990,7 +1991,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 ### The PR and its verdict (MERIDIAN-155)
 
 While the PR is open, each poll (every 60 s) reads the PR, its CI runs and its commit statuses.
-Meridian does not merge the PR. You merge it on GitHub.
+You merge it, or you send it back to the agent: see "Merge, add a note or close" below.
 
 - **What you see on the PR.** The commit status `meridian/review` on the head: `pending` "CI
   is running", `success` "Passes: ready to merge", or `failure` with the first reason. Its link
@@ -1999,26 +2000,136 @@ Meridian does not merge the PR. You merge it on GitHub.
   counts of the findings, and the link to Meridian. Meridian edits this one comment when the
   verdict changes. If you delete it, Meridian posts a new one.
 - **The verdict.** "checking" while the PR review has not run, while CI runs, or while GitHub has not
-  computed whether the PR can merge. "passes" when all of these hold: the PR review ran on the PR, CI is green (for a repo with no CI: the gate
-  passed on the head), no Important finding is open, disputed or dispute_rejected, each proof
+  computed whether the PR can merge. A PR with a conflict does not wait for CI, because GitHub runs
+  no `pull_request` workflow then: once the PR review has run, it has issues at once. "passes" when
+  all of these hold: the PR review ran on the PR, CI is green (for a repo with no CI: the gate ran
+  on the head and no check command failed), no Important finding is open, disputed or
+  dispute_rejected, each proof
   scenario of the work order has its test file at the head, and the PR can merge. Else "has issues", with each reason. A failed PR review gives "has issues" once CI ends, with
   "The PR review failed: <reason>" first. For
   example: "CI failed on the head: test", or "1 Important finding is not closed".
 - **Red CI.** Each failed job is an Important finding, with the job's link and the last 80
   lines of its log. A failed commit status of another tool is also a finding. When CI is green
-  again on a later head, the findings are fixed.
+  again, the findings are fixed, also the ones that the agent disputed. Example: a job failed
+  because a server was down. Run the job again on GitHub. When it passes, you do nothing more.
 - **A branch that is behind or in conflict.** Meridian merges the base branch into the branch
   in the run's clone and pushes the merge commit. It never rebases and never force-pushes. A
   conflict is an Important finding that names the files. The coding agent fixes it (see "The
   loop after the PR").
 - **A push from outside.** When you push to the branch, Meridian records it and brings its
   clone up to that head when it can (a fast-forward).
-- **Merged or closed on GitHub.** The run becomes `merged` or `closed`. The ticket of the work
-  order is not changed yet (MERIDIAN-157). Meridian does not start a `closed` work order again:
-  close its ticket to complete the wave.
+- **Merged or closed on GitHub.** The next poll sees it, and the same steps run as after a press
+  on the page (see "After a merge or a close"). This also holds for a merge while `meridian serve`
+  was stopped: the first poll after the start sees it.
 - **The work order left the plan.** The run stops, and Meridian adds a comment to the PR:
-  "Meridian stopped this run: the work order left the plan. Close this PR." Close it on GitHub.
+  "Meridian stopped this run: the work order left the plan. Close this PR." Close it on the work
+  order page or on GitHub. After a rebuild the queue has no link to the page: open
+  `/projects/<id>/plans/work/<WO>`. Until the PR ends, Meridian reads it only to see its end.
 - The token needs the permissions in "`[[trackers]]`" ("The token of a coding run's repo").
+
+### Merge, add a note or close (MERIDIAN-178)
+
+Open the work order page: press the work order id in the queue of the Plans page. While the PR is
+open, the page has the buttons "Merge", "Add a note" and "Close the PR". A button that is off shows
+its reason.
+
+**Which one?**
+
+- The PR is right: "Merge".
+- The PR is not right: "Add a note". The agent fixes the same PR.
+- You do not want the PR, for example because another PR does the work: "Close the PR".
+
+**Merge.**
+
+- With the verdict "passes", one press merges. Meridian merges with a squash, so the repo must allow
+  squash merges on GitHub.
+- With "has issues", the page asks first. Example: "Merge with 2 open Important findings?". When you
+  press "Merge" there, you overrule these issues. The findings become "overruled", and the audit
+  trail of the page keeps your press with the issues.
+- You can overrule open findings, a missing test and a failed PR review. You cannot overrule red CI or
+  a conflict: "Merge" is off until they are fixed.
+- In a repo with no CI, the gate must run on the head first. "Merge" is off until then. A check command
+  that failed counts as red CI: you cannot overrule it, and the page shows "Fix the checks" when the
+  agent did not fix it. This holds for the repo's check command and for the checks of the plan. When
+  the check itself is wrong, add a note, merge on GitHub, or close the PR.
+- The other problems that the gate finds (a secret, a dependency with a known risk, a semgrep rule)
+  are findings, so you can overrule them. Read them before you merge.
+- Meridian merges only the head that the page showed. It reads the PR again first. When the head is a
+  different one, nothing merges and the page says "The PR changed after you opened this page. Read
+  it again." Example: the agent pushed a fix, or Meridian merged the base into the branch.
+- When GitHub refuses the merge (for example, a branch rule asks for an approval), the page shows
+  GitHub's own message. Nothing changes in Meridian.
+
+**Add a note.**
+
+- Write what must change, at most 4000 characters. Example: "Use the retry helper of the HTTP
+  client. Do not write a new loop."
+- The note is an Important finding with the source `owner`. The verdict becomes "has issues", and the
+  agent gets a fix round in the same PR.
+- You can also add a note while the agent works on the PR. The round starts after its present step.
+- A note gives one round also after the cap of 5. The page then shows, for example, "after it 6 of 5".
+- The re-review of the round closes the note when the change is there. When the agent disputes the
+  note, the note waits for you: read its evidence, then merge or write a new note.
+
+**Resolve the conflict, Fix the CI, Fix the checks.**
+
+- The agent fixes a conflict and red CI without a press. When it did not (the rounds are used up, or
+  it disputed the finding), the page shows one more button: "Resolve the conflict", "Fix the CI", or
+  "Fix the checks" in a repo with no CI.
+- One press gives one more round, also after the cap. You can press it again after that round. The
+  agent gets the files in conflict, the log of the red job on the present head, or (in a repo with no
+  CI) the open problems of the gate, also those from before the PR.
+- You can also fix the branch yourself and push. Meridian takes the new head.
+
+**Close the PR.**
+
+- Write why, at most 1000 characters. Meridian puts the reason on the PR ("Closed in Meridian:
+  <reason>") and on the ticket.
+- The ticket stays open. **Close the ticket only when the work is merged in another PR.** The next
+  wave waits for it. Example: you close the PR of WO-ORD-02 because PR #61 does the same work. Merge
+  #61 first, then close the ticket of WO-ORD-02. The next wave can then start.
+- Meridian does not start a closed work order again.
+
+**After a merge or a close.** Meridian does these steps, in this order:
+
+1. The ticket. After a merge it gets the comment "Merged in <PR url>" and is closed. A ticket that is
+   closed already does not change. After a close it only gets a comment.
+2. The run folder is deleted.
+3. The run becomes `merged` or `closed`.
+4. The next wave starts when this wave is complete, unless development is paused.
+
+**When development is paused,** you can merge, close and add a note. A round that you asked for starts
+after "Resume development".
+
+**Known issues.**
+
+- A closed PR of a work order with no ticket (low). Example: the repo and its system have no issues
+  link, and you close the PR. There is no ticket to close, so nothing completes the wave. What you can
+  do: give the repo or the system an issues link, then press "Make tickets" on the Plans page. The work
+  order gets a ticket. Close it when the work is merged in another PR: the wave is then complete.
+- A ticket that could not be updated (low). Example: Plane is down when you merge. The run is
+  `merged`, but Meridian does not try the ticket again. The page says "The ticket was not closed:
+  <error>. Close it by hand."
+- A press that waits (low). Example: Meridian makes a first, slow clone of a repo, and a poll of a PR
+  in the same repo waits for it. Your press waits too. Git stops after 10 minutes at most.
+- A refused close (low). Example: GitHub takes the comment, then refuses the close. The page shows the
+  refusal. The PR is still open and has the comment "Closed in Meridian: <reason>". Press again: the
+  PR then gets a second comment.
+- A second press of "Resolve the conflict" (low). Example: you force-push the branch, and then the base
+  gets a conflict with it. The first round only brings Meridian's clone to your head. Press "Resolve
+  the conflict" again when the page shows it.
+- A round after the cap that fails (low). Example: the agent gives no answer in round 6, or GitHub
+  cannot be reached at its push. Your note stays open, but no new round starts. The same holds for
+  round 5, the last one under the cap. Add a new note, or press the "Fix …" or "Resolve …" button
+  when the page shows one. A push that yours refuses is different: the note gets its next round.
+- A press while development is paused. The page says, for example, "The agent fixes the CI first.", but
+  no round starts. Press "Resume development" on the Plans page.
+- A lost record of an overrule (low). Example: the network fails during the merge and also at the read
+  after it. The page shows a refusal. When GitHub did merge, the next poll ends the run as `merged`,
+  but the audit trail has no `merge` event and the findings are not `overruled`.
+- A failed check that is not in the PR (low, only a repo with no CI). Example: the agent's commit of
+  round 5 breaks the check command, and then the push fails. The PR does not have that commit, but
+  the page says "The check command failed". Press "Fix the checks": a green check closes the finding.
 
 ### The loop after the PR (MERIDIAN-173)
 
@@ -2041,7 +2152,8 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
 - **The cap.** 5 rounds after the PR, counted apart from the rounds before it. Rounds 1 and 2
   resume the coding session. Rounds 3 to 5 start a new session one tier above the tier that the
   run had when the PR opened. A round whose answers are all disputes does not count. After the
-  cap, open findings wait for you at the merge: read them on the PR and decide.
+  cap, open findings wait for you at the merge: read them on the work order page and decide. A note
+  or "Fix the CI" gives one more round (see "Merge, add a note or close").
 - **A repo with no CI.** A head with no gate gets a gate pass only: no session, not a round.
   It runs only when no Important finding of stage `pr` is open.
   A gate-only pass that fails is tried once per head.
@@ -2050,10 +2162,16 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
 - **A round that pushes nothing and does not fail.** The run only goes back to `pr_open`, with
   no `failed` event.
 - After both, the verdict is cleared and the run waits for the next poll's verdict.
+- **A fix that is not in the PR.** A finding or a note becomes `fixed` only when the round's commits are
+  in the PR. Example: you push during the round, so Meridian's push is refused. The note stays open and
+  gets a new round, also when the refused round was the last one under the cap or after it.
 - **Disputes.** A finding that code raised (`ci`, `conflict`, `weakened-check`, `gate:*`) that
-  the agent disputes becomes `disputed` and waits for you. No reviewer answers it.
+  the agent disputes becomes `disputed` and waits for you. No reviewer answers it. The same holds for
+  your own note (`owner`).
 - **Restart.** A `fixing` run with a PR goes back to `pr_open` when `meridian serve` starts or
-  stops. A `fixing` run without a PR becomes `interrupted`, as before.
+  stops. A round after the cap that a restart ended starts again, and so does round 5 with a note of
+  yours. A `fixing` run without a PR becomes
+  `interrupted`, as before.
 
 ### The PR review (MERIDIAN-174)
 
@@ -2090,7 +2208,10 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
   At the first `meridian serve` start after the brief change, each `pr_open` run with a `passes` or
   `has_issues` verdict on its head gets one reviewer turn for its brief (it holds a slot).
 - **The work order page.** `/projects/<id>/plans/work/<WO>` shows one work order: the run, the
-  review brief, the walk and the findings. The work order id in the Plans page's queue links to it.
+  review brief, the walk and the findings, and the buttons of "Merge, add a note or close". The work
+  order id in the Plans page's queue links to it. The page reads again every 60 s until the run is
+  `merged` or `closed`. When the work order changed in the plan after the run started, it says, for
+  example, "The work order changed (plan revision 4)."
 - **Known issues.**
   - You push while the review runs (low). The findings name the old head. The next fix round
     resets to the new head, and its re-review checks each open finding there.
@@ -2108,10 +2229,11 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
 The tests of the verdict use a fake GitHub. The test against the real GitHub API is
 `packages/meridian-core/tests/live/test_pr_verdict_live.py`; the owner runs it. It needs a
 private test repo with one workflow on `pull_request` that fails when a file `FAIL` is at the
-repo root, and passes otherwise. It needs a fine-grained token on that repo with the
-permissions above. It calls no model and needs no `MERIDIAN_RUN_AGENT_LIVE`. Without the two
-variables it is skipped, so CI never runs it. With only one of the two set, the test fails (it
-is not skipped).
+repo root, and passes otherwise. The repo must allow squash merges, and it must have no branch rule
+that blocks a merge by the token (for example, a required approval). The test needs a fine-grained
+token on that repo with the permissions above. It calls no model and needs no
+`MERIDIAN_RUN_AGENT_LIVE`. Without the two variables it is skipped, so CI never runs it. With only
+one of the two set, the test fails (it is not skipped).
 
 ```
 MERIDIAN_TEST_DSN=postgresql://localhost/meridian_test \
@@ -2120,11 +2242,19 @@ MERIDIAN_LIVE_GITHUB_TOKEN="$(cat <token file>)" \
   uv run pytest packages/meridian-core/tests/live/test_pr_verdict_live.py -q
 ```
 
-It writes a branch `meridian-live-<time>` through the REST API (no git, no SSH), with one
-harmless file, and opens a PR. It polls until the verdict is "passes", and checks the status
-`meridian/review` and the one comment. Then it commits `FAIL` and polls until the verdict is
-"has issues", with a CI finding that has a log tail and the same comment, edited. At the end it
-closes the PR and deletes the branch. Each step waits at most 10 minutes.
+It writes its branches through the REST API (no git, no SSH) and opens two PRs:
+
+- **PR A** (`meridian-live-<time>-a`) has two harmless commits. The test polls until the verdict is
+  "passes", and checks the status `meridian/review` and the one comment. A merge at the first commit
+  must be refused, because the head moved. Then the test merges the PR at its head. It calls the GitHub
+  adapter (`merge_pull`) directly, not the "Merge" press. The next polls must end the run as `merged`.
+  So each run of the test adds two small files to the default branch of the test repo.
+- **PR B** (`meridian-live-<time>-b`) has one harmless commit, and passes. Then the test commits
+  `FAIL` and polls until the verdict is "has issues", with a CI finding that has a log tail and the
+  same comment, edited. The test closes the PR with the adapter (`close_pull`), and the next polls must
+  end the run as `closed`. PR B never merges.
+
+At the end the test deletes both branches. Each verdict waits at most 10 minutes.
 
 ### Where the clones are
 
@@ -2141,12 +2271,15 @@ closes the PR and deletes the branch. Each step waits at most 10 minutes.
 - The bare clone fetches only the base branch of the repo, from its URL. The run's clone is
   made from it with `--no-hardlinks`. So the agent never writes into a file that the bare clone
   shares.
-- The folders stay after a restart. This version never deletes a run folder.
+- The folders stay after a restart. Meridian deletes `<work_dir>/runs/<run id>` when the run becomes
+  `merged` or `closed` (MERIDIAN-172). The folder of a stopped, failed or interrupted run stays, for
+  "Start again". The folder of a run that ended before this version stays too: delete it by hand.
 - Change `work_dir` only when no run is stopped, failed or interrupted. Else move the folder
   `<work_dir>/runs/<run id>` to the new `work_dir` by hand. "Start again" makes a new clone in
   the new `work_dir`, and it does not use the commits in the old one.
-- Clean by hand: when the run is not `coding`, delete `<work_dir>/runs/<run id>`. A "Start
-  again" of that run then makes a new clone, so the commits of the agent are lost. The bare
+- Clean by hand: delete `<work_dir>/runs/<run id>` only when the run is stopped, failed or
+  interrupted. A "Start again" of that run then makes a new clone, so the commits of the agent are
+  lost. Keep the folder of a run with an open PR: Meridian uses its clone at each poll. The bare
   clones can go at any time: the next run makes them again.
 - Meridian names the git folder in each git command (`--git-dir`, `--work-tree`). It reads a
   clone only when the git config of the clone has only the keys that Meridian and `git clone`

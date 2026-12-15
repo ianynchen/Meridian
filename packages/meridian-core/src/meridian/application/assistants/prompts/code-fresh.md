@@ -1,5 +1,5 @@
 ---
-description: The prompt of fix rounds 3 to 5. A fresh coding session, one tier up, takes over the work order from the run report and fixes or disputes the open findings.
+description: The prompt of a fix round from round 3. A fresh coding session, one tier up, takes over the work order from the run report and fixes or disputes the open findings.
 version: 1
 updated: 2026-12-09
 hash: 620c500f91bf

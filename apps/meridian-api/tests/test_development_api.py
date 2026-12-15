@@ -13,16 +13,24 @@ import httpx
 import pytest
 from conftest import FakeEngine
 from test_slice2 import detail
-from test_tickets_api import TRACKERS, deps, gate  # noqa: F401
+from test_tickets_api import TRACKERS, Tracker, deps, gate  # noqa: F401
 from test_work_queue_api import two_plans
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
-from meridian.application.development.ports import NewEvent, NewFinding
+from meridian.application.development.ports import (
+    DevRunRow,
+    NewEvent,
+    NewFinding,
+    NewRun,
+    PullState,
+)
 from meridian.application.development.service import DevelopmentService
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
+from meridian.application.tickets.ports import TrackerError
 
 ANY_ID = "00000000-0000-0000-0000-000000000001"
 
@@ -303,3 +311,190 @@ async def test_get_work_order_404(
     tdd_id, ids = await ready(client, engine, dev_deps)
     got = await client.get(f"/documents/{tdd_id}/development/work/{ids['w1']}")
     assert got.status_code == 404 and got.json()["detail"] == f"no run of {ids['w1']}"
+
+
+# -- the presses on the PR of a work order
+
+HEAD = "9c2e41b" + "0" * 33
+PR = "https://github.com/acme/api/pull/57"
+
+
+@dataclass
+class PullHost:
+    """GitHub with one open PR, 57 at `HEAD`; a press changes it. `down`: a close is refused."""
+
+    state: PullState = field(
+        default_factory=lambda: PullState("open", False, None, None, HEAD, True, "clean")
+    )
+    down: bool = False
+    calls: list[tuple[Any, ...]] = field(default_factory=list)
+
+    async def pull(self, owner: str, repo: str, number: int) -> PullState:
+        return self.state
+
+    async def set_status(self, *args: object, **kw: object) -> None:
+        pass
+
+    async def add_comment(self, owner: str, repo: str, number: int, body: str) -> int:
+        self.calls.append(("comment", number, body))
+        return 1
+
+    async def edit_comment(self, *args: object) -> bool:
+        return True
+
+    async def merge_pull(self, owner: str, repo: str, number: int, *, sha: str) -> None:
+        self.calls.append(("merge", number, sha))
+        self.state = replace(self.state, state="closed", merged=True, merged_by="me")
+
+    async def close_pull(self, owner: str, repo: str, number: int) -> None:
+        if self.down:
+            raise TrackerError("GitHub said 403: Resource not accessible")
+        self.calls.append(("close", number))
+        self.state = replace(self.state, state="closed")
+
+
+@pytest.fixture
+def pulls(dev_deps: AppDeps) -> PullHost:
+    host = PullHost()
+    dev_deps.development._hosts = {"github.com": host}  # type: ignore[union-attr, dict-item]
+    return host
+
+
+async def open_pr(
+    client: httpx.AsyncClient, engine: FakeEngine, app: AppDeps
+) -> tuple[str, DevRunRow]:
+    """`ready` with the run of w1 at its open PR: reviewed, its gate passed, its verdict red. The
+    queue is paused, so no agent takes the run after a press."""
+    tdd_id, ids = await ready(client, engine, app)
+    assert app.systems is not None and app.development is not None
+    found = await app.systems.system_named("Shop")
+    assert found is not None
+    repo = next(r for r in found[1] if r.url.endswith("api.git"))
+    store = app.development._store
+    plan = await app.service.latest_ratification(UUID(ids["plan1"]))
+    assert plan is not None
+    [run] = await store.start_development(
+        UUID(tdd_id), 1,
+        [NewRun(UUID(ids["plan1"]), plan.revision_id, "api", ids["w1"], "Totals", repo.id,
+                "meridian/w1", "main", "small")],
+    )  # fmt: skip
+    await store.set_paused(UUID(tdd_id), True)
+    assert await store.change_run(
+        run.id, "waiting", "pr_open", NewEvent("meridian", "gate", HEAD), pr_number=57, pr_url=PR,
+        head_sha=HEAD, pr_review_sha=HEAD, rounds_post=5, verdict="has_issues", verdict_sha=HEAD,
+        verdict_reasons=[{"kind": "ci", "text": "The gate has not passed on the head"}],
+    )  # fmt: skip
+    return f"/documents/{tdd_id}/development/work/{ids['w1']}", run
+
+
+async def owner_events(app: AppDeps, run: DevRunRow) -> list[tuple[str, str]]:
+    """The kind and the actor of each event that is not Meridian's own."""
+    events = await app.development._store.dev_events(run.id)  # type: ignore[union-attr]
+    return [(e.kind, e.actor) for e in events if e.actor != "meridian"]
+
+
+async def test_the_read_holds_the_buttons_and_the_ticket(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, _ = await open_pr(client, engine, dev_deps)
+    body = (await client.get(base)).json()
+    on = {"on": True, "why": None}
+    assert body["actions"] == {
+        "merge": {"on": False, "why": "The agent did not fix the checks. Fix them first."},
+        "note": on, "close": on, "retry": "Fix the checks",
+    }  # fmt: skip
+    assert body["ticket_number"].startswith("#")
+    assert body["ticket_url"].startswith("https://github.com/acme/api/issues/")
+    assert (body["ticket_error"], body["changed"]) == (None, None)
+
+
+async def test_merge_answers_the_merged_run(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    async def down(*_: object) -> None:
+        raise TrackerError("GitHub refused the token (401)")
+
+    monkeypatch.setattr(Tracker, "complete", down)
+    base, run = await open_pr(client, engine, dev_deps)
+    moved = await client.post(f"{base}/merge", json={"sha": "4f10a2e", "overrule": True})
+    assert moved.status_code == 409
+    assert moved.json()["detail"] == (
+        "The PR changed after you opened this page. Read it again."
+    )  # fmt: skip
+    # the fresh read finds no test of the order's scenarios: `overrule` is off when it is not sent
+    asked = await client.post(f"{base}/merge", json={"sha": HEAD})
+    assert asked.status_code == 409
+    assert asked.json()["detail"] == "The PR has issues now. Read the page again."
+    merged = await client.post(f"{base}/merge", json={"sha": HEAD, "overrule": True})
+    assert merged.status_code == 200, merged.text
+    body = merged.json()
+    assert (body["state"], body["actions"]["merge"]) == ("merged", None)
+    assert body["ticket_error"] == "TrackerError: GitHub refused the token (401)"
+    assert pulls.calls[-1] == ("merge", 57, HEAD)
+    assert await owner_events(dev_deps, run) == [("merge", operator().as_str())]
+
+
+async def test_note_answers_the_note_as_a_finding(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, run = await open_pr(client, engine, dev_deps)
+    blank = await client.post(f"{base}/note", json={"text": "  \n"})
+    assert blank.status_code == 400 and blank.json()["detail"] == "Write a text first"
+    noted = await client.post(f"{base}/note", json={"text": " Use a set. "})
+    assert noted.status_code == 200, noted.text
+    [f] = noted.json()["findings"]
+    assert (f["source"], f["severity"], f["scenario"], f["open"]) == (
+        "owner", "important", "Use a set.", True,
+    )  # fmt: skip
+    assert await owner_events(dev_deps, run) == [("finding", operator().as_str())]
+
+
+async def test_retry_asks_for_a_round(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, run = await open_pr(client, engine, dev_deps)
+    asked = await client.post(f"{base}/retry")
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["actions"]["retry"] is None  # the round is due
+    assert asked.json()["actions"]["merge"]["why"] == "The agent fixes the checks first."
+    assert await owner_events(dev_deps, run) == [("again", operator().as_str())]
+    again = await client.post(f"{base}/retry")
+    assert again.status_code == 409
+    assert again.json()["detail"] == "The agent fixes the checks first."
+
+
+async def test_close_answers_the_closed_run(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, run = await open_pr(client, engine, dev_deps)
+    blank = await client.post(f"{base}/close", json={"reason": ""})
+    assert blank.status_code == 400 and blank.json()["detail"] == "Write a text first"
+    pulls.down = True
+    refused = await client.post(f"{base}/close", json={"reason": "PR 9 does it"})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "GitHub said 403: Resource not accessible"
+    pulls.down = False
+    closed = await client.post(f"{base}/close", json={"reason": "PR 9 does it"})
+    assert closed.status_code == 200, closed.text
+    assert closed.json()["state"] == "closed"
+    assert pulls.calls[-2:] == [("comment", 57, "Closed in Meridian: PR 9 does it"), ("close", 57)]
+    assert await owner_events(dev_deps, run) == [("close", operator().as_str())]
+
+
+@pytest.mark.parametrize(
+    ("press", "body"),
+    [
+        ("merge", {"sha": HEAD}),
+        ("note", {"text": "Use a set."}),
+        ("retry", None),
+        ("close", {"reason": "Not now."}),
+    ],
+)
+async def test_a_press_on_an_unknown_work_order_is_a_404(
+    client: httpx.AsyncClient, dev_deps: AppDeps, press: str, body: dict[str, str] | None
+) -> None:
+    base = f"/documents/{ANY_ID}/development/work/WO-NONE-01"
+    missing = await client.post(f"{base}/{press}", json=body)
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "no run of WO-NONE-01"

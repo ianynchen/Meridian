@@ -486,6 +486,7 @@ class IssueTracker(Protocol):
     async def read_status(self, handle: TicketHandle) -> TicketStatus: ...
     async def comment(self, handle: TicketHandle, text: str) -> None: ...
     async def close(self, handle: TicketHandle, text: str) -> None: ...
+    async def complete(self, handle: TicketHandle, text: str) -> None: ...  # a merged PR (§5.9)
 ```
 
 The port is in `application/tickets/ports.py`; the Plane and GitHub adapters are
@@ -504,7 +505,8 @@ for a TDD) makes the tickets, then the blocked-by links (native in one tracker, 
 comment), the moved work orders, and the removed and changed comments; one failure does not
 stop the others. The queue must be current, and a rebuild of the queue waits for a run.
 Status flow-back (FR-4.3) is still designed: `read_status` is used only to decide whether a
-moved ticket can be closed. A poller per adapter would be needed, because MCP and the REST
+moved ticket can be closed, whether a merged PR's ticket is done already, and whether a wave is
+complete (§5.9). A poller per adapter would be needed, because MCP and the REST
 APIs offer no subscriptions here.
 
 ### 5.6 Outbox drain (the ingestion follow)
@@ -622,11 +624,12 @@ The parts of a run. Each part has one input and one output:
    result of the Actions runs and the commit statuses (`running`, `green`, `red`), the verdict
    (`checking`, `passes`, `has_issues`) and its reasons, the text of the commit status and the
    text of the PR comment. `watch.py` (`PrWatch`): one poll of one `pr_open` run, in this
-   order: the PR's state (merged or closed on GitHub ends the run as `merged` or `closed`), a
+   order: the PR's state (a merged or closed PR goes to the end step, see 10), a
    head pushed from outside (recorded and followed in the clone), the merge of the base when
    the PR is `behind` or `dirty` (pushed, never forced; a conflict is a finding), CI (a finding
-   for each failed job, with its log tail), then the verdict. The verdict goes to GitHub first
-   (the status `meridian/review` and one comment that Meridian edits), then to the run in one
+   for each failed job, with its log tail), then the verdict. A PR that cannot merge does not wait
+   for CI: GitHub runs no `pull_request` workflow during a conflict (MERIDIAN-182). The verdict
+   goes to GitHub first (the status `meridian/review` and one comment that Meridian edits), then to the run in one
    transaction; nothing is written when it did not change. The service's poll runs one
    `PrWatch` for each open PR, each in its own `try`. The GitHub calls go through the
    `CodeHost` port (`GitHubPulls`); the job log is read from its redirect without the token.
@@ -640,11 +643,12 @@ The parts of a run. Each part has one input and one output:
    it, rounds 3 to 5 start a new one a tier above `tier_pr`. A merge that the agent left is
    aborted. Then: the no-CI gate (`run_gate(base=)`), the weakened-check scan over the run's
    own change (`fork..head`), a scoped re-review, the push (never forced), and back to
-   `pr_open`. A round that fails or pushes nothing also goes back to `pr_open`. The cap is 5
+   `pr_open`. What these checks close becomes `fixed` only after the push. A round that fails or
+   pushes nothing also goes back to `pr_open`. The cap is 5
    rounds after the PR (`rounds_post`). Migration 0042 adds `rounds_post` and `tier_pr` to
    `dev_run`. `take_waiting` takes, in this order, a due `pr_open` run (verdict `has_issues`
-   on its head, an open Important finding of stage `pr`, under the cap), then `coded`, then
-   `waiting` (MERIDIAN-174 puts the PR review first; see 9); a no-CI head with no gate gets a gate-only pass. The functions that the loop
+   on its head, an open Important finding of stage `pr`, under the cap or `asked`,
+   see 10), then `coded`, then `waiting` (MERIDIAN-174 puts the PR review first; see 9); a no-CI head with no gate gets a gate-only pass. The functions that the loop
    before the PR and this loop share are in `findings.py`: `sync_findings`,
    `record_answers`, `weakened_findings`, `check_quotes`, `lines_at`, `merge_same` and
    `add_reviewer_findings`. The reviewer set-up (`make_reviewer`) is in `loop.py`. At a restart a `fixing` run with a PR goes
@@ -665,6 +669,39 @@ The parts of a run. Each part has one input and one output:
    open lens findings that are not `pre_existing`. A dispute of a lens finding goes to
    `Reviewer.answer` with the lens text. Migration 0043 adds `pr_review_sha` to `dev_run` and
    `pr_review` to the state check.
+10. **The end of a PR and the owner's presses** (MERIDIAN-178).
+    - **The end step** (`prend.py`, `PrEnd`) is the one place for the steps after a merge or a close.
+      Its input is the run, its ticket and the closed PR as GitHub gives it. Its order is: the ticket
+      (merged: `TicketService.pr_merged` completes it; closed: `pr_closed` only comments), the run
+      folder (`Workspaces.remove`, MERIDIAN-172), then the state `merged` or `closed` with its event.
+      The state is last. So a stop of Meridian in the middle leaves the run in `pr_open`, and the
+      next poll runs the step again. A ticket error does not stop the end: it goes into the event as
+      `ticket_error`. `PrWatch` calls the step when the poll sees the PR closed, and a press calls it
+      at once. The poll also reads the PR of a `stopped` run (its work order left the plan), only for
+      its end.
+    - **The poll's order.** `poll_once` stops the runs that left the plan, watches the PRs, steps the
+      queues, then fills the slots. So a merge starts the next wave in the same poll.
+    - **The lock.** One `asyncio.Lock` in `DevelopmentService` (`_prs`) is held by each call of
+      `take_waiting`, each poll of one PR, each press on a PR, and each stop of a run that left the
+      plan. So the agent never takes a run that the owner merges. No agent session holds it. One lock
+      in the process is enough, because one `meridian serve` changes the runs of a database.
+    - **The buttons** (`actions.py`, pure code). `actions(run, fix_due, has_ci)` says which of
+      "Merge", "Add a note", "Close the PR" and the retry button are on, and why one is off. The page
+      shows its answer and the presses refuse with it, so the rule has one copy. The owner can overrule
+      the verdict reasons of the kinds `findings`, `tests` and `review`, never `ci` or `mergeable`. In a
+      repo with no CI, a counted `gate:check` finding is a `ci` reason (`decide`).
+    - **The presses** (`service.py`). `merge` runs one full poll of the PR, refuses a head that is not
+      the one of the page, calls `PUT …/merge` with that `sha` and `squash`, then writes the `merge`
+      event, sets the counted findings to `overruled` and runs the end step. After a failed call it
+      reads the PR once, so a lost answer of a merge is a merge. `close_pr` comments, closes and runs
+      the end step; it reads the PR after a failed close in the same way. `add_note` adds an Important
+      finding with the source `owner`. `retry` opens the counted `conflict` and `ci` findings again, and
+      in a repo with no CI the `gate:*` ones; a `pre_pr` one moves to the stage `pr`.
+    - **`asked`** (migration 0045, a column of `dev_run`). A note and a retry set it. An asked run with
+      `has_issues` on its head is due for a fix round also past the cap. `take_waiting` clears it when
+      it takes the run for `fixing`, so one ask gives one round. A round past the cap that a rejected push
+      or a restart ended is `asked` again; so is the last round under the cap when it had an owner's
+      note.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).
@@ -675,6 +712,11 @@ The routes (`meridian.adapters.api.development`) are transport only. A refusal i
 | `POST /documents/{id}/development/start` | start a wave |
 | `POST /documents/{id}/development/pause` and `/resume` | pause and resume the TDD |
 | `POST /documents/{id}/development/runs/{run_id}/again` | start a stopped, failed or interrupted run again |
+| `GET /documents/{id}/development/work/{work_order}` | the work order page: the newest run, its brief, findings, events and buttons |
+| `POST /documents/{id}/development/work/{work_order}/merge` | merge the PR at `sha`, with `overrule` for open issues |
+| `POST /documents/{id}/development/work/{work_order}/note` | add the owner's note and ask for a round |
+| `POST /documents/{id}/development/work/{work_order}/retry` | ask for one more round for a conflict or red checks |
+| `POST /documents/{id}/development/work/{work_order}/close` | close the PR with a reason |
 
 The route `POST /documents/{id}/queue/tier` answers 409 "The run has started" for a work order
 that has a run that is not `merged` or `closed`. Meridian reads `[development]` of

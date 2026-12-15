@@ -220,6 +220,21 @@ async def test_close_comments_then_closes_as_not_planned() -> None:
     assert json.loads(seen[1].content) == {"state": "closed", "state_reason": "not_planned"}
 
 
+async def test_complete_comments_then_closes_as_completed() -> None:
+    tracker, seen = _tracker(
+        {
+            ("POST", f"{REPO}/issues/12/comments"): httpx.Response(201, json={"id": 1}),
+            ("PATCH", f"{REPO}/issues/12"): httpx.Response(200, json=ISSUE),
+        }
+    )
+
+    await tracker.complete(HANDLE, "Merged in https://github.com/o/r/pull/7")
+
+    assert [r.method for r in seen] == ["POST", "PATCH"]
+    assert json.loads(seen[0].content) == {"body": "Merged in https://github.com/o/r/pull/7"}
+    assert json.loads(seen[1].content) == {"state": "closed", "state_reason": "completed"}
+
+
 @pytest.mark.parametrize(
     "headers",
     [{"Retry-After": "5"}, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1005"}],

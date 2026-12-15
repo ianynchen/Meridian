@@ -33,6 +33,7 @@ from meridian.application.development.findings import (
 from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.loop import NO_CAP, make_reviewer
 from meridian.application.development.ports import (
+    CAP,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -77,6 +78,8 @@ class PrFixLoop:
         self._hide = hide_of(self._ws.folder(run.id))
         self._n = run.rounds_post
         self._round_no: int | None = run.rounds_post  # None: the gate-only pass, not a round
+        #: The findings that the checks of the round close: `fixed` only when its head is the PR's.
+        self._closing: list[UUID] = []
         self._prompt_chars = (
             size_for(job.limits, "code-review", "prompt_chars", DEFAULT_PROMPT_CHARS)
             or DEFAULT_PROMPT_CHARS
@@ -130,6 +133,8 @@ class PrFixLoop:
             fields: dict[str, object] = {"verdict_sha": None}
             if self._round_no is not None:
                 fields["rounds_post"] = self._n - 1  # no session: not a round
+                if self._n > CAP:
+                    fields["asked"] = True  # the take cleared it: the new head gets the round
             await self._end(None, **fields)
             return
         coder = CodingRun(
@@ -165,14 +170,20 @@ class PrFixLoop:
         fields = {"head_sha": self._pr_head, "verdict_sha": None}
         if fixed is not None and not fixed:
             fields["rounds_post"] = self._n - 1  # each answer a dispute: not a round
-        event = None
-        if head != self._pr_head:
+        event, in_pr = None, head == self._pr_head
+        if not in_pr:
             if await ws.push(run, repo) == "pushed":
-                event = NewEvent("meridian", "push", head, {"branch": run.branch})
+                event, in_pr = NewEvent("meridian", "push", head, {"branch": run.branch}), True
                 fields["head_sha"] = head
                 del fields["verdict_sha"]  # the new head is unjudged: it is not due anyway
             else:  # the owner pushed meanwhile: the next round starts from the PR head
                 event = NewEvent("meridian", "push", head, {"rejected": True})
+                # the take cleared the ask; a note of the last round under the cap has none
+                if self._n > CAP or self._n == CAP and any(f.source == "owner" for f in due):
+                    fields["asked"] = True  # what is open gets that round
+        if in_pr:
+            for fid in self._closing:
+                await self._store.set_finding(fid, "fixed", closed_sha=head)
         await self._end(event, **fields)
 
     async def _answers(
@@ -207,7 +218,7 @@ class PrFixLoop:
         new, _ = await sync_findings(
             self._store, run.id, result.findings,
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
-            stage="pr", refresh=True,
+            stage="pr", refresh=True, settled=True, closing=self._closing,
         )  # fmt: skip
         detail = {"round": self._round_no, "findings": len(new), "notes": result.notes}
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
@@ -217,8 +228,9 @@ class PrFixLoop:
     ) -> None:
         """The weakened checks of the run's own change (`fork..head`) that the PR head did not
         hold (the owner's commits on the branch are not the agent's): an open one still in it
-        stays, one undone is fixed. The scoped re-review of the round's commits, or of the run's
-        own change when the round holds a base merge (the base's diff is not the agent's work)."""
+        stays, one undone is fixed. The scoped re-review of the reviewers' open findings and the
+        owner's open notes, on the round's commits, or on the run's own change when the round holds
+        a base merge (the base's diff is not the agent's work)."""
         already = {k for k, _ in keyed(await weakened_findings(self._ws, run, fork, self._pr_head))}
         rows = await self._store.findings(run.id)
         opened = [f for f in rows if f.source == "weakened-check" and f.state == "open"]
@@ -229,12 +241,12 @@ class PrFixLoop:
         ]  # fmt: skip
         await sync_findings(
             self._store, run.id, found, lambda s: s == "weakened-check", head=head,
-            round=self._n, stage="pr", refresh=True,
+            round=self._n, stage="pr", refresh=True, closing=self._closing,
         )  # fmt: skip
         todo = [
             f for f in await self._store.findings(run.id)
-            if f.source.startswith("reviewer") and f.stage == "pr" and f.state == "open"
-            and f.severity != "pre_existing"
+            if (f.source.startswith("reviewer") or f.source == "owner")
+            and f.stage == "pr" and f.state == "open" and f.severity != "pre_existing"
         ]  # fmt: skip
         reviewer, actor = make_reviewer(
             self._job, self._repo, run, head, brief=brief.text,
@@ -243,8 +255,7 @@ class PrFixLoop:
         since = fork if merged else self._pr_head
         package = await self._ws.package(run, since, head, limit=self._prompt_chars)
         result = await reviewer.re_review(todo, package, report)
-        for fid in result.addressed:
-            await self._store.set_finding(fid, "fixed", closed_sha=head)
+        self._closing += result.addressed
         kept, dropped = check_quotes(result.new, await lines_at(self._ws, run, result.new, head))
         kept = merge_same(kept)
         await add_reviewer_findings(

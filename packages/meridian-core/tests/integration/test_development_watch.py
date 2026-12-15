@@ -22,6 +22,7 @@ from meridian.application.development.ports import (
     PullState,
     PullText,
 )
+from meridian.application.development.prend import PrEnd
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow
@@ -67,10 +68,14 @@ class Host:
     contexts: dict[str, str] = field(default_factory=dict)
     comment_gone: bool = False
     status_fails: bool = False
+    unsettled: int = 0  # this many reads give `mergeable` null first
     calls: list[tuple[Any, ...]] = field(default_factory=list)
 
     async def pull(self, owner: str, repo: str, number: int) -> PullState:
         self.calls.append(("pull", owner, repo, number))
+        if self.unsettled:
+            self.unsettled -= 1
+            return replace(self.pull_state, mergeable=None, mergeable_state="unknown")
         return self.pull_state
 
     async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
@@ -127,13 +132,16 @@ class World:
         assert run is not None
         return run
 
-    async def poll(self) -> DevRunRow:
-        """A new watch on the run as stored, as the service builds it on each poll."""
-        watch = PrWatch(
-            self.store, self.host, self.ws, await self.run(), self.repo,  # type: ignore[arg-type]
-            proof=["SC-1"], link=LINK,
+    def watch(self, run: DevRunRow) -> PrWatch:
+        end = PrEnd(self.store, self.ws, None, run, None)  # type: ignore[arg-type]  # no ticket
+        return PrWatch(
+            self.store, self.host, self.ws, run, self.repo,  # type: ignore[arg-type]
+            proof=["SC-1"], link=LINK, end=end,
         )  # fmt: skip
-        await watch.poll()
+
+    async def poll(self, *, settle: bool = False) -> DevRunRow:
+        """A new watch on the run as stored, as the service builds it on each poll."""
+        await self.watch(await self.run()).poll(settle=settle)
         return await self.run()
 
     def set_pull(self, **changes: Any) -> None:
@@ -237,6 +245,26 @@ async def test_mergeable_null_waits(
     assert run.verdict == "checking"
 
 
+@pytest.mark.parametrize(
+    ("settle", "unsettled", "reads", "verdict"),
+    [
+        (True, 2, 3, "passes"),
+        (True, 99, 6, "checking"),
+        (False, 2, 1, "checking"),
+    ],
+)
+async def test_mergeable_null_is_read_again(
+    world: World, monkeypatch: pytest.MonkeyPatch, settle: bool, unsettled: int, reads: int,
+    verdict: str,
+) -> None:  # fmt: skip
+    monkeypatch.setattr("meridian.application.development.watch.SETTLE_SECONDS", 0)
+    world.host.unsettled = unsettled
+    run = await world.poll(settle=settle)
+    assert len(world.host.named("pull")) == reads
+    assert run.verdict == verdict
+    assert len(await world.events("verdict")) == 1  # none was written before the last read
+
+
 async def test_red_ci_raises_one_finding_per_failed_job_with_its_log_tail(world: World) -> None:
     world.host.runs = [RED]
     world.host.jobs = {1: [CiJob(11, "unit", "https://j/11"), CiJob(12, "lint", "https://j/12")]}
@@ -329,6 +357,36 @@ async def test_dirty_with_a_conflict_raises_a_conflict_finding(world: World) -> 
     assert [r["kind"] for r in run.verdict_reasons] == ["findings", "mergeable"]
 
 
+async def test_a_conflicted_head_with_no_ci_run_gets_has_issues(world: World) -> None:
+    # GitHub runs no `pull_request` workflow while the PR has a conflict (MERIDIAN-182)
+    other = world.hand_clone()
+    commit(other, "test_mine.py", "other\n", "the same file on main")
+    sh(other, "push", "-q", "origin", "main")
+    world.set_pull(mergeable=False, mergeable_state="dirty")
+    world.host.runs = []
+    run = await world.poll()
+    [found] = await world.findings("conflict")
+    assert found.state == "open"
+    assert (run.verdict, run.verdict_sha) == ("has_issues", run.head_sha)
+    assert [r["kind"] for r in run.verdict_reasons] == ["findings", "mergeable"]
+    taken = await world.store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (run.id, "fixing")
+
+
+async def test_a_job_green_after_a_re_run_closes_its_disputed_finding(world: World) -> None:
+    world.host.runs = [RED]
+    world.host.jobs = {1: [CiJob(11, "unit", "https://j/11")]}
+    await world.poll()
+    [found] = await world.findings("ci")
+    await world.store.set_finding(found.id, "disputed", dispute="it fails on main too")
+    assert (await world.poll()).verdict == "has_issues"
+    world.host.runs = [GREEN]  # the owner ran the job again
+    run = await world.poll()
+    [found] = await world.findings("ci")
+    assert (found.state, found.closed_sha) == ("fixed", run.head_sha)
+    assert (run.verdict, run.verdict_sha) == ("passes", run.head_sha)
+
+
 async def test_a_resolved_conflict_is_fixed(world: World) -> None:
     other = world.hand_clone()
     commit(other, "test_mine.py", "other\n", "the same file on main")
@@ -419,10 +477,7 @@ async def test_a_run_that_left_pr_open_ends_the_poll(world: World) -> None:
     sh(other, "checkout", "-q", "meridian/wo-1")
     world.set_pull(head_sha=commit(other, "hand.txt", "h\n", "by hand"))
     sh(other, "push", "-q", "origin", "meridian/wo-1")
-    await PrWatch(
-        world.store, world.host, world.ws, run, world.repo,  # type: ignore[arg-type]
-        proof=["SC-1"], link=LINK,
-    ).poll()  # fmt: skip
+    await world.watch(run).poll()
     assert await world.events("push") == []
     assert world.host.named("ci_runs") == world.host.named("set_status") == []
 

@@ -2752,6 +2752,16 @@ class AuthoringService:
         ratified = await self._store.ratifications(document_id)
         return ratified[-1] if ratified else None
 
+    async def ratified_revision(self, document_id: UUID) -> RevisionRow | None:
+        """The revision of the document's latest ratification, or None. Raises
+        `DocumentNotFound`."""
+        ratification = await self.latest_ratification(document_id)
+        return (
+            None
+            if ratification is None
+            else await self._store.get_revision(ratification.revision_id)
+        )
+
     async def ratified_placement(self, tdd_id: UUID) -> Placement:
         """The system and components of the TDD's latest ratified revision (none before one)."""
         ratification = await self.latest_ratification(tdd_id)

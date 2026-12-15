@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Merge, note and close from the work order page (MERIDIAN-178). "Merge" squash-merges the head that
+  the page showed, after a fresh read of the PR. With open findings, a missing test or a failed PR
+  review it asks first and records them as overruled; red CI (in a repo with no CI: a
+  failed check command) and a conflict keep it off. "Add a note"
+  sends the owner's words to the agent as an Important finding and gives one fix round, also past the
+  cap. "Resolve the conflict", "Fix the CI" and "Fix the checks" ask for one more round when the agent
+  did not fix them. "Close the PR" puts the reason on the PR and on the ticket. After a merge or a
+  close, from the page or on GitHub, one end step runs: the ticket (completed after a merge, a comment
+  after a close), the run folder (deleted, MERIDIAN-172), the run's state; then the next wave starts
+  when it can. Migration 0045 adds `asked` to `dev_run`.
 - The PR review (MERIDIAN-174). Each PR gets one review before its first fix round. A `pr_open`
   run with no review takes a free slot first (before fix rounds, `coded` and `waiting` runs) and
   goes to the new state `pr_review`. Code picks the lenses (`correctness` and `spec` always;

@@ -28,6 +28,7 @@ EXPECTED_METHODS = (
     "comment",
     "start",
     "close",
+    "complete",
 )
 HANDLE = TicketHandle("github.com", "github.com/acme/orders", "101", "#1", "https://x/1")
 
@@ -57,6 +58,9 @@ class _ConformingTracker:
         return None
 
     async def close(self, handle: TicketHandle, text: str) -> None:
+        return None
+
+    async def complete(self, handle: TicketHandle, text: str) -> None:
         return None
 
 

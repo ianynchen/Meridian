@@ -1,14 +1,74 @@
-import { POLLED } from "./development";
 import type { components } from "./generated/api";
+import { errorDetail } from "./generated/client";
 
 export type WorkOrder = components["schemas"]["WorkOrderOut"];
 type WalkLink = components["schemas"]["WalkLinkOut"];
 
 const sha7 = (s: string | null) => (s ?? "").slice(0, 7);
 
-/** The page reads again while the run is in a polled state or its brief is due. */
+const WHO: Record<string, string> = {
+  reviewer: "Reviewer",
+  agent: "Agent",
+  meridian: "Meridian",
+  owner: "Owner",
+};
+/** The name of an event's actor; the owner's id is `human:<id>`. */
+export const who = (actor: string) =>
+  actor.startsWith("human:") ? "Owner" : (WHO[actor] ?? actor);
+
+/** The page reads again until the run ends: a note, a verdict or a merge on GitHub changes it in
+ * the background. */
 export function pollsWorkOrder(v: WorkOrder | null): boolean {
-  return !!v && (POLLED.has(v.state) || v.brief_due);
+  return !!v && v.state !== "merged" && v.state !== "closed";
+}
+
+/** The question before a merge with open issues; null when one press merges. */
+export function mergeQuestion(
+  v: WorkOrder,
+): { title: string; reasons: string[]; body: string } | null {
+  if (v.verdict !== "has_issues") return null;
+  const n = v.findings.filter(
+    (f) => f.open && f.severity === "important",
+  ).length;
+  const onlyFindings = v.verdict_reasons.every((r) => r.kind === "findings");
+  const ticket = v.ticket_number ? ` and closes ticket ${v.ticket_number}` : "";
+  return {
+    title: onlyFindings
+      ? `Merge with ${n} open Important ${n === 1 ? "finding" : "findings"}?`
+      : "Merge with these issues?",
+    reasons: v.verdict_reasons.map((r) => r.text ?? "").filter(Boolean),
+    body: `Meridian records this as overruled by you, then merges head ${sha7(v.head_sha)} of PR #${v.pr_number} with a squash${ticket}. The next wave starts when this wave is complete.`,
+  };
+}
+
+/** What the owner does by hand when the end of the run could not update the ticket. */
+export function ticketErrorLine(v: WorkOrder): string | null {
+  if (v.ticket_error === null) return null;
+  const error = v.ticket_error.replace(/\.$/, "");
+  return v.state === "merged"
+    ? `The ticket was not closed: ${error}. Close it by hand.`
+    : `The ticket did not get the comment: ${error}. Close the ticket when the work is merged in another PR.`;
+}
+
+export function changedLine(v: WorkOrder): string | null {
+  return v.changed === null
+    ? null
+    : `The work order changed (plan revision ${v.changed}).`;
+}
+
+/** One press and what its form shows next: the new view and an empty box, or the refusal and the
+ * text that the owner typed. */
+export async function press(
+  call: () => Promise<{ data?: WorkOrder; error?: unknown }>,
+  text: string,
+): Promise<{ text: string; error: string; view: WorkOrder | null }> {
+  try {
+    const { data, error } = await call();
+    if (data) return { text: "", error: "", view: data };
+    return { text, error: errorDetail(error), view: null };
+  } catch (e) {
+    return { text, error: String(e), view: null };
+  }
 }
 
 /** The lines the Review brief section says besides the brief: why there is none, that a try

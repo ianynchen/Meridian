@@ -106,3 +106,8 @@ class IssueTracker(Protocol):
     async def close(self, handle: TicketHandle, text: str) -> None:
         """Comment `text`, then close the ticket as not planned."""
         ...
+
+    async def complete(self, handle: TicketHandle, text: str) -> None:
+        """Comment `text`, then move the ticket to the finished state (GitHub: closed as
+        completed; Plane: the first state of the completed group)."""
+        ...

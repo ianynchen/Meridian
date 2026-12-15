@@ -147,7 +147,7 @@ The diagram is the whole design. The states built in MERIDIAN-153 are `waiting`,
   run: it keeps the plan revision it started from. When the work order is gone from the plan's
   latest revision, the run becomes `stopped` ("left the plan") and its PR gets a comment; the owner
   closes it. When the work order changed, the work order page shows "The work order changed
-  (plan revision <n>)" and the owner decides (merge, or close and start again). "Start wave" is off
+  (plan revision <n>)" and the owner decides (merge, add a note, or close). "Start wave" is off
   while the queue is out of date, as "Make tickets" is.
 - `passes` and `has_issues` are not final: a new head, a new CI result or an owner note computes
   them again.
@@ -459,8 +459,8 @@ hold, else `has_issues` with its reasons:
   realized through the `proof` scenarios; moved from Waypoint);
 - the PR is mergeable.
 
-The owner can overrule the findings reason and the test reason on the merge page. Red CI and "not
-mergeable" are not overruled: the merge is off until they are fixed.
+The owner can overrule the findings reason, the test reason and a failed PR review on the merge
+page. Red CI and "not mergeable" are not overruled: the merge is off until they are fixed.
 
 Meridian writes the verdict as a commit status `meridian/review` on the head (a fine-grained token
 can write commit statuses; check runs need a GitHub App), and keeps one PR comment up to date
@@ -484,9 +484,9 @@ to the page.
 - **Design calls** the agent made, and the gate results.
 - **Audit trail:** the `dev_event` rows, newest first, collapsed by default.
 - **Actions:** "Merge"; "Add a note" (an owner finding, starts a fix round); "Close the PR" (with a
-  reason; the run becomes `closed`, the ticket gets a comment). "Merge" with `has_issues` (findings
-  or test reasons only) asks in place: "Merge with 2 open Important findings?" and records them as
-  `overruled`.
+  reason; the run becomes `closed`, the ticket gets a comment). "Merge" with `has_issues` (findings,
+  test or failed-review reasons only) asks in place: "Merge with 2 open Important findings?" and
+  records them as `overruled`.
 
 **The merge.** The page sends the head SHA it showed. Code checks the verdict was computed on that
 SHA and CI is still green on it, then calls `PUT /repos/{o}/{r}/pulls/{n}/merge` with `sha` and
@@ -531,8 +531,7 @@ The real case is one owner, one machine, agents with a shell in the owner's repo
 - Tokens: as for tickets — never in a log, an error, a row, the brief or the agent's environment.
 - Known issues (recorded, not designed for now): the sandbox network list lets the agent reach
   package registries, so a malicious package in the repo's dependencies can run code inside the
-  sandbox (fix: MERIDIAN-142); a merge on GitHub without a closed ticket is not seen (the owner
-  closes the ticket, or a later poll of the PR state).
+  sandbox (fix: MERIDIAN-142).
 - Known issue (low probability): a real secret in an earlier commit of the branch. The secret scan
   finds it, but the agent cannot rewrite history (no rebase, no force push), so the finding stays
   open and the owner decides at the merge.

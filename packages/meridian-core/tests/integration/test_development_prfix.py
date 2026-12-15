@@ -15,6 +15,7 @@ from test_development_service import (  # noqa: F401
     Ask,
     FakeEngine,
     Make,
+    Script,
     Turn,
     commit,
     engine,
@@ -42,7 +43,7 @@ from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import code_fresh_prompt
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import Job, RunGone
-from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding
+from meridian.application.development.ports import CAP, DevRunRow, FindingRow, NewFinding
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.review import findings_text
 from meridian.application.development.workspace import Workspaces
@@ -588,8 +589,157 @@ async def test_a_head_the_owner_moved_before_the_round_ends_it_with_no_session(
     assert (after.state, after.rounds_post, after.head_sha, after.verdict_sha) == (
         "pr_open", 0, run.head_sha, None,
     )  # fmt: skip
+    assert after.asked is False  # under the cap: the finding alone gives the next round
     assert await world.events("failed") == [] and await world.events("push") == []
     assert world.remote_head(run.branch) == owner
+
+
+async def test_a_head_the_owner_moved_asks_again(world: World) -> None:
+    run = await world.run()
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=5)
+    await world.store.ask_round(run.id, None)
+    run = await world.due(RED)
+    assert (run.rounds_post, run.asked) == (6, False)
+    world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    n = len(world.engine.sessions)
+    after = await world.drive(run)
+    assert len(world.engine.sessions) == n
+    # no session went: the ask holds for the new head
+    assert (after.state, after.rounds_post, after.asked) == ("pr_open", 5, True)
+
+
+async def test_a_gate_only_pass_on_a_moved_head_asks_for_no_round(world: World) -> None:
+    run = await world.run()
+    sha = world.push_outside(run.branch, "docs/owner.md", "the owner's change")
+    taken = await world.due(head_sha=sha, verdict_sha=sha)
+    world.push_outside(run.branch, "docs/more.md", "one more change")
+    after = await world.drive(taken, replace(world.repo, has_ci=False))
+    assert (after.state, after.verdict_sha, after.asked) == ("pr_open", None, False)
+
+
+NOTE = NewFinding("owner", "important", "Say basket in the text, not cart")
+
+
+async def test_the_re_review_closes_an_owner_note(world: World) -> None:
+    prompts: list[str] = []
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "re_review":
+            return None
+        prompts.append(ask.prompt)
+        ids = IDS.findall(ask.prompt)
+        return {
+            "verdicts": [{"id": i, "verdict": "addressed", "note": "a.py:1"} for i in ids],
+            "new": [],
+        }
+
+    world.engine.reviews[W1] = reviews
+    run = await world.due(NOTE)
+    after = await world.drive(run)
+    [note] = await world.findings("owner")
+    assert (note.state, note.closed_sha) == ("fixed", after.head_sha)
+    assert NOTE.scenario in prompts[0]
+
+
+def not_pushed(world: World, branch: str, ends: str) -> Script:
+    """A fix whose push does not land: the owner pushed during the round, or the remote is gone
+    (the test puts it back)."""
+
+    async def script(t: Turn) -> EngineTurn:
+        if ends == "rejected":
+            world.push_outside(branch, "docs/owner.md", "the owner's change")
+        else:
+            world.remote.rename(world.remote.with_suffix(".gone"))
+        return fix_answer(t)
+
+    return script
+
+
+GATE = NewFinding("gate:check", "important", "`make check` failed (exit 1):\n1 test failed")
+WEAK = NewFinding("weakened-check", "important", "a skip", path="tests/a.py", line=1, quote="skip")
+
+
+async def test_a_green_gate_closes_its_disputed_finding(world: World) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    world.engine.scripts[W1] = disputes
+    run = await world.due(GATE)
+    after = await world.drive(run, replace(world.repo, has_ci=False))  # the gate is green
+    assert (after.state, after.head_sha) == ("pr_open", run.head_sha)  # nothing to push
+    [f] = await world.findings("gate:check")
+    assert (f.state, f.closed_sha, f.dispute) == ("fixed", run.head_sha, "src/a.py:1 holds it")
+
+
+@pytest.mark.parametrize("ends", ["rejected", "failed"])
+async def test_a_round_closes_its_findings_only_with_its_push(world: World, ends: str) -> None:
+    no_ci = replace(world.repo, has_ci=False)  # the round runs the gate too: it is green
+    run = await world.due(NOTE, GATE, WEAK)
+    world.engine.scripts[W1] = not_pushed(world, run.branch, ends)
+    after = await world.drive(run, no_ci)
+    assert (after.state, after.head_sha) == ("pr_open", run.head_sha)
+    rows = await world.store.findings(run.id)
+    assert {f.source: (f.state, f.closed_sha) for f in rows} == {
+        "owner": ("open", None), "gate:check": ("open", None), "weakened-check": ("open", None),
+    }  # fmt: skip
+
+    head = run.head_sha
+    if ends == "failed":
+        world.remote.with_suffix(".gone").rename(world.remote)
+    else:  # the poll takes the owner's head
+        head = world.remote_head(run.branch)
+        assert await world.store.change_run(run.id, "pr_open", "pr_open", None, head_sha=head)
+    world.engine.scripts[W1] = good
+    after = await world.drive(await world.due(), no_ci)
+    assert after.head_sha == world.remote_head(run.branch) != head
+    rows = await world.store.findings(run.id)
+    assert {(f.state, f.closed_sha) for f in rows} == {("fixed", after.head_sha)}
+
+
+@pytest.mark.parametrize(
+    ("ends", "finding", "rounds", "asked"),
+    [
+        ("rejected", NOTE, 5, True), ("rejected", NOTE, 4, True), ("rejected", NOTE, 3, False),
+        ("rejected", RED, 5, True), ("rejected", RED, 4, False), ("failed", NOTE, 5, False),
+    ],
+)  # fmt: skip
+async def test_only_a_rejected_push_at_the_cap_asks_again(
+    world: World, ends: str, finding: NewFinding, rounds: int, asked: bool
+) -> None:
+    run = await world.run()
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=rounds)
+    await world.store.ask_round(run.id, None)
+    run = await world.due(finding)
+    world.engine.scripts[W1] = not_pushed(world, run.branch, ends)
+    after = await world.drive(run)
+    # a lasting error must not ask without end
+    assert (after.state, after.rounds_post, after.asked) == ("pr_open", rounds + 1, asked)
+    # the poll judges the head again
+    assert await world.store.change_run(
+        run.id, "pr_open", "pr_open", None, verdict="has_issues", verdict_sha=run.head_sha
+    )
+    assert await world.store.fix_due(run.id) is (asked or rounds + 1 < CAP)
+
+
+async def test_a_disputed_note_goes_to_the_owner(world: World) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    world.engine.scripts[W1] = disputes
+    await world.drive(await world.due(NOTE))
+    [note] = await world.findings("owner")
+    assert (note.state, note.dispute, note.answer) == ("disputed", "src/a.py:1 holds it", None)
+    assert [a.kind for a in world.engine.asks if a.kind == "answer"] == []
+
+
+async def test_a_round_past_the_cap_says_6_of_6(world: World) -> None:
+    run = await world.run()
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=5)
+    await world.store.ask_round(run.id, None)
+    n = len(world.engine.opened)
+    await world.drive(await world.due(RED))
+    prompt = world.engine.sessions[n].prompts[0]
+    assert "This is fix round 6 of 6. After round 6," in prompt
 
 
 async def test_the_re_review_checks_the_open_lens_findings(world: World) -> None:

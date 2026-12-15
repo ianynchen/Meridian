@@ -47,6 +47,11 @@ def _findings_text(n: int) -> str:
     return f"{n} Important findings are not closed"
 
 
+def counted(f: FindingRow) -> bool:
+    """The verdict counts this finding: Important, and neither closed nor settled."""
+    return f.severity == "important" and f.state in ("open", "disputed", "dispute_rejected")
+
+
 def decide(
     *,
     ci: Ci | None,
@@ -70,19 +75,21 @@ def decide(
         if review_failed is None:
             return Decision("checking", [{"kind": "review", "text": REVIEW_PENDING}])
         add("review", f"The PR review failed: {review_failed}")
-    if (ci is not None and ci.result == "running") or mergeable is None:
+    # GitHub runs no `pull_request` workflow while the PR has a conflict: no wait for CI then
+    if mergeable is None or (mergeable and ci is not None and ci.result == "running"):
         return Decision("checking", reasons)
     if ci is None:
         if not gate_passed:
             add("ci", "The gate has not passed on the head")
     elif ci.result == "red":
         add("ci", f"CI failed on the head: {', '.join(ci.failed)}")
-    n = sum(
-        f.severity == "important" and f.state in ("open", "disputed", "dispute_rejected")
-        for f in findings
-    )
-    if n:
-        add("findings", _findings_text(n))
+    rest = [f for f in findings if counted(f)]
+    if ci is None:  # the check command is the CI of such a repo: red, it is not overruled
+        for f in (f for f in rest if f.source == "gate:check"):
+            add("ci", f"The check command failed: {f.scenario.split('\n', 1)[0].rstrip(':')}")
+        rest = [f for f in rest if f.source != "gate:check"]
+    if rest:
+        add("findings", _findings_text(len(rest)))
     for scenario in proof:
         paths = [str(t.get("path", "")) for t in tests if t.get("scenario") == scenario]
         if not paths:

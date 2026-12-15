@@ -919,6 +919,15 @@ class BriefOut(BaseModel):
     walk: list[WalkLinkOut]
 
 
+class ActionsOut(BaseModel):
+    """The buttons of the PR; null: not shown."""
+
+    merge: ButtonOut | None
+    note: ButtonOut | None
+    close: ButtonOut | None
+    retry: str | None  # the label of the button that asks for one more round
+
+
 class WorkOrderOut(BaseModel):
     """One run of a work order: the work order page's read."""
 
@@ -957,6 +966,24 @@ class WorkOrderOut(BaseModel):
     gate: dict[str, Any] | None
     gate_sha: str | None
     events: list[EventOut]  # newest first
+    actions: ActionsOut
+    ticket_number: str | None  # as the tracker shows it: "#42", "BILL-7"
+    ticket_url: str | None
+    ticket_error: str | None  # of the end of the run: the ticket was not updated
+    changed: int | None  # the plan's latest ratified revision, when the work order differs there
+
+
+class MergeIn(BaseModel):
+    sha: str  # the head that the page showed
+    overrule: bool = False  # the owner saw the open issues and merges with them
+
+
+class NoteIn(BaseModel):
+    text: str
+
+
+class CloseIn(BaseModel):
+    reason: str
 
 
 class SystemDocumentOut(BaseModel):

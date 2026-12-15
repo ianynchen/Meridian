@@ -9,7 +9,14 @@ import httpx
 import pytest
 
 from meridian.adapters.integrations.github_pulls import GitHubPulls
-from meridian.application.development.ports import CiJob, CiRun, PullRequest, PullState, PullText
+from meridian.application.development.ports import (
+    CiJob,
+    CiRun,
+    MergeRefused,
+    PullRequest,
+    PullState,
+    PullText,
+)
 from meridian.application.tickets.model import TrackerSettings
 from meridian.application.tickets.ports import TrackerError
 
@@ -215,3 +222,40 @@ async def test_pull_text_raises_on_a_host_error() -> None:
     with pytest.raises(TrackerError) as error:
         await host.pull_text("o", "r", 7)
     assert TOKEN not in str(error.value)
+
+
+async def test_merge_pull_puts_the_sha_and_squash() -> None:
+    host, seen = _host(
+        {("PUT", f"{PULLS}/7/merge"): httpx.Response(200, json={"merged": True, "sha": "m"})}
+    )
+
+    assert await host.merge_pull("o", "r", 7, sha="abc") is None
+    assert json.loads(seen[0].content) == {"sha": "abc", "merge_method": "squash"}
+
+
+@pytest.mark.parametrize("code", [405, 409, 422])
+async def test_a_refused_merge_gives_githubs_message(code: int) -> None:
+    message = f'Required status check "ci" is expected. {TOKEN}'
+    host, _ = _host({("PUT", f"{PULLS}/7/merge"): httpx.Response(code, json={"message": message})})
+
+    with pytest.raises(MergeRefused) as error:
+        await host.merge_pull("o", "r", 7, sha="abc")
+    assert str(error.value) == 'Required status check "ci" is expected. ***'
+    assert error.value.moved is (code == 409)
+
+
+async def test_a_lost_merge_answer_is_a_tracker_error() -> None:
+    def lost(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    host, _ = _host({("PUT", f"{PULLS}/7/merge"): lost})
+    with pytest.raises(TrackerError):
+        await host.merge_pull("o", "r", 7, sha="abc")
+
+
+async def test_close_pull_patches_the_state() -> None:
+    host, seen = _host({("PATCH", f"{PULLS}/7"): httpx.Response(200, json=PULL)})
+
+    await host.close_pull("o", "r", 7)
+
+    assert json.loads(seen[0].content) == {"state": "closed"}

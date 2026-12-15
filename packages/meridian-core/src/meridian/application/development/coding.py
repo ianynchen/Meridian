@@ -305,13 +305,14 @@ class CodingRun:
         self.report = None
         text, ids = findings_text(findings), {str(f.id) for f in findings}
         sid = run.session_id
+        cap = max(CAP, round)  # an asked round past the cap is its own limit
         fresh = code_fresh_prompt(
-            round, round, CAP, str(folder.brief), str(folder.report), base or run.base_sha or "",
+            round, round, cap, str(folder.brief), str(folder.report), base or run.base_sha or "",
             text,
         )  # fmt: skip
         prompt = fresh
         if round <= RESUMED:
-            prompt = code_fix_prompt(round, CAP, text)
+            prompt = code_fix_prompt(round, cap, text)
         else:
             sid = str(uuid4())  # written with the session's `started` event
             old = run.tier_now

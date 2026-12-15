@@ -61,6 +61,9 @@ class Tracker:
     async def close(self, handle: TicketHandle, text: str) -> None:
         pass
 
+    async def complete(self, handle: TicketHandle, text: str) -> None:
+        pass
+
 
 @pytest.fixture
 def gate() -> asyncio.Event:

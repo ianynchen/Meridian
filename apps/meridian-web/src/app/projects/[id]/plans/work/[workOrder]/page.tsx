@@ -2,20 +2,24 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { projectOf } from "@/lib/projects";
 import {
   briefLine,
+  changedLine,
   findingCounts,
   pollsWorkOrder,
   readWorkOrder,
   roundsLine,
+  ticketErrorLine,
   tierLine,
   type WorkOrder,
   walkGroups,
+  who,
 } from "@/lib/workOrder";
+import { useActions } from "./Actions";
 
 type Finding = WorkOrder["findings"][number];
 type TagKind = components["schemas"]["TagOut"]["kind"];
@@ -47,14 +51,6 @@ const STATE: Record<Exclude<Finding["state"], "dropped">, [TagKind, string]> = {
   fixed: ["ok", "fixed"],
   overruled: ["none", "overruled"],
 };
-
-const WHO: Record<string, string> = {
-  reviewer: "Reviewer",
-  agent: "Agent",
-  meridian: "Meridian",
-  owner: "Owner",
-};
-const who = (actor: string) => WHO[actor] ?? actor;
 
 function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
   const [kind, text] = STATE[f.state as keyof typeof STATE];
@@ -97,16 +93,41 @@ function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
   );
 }
 
-function Head({ v }: { v: WorkOrder }) {
+function Head({
+  v,
+  tddId,
+  onView,
+  reread,
+}: {
+  v: WorkOrder;
+  tddId: string;
+  onView: (v: WorkOrder) => void;
+  reread: () => Promise<void>;
+}) {
   const reasons = v.verdict_reasons.map((r) => r.text).filter(Boolean);
+  const { title, asking, mergeButton, panels } = useActions(
+    v,
+    tddId,
+    onView,
+    reread,
+  );
+  const changed = changedLine(v);
+  const ticketError = ticketErrorLine(v);
   return (
     <>
       <div className="head">
-        <h1>
+        <h1 ref={title} tabIndex={-1}>
           {v.title} <span className="id">{v.work_order}</span>
         </h1>
-        <Tag kind={v.tag.kind}>{v.tag.text}</Tag>
+        <div className="act">
+          <span role="status">
+            <Tag kind={v.tag.kind}>{v.tag.text}</Tag>
+          </span>
+          {mergeButton}
+        </div>
       </div>
+      {changed && <p className="lead">{changed}</p>}
+      {ticketError && <p role="alert">{ticketError}</p>}
       <dl className="wo-facts">
         <div>
           <dt>Repo</dt>
@@ -122,6 +143,16 @@ function Head({ v }: { v: WorkOrder }) {
             <dd>
               <a href={v.pr_url} target="_blank" rel="noreferrer">
                 #{v.pr_number}
+              </a>
+            </dd>
+          </div>
+        )}
+        {v.ticket_number && v.ticket_url && (
+          <div>
+            <dt>Ticket</dt>
+            <dd>
+              <a href={v.ticket_url} target="_blank" rel="noreferrer">
+                {v.ticket_number}
               </a>
             </dd>
           </div>
@@ -149,13 +180,14 @@ function Head({ v }: { v: WorkOrder }) {
           <dd>{roundsLine(v)}</dd>
         </div>
       </dl>
-      {reasons.length > 0 && (
+      {reasons.length > 0 && !asking && (
         <ul className="wo-reasons">
           {reasons.map((r) => (
             <li key={r}>{r}</li>
           ))}
         </ul>
       )}
+      {panels}
     </>
   );
 }
@@ -366,11 +398,16 @@ function WorkOrderPage() {
   const wo = decodeURIComponent(workOrder);
   const tddParam = useSearchParams().get("tdd");
   const [view, setView] = useState<WorkOrder | null>(null);
+  const [tddId, setTddId] = useState("");
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
 
+  // only the newest read or press sets the view, so a poll asked before a press cannot undo it
+  const asked = useRef(0);
+
   // the TDD id comes from the link; without it, the project's TDDs are tried in turn
   const read = useCallback(async () => {
+    const n = ++asked.current;
     const api = createApi();
     const r = await readWorkOrder(tddParam, {
       listTdds: async () => {
@@ -396,10 +433,19 @@ function WorkOrderPage() {
         };
       },
     });
+    if (n !== asked.current) return;
     setMissing(r.kind === "missing");
     setError(r.kind === "error" ? r.message : "");
-    if (r.kind === "found") setView(r.view);
+    if (r.kind === "found") {
+      setView(r.view);
+      setTddId(r.tddId);
+    }
   }, [id, tddParam, wo]);
+
+  function show(v: WorkOrder) {
+    asked.current += 1;
+    setView(v);
+  }
 
   useEffect(() => {
     void read();
@@ -430,7 +476,7 @@ function WorkOrderPage() {
         / {wo}
       </p>
       {error && <p role="alert">{error}</p>}
-      <Head v={view} />
+      <Head v={view} tddId={tddId} onView={show} reread={read} />
       <Brief v={view} />
       <Walk v={view} />
       <Findings v={view} />
@@ -450,7 +496,8 @@ function WorkOrderPage() {
   );
 }
 
-/** The work order page (spec "The page"): read only; text only, no HTML from the model. */
+/** The work order page (spec "The page") with the owner's presses on its PR; text only, no HTML
+ * from the model. */
 export default function Page() {
   return (
     <Suspense

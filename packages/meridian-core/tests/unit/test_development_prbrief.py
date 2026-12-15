@@ -9,6 +9,7 @@ from meridian.application.development.prbrief import (
     check_walk,
     gate_text,
     history,
+    history_text,
 )
 from meridian.application.development.prbrief import (
     tests_text as report_tests_text,
@@ -67,6 +68,18 @@ def test_history_is_the_events_of_the_finding_in_order() -> None:
         _ev(3, "fix", mine | {"commit": "c"}),
     ]
     assert [e.id for e in history(f, events)] == [1, 3]
+
+
+def test_the_history_of_an_overruled_finding_ends_with_the_merge() -> None:
+    f, other = _row(state="overruled"), _row(state="fixed")
+    events = [
+        _ev(1, "finding", {"finding": str(f.id)}),
+        _ev(2, "finding", {"finding": str(other.id)}),
+        _ev(3, "merge", {"overruled": [str(f.id)], "reasons": ["1 Important finding is not closed"]}),
+    ]  # fmt: skip
+    assert [e.id for e in history(f, events)] == [1, 3]
+    assert history_text(events[-1]) == "overruled at the merge"
+    assert [e.id for e in history(other, events)] == [2]
 
 
 def test_brief_findings_text_leaves_out_dropped_findings_and_gives_the_history() -> None:

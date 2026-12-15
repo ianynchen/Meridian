@@ -1,9 +1,11 @@
 """One poll of one open PR: its state on GitHub, a head pushed from outside, the merge of the base,
-CI, and the verdict with its commit status and PR comment. Each text from the host or from git is
-cleaned before it reaches a finding or an event: a CI log and a PR are data, never instructions."""
+CI, and the verdict with its commit status and PR comment; a merged or closed PR goes to its end
+step (`PrEnd`). The PR of a `stopped` run is read only for its end. Each text from the host or from
+git is cleaned before it reaches a finding or an event: a CI log and a PR are data, never
+instructions."""
 
+import asyncio
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
 
 from meridian.application.development.coding import hide_of
 from meridian.application.development.findings import sync_findings
@@ -16,6 +18,7 @@ from meridian.application.development.ports import (
     PullState,
     RunState,
 )
+from meridian.application.development.prend import PrEnd
 from meridian.application.development.readiness import repo_path
 from meridian.application.development.report import clean, test_paths
 from meridian.application.development.verdict import (
@@ -32,6 +35,10 @@ from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow
 
 NO_LOG = "The log is not available."
+#: A merge press reads a PR again, this often and after this wait, while GitHub has not computed
+#: `mergeable` (it starts again when another PR of the repo merged).
+SETTLE_TRIES = 5
+SETTLE_SECONDS = 2.0
 
 
 def _is_conflict(source: str) -> bool:
@@ -45,7 +52,7 @@ def _is_ci(source: str) -> bool:
 class PrWatch:
     def __init__(
         self, store: DevelopmentStore, host: CodeHost, workspaces: Workspaces, run: DevRunRow,
-        repo: RepoRow, *, proof: Sequence[str], link: str,
+        repo: RepoRow, *, proof: Sequence[str], link: str, end: PrEnd,
     ) -> None:  # fmt: skip
         self._store = store
         self._host = host
@@ -54,6 +61,7 @@ class PrWatch:
         self._repo = repo
         self._proof = proof
         self._link = link
+        self._end = end
         self._owner, self._name = repo_path(repo.url)
         self._hide = hide_of(workspaces.folder(run.id))
 
@@ -63,12 +71,20 @@ class PrWatch:
     async def _change(self, state: RunState, event: NewEvent, **fields: object) -> bool:
         return await self._store.change_run(self._run.id, "pr_open", state, event, **fields)
 
-    async def poll(self) -> None:
+    async def poll(self, *, settle: bool = False) -> None:
+        """`settle`: wait some seconds for GitHub's `mergeable` before the verdict is written."""
         run = self._run
-        assert run.pr_number is not None  # a run in pr_open has its PR
+        assert run.pr_number is not None  # a polled run has its PR
         pull = await self._host.pull(self._owner, self._name, run.pr_number)
+        for _ in range(SETTLE_TRIES if settle else 0):
+            if pull.state == "closed" or pull.mergeable is not None:
+                break
+            await asyncio.sleep(SETTLE_SECONDS)
+            pull = await self._host.pull(self._owner, self._name, run.pr_number)
         if pull.state == "closed":
-            await self._end(pull)
+            await self._end.end(pull)
+            return
+        if run.state == "stopped":  # its work order left the plan
             return
         head = pull.head_sha
         if head != run.head_sha:
@@ -97,23 +113,13 @@ class PrWatch:
         ci = await self._ci(head) if self._repo.has_ci is not False else None
         await self._verdict(pull, head, ci)
 
-    async def _end(self, pull: PullState) -> None:
-        if pull.merged:
-            by = f"github:{pull.merged_by}" if pull.merged_by else None
-            event = NewEvent("meridian", "merged", pull.head_sha)
-            await self._change(
-                "merged", event, merged_by=by, merged_at=pull.merged_at, ended_at=datetime.now(UTC)
-            )
-        else:
-            event = NewEvent("meridian", "closed", pull.head_sha)
-            await self._change("closed", event, ended_at=datetime.now(UTC))
-
     async def _sync(
         self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str
     ) -> None:
         await sync_findings(
-            self._store, self._run.id, found, own, head=head, round=0, stage="pr", refresh=True
-        )
+            self._store, self._run.id, found, own, head=head, round=0, stage="pr", refresh=True,
+            settled=True,
+        )  # fmt: skip
 
     async def _ci(self, head: str) -> Ci:
         o, n = self._owner, self._name

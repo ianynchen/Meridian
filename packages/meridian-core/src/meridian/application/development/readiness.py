@@ -156,10 +156,12 @@ def tag(
     waits: int | None = None,
     profile: str | None = None,
     paused: bool = False,
+    queued: bool = True,
 ) -> Tag:
     """The state tag of a work order and the line under it. `waits`: the lowest wave that is
     not complete, when the work order is in a later one; `profile`: of a coding run's session
-    (the page adds its minutes and its commits). A `fixing` run's round is `rounds_pre`, which
+    (the page adds its minutes and its commits); `queued`: the work order is in a wave of the queue,
+    so the wave waits for the ticket of its `closed` run. A `fixing` run's round is `rounds_pre`, which
     counts the round from its start, or `rounds_post` after the PR."""
     state = None if run is None else run.state
     if state == "merged":
@@ -200,4 +202,6 @@ def tag(
         return Tag("work", "checking", first)
     if state in ("stopped", "failed", "interrupted"):
         return Tag("you", run.state, run.error if state == "failed" else run.stop_reason)
+    if state == "closed":
+        return Tag("none", "closed", "the wave waits for its ticket" if queued else None)
     return Tag("none", run.state)

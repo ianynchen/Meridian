@@ -1,6 +1,7 @@
 """`sync_findings` and `record_answers`: the rules for findings that both loops share (the loop
 before the PR and the PR poll)."""
 
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -43,6 +44,32 @@ async def test_sync_fixes_what_is_gone(meridian_store: MeridianStore, run_id: UU
     [row] = await rows(meridian_store, run_id)
     assert new == [] and read == {row.id}
     assert (row.state, row.closed_sha) == ("fixed", "h2")
+
+
+async def disputed(store: MeridianStore, run_id: UUID) -> None:
+    [f] = await store.add_findings(run_id, [CI], round=0, sha="h1", actor="meridian", stage="pr")
+    await store.set_finding(f.id, "disputed", dispute="it fails on main too")
+
+
+async def test_a_settled_check_closes_its_disputed_finding(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    await disputed(meridian_store, run_id)
+    for found in ([CI], []):  # still given: it stays the owner's
+        await sync_findings(
+            meridian_store, run_id, found, is_ci, head="h1", round=0, stage="pr", settled=True
+        )
+        [row] = await rows(meridian_store, run_id)
+        assert (row.state, row.closed_sha) == (("disputed", None) if found else ("fixed", "h1"))
+
+
+async def test_without_settled_a_disputed_finding_stays(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    await disputed(meridian_store, run_id)
+    await sync_findings(meridian_store, run_id, [], is_ci, head="h1", round=0, stage="pr")
+    [row] = await rows(meridian_store, run_id)
+    assert row.state == "disputed"
 
 
 async def test_sync_keeps_two_equal_lines(meridian_store: MeridianStore, run_id: UUID) -> None:
@@ -144,6 +171,21 @@ async def test_sync_refresh_gives_a_kept_finding_the_new_detail(
     )
     [row] = await rows(meridian_store, run_id)
     assert (row.state, row.detail) == ("open", {"log": "B"})
+
+
+async def test_sync_refresh_gives_a_disputed_finding_the_new_detail(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    await disputed(meridian_store, run_id)
+    again = replace(CI, detail={"log": "B"})
+    await sync_findings(
+        meridian_store, run_id, [again], is_ci, head="h2", round=0, stage="pr", refresh=True,
+        settled=True,
+    )  # fmt: skip
+    [row] = await rows(meridian_store, run_id)
+    assert (row.state, row.detail, row.dispute) == (
+        "disputed", {"log": "B"}, "it fails on main too",
+    )  # fmt: skip
 
 
 async def test_sync_refresh_keeps_a_retried_log_that_is_still_missing(
