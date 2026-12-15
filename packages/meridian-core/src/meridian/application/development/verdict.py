@@ -83,8 +83,13 @@ def decide(
             add("ci", "The gate has not passed on the head")
     elif ci.result == "red":
         add("ci", f"CI failed on the head: {', '.join(ci.failed)}")
-    if n := sum(map(counted, findings)):
-        add("findings", _findings_text(n))
+    rest = [f for f in findings if counted(f)]
+    if ci is None:  # the check command is the CI of such a repo: red, it is not overruled
+        for f in (f for f in rest if f.source == "gate:check"):
+            add("ci", f"The check command failed: {f.scenario.split('\n', 1)[0].rstrip(':')}")
+        rest = [f for f in rest if f.source != "gate:check"]
+    if rest:
+        add("findings", _findings_text(len(rest)))
     for scenario in proof:
         paths = [str(t.get("path", "")) for t in tests if t.get("scenario") == scenario]
         if not paths:

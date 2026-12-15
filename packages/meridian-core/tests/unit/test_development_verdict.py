@@ -17,18 +17,18 @@ def run(name="test", status="completed", conclusion="success"):
     return CiRun(1, name, status, conclusion, "u")
 
 
-def finding(severity="important", state="open"):
+def finding(severity="important", state="open", source="ci", scenario="s"):
     return FindingRow(
         uuid4(),
         uuid4(),
         "pr",
         1,
-        "ci",
+        source,
         severity,
         None,
         None,
         None,
-        "s",
+        scenario,
         "w",
         {},
         state,
@@ -117,6 +117,22 @@ def test_decide_reasons():
     ]
     every = go(ci=Ci("red", ("a",)), findings=[finding()], tests=[], mergeable=False)
     assert [r["kind"] for r in every.reasons] == ["ci", "findings", "tests", "mergeable"]
+
+
+def test_a_failed_check_of_a_repo_with_no_ci_is_a_ci_reason():
+    check = finding(
+        state="disputed", source="gate:check", scenario="`make check` failed (exit 1):\n1 failed"
+    )
+    ci = {"kind": "ci", "text": "The check command failed: `make check` failed (exit 1)"}
+    assert go(ci=None, findings=[check]) == Decision("has_issues", [ci])
+    # the scans of the gate stay with the findings, and each finding counts once
+    both = go(ci=None, findings=[check, finding(source="gate:gitleaks"), finding(source="owner")])
+    findings = {"kind": "findings", "text": "2 Important findings are not closed"}
+    assert both.reasons == [ci, findings]
+    # with CI, the CI decides: the check is a finding
+    assert [r["kind"] for r in go(findings=[check]).reasons] == ["findings"]
+    gone = finding(state="fixed", source="gate:check", scenario="`make check` failed (exit 1):")
+    assert go(ci=None, findings=[gone]).value == "passes"
 
 
 def test_status_of():

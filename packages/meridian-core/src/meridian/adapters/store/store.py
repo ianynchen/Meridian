@@ -1657,16 +1657,16 @@ class MeridianStore:
 
     async def set_finding(
         self, finding_id: UUID, state: FindingState, *, closed_sha: str | None = None,
-        dispute: str | None = None, answer: str | None = None,
+        dispute: str | None = None, answer: str | None = None, stage: Literal["pr"] | None = None,
     ) -> None:  # fmt: skip
-        # A text left out (None) keeps what the row has.
         async with self._tx() as conn:
             await conn.execute(
                 self._q(
                     "UPDATE {s}.dev_finding SET state = %s, closed_sha = COALESCE(%s, closed_sha),"
-                    " dispute = COALESCE(%s, dispute), answer = COALESCE(%s, answer) WHERE id = %s"
+                    " dispute = COALESCE(%s, dispute), answer = COALESCE(%s, answer),"
+                    " stage = COALESCE(%s, stage) WHERE id = %s"
                 ),
-                (state, closed_sha, dispute, answer, finding_id),
+                (state, closed_sha, dispute, answer, stage, finding_id),
             )
 
     async def set_finding_detail(self, finding_id: UUID, detail: Mapping[str, object]) -> None:

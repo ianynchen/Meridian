@@ -99,7 +99,9 @@ def test_the_merge_refusals_in_their_order() -> None:
 def test_the_findings_of_a_check_open_again_at_a_retry() -> None:
     sources = ["conflict", "ci", "gate:check", "owner", "reviewer", "reviewer:security",
                "weakened-check"]  # fmt: skip
-    assert [s for s in sources if retried(s)] == ["conflict", "ci", "gate:check"]
+    assert [s for s in sources if retried(s, has_ci=False)] == ["conflict", "ci", "gate:check"]
+    for has_ci in (True, None):  # no round runs the gate: nothing would close its finding
+        assert [s for s in sources if retried(s, has_ci=has_ci)] == ["conflict", "ci"]
 
 
 def test_the_owners_text_is_trimmed_and_has_its_limits() -> None:

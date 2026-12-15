@@ -672,16 +672,19 @@ class DevelopmentService:
         await self._fill()
 
     async def retry(self, tdd_id: UUID, work_order: str, actor: Actor) -> None:
-        """One more fix round for a conflict or red checks that the agent left; a finding of such a
-        check that it disputed is open again. Raises as `merge` does."""
+        """One more fix round for a conflict or red checks that the agent left; each finding of such
+        a check that the verdict counts is open in the loop after the PR, also one that the agent
+        disputed or that the loop before the PR left. Raises as `merge` does."""
         async with self._prs:
             run, read, _ = await self._pressed(tdd_id, work_order)
             can = await self._can(run, read)
             if can.retry is None:
                 raise DevelopmentRefused(refusal(run, can.merge) or NO_RETRY)
+            repo = _find_repo(read, run)
+            has_ci = None if repo is None else repo.has_ci
             for f in await self._store.findings(run.id):
-                if f.state == "disputed" and retried(f.source):
-                    await self._store.set_finding(f.id, "open")
+                if counted(f) and retried(f.source, has_ci=has_ci):
+                    await self._store.set_finding(f.id, "open", stage="pr")
             await self._store.ask_round(run.id, NewEvent(actor.as_str(), "again", run.head_sha))
         self._fill_soon()
 
@@ -698,7 +701,14 @@ class DevelopmentService:
                 host, place = self._place(run, read)
                 if (await host.pull(*place)).state == "open":
                     await host.add_comment(*place, f"Closed in Meridian: {reason}")
-                    await host.close_pull(*place)
+                    try:
+                        await host.close_pull(*place)
+                    except TrackerError:
+                        pull = None
+                        with contextlib.suppress(TrackerError):
+                            pull = await host.pull(*place)
+                        if pull is None or pull.state == "open" or pull.merged:
+                            raise  # else the answer was lost: GitHub closed it
                     event = NewEvent(actor.as_str(), "close", run.head_sha, {"reason": reason})
             await self._end_pr(run, read, job, event)
         self._advance_soon(tdd_id)

@@ -376,9 +376,10 @@ class Host:
     broken: set[int] = field(default_factory=set)  # PR numbers whose read raises
     ci: dict[str, list[CiRun]] = field(default_factory=dict)  # by head sha
     jobs: dict[int, list[CiJob]] = field(default_factory=dict)  # the failed jobs, by CI run id
+    logs: dict[int, str] = field(default_factory=dict)  # by job id
     unsettled: int = 0  # this many reads of a PR give `mergeable` null first
     refusal: Exception | None = None  # what a merge or a close raises, with the PR unchanged
-    lost: Exception | None = None  # what a merge raises after GitHub merged
+    lost: Exception | None = None  # what a merge or a close raises after GitHub did it
     merging: asyncio.Event = field(default_factory=asyncio.Event)  # set when a merge call came
     gate: asyncio.Event | None = None  # a merge call waits for it
     calls: list[tuple[Any, ...]] = field(default_factory=list)
@@ -422,6 +423,8 @@ class Host:
         if self.refusal is not None:
             raise self.refusal
         self.states[number] = replace(self.states[number], state="closed")
+        if self.lost is not None:
+            raise self.lost
 
     async def pull_text(self, owner: str, repo: str, number: int) -> PullText:
         return PullText("", "", [])
@@ -434,7 +437,7 @@ class Host:
         return self.jobs.get(run_id, [])
 
     async def job_log(self, owner: str, repo: str, job_id: int) -> str | None:
-        return None
+        return self.logs.get(job_id)
 
     async def statuses(self, owner: str, repo: str, sha: str) -> dict[str, str]:
         return {}

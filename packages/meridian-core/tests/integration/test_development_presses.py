@@ -2,6 +2,7 @@
 services and real git; GitHub, the tracker and the engine are the fakes of the service's tests."""
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -13,11 +14,14 @@ from test_development_service import (  # noqa: F401
     FakeEngine,
     Host,
     Make,
+    Turn,
     ci_at,
     commit,
     engine,
+    fix_answer,
     gate_tools,
     git,
+    good,
     green,
     host,
     kinds,
@@ -31,6 +35,7 @@ from test_development_service import (  # noqa: F401
     run_wave,
     ticket_of,
     tickets_done,
+    tool,
     tools,
     with_ci,
 )
@@ -41,6 +46,7 @@ from test_ticket_service import Hub, drop, hub, queued, shop, systems, tickets  
 from test_work_queue_service import W1, W2, W3
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import EngineTurn
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.actions import Actions, Button
 from meridian.application.development.ports import (
@@ -446,6 +452,45 @@ async def test_a_note_on_a_passing_pr_starts_a_round(
     assert await found_states(meridian_store, run) == {"owner": "fixed"}  # by the re-review
 
 
+@pytest.mark.parametrize("ends", ["rejected", "failed"])
+async def test_a_note_whose_fix_is_not_in_the_pr_keeps_it_from_passes(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+    engine: FakeEngine, systems: SystemsService, remotes: Path, tmp_path: Path,  # noqa: F811
+    ends: str,
+) -> None:  # fmt: skip
+    dev, run = await opened(make, ready, meridian_store, host)
+    await with_ci(systems)
+    ci_at(host, run, "success")
+    api = remotes / "api.git"
+
+    async def races(t: Turn) -> EngineTurn:
+        if ends == "rejected":  # the owner pushes during the round
+            other = tmp_path / "other"
+            git(tmp_path, "clone", "-q", "-b", run.branch, str(api), str(other))
+            commit(other, "by_hand.py", "by hand")
+            git(other, "push", "-q", "origin", run.branch)
+        else:  # GitHub cannot be reached at the push
+            api.rename(remotes / "gone")
+        return fix_answer(t)
+
+    engine.scripts[W1] = races
+    await dev.add_note(ready.tdd, W1, "Use a set.", operator())
+    await dev.wait_idle()
+    if ends == "failed":
+        (remotes / "gone").rename(api)
+    now = await run_of(meridian_store, ready.tdd, W1)
+    assert (now.state, now.rounds_post, now.verdict_sha) == ("pr_open", 1, None)
+    assert await found_states(meridian_store, run) == {"owner": "open"}
+    await dev.pause(ready.tdd, operator())  # the next round waits: look at the verdict
+    ci_at(host, replace(now, head_sha=git(api, "rev-parse", run.branch)), "success")
+    await dev.poll_once()
+    now = await run_of(meridian_store, ready.tdd, W1)
+    assert (now.verdict, now.verdict_sha) == ("has_issues", now.head_sha)
+    assert now.verdict_reasons == [
+        {"kind": "findings", "text": "1 Important finding is not closed"}
+    ]
+
+
 async def test_a_note_while_the_agent_works_waits_for_the_next_round(
     make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
 ) -> None:  # fmt: skip
@@ -482,10 +527,14 @@ async def test_a_blank_or_too_long_text_is_refused(
 # -- a retry
 
 
+@pytest.mark.parametrize("has_ci", [False, True])
 async def test_retry_opens_the_disputed_findings_and_asks(
     make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+    systems: SystemsService, has_ci: bool,  # noqa: F811
 ) -> None:  # fmt: skip
     dev, run = await opened(make, ready, meridian_store, host)
+    if has_ci:
+        await with_ci(systems)
     sources = ("conflict", "ci", "gate:check", "owner", "reviewer")
     for row in await raised(
         meridian_store, run, *(NewFinding(s, "important", f"{s} says no") for s in sources)
@@ -496,14 +545,128 @@ async def test_retry_opens_the_disputed_findings_and_asks(
     await dev.retry(ready.tdd, W1, operator())
     await dev.wait_idle()
     assert await found_states(meridian_store, run) == {
-        "conflict": "open", "ci": "open", "gate:check": "open", "owner": "disputed",
-        "reviewer": "disputed",
+        "conflict": "open", "ci": "open", "gate:check": "disputed" if has_ci else "open",
+        "owner": "disputed", "reviewer": "disputed",
     }  # fmt: skip
     [event] = await of_kind(meridian_store, run, "again")
     assert (event.actor, event.sha) == (ME, run.head_sha)
     assert (await run_of(meridian_store, ready.tdd, W1)).asked
-    with pytest.raises(DevelopmentRefused, match=r"^The agent fixes the checks first\.$"):
+    due = "The agent fixes the CI first." if has_ci else "The agent fixes the checks first."
+    with pytest.raises(DevelopmentRefused, match=f"^{re.escape(due)}$"):
         await dev.retry(ready.tdd, W1, operator())  # the round is due: one ask
+
+
+async def test_a_red_check_of_a_repo_with_no_ci_has_a_way_out(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+    engine: FakeEngine, tmp_path: Path, remotes: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    # `make check` is red until the agent's fix is there; before the PR the agent disputes it
+    red = '[ -f src/fix.py ] || { echo "1 test failed"; exit 1; }\n'
+    tool(tmp_path / "bin", "srt", red)
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed") if t.session.schema is FIX_SCHEMA else await good(t)
+
+    engine.scripts[W1] = disputes
+    dev, run = await opened(make, ready, meridian_store, host)
+    rows = await meridian_store.findings(run.id)
+    assert {(f.source, f.stage, f.state) for f in rows} == {("gate:check", "pre_pr", "disputed")}
+    await dev.poll_once()
+    now = await run_of(meridian_store, ready.tdd, W1)
+    assert now.verdict == "has_issues" and {r["kind"] for r in now.verdict_reasons} == {"ci"}
+    left = "The agent did not fix the checks. Fix them first."
+    assert run.head_sha is not None
+    with pytest.raises(DevelopmentRefused, match=f"^{re.escape(left)}$"):
+        await dev.merge(ready.tdd, W1, sha=run.head_sha, overrule=True, actor=operator())
+    view = await dev.work_order(ready.tdd, W1)
+    assert view is not None
+    assert view.actions == Actions(Button(False, left), ON, ON, "Fix the checks")
+
+    engine.scripts[W1] = good
+    before = len(engine.of(W1))
+    await dev.retry(ready.tdd, W1, operator())
+    await dev.wait_idle()
+    [session] = engine.of(W1)[before:]
+    assert all(str(f.id) in session.prompts[0] for f in rows)
+    now = await run_of(meridian_store, ready.tdd, W1)
+    assert (now.state, now.rounds_post, now.asked) == ("pr_open", 1, False)
+    assert now.head_sha == git(remotes / "api.git", "rev-parse", run.branch) != run.head_sha
+    assert await found_states(meridian_store, run) == {"gate:check": "fixed"}
+    assert now.pr_number is not None
+    host.states[now.pr_number] = green(now)
+    await dev.poll_once()
+    assert (await run_of(meridian_store, ready.tdd, W1)).verdict == "passes"
+
+
+async def test_a_retry_after_a_dispute_gives_the_log_of_the_head(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+    engine: FakeEngine, systems: SystemsService, remotes: Path, tmp_path: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    dev, run = await opened(make, ready, meridian_store, host)
+    await with_ci(systems)
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    engine.scripts[W1] = disputes
+    ci_at(host, run, "failure")
+    host.logs[11] = "the log of H1"
+    await dev.poll_once()
+    await dev.wait_idle()
+    assert await found_states(meridian_store, run) == {"ci": "disputed"}
+
+    other = tmp_path / "other"  # the owner pushes H2: the same job fails in another way
+    git(tmp_path, "clone", "-q", "-b", run.branch, str(remotes / "api.git"), str(other))
+    h2 = commit(other, "by_hand.py", "by hand")
+    git(other, "push", "-q", "origin", run.branch)
+    ci_at(host, replace(run, head_sha=h2), "failure")
+    host.logs[11] = "the log of H2"
+    await dev.poll_once()
+    await dev.wait_idle()
+    assert await found_states(meridian_store, run) == {"ci": "disputed"}
+
+    engine.scripts[W1] = good
+    before = len(engine.of(W1))
+    await dev.retry(ready.tdd, W1, operator())
+    await dev.wait_idle()
+    [session] = engine.of(W1)[before:]
+    assert "the log of H2" in session.prompts[0] and "the log of H1" not in session.prompts[0]
+
+
+async def test_a_conflict_at_the_cap_gets_one_round_at_the_press(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+    engine: FakeEngine, remotes: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    dev, run = await opened(make, ready, meridian_store, host)
+    api = remotes / "api.git"
+    commit(api, "tests/test_it.py", "the base changes the test")
+    assert await meridian_store.change_run(run.id, "pr_open", "pr_open", None, rounds_post=5)
+    assert run.pr_number is not None
+    host.states[run.pr_number] = replace(green(run), mergeable=False, mergeable_state="dirty")
+
+    async def resolves(t: Turn) -> EngineTurn:
+        (t.cwd / "tests/test_it.py").write_text("# both\n")
+        git(t.cwd, "add", "tests/test_it.py")
+        git(t.cwd, "commit", "-q", "--no-edit")
+        sha = git(t.cwd, "rev-parse", "HEAD")
+        ids = re.findall(r'"id": "([0-9a-f-]{36})"', t.prompt)
+        answers = [{"id": i, "action": "fixed", "commit": sha, "evidence": ""} for i in ids]
+        return EngineTurn(True, {"answers": answers, "tests": []}, None, {"input_tokens": 10})
+
+    engine.scripts[W1] = resolves
+    await dev.poll_once()
+    await dev.wait_idle()
+    now = await run_of(meridian_store, ready.tdd, W1)
+    assert (now.rounds_post, now.head_sha) == (5, run.head_sha)  # the cap: no round by itself
+    view = await dev.work_order(ready.tdd, W1)
+    assert view is not None and view.actions.retry == "Resolve the conflict"
+    await dev.retry(ready.tdd, W1, operator())
+    await dev.wait_idle()
+    now = await run_of(meridian_store, ready.tdd, W1)
+    assert (now.state, now.rounds_post, now.asked) == ("pr_open", 6, False)
+    assert len([s for s in engine.of(W1) if s.schema is FIX_SCHEMA]) == 1
+    parents = git(api, "rev-list", "--parents", "-n1", run.branch).split()
+    assert parents == [now.head_sha, run.head_sha, git(api, "rev-parse", "main")]
 
 
 async def test_a_retry_at_the_cap_gives_one_round(
@@ -615,6 +778,53 @@ async def test_a_refused_close_changes_nothing(
     assert str(refused.value) == "GitHub said 403: Resource not accessible"
     assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
     assert await of_kind(meridian_store, run, "close") == []
+
+
+async def test_a_lost_close_answer_is_a_close(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+    tickets: TicketService, hub: Hub,  # noqa: F811
+) -> None:  # fmt: skip
+    dev, run = await opened(make, ready, meridian_store, host)
+    host.lost = LOST
+    await dev.close_pr(ready.tdd, W1, "PR 9 does the work", operator())
+    assert (await run_of(meridian_store, ready.tdd, W1)).state == "closed"
+    [event] = await of_kind(meridian_store, run, "close")
+    assert (event.actor, event.detail) == (ME, {"reason": "PR 9 does the work"})
+    _, url, text = hub.of("comment")[-1]
+    assert url == await ticket_of(tickets, ready.tdd, W1)
+    assert "Reason: PR 9 does the work." in text
+
+
+@pytest.mark.parametrize("then", ["open", "merged", "the read fails"])
+async def test_a_failed_close_of_a_pr_that_is_not_closed_is_refused(
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch, then: str,
+) -> None:  # fmt: skip
+    dev, run = await opened(make, ready, meridian_store, host)
+    pull = host.pull
+
+    async def fails(*args: object) -> None:
+        if then == "merged":  # another person merged it at the same time
+            await merge_all(meridian_store, host, ready.tdd)
+        if then == "the read fails":
+            monkeypatch.setattr(host, "pull", fails)
+        raise LOST
+
+    monkeypatch.setattr(host, "close_pull", fails)
+    with pytest.raises(DevelopmentRefused) as refused:
+        await dev.close_pr(ready.tdd, W1, "Not now.", operator())
+    assert str(refused.value) == str(LOST)
+    await nothing_closed(meridian_store, run)
+    monkeypatch.setattr(host, "pull", pull)
+    if then == "merged":  # the next poll ends it as what it is
+        await dev.poll_once()
+        assert (await run_of(meridian_store, ready.tdd, W1)).state == "merged"
+
+
+async def nothing_closed(store: MeridianStore, run: DevRunRow) -> None:
+    now = await store.dev_run(run.id)
+    assert now is not None and now.state == "pr_open"
+    assert await of_kind(store, run, "close") == []
 
 
 # -- the page

@@ -88,9 +88,10 @@ def merge_refusal(run: DevRunRow, merge: Button | None, *, sha: str, overrule: b
     return ISSUES if run.verdict == "has_issues" and not overrule else None
 
 
-def retried(source: str) -> bool:
-    """A retry opens a disputed finding of this source again: a check of code raised it."""
-    return source in ("conflict", "ci") or source.startswith("gate:")
+def retried(source: str, *, has_ci: bool | None) -> bool:
+    """A retry gives a finding of this source to the agent again: a check of code raised it, and
+    the next round or poll runs that check (a round runs the gate only in a repo with no CI)."""
+    return source in ("conflict", "ci") or has_ci is False and source.startswith("gate:")
 
 
 def owner_text(text: str, limit: int) -> str:
