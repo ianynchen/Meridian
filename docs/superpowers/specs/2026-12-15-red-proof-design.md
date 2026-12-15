@@ -1,0 +1,156 @@
+# Red proof at the gate (MERIDIAN-169)
+
+Parent: MERIDIAN-149. Spec: `2026-12-09-development-stage-design.md`. Research:
+`docs/research/coding-and-review.md` §5 (100x, pstack, superpowers TDD "Watch it fail.").
+
+It builds on MERIDIAN-178 (PR #161), which changes the gate's findings after the PR.
+
+## Why
+
+The prompt tells the coding agent to see each new test fail before it writes the code. Nothing
+checks that. Example: the agent adds `test_refund_cap`, and the test also passes on the code before
+the change. It proves nothing about the new cap, CI is green, and nobody sees it.
+
+## Goals
+
+1. For each proof scenario of a work order, Meridian itself sees the test fail on the old code and
+   pass on the new code.
+2. A test that passes on the old code is a finding that the agent must fix or dispute.
+3. It works for each language, with no code for each test tool.
+4. A refactor does not need the owner each time.
+5. The owner sees the result on the work order page and in the PR.
+
+## Non-goals
+
+- Tests that are not the test of a proof scenario. The agent may add them; Meridian does not run
+  them on the old code.
+- A judgement of why a test is red. A test that cannot import its module on the old code is red.
+- A mutation check (later, see the research).
+
+## Anti-goals
+
+- A gate that leaves the clone on the old code.
+- A refactor work order that always ends at the owner.
+- A finding that the agent cannot close or dispute.
+
+## Approaches (owner, 2026-12-15)
+
+- **A. The agent gives the command (chosen).** It already names the test file of each scenario. It
+  adds the command that runs only that test, and Meridian runs the command on both versions.
+- **B. Meridian finds and runs the new tests.** It covers each new test, but each test tool needs
+  its own code, and a repo with an unknown tool gets no check. Not taken.
+- The full check command on the old code: one red test hides ten useless tests. Not taken.
+
+## The command in the agent's answer
+
+- Each entry of `tests` in the answer of a coding session gets a required `command`: "The shell
+  command that runs only this test, from the root of the clone". Example:
+  `uv run pytest tests/test_refund.py::test_refund_cap`.
+- A blank `command` of a proof scenario is a problem of the report, as a missing entry is today: the
+  agent gets the repair prompt.
+- **After a fix round.** A fix can rename or move a test, so the answer of a fix round gets a required
+  list `proof` with the same four fields. It holds only the entries that changed, so it is mostly
+  empty. An entry replaces the entries of the same scenario in `run.report`. The checks of an entry
+  are those of the coding answer (its file is in the last commit, its command is not blank, its
+  scenario is one of the work order). This also repairs an old gap: today a moved test file gives the
+  verdict reason "The test file … is not at the head", and nothing can correct it.
+- The prompts `code.md`, `code-system.md`, `code-fix.md` and `code-fresh.md` say what the command is,
+  and that Meridian runs it on the code before the change, where it must fail.
+
+## The step in the gate
+
+Input: the clone at the head, the base commit, and the test entries of the proof scenarios.
+Output: findings and one note. It runs in each gate, after the check commands and before the scans,
+in the same sandbox, environment and time limit as the check commands.
+
+1. **On the new code.** Run each command once. A command that fails gives a finding (below), and it
+   does not run on the old code.
+2. **Put the old code back, in the clone.** Each file that the run changed goes back to the base
+   commit, and each file that the run added goes away. The test files stay as they are at the head.
+3. **On the old code.** Run each command that passed in step 1. Exit code 0 is a finding. Another
+   exit code is the proof.
+4. **Put the clone back on its head,** also after an error, a timeout or a stop: tracked files as in
+   the head commit, untracked files that git does not ignore removed, as `reset` does for a PR round.
+
+Two entries with the same command run it once.
+
+**Why in the clone.** The clone has the installed dependencies (`node_modules`, `.venv`). A new checkout
+has none, so each command would fail there for the wrong reason, and the proof would be false.
+
+**A test file** is a path that an entry names, or a path that the weakened-check scan takes as a test
+(`_is_test`). That rule does not know Java, Kotlin, Go and Ruby tests now. It gets a folder `test` or
+`spec` in the path, and the names `*Test.java`, `*Test.kt`, `*_test.go` and `*_spec.rb`. So a deleted
+test in these languages also becomes a weakened-check finding, which is right.
+
+**A hard stop of the computer** between steps 2 and 4 would leave the old code in the clone, and "Start
+again" would open the coding session on it. So step 2 first writes a marker file in the run folder,
+and step 4 removes it. When a run starts and the marker is there, Meridian does step 4 first.
+
+**The base** is the base that the gate already uses: the run's base commit before the PR, and the start
+of the run's own change after a base merge.
+
+## The findings
+
+Source `gate:red-proof`, severity Important, the path of the test file.
+
+| Case | Text |
+|---|---|
+| green on the old code | "The test <name> passes on the code before the change, so it does not prove the scenario <scenario>. Command: `<command>`. Change the test so that it fails without the change. If the work order adds no new behaviour (a refactor), dispute this and say so." |
+| red on the new code | "The command of the test <name> fails on the change (exit <n>): `<command>`", then the last lines of the output |
+
+The first line of each text is the same at a later head, so the gate knows the finding again.
+
+**A fix** works as for the other gate findings: the next gate runs the step again, and a finding that
+it no longer gives is `fixed`.
+
+**A dispute goes to the reviewer, not to the owner** (proposal, for the refactor case). Today a dispute
+of a gate finding waits for the owner. The reviewer has the brief and the code, so it can say if the
+test correctly passes on the old code.
+
+- Accepted: the finding is closed (`dispute_accepted`). A later gate does not raise the same finding
+  again.
+- Not accepted: the finding is `dispute_rejected`. It waits for the owner at the merge, as a rejected
+  dispute of a reviewer finding does. The owner can overrule it.
+
+Example: a work order moves the refund code to its own module. `test_refund_total` passes before and
+after the move. The agent disputes: "No new behaviour: the test holds the present total." The
+reviewer accepts, and the PR passes.
+
+## What the owner sees
+
+One note in the gate section of the page and in the PR text: "Red proof: 3 of 3 tests failed on the
+code before the change." A run whose report has no commands (coded before this change) gets
+"Red proof: not done (the report has no test commands)" and no finding.
+
+## After the PR
+
+A repo with CI runs no gate after the PR, so the proof is from the last gate before it. In a repo with
+no CI, the gate of a fix round includes this step.
+
+## Constraints
+
+- No migration: the command is in the report (JSON), and the source of a finding is text.
+- The command is text of the agent and runs only under `srt`, with the rights that the agent had.
+- The output is cleaned as the output of a check command is.
+
+## Known limits (recorded, not built)
+
+- A scenario for a new module is red on the old code because the import fails. That is a weak proof.
+  The reviewer still reads the test.
+- A test in the same file as the code (Rust `mod tests`): the code stays with the test, so the test
+  passes on the "old" code. The agent disputes it, and the reviewer decides.
+- The time: each test runs two times in each gate. It counts in the gate's time limit.
+
+## Tests (through the real path, test first)
+
+- The gate on a real git clone with real commands: a test that proves the change; a test that passes on
+  the old code; a command that fails at the head; an added, a changed and a deleted code file; a
+  helper file in the test folder.
+- The clone is at its head after each end of the step: good, error, timeout, cancel, and the marker of
+  a hard stop.
+- The loop: the finding goes into a fix round; a renamed test in `proof` closes it; an accepted dispute
+  is not raised by the next gate; a rejected one waits for the owner.
+- The report checks: no command, a `proof` entry with an unknown scenario or a missing file.
+- The PR gate of a repo with no CI gives the same result.
+- An old report with no commands gives the note and no finding.
+- Live, with the subscription and not in CI: one small work order end to end, and one refactor.
