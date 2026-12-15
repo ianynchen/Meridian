@@ -359,7 +359,8 @@ the open findings stay `open` and go with the PR.
 - any change under `.github/workflows/`, or to `CLAUDE.md`/`AGENTS.md`.
 
 The agent may dispute it with a reason. No reviewer answers a code-raised finding: the dispute and
-the finding both go to the owner.
+the finding both go to the owner. (One exception, MERIDIAN-169: the reviewer answers a dispute of
+`gate:red-proof`; see `2026-12-15-red-proof-design.md`.)
 
 **The gate** (after the loop, and again on each new head after the PR when the repo has
 `has_ci = false`): at the head:

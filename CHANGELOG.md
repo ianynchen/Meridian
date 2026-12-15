@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The red proof at the gate (MERIDIAN-169). The coding agent gives the `command` of each test of a
+  proof scenario. In each gate, after the check commands, Meridian runs each command on the new code,
+  then on the code before the change (in the clone, under `srt`, with the test files at the head).
+  A test that passes on the old code is a `gate:red-proof` finding; a command that fails on the new
+  code is a `gate:proof-command` finding. The gate adds the note "Red proof: n of m tests failed on
+  the code before the change." A fix round gives a `proof` list that replaces the changed entries of
+  the report. The reviewer answers a dispute of `gate:red-proof` (a refactor); an answered dispute is
+  never raised again. A known `gate:*` finding takes the check's new text. After a hard stop,
+  `meridian serve` puts a clone back from the old code. A report with no commands gives "Red proof:
+  not done" and no finding. No migration.
 - Merge, note and close from the work order page (MERIDIAN-178). "Merge" squash-merges the head that
   the page showed, after a fresh read of the PR. With open findings, a missing test or a failed PR
   review it asks first and records them as overruled; red CI (in a repo with no CI: a
