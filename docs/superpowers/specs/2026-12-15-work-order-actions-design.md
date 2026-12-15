@@ -22,7 +22,7 @@ The agent also has no way to hear the owner: there is no path from "this is not 
 6. The page says when the work order changed in the plan after the run started (in the parent
    spec, not built in 7a).
 
-7. A conflict always has a way out from the page (owner, 2026-12-15).
+7. A conflict and red CI always have a way out from the page (owner, 2026-12-15).
 
 ## Non-goals
 
@@ -126,8 +126,7 @@ a PR could never merge from the page.
 |---|---|---|---|
 | `pr_open`, `passes` | on | on | on |
 | `pr_open`, `has_issues`, can be overruled | on, asks first | on | on |
-| `pr_open`, red CI | "Red CI is not overruled: it must be fixed first." | on | on |
-| `pr_open`, a conflict | the texts of "A conflict" | on | on |
+| `pr_open`, red CI or a conflict | the texts of "A conflict or red CI" | on | on |
 | `pr_open`, `checking` or a verdict for an older head | "Meridian checks this head now." | on | on |
 | `fixing` (after the PR), `pr_review`, `pr_brief` | "The agent works on this PR now." | on | "The agent works on this PR now." |
 | `stopped` with a PR (left the plan) | "The work order left the plan." | off, same reason | on |
@@ -180,28 +179,42 @@ The agent fixes this in the same PR.
 [Add the note]  [Cancel]
 ```
 
-## A conflict
+## A conflict or red CI
 
 Already built (MERIDIAN-155 and 173): each poll merges the base into a branch in conflict; with
-conflicting files it raises a finding of source `conflict`, and a fix round gives the half-done
-merge to the agent, which resolves it. Meridian then pushes. Two cases have no way out today:
+conflicting files it raises a finding of source `conflict`. Each failed CI job on the head is a
+finding of source `ci`, with the end of its log. A fix round gives them to the agent: it resolves
+the half-done merge, or fixes the code, and Meridian pushes. Three cases have no way out today:
 
-1. **A conflict on a head with no CI run.** GitHub does not run `pull_request` workflows while the
-   PR has a conflict (GitHub docs, "Events that trigger workflows"). A new head that is in conflict
-   then has no CI run, the verdict waits for CI without end (`checking`), and no round starts.
-   Fix in `decide`: a PR that cannot merge (`mergeable` is false) does not wait for CI: the
-   verdict is `has_issues` with the reason "The PR cannot be merged (dirty)", so the round starts.
-   CI runs after the conflict is resolved and pushed.
-2. **The agent did not resolve it**: the rounds are at the cap, or it disputed the finding. The page
-   then shows "Resolve the conflict" first in the row of buttons. It adds the note "Resolve the
-   conflict with <base branch>." (the same call as "Add a note"), which gives one more round. A
-   `disputed` finding of source `conflict` becomes `open` again with it, so the round merges the base
-   and gives the agent the files. The owner can also resolve it by hand: push the branch, and the
-   poll takes the new head (built).
+1. **A conflict on a head with no CI run (MERIDIAN-182).** GitHub does not run `pull_request`
+   workflows while the PR has a conflict (GitHub docs, "Events that trigger workflows"). A new head
+   that is in conflict then has no CI run, the verdict waits for CI without end (`checking`), and
+   no round starts. Fix in `decide`: a PR that cannot merge (`mergeable` is false) does not wait
+   for CI: the verdict is `has_issues` with the reason "The PR cannot be merged (dirty)", so the
+   round starts. CI runs after the conflict is resolved and pushed.
+2. **The agent did not fix it**: the rounds are at the cap, or it disputed the finding ("this job
+   fails on `main` too"). The page then shows one more button, first in the row:
 
-While a round for the conflict is due or goes, the button is not shown, and the reason at "Merge"
-says "The agent resolves the conflict first." When it is shown, the reason says "The agent did not
-resolve the conflict. Resolve it first."
+   | Cause | Button | The note it adds |
+   |---|---|---|
+   | a conflict (also when CI is red) | "Resolve the conflict" | "Resolve the conflict with <base branch>." |
+   | red CI | "Fix the CI" | "Fix the failed CI." |
+   | a repo with no CI: the gate has not passed on the head | "Fix the checks" | "Make the checks pass on the head." |
+
+   It is the same call as "Add a note", so it gives one more round, and it can be pressed again.
+   With it, each `disputed` finding of source `conflict`, `ci` or `gate:*` becomes `open` again, so
+   the round merges the base and gives the agent the files and the logs. The server decides the
+   button, its label and its note.
+3. **CI green again after a dispute.** A failure that the code did not cause: the owner runs the job
+   again on GitHub, and it passes. Today only an `open` finding is then `fixed`; a `disputed` one
+   stays and keeps the PR from "passes". Fix: when CI is green, or the PR can merge, a `disputed`
+   finding of source `ci` or `conflict` is `fixed` too.
+
+The owner can also fix the branch by hand and push: the poll takes the new head (built).
+
+The reason at "Merge": while a round for it is due or goes, "The agent resolves the conflict first."
+or "The agent fixes the CI first." (the button is not shown); else "The agent did not resolve the
+conflict. Resolve it first." or "The agent did not fix the CI. Fix it first."
 
 ## Close the PR
 
@@ -257,8 +270,9 @@ the text in an alert at the buttons and keeps what the owner typed.
 - Notes: a note on a `passes` PR starts a round; a note at the cap gives one round and not two; the
   re-review closes it; a dispute of it goes to the owner.
 - A conflict: a conflicted head with no CI run starts a round (a red test of today's `checking`
-  first); at the cap, "Resolve the conflict" gives one round that merges the base; a disputed
-  conflict opens again.
+  first); at the cap, "Resolve the conflict" gives one round that merges the base.
+- Red CI: at the cap and after a dispute, "Fix the CI" gives one round with the job's log; a job
+  green after a re-run closes its disputed finding; the same for the gate of a repo with no CI.
 - The page: each row of the button table, the question, the two forms, a refusal that keeps the
   text; screenshots at 1280 px and 390 px against the mockups.
 - Live, not in CI: merge, close and the two refusals on `ianynchen/meridian-live-test`.
