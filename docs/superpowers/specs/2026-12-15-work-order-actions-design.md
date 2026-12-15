@@ -22,6 +22,8 @@ The agent also has no way to hear the owner: there is no path from "this is not 
 6. The page says when the work order changed in the plan after the run started (in the parent
    spec, not built in 7a).
 
+7. A conflict always has a way out from the page (owner, 2026-12-15).
+
 ## Non-goals
 
 - A new run after a close (owner, 2026-12-15, B). A PR that is not right gets a note, not a
@@ -124,7 +126,8 @@ a PR could never merge from the page.
 |---|---|---|---|
 | `pr_open`, `passes` | on | on | on |
 | `pr_open`, `has_issues`, can be overruled | on, asks first | on | on |
-| `pr_open`, red CI or a conflict | "Red CI and conflicts are not overruled: they must be fixed first." | on | on |
+| `pr_open`, red CI | "Red CI is not overruled: it must be fixed first." | on | on |
+| `pr_open`, a conflict | the texts of "A conflict" | on | on |
 | `pr_open`, `checking` or a verdict for an older head | "Meridian checks this head now." | on | on |
 | `fixing` (after the PR), `pr_review`, `pr_brief` | "The agent works on this PR now." | on | "The agent works on this PR now." |
 | `stopped` with a PR (left the plan) | "The work order left the plan." | off, same reason | on |
@@ -176,6 +179,29 @@ What must change?
 The agent fixes this in the same PR.
 [Add the note]  [Cancel]
 ```
+
+## A conflict
+
+Already built (MERIDIAN-155 and 173): each poll merges the base into a branch in conflict; with
+conflicting files it raises a finding of source `conflict`, and a fix round gives the half-done
+merge to the agent, which resolves it. Meridian then pushes. Two cases have no way out today:
+
+1. **A conflict on a head with no CI run.** GitHub does not run `pull_request` workflows while the
+   PR has a conflict (GitHub docs, "Events that trigger workflows"). A new head that is in conflict
+   then has no CI run, the verdict waits for CI without end (`checking`), and no round starts.
+   Fix in `decide`: a PR that cannot merge (`mergeable` is false) does not wait for CI: the
+   verdict is `has_issues` with the reason "The PR cannot be merged (dirty)", so the round starts.
+   CI runs after the conflict is resolved and pushed.
+2. **The agent did not resolve it**: the rounds are at the cap, or it disputed the finding. The page
+   then shows "Resolve the conflict" first in the row of buttons. It adds the note "Resolve the
+   conflict with <base branch>." (the same call as "Add a note"), which gives one more round. A
+   `disputed` finding of source `conflict` becomes `open` again with it, so the round merges the base
+   and gives the agent the files. The owner can also resolve it by hand: push the branch, and the
+   poll takes the new head (built).
+
+While a round for the conflict is due or goes, the button is not shown, and the reason at "Merge"
+says "The agent resolves the conflict first." When it is shown, the reason says "The agent did not
+resolve the conflict. Resolve it first."
 
 ## Close the PR
 
@@ -230,6 +256,9 @@ the text in an alert at the buttons and keeps what the owner typed.
 - The same end for a merge and a close done on GitHub, also for a `stopped` run with a PR.
 - Notes: a note on a `passes` PR starts a round; a note at the cap gives one round and not two; the
   re-review closes it; a dispute of it goes to the owner.
+- A conflict: a conflicted head with no CI run starts a round (a red test of today's `checking`
+  first); at the cap, "Resolve the conflict" gives one round that merges the base; a disputed
+  conflict opens again.
 - The page: each row of the button table, the question, the two forms, a refusal that keeps the
   text; screenshots at 1280 px and 390 px against the mockups.
 - Live, not in CI: merge, close and the two refusals on `ianynchen/meridian-live-test`.
