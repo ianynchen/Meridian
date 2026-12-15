@@ -161,10 +161,11 @@ says the rule.
 - For a `pr_open` run, one poll of the PR then runs in the background: the verdict becomes
   `has_issues`, and the taker can start the round. Otherwise the poll after the present step does
   it.
-- **After the cap.** A note that no round took yet is due also when `rounds_post` is at the cap: an
-  `open` finding of source `owner` with `round >= rounds_post`. One note gives at most one round
-  past the cap, and that round takes each open finding. It counts in `rounds_post` (the page shows
-  "after it 6 of 5"); the agent's prompt gets the round as its own limit ("round 6 of 6").
+- **After the cap.** A note asks for one round: it sets `dev_run.asked` (migration 0045). An asked
+  run with `has_issues` on its head is due also at the cap, and the taker clears `asked` as it takes
+  the run. So one ask gives at most one round past the cap, and that round takes each open finding.
+  It counts in `rounds_post` (the page shows "after it 6 of 5"); the agent's prompt gets the round
+  as its own limit ("round 6 of 6").
 - **The end of a note.** The scoped re-review of a round also gets the open notes, so "addressed"
   closes a note as `fixed`. Today it takes only the reviewers' findings. A dispute of a note goes
   to the owner (`disputed`), not to a reviewer; the owner reads the evidence, then merges or
@@ -195,16 +196,17 @@ the half-done merge, or fixes the code, and Meridian pushes. Three cases have no
 2. **The agent did not fix it**: the rounds are at the cap, or it disputed the finding ("this job
    fails on `main` too"). The page then shows one more button, first in the row:
 
-   | Cause | Button | The note it adds |
-   |---|---|---|
-   | a conflict (also when CI is red) | "Resolve the conflict" | "Resolve the conflict with <base branch>." |
-   | red CI | "Fix the CI" | "Fix the failed CI." |
-   | a repo with no CI: the gate has not passed on the head | "Fix the checks" | "Make the checks pass on the head." |
+   | Cause | Button |
+   |---|---|
+   | a conflict (also when CI is red) | "Resolve the conflict" |
+   | red CI | "Fix the CI" |
+   | a repo with no CI: the gate has not passed on the head | "Fix the checks" |
 
-   It is the same call as "Add a note", so it gives one more round, and it can be pressed again.
-   With it, each `disputed` finding of source `conflict`, `ci` or `gate:*` becomes `open` again, so
-   the round merges the base and gives the agent the files and the logs. The server decides the
-   button, its label and its note.
+   `POST …/work/{work_order}/retry` asks for one round as a note does (`asked`), with an `again`
+   event by the owner, and it can be pressed again. Each `disputed` finding of source `conflict`,
+   `ci` or `gate:*` becomes `open` again, so the round merges the base and gives the agent the files
+   and the logs. It adds no finding of its own: a reviewer cannot see that CI is green, so such a
+   finding would stay open after a good round. The server decides the button and its label.
 3. **CI green again after a dispute.** A failure that the code did not cause: the owner runs the job
    again on GitHub, and it passes. Today only an `open` finding is then `fixed`; a `disputed` one
    stays and keeps the PR from "passes". Fix: when CI is green, or the PR can merge, a `disputed`
