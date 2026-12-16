@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import anyio
 import pytest
 
 from meridian.application.development.ports import DevRunRow
@@ -1486,3 +1488,83 @@ async def test_srt_settings_deny_writing_git_only_when_asked(
             run, into, allowed_domains=[], local_binding=False, git_read_only=flag
         )
         assert json.loads(path.read_text())["filesystem"]["denyWrite"] == deny
+
+
+def slow_git(ws: Workspaces, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each git step takes a while: a cancel can land in the middle of the clean-up."""
+    real = ws._git
+
+    async def git(cwd: Path | None, *args: str, **kwargs: Any) -> str:
+        await asyncio.sleep(0.05)
+        return await real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(ws, "_git", git)
+
+
+async def test_scratch_is_clean_after_cancels_in_the_clean_up_too(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    at_head = tree(clone)
+    entered = asyncio.Event()
+
+    async def inside() -> None:
+        async with ws.scratch(run, head, [("tests/new/x.py", "x\n")], wait=later()):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(inside())
+    await asyncio.wait_for(entered.wait(), 30)
+    slow_git(ws, monkeypatch)
+    for _ in range(3):  # one in the body, two in the clean-up
+        task.cancel()
+        await asyncio.sleep(0.005)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert tree(clone) == at_head
+    assert not (clone / "tests/new").exists()
+    assert not marker(ws, run).exists()
+    assert sh(clone, "status", "--porcelain") == ""
+
+
+async def test_scratch_is_clean_after_an_anyio_scope_ends_it(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    at_head = tree(clone)
+    slow_git(ws, monkeypatch)
+    with anyio.move_on_after(0.3) as scope:  # anyio sends its cancel again and again
+        async with ws.scratch(run, head, [("tests/new/x.py", "x\n")], wait=later()):
+            await asyncio.Event().wait()
+    assert scope.cancelled_caught
+    assert tree(clone) == at_head
+    assert not (clone / "tests/new").exists()
+    assert not marker(ws, run).exists()
+
+
+async def test_scratch_removes_a_folder_when_a_write_fails(ws: Workspaces, origin: Path) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    at_head = tree(clone)
+    with pytest.raises(OSError):  # `build/a` is a file when `build/a/b` needs a folder
+        async with ws.scratch(run, head, [("build/a", "a\n"), ("build/a/b", "b\n")], wait=later()):
+            raise AssertionError("never")
+    assert tree(clone) == at_head
+    assert not (clone / "build").exists()  # git ignores it: only the clean-up removes it
+    assert not marker(ws, run).exists()
+
+
+async def test_scratch_logs_a_file_that_it_cannot_remove_and_goes_on(
+    ws: Workspaces, origin: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    files = [("tests/y.py", "y\n"), ("build/x.py", "x\n")]
+    try:
+        with caplog.at_level(logging.WARNING):
+            async with ws.scratch(run, head, files, wait=later()):
+                (clone / "build").chmod(0o500)  # the command makes the folder read only
+        assert (clone / "build/x.py").exists()
+        assert "build/x.py" in caplog.text
+        assert not (clone / "tests/y.py").exists()  # the next path is still removed
+        assert not marker(ws, run).exists()
+    finally:
+        (clone / "build").chmod(0o700)

@@ -8,6 +8,7 @@ values stay as a second lock."""
 
 import asyncio
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -587,19 +588,17 @@ class Workspaces:
                     if target in targets:
                         raise ValueError(f"{path} exists: give the path of a new file")
                     targets.append(target)
-                made: list[Path] = []
                 for target, (_, text) in zip(targets, files, strict=True):
                     for parent in reversed(target.relative_to(folder.repo).parents[:-1]):
                         if not (folder.repo / parent).exists():
                             (folder.repo / parent).mkdir()
-                            made.append(folder.repo / parent)
+                            own.append(folder.repo / parent)
                     fd = os.open(
                         target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
                     )
                     own.append(target)
                     with os.fdopen(fd, "w") as file:
                         file.write(text)
-                own.extend(reversed(made))  # the files, then the folders, the deepest first
                 yield
         finally:
             lock.release()
@@ -630,7 +629,8 @@ class Workspaces:
     @contextlib.asynccontextmanager
     async def _lent(self, folder: RunFolder, head: str, own: list[Path]) -> AsyncIterator[None]:
         """The marker, then the body, then `_back` that no cancel stops: the clone is lent to a
-        command and always put back. `own` is read at the end: the files that the body made."""
+        command and always put back. `own` is read at the end: the files and folders that the body
+        made, in the order of their making."""
         marker = folder.root / _MARKER
         # the agent can write the folder: a link there is removed, never followed
         marker.unlink(missing_ok=True)
@@ -640,14 +640,18 @@ class Workspaces:
         finally:
             # the clean-up goes to its end also when this task is cancelled
             step = asyncio.ensure_future(self._back(folder.repo, marker, head, own))
-            try:
-                await asyncio.shield(step)
-            except asyncio.CancelledError:
-                try:
-                    await step
-                except Exception:  # the cancel goes up; the marker stays for `restore_left`
-                    logger.exception("the clone was not put back")
-                raise
+            cancelled = None
+            while not step.done():  # a cancel of `wait` does not cancel the step; one that
+                try:  # comes again (an anyio scope sends it again and again) is kept for the end
+                    await asyncio.wait([step])
+                except asyncio.CancelledError as e:
+                    cancelled = e
+            if cancelled:
+                if not step.cancelled() and (error := step.exception()):
+                    # the cancel goes up; the marker stays for `restore_left`
+                    logger.error("the clone was not put back", exc_info=error)
+                raise cancelled
+            step.result()
 
     async def _to_head(self, repo: Path, head: str) -> None:
         await self._check_clone(repo)
@@ -658,17 +662,22 @@ class Workspaces:
 
     async def _back(self, repo: Path, marker: Path, head: str, own: Sequence[Path] = ()) -> None:
         """The clone at `head`, then the `own` files and folders gone (git ignores some of them),
-        and last the marker: until then a hard stop can still be repaired."""
+        the last made first, and last the marker: until then a hard stop can still be repaired."""
         await self._to_head(repo, head)
         real = repo.resolve()
-        for path in own:
-            # the command can swap a folder for a link: remove only where the path is as it was
-            if path.parent.resolve() == real / path.parent.relative_to(repo):
-                with contextlib.suppress(OSError):  # a folder with the command's own files stays
+        for path in reversed(own):
+            try:
+                # the command can swap a folder for a link: remove only where the path is as it was
+                if path.parent.resolve() == real / path.parent.relative_to(repo):
                     if path.is_dir() and not path.is_symlink():
                         path.rmdir()
                     else:
                         path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                if e.errno not in (errno.ENOTEMPTY, errno.EEXIST):  # a folder that holds more
+                    logger.warning("%s was not removed: %s", path, e)
         marker.unlink(missing_ok=True)
 
     async def _repair(self, root: Path) -> bool:
