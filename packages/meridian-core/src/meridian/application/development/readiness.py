@@ -177,6 +177,8 @@ def tag(
     if state == "waiting":
         return Tag("none", "waiting for a slot", "Development is paused" if paused else None)
     if state == "coding":
+        if run.base_sha is None:  # no session yet
+            return Tag("work", "coding", f"the check command runs on {run.base_ref} first")
         return Tag("work", "coding", " · ".join(p for p in (run.tier_now, profile) if p))
     if state == "coded":
         return Tag("work", "coded", "waits for a slot for the review")

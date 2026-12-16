@@ -2606,20 +2606,30 @@ async def test_start_again_after_a_gate_failure_runs_the_gate_before_a_round(
     assert [s.schema is FIX_SCHEMA for s in engine.of(W1)] == [False, True, False]
 
 
+def srt_goes_in_review(engine: FakeEngine, tools: Tools, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`srt` is there for the check before the coding, and gone from the review of W1 on."""
+    srt = tools() / "srt"
+    dirs = [
+        d for d in os.environ["PATH"].split(os.pathsep)
+        if Path(d) == srt.parent or not (Path(d) / "srt").exists()
+    ]  # fmt: skip
+    monkeypatch.setenv("PATH", os.pathsep.join(dirs))
+
+    async def gone(ask: Ask) -> None:
+        srt.unlink(missing_ok=True)
+
+    engine.reviews[W1] = gone
+
+
 async def test_start_again_with_no_new_commit_and_no_finding_opens_no_reviewer(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools, monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    path = tools()
-    (path / "srt").unlink()
-    saved = os.environ["PATH"]
-    dirs = [d for d in saved.split(os.pathsep) if not (Path(d) / "srt").exists()]
-    monkeypatch.setenv("PATH", os.pathsep.join(dirs))
+    srt_goes_in_review(engine, tools, monkeypatch)
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
     assert run.state == "failed" and run.reviewed_sha == run.head_sha
 
-    monkeypatch.setenv("PATH", saved)
     tools()
 
     async def no_commit(t: Turn) -> EngineTurn:
@@ -2634,13 +2644,10 @@ async def test_start_again_with_no_new_commit_and_no_finding_opens_no_reviewer(
 
 
 async def test_a_missing_gate_tool_fails_the_run_with_its_line(
-    make: Make, ready: Integration, meridian_store: MeridianStore, tools: Tools,
-    monkeypatch: pytest.MonkeyPatch,
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    path = tools()
-    (path / "srt").unlink()
-    dirs = [d for d in os.environ["PATH"].split(os.pathsep) if not (Path(d) / "srt").exists()]
-    monkeypatch.setenv("PATH", os.pathsep.join(dirs))
+    srt_goes_in_review(engine, tools, monkeypatch)
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
     line = "The gate needs srt: install it (see the RUNBOOK)"

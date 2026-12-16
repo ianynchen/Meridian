@@ -67,6 +67,7 @@ from meridian.application.development.review import (
     spec_findings,
 )
 from meridian.application.development.runs import Runs
+from meridian.application.development.sandbox import NO_CAP
 from meridian.application.development.settings import reviewer_tier
 from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs
@@ -75,9 +76,6 @@ from meridian.application.tickets.service import TicketService
 from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
-
-#: The gate's deadline when the verb `code` has no time cap.
-NO_CAP = 365 * 86400.0
 
 
 class _Stop(Exception):

@@ -1,0 +1,60 @@
+"""The repo's check command on the base commit, before the first coding session of a run
+(MERIDIAN-184): a check that is red before any change is not the agent's to repair."""
+
+import asyncio
+import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from meridian.application.development.ports import DevRunRow
+from meridian.application.development.report import clean
+from meridian.application.development.sandbox import NO_CAP, duration, exe, shell
+from meridian.application.development.settings import DevelopmentSettings
+from meridian.application.development.workspace import Workspaces
+
+
+@dataclass(frozen=True)
+class RedBase:
+    """`reason` is one clean line; `output` is the cleaned end of the output, "" after the time
+    limit."""
+
+    reason: str
+    output: str
+
+
+async def base_check(
+    run: DevRunRow,
+    command: str,
+    workspaces: Workspaces,
+    settings: DevelopmentSettings,
+    *,
+    hide: Sequence[str],
+    cap: float | None,
+) -> RedBase | None:
+    """None when `command` exits 0 on the base commit of `run`, in the gate's sandbox. `cap`: its
+    time limit in seconds. The clone is at the base commit after it; the files that git ignores
+    stay, so the agent finds the dependencies installed."""
+    assert run.base_sha is not None  # `prepare` gave it
+    srt = exe("srt")
+    place = f"{run.base_ref} ({run.base_sha[:7]})"
+    local_binding = await workspaces.uses_gradle(run)
+    deadline = asyncio.get_running_loop().time() + (cap or NO_CAP)
+    with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
+        path = workspaces.srt_settings(
+            run, Path(tmp), allowed_domains=settings.allowed_domains, local_binding=local_binding
+        )
+        async with workspaces.scratch(run, run.base_sha, [], wait=deadline):
+            try:
+                code, output = await shell(
+                    command, srt=srt, settings=path, folder=workspaces.folder(run.id), hide=hide,
+                    deadline=deadline, lines=40,
+                )  # fmt: skip
+            except TimeoutError:
+                return RedBase(f"The check command did not end in {duration(cap)} on {place}", "")
+    if not code:
+        return None
+    shown = clean(command, hide, limit=None)
+    return RedBase(
+        f"The check command is red on {place} before any change: `{shown}`, exit {code}", output
+    )

@@ -159,12 +159,16 @@ def test_tags() -> None:
     assert tag(run("waiting"), paused=True) == Tag(
         "none", "waiting for a slot", "Development is paused"
     )
+    # no session yet: the check command runs
+    assert tag(run("coding"), profile="sonnet") == Tag(
+        "work", "coding", "the check command runs on main first"
+    )
     # the tier and the profile; the page adds the minutes and the commits (the view has them)
-    assert tag(run("coding")) == Tag("work", "coding", "standard")
-    assert tag(run("coding", tier_now="complex"), profile="opus") == Tag(
+    assert tag(run("coding", base_sha="a1")) == Tag("work", "coding", "standard")
+    assert tag(run("coding", base_sha="a1", tier_now="complex"), profile="opus") == Tag(
         "work", "coding", "complex · opus"
     )
-    assert tag(run("coding"), profile="sonnet", done=True) == Tag(
+    assert tag(run("coding", base_sha="a1"), profile="sonnet", done=True) == Tag(
         "work", "coding", "standard · sonnet"
     )
     assert tag(run("coded")) == Tag("work", "coded", "waits for a slot for the review")

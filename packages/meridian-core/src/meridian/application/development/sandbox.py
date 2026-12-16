@@ -18,6 +18,8 @@ from meridian.application.systems.git import _kill
 _USERINFO = re.compile(r"://[^/@\s]+@")
 #: The other forms of the sandbox proxy's password in a command's environment.
 _PROXY_SECRET = re.compile(r"(_PROXY_PASSWORD=|Proxy-Authorization: Basic )\S+")
+#: The deadline of a command when the verb `code` has no time cap.
+NO_CAP = 365 * 86400.0
 _LATE = "The gate reached the time limit of the run."
 
 
@@ -30,6 +32,12 @@ def exe(name: str) -> str:
     if path is None:
         raise GateUnavailable(f"The gate needs {name}: install it (see the RUNBOOK)")
     return path
+
+
+def duration(seconds: float | None) -> str:
+    if seconds is not None and seconds >= 60 and seconds % 60 == 0:
+        return f"{seconds / 60:g} minutes"
+    return f"{seconds:g} seconds"
 
 
 def clean_output(text: str, hide: Sequence[str]) -> str:

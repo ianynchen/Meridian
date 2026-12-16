@@ -24,6 +24,7 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.authoring import AuthoringService
+from meridian.application.development.basecheck import RedBase, base_check
 from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
 from meridian.application.development.ports import (
     CAP,
@@ -46,6 +47,7 @@ from meridian.application.development.report import (
     test_paths,
 )
 from meridian.application.development.review import findings_text
+from meridian.application.development.sandbox import GateUnavailable, duration
 from meridian.application.development.settings import DevelopmentSettings, next_tier
 from meridian.application.development.workspace import (
     HOME_DENY,
@@ -88,12 +90,14 @@ class Job:
 @dataclass(frozen=True)
 class Outcome:
     """`coded`, `stopped` (a design gap: `gap` holds its three texts) or `failed` (`reason`,
-    one clean line). `report` is the agent's last report."""
+    one clean line). `report` is the agent's last report. `red_base`: the check command failed on
+    the base commit, so no session opened."""
 
     state: Literal["coded", "stopped", "failed"]
     reason: str | None
     report: dict[str, object] | None
     gap: dict[str, str] | None = None
+    red_base: RedBase | None = None
 
 
 @dataclass(frozen=True)
@@ -139,12 +143,6 @@ def repair_prompt(problems: Sequence[str]) -> str:
 type Check = Callable[[Mapping[str, object], CloneState], Awaitable[list[str]]]
 
 
-def _duration(seconds: float | None) -> str:
-    if seconds is not None and seconds >= 60 and seconds % 60 == 0:
-        return f"{seconds / 60:g} minutes"
-    return f"{seconds:g} seconds"
-
-
 class CodingRun:
     def __init__(
         self,
@@ -172,6 +170,8 @@ class CodingRun:
         self._reopen: Callable[[], Awaitable[str | None]] = self._open_code
         self._shas: set[str] = set()  # the commits that have an event
         self._refused = 0  # the refusals of the session that have an event
+        #: None when the step did not run in this start.
+        self.base_check: Literal["passed", "skipped"] | None = None
         self.report: dict[str, object] | None = None
         self.usage: dict[str, object] = {}
 
@@ -179,7 +179,20 @@ class CodingRun:
         """The session from the clone to its outcome. Raises on an error that is not the
         agent's (git, the engine, the store); the session is closed in each case."""
         base = await self._job.workspaces.prepare(self._run, self._repo)
+        first_start = self._run.base_sha is None  # no session of the run opened yet
         self._run = replace(self._run, base_sha=base)
+        command = self._repo.check_command or ""
+        if first_start and command.strip():
+            try:
+                red = await base_check(
+                    self._run, command, self._job.workspaces, self._job.settings,
+                    hide=self._hide, cap=limits_for(self._job.limits, VERB).time_cap_seconds,
+                )  # fmt: skip
+            except GateUnavailable as error:
+                return self._failed(first_line(error))
+            if red is not None:
+                return Outcome("failed", red.reason, None, red_base=red)
+            self.base_check = "passed"
         proof, first = await self._files()
         events = await self._store.dev_events(self._run.id)
         self._shas = {e.sha for e in events if e.kind == "commit" and e.sha}
@@ -205,9 +218,7 @@ class CodingRun:
         except Exception as error:
             await self._record_left()
             if isinstance(error, TimeoutError) and cap.expired():
-                return (
-                    f"The session reached its time limit of {_duration(limits.time_cap_seconds)}."
-                )
+                return f"The session reached its time limit of {duration(limits.time_cap_seconds)}."
             raise
         finally:
             if self._session is not None:
@@ -257,10 +268,10 @@ class CodingRun:
     async def _open_code(self) -> None:  # the first prompt stands
         run = self._run
         session_id = str(uuid4())
-        started = NewEvent(
-            "meridian", "started", sha=run.base_sha,
-            detail={"session": session_id, "tier": run.tier_now, "profile": self._profile},
-        )  # fmt: skip
+        detail = {"session": session_id, "tier": run.tier_now, "profile": self._profile}
+        if self.base_check is not None:
+            detail["base_check"] = self.base_check
+        started = NewEvent("meridian", "started", sha=run.base_sha, detail=detail)
         await self._open(session_id, SCHEMA, started, base_sha=run.base_sha, session_id=session_id)
 
     async def _open(

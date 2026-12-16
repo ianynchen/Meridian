@@ -1270,7 +1270,10 @@ class DevelopmentService:
                 )
                 state = "failed"
         if outcome.state == "failed":
-            event = NewEvent("meridian", "failed", detail={"reason": outcome.reason})
+            detail: dict[str, object] = {"reason": outcome.reason}
+            if outcome.red_base is not None:
+                detail |= {"base_check": "failed", "output": outcome.red_base.output}
+            event = NewEvent("meridian", "failed", detail=detail)
             fields["error"] = outcome.reason
         await self._write(run, "coding", state, event, fields)
 
