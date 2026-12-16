@@ -345,8 +345,9 @@ CREATE TABLE outbox (
     drained_at  timestamptz
 );
 
--- Migration 0046: each read of one document or one run has an index that covers all its rows; the
--- partial indexes above serve only open, running or waiting rows. A test plans these reads
+-- Migration 0046: a read of all rows of one document or one run has a full index; the partial
+-- indexes above serve only open, running or waiting rows. document.parent_id has none: an index
+-- gave no gain when measured. A test plans these reads
 -- (tests/integration/test_store_indexes.py): add each new read of this kind to its list.
 
 -- Document state is derived: 'ratified' when the latest ratification pins the latest
