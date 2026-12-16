@@ -203,7 +203,7 @@ class SeededSession:
         return replace(out, structured_output={**report, "calls": [], "tests": [test]})
 
 
-class SeededEngine:
+class OnlyW1:
     """The real engine for W1. The other work orders of the wave fail at once: they cost no turn."""
 
     def __init__(self, inner: TradewindEngine) -> None:
@@ -218,8 +218,17 @@ class SeededEngine:
             cwd: Path = workspace.cwd  # type: ignore[attr-defined]
             if f"# {W1}:" not in (cwd.parent / "brief.md").read_text():
                 raise RuntimeError(f"this test runs only {W1}")
-        session = await self._inner.open_session(**kw)  # type: ignore[arg-type]
-        return SeededSession(session, cwd) if kw["output_schema"] is CODE_SCHEMA else session
+        return await self._inner.open_session(**kw)  # type: ignore[arg-type]
+
+
+class SeededEngine(OnlyW1):
+    """`OnlyW1` whose coder gets the planted code."""
+
+    async def open_session(self, **kw: object) -> object:
+        session = await super().open_session(**kw)
+        if kw["output_schema"] is not CODE_SCHEMA:
+            return session
+        return SeededSession(session, kw["workspace"].cwd)  # type: ignore[attr-defined]
 
 
 class RecordedSession:
@@ -291,6 +300,21 @@ def assert_at_head(workspaces: Workspaces, run: DevRunRow, head: str, shown: str
     assert not (folder.root / ".meridian-old-code").exists(), shown
 
 
+async def uses(workspaces: Workspaces, run: DevRunRow, tmp_path: Path) -> tuple[int, str]:
+    """Run `USES` on the code in the clone of `run`."""
+    into = tmp_path / "srt"
+    into.mkdir()
+    return await shell(
+        f"python3 -c {shlex.quote(USES)}",
+        srt=exe("srt"),
+        settings=workspaces.srt_settings(run, into, allowed_domains=(), local_binding=False),
+        folder=workspaces.folder(run.id),
+        hide=(),
+        deadline=asyncio.get_running_loop().time() + 60,
+        lines=20,
+    )
+
+
 async def test_a_real_reviewer_proves_a_planted_bug_and_the_coder_fixes_it(
     make: Make,
     ready: Integration,
@@ -325,17 +349,7 @@ async def test_a_real_reviewer_proves_a_planted_bug_and_the_coder_fixes_it(
     workspaces = Workspaces(tmp_path / "work")
     assert run.head_sha is not None
     assert_at_head(workspaces, run, run.head_sha, shown)
-    into = tmp_path / "srt"
-    into.mkdir()
-    code, out = await shell(
-        f"python3 -c {shlex.quote(USES)}",
-        srt=exe("srt"),
-        settings=workspaces.srt_settings(run, into, allowed_domains=(), local_binding=False),
-        folder=workspaces.folder(run.id),
-        hide=(),
-        deadline=asyncio.get_running_loop().time() + 60,
-        lines=20,
-    )
+    code, out = await uses(workspaces, run, tmp_path)
     assert (code, out) == (0, RIGHT), shown
 
     # the branch that was pushed holds no file of a proof as the reviewer wrote it

@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- A live test of the whole development flow on real GitHub, from the start of a wave to the merge
+  (MERIDIAN-203). The live test of the verdict now waits until GitHub reports the status that
+  Meridian wrote. No product change.
 - Findings proven by a run (MERIDIAN-170). Each reviewer session before and after the PR gets the tool
   `run`: a command and new files, in the run's clone at the head, under `srt`, with `.git` read-only.
   After it the clone is at its head and the files are gone. One command has at most 10 minutes, all
