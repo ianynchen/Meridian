@@ -163,6 +163,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   run, and the link to the design-gap item. It has "Start wave N", "Pause development" and
   "Resume development".
 
+### Changed
+- CI runs without Postgres (DEC-0015, amended). The tests that need the database skip there and run
+  in the local gate, `scripts/check.sh`.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

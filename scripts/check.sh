@@ -22,10 +22,15 @@ case "$TARGET" in
   *) usage ;;
 esac
 
-# DEC-0015: the tests need a throwaway Postgres. A set MERIDIAN_TEST_DSN (CI) is used as
-# is; otherwise start one container and stop it when the script exits.
+# DEC-0015: the tests need a throwaway Postgres. A set MERIDIAN_TEST_DSN is used as is;
+# otherwise start one container and stop it when the script exits. CI sets
+# MERIDIAN_SKIP_TEST_DB: the tests that need the database then skip.
 ensure_test_db() {
   [ -n "${MERIDIAN_TEST_DSN:-}" ] && return 0
+  if [ -n "${MERIDIAN_SKIP_TEST_DB:-}" ]; then
+    echo "MERIDIAN_SKIP_TEST_DB is set: the database tests skip"
+    return 0
+  fi
   docker run -d --rm --name meridian-check-pg \
     -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=meridian_test \
     -p 127.0.0.1::5432 pgvector/pgvector:pg18 > /dev/null
