@@ -104,7 +104,7 @@ The note starts with "[complete: endings]", "[complete: names]", "[complete: inp
 criterion id; no code reads it.
 
 Each gap passes, before it joins `new_items`, the same item checks that `apply_review` runs, through
-**one shared helper** that both call: `ReviewItem` validation, the operation anchor (`_op_anchor`),
+**one shared helper** that both call: `ReviewItem` validation, the operation anchor (`op_anchor`),
 the note checks (`_note_findings`) and the item-level document checks (`ITEM_CODES`) on the
 reviewed revision. So a gap can never make `apply_review` refuse the review's output.
 
