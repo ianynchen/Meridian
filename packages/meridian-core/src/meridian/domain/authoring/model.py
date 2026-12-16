@@ -88,14 +88,14 @@ class StoredContent(BaseModel):
         return frozenset(ids)
 
 
-def _normalize_value(value: object, rules: Normalization) -> object:
+def normalize_value(value: object, rules: Normalization) -> object:
     """Normalize the strings inside a field value; anything else passes as-is."""
     if isinstance(value, str):
         return normalize_markdown(value, rules)
     if isinstance(value, list | tuple):
-        return [_normalize_value(v, rules) for v in value]
+        return [normalize_value(v, rules) for v in value]
     if isinstance(value, Mapping):
-        return {k: _normalize_value(v, rules) for k, v in value.items()}
+        return {k: normalize_value(v, rules) for k, v in value.items()}
     return value
 
 
@@ -112,7 +112,7 @@ def canonical_form(stored: StoredContent, rules: Normalization) -> dict[str, Any
     structured = {
         section: [
             {
-                key: value if key in _RAW_KEYS else _normalize_value(value, rules)
+                key: value if key in _RAW_KEYS else normalize_value(value, rules)
                 for key, value in item.items()
                 if key != "authored_by"
             }

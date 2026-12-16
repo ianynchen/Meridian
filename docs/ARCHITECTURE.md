@@ -157,6 +157,7 @@ driver and no module. The **architectural test framework is import-linter**
 | application order | in `meridian.application`: `development` → `tickets`, `assistants` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
+| no private name across packages | no module imports a name with a leading underscore from another layer, or from another package of `meridian.application` or `meridian.adapters` (an AST test) |
 
 A second architecture test asserts the **schema boundary** (DEC-0004 rule 1,
 as amended by `FLEET-0001`): no SQL text in the repository references both of

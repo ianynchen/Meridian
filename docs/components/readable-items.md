@@ -147,7 +147,7 @@ answer runs (`submit_suggestions`), which ran no explain session.
   explained (they are rare; record an issue if the owner needs them).
 - **Which thread:** the store makes the thread ids, so code finds each question by its note
   among the threads that were not there before the store (the note as the store writes it:
-  `_op_anchor` puts an operation's name in front). The run lock holds until the store, so only
+  `op_anchor` puts an operation's name in front). The run lock holds until the store, so only
   this run raised those threads; the read follows at once.
 - **Input:** the latest revision (a waiting suggestion is not applied yet, so a question's new
   Open Questions block is not in it; the note holds the question in full), the ancestors, and

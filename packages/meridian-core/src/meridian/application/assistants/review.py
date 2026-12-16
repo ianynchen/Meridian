@@ -69,8 +69,8 @@ from meridian.application.authoring.service import (
     CALL_MARK,
     NOT_CHECKED,
     AuthoringService,
-    _anchor,
     folded,
+    item_anchor,
     quoted,
 )
 from meridian.application.docmodel import (
@@ -1309,7 +1309,7 @@ class _ReviewRuns:
                     for i in unlanded(
                         fixes, accepted, stored, bases, self._declaration.normalization
                     )
-                    if (_anchor(stored, i), i.note) not in raised
+                    if (item_anchor(stored, i), i.note) not in raised
                 ]
             requests = [
                 {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}

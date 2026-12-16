@@ -63,8 +63,8 @@ from meridian.application.authoring import (
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.authoring.service import (
     AuthoringService,
-    _op_anchor,
     listed,
+    op_anchor,
     quoted,
 )
 from meridian.application.docmodel import (
@@ -1453,7 +1453,7 @@ class _ReviseRuns:
                 items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
             # The run's own questions for the owner (readable-items §3.8): not routed, not the list.
             asks = [  # as the store writes them: an operation's name goes in the note
-                _op_anchor(i)
+                op_anchor(i)
                 for i in items
                 if self._explain_pass
                 and i.kind == "question"

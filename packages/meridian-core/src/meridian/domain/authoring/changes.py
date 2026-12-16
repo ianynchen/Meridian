@@ -17,7 +17,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from meridian.domain.authoring.model import StoredContent, _normalize_value, mint_block_id
+from meridian.domain.authoring.model import StoredContent, mint_block_id, normalize_value
 from meridian.domain.authoring.normalize import (
     MarkersTooDeep,
     normalize_markdown,
@@ -985,7 +985,7 @@ def _layer(stored: StoredContent, rules: Normalization) -> dict[str, tuple[str, 
     for section, items in stored.structured.items():
         for position, item in enumerate(items):
             fields = {
-                k: v if k == "id" else _normalize_value(v, rules)
+                k: v if k == "id" else normalize_value(v, rules)
                 for k, v in item.items()
                 if k not in ("authored_by", "block_id")
             }
