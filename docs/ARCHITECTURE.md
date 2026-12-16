@@ -914,7 +914,7 @@ revision and a stored brief per document; they land with the storage design.
 | Quality gate (py) | ruff, ruff-format, mypy strict, import-linter, pytest | fleet standard |
 | Quality gate (ts) | biome, `tsc --noEmit`, vitest, `vite build` | matches `binnacle-ui`'s `check.sh` section |
 | Secrets | gitleaks pre-commit, file-scoped hooks so each language's hooks run only on its files | fleet standard |
-| CI | GitHub Actions, split python/web jobs, `pgvector/pgvector:pg18` service | fleet standard |
+| CI | GitHub Actions, split python/web jobs, no database: the database tests run in the local gate (DEC-0015) | fleet standard |
 
 ### Extension points
 

@@ -44,6 +44,14 @@ configuration in the tests.
 - RUNBOOK documents `createdb meridian` and `CREATE EXTENSION vector`.
 - The test fixtures check the name rule before they connect.
 
+## Amendment (2026-12-16): no database in CI
+
+The owner's ruling (2026-12-16): remove the Postgres run from the CI pipeline. The image download
+from Docker Hub failed at the sign-in, before any test ran. CI now runs the checks and the tests that
+need no database. The database tests skip there (`MERIDIAN_SKIP_TEST_DB`). So **the local
+`scripts/check.sh` is the proof for a PR**; a green CI run alone does not cover the store, the runs or
+most of the API.
+
 ## Revisit triggers
 
 - Meridian runs on a shared server, where "production" needs its own
