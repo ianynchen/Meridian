@@ -31,6 +31,7 @@ from meridian.application.development.ports import (
     PROOF_COMMAND,
     RED_PROOF,
     DevelopmentStore,
+    DevEventRow,
     DevRunRow,
     FindingRow,
     NewEvent,
@@ -170,7 +171,7 @@ class CodingRun:
         self._reopen: Callable[[], Awaitable[str | None]] = self._open_code
         self._shas: set[str] = set()  # the commits that have an event
         self._refused = 0  # the refusals of the session that have an event
-        #: None when the step did not run in this start.
+        #: None when a session opened before this start, or the repo has no check command.
         self.base_check: Literal["passed", "skipped"] | None = None
         self.report: dict[str, object] | None = None
         self.usage: dict[str, object] = {}
@@ -181,8 +182,11 @@ class CodingRun:
         base = await self._job.workspaces.prepare(self._run, self._repo)
         first_start = self._run.base_sha is None  # no session of the run opened yet
         self._run = replace(self._run, base_sha=base)
+        events = await self._store.dev_events(self._run.id)
         command = self._repo.check_command or ""
-        if first_start and command.strip():
+        if first_start and command.strip() and _skips_check(events):
+            self.base_check = "skipped"
+        elif first_start and command.strip():
             try:
                 red = await base_check(
                     self._run, command, self._job.workspaces, self._job.settings,
@@ -194,7 +198,6 @@ class CodingRun:
                 return Outcome("failed", red.reason, None, red_base=red)
             self.base_check = "passed"
         proof, first = await self._files()
-        events = await self._store.dev_events(self._run.id)
         self._shas = {e.sha for e in events if e.kind == "commit" and e.sha}
         reason = await self._guarded(first, lambda r, st: self._problems(r, st, proof))
         if reason is not None:
@@ -464,6 +467,8 @@ class CodingRun:
             self._declaration, order, plan, ancestors,
             base_branch=run.base_ref, check_command=repo.check_command,
             answers=await self._answers(), open_findings=open_findings,
+            base_check=self.base_check
+            or _checked_before(await self._store.dev_events(run.id)),
         )  # fmt: skip
         checks = [c for i in plan.structured.get("plan-summary", ()) for c in usable_checks(i)]
         return Brief(
@@ -512,6 +517,20 @@ class CodingRun:
             question = str(event.detail.get("question", ""))
             found.append((question, "\n".join(owner) or _NO_ANSWER))
         return found
+
+
+def _skips_check(events: Sequence[DevEventRow]) -> bool:
+    """Whether the newest press was "Start without the check"."""
+    last = next((e for e in reversed(events) if e.kind == "again"), None)
+    return last is not None and last.detail.get("base_check") == "skipped"
+
+
+def _checked_before(events: Sequence[DevEventRow]) -> Literal["passed", "skipped"] | None:
+    """The `base_check` of the run's newest session that has one."""
+    for e in reversed(events):
+        if e.kind == "started" and "base_check" in e.detail:
+            return "skipped" if e.detail["base_check"] == "skipped" else "passed"
+    return None
 
 
 def _clear(path: Path) -> None:

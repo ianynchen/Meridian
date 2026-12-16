@@ -11,6 +11,7 @@ from binnacle_core import Actor
 from fastapi import APIRouter, HTTPException
 
 from meridian.adapters.api.schemas import (
+    AgainIn,
     CloseIn,
     DevelopmentOut,
     ErrorOut,
@@ -93,11 +94,13 @@ def development_router(development: DevelopmentService | None, actor: Actor) -> 
         return await view(document_id)
 
     @router.post("/runs/{run_id}/again", summary="Start a stopped, failed or interrupted run again")
-    async def start_again(document_id: UUID, run_id: UUID) -> DevelopmentOut:
+    async def start_again(
+        document_id: UUID, run_id: UUID, body: AgainIn | None = None
+    ) -> DevelopmentOut:
         before = await view(document_id)
         if not any(r.run_id == run_id for r in before.runs):
             raise LookupError(f"no run {run_id}")  # a run of another document is not found
-        await need().start_again(run_id, actor)
+        await need().start_again(run_id, actor, skip_check=body is not None and body.skip_check)
         return await view(document_id)
 
     return router

@@ -2,6 +2,7 @@
 real store, the real services and real git. The fake `srt` runs `sh check.sh` for real."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from test_development_service import (  # noqa: F401
     run_wave,
     tool,
     tools,
+    view_of,
 )
 from test_integration_plan_checks import W1B, Integration, design  # noqa: F401
 from test_low_level_state import service  # noqa: F401
@@ -37,6 +39,11 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.development.ports import DevEventRow
+from meridian.application.development.service import (
+    DevelopmentRefused,
+    DevelopmentService,
+    OrderView,
+)
 from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService
 
@@ -226,3 +233,160 @@ async def test_no_srt_fails_before_the_coding(
     line = "The gate needs srt: install it (see the RUNBOOK)"
     assert (run.state, run.error, run.base_sha) == ("failed", line, None)
     assert engine.sessions == []
+
+
+PASSED = "It passed on the base commit before you started. A failure now comes from your change."
+SKIPPED = (
+    "The owner started this work order without a green check on the base commit. It must be green"
+    " at the end of your work."
+)
+
+
+async def row_of(dev: DevelopmentService, ready: Integration) -> OrderView:  # noqa: F811
+    [row] = [r for r in (await view_of(dev, ready.tdd)).runs if r.work_order == W1]
+    return row
+
+
+def keeps_brief(engine: FakeEngine, briefs: list[str]) -> None:  # noqa: F811
+    """W1's sessions do the work and add the `brief.md` that they read to `briefs`."""
+
+    async def script(t: Turn) -> EngineTurn:
+        if t.n == 1:
+            briefs.append((t.cwd.parent / "brief.md").read_text())
+        return await good(t)
+
+    engine.scripts[W1] = script
+
+
+async def no_report(t: Turn) -> EngineTurn:
+    return EngineTurn(False, None, "down", {"input_tokens": 1})
+
+
+async def test_start_without_the_check_opens_the_session(
+    make: Make, checked: Integration, engine: FakeEngine, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, RED)
+    briefs: list[str] = []
+    keeps_brief(engine, briefs)
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert (run.state, briefs) == ("failed", [])
+    row = await row_of(dev, checked)
+    assert row.skip_check is True and row.again is not None and row.again.on
+
+    check(remotes, "echo still broken\nexit 1\n", "api")  # `main` moved and is still red
+    await dev.start_again(run.id, operator(), skip_check=True)
+    await dev.wait_idle()
+    text = briefs[0]  # the red gate opens more sessions, in the fix rounds
+    assert f"`sh check.sh`\n{SKIPPED}\n" in text and PASSED not in text
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert run.base_sha == git(remotes / "api.git", "rev-parse", "main")
+    events = await meridian_store.dev_events(run.id)
+    [again] = [e for e in events if e.kind == "again"]
+    assert (again.actor, again.detail) == (operator().as_str(), {"base_check": "skipped"})
+    started = (await sessions_of(meridian_store, run.id))[0]
+    assert started.detail["base_check"] == "skipped"
+
+
+async def test_the_gate_still_needs_a_green_check(
+    make: Make, checked: Integration, engine: FakeEngine, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, RED)
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert run.state == "failed"
+    await dev.start_again(run.id, operator(), skip_check=True)
+    await dev.wait_idle()
+    assert "gate:check" in {f.source for f in await meridian_store.findings(run.id)}
+
+
+async def test_the_skip_is_for_one_start(
+    make: Make, checked: Integration, engine: FakeEngine, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, RED)
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+
+    async def down(*_: object, **__: object) -> str:
+        raise RuntimeError("no network")
+
+    with monkeypatch.context() as m:  # the start without the check ends before a session
+        m.setattr("meridian.application.development.workspace.Workspaces.prepare", down)
+        await dev.start_again(run.id, operator(), skip_check=True)
+        await dev.wait_idle()
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert run.state == "failed" and run.base_sha is None and "no network" in (run.error or "")
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert run.state == "failed" and "is red on main" in (run.error or "")
+    assert engine.sessions == []
+
+
+async def test_skip_is_refused_on_another_failure(
+    make: Make, checked: Integration, engine: FakeEngine, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, GREEN)
+    engine.scripts[W1] = no_report
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert run.state == "failed"
+    assert (await row_of(dev, checked)).skip_check is False
+    line = "The run did not stop on the check command"
+    with pytest.raises(DevelopmentRefused, match=f"^{re.escape(line)}$"):
+        await dev.start_again(run.id, operator(), skip_check=True)
+    assert (await run_of(meridian_store, checked.tdd, W1)).state == "failed"
+
+
+async def test_the_button_goes_after_another_failure(
+    make: Make, checked: Integration, engine: FakeEngine, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, RED)
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert (await row_of(dev, checked)).skip_check is True
+    engine.scripts[W1] = no_report
+    await dev.start_again(run.id, operator(), skip_check=True)
+    await dev.wait_idle()
+    row = await row_of(dev, checked)
+    assert (row.state, row.skip_check) == ("failed", False)
+    assert row.again is not None and row.again.on
+
+
+async def test_the_button_is_off_with_the_reason_of_start_again(
+    make: Make, checked: Integration, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, RED)
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+    await dev.pause(checked.tdd, operator())
+    row = await row_of(dev, checked)
+    assert row.skip_check is True and row.again is not None
+    assert (row.again.on, row.again.why) == (False, "Development is paused")
+    with pytest.raises(DevelopmentRefused, match="^Development is paused$"):
+        await dev.start_again(run.id, operator(), skip_check=True)
+
+
+async def test_the_brief_says_that_the_check_passed(
+    make: Make, checked: Integration, engine: FakeEngine, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path, tmp_path: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, GREEN)
+    engine.scripts[W1] = no_report
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert run.state == "failed" and run.base_sha is not None
+    line = f"`sh check.sh`\n{PASSED}\n"
+    assert line in (folder_of(tmp_path, run) / "brief.md").read_text()
+    briefs: list[str] = []
+    keeps_brief(engine, briefs)
+    await dev.start_again(run.id, operator())  # the step does not run again
+    await dev.wait_idle()
+    [text] = briefs
+    assert line in text

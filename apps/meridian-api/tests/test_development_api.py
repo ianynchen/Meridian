@@ -2,6 +2,7 @@
 tracker, a fake coding engine and real git remotes (development stage spec, "The Plans page")."""
 
 import asyncio
+import os
 import subprocess
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
@@ -25,7 +26,9 @@ from meridian.application.development.ports import (
     NewFinding,
     NewRun,
     PullState,
+    RunState,
 )
+from meridian.application.development.readiness import NOT_SET_UP
 from meridian.application.development.service import DevelopmentService
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.docmodel import load_declaration
@@ -97,8 +100,15 @@ async def dev_deps(
     meridian_store: MeridianStore,
     tmp_path: Path,
     remotes: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[AppDeps]:
-    """The ticket deps with a development service whose engine holds each run."""
+    """The ticket deps with a development service whose engine holds each run. A fake `srt` makes
+    the check command green on the base commit."""
+    srt = tmp_path / "bin" / "srt"
+    srt.parent.mkdir()
+    srt.write_text("#!/bin/sh\nexit 0\n")
+    srt.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{srt.parent}{os.pathsep}{os.environ['PATH']}")
     assert deps.tickets is not None
     coder = {"small": "haiku", "standard": "sonnet", "complex": "opus"}
     dev = DevelopmentService(
@@ -172,7 +182,7 @@ async def test_a_wave_starts_pauses_and_resumes(
     # a coding run gives the page its line: the tier and the profile, the start, the commits
     for _ in range(100):
         coding = [r for r in (await client.get(base)).json()["runs"] if r["started_at"]]
-        if coding:
+        if coding and "check command" not in coding[0]["tag"]["why"]:  # its session is open
             break
         await asyncio.sleep(0.05)
     assert [(r["state"], r["tag"]["why"], r["commits"]) for r in coding] == [
@@ -215,6 +225,44 @@ async def test_again_needs_a_run_of_this_document(
         "The run is waiting",
         "The run is coding",
     )
+
+
+async def test_again_without_the_check(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
+) -> None:
+    tdd_id, ids = await ready(client, engine, dev_deps)
+    assert dev_deps.development is not None
+    store = dev_deps.development._store
+    dev_deps.development._job = None  # no slot is filled: the test writes the end of the run
+    plan = await dev_deps.service.latest_ratification(UUID(ids["plan1"]))
+    assert plan is not None and dev_deps.systems is not None
+    found = await dev_deps.systems.system_named("Shop")
+    assert found is not None
+    repo = next(r for r in found[1] if r.url.endswith("api.git"))
+    [run] = await store.start_development(
+        UUID(tdd_id), 1,
+        [NewRun(UUID(ids["plan1"]), plan.revision_id, "api", ids["w1"], "Totals", repo.id,
+                "meridian/w1", "main", "small")],
+    )  # fmt: skip
+    base = f"/documents/{tdd_id}/development"
+
+    async def fails(before: RunState, **detail: object) -> bool:
+        """The run fails with this event; the `skip_check` of its row."""
+        event = NewEvent("meridian", "failed", detail={"reason": "x"} | detail)
+        assert await store.change_run(run.id, before, "failed", event, error="x")
+        rows = (await client.get(base)).json()["runs"]
+        [row] = [r for r in rows if r["run_id"] == str(run.id)]
+        return bool(row["skip_check"])
+
+    again = f"{base}/runs/{run.id}/again"
+    assert await fails("waiting") is False
+    refused = await client.post(again, json={"skip_check": True})
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "The run did not stop on the check command"
+    assert await fails("failed", base_check="failed", output="broken") is True
+    # the press passes its own check and is then off for the reason of "Start again"
+    off = await client.post(again, json={"skip_check": True})
+    assert off.status_code == 409 and off.json()["detail"] == NOT_SET_UP
 
 
 async def test_the_tier_is_fixed_once_the_run_started(
