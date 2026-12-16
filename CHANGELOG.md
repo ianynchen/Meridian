@@ -157,6 +157,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   run, and the link to the design-gap item. It has "Start wave N", "Pause development" and
   "Resume development".
 
+### Changed
+- Indexes for the reads of one document or one development run (MERIDIAN-202). Seven reads scanned
+  the rows of all documents. With 1,000 documents, the messages of a document and its latest
+  evidence checks took 32 ms each; now they take 4 ms and 3 ms. Migration 0046 also removes
+  `evidence_check_place`, an index that no query used.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
