@@ -184,7 +184,7 @@ class CodingRun:
         self._run = replace(self._run, base_sha=base)
         events = await self._store.dev_events(self._run.id)
         command = self._repo.check_command or ""
-        if first_start and command.strip() and _skips_check(events):
+        if first_start and command.strip() and skips_check(events):
             self.base_check = "skipped"
         elif first_start and command.strip():
             try:
@@ -519,7 +519,7 @@ class CodingRun:
         return found
 
 
-def _skips_check(events: Sequence[DevEventRow]) -> bool:
+def skips_check(events: Sequence[DevEventRow]) -> bool:
     """Whether the newest press was "Start without the check"."""
     last = next((e for e in reversed(events) if e.kind == "again"), None)
     return last is not None and last.detail.get("base_check") == "skipped"

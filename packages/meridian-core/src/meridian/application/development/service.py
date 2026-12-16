@@ -48,6 +48,7 @@ from meridian.application.development.coding import (
     RunGone,
     first_line,
     hide_of,
+    skips_check,
     work_orders,
 )
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
@@ -451,7 +452,10 @@ class DevelopmentService:
         calls = run.report.get("calls") if isinstance(run.report, dict) else None
         return WorkOrderView(
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
-            state=run.state, tag=tag(run, queued=queued, gate_only=self._gate_only(run)),
+            state=run.state,
+            tag=tag(
+                run, queued=queued, gate_only=self._gate_only(run), skips_check=skips_check(events)
+            ),
             repo="" if repo is None else repo.name,
             branch=run.branch, pr_url=pr,
             pr_number=run.pr_number, head_sha=head, base_sha=run.base_sha,
@@ -503,12 +507,13 @@ class DevelopmentService:
     async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
         """The row of a wave work order with its newest run, or of a run outside the queue."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
-        commits, profile, started_at = 0, None, None
+        commits, profile, started_at, skips = 0, None, None, False
         gate_only = run is not None and self._gate_only(run)
         # a fix round has a session too; the gate-only pass has none
         if run is not None and run.state in ("coding", "fixing") and not gate_only:
             events = await self._store.dev_events(run.id)
             commits = sum(e.kind == "commit" for e in events)
+            skips = skips_check(events)
             # the session's own "started" event names the profile it started with; before the
             # session opens (the clone), the current settings and the run's start
             session = next(
@@ -530,6 +535,7 @@ class DevelopmentService:
             paused=paused,
             queued=order is not None,
             gate_only=gate_only,
+            skips_check=skips,
         )
         gap = None if run is None else run.gap_thread_id
         if gap is not None and not await self._open(gap):
@@ -618,6 +624,8 @@ class DevelopmentService:
             run.id, run.state, "waiting", NewEvent(actor.as_str(), "again", detail=detail),
             plan_revision_id=latest.revision_id, tier_now=order.tier or "standard", error=None,
             stop_reason=None, ended_at=None, gap_document_id=None, gap_thread_id=None,
+            # with no session the page counts its minutes from here: the next slot sets it
+            started_at=None if run.base_sha is None else run.started_at,
         )  # fmt: skip
         if not changed:
             raise DevelopmentRefused("The run changed: read the page again")

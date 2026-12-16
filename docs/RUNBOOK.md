@@ -1912,15 +1912,18 @@ complex = "opus"
 
 Meridian runs the repo's check command on the clean clone before the first coding session of a run. It
 uses the sandbox (`srt`), the hosts and the environment of the gate. While it runs, the work order is
-`coding` and no session is open. The design is in
+`coding` with the line "the check command runs on main first", and no session is open. The design is in
 `docs/superpowers/specs/2026-12-16-red-before-coding-design.md`.
 
 - **Green.** The clone goes back to the base commit and the session opens. Files that git ignores stay, for
   example installed packages. The brief tells the agent that the check passed on the base commit.
-- **Red.** No session opens. The run is `failed` and its slot is free. The line is one of these two:
+- **Red.** No session opens. The run is `failed` and its slot is free. The Plans page and the work order
+  page show the cause in one line. The line is one of these two:
   - "The check command is red on main (abc1234) before any change: `make check`, exit 1". The work order
     page shows the last 40 lines under "The output of the check command".
   - "The check command did not end in 60 minutes on main (abc1234)". It has no output.
+- **No `srt`.** The run fails before the coding with "The gate needs srt: install it (see the RUNBOOK)".
+  There is no "Start without the check": the check did not run. Install `srt`, then press "Start again".
 - **The time limit** is `time_cap_seconds` of the verb `code` (60 minutes by default). The check has its
   own clock, so the session keeps its full time.
 - **When it does not run:** the check command is blank, or the run had a session before. The checks of the
@@ -1928,9 +1931,16 @@ uses the sandbox (`srt`), the hosts and the environment of the gate. While it ru
 
 What you do with a red `main`:
 
-- **"Start again"**: repair `main` first. Meridian takes the new `main` and runs the check on it.
-- **"Start without the check"**: the second button, only on a run whose newest failure is this check. It
-  takes the present `main` and skips the check. Use it in two cases:
+- **First, read the output.** The first red of a repo is often the command itself, not the code:
+  - a wrong line, or `pytest` in a repo with no tests (exit 5): press "Check command" on the system's page,
+    correct the line and confirm it;
+  - a host that is not in `allowed_domains`: add it in `meridian.toml`, then start `meridian serve` again.
+
+  Then press "Start again". A new start reads the present command.
+- **"Start again"**: when the code is red, repair `main` first. Meridian takes the new `main` and runs the
+  check on it.
+- **"Start without the check"**: the second button. It shows only on a `failed` run whose newest failure is
+  this check. It takes the present `main` and skips the check. Use it in two cases:
   - a new repo: the check command is `make check`, and the first work order makes the `Makefile`;
   - a work order whose purpose is to repair the red check.
 
@@ -2128,7 +2138,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | State | What it means | What you do |
 |---|---|---|
 | waiting | All slots are full (`parallel`), or development is paused | Nothing. Resume, if it is paused |
-| coding | The agent works. The page shows the tier, the profile, the minutes and the commits | Nothing |
+| coding | The agent works. The page shows the tier, the profile, the minutes and the commits. Before the first session it shows "the check command runs on main first" | Nothing |
 | coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>". With nothing to fix, in a repo with no CI, it shows "fixing - the gate on the new head": this is no round | Nothing |
@@ -2164,7 +2174,8 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 - **The work order left the plan.** A poll stops a waiting, coded, failed or interrupted run
   with "The work order left the plan". A run that codes keeps its plan.
 - **Restart.** At `meridian serve` start (and at its stop) each `coding` run becomes
-  `interrupted`. A run is never `coding` with no agent behind it.
+  `interrupted`. A run is never `coding` with no task of Meridian behind it: the task prepares the clone,
+  runs the check command on the base commit, then drives the agent.
 - **One serve for each database.** A second `meridian serve` on the same database (and schema)
   stops at its start with "Another meridian serve uses this database: development does not start
   here." It changes no run. Stop the first serve before you start a new one.

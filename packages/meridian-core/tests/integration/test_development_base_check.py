@@ -1,6 +1,7 @@
 """The check command on the base commit before the first coding session (MERIDIAN-184), through the
 real store, the real services and real git. The fake `srt` runs `sh check.sh` for real."""
 
+import asyncio
 import os
 import re
 from pathlib import Path
@@ -111,13 +112,15 @@ async def test_a_green_base_opens_the_session_on_a_clean_clone(
 ) -> None:  # fmt: skip
     check(
         remotes,
+        "git checkout -q -b other\n"
         "echo more >> README.md\necho x > left.txt\nmkdir -p ignored\necho x > ignored/dep\n",
     )
-    seen: list[tuple[str, str, bool]] = []
+    seen: list[tuple[str, str, str, bool]] = []
 
     async def look(t: Turn) -> EngineTurn:
         if t.n == 1:
             seen.append((
+                git(t.cwd, "branch", "--show-current"),
                 git(t.cwd, "status", "--porcelain"), git(t.cwd, "rev-parse", "HEAD"),
                 (t.cwd / "ignored/dep").exists(),
             ))  # fmt: skip
@@ -126,8 +129,8 @@ async def test_a_green_base_opens_the_session_on_a_clean_clone(
     engine.scripts[W1] = look
     await run_wave(make, checked)
     base = git(remotes / "api.git", "rev-parse", "main")
-    assert seen == [("", base, True)]
     run = await run_of(meridian_store, checked.tdd, W1)
+    assert seen == [(run.branch, "", base, True)]
     assert (run.state, run.error, run.base_sha) == ("pr_open", None, base)
     [started] = await sessions_of(meridian_store, run.id)
     assert started.detail["base_check"] == "passed"
@@ -326,6 +329,58 @@ async def test_the_skip_is_for_one_start(
     assert engine.sessions == []
 
 
+async def test_the_minutes_count_from_the_new_start(
+    make: Make, checked: Integration, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path, tmp_path: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, RED)
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+    assert run.state == "failed" and run.started_at is not None
+    check(remotes, "touch ../in\nwhile [ ! -e ../go ]; do sleep 0.05; done\n", "api")
+    await dev.start_again(run.id, operator())
+    folder = folder_of(tmp_path, run)
+    async with asyncio.timeout(30):
+        while not (folder / "in").exists():
+            await asyncio.sleep(0.05)
+    row = await row_of(dev, checked)
+    [again] = [e for e in await meridian_store.dev_events(run.id) if e.kind == "again"]
+    (folder / "go").touch()
+    await dev.wait_idle()
+    assert row.tag.why == "the check command runs on main first"
+    assert row.started_at is not None and row.started_at > again.at
+
+
+async def test_the_line_of_a_start_without_the_check(
+    make: Make, checked: Integration, meridian_store: MeridianStore,  # noqa: F811
+    remotes: Path, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:  # fmt: skip
+    check(remotes, RED)
+    dev = await run_wave(make, checked)
+    run = await run_of(meridian_store, checked.tdd, W1)
+    entered, go = asyncio.Event(), asyncio.Event()
+
+    async def held(*_: object, **__: object) -> str:
+        entered.set()
+        await go.wait()
+        raise RuntimeError("no network")
+
+    monkeypatch.setattr("meridian.application.development.workspace.Workspaces.prepare", held)
+    lines: list[tuple[str | None, str | None]] = []
+    for skip in (True, False):  # the skip is for one start
+        entered.clear()
+        go.clear()
+        await dev.start_again(run.id, operator(), skip_check=skip)
+        await asyncio.wait_for(entered.wait(), 30)
+        row, page = await row_of(dev, checked), await dev.work_order(checked.tdd, W1)
+        assert page is not None and (row.state, page.state) == ("coding", "coding")
+        lines.append((row.tag.why, page.tag.why))
+        go.set()
+        await dev.wait_idle()
+    line = "the check command runs on main first"
+    assert lines == [("standard · sonnet", "standard"), (line, line)]
+
+
 async def test_skip_is_refused_on_another_failure(
     make: Make, checked: Integration, engine: FakeEngine, meridian_store: MeridianStore,  # noqa: F811
     remotes: Path,  # noqa: F811
@@ -356,6 +411,11 @@ async def test_the_button_goes_after_another_failure(
     row = await row_of(dev, checked)
     assert (row.state, row.skip_check) == ("failed", False)
     assert row.again is not None and row.again.on
+    briefs: list[str] = []
+    keeps_brief(engine, briefs)
+    await dev.start_again(run.id, operator())  # a new session of a run that skipped the check
+    await dev.wait_idle()
+    assert f"`sh check.sh`\n{SKIPPED}\n" in briefs[0]
 
 
 async def test_the_button_is_off_with_the_reason_of_start_again(

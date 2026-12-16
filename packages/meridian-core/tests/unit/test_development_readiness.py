@@ -163,6 +163,10 @@ def test_tags() -> None:
     assert tag(run("coding"), profile="sonnet") == Tag(
         "work", "coding", "the check command runs on main first"
     )
+    # "Start without the check": it does not run
+    assert tag(run("coding"), profile="sonnet", skips_check=True) == Tag(
+        "work", "coding", "standard · sonnet"
+    )
     # the tier and the profile; the page adds the minutes and the commits (the view has them)
     assert tag(run("coding", base_sha="a1")) == Tag("work", "coding", "standard")
     assert tag(run("coding", base_sha="a1", tier_now="complex"), profile="opus") == Tag(

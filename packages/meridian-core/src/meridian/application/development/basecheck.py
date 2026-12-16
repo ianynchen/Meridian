@@ -33,8 +33,8 @@ async def base_check(
     cap: float | None,
 ) -> RedBase | None:
     """None when `command` exits 0 on the base commit of `run`, in the gate's sandbox. `cap`: its
-    time limit in seconds. The clone is at the base commit after it; the files that git ignores
-    stay, so the agent finds the dependencies installed."""
+    time limit in seconds. After a green check the clone is on the run's branch at the base commit;
+    the files that git ignores stay, so the agent finds the dependencies installed."""
     assert run.base_sha is not None  # `prepare` gave it
     srt = exe("srt")
     place = f"{run.base_ref} ({run.base_sha[:7]})"
@@ -53,6 +53,7 @@ async def base_check(
             except TimeoutError:
                 return RedBase(f"The check command did not end in {duration(cap)} on {place}", "")
     if not code:
+        await workspaces.to_base(run, run.base_sha)
         return None
     shown = clean(command, hide, limit=None)
     return RedBase(

@@ -158,13 +158,15 @@ def tag(
     paused: bool = False,
     queued: bool = True,
     gate_only: bool = False,
+    skips_check: bool = False,
 ) -> Tag:
     """The state tag of a work order and the line under it. `waits`: the lowest wave that is
     not complete, when the work order is in a later one; `profile`: of a coding run's session
     (the page adds its minutes and its commits); `queued`: the work order is in a wave of the queue,
     so the wave waits for the ticket of its `closed` run. A `fixing` run's round is `rounds_pre`, which
     counts the round from its start, or `rounds_post` after the PR; `gate_only`: the pass
-    that runs only the gate on a new head, which is not a round."""
+    that runs only the gate on a new head, which is not a round; `skips_check`: the newest press
+    was "Start without the check"."""
     state = None if run is None else run.state
     if state == "merged":
         return Tag("ok", "merged")
@@ -177,7 +179,7 @@ def tag(
     if state == "waiting":
         return Tag("none", "waiting for a slot", "Development is paused" if paused else None)
     if state == "coding":
-        if run.base_sha is None:  # no session yet
+        if run.base_sha is None and not skips_check:  # no session yet
             return Tag("work", "coding", f"the check command runs on {run.base_ref} first")
         return Tag("work", "coding", " · ".join(p for p in (run.tier_now, profile) if p))
     if state == "coded":

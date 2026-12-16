@@ -171,9 +171,7 @@ class Workspaces:
                 await self._bring(run, repo, run.base_ref)
                 ref = f"refs/heads/{run.base_ref}^{{commit}}"
                 sha = (await self._git(self._mirror(repo), "rev-parse", ref, bare=True)).strip()
-            # a stopped check can leave another branch checked out: the reset moves only ours
-            await self._git(folder.repo, "symbolic-ref", "HEAD", f"refs/heads/{run.branch}")
-            await self._to_head(folder.repo, sha)
+            await self.to_base(run, sha)
             return sha
         hide = [repo.url] if repo.url.startswith("/") else []
         name, email = await self._identity()
@@ -228,6 +226,14 @@ class Workspaces:
             await asyncio.to_thread(shutil.rmtree, tmp, True)
             raise
         return sha
+
+    async def to_base(self, run: DevRunRow, sha: str) -> None:
+        """The clone of a run with no session on the run's branch at `sha`: the check command can
+        leave another branch checked out, and the reset moves only ours."""
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        await self._git(repo, "symbolic-ref", "HEAD", f"refs/heads/{run.branch}")
+        await self._to_head(repo, sha)
 
     async def push(self, run: DevRunRow, repo: RepoRow) -> Literal["pushed", "rejected"]:
         """Push the run's branch to the repo's URL, from the bare clone, never forced. The clone

@@ -190,6 +190,11 @@ function Head({
           {mergeButton}
         </div>
       </div>
+      {v.state === "failed" && v.tag.why && (
+        <p className="lead dev">
+          <span className="why">{v.tag.why}</span>
+        </p>
+      )}
       {changed && <p className="lead">{changed}</p>}
       {ticketError && <p role="alert">{ticketError}</p>}
       <dl className="wo-facts">
