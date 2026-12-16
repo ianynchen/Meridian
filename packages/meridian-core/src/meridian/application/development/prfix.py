@@ -89,6 +89,11 @@ class PrFixLoop:
             or DEFAULT_PROMPT_CHARS
         )
 
+    @property
+    def gate_only(self) -> bool:
+        """The pass that runs only the gate on a new head: no session, and not a round."""
+        return self._round_no is None
+
     async def drive(self) -> None:
         """The round, back to `pr_open`. Raises `RunGone` when another serve changed the run
         (no write); a cancel goes through."""
