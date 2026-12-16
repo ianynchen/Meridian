@@ -246,6 +246,43 @@ def test_the_pr_body_lists_each_finding_for_the_owner_with_its_dispute() -> None
     ]
 
 
+def test_the_pr_body_says_how_an_open_finding_was_proven() -> None:
+    run_id = uuid4()
+
+    def row(state: str, detail: dict[str, object]) -> FindingRow:
+        return FindingRow(
+            id=uuid4(), run_id=run_id, stage="pre_pr", round=1, source="reviewer",
+            severity="important", path=None, line=None, quote=None, scenario=f"S {state}", why="",
+            detail=detail, state=state,  # type: ignore[arg-type]
+            raised_sha=None, closed_sha=None, dispute="no" if state == "disputed" else None,
+            answer=None,
+        )  # fmt: skip
+
+    def proof(command: str) -> dict[str, object]:
+        return {"proof": {"command": command, "files": [], "line": "  refund\t10000",
+                          "expected": "at most\n5000", "exit": 0, "output": ""}}  # fmt: skip
+
+    body = pr_body(
+        order={"id": "WO-1", "title": "Build it"}, proof="- SC-1", report={}, review="R",
+        spec=[], link="https://portal/p", run_id=run_id,
+        findings=[
+            row("open", proof("cat /Users/bob/x\npython p.py")),
+            row("disputed", proof("x" * 400)),
+            row("open", {}), row("open", {"proof_refused": "no run 2"}), row("fixed", proof("y")),
+        ],
+    )  # fmt: skip
+    section = body.split("## Open findings\n\n")[1].split("\n\nIn Meridian")[0]
+    assert section.splitlines() == [
+        "- important, open, reviewer: S open",
+        "  - Proven by a run: `cat <path> python p.py` gave `refund 10000`, expected at most 5000",
+        "- important, disputed, reviewer: S disputed",
+        f"  - Proven by a run: `{'x' * 300}` gave `refund 10000`, expected at most 5000",
+        "  - Dispute: no",
+        "- important, open, reviewer: S open",
+        "- important, open, reviewer: S open",
+    ]
+
+
 async def test_the_ticket_gets_the_pr_comment_and_moves_to_started(world: World) -> None:
     row = link_row()
 

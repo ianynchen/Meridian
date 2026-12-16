@@ -91,6 +91,7 @@ VERIFY_SCHEMA = _object(
             decision={"enum": ["keep", "drop"]},
             severity={"enum": ["important", "nit", "pre_existing"]},
             reason=_TEXT,
+            proof_wrong={"enum": ["wrong_expected", "not_real_use", None]},
         )
     ),
     duplicates=_list(_list(_TEXT)),
@@ -145,6 +146,7 @@ class VerifyEntry:
     decision: Literal["keep", "drop"]
     severity: Severity
     reason: str
+    proof_wrong: Literal["wrong_expected", "not_real_use"] | None = None
 
 
 def findings_text(findings: Sequence[FindingRow]) -> str:
@@ -157,6 +159,8 @@ def findings_text(findings: Sequence[FindingRow]) -> str:
         }  # fmt: skip
         if f.source in ("ci", "conflict") or f.source.startswith("gate:"):
             row["detail"] = dict(f.detail)
+        if "proof" in f.detail:
+            row["proven_by"] = f.detail["proof"]
         rows.append(row)
     return json.dumps(rows, indent=2)
 
@@ -331,6 +335,7 @@ class Reviewer:
                 cast(Literal["keep", "drop"], e["decision"]),
                 cast(Severity, e["severity"]),
                 str(e["reason"]),
+                cast('Literal["wrong_expected", "not_real_use"] | None', e["proof_wrong"]),
             )
             for e in cast(list[dict[str, object]], out["entries"])
         }

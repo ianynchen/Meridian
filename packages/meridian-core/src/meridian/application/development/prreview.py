@@ -18,6 +18,7 @@ from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
     lines_at,
+    take_proof,
 )
 from meridian.application.development.loop import make_reviewer
 from meridian.application.development.ports import (
@@ -155,6 +156,7 @@ def verify_text(findings: Sequence[tuple[str, NewFinding, bool]]) -> str:
                 "scenario": f.scenario,
                 "why": f.why,
                 "outside_hunks": outside,
+                **({"proven_by": f.detail["proof"]} if "proof" in f.detail else {}),
             }
             for id_, f, outside in findings
         ],
@@ -169,16 +171,23 @@ def apply_verify(
     clean: Callable[[str], str],
 ) -> tuple[list[tuple[str, NewFinding]], list[tuple[NewFinding, str]]]:
     """Split the findings into kept (with their ids) and dropped (with the reason), by the
-    verifier's entries and duplicate groups. Unknown ids are ignored."""
+    verifier's entries and duplicate groups. Unknown ids are ignored. A proven finding is dropped
+    only with a `proof_wrong`."""
     kept: dict[str, NewFinding] = {}
     dropped: dict[str, tuple[NewFinding, str]] = {}
     for id_, f in findings:
         e = entries.get(id_)
         if e is None:
             kept[id_] = replace(f, detail={**f.detail, "verify": "The verifier gave no entry"})
-        elif e.decision == "drop":
+        elif e.decision == "drop" and "proof" not in f.detail:
             reason = clean(e.reason)
             dropped[id_] = (replace(f, detail={**f.detail, "dropped": reason}), reason)
+        elif e.decision == "drop" and e.proof_wrong:
+            reason = clean(e.reason)
+            wrong = {**f.detail, "dropped": reason, "proof_wrong": e.proof_wrong}
+            dropped[id_] = (replace(f, detail=wrong), reason)
+        elif e.decision == "drop":
+            kept[id_] = replace(f, detail={**f.detail, "verify": clean(e.reason)})
         else:
             detail: dict[str, object] = {**f.detail, "verify": clean(e.reason)}
             if e.severity != f.severity:
@@ -190,7 +199,8 @@ def apply_verify(
         hit = [s for s in sets if set(s) & set(live)]
         merged = [i for s in (*hit, live) for i in s]
         sets = [s for s in sets if s not in hit] + [list(dict.fromkeys(merged))]
-    for live in sets:
+    for live in filter(None, sets):
+        kept[live[0]] = take_proof(kept[live[0]], [kept[i] for i in live[1:]])
         for id_ in live[1:]:
             reason = f"Duplicate of {live[0]}"
             f = kept.pop(id_)

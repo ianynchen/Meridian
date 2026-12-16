@@ -1,3 +1,4 @@
+import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -11,12 +12,14 @@ from meridian.application.assistants.prompts import (
     code_fresh_prompt,
     code_review_prompt,
     code_review_system,
+    code_system,
     dispute_answer_prompt,
     dispute_red_proof_prompt,
     pr_lens,
     pr_review_system,
     re_review_prompt,
     review_brief_system,
+    verify_prompt,
     verify_system,
 )
 from meridian.application.assistants.sources import SourceReads
@@ -269,10 +272,37 @@ def test_the_prompts_of_the_reviewers_say_how_to_run_and_to_prove() -> None:
         assert "You only read" not in said and "You cannot run" not in said
 
 
+def test_each_prompt_with_a_proven_finding_says_what_proven_by_is() -> None:
+    verifier, coder = verify_system(), code_system()
+    for text in (
+        verifier, coder, verify_prompt("s", "b", "i", "p", "[]"),
+        re_review_prompt("s", "b", "i", "[]", "fp", "r"),
+        dispute_answer_prompt("", "s", "i", "{}", "d"),
+        code_fix_prompt(1, 3, "[]"), code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]"),
+    ):  # fmt: skip
+        assert "`proven_by`" in text
+    assert "`wrong_expected`" in verifier and "`not_real_use`" in verifier
+    assert "proof is the strongest" not in verifier
+    assert "do not run tests" not in " ".join(coder.split())
+
+
 def test_findings_text_is_json_with_detail_only_for_some_sources() -> None:
     assert findings_text([]) == "[]"
     text = findings_text([_row(source="ci", detail={"tail": "boom"}), _row(detail={"x": 1})])
     assert '"tail": "boom"' in text and '"x"' not in text and '"scenario"' in text
+
+
+def test_findings_text_gives_the_proof() -> None:
+    text = "def cap():\n    if True:\n        print('refund', 10000)\n\n\ncap()\n"
+    proof = {
+        "command": "cd src &&  python p.py\n", "files": [{"path": "src/p.py", "text": text}],
+        "line": "refund 10000", "expected": "at most 5000", "exit": 0,
+        "output": "run 1: exit 0\nrefund 10000",
+    }  # fmt: skip
+    rows = [_row(detail={"proof": proof}), _row(), _row(detail={"proof_refused": "no run 2"})]
+    proven, plain, refused = json.loads(findings_text(rows))
+    assert proven["proven_by"] == proof and "proof" not in proven
+    assert plain.keys() == refused.keys() == proven.keys() - {"proven_by"}
 
 
 def test_each_prompt_function_fills_every_name() -> None:
@@ -335,16 +365,18 @@ async def test_a_lens_review_gives_findings_with_the_lens_source_and_unchecked(
 async def test_verify_gives_entries_by_id_and_the_duplicate_groups(tmp_path: Path) -> None:
     out = {
         "entries": [
-            {"id": "a", "decision": "keep", "severity": "nit", "reason": "a.py:3"},
-            {"id": "b", "decision": "drop", "severity": "important", "reason": "guard"},
+            {"id": "a", "decision": "keep", "severity": "nit", "reason": "a.py:3",
+             "proof_wrong": None},
+            {"id": "b", "decision": "drop", "severity": "important", "reason": "guard",
+             "proof_wrong": "not_real_use"},
         ],
         "duplicates": [["a", "b"]],
-    }
+    }  # fmt: skip
     engine = _Engine(out)
     entries, dups = await _reviewer(engine, tmp_path).verify("PKG", "FINDINGS")
     assert entries == {
         "a": VerifyEntry("keep", "nit", "a.py:3"),
-        "b": VerifyEntry("drop", "important", "guard"),
+        "b": VerifyEntry("drop", "important", "guard", "not_real_use"),
     }
     assert dups == [["a", "b"]]
     assert engine.opened[0]["verb"] == "code-review" and "FINDINGS" in engine.prompts[0]

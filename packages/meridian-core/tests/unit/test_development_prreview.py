@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from typing import Literal
 
 import pytest
 
@@ -215,6 +216,16 @@ def test_verify_text() -> None:
     ]  # fmt: skip
 
 
+def test_verify_text_gives_the_proof() -> None:
+    proof = {"command": "python p.py", "files": [{"path": "p.py", "text": "if x:\n    y()\n"}]}
+    details: list[dict[str, object]] = [{"proof": proof}, {"proof_refused": "no run 2"}]
+    proven, refused = json.loads(
+        verify_text([("F1", replace(_f("a.py", 4), detail=d), True) for d in details])
+    )
+    assert proven["proven_by"] == proof and "proof" not in proven
+    assert refused.keys() == proven.keys() - {"proven_by"}
+
+
 @pytest.mark.parametrize("how", ["keep", "drop", "none", "dup"])
 def test_detail_of_the_finding_is_kept(how: str) -> None:
     fs = [(i, replace(f, detail={"outside_hunks": True})) for i, f in _fs("important", "important")]
@@ -264,6 +275,50 @@ def test_drop() -> None:
     assert kept == []
     assert dropped[0][1] == "wrong"
     assert dropped[0][0].detail["dropped"] == "wrong"
+
+
+@pytest.mark.parametrize("wrong", [None, "wrong_expected", "not_real_use"])
+def test_a_proven_finding_stays_when_the_verifier_gives_no_reason(
+    wrong: Literal["wrong_expected", "not_real_use"] | None,
+) -> None:
+    [(_, plain)] = _fs("important")
+    entries = {"F1": VerifyEntry("drop", "nit", " no ", wrong)}
+    proven = replace(plain, detail={"proof": "P"})
+    kept, dropped = apply_verify([("F1", proven)], entries, [], str.strip)
+    if wrong is None:
+        assert dropped == []
+        assert kept == [("F1", replace(plain, detail={"proof": "P", "verify": "no"}))]
+    else:
+        detail = {"proof": "P", "dropped": "no", "proof_wrong": wrong}
+        assert (kept, dropped) == ([], [(replace(plain, detail=detail), "no")])
+
+    for detail in ({}, {"proof_refused": "no run 2"}):
+        kept, dropped = apply_verify(
+            [("F1", replace(plain, detail=detail))], entries, [], str.strip
+        )
+        assert (kept, dropped[0][0].detail) == ([], {**detail, "dropped": "no"})
+
+
+def test_the_kept_duplicate_takes_the_proof() -> None:
+    details = [{"proof_refused": "no run 2"}, {}, {"proof": "P3"}, {"proof": "P4"}]
+    fs = [
+        (i, replace(f, detail=dict(d)))
+        for (i, f), d in zip(_fs("nit", "nit", "important", "important"), details, strict=True)
+    ]
+    entries = {i: _keep(f.severity) for i, f in fs}
+    [(id_, f)], dropped = apply_verify(fs, entries, [["F1", "F2", "F3", "F4"], ["F9"]], str)
+    assert (id_, f.scenario, f.severity) == ("F1", "s1", "nit")
+    assert f.detail == {"verify": "ok", "proof": "P3"} and len(dropped) == 3
+    [(id_, f)], _ = apply_verify(fs, entries, [["F4", "F3", "F2", "F1"]], str)
+    assert (id_, f.detail["proof"]) == ("F4", "P4")
+
+
+def test_a_dropped_proof_goes_to_no_other_finding() -> None:
+    fs = _fs("nit", "important")
+    fs[1] = ("F2", replace(fs[1][1], detail={"proof": "P"}))
+    entries = {"F1": _keep("nit"), "F2": VerifyEntry("drop", "important", "no", "wrong_expected")}
+    [(_, f)], _ = apply_verify(fs, entries, [["F1", "F2"]], str)
+    assert f.detail == {"verify": "ok"}
 
 
 def test_no_entry_and_unknown_id() -> None:

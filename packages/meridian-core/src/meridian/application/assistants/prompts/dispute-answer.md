@@ -1,8 +1,8 @@
 ---
 description: The prompt of a dispute answer, under the system prompt of the reviewer that raised the finding. The reviewer checks the coder's evidence in the code and accepts the dispute or keeps the finding, once.
 version: 2
-updated: 2026-12-15
-hash: 17aad147421b
+updated: 2026-12-16
+hash: ff0d03bb41a8
 ---
 # A dispute of your finding
 
@@ -35,6 +35,9 @@ $instructions
 
 # The finding
 
+A finding that a run proved has `proven_by`: the `command` and its `files`, the output `line` that
+showed the wrong result, and the `expected` result.
+
 $finding
 
 # The dispute
@@ -49,6 +52,9 @@ $dispute
    quoted line is at that path and line, and it says what the dispute claims. When the dispute
    quotes output, run a command of your own to check it. Output that you can tie neither to code
    at the head nor to your own run is a claim, not evidence.
+   When the finding has `proven_by`, also run its `command` with its `files` at the head. This is the
+   one command that you do not write yourself: Meridian ran it in this sandbox before. When a name
+   or a path changed since, change the command and the files in the same way.
 2. Give `accept` when the evidence shows that the finding does not hold. Examples: a guard
    already stops the scenario; no caller passes the value of the scenario; the brief asks for
    this behaviour, and the dispute quotes it; the finding asks for work outside the work order,

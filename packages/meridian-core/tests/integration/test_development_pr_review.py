@@ -19,6 +19,7 @@ from test_development_service import (  # noqa: F401
     FakeEngine,
     Make,
     engine,
+    found_in,
     gate_tools,
     git,
     host,
@@ -208,14 +209,15 @@ async def test_a_pr_review_stores_the_verified_findings_and_goes_back_to_pr_open
             ids = {lens: i for i, lens in _IDS.findall(ask.prompt)}
             entries = [
                 {"id": ids["correctness"], "decision": "drop", "severity": "nit",
-                 "reason": "not a defect"},
+                 "reason": "not a defect", "proof_wrong": None},
                 {"id": ids["spec"], "decision": "keep", "severity": "important",
-                 "reason": "the same injection"},
+                 "reason": "the same injection", "proof_wrong": None},
                 {"id": ids["security"], "decision": "keep", "severity": "important",
-                 "reason": "a real injection"},
+                 "reason": "a real injection", "proof_wrong": None},
                 {"id": ids["concurrency"], "decision": "keep", "severity": "nit",
-                 "reason": "one caller only"},
-                {"id": "F99", "decision": "drop", "severity": "nit", "reason": "unknown"},
+                 "reason": "one caller only", "proof_wrong": None},
+                {"id": "F99", "decision": "drop", "severity": "nit", "reason": "unknown",
+                 "proof_wrong": None},
             ]  # fmt: skip
             # the second group's first id is dropped: it holds one kept id, so it does nothing
             groups = [[ids["security"], ids["spec"]], [ids["correctness"], ids["concurrency"]]]
@@ -408,6 +410,31 @@ async def test_two_lenses_run_one_after_the_other(world: World) -> None:
     lines = log.read_text().splitlines()
     first, second = lines[0].split()[1], lines[2].split()[1]
     assert lines == [f"start {first}", f"end {first}", f"start {second}", f"end {second}"]
+
+
+async def test_the_verifier_gets_the_proof_and_the_kept_finding_has_both(world: World) -> None:
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "verify":
+            [(id_, _)] = _IDS.findall(ask.prompt)
+            entry = {"id": id_, "decision": "drop", "severity": "nit", "reason": "I doubt it",
+                     "proof_wrong": None}  # fmt: skip
+            return {"entries": [entry], "duplicates": []}
+        if lens_of(ask) != "correctness":
+            return None
+        assert ask.run is not None
+        files = [{"path": "tests/repro.sh", "text": "if true; then\n  echo refund 10000\nfi\n"}]
+        await ask.run(command="sh tests/repro.sh", files=files)
+        proof = {"run": 1, "line": "refund 10000", "expected": "at most 5000"}
+        return {"findings": [at(ask, "tests/test_it.py", 1, proof=proof)], "unchecked": []}
+
+    world.engine.reviews[W1] = reviews
+    await world.drive(await world.take())
+    f = (await world.findings())["correctness"]
+    assert (f.state, f.severity, f.detail["verify"]) == ("open", "important", "I doubt it")
+    [verify] = world.asks("verify")
+    [given] = found_in(verify.prompt)
+    assert given["proven_by"] == f.detail["proof"]
+    assert given["proven_by"]["files"][0]["text"].startswith("if true; then\n  echo")
 
 
 async def test_an_owner_push_during_the_review_writes_the_new_head_and_no_finding(

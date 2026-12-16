@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a verifier session. It gives the sources, the brief, the instruction files from the base branch, the review package, and the findings of the lenses with the facts that code checked.
-version: 1
-updated: 2026-12-09
-hash: 987567b30886
+version: 2
+updated: 2026-12-16
+hash: 20f1ddb8debb
 ---
 # The sources
 
@@ -33,11 +33,12 @@ $package
 # The findings
 
 Each finding has its `id`, the `lens` that raised it, `severity`, `path`, `line`, `quote`,
-`scenario` and `why`, and the fact `outside_hunks`.
+`scenario` and `why`, and the fact `outside_hunks`. A finding that a run proved also has
+`proven_by`.
 
 $findings
 
 # What to do
 
 Verify each finding against the code at the head. Give one entry for each `id` and no other:
-`id`, `decision`, `severity` and `reason`. Then give `duplicates`.
+`id`, `decision`, `severity`, `reason` and `proof_wrong`. Then give `duplicates`.

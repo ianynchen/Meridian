@@ -4,6 +4,7 @@ clones; the engine is a fake whose sessions commit in the run's clone (developme
 
 import asyncio
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -157,6 +158,12 @@ type Script = Callable[[Turn], Awaitable[EngineTurn]]
 
 
 IDS = re.compile(r'"id": "([0-9a-f-]{36})"')
+
+
+def found_in(prompt: str) -> list[dict[str, Any]]:
+    """The findings of a prompt: its first JSON list of objects."""
+    rows: list[dict[str, Any]] = json.JSONDecoder().raw_decode(prompt, prompt.index("[\n  {"))[0]
+    return rows
 
 
 def fix_answer(t: Turn, action: str = "fixed") -> EngineTurn:
@@ -2055,6 +2062,47 @@ async def test_a_proven_finding_goes_into_a_fix_round(
         "expected": "at most 5000", "exit": 0, "output": seen[0],
     }  # fmt: skip
     assert f.detail == ({"proof": proof} if proven else {})
+
+
+async def test_the_proof_reaches_the_coder_and_the_re_review_and_still_runs(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tmp_path: Path,
+) -> None:  # fmt: skip
+    text = "cap = 5000\nfor paid in (10000,):\n    if paid > cap:\n        print('refund',  paid)\n"
+    files = [{"path": "tests/new/repro.py", "text": text}]
+    again: list[str] = []
+
+    async def proves(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "review":
+            return None
+        assert ask.run is not None
+        await ask.run(command="sh -c 'python3 tests/new/repro.py'", files=files)
+        proof = {"run": 1, "line": "refund 10000", "expected": "at most 5000"}
+        return {"spec": [], "findings": [important(ask) | {"proof": proof}]}
+
+    async def reproduces(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            [given] = found_in(t.prompt)
+            for file in given["proven_by"]["files"]:
+                path = tmp_path / "again" / file["path"]
+                path.parent.mkdir(parents=True)
+                path.write_text(file["text"])
+            done = await asyncio.to_thread(
+                subprocess.run, given["proven_by"]["command"], shell=True, cwd=tmp_path / "again", check=True,
+                capture_output=True, text=True,
+            )  # fmt: skip
+            again.append(done.stdout)
+        return await good(t)
+
+    engine.reviews[W1], engine.scripts[W1] = proves, reproduces
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [f] = await meridian_store.findings(run.id)
+    assert f.state == "fixed" and again == ["refund 10000\n"]
+    [re_review] = [a for a in engine.asks if a.wo == W1 and a.kind == "re_review"]
+    [given] = found_in(re_review.prompt)
+    assert given["proven_by"] == f.detail["proof"]
+    assert (given["proven_by"]["files"], given["proven_by"]["line"]) == (files, "refund 10000")
 
 
 @pytest.mark.parametrize(
