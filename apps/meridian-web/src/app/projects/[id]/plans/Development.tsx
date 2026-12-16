@@ -105,11 +105,14 @@ export function useDevelopment(
               path,
             ),
       ),
-    again: (runId: string) =>
+    again: (runId: string, skipCheck: boolean) =>
       act(() =>
         createApi().POST(
           "/documents/{document_id}/development/runs/{run_id}/again",
-          { params: { path: { document_id: tddId, run_id: runId } } },
+          {
+            params: { path: { document_id: tddId, run_id: runId } },
+            body: { skip_check: skipCheck },
+          },
         ),
       ),
   };
@@ -158,7 +161,8 @@ export function StartConfirm({
 }
 
 /** A work order's Development cell: the state tag, the line under it (the design gap's
- * as a link to its item), and "Start again" with its reason when it is off. */
+ * as a link to its item), and "Start again" with its reason when it is off. A run that stopped on
+ * the check command also has "Start without the check", on and off with "Start again". */
 export function DevCell({
   row,
   busy,
@@ -166,7 +170,7 @@ export function DevCell({
 }: {
   row: Row | undefined;
   busy: boolean;
-  onAgain: (r: Row, pressed: HTMLButtonElement) => void;
+  onAgain: (r: Row, pressed: HTMLButtonElement, skipCheck: boolean) => void;
 }) {
   const tagWhy = useId();
   const againWhy = useId();
@@ -180,6 +184,18 @@ export function DevCell({
   const line = codingLine(row, Date.now()); // the minutes at the time of the read
   // an open design gap is the reason of both: the line under the tag says it once
   const same = !!again?.why && again.why === tag.why;
+  const start = (text: string, skipCheck: boolean) => (
+    <button
+      type="button"
+      className="small"
+      disabled={busy || !again?.on}
+      aria-describedby={again?.why ? (same ? tagWhy : againWhy) : undefined}
+      onClick={(e) => onAgain(row, e.currentTarget, skipCheck)}
+    >
+      {text}
+      <span className="sr-only"> {row.work_order}</span>
+    </button>
+  );
   return (
     <>
       <span className={`tag ${kind}`}>{tag.text}</span>
@@ -198,17 +214,8 @@ export function DevCell({
       )}
       {again && (
         <>
-          <button
-            type="button"
-            className="small"
-            disabled={busy || !again.on}
-            aria-describedby={
-              again.why ? (same ? tagWhy : againWhy) : undefined
-            }
-            onClick={(e) => onAgain(row, e.currentTarget)}
-          >
-            Start again<span className="sr-only"> {row.work_order}</span>
-          </button>
+          {start("Start again", false)}
+          {row.skip_check && start("Start without the check", true)}
           {again.why && !same && (
             <span id={againWhy} className="why">
               {again.why}
