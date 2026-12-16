@@ -5,6 +5,7 @@ import asyncio
 import os
 import re
 import shutil
+import tempfile
 from collections.abc import Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -43,27 +44,36 @@ async def call(
     argv: Sequence[str], *, cwd: Path, env: dict[str, str], deadline: float, merge: bool = False
 ) -> tuple[int, str, str]:
     """The exit code, the output and the errors. The whole process group is killed at the end,
-    also after a timeout or a cancel: no sandboxed process stays behind."""
+    also after a timeout or a cancel: no sandboxed process stays behind. Known limit: a child that
+    made its own session is not in the group and can live on."""
     left = deadline - asyncio.get_running_loop().time()
     if left <= 0:
         raise TimeoutError(_LATE)
-    process = await asyncio.create_subprocess_exec(
-        *argv,
-        cwd=cwd,
-        env=env,
-        start_new_session=True,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT if merge else asyncio.subprocess.PIPE,
-    )
-    try:
-        out, err = await asyncio.wait_for(process.communicate(), left)
-    except TimeoutError:
-        raise TimeoutError(_LATE) from None
-    finally:
-        await _kill(process)  # also after a normal exit: a background child of a check
-    # the database refuses a text with a NUL character
-    text, errors = (x.decode("utf-8", "replace").replace("\0", "") for x in (out, err or b""))
+    # files, not pipes: a child that holds a pipe would hold this call after the command's end
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        process = await asyncio.create_subprocess_exec(
+            *argv,
+            cwd=cwd,
+            env=env,
+            start_new_session=True,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=out,
+            stderr=asyncio.subprocess.STDOUT if merge else err,
+        )
+        try:
+            await asyncio.wait_for(process.wait(), left)
+        except TimeoutError:
+            raise TimeoutError(_LATE) from None
+        finally:
+            await _kill(process)  # also after a normal exit: a background child of a check
+        # `pread` does not move the position, which a child that lives on shares;
+        # the database refuses a text with a NUL character
+        text, errors = (
+            os.pread(f.fileno(), os.fstat(f.fileno()).st_size, 0)
+            .decode("utf-8", "replace")
+            .replace("\0", "")
+            for f in (out, err)
+        )
     return process.returncode or 0, text, errors
 
 

@@ -110,6 +110,9 @@ class Runs:
         srt = exe("srt")
         folder = self._ws.folder(self._run.id)
         new = [(f["path"], f["text"]) for f in files]
+        for path, text in new:
+            if "\0" in text:  # the database refuses it in a proof
+                raise ValueError(f"{path} holds a NUL character: write it with the command")
         code: int | None
         try:
             # the settings are outside every folder that srt lets the command write
@@ -142,8 +145,8 @@ class Runs:
                         code, result = None, f"stopped after {limit:.0f} s"
         except TimeoutError:  # no turn in the clone before the end
             return TIME_USED
-        except OSError as e:  # a file that cannot be written; the text holds a local path
-            raise ValueError(f"the command did not run: {clean(str(e), self._hide)}") from None
+        except OSError as e:  # a file that cannot be written, or the put-back; it holds a path
+            raise ValueError(f"the run has no result: {clean(str(e), self._hide)}") from None
         number = len(self._done) + 1
         answer = f"run {number}: {result}"
         if not self._budget.charge(answer):
@@ -166,13 +169,14 @@ class Runs:
         at = next((i for i, x in enumerate(lines) if x.split() == words), None)
         if at is None:
             return {"proof_refused": f"run {number} does not have this line"}
+        expected = str(raw["expected"]).replace("\0", "")  # the database refuses it
         first = max(0, min(at - PROOF_LINES // 2, len(lines) - PROOF_LINES))
         return {
             "proof": {
                 "command": done.command,
                 "files": done.files,
                 "line": lines[at],
-                "expected": clean(str(raw["expected"]), self._hide, limit=None, prose=True),
+                "expected": clean(expected, self._hide, limit=None, prose=True),
                 "exit": done.exit,
                 "output": "\n".join(lines[first : first + PROOF_LINES]),
             }

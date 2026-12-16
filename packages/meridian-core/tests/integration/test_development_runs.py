@@ -2,9 +2,13 @@
 the gate's tests runs the command; one test uses the real one."""
 
 import asyncio
+import contextlib
+import os
 import shlex
+import signal
 import sys
-from collections.abc import Sequence
+import time
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import anyio
@@ -70,6 +74,20 @@ def sleeper(ws: Workspaces, run: DevRunRow) -> tuple[str, Path]:
     return f"echo x >> a.txt; echo x > new; sleep 60 & echo $! > {pid}; wait", pid
 
 
+@pytest.fixture
+def detached(ws: Workspaces, run: DevRunRow) -> Iterator[tuple[str, Path]]:
+    """A command that waits, with a child in its own session that holds the output: no kill of the
+    group reaches that child, so the test stops it."""
+    pid = ws.folder(run.id).root / "pid"
+    code = (
+        "import subprocess; p = subprocess.Popen(['sleep', '30'], start_new_session=True);"
+        f" print(p.pid, file=open('{pid}', 'w'))"
+    )
+    yield f'"{sys.executable}" -c "{code}"; sleep 30', pid
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(int(pid.read_text()), signal.SIGKILL)
+
+
 def gone_before_the_put_back(
     ws: Workspaces, pid: Path, monkeypatch: pytest.MonkeyPatch
 ) -> list[bool]:
@@ -130,6 +148,7 @@ async def test_the_output_is_cut_and_clean(ws: Workspaces, run: DevRunRow) -> No
         ([("../x", "x")], "../x is not a path inside the repository"),
         ([("a.txt", "x")], "a.txt exists: give the path of a new file"),
         ([("build/a", "x"), ("build/a/b", "x")], "Not a directory: './repo/build/a/b'"),
+        ([("ok.py", "x"), ("nul.bin", "a\0b")], "nul.bin holds a NUL character"),
         ([("build/" + "n" * 300, "x")], "File name too long: './repo/build/nnn"),
     ],
 )
@@ -167,20 +186,80 @@ async def test_a_command_past_its_limit_is_stopped(
     assert await runs.run(command="echo ok", files=[]) == "run 2: exit 0\nok"
 
 
+async def test_a_background_child_does_not_hold_the_result(ws: Workspaces, run: DevRunRow) -> None:
+    runs = await session(ws, run)
+    pid = ws.folder(run.id).root / "pid"
+    began = time.monotonic()
+    command = f"sleep 30 & echo $! > {pid}; echo result 1; exit 1"
+    assert await runs.run(command=command, files=[]) == "run 1: exit 1\nresult 1"
+    assert time.monotonic() - began < 15
+    assert gone(int(pid.read_text()))
+
+
+async def test_a_detached_child_does_not_hold_the_limit(
+    ws: Workspaces, run: DevRunRow, detached: tuple[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = await session(ws, run)
+    monkeypatch.setattr(runs_module, "COMMAND_SECONDS", 3.0)
+    began = time.monotonic()
+    assert await runs.run(command=detached[0], files=[]) == "run 1: stopped after 3 s"
+    assert time.monotonic() - began < 15
+
+
+async def test_a_detached_child_does_not_hold_close(
+    ws: Workspaces, run: DevRunRow, detached: tuple[str, Path]
+) -> None:
+    runs, head = await session(ws, run), await ws.head(run)
+    call = asyncio.create_task(runs.run(command=detached[0], files=[]))
+    await started(detached[1])
+    began = time.monotonic()
+    await runs.close()
+    assert time.monotonic() - began < 15
+    assert at_head(ws, run, head)
+    with pytest.raises(asyncio.CancelledError):
+        await call
+
+
+async def test_a_failed_put_back_does_not_say_that_the_command_did_not_run(
+    ws: Workspaces, run: DevRunRow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = await session(ws, run)
+
+    async def failed(*_: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(ws, "_back", failed)
+    with pytest.raises(ValueError) as error:
+        await runs.run(command="echo ok", files=[])
+    assert str(error.value) == "the run has no result: [Errno 13] Permission denied"
+
+
 async def test_the_time_of_the_session(
     ws: Workspaces, run: DevRunRow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ran = ws.folder(run.id).root / "ran"
-    monkeypatch.setattr(runs_module, "SESSION_SECONDS", 2.0)
+    clock = asyncio.get_running_loop().time
+    monkeypatch.setattr(runs_module, "SESSION_SECONDS", 300.0)  # less than one command can have
+    before = clock()
     runs = await session(ws, run)
-    out = await runs.run(command="sleep 30", files=[])  # only the time that is left
-    assert out in ("run 1: stopped after 1 s", "run 1: stopped after 2 s")
-    assert await runs.run(command=f"echo x > {ran}", files=[]) == TIME_USED
-    assert not ran.exists()
+    after = clock()
+    deadlines: list[float] = []
 
-    waiting = await session(ws, run)
-    loop = asyncio.get_running_loop()
-    async with ws.scratch(run, await ws.head(run), [], wait=loop.time() + 30):  # another session
+    async def stopped(_: str, *, deadline: float, **__: object) -> tuple[int, str]:
+        deadlines.append(deadline)
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runs_module, "shell", stopped)
+        assert (await runs.run(command="x", files=[])).startswith("run 1: stopped after ")
+    # only the time that is left (a float sum, so not exact)
+    assert before + 300 - 0.001 <= deadlines[0] <= after + 300 + 0.001
+
+    monkeypatch.setattr(runs, "_end", clock())
+    assert await runs.run(command=f"echo x > {ran}", files=[]) == TIME_USED
+    monkeypatch.setattr(runs_module, "SESSION_SECONDS", 0.5)
+    async with ws.scratch(run, await ws.head(run), [], wait=clock() + 30):  # another session
+        waiting = await session(ws, run)
         assert await waiting.run(command=f"echo x > {ran}", files=[]) == TIME_USED
     assert not ran.exists()
 
@@ -286,7 +365,7 @@ async def test_check_takes_the_line_of_the_run(
     files = [{"path": "t.py", "text": text}]
     command = f"{shlex.quote(sys.executable)}  t.py"
     assert await runs.run(command=command, files=files) == "run 1: exit 1\nrefund 10000"
-    proof = {"run": 1, "line": "  refund   10000 ", "expected": "at most\n5000"}
+    proof = {"run": 1, "line": "  refund   10000 ", "expected": "at \0most\n5000"}
     good = {
         "command": command, "files": files, "line": "refund 10000", "expected": "at most 5000",
         "exit": 1, "output": "run 1: exit 1\nrefund 10000",

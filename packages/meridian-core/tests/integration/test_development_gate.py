@@ -234,6 +234,19 @@ async def test_a_check_that_leaves_a_background_child_has_it_killed(
     assert gone(int(pid.read_text()))
 
 
+async def test_a_background_child_that_holds_the_output_does_not_hold_the_check(
+    ws: Workspaces, origin: Path, bin_dir: Path
+) -> None:
+    run = await start(ws, origin)
+    pid = ws.folder(run.id).repo / "pid"
+    began = time.monotonic()
+    check = f"sleep 30 & echo $! > {pid}; echo out; echo err >&2; exit 1"
+    [finding] = (await gate(ws, run, check)).findings
+    assert time.monotonic() - began < 15
+    assert finding.scenario.endswith("failed (exit 1):\nout\nerr")
+    assert gone(int(pid.read_text()))
+
+
 async def test_a_secret_in_a_branch_commit_is_a_finding_without_the_secret(
     ws: Workspaces, origin: Path, bin_dir: Path
 ) -> None:
