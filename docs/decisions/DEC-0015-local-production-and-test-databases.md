@@ -26,7 +26,7 @@ integration testing."
 1. **The locally installed Postgres is local production.** `meridian serve`
    uses the DSN in `meridian.toml`. The owner creates the database once;
    `serve` applies migrations and never creates or drops a database.
-2. **Docker Postgres (`pgvector/pgvector:pg18`, the CI image) is for unit and
+2. **Docker Postgres (`pgvector/pgvector:pg18`) is for unit and
    integration tests only.** `scripts/check.sh` starts a throwaway container
    when `MERIDIAN_TEST_DSN` is not set.
 3. **Tests refuse any DSN whose database name does not end in `_test`.** So a
@@ -43,6 +43,14 @@ configuration in the tests.
 
 - RUNBOOK documents `createdb meridian` and `CREATE EXTENSION vector`.
 - The test fixtures check the name rule before they connect.
+
+## Amendment (2026-12-16): no database in CI
+
+The owner's ruling (2026-12-16): remove the Postgres run from the CI pipeline. The image download
+from Docker Hub failed at the sign-in, before any test ran. CI now runs the checks and the tests that
+need no database. The database tests skip there (`MERIDIAN_SKIP_TEST_DB`). So **the local
+`scripts/check.sh` is the proof for a PR**; a green CI run alone does not cover the store, the runs or
+most of the API.
 
 ## Revisit triggers
 

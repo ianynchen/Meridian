@@ -162,6 +162,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   the rows of all documents. With 1,000 documents, the messages of a document and its latest
   evidence checks took 32 ms each; now they take 4 ms and 3 ms. Migration 0046 also removes
   `evidence_check_place`, an index that no query used.
+- CI runs without Postgres (DEC-0015, amended). The tests that need the database skip there and run
+  in the local gate, `scripts/check.sh`.
 
 ## [0.9.0] - 2026-12-08
 
