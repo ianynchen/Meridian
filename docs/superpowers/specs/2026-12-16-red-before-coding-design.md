@@ -4,7 +4,8 @@ Parent: MERIDIAN-149. Spec: `2026-12-09-development-stage-design.md`. Source of 
 ("A failure the change did not cause") and superpowers (`using-git-worktrees`: run the tests first,
 so that the work starts from a clean baseline).
 
-It builds on MERIDIAN-170 (PR #164): it uses its `sandbox.shell` and `Workspaces.scratch`.
+It builds on MERIDIAN-170 (PR #164): it uses its `sandbox.shell` and `Workspaces.scratch`. Approved by
+the owner on 2026-12-16.
 
 ## Why
 
@@ -47,7 +48,7 @@ five rounds, or change code outside its work order.
 4. **Red:** no session opens. The run becomes `failed`, and the slot is free.
    - The line of the work order: "The check command is red on main (abc1234) before any change:
      `make check`, exit 1".
-   - The `failed` event holds `base_check: true` and the last 40 lines of the output, cleaned as the
+   - The `failed` event holds `base_check: failed` and the last 40 lines of the output, cleaned as the
      gate's output is. The work order page shows these lines under the tag, not only in the audit trail.
 5. **No end in time:** the limit is the time cap of the verb `code`. The step has its own clock, so the
    session keeps its full time. The line: "The check command did not end in 30 minutes on main
@@ -94,6 +95,7 @@ work order of the wave that took a slot fails with the same line.
 
 | Place | Change |
 |---|---|
+| `basecheck.py` (new) | the step: the command, its limit, the line and the output |
 | `coding.py` | the step in `CodingRun.drive`, between `prepare` and the brief |
 | `workspace.py` | `prepare`: a clone of a run with no session goes to the new head of the base branch |
 | `service.py`, API | `start_again` takes `skip_check`; the row and the work order view say that the step failed |
