@@ -4,12 +4,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
-### Changed
-- The packages of `meridian.application` have one dependency order, checked in the gate
-  (MERIDIAN-195, DEC-0027). A second check stops the import of a private name from another package.
-  The evidence cite form moved to `application/docmodel/evidence.py` and
-  `application/tickets/model.py` to `application/trackers.py`. No change of behaviour.
-
 ### Added
 - Findings proven by a run (MERIDIAN-170). Each reviewer session before and after the PR gets the tool
   `run`: a command and new files, in the run's clone at the head, under `srt`, with `.git` read-only.
@@ -166,6 +160,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Changed
 - CI runs without Postgres (DEC-0015, amended). The tests that need the database skip there and run
   in the local gate, `scripts/check.sh`.
+- The packages of `meridian.application` have one dependency order, checked in the gate
+  (MERIDIAN-195, DEC-0027). A second check stops the import of a private name from another package.
+  The evidence cite form moved to `application/docmodel/evidence.py` and
+  `application/tickets/model.py` to `application/trackers.py`. No change of behaviour.
 
 ## [0.9.0] - 2026-12-08
 
