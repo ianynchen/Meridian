@@ -11,6 +11,7 @@ import {
   changedLine,
   findingCounts,
   pollsWorkOrder,
+  proofLineAt,
   readWorkOrder,
   roundsLine,
   ticketErrorLine,
@@ -52,6 +53,65 @@ const STATE: Record<Exclude<Finding["state"], "dropped">, [TagKind, string]> = {
   overruled: ["none", "overruled"],
 };
 
+const ProvenTag = ({ f }: { f: Finding }) =>
+  f.proof && <Tag kind="none">Proven by a run</Tag>;
+
+/** Text as it is stored. A long line scrolls in the box, so the box takes the keyboard focus. */
+const Exact = ({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) => (
+  <>
+    <dt>{label}</dt>
+    <dd>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard scrolls it */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields */}
+      <pre tabIndex={0} role="group" aria-label={label}>
+        {children}
+      </pre>
+    </dd>
+  </>
+);
+
+/** What the run showed, or why the proof was refused; nothing for a finding with no proof. */
+function Proof({ f }: { f: Finding }) {
+  if (f.proof_refused)
+    return <p className="wo-refused">Proof refused: {f.proof_refused}</p>;
+  if (!f.proof) return null;
+  const { command, files, line, expected, exit, output } = f.proof;
+  const lines = output.split("\n");
+  const at = proofLineAt(output, line);
+  return (
+    <details className="wo-run">
+      <summary>The run</summary>
+      <dl>
+        <Exact label="Command">{command}</Exact>
+        {files.map((file) => (
+          <Exact key={file.path} label={file.path}>
+            {file.text}
+          </Exact>
+        ))}
+        <Exact label="Output">
+          {/* each line has its end, or a blank line before the mark would not show */}
+          {lines.slice(0, Math.max(at, 0)).map((l) => `${l}\n`)}
+          {at >= 0 && (
+            <mark>
+              <span>Proof line</span>
+              {lines[at]}
+            </mark>
+          )}
+          {lines.slice(at + 1).join("\n")}
+        </Exact>
+      </dl>
+      <p>Expected: {expected}</p>
+      <p>{exit === null ? "Stopped at the time limit" : `Exit code ${exit}`}</p>
+    </details>
+  );
+}
+
 function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
   const [kind, text] = STATE[f.state as keyof typeof STATE];
   return (
@@ -60,6 +120,7 @@ function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
         <strong>{f.severity === "important" ? "Important" : "Nit"}</strong>
         <span>{f.source}</span>
         <Tag kind={kind}>{text}</Tag>
+        <ProvenTag f={f} />
       </p>
       {f.path && (
         <p className="wo-where">
@@ -69,6 +130,7 @@ function FindingView({ f, historyOpen }: { f: Finding; historyOpen: boolean }) {
       )}
       {f.quote && <pre className="wo-quote">{f.quote}</pre>}
       <p>{f.scenario}</p>
+      <Proof f={f} />
       {f.history.length > 0 && (
         <details open={historyOpen}>
           <summary>History ({f.history.length})</summary>
@@ -324,7 +386,8 @@ function Findings({ v }: { v: WorkOrder }) {
                   {f.path}
                   {f.line !== null && `:${f.line}`}
                 </span>{" "}
-                {f.scenario}
+                {f.scenario} <ProvenTag f={f} />
+                <Proof f={f} />
               </li>
             ))}
           </ul>

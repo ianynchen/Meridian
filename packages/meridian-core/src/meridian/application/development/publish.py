@@ -74,6 +74,13 @@ def pr_body(
 def _finding(f: FindingRow) -> str:
     place = f" at {_text(f.path)}:{f.line}" if f.path and f.line else ""
     lines = [f"- {f.severity}, {f.state}, {_text(f.source)}{place}: {_text(f.scenario)}"]
+    if isinstance(proof := f.detail.get("proof"), Mapping):
+        # a backtick would end the code format, and GitHub hides a bare `<path>` as a tag
+        command = clean(str(proof["command"]), ()).replace("`", "'")
+        line = clean(str(proof["line"]), (), prose=True).replace("`", "'")
+        lines.append(
+            f"  - Proven by a run: `{command}` gave `{line}`, expected {_text(proof['expected'])}"
+        )
     lines += [
         f"  - {k}: {_text(v)}" for k, v in (("Dispute", f.dispute), ("Answer", f.answer)) if v
     ]

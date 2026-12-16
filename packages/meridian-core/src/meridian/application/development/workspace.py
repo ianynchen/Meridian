@@ -8,6 +8,7 @@ values stay as a second lock."""
 
 import asyncio
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -15,7 +16,7 @@ import re
 import shutil
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Literal
 from uuid import UUID
 
@@ -47,9 +48,9 @@ HOME_DENY = (
     ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
     ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
 )  # fmt: skip
-#: The empty file in the run folder while the clone holds the old code. The agent can write there:
-#: the name is one that nobody picks.
-_OLD_CODE = ".meridian-old-code"
+#: The empty file in the run folder while the clone is lent to a command (the old code, or new
+#: files). The agent can write there: the name is one that nobody picks.
+_MARKER = ".meridian-old-code"
 _PATHS_AT_ONCE = 200
 _GRADLE = {"gradlew", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
 
@@ -78,6 +79,7 @@ class Workspaces:
     def __init__(self, work_dir: Path) -> None:
         self._work_dir = work_dir
         self._locks: dict[UUID, asyncio.Lock] = {}
+        self._clone_locks: dict[UUID, asyncio.Lock] = {}  # one for each run's clone
 
     def folder(self, run_id: UUID) -> RunFolder:
         root = self._work_dir / "runs" / str(run_id)
@@ -492,11 +494,18 @@ class Workspaces:
         return (self._work_dir / "repos", *others)
 
     def srt_settings(
-        self, run: DevRunRow, into: Path, *, allowed_domains: Sequence[str], local_binding: bool
+        self,
+        run: DevRunRow,
+        into: Path,
+        *,
+        allowed_domains: Sequence[str],
+        local_binding: bool,
+        git_read_only: bool = False,
     ) -> Path:
         """The agent's sandbox profile as `srt` settings in `into`: the same write folder, read
         deny list and network list. `into` is a new folder of Meridian's own outside the run
-        folder: a check can write the run folder, so it could replace a profile there."""
+        folder: a check can write the run folder, so it could replace a profile there. With
+        `git_read_only` the clone's `.git` is not writable: no commit, no moved head."""
         folder = self.folder(run.id)
         deny = [*self.deny_read(run.id), *(Path.home() / n for n in HOME_DENY)]
         network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
@@ -506,7 +515,7 @@ class Workspaces:
             "filesystem": {
                 "denyRead": [str(p) for p in dict.fromkeys(deny)],
                 "allowWrite": [str(folder.root)],
-                "denyWrite": [],
+                "denyWrite": [str(folder.repo / ".git")] if git_read_only else [],
             },
             "network": network,
         }
@@ -547,10 +556,7 @@ class Workspaces:
                 run, base, head, "--name-only", "-z", "--no-renames", f"--diff-filter={only}"
             )
             steps.append([x for x in out.split("\0") if x and not keep(x)])
-        # the agent can write the folder: a link there is removed, never followed
-        folder.root.joinpath(_OLD_CODE).unlink(missing_ok=True)
-        os.close(os.open(folder.root / _OLD_CODE, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
-        try:
+        async with self._lent(folder, head, []):
             for paths in steps:
                 for i in range(0, len(paths), _PATHS_AT_ONCE):
                     await self._git(
@@ -558,30 +564,126 @@ class Workspaces:
                         *paths[i : i + _PATHS_AT_ONCE],
                     )  # fmt: skip
             yield
+
+    @contextlib.asynccontextmanager
+    async def scratch(
+        self, run: DevRunRow, head: str, files: Sequence[tuple[str, str]], *, wait: float
+    ) -> AsyncIterator[None]:
+        """The clone at `head` plus the new `files` (path, text), for one command. Each path is
+        a new file inside the clone: a refusal is a ValueError and no file is written. After it,
+        also after an error or a cancel, the clone is at `head` again and the files and the
+        folders that were made for them are gone. Callers of one clone take turns; `wait` is the
+        `loop.time()` after which a caller that has no turn gets a TimeoutError."""
+        folder = self.folder(run.id)
+        lock = self._clone_locks.setdefault(run.id, asyncio.Lock())
+        async with asyncio.timeout_at(wait):
+            await lock.acquire()
+        try:
+            own: list[Path] = []
+            async with self._lent(folder, head, own):
+                await self._to_head(folder.repo, head)
+                targets = []
+                for path, _ in files:
+                    target = self._new_path(folder.repo, path)
+                    if target in targets:
+                        raise ValueError(f"{path} exists: give the path of a new file")
+                    targets.append(target)
+                for target, (_, text) in zip(targets, files, strict=True):
+                    for parent in reversed(target.relative_to(folder.repo).parents[:-1]):
+                        if not (folder.repo / parent).exists():
+                            (folder.repo / parent).mkdir()
+                            own.append(folder.repo / parent)
+                    fd = os.open(
+                        target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+                    )
+                    own.append(target)
+                    with os.fdopen(fd, "w") as file:
+                        file.write(text)
+                yield
+        finally:
+            lock.release()
+
+    @staticmethod
+    def _new_path(repo: Path, path: str) -> Path:
+        """The place of a new file in the clone, or a ValueError that says why not. `.git` at any
+        level is outside: a file there is a hook or a setting, never a test."""
+        parts = PurePosixPath(path).parts
+        if (
+            not parts
+            or path.startswith("/")
+            or "\0" in path
+            or any(p == ".." or p.lower() == ".git" for p in parts)
+        ):
+            raise ValueError(f"{path} is not a path inside the repository")
+        here = repo
+        for part in parts[:-1]:
+            here /= part
+            if here.is_symlink():
+                raise ValueError(f"{path} goes through a link")
+            if here.exists() and not here.is_dir():
+                raise ValueError(f"{path} exists: give the path of a new file")
+        if os.path.lexists(here / parts[-1]):
+            raise ValueError(f"{path} exists: give the path of a new file")
+        return here / parts[-1]
+
+    @contextlib.asynccontextmanager
+    async def _lent(self, folder: RunFolder, head: str, own: list[Path]) -> AsyncIterator[None]:
+        """The marker, then the body, then `_back` that no cancel stops: the clone is lent to a
+        command and always put back. `own` is read at the end: the files and folders that the body
+        made, in the order of their making."""
+        marker = folder.root / _MARKER
+        # the agent can write the folder: a link there is removed, never followed
+        marker.unlink(missing_ok=True)
+        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600))
+        try:
+            yield
         finally:
             # the clean-up goes to its end also when this task is cancelled
-            step = asyncio.ensure_future(self._back(folder.repo, folder.root / _OLD_CODE, head))
-            try:
-                await asyncio.shield(step)
-            except asyncio.CancelledError:
-                try:
-                    await step
-                except Exception:  # the cancel goes up; the marker stays for `restore_left`
-                    logger.exception("the clone was not put back from the old code")
-                raise
+            step = asyncio.ensure_future(self._back(folder.repo, marker, head, own))
+            cancelled = None
+            while not step.done():  # a cancel of `wait` does not cancel the step; one that
+                try:  # comes again (an anyio scope sends it again and again) is kept for the end
+                    await asyncio.wait([step])
+                except asyncio.CancelledError as e:
+                    cancelled = e
+            if cancelled:
+                if not step.cancelled() and (error := step.exception()):
+                    # the cancel goes up; the marker stays for `restore_left`
+                    logger.error("the clone was not put back", exc_info=error)
+                raise cancelled
+            step.result()
 
-    async def _back(self, repo: Path, marker: Path, head: str) -> None:
+    async def _to_head(self, repo: Path, head: str) -> None:
         await self._check_clone(repo)
         # a git that was killed half way leaves its lock; Meridian's own git has ended
         (repo / ".git" / "index.lock").unlink(missing_ok=True)
         await self._git(repo, "reset", "--quiet", "--hard", head)
         await self._git(repo, "clean", "--quiet", "-fd")  # ignored files (node_modules) stay
+
+    async def _back(self, repo: Path, marker: Path, head: str, own: Sequence[Path] = ()) -> None:
+        """The clone at `head`, then the `own` files and folders gone (git ignores some of them),
+        the last made first, and last the marker: until then a hard stop can still be repaired."""
+        await self._to_head(repo, head)
+        real = repo.resolve()
+        for path in reversed(own):
+            try:
+                # the command can swap a folder for a link: remove only where the path is as it was
+                if path.parent.resolve() == real / path.parent.relative_to(repo):
+                    if path.is_dir() and not path.is_symlink():
+                        path.rmdir()
+                    else:
+                        path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                if e.errno not in (errno.ENOTEMPTY, errno.EEXIST):  # a folder that holds more
+                    logger.warning("%s was not removed: %s", path, e)
         marker.unlink(missing_ok=True)
 
     async def _repair(self, root: Path) -> bool:
-        """Put the clone of a run folder back from the old code when the marker is there (a
-        regular file: a link is never followed). The HEAD of the clone is the head to go back to."""
-        marker, repo = root / _OLD_CODE, root / "repo"
+        """Put the clone of a run folder back to its HEAD when the marker is there (a regular
+        file: a link is never followed). The HEAD of the clone is the head to go back to."""
+        marker, repo = root / _MARKER, root / "repo"
         if root.is_symlink() or repo.is_symlink() or marker.is_symlink() or not marker.is_file():
             return False
         await self._check_clone(repo)
@@ -590,7 +692,7 @@ class Workspaces:
         return True
 
     async def restore_left(self) -> int:
-        """At serve: each clone that a hard stop left on the old code goes back to its HEAD (the
+        """At serve: each clone that a hard stop left lent to a command goes back to its HEAD (the
         restore does not move it). Returns how many. A run folder with no marker, or with a link,
         is never changed; a clone that git refuses is logged and left."""
         runs = self._work_dir / "runs"
@@ -599,7 +701,7 @@ class Workspaces:
             try:
                 count += await self._repair(root)
             except (GitError, OSError) as e:
-                logger.warning("the clone %s was not put back from the old code: %s", root.name, e)
+                logger.warning("the clone %s was not put back: %s", root.name, e)
         return count
 
     async def remove(self, run_id: UUID) -> None:

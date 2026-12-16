@@ -11,12 +11,15 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from test_development_gate import gone
+from test_development_runs import at_head, started
 from test_development_service import (  # noqa: F401
     LIMITS,
     Ask,
     FakeEngine,
     Make,
     engine,
+    found_in,
     gate_tools,
     git,
     host,
@@ -99,7 +102,7 @@ class World:
         assert taken is not None and (taken.id, taken.state) == (run.id, "pr_review")
         return taken
 
-    async def drive(self, run: DevRunRow) -> DevRunRow:
+    async def drive(self, run: DevRunRow, seconds: float = 60) -> DevRunRow:
         async def read() -> RepoRow:
             return self.repo
 
@@ -107,7 +110,7 @@ class World:
             self.store, self.authoring, load_declaration(), run, read, self.job,
             lambda _: self.host,  # type: ignore[arg-type,return-value]
         )  # fmt: skip
-        await asyncio.wait_for(review.drive(), 60)
+        await asyncio.wait_for(review.drive(), seconds)
         return await self.run()
 
     def push_outside(self, files: dict[str, str]) -> str:
@@ -178,6 +181,7 @@ def at(ask: Ask, path: str, line: int, severity: str = "important", **over: obje
     found = {
         "severity": severity, "path": path, "line": line, "quote": ask.line(path, line),
         "scenario": f"{lens_of(ask)} sees {path}:{line}", "why": "it breaks",
+        "proof": None,
     }  # fmt: skip
     return found | over
 
@@ -205,14 +209,15 @@ async def test_a_pr_review_stores_the_verified_findings_and_goes_back_to_pr_open
             ids = {lens: i for i, lens in _IDS.findall(ask.prompt)}
             entries = [
                 {"id": ids["correctness"], "decision": "drop", "severity": "nit",
-                 "reason": "not a defect"},
+                 "reason": "not a defect", "proof_wrong": None},
                 {"id": ids["spec"], "decision": "keep", "severity": "important",
-                 "reason": "the same injection"},
+                 "reason": "the same injection", "proof_wrong": None},
                 {"id": ids["security"], "decision": "keep", "severity": "important",
-                 "reason": "a real injection"},
+                 "reason": "a real injection", "proof_wrong": None},
                 {"id": ids["concurrency"], "decision": "keep", "severity": "nit",
-                 "reason": "one caller only"},
-                {"id": "F99", "decision": "drop", "severity": "nit", "reason": "unknown"},
+                 "reason": "one caller only", "proof_wrong": None},
+                {"id": "F99", "decision": "drop", "severity": "nit", "reason": "unknown",
+                 "proof_wrong": None},
             ]  # fmt: skip
             # the second group's first id is dropped: it holds one kept id, so it does nothing
             groups = [[ids["security"], ids["spec"]], [ids["correctness"], ids["concurrency"]]]
@@ -349,6 +354,87 @@ async def test_a_lens_with_no_output_fails_the_whole_review(world: World) -> Non
     assert len(sessions) == 3 and all(s.closed for s in sessions)
     assert world.asks("verify") == []
     assert await world.store.take_waiting(5) is None  # not again on the same head
+
+
+async def test_a_failed_lens_stops_the_command_of_another_lens(world: World) -> None:
+    pid = world.tmp / "pid"
+    calls: list[asyncio.Task[str]] = []
+
+    async def reviews(ask: Ask) -> EngineTurn | None:
+        if lens_of(ask) == "correctness":
+            assert ask.run is not None
+            text = f"echo x > new; echo x >> README.md; sleep 60 & echo $! > {pid}; wait\n"
+            files = [{"path": "tests/wait.sh", "text": text}]
+            call = asyncio.ensure_future(ask.run(command="sh tests/wait.sh", files=files))
+            calls.append(call)
+            await asyncio.shield(call)  # an engine can shield the tool from the cancel
+        if lens_of(ask) in ("spec", ""):  # `spec` and its retries
+            await started(pid)
+            return EngineTurn(False, None, None, {"input_tokens": 5})
+        return None
+
+    world.engine.reviews[W1] = reviews
+    run = await world.take()
+    after = await world.drive(run)
+    assert run.head_sha is not None
+    assert at_head(world.job.workspaces, run, run.head_sha)  # and no marker
+    assert gone(int(pid.read_text()))
+    assert (after.state, after.pr_review_sha) == ("pr_open", None)
+    [failed] = await world.events("failed")
+    assert failed["reason"] == "The spec lens gave no answer: no structured output"
+    await asyncio.wait(calls)
+    assert calls[0].cancelled()
+
+
+async def test_two_lenses_run_one_after_the_other(world: World) -> None:
+    both = asyncio.Barrier(2)
+    log = world.tmp / "log"
+    seen: dict[str, str] = {}
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if (name := lens_of(ask)) in ("correctness", "spec"):
+            assert ask.run is not None
+            text = f"echo start {name} >> {log}; sleep 0.5; ls tests/*.sh; echo end {name} >> {log}"
+            await both.wait()
+            seen[name] = await ask.run(
+                command=f"sh tests/{name}.sh", files=[{"path": f"tests/{name}.sh", "text": text}]
+            )
+        return None
+
+    world.engine.reviews[W1] = reviews
+    run = await world.take()
+    after = await world.drive(run)
+    assert (after.state, after.pr_review_sha) == ("pr_open", run.head_sha)
+    # each session counts its own runs, and sees only its own file
+    assert seen == {n: f"run 1: exit 0\ntests/{n}.sh" for n in ("correctness", "spec")}
+    lines = log.read_text().splitlines()
+    first, second = lines[0].split()[1], lines[2].split()[1]
+    assert lines == [f"start {first}", f"end {first}", f"start {second}", f"end {second}"]
+
+
+async def test_the_verifier_gets_the_proof_and_the_kept_finding_has_both(world: World) -> None:
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "verify":
+            [(id_, _)] = _IDS.findall(ask.prompt)
+            entry = {"id": id_, "decision": "drop", "severity": "nit", "reason": "I doubt it",
+                     "proof_wrong": None}  # fmt: skip
+            return {"entries": [entry], "duplicates": []}
+        if lens_of(ask) != "correctness":
+            return None
+        assert ask.run is not None
+        files = [{"path": "tests/repro.sh", "text": "if true; then\n  echo refund 10000\nfi\n"}]
+        await ask.run(command="sh tests/repro.sh", files=files)
+        proof = {"run": 1, "line": "refund 10000", "expected": "at most 5000"}
+        return {"findings": [at(ask, "tests/test_it.py", 1, proof=proof)], "unchecked": []}
+
+    world.engine.reviews[W1] = reviews
+    await world.drive(await world.take())
+    f = (await world.findings())["correctness"]
+    assert (f.state, f.severity, f.detail["verify"]) == ("open", "important", "I doubt it")
+    [verify] = world.asks("verify")
+    [given] = found_in(verify.prompt)
+    assert given["proven_by"] == f.detail["proof"]
+    assert given["proven_by"]["files"][0]["text"].startswith("if true; then\n  echo")
 
 
 async def test_an_owner_push_during_the_review_writes_the_new_head_and_no_finding(

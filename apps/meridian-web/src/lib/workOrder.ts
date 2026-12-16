@@ -95,6 +95,13 @@ export function briefLine(v: WorkOrder): string[] {
   return [...failed, ...older, ...writing];
 }
 
+/** The index of the proof line in the lines of the output, -1 when it is not there. Only the words
+ * count, as in the check of the API. */
+export function proofLineAt(output: string, line: string): number {
+  const words = (s: string) => s.trim().split(/\s+/).join(" ");
+  return output.split("\n").findIndex((l) => words(l) === words(line));
+}
+
 /** "small → standard (haiku, then sonnet)"; one tier: "standard (sonnet)". */
 export function tierLine(v: WorkOrder): string {
   const models = (names: (string | null)[]) => {

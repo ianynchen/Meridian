@@ -273,7 +273,7 @@ def _paths(first: str) -> re.Pattern[str]:
 
 
 _ANY_PATH = _paths(r"(?=[^\s'\"])")
-_LOCAL_PATH = _paths(_LOCAL)
+_LOCAL_PATH = _paths(rf"/*{_LOCAL}")  # also `file:///Users/…`
 
 
 def clean(text: str, hide: Sequence[str], *, limit: int | None = 300, prose: bool = False) -> str:

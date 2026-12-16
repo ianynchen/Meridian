@@ -192,6 +192,8 @@ class FindingView:
     scenario: str
     open: bool
     history: tuple[HistoryView, ...]
+    proof: object  # of `Runs.check`; None: not proven by a run
+    proof_refused: object  # the reason that a given proof did not pass the check
 
 
 @dataclass(frozen=True)
@@ -464,6 +466,7 @@ class DevelopmentService:
                     f.id, f.stage, f.severity, f.source, f.state, f.path, f.line, f.quote,
                     f.scenario, f.state in FOR_OWNER,
                     tuple(HistoryView(e.at, e.actor, e.kind, e.sha, history_text(e)) for e in history(f, events)),
+                    f.detail.get("proof"), f.detail.get("proof_refused"),
                 )
                 for f in shown
             ),
@@ -782,7 +785,7 @@ class DevelopmentService:
             try:
                 await self._job.workspaces.restore_left()
             except Exception:  # a failed repair must not stop the start
-                logger.exception("the clones left on the old code were not repaired")
+                logger.exception("the clones that a hard stop left were not repaired")
         self._fill_soon()
         self._poll = asyncio.create_task(self._polling())
 

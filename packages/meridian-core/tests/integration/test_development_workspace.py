@@ -1,6 +1,8 @@
 """The clones of the development runs, with real git in a temporary folder (no database)."""
 
 import asyncio
+import json
+import logging
 import os
 import shutil
 import subprocess
@@ -10,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import anyio
 import pytest
 
 from meridian.application.development.ports import DevRunRow
@@ -1278,3 +1281,290 @@ async def test_old_code_puts_back_a_rename_of_only_the_letter_case(
         pytest.skip("this disk keeps the case of names")
     _, inside, at_base = await old_tree_of(ws, origin, {"Foo.py": "f\n"}, {"foo.py": "f\n"})
     assert inside == at_base
+
+
+# -- the clone for one command, with new files (scratch)
+
+
+async def scratch_run(ws: Workspaces, origin: Path) -> tuple[DevRunRow, str, Path]:
+    """A clone at a head that holds a tracked file, a tracked test folder and two ignore rules."""
+    repo = make_repo(origin)
+    run = make_run(repo)
+    await ws.prepare(run, repo)
+    clone = ws.folder(run.id).repo
+    (clone / "tests").mkdir()
+    (clone / "tests/t_a.py").write_text("t\n")
+    head = commit(clone, ".gitignore", "node_modules/\nbuild/\n", "head")
+    return run, head, clone
+
+
+def marker(ws: Workspaces, run: DevRunRow) -> Path:
+    return ws.folder(run.id).root / ".meridian-old-code"
+
+
+def later(seconds: float = 30) -> float:
+    return asyncio.get_running_loop().time() + seconds
+
+
+async def test_scratch_gives_the_head_with_the_new_files_and_takes_them_away(
+    ws: Workspaces, origin: Path
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    (clone / "node_modules").mkdir()
+    (clone / "node_modules/x").write_text("dep\n")
+    at_head = tree(clone)
+    (clone / "a.txt").write_text("dirty\n")
+    (clone / "untracked.txt").write_text("u\n")
+    files = [("tests/new/test_x.py", "x\n"), ("build/x.py", "b\n")]
+    async with ws.scratch(run, head, files, wait=later()):
+        assert tree(clone) == {**at_head, "tests/new/test_x.py": "x\n", "build/x.py": "b\n"}
+        assert marker(ws, run).is_file()
+    assert tree(clone) == at_head
+    assert not (clone / "tests/new").exists()
+    assert not (clone / "build").exists()
+    assert (clone / "node_modules/x").read_text() == "dep\n"
+    assert not marker(ws, run).exists()
+    assert sh(clone, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("how", ["error", "cancel", "mess"])
+async def test_scratch_is_clean_after_each_end(ws: Workspaces, origin: Path, how: str) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    at_head = tree(clone)
+    entered = asyncio.Event()
+
+    async def inside() -> None:
+        async with ws.scratch(run, head, [("tests/new/test_x.py", "x\n")], wait=later()):
+            if how == "mess":  # a command that changes a tracked file and adds another file
+                (clone / "a.txt").write_text("changed\n")
+                (clone / "junk.txt").write_text("j\n")
+            entered.set()
+            if how == "cancel":
+                await asyncio.Event().wait()
+            raise RuntimeError("boom")
+
+    task = asyncio.create_task(inside())
+    if how == "cancel":
+        await asyncio.wait_for(entered.wait(), 30)
+        task.cancel()
+    with pytest.raises(asyncio.CancelledError if how == "cancel" else RuntimeError):
+        await task
+    assert tree(clone) == at_head
+    assert not (clone / "tests/new").exists()
+    assert sh(clone, "status", "--porcelain") == ""
+    assert sh(clone, "rev-parse", "HEAD") == head
+    assert not marker(ws, run).exists()
+
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("/etc/x", "is not a path inside the repository"),
+        ("../x", "is not a path inside the repository"),
+        (".git/hooks/x", "is not a path inside the repository"),
+        ("tests/.git/x", "is not a path inside the repository"),
+        ("", "is not a path inside the repository"),
+        ("a.txt", "exists: give the path of a new file"),
+        ("tests/t_a.py", "exists: give the path of a new file"),
+        ("link/x.py", "goes through a link"),
+    ],
+)
+async def test_scratch_refuses_a_path(
+    ws: Workspaces, origin: Path, tmp_path: Path, path: str, text: str
+) -> None:
+    run, _, clone = await scratch_run(ws, origin)
+    (tmp_path / "outside").mkdir()
+    (clone / "link").symlink_to(tmp_path / "outside")  # a link that the head holds
+    head = commit(clone, "tests/t_b.py", "t\n", "link")
+    at_head = tree(clone)
+    with pytest.raises(ValueError) as refused:
+        async with ws.scratch(run, head, [("tests/ok.py", "ok\n"), (path, "x\n")], wait=later()):
+            raise AssertionError("never")
+    assert str(refused.value) == f"{path} {text}"
+    assert not marker(ws, run).exists()
+    assert not (clone / "tests/ok.py").exists()
+    assert tree(clone) == at_head
+    assert sh(clone, "status", "--porcelain") == ""
+    assert sh(clone, "rev-parse", "HEAD") == head
+    assert list((tmp_path / "outside").iterdir()) == []
+
+
+async def test_scratch_never_removes_a_file_through_a_link(
+    ws: Workspaces, origin: Path, tmp_path: Path
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x.py").write_text("keep\n")
+    async with ws.scratch(run, head, [("build/x.py", "b\n")], wait=later()):
+        shutil.rmtree(clone / "build")
+        (clone / "build").symlink_to(outside)  # the command swaps the folder for a link
+    assert (outside / "x.py").read_text() == "keep\n"
+    assert not marker(ws, run).exists()
+
+
+async def test_scratch_never_removes_a_file_that_a_link_sends_into_the_clone(
+    ws: Workspaces, origin: Path
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    async with ws.scratch(run, head, [("build/t_a.py", "b\n")], wait=later()):
+        shutil.rmtree(clone / "build")
+        (clone / "build").symlink_to(clone / "tests")  # the own name now reaches a tracked file
+    assert (clone / "tests/t_a.py").read_text() == "t\n"
+    assert sh(clone, "status", "--porcelain") == ""
+
+
+async def test_two_scratches_of_one_clone_wait_for_each_other(ws: Workspaces, origin: Path) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    other = make_run(make_repo(origin))
+    await ws.prepare(other, make_repo(origin))
+    other_head = await ws.head(other)
+    first_in, first_out, seen = asyncio.Event(), asyncio.Event(), []
+
+    async def first() -> None:
+        async with ws.scratch(run, head, [("tests/one.py", "1\n")], wait=later()):
+            first_in.set()
+            await first_out.wait()
+
+    async def second() -> None:
+        async with ws.scratch(run, head, [("tests/two.py", "2\n")], wait=later()):
+            seen.append(sorted(p.name for p in (clone / "tests").iterdir()))
+
+    t1 = asyncio.create_task(first())
+    await asyncio.wait_for(first_in.wait(), 30)
+    t2 = asyncio.create_task(second())
+    await asyncio.sleep(0.2)
+    assert not t2.done()  # waits for the first
+    async with ws.scratch(other, other_head, [], wait=later()):  # another run does not wait
+        pass
+    with pytest.raises(TimeoutError):  # a wait that passes leaves the first one alone
+        async with ws.scratch(run, head, [], wait=asyncio.get_running_loop().time() + 0.1):
+            raise AssertionError("never")
+    assert (clone / "tests/one.py").exists()
+    first_out.set()
+    await asyncio.gather(t1, t2)
+    assert seen == [["t_a.py", "two.py"]]  # no file of the first
+    assert tree(clone)["tests/t_a.py"] == "t\n"
+    assert not (clone / "tests/two.py").exists()
+
+
+async def test_a_hard_stop_in_scratch_is_repaired(ws: Workspaces, origin: Path) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    at_head = tree(clone)
+    cm = ws.scratch(run, head, [("tests/new/test_x.py", "x\n")], wait=later())
+    await cm.__aenter__()  # the process dies here: the context manager never leaves
+    (clone / "a.txt").write_text("changed\n")
+    assert await Workspaces(ws._work_dir).restore_left() == 1
+    assert tree(clone) == at_head
+    assert sh(clone, "status", "--porcelain") == ""
+    assert not marker(ws, run).exists()
+
+
+async def test_a_merge_in_progress_ends_in_scratch(ws: Workspaces, origin: Path) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    sh(clone, "checkout", "-q", "-b", "other")
+    other = commit(clone, "a.txt", "other\n", "other")
+    sh(clone, "checkout", "-q", "meridian/w1")
+    head = commit(clone, "a.txt", "mine\n", "mine")
+    with pytest.raises(subprocess.CalledProcessError):
+        sh(clone, "merge", "--no-edit", other)  # a conflict: the merge stays in progress
+    assert await ws.merging(run)
+    async with ws.scratch(run, head, [], wait=later()):
+        assert (clone / "a.txt").read_text() == "mine\n"  # no conflict marker
+        assert not await ws.merging(run)
+    assert not await ws.merging(run)
+    assert await ws.head(run) == head
+    assert sh(clone, "status", "--porcelain") == ""
+
+
+async def test_srt_settings_deny_writing_git_only_when_asked(
+    ws: Workspaces, origin: Path, tmp_path: Path
+) -> None:
+    run, _, clone = await scratch_run(ws, origin)
+    for flag, deny in ((False, []), (True, [str(clone / ".git")])):
+        into = tmp_path / f"srt-{flag}"
+        into.mkdir()
+        path = ws.srt_settings(
+            run, into, allowed_domains=[], local_binding=False, git_read_only=flag
+        )
+        assert json.loads(path.read_text())["filesystem"]["denyWrite"] == deny
+
+
+def slow_git(ws: Workspaces, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each git step takes a while: a cancel can land in the middle of the clean-up."""
+    real = ws._git
+
+    async def git(cwd: Path | None, *args: str, **kwargs: Any) -> str:
+        await asyncio.sleep(0.05)
+        return await real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(ws, "_git", git)
+
+
+async def test_scratch_is_clean_after_cancels_in_the_clean_up_too(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    at_head = tree(clone)
+    entered = asyncio.Event()
+
+    async def inside() -> None:
+        async with ws.scratch(run, head, [("tests/new/x.py", "x\n")], wait=later()):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(inside())
+    await asyncio.wait_for(entered.wait(), 30)
+    slow_git(ws, monkeypatch)
+    for _ in range(3):  # one in the body, two in the clean-up
+        task.cancel()
+        await asyncio.sleep(0.005)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert tree(clone) == at_head
+    assert not (clone / "tests/new").exists()
+    assert not marker(ws, run).exists()
+    assert sh(clone, "status", "--porcelain") == ""
+
+
+async def test_scratch_is_clean_after_an_anyio_scope_ends_it(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    at_head = tree(clone)
+    slow_git(ws, monkeypatch)
+    with anyio.move_on_after(0.3) as scope:  # anyio sends its cancel again and again
+        async with ws.scratch(run, head, [("tests/new/x.py", "x\n")], wait=later()):
+            await asyncio.Event().wait()
+    assert scope.cancelled_caught
+    assert tree(clone) == at_head
+    assert not (clone / "tests/new").exists()
+    assert not marker(ws, run).exists()
+
+
+async def test_scratch_removes_a_folder_when_a_write_fails(ws: Workspaces, origin: Path) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    at_head = tree(clone)
+    with pytest.raises(OSError):  # `build/a` is a file when `build/a/b` needs a folder
+        async with ws.scratch(run, head, [("build/a", "a\n"), ("build/a/b", "b\n")], wait=later()):
+            raise AssertionError("never")
+    assert tree(clone) == at_head
+    assert not (clone / "build").exists()  # git ignores it: only the clean-up removes it
+    assert not marker(ws, run).exists()
+
+
+async def test_scratch_logs_a_file_that_it_cannot_remove_and_goes_on(
+    ws: Workspaces, origin: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    run, head, clone = await scratch_run(ws, origin)
+    files = [("tests/y.py", "y\n"), ("build/x.py", "x\n")]
+    try:
+        with caplog.at_level(logging.WARNING):
+            async with ws.scratch(run, head, files, wait=later()):
+                (clone / "build").chmod(0o500)  # the command makes the folder read only
+        assert (clone / "build/x.py").exists()
+        assert "build/x.py" in caplog.text
+        assert not (clone / "tests/y.py").exists()  # the next path is still removed
+        assert not marker(ws, run).exists()
+    finally:
+        (clone / "build").chmod(0o700)

@@ -5,7 +5,7 @@ poll): the weakened checks of a range of the clone and the record of the fix ans
 
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from fnmatch import fnmatch
 from typing import Literal
@@ -170,6 +170,17 @@ def check_quotes(
     return kept, dropped
 
 
+def take_proof(kept: NewFinding, others: Iterable[NewFinding]) -> NewFinding:
+    """`kept`, with the proof of the first proven one of its duplicates when it has none."""
+    if "proof" in kept.detail:
+        return kept
+    proof = next((f.detail["proof"] for f in others if "proof" in f.detail), None)
+    if proof is None:
+        return kept
+    detail = {k: v for k, v in kept.detail.items() if k != "proof_refused"}
+    return replace(kept, detail={**detail, "proof": proof})
+
+
 def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
     out: dict[tuple[str | None, int | None, str], NewFinding] = {}
     for f in findings:
@@ -179,8 +190,9 @@ def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:
         key = (f.path, f.line, f.source.split(":")[0])
         if (first := out.get(key)) is None:
             out[key] = f
-        elif f.why:
-            out[key] = replace(first, why="\n".join(x for x in (first.why, f.why) if x))
+        else:
+            why = "\n".join(x for x in (first.why, f.why) if x)
+            out[key] = take_proof(replace(first, why=why), [f])
     return list(out.values())
 
 

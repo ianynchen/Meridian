@@ -147,6 +147,19 @@ def test_clean_prose_keeps_an_api_path() -> None:
     assert clean("feat: add /orders route", [ROOT], prose=True) == "feat: add /orders route"
 
 
+@pytest.mark.parametrize(
+    ("text", "out"),
+    [
+        ("open file:///Users/bob/x", "open file:<path>"),
+        ("cat //Users/bob/x", "cat <path>"),
+        ("GET //orders/7", "GET //orders/7"),
+        ("GET http://data/orders", "GET http://data/orders"),
+    ],
+)
+def test_clean_prose_hides_a_local_path_after_more_slashes(text: str, out: str) -> None:
+    assert clean(text, [ROOT], prose=True) == out
+
+
 def test_each_problem_of_a_fix_answer() -> None:
     def ask(*entries: dict[str, str], state: CloneState = GOOD) -> list[str]:
         return fix_problems(

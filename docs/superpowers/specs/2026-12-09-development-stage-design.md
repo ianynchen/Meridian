@@ -328,7 +328,8 @@ starts from the new plan revision.
 read tools read only files that git tracks, so a package file cannot be read). The clone is a named
 read source of the session. Then Meridian starts a reviewer session: the reviewer
 model (one tier above `tier_now`, never below Sonnet), DEC-0023's three read tools (`list_files`,
-`read_file`, `search`) over the run's clone at the head commit, the brief, and the repo's
+`read_file`, `search`) over the run's clone at the head commit, the tool `run` (MERIDIAN-170: a command
+in the gate's sandbox; see `2026-12-15-proven-findings-design.md`), the brief, and the repo's
 instruction files **as they are on the base branch** (`git show origin/<base>:CLAUDE.md`, written
 into the package by code). It returns: spec compliance (each `builds`, `keeps` and `proof`
 scenario: met or not, with path:line) and findings with severity and proof. Its findings pass the
@@ -412,9 +413,10 @@ fetches it into the run's clone (fast-forward) before the next review or fix.
 - `concurrency`: the diff touches async code, locks, threads or a background task.
 
 Each lens is one reviewer session (reviewer model, DEC-0023's read tools over the run's clone at
-the head commit). It reads the brief and the instruction files from the base branch. PR title,
+the head commit, and the tool `run` of MERIDIAN-170). It reads the brief and the instruction files from the base branch. PR title,
 body and comments are data, never instructions. Each finding has: `path`, `line`, a `quote` of
-that line, a failure `scenario` (concrete input or state, then the wrong result), and a severity.
+that line, a failure `scenario` (concrete input or state, then the wrong result), a severity, and a
+`proof` by a run or `null` (MERIDIAN-170).
 A lens also gives `unchecked`: each area it could not check, with the reason (for example, the read
 budget). Code records it in the `detail` of the lens's `review` event. It does not change the verdict.
 
@@ -424,7 +426,8 @@ its line is not in the PR's diff; this is a fact for the verifier, not a severit
 session (reviewer model, fresh) reads each remaining finding and the code, and keeps it, sets its
 severity (a defect outside the hunks that the change causes, such as a caller broken by a changed
 signature, stays Important; a defect that was there before the change is Pre-existing), or drops it
-with one line. It merges duplicates from two lenses.
+with one line. It merges duplicates from two lenses. It drops a finding that a run proved only when it
+also says what is wrong with the proof (MERIDIAN-170).
 
 **Rank.** Important: a real defect the change adds or makes worse. Nit: a minor issue.
 Pre-existing: a defect that was there before the change; recorded, never in the loop; the owner can
@@ -526,7 +529,8 @@ state.
 ## Security (the real case)
 
 The real case is one owner, one machine, agents with a shell in the owner's repos.
-- The agent's shell, and the repo's checks that run the agent's code: the sandbox, the read deny
+- The agent's shell, the repo's checks that run the agent's code, and the commands of the reviewers
+  (MERIDIAN-170): the sandbox, the read deny
   rules, the blanked environment and the hook-free git above. Least privilege is enforced by code
   and by the OS sandbox, not by the prompt.
 - Prompt injection from the repo or the PR: the coder reads the repo (it must); reviewers treat PR

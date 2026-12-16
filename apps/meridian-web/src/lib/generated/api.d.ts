@@ -2021,6 +2021,31 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ProofFileOut */
+        ProofFileOut: {
+            /** Path */
+            path: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * ProofOut
+         * @description The run that proves a finding. The command and the files are exact.
+         */
+        ProofOut: {
+            /** Command */
+            command: string;
+            /** Exit */
+            exit: number | null;
+            /** Expected */
+            expected: string;
+            /** Files */
+            files: components["schemas"]["ProofFileOut"][];
+            /** Line */
+            line: string;
+            /** Output */
+            output: string;
+        };
         /** QueueEntryOut */
         QueueEntryOut: {
             /** Component */
@@ -2883,6 +2908,9 @@ export interface components {
             open: boolean;
             /** Path */
             path: string | null;
+            proof: components["schemas"]["ProofOut"] | null;
+            /** Proof Refused */
+            proof_refused: string | null;
             /** Quote */
             quote: string | null;
             /** Scenario */

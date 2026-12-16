@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 
@@ -126,6 +127,21 @@ def test_merge_same_keeps_one_per_place_and_source_class() -> None:
     c = NewFinding("weakened-check", "important", "s3", path="a.py", line=1)
     [m1, m2] = merge_same([a, b, c])
     assert m1.scenario == "s1" and m1.why == "w1\nw2" and m2 is c
+
+
+@pytest.mark.parametrize("why", ["w2", ""])
+def test_the_kept_duplicate_takes_the_proof(why: str) -> None:
+    first = NewFinding(
+        "reviewer", "nit", "s1", why="w1", path="a.py", line=1, detail={"proof_refused": "no run 2"}
+    )
+    proven = replace(first, severity="important", scenario="s2", why=why, detail={"proof": "P2"})
+    third = replace(proven, detail={"proof": "P3"})
+    [m] = merge_same([first, proven, third])
+    assert (m.severity, m.scenario, m.detail) == ("nit", "s1", {"proof": "P2"})
+    [own] = merge_same([third, proven])
+    assert own.detail == {"proof": "P3"}
+    [plain] = merge_same([first, replace(first, detail={})])
+    assert plain.detail == {"proof_refused": "no run 2"}
 
 
 def test_a_quote_that_is_only_part_of_the_line_is_dropped() -> None:

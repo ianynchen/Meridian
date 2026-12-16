@@ -4,42 +4,30 @@ the agent's sandbox profile. Then Meridian's code runs gitleaks, the dependency 
 sandbox, on files only and with no credentials. A failure is an Important finding; an audit or
 semgrep result that is also at the base is `pre_existing`."""
 
-import asyncio
 import json
 import os
-import re
-import shutil
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
-from meridian.application.assistants.workspace import ENV_ALLOW
 from meridian.application.development.coding import hide_of
 from meridian.application.development.ports import DevRunRow, NewFinding
 from meridian.application.development.redproof import ProofTest, red_proof
-from meridian.application.development.report import clean
+from meridian.application.development.sandbox import (
+    GateUnavailable as GateUnavailable,  # noqa: PLC0414 (the callers of the gate import it here)
+)
+from meridian.application.development.sandbox import call, clean_output, exe, shell
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.workspace import RunFolder, Workspaces
-from meridian.application.systems.git import _kill
 
-_TAIL = 40
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
-_USERINFO = re.compile(r"://[^/@\s]+@")
-#: The other forms of the sandbox proxy's password in a command's environment.
-_PROXY_SECRET = re.compile(r"(_PROXY_PASSWORD=|Proxy-Authorization: Basic )\S+")
 _LOCKS = ("uv.lock", "package-lock.json")
 _NO_LOCK = "dependency audit: skipped (no uv.lock or package-lock.json)"
-_LATE = "The gate reached the time limit of the run."
 
 type Keyed = list[tuple[object, NewFinding]]  # a key that is the same at the base, and the finding
-
-
-class GateUnavailable(Exception):
-    """A gate tool is not installed. The agent cannot fix that: the run fails."""
 
 
 @dataclass(frozen=True)
@@ -48,54 +36,12 @@ class GateResult:
     notes: list[str]
 
 
-def _exe(name: str) -> str:
-    path = shutil.which(name)
-    if path is None:
-        raise GateUnavailable(f"The gate needs {name}: install it (see the RUNBOOK)")
-    return path
-
-
-def _clean(text: str, hide: Sequence[str]) -> str:
-    """Each line cleaned; a `user:password@` (the sandbox proxy's) shows as `<hidden>@`."""
-    # clean() removes a whole `user:password@`; an empty one passes it and gets the mark after
-    text = _PROXY_SECRET.sub(r"\1<hidden>", text)
-    lines = (clean(_USERINFO.sub("://@", x), hide, limit=None) for x in text.splitlines())
-    return "\n".join(x.replace("://@", "://<hidden>@") for x in lines)
-
-
 def _regular(path: Path) -> bool:
     return path.is_file() and not path.is_symlink()
 
 
-async def _call(
-    argv: Sequence[str], *, cwd: Path, env: dict[str, str], deadline: float, merge: bool = False
-) -> tuple[int, str, str]:
-    """The exit code, the output and the errors. The whole process group is killed at the end,
-    also after a timeout or a cancel: no sandboxed process stays behind."""
-    left = deadline - asyncio.get_running_loop().time()
-    if left <= 0:
-        raise TimeoutError(_LATE)
-    process = await asyncio.create_subprocess_exec(
-        *argv,
-        cwd=cwd,
-        env=env,
-        start_new_session=True,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT if merge else asyncio.subprocess.PIPE,
-    )
-    try:
-        out, err = await asyncio.wait_for(process.communicate(), left)
-    except TimeoutError:
-        raise TimeoutError(_LATE) from None
-    finally:
-        await _kill(process)  # also after a normal exit: a background child of a check
-    text = out.decode("utf-8", "replace")
-    return process.returncode or 0, text, (err or b"").decode("utf-8", "replace")
-
-
 def _failed(tool: str, code: int, err: str, hide: Sequence[str]) -> RuntimeError:
-    lines = [x for x in _clean(err, hide).splitlines() if x.strip()]
+    lines = [x for x in clean_output(err, hide).splitlines() if x.strip()]
     return RuntimeError(f"{tool} failed (exit {code}): {lines[-1] if lines else 'no message'}")
 
 
@@ -121,34 +67,24 @@ class _Gate:
         self.env = {k: os.environ[k] for k in _OUTSIDE_ENV if k in os.environ}
 
     async def call(self, argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
-        return await _call(argv, cwd=cwd, env=self.env, deadline=self.deadline)
+        return await call(argv, cwd=cwd, env=self.env, deadline=self.deadline)
 
     async def shell(self, command: str, settings: Path, deadline: float) -> tuple[int, str]:
-        """The exit code of a command in the sandbox, and the cleaned last lines of its output."""
-        env = {k: v for k, v in os.environ.items() if any(fnmatchcase(k, p) for p in ENV_ALLOW)}
-        java = self.folder.env["CLAUDE_ENV_FILE"]  # Gradle and Maven get the sandbox's proxy
-        argv = [
-            self.tools["srt"],
-            "--settings",
-            str(settings),
-            "sh",
-            "-c",
-            f'. "{java}"; {command}',
-        ]
-        code, out, _ = await _call(
-            argv,
-            cwd=self.folder.repo,
-            env=env | self.folder.env,
+        return await shell(
+            command,
+            srt=self.tools["srt"],
+            settings=settings,
+            folder=self.folder,
+            hide=self.hide,
             deadline=deadline,
-            merge=True,
+            lines=40,
         )
-        return code, _clean("\n".join(out.splitlines()[-_TAIL:]), self.hide)
 
     async def check(self, command: str, settings: Path) -> NewFinding | None:
         code, tail = await self.shell(command, settings, self.deadline)
         if not code:
             return None
-        failed = _clean(f"`{command}` failed (exit {code}):", self.hide)
+        failed = clean_output(f"`{command}` failed (exit {code}):", self.hide)
         return NewFinding("gate:check", "important", f"{failed}\n{tail}".rstrip("\n"))
 
     async def gitleaks(self, base: str, head: str) -> list[NewFinding]:
@@ -158,7 +94,7 @@ class _Gate:
             report, config = Path(tmp) / "gitleaks.json", Path(tmp) / "gitleaks.toml"
             # Meridian's own config: a `.gitleaks.toml` that the agent commits is never read
             config.write_text("[extend]\nuseDefault = true\n")
-            code, _, err = await _call(
+            code, _, err = await call(
                 [self.tools["gitleaks"], "git", "--no-banner", "--redact", "--config", str(config),
                  "--report-format", "json", "--report-path", str(report), "--log-opts",
                  f"{base}..{head}", tmp],
@@ -177,7 +113,7 @@ class _Gate:
     def leak(self, x: dict[str, Any]) -> str:
         """Never the secret (planning ruling): the rule, the place and the commit."""
         text = f"gitleaks {x['RuleID']} in {x['File']}:{x['StartLine']} (commit {x['Commit'][:7]})"
-        return _clean(text, self.hide)
+        return clean_output(text, self.hide)
 
     async def scans(self, tree: Path, paths: Sequence[str], ref: str) -> Keyed:
         """The audit of each lock file and semgrep on `paths`, in `tree` (a checkout of `ref`)."""
@@ -192,7 +128,7 @@ class _Gate:
         return found
 
     def audit(self, scenario: str) -> tuple[object, NewFinding]:
-        return scenario, NewFinding("gate:audit", "important", _clean(scenario, self.hide))
+        return scenario, NewFinding("gate:audit", "important", clean_output(scenario, self.hide))
 
     async def pip_audit(self, tree: Path) -> Keyed:
         code, out, err = await self.call(
@@ -258,7 +194,7 @@ class _Gate:
             quote = texts[path][line - 1] if 0 < line <= len(texts[path]) else None
             message = result.get("extra", {}).get("message", "")
             finding = NewFinding(
-                "gate:semgrep", "important", _clean(f"semgrep {rule}: {message}", self.hide),
+                "gate:semgrep", "important", clean_output(f"semgrep {rule}: {message}", self.hide),
                 path=path, line=line, quote=quote,
             )  # fmt: skip
             found.append(((rule, path, (quote or "").strip()), finding))
@@ -287,12 +223,12 @@ async def run_gate(
         raise RuntimeError("The run has no base commit.")
     commands = [c for c in (check_command, *plan_checks) if c.strip()]
     sandbox = bool(commands or tests)
-    tools = {n: _exe(n) for n in (*(["srt"] if sandbox else []), "gitleaks", "semgrep")}
+    tools = {n: exe(n) for n in (*(["srt"] if sandbox else []), "gitleaks", "semgrep")}
     locks = [n for n in _LOCKS if await workspaces.text_at(run, head, n) is not None]
     if "uv.lock" in locks:
-        tools |= {n: _exe(n) for n in ("uv", "pip-audit")}
+        tools |= {n: exe(n) for n in ("uv", "pip-audit")}
     if "package-lock.json" in locks:
-        tools["npm"] = _exe("npm")
+        tools["npm"] = exe("npm")
     gate = _Gate(run, folder, workspaces, tools, deadline)
 
     findings: list[NewFinding] = []

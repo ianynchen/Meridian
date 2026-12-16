@@ -52,8 +52,9 @@ variables in front). The default model is `claude-haiku-5-5`. To use another one
 | A8 | `test_design_live.py` (2 tests) | A design run realizes every REQ and gives at least one component. A details run gives delta entries with `driven_by` and `review-only`, and the Sextant finding. | 2100 s each |
 | A9 | `test_decisions_live.py` | A decisions run on a ratified TDD records one `waiting` decision for the chosen option and one for each decided design decision in Binnacle, each with three evidence refs. | 2100 s |
 | A10 | `test_low_level_design_live.py` | Low-level design rounds on one component of a ratified TDD succeed. Between rounds the test replies to each question with its recommended option and accepts the list of the agent's calls; it stops when Design Summary has an item or after 4 rounds. The low-level TDD then has a Design Summary, an Internal Structure item, Integration Scenarios, no `pending` Design Decision, a `contract-details` item for `CON-ACME-01` and an Architecture Delta entry with `parent_entry` `DELTA-ACME-001`. The Parent TDD link is unchanged. | 3600 s |
+| A11 | `test_proven_findings_live.py` (2 tests) | A reviewer proves a planted bug with a run, the coding agent fixes it, and the PR opens with no file of the proof. A PR review keeps a finding with a proof, and the clone is at its head. They use Sonnet and Opus, also with another `MERIDIAN_LIVE_MODEL`. | 3600 s each |
 
-- [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8 — [ ] A9 — [ ] A10
+- [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8 — [ ] A9 — [ ] A10 — [ ] A11
 
 A pass is `N passed` with no `skipped`. When you see `skipped`, the flag
 `MERIDIAN_RUN_AGENT_LIVE=1` is missing.

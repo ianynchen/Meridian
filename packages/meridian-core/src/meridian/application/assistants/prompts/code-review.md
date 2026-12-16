@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a review before the pull request. It gives the sources, the brief, the coder's run report, the instruction files from the base branch, the findings that code raised, and the review package.
-version: 1
-updated: 2026-12-09
-hash: b972c7c3493d
+version: 2
+updated: 2026-12-15
+hash: 559d830a67ed
 ---
 # The sources
 
@@ -48,5 +48,5 @@ $package
 # What to do
 
 Review the change: first spec compliance, then quality. Give `spec`, one entry for each
-`builds`, `keeps` and `proof` item of the brief, and `findings`, each with its proof. An empty
-`findings` list is a valid answer.
+`builds`, `keeps` and `proof` item of the brief, and `findings`, each with its evidence
+and its `proof` (a run, or `null`). An empty `findings` list is a valid answer.

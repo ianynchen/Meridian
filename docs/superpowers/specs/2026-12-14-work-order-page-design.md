@@ -142,7 +142,8 @@ widths before "done" (MERIDIAN rule for every portal page).
 
 ## Security (the real case)
 
-- The brief turn has the read tools only (no shell, no write), as the lenses.
+- The brief turn has the read tools only (no shell, no write). It judges nothing, so it does not get the
+  tool `run` that the lenses have (MERIDIAN-170).
 - Every model text and every event detail is cleaned with the hide list before it is stored;
   the API sends only stored, cleaned text.
 - The page renders text as text (no HTML from the model or the repo).

@@ -1,8 +1,8 @@
 ---
 description: The prompt of the answer to a dispute of a red proof finding, under the system prompt of the code-review verb. The reviewer decides, once, if the scenario held before the change by intent of the brief (a refactor), or if the command did not test the code before the change and cannot.
-version: 2
+version: 3
 updated: 2026-12-15
-hash: eea503b53dbc
+hash: 02445706eb16
 ---
 # A dispute of a red proof finding
 
@@ -78,10 +78,13 @@ $dispute
 
    Name the words of the brief in `reason`.
 5. Give `accept` for case B when all four are true:
-   - The command selects the test at the head. You cannot run it: compare its filter with the file,
-     the module and the name of the test. A filter that matches no test is a wrong command.
-   - The output shows that no test ran, or the diff shows that the file of the test also holds the
-     new code. (Meridian keeps the files of the tests at the new version.)
+   - The command selects the test at the head. Run it there. This is the one command that you do
+     not write yourself: Meridian ran it in this sandbox before. When its output does not show
+     that the test ran, compare its filter with the file, the module and the name of the test. A
+     filter that matches no test is a wrong command.
+   - The output shows that no test ran on the code before the change, which you cannot run,
+     or the diff shows that the file of the test also holds the new code.
+     (Meridian keeps the files of the tests at the new version.)
    - The test checks the scenario. It runs the code that the change adds and compares the result with
      what the scenario states, so it would fail without that code.
    - No small correction gives the proof. A small correction is an option of the test tool that

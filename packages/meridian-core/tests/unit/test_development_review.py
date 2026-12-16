@@ -1,21 +1,26 @@
+import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 
-from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.budget import Limits, ReadBudget
 from meridian.application.assistants.engine import EngineTool, EngineTurn
 from meridian.application.assistants.prompts import (
     code_fix_prompt,
     code_fresh_prompt,
     code_review_prompt,
     code_review_system,
+    code_system,
     dispute_answer_prompt,
     dispute_red_proof_prompt,
     pr_lens,
     pr_review_system,
     re_review_prompt,
     review_brief_system,
+    verify_prompt,
+    verify_system,
 )
 from meridian.application.assistants.sources import SourceReads
 from meridian.application.development.ports import RED_PROOF, FindingRow, NewFinding
@@ -31,27 +36,49 @@ from meridian.application.development.review import (
     findings_text,
     spec_findings,
 )
+from meridian.application.development.runs import Runs, _Done
+
+
+class _Runs(Runs):
+    """The runs of a session that ran one command; `log` gets the close."""
+
+    def __init__(self, log: list[str], error: Exception | None = None) -> None:
+        super().__init__(
+            None, None, "abc123", allowed_domains=(), hide=(), budget=ReadBudget()  # type: ignore[arg-type]
+        )  # fmt: skip
+        self._done[1] = _Done("python p.py", [], 0, "run 1: exit 0\nrefund 10000")
+        self.log, self.error = log, error
+
+    async def close(self) -> None:
+        self.log.append("runs")
+        if self.error is not None:
+            raise self.error
 
 
 class _Session:
-    def __init__(self, outputs: list[dict[str, object] | None], prompts: list[str]) -> None:
-        self.outputs, self.prompts = outputs, prompts
+    def __init__(
+        self, outputs: list[dict[str, object] | None], prompts: list[str], log: list[str]
+    ) -> None:
+        self.outputs, self.prompts, self.log = outputs, prompts, log
 
     async def turn(self, prompt: str) -> EngineTurn:
         self.prompts.append(prompt)
         out = self.outputs.pop(0)
         return EngineTurn(out is not None, out, None if out else "none", {})
 
-    async def close(self) -> None: ...
+    async def close(self) -> None:
+        self.log.append("session")
 
 
 class _Engine:
     def __init__(self, *outputs: dict[str, object] | None) -> None:
         self.outputs, self.opened, self.prompts = list(outputs), [], []
+        self.log: list[str] = []  # what was closed, in order
+        self.runs_error: Exception | None = None  # what the close of the runs raises
 
     async def open_session(self, **kwargs: object) -> _Session:
         self.opened.append(kwargs)
-        return _Session(self.outputs, self.prompts)
+        return _Session(self.outputs, self.prompts, self.log)
 
 
 def _reviewer(engine: _Engine, tmp_path: Path, attempts: int = 2) -> Reviewer:
@@ -63,6 +90,7 @@ def _reviewer(engine: _Engine, tmp_path: Path, attempts: int = 2) -> Reviewer:
         brief="THE BRIEF",
         instructions="BASE RULES",
         limits=Limits(max_attempts=attempts),
+        runs=lambda: _Runs(engine.log, engine.runs_error),
     )
 
 
@@ -78,8 +106,77 @@ def _row(id: UUID | None = None, **kw: object) -> FindingRow:
 
 _FINDING = {
     "severity": "important", "path": "a.py", "line": 3, "quote": "x = 1",
-    "scenario": "s", "why": "w",
+    "scenario": "s", "why": "w", "proof": None,
 }  # fmt: skip
+_READS = ["list_files", "read_file", "search"]
+_EMPTY: dict[str, dict[str, object]] = {
+    "review": {"spec": [], "findings": []},
+    "re_review": {"verdicts": [], "new": []},
+    "lens": {"findings": [], "unchecked": []},
+    "verify": {"entries": [], "duplicates": []},
+    "answer": {"decision": "keep", "reason": "r"},
+}
+_ASKS: dict[str, Callable[[Reviewer], Awaitable[object]]] = {
+    "review": lambda r: r.review("r", [], "p"),
+    "re_review": lambda r: r.re_review([], "p", "r"),
+    "lens": lambda r: r.lens("data", "p", "t"),
+    "verify": lambda r: r.verify("p", "[]"),
+    "answer": lambda r: r.answer(_row(), "d"),
+}
+
+
+@pytest.mark.parametrize("kind", list(_ASKS))
+async def test_each_judging_session_can_run_and_closes_its_runs_first(
+    tmp_path: Path, kind: str
+) -> None:
+    engine = _Engine(_EMPTY[kind], None, None)
+    await _ASKS[kind](_reviewer(engine, tmp_path))
+    assert [t.name for t in engine.opened[0]["tools"]] == [*_READS, "run"]  # type: ignore[attr-defined]
+    assert engine.log == ["runs", "session"]
+    with pytest.raises(ReviewFailed):
+        await _ASKS[kind](_reviewer(engine, tmp_path))
+    assert engine.log == ["runs", "session"] * 2
+
+
+async def test_the_session_closes_when_the_close_of_the_runs_raises(tmp_path: Path) -> None:
+    engine = _Engine(_EMPTY["review"])
+    engine.runs_error = OSError("the clone")
+    with pytest.raises(OSError, match="the clone"):
+        await _reviewer(engine, tmp_path).review("r", [], "p")
+    assert engine.log == ["runs", "session"]
+
+
+_PROOF = {"run": 1, "line": "refund 10000", "expected": "at most 5000"}
+
+
+@pytest.mark.parametrize("kind", ["review", "re_review", "lens"])
+@pytest.mark.parametrize(
+    ("proof", "detail"),
+    [
+        (None, {}),
+        (
+            _PROOF,
+            {
+                "proof": {
+                    "command": "python p.py", "files": [], "line": "refund 10000",
+                    "expected": "at most 5000", "exit": 0, "output": "run 1: exit 0\nrefund 10000",
+                }
+            },
+        ),
+        (_PROOF | {"line": "refund 1"}, {"proof_refused": "run 1 does not have this line"}),
+        (_PROOF | {"run": 2}, {"proof_refused": "there is no run 2 in this session"}),
+    ],
+)  # fmt: skip
+async def test_the_proof_of_a_finding_is_checked_and_changes_nothing_else(
+    tmp_path: Path, kind: str, proof: object, detail: dict[str, object]
+) -> None:
+    key = "new" if kind == "re_review" else "findings"
+    engine = _Engine(_EMPTY[kind] | {key: [_FINDING | {"proof": proof}]})
+    got = await _ASKS[kind](_reviewer(engine, tmp_path))
+    source = "reviewer:data" if kind == "lens" else "reviewer"
+    assert getattr(got, key) == [
+        NewFinding(source, "important", "s", "w", "a.py", 3, "x = 1", detail)
+    ]
 
 
 async def test_a_review_session_reads_the_clone_with_the_reviewers_profile(tmp_path: Path) -> None:
@@ -87,7 +184,7 @@ async def test_a_review_session_reads_the_clone_with_the_reviewers_profile(tmp_p
     await _reviewer(engine, tmp_path).review("THE REPORT", [], "THE PACKAGE")
     [opened] = engine.opened
     assert opened["profile"] == "opus" and opened["verb"] == "code-review"
-    assert [t.name for t in opened["tools"]] == ["list_files", "read_file", "search"]  # type: ignore[attr-defined]
+    assert [t.name for t in opened["tools"]] == [*_READS, "run"]  # type: ignore[attr-defined]
     assert isinstance(opened["tools"][0], EngineTool)  # type: ignore[index]
     assert opened["system_prompt"] == code_review_system()
     prompt = engine.prompts[0]
@@ -160,10 +257,52 @@ async def test_a_retry_can_succeed(tmp_path: Path) -> None:
     assert (await _reviewer(engine, tmp_path).review("r", [], "p")).findings == []
 
 
+def test_the_prompts_of_the_reviewers_say_how_to_run_and_to_prove() -> None:
+    systems = [code_review_system(), pr_review_system(), verify_system()]
+    disputes = [
+        dispute_answer_prompt("", "s", "i", "{}", "d"),
+        dispute_red_proof_prompt("s", "b", "i", "p", "{}", "d"),
+    ]
+    for text in systems:
+        assert "## How to run code" in text and "the run time is used" in text
+    for text in systems[:2]:
+        assert "`refund 10000`" in text and "`proof: null`" in text
+    for text in (*systems, *disputes):
+        said = " ".join(text.split())
+        assert "You only read" not in said and "You cannot run" not in said
+
+
+def test_each_prompt_with_a_proven_finding_says_what_proven_by_is() -> None:
+    verifier, coder = verify_system(), code_system()
+    for text in (
+        verifier, coder, verify_prompt("s", "b", "i", "p", "[]"),
+        re_review_prompt("s", "b", "i", "[]", "fp", "r"),
+        dispute_answer_prompt("", "s", "i", "{}", "d"),
+        code_fix_prompt(1, 3, "[]"), code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]"),
+    ):  # fmt: skip
+        assert "`proven_by`" in text
+    assert "`wrong_expected`" in verifier and "`not_real_use`" in verifier
+    assert "proof is the strongest" not in verifier
+    assert "do not run tests" not in " ".join(coder.split())
+
+
 def test_findings_text_is_json_with_detail_only_for_some_sources() -> None:
     assert findings_text([]) == "[]"
     text = findings_text([_row(source="ci", detail={"tail": "boom"}), _row(detail={"x": 1})])
     assert '"tail": "boom"' in text and '"x"' not in text and '"scenario"' in text
+
+
+def test_findings_text_gives_the_proof() -> None:
+    text = "def cap():\n    if True:\n        print('refund', 10000)\n\n\ncap()\n"
+    proof = {
+        "command": "cd src &&  python p.py\n", "files": [{"path": "src/p.py", "text": text}],
+        "line": "refund 10000", "expected": "at most 5000", "exit": 0,
+        "output": "run 1: exit 0\nrefund 10000",
+    }  # fmt: skip
+    rows = [_row(detail={"proof": proof}), _row(), _row(detail={"proof_refused": "no run 2"})]
+    proven, plain, refused = json.loads(findings_text(rows))
+    assert proven["proven_by"] == proof and "proof" not in proven
+    assert plain.keys() == refused.keys() == proven.keys() - {"proven_by"}
 
 
 def test_each_prompt_function_fills_every_name() -> None:
@@ -226,16 +365,18 @@ async def test_a_lens_review_gives_findings_with_the_lens_source_and_unchecked(
 async def test_verify_gives_entries_by_id_and_the_duplicate_groups(tmp_path: Path) -> None:
     out = {
         "entries": [
-            {"id": "a", "decision": "keep", "severity": "nit", "reason": "a.py:3"},
-            {"id": "b", "decision": "drop", "severity": "important", "reason": "guard"},
+            {"id": "a", "decision": "keep", "severity": "nit", "reason": "a.py:3",
+             "proof_wrong": None},
+            {"id": "b", "decision": "drop", "severity": "important", "reason": "guard",
+             "proof_wrong": "not_real_use"},
         ],
         "duplicates": [["a", "b"]],
-    }
+    }  # fmt: skip
     engine = _Engine(out)
     entries, dups = await _reviewer(engine, tmp_path).verify("PKG", "FINDINGS")
     assert entries == {
         "a": VerifyEntry("keep", "nit", "a.py:3"),
-        "b": VerifyEntry("drop", "important", "guard"),
+        "b": VerifyEntry("drop", "important", "guard", "not_real_use"),
     }
     assert dups == [["a", "b"]]
     assert engine.opened[0]["verb"] == "code-review" and "FINDINGS" in engine.prompts[0]
@@ -303,6 +444,8 @@ async def test_brief_asks_once_with_the_brief_prompts(tmp_path: Path) -> None:
     got = await _reviewer(engine, tmp_path).brief("WO", "PKG", "FINDS", "GATE", "CALLS", "TESTS")
     [opened] = engine.opened
     assert got == out and len(engine.prompts) == 1
+    assert [t.name for t in opened["tools"]] == _READS  # it judges nothing: no `run`
+    assert engine.log == ["session"]
     assert opened["system_prompt"] == review_brief_system() and opened["verb"] == VERB
     assert all(x in engine.prompts[0] for x in ("WO", "PKG", "FINDS", "GATE", "CALLS", "TESTS"))
     assert BRIEF_SCHEMA["required"] == [

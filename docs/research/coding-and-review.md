@@ -813,10 +813,11 @@ source in superpowers or pstack.
   the change. A test that passes on the old code is a finding. Sources: 100x ("the check passes,
   after you showed it could fail"); pstack `bug-fix` (the failing repro lands before the fix);
   superpowers TDD ("Watch it fail.").
-- **Findings proven by a run.** Ticket MERIDIAN-170. The reviewer may attach a command and the
-  output the intent requires; Meridian runs it again at the head under `srt` and marks the
-  finding `proven`. The owner already ruled that the review run gets the tools to compile and
-  run tests. Source: pstack `interrogate`.
+- **Findings proven by a run.** Built (MERIDIAN-170; design
+  `docs/superpowers/specs/2026-12-15-proven-findings-design.md`). The reviewer gives a command and
+  points at the output line that shows the wrong result. A finding with no run stays. One difference
+  from pstack: Meridian makes the first run itself, at the head under `srt`, so there is no second one.
+  Source: pstack `interrogate`.
 - **A mutation check on changed lines.** Later. It finds tests that run the code but assert
   nothing (mutmut for Python, Stryker for JS and TS, PIT for Java). It costs run time. Source:
   100x `verify mutate`.

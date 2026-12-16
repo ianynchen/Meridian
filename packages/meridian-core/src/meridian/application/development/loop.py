@@ -66,6 +66,7 @@ from meridian.application.development.review import (
     SpecEntry,
     spec_findings,
 )
+from meridian.application.development.runs import Runs
 from meridian.application.development.settings import reviewer_tier
 from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs
@@ -435,16 +436,21 @@ class ReviewLoop:
 def make_reviewer(
     job: Job, repo: RepoRow, run: DevRunRow, head: str, *, brief: str, instructions: str
 ) -> tuple[Reviewer, str]:
-    """A reviewer one tier above the coder of `run`, reading its clone at `head`, and its actor."""
+    """A reviewer one tier above the coder of `run`, with its clone at `head`, and its actor."""
     profile = job.settings.coder[reviewer_tier(run.tier_now)]
+    folder = job.workspaces.folder(run.id)
     reads = SourceReads(
-        {repo.name: (job.workspaces.folder(run.id).repo, head)},
+        {repo.name: (folder.repo, head)},
         remotes={repo.name: normalize_remote(repo.url)},
         read_chars=size_for(job.limits, "code-review", "read_chars", DEFAULT_READ_CHARS),
     )
     reviewer = Reviewer(
         job.engine, profile, reads, brief=brief, instructions=instructions,
         limits=limits_for(job.limits, "code-review"),
+        runs=lambda: Runs(
+            job.workspaces, run, head, allowed_domains=job.settings.allowed_domains,
+            hide=hide_of(folder), budget=reads.budget,
+        ),
     )  # fmt: skip
     return reviewer, f"agent:{profile}"
 
