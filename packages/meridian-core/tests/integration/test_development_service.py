@@ -972,6 +972,11 @@ async def test_a_restart_interrupts_two_runs_and_starts_the_waiting_one(
     assert git(clone, "log", "--format=%s", "-2").splitlines() == ["add a test", "part one"]
 
 
+async def session_base(store: MeridianStore, run: DevRunRow, base: str) -> None:
+    """What the first session of a run stores before its agent can commit."""
+    assert await store.change_run(run.id, run.state, run.state, None, base_sha=base)
+
+
 async def test_a_start_after_a_crash_interrupts_the_runs_that_were_coding(
     make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path,
     systems: SystemsService,  # noqa: F811
@@ -986,7 +991,7 @@ async def test_a_start_after_a_crash_interrupts_the_runs_that_were_coding(
     for _ in range(2):
         run = await meridian_store.take_waiting(2)
         assert run is not None and run.repo_id == api.id
-        await workspaces.prepare(run, api)
+        await session_base(meridian_store, run, await workspaces.prepare(run, api))
         made[run.work_order] = commit(workspaces.folder(run.id).repo, "src/part.py", "part one")
     assert sorted(made) == sorted([W1, W1B])
 
@@ -1023,6 +1028,7 @@ async def test_serve_repairs_the_clones_before_its_first_run(
     run = await meridian_store.take_waiting(1)
     assert run is not None and run.repo_id == api.id
     base = await workspaces.prepare(run, api)
+    await session_base(meridian_store, run, base)
     clone = workspaces.folder(run.id).repo
     head = commit(clone, "src/part.py", "part one")
     stuck = workspaces.old_code(run, base, head, lambda _: False)  # kept: a drop would leave it
