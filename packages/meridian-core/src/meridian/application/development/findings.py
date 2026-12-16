@@ -5,7 +5,7 @@ poll): the weakened checks of a range of the clone and the record of the fix ans
 
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from fnmatch import fnmatch
 from typing import Literal
@@ -168,13 +168,6 @@ def check_quotes(
         else:
             kept.append(f)
     return kept, dropped
-
-
-def round_findings(findings: Iterable[FindingRow]) -> list[FindingRow]:
-    """The open findings that a round after the PR works on; with none, it is the gate-only pass."""
-    return [
-        f for f in findings if f.state == "open" and f.severity == "important" and f.stage == "pr"
-    ]
 
 
 def merge_same(findings: Sequence[NewFinding]) -> list[NewFinding]:

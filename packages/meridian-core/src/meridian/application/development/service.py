@@ -50,7 +50,6 @@ from meridian.application.development.coding import (
     hide_of,
     work_orders,
 )
-from meridian.application.development.findings import round_findings
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
@@ -322,6 +321,7 @@ class DevelopmentService:
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
         self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
         self._tasks: set[asyncio.Task[None]] = set()
+        self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
         self._pausing = asyncio.Lock()  # a pause never lands between a poll's check and start
@@ -447,7 +447,7 @@ class DevelopmentService:
         calls = run.report.get("calls") if isinstance(run.report, dict) else None
         return WorkOrderView(
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
-            state=run.state, tag=tag(run, queued=queued, gate_only=not round_findings(found)),
+            state=run.state, tag=tag(run, queued=queued, gate_only=self._gate_only(run)),
             repo="" if repo is None else repo.name,
             branch=run.branch, pr_url=pr,
             pr_number=run.pr_number, head_sha=head, base_sha=run.base_sha,
@@ -499,7 +499,9 @@ class DevelopmentService:
         """The row of a wave work order with its newest run, or of a run outside the queue."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
         commits, profile, started_at = 0, None, None
-        if run is not None and run.state in ("coding", "fixing"):  # a fix round has a session too
+        gate_only = run is not None and self._gate_only(run)
+        # a fix round has a session too; the gate-only pass has none
+        if run is not None and run.state in ("coding", "fixing") and not gate_only:
             events = await self._store.dev_events(run.id)
             commits = sum(e.kind == "commit" for e in events)
             # the session's own "started" event names the profile it started with; before the
@@ -514,11 +516,6 @@ class DevelopmentService:
                 profile, started_at = coder.get(run.tier_now), run.started_at
         wave = None if order is None else order.wave
         later = wave is not None and read.lowest is not None and wave > read.lowest
-        gate_only = (
-            run is not None
-            and run.state == "fixing"
-            and not round_findings(await self._store.findings(run.id))
-        )
         shown = tag(
             run,
             integration=order is not None and order.component == INTEGRATION,
@@ -1167,10 +1164,17 @@ class DevelopmentService:
         loop = PrFixLoop(
             self._store, self._authoring, self._declaration, run, repo, job, pr_head=run.head_sha
         )
+        self._fixes[run.id] = loop
         try:
             await loop.drive()
         except RunGone:
             logger.warning("fix run %s changed state: it ends here", run.id)
+        finally:
+            del self._fixes[run.id]
+
+    def _gate_only(self, run: DevRunRow) -> bool:
+        """Not read from the findings: a note that the owner adds meanwhile is for the next round."""
+        return (loop := self._fixes.get(run.id)) is not None and loop.gate_only
 
     async def _review_pr(self, run: DevRunRow, job: Job) -> None:
         """The PR review; each of its ends, also a failure, puts the run back in `pr_open`."""

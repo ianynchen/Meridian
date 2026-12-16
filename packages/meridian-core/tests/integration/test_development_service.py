@@ -2707,30 +2707,39 @@ async def make_due(store: MeridianStore, run: DevRunRow) -> None:
 
 
 async def test_a_gate_only_pass_shows_no_round(
-    make: Make, ready: Integration, meridian_store: MeridianStore
-) -> None:
+    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host, tools: Tools,
+    remotes: Path, tmp_path: Path,
+) -> None:  # fmt: skip
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
-    assert run.pr_number is not None
+    assert run.pr_number is not None and run.branch is not None
+    root = folder_of(tmp_path, run)
+    wait = "touch ../entered; while [ ! -f ../go ]; do sleep 0.05; done\nexit 0\n"
+    tool(tools(), "srt", wait)
+
+    # the owner pushes a commit: the gate has not passed on the new head of a repo with no CI
+    other = tmp_path / "owner"
+    git(tmp_path, "clone", "-q", "-b", run.branch, str(remotes / "api.git"), str(other))
+    sha = commit(other, "docs/owner.md", "the owner's change")
+    git(other, "push", "-q", "origin", run.branch)
+    host.states[run.pr_number] = replace(green(run), head_sha=sha)
+    await dev.poll_once()
+    async with asyncio.timeout(20):
+        while not (root / "entered").exists():
+            await asyncio.sleep(0.02)
 
     async def shown() -> list[str | None]:
         page = await dev.work_order(ready.tdd, W1)
         assert page is not None
-        return [states(await view_of(dev, ready.tdd))[W1][1].why, page.tag.why]
+        [row] = [r for r in (await view_of(dev, ready.tdd)).runs if r.work_order == W1]
+        assert (row.started_at, row.commits) == (None, 0)  # it has no session to count
+        return [row.tag.why, page.tag.why]
 
-    # the taker's state for a new head of a repo with no CI; a nit is no reason for a round
-    nit = NewFinding("reviewer:spec", "nit", "A name shadows a builtin")
-    await meridian_store.add_findings(
-        run.id, [nit], round=0, sha=run.head_sha, actor="agent:opus", stage="pr"
-    )
-    assert await meridian_store.change_run(run.id, "pr_open", "fixing", None, rounds_post=2)
     assert await shown() == ["the gate on the new head"] * 2
-
-    await meridian_store.add_findings(
-        run.id, [NewFinding("ci", "important", "The CI job test / unit failed")],
-        round=0, sha=run.head_sha, actor="meridian", stage="pr",
-    )  # fmt: skip
-    assert await shown() == ["round 2 of 5 after the PR · standard"] * 2
+    await dev.add_note(ready.tdd, W1, "Rename the function", operator())  # for the next round
+    assert await shown() == ["the gate on the new head"] * 2
+    (root / "go").touch()
+    await dev.wait_idle()
 
 
 async def test_a_round_that_cannot_start_goes_back_to_pr_open(

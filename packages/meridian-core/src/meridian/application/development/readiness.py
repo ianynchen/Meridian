@@ -163,8 +163,8 @@ def tag(
     not complete, when the work order is in a later one; `profile`: of a coding run's session
     (the page adds its minutes and its commits); `queued`: the work order is in a wave of the queue,
     so the wave waits for the ticket of its `closed` run. A `fixing` run's round is `rounds_pre`, which
-    counts the round from its start, or `rounds_post` after the PR; `gate_only`: it has no finding to
-    fix, so it is the gate on a new head and not a round."""
+    counts the round from its start, or `rounds_post` after the PR; `gate_only`: the pass
+    that runs only the gate on a new head, which is not a round."""
     state = None if run is None else run.state
     if state == "merged":
         return Tag("ok", "merged")

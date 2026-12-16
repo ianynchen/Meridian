@@ -28,7 +28,6 @@ from meridian.application.development.findings import (
     lines_at,
     merge_same,
     record_answers,
-    round_findings,
     sync_findings,
     weakened_findings,
 )
@@ -90,6 +89,11 @@ class PrFixLoop:
             or DEFAULT_PROMPT_CHARS
         )
 
+    @property
+    def gate_only(self) -> bool:
+        """The pass that runs only the gate on a new head: no session, and not a round."""
+        return self._round_no is None
+
     async def drive(self) -> None:
         """The round, back to `pr_open`. Raises `RunGone` when another serve changed the run
         (no write); a cancel goes through."""
@@ -127,7 +131,10 @@ class PrFixLoop:
     async def _round(self) -> None:
         self._repo = await self._read_repo()
         run, repo, ws = self._run, self._repo, self._ws
-        due = round_findings(await self._store.findings(run.id))
+        due = [
+            f for f in await self._store.findings(run.id)
+            if f.state == "open" and f.severity == "important" and f.stage == "pr"
+        ]  # fmt: skip
         if not due:
             self._round_no = None
         if await ws.reset(run, repo, self._pr_head) != self._pr_head:
