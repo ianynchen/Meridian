@@ -11,6 +11,8 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from test_development_gate import gone
+from test_development_runs import at_head, started
 from test_development_service import (  # noqa: F401
     LIMITS,
     Ask,
@@ -178,6 +180,7 @@ def at(ask: Ask, path: str, line: int, severity: str = "important", **over: obje
     found = {
         "severity": severity, "path": path, "line": line, "quote": ask.line(path, line),
         "scenario": f"{lens_of(ask)} sees {path}:{line}", "why": "it breaks",
+        "proof": None,
     }  # fmt: skip
     return found | over
 
@@ -349,6 +352,62 @@ async def test_a_lens_with_no_output_fails_the_whole_review(world: World) -> Non
     assert len(sessions) == 3 and all(s.closed for s in sessions)
     assert world.asks("verify") == []
     assert await world.store.take_waiting(5) is None  # not again on the same head
+
+
+async def test_a_failed_lens_stops_the_command_of_another_lens(world: World) -> None:
+    pid = world.tmp / "pid"
+    calls: list[asyncio.Task[str]] = []
+
+    async def reviews(ask: Ask) -> EngineTurn | None:
+        if lens_of(ask) == "correctness":
+            assert ask.run is not None
+            text = f"echo x > new; echo x >> README.md; sleep 60 & echo $! > {pid}; wait\n"
+            files = [{"path": "tests/wait.sh", "text": text}]
+            call = asyncio.ensure_future(ask.run(command="sh tests/wait.sh", files=files))
+            calls.append(call)
+            await asyncio.shield(call)  # an engine can shield the tool from the cancel
+        if lens_of(ask) in ("spec", ""):  # `spec` and its retries
+            await started(pid)
+            return EngineTurn(False, None, None, {"input_tokens": 5})
+        return None
+
+    world.engine.reviews[W1] = reviews
+    run = await world.take()
+    after = await world.drive(run)
+    assert run.head_sha is not None
+    assert at_head(world.job.workspaces, run, run.head_sha)  # and no marker
+    assert gone(int(pid.read_text()))
+    assert (after.state, after.pr_review_sha) == ("pr_open", None)
+    [failed] = await world.events("failed")
+    assert failed["reason"] == "The spec lens gave no answer: no structured output"
+    await asyncio.wait(calls)
+    assert calls[0].cancelled()
+
+
+async def test_two_lenses_run_one_after_the_other(world: World) -> None:
+    both = asyncio.Barrier(2)
+    log = world.tmp / "log"
+    seen: dict[str, str] = {}
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        if (name := lens_of(ask)) in ("correctness", "spec"):
+            assert ask.run is not None
+            text = f"echo start {name} >> {log}; sleep 0.5; ls tests/*.sh; echo end {name} >> {log}"
+            await both.wait()
+            seen[name] = await ask.run(
+                command=f"sh tests/{name}.sh", files=[{"path": f"tests/{name}.sh", "text": text}]
+            )
+        return None
+
+    world.engine.reviews[W1] = reviews
+    run = await world.take()
+    after = await world.drive(run)
+    assert (after.state, after.pr_review_sha) == ("pr_open", run.head_sha)
+    # each session counts its own runs, and sees only its own file
+    assert seen == {n: f"run 1: exit 0\ntests/{n}.sh" for n in ("correctness", "spec")}
+    lines = log.read_text().splitlines()
+    first, second = lines[0].split()[1], lines[2].split()[1]
+    assert lines == [f"start {first}", f"end {first}", f"start {second}", f"end {second}"]
 
 
 async def test_an_owner_push_during_the_review_writes_the_new_head_and_no_finding(

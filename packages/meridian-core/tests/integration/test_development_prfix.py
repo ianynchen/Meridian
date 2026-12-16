@@ -416,6 +416,7 @@ async def test_the_scoped_re_review_finding_gets_stage_pr(world: World) -> None:
         new = {
             "severity": "important", "path": "src/fix.py", "line": 1,
             "quote": ask.line("src/fix.py"), "scenario": "the fix breaks S1", "why": "wrong",
+            "proof": None,
         }  # fmt: skip
         gone = {**new, "line": 9, "scenario": "a line that is not there"}
         return {"verdicts": [], "new": [new, gone]}
@@ -888,6 +889,43 @@ async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(world
     await world.drive(await world.due(conflict, *proof_finding(await world.run(), RED_PROOF)))
     [ask] = [a for a in world.engine.asks if a.kind == "answer"]
     assert "+# both" in ask.prompt and "base_only.md" not in ask.prompt
+
+
+async def test_a_dispute_answer_runs_at_the_head_during_a_merge(world: World) -> None:
+    world.base_moves()
+    merging: list[bool] = []
+    seen: list[str] = []
+
+    async def leaves(t: Turn) -> EngineTurn:
+        # the branch's side kept and staged: a clean tree, the merge still in progress
+        git(t.cwd, "checkout", "--ours", "tests/test_it.py")
+        git(t.cwd, "add", "tests/test_it.py")
+        return answer_all(t, "disputed")
+
+    async def checks(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "answer":
+            assert ask.run is not None
+            merging.append((ask.clone / ".git" / "MERGE_HEAD").exists())
+            files = [{"path": "look.sh", "text": "cat tests/test_it.py; git status --short\n"}]
+            seen.append(await ask.run(command="sh look.sh", files=files))
+        return None
+
+    world.engine.scripts[W1], world.engine.reviews[W1] = leaves, checks
+    conflict = NewFinding("conflict", "important", "It conflicts in: tests/test_it.py")
+    lens = NewFinding(
+        "reviewer:correctness", "important", "S1 fails", path="tests/test_it.py", line=1
+    )
+    run = await world.due(conflict, lens)
+    after = await world.drive(run)
+    text = git(world.remote, "show", f"{run.head_sha}:tests/test_it.py")
+    assert merging == [True]
+    assert seen == [f"run 1: exit 0\n{text}\n?? look.sh"]  # the head, with no conflict marker
+    assert (after.state, after.head_sha, after.rounds_post) == ("pr_open", run.head_sha, 0)
+    assert not (world.clone / ".git" / "MERGE_HEAD").exists()
+    assert git(world.clone, "rev-parse", "HEAD") == run.head_sha
+    assert await world.events("push") == await world.events("failed") == []
+    [c], [f] = await world.findings("conflict"), await world.findings("reviewer:correctness")
+    assert (c.state, f.state, f.answer) == ("disputed", "dispute_rejected", "the defect stands")
 
 
 async def test_a_command_corrected_after_the_pr_is_stored_with_no_push(world: World) -> None:

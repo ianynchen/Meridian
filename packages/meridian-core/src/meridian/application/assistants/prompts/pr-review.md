@@ -1,8 +1,8 @@
 ---
 description: The first prompt of one lens of the pull request review. It gives the lens, the sources, the brief, the instruction files from the base branch, the review package and the pull request text as data.
-version: 1
-updated: 2026-12-09
-hash: b4d599274289
+version: 2
+updated: 2026-12-15
+hash: ca545c99f003
 ---
 # Your lens
 
@@ -46,5 +46,5 @@ $pr_text
 # What to do
 
 Review the pull request through your lens. Give `findings`, each with `severity`, `path`,
-`line`, `quote`, `scenario` and `why`. An empty list is a valid answer. Give `unchecked`: each
-area of your lens that you could not check, with the reason.
+`line`, `quote`, `scenario`, `why` and `proof`. An empty list is a valid answer. Give
+`unchecked`: each area of your lens that you could not check, with the reason.

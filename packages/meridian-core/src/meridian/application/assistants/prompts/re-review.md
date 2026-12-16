@@ -1,8 +1,8 @@
 ---
 description: The prompt of a scoped re-review after a fix round, before or after the pull request. A fresh reviewer judges each open reviewer finding and looks for new defects that the fix diff causes.
-version: 2
+version: 3
 updated: 2026-12-15
-hash: e49be8470735
+hash: 05f47bf443ce
 ---
 # A scoped re-review
 
@@ -63,9 +63,9 @@ $report
      request of the owner: it is `addressed` when the new head does what it asks.
    - `not_addressed`: the scenario still gives the wrong result, or the fix only moved it.
    - `note`: one line, with the `path:line` that shows it.
-2. In `new`, give each new defect that the fix diff causes, with the same fields and proof as a
-   finding: `severity`, `path`, `line`, `quote`, `scenario` and `why`. Give an empty list when
-   the fix causes no defect.
+2. In `new`, give each new defect that the fix diff causes, with the same fields as a
+   finding: `severity`, `path`, `line`, `quote`, `scenario`, `why` and `proof`. Give an empty
+   list when the fix causes no defect.
 
 Example: the finding says that `renew` raises `IndexError` when `holds` is empty. The fix adds
 `if not holds: return refuse()` before line 45. That is `addressed` when the scenario now gives

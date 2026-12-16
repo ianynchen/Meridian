@@ -222,6 +222,7 @@ class Ask:
     prompt: str
     clone: Path
     system: str = ""
+    run: Callable[..., Awaitable[str]] | None = None  # the tool `run`, when the session has it
 
     @property
     def ids(self) -> list[str]:
@@ -271,13 +272,14 @@ class ReviewSession:
         assert isinstance(tools, list) and kw.get("workspace") is None
         [(clone, _)] = tools[0].handler.__self__.sources.values()
         self.clone, self.profile = Path(clone), str(kw["profile"])
+        self.run = next((t.handler for t in tools if t.name == "run"), None)
         self.wo = (self.clone.parent / "brief.md").read_text().split(":", 1)[0][2:]
         self.engine = engine
         self.closed = False
         engine.reviewers.append(self)
 
     async def turn(self, prompt: str) -> EngineTurn:
-        ask = Ask(self.kind, self.wo, self.profile, prompt, self.clone, self.system)
+        ask = Ask(self.kind, self.wo, self.profile, prompt, self.clone, self.system, self.run)
         self.engine.asks.append(ask)
         out = await self.engine.reviews.get(self.wo, clean_review)(ask)
         if isinstance(out, EngineTurn):
@@ -1876,6 +1878,7 @@ def important(ask: Ask, severity: str = "important") -> dict[str, object]:
     return {
         "severity": severity, "path": "tests/test_it.py", "line": 1,
         "quote": ask.line("tests/test_it.py"), "scenario": "S1 fails", "why": "wrong",
+        "proof": None,
     }  # fmt: skip
 
 
@@ -2015,6 +2018,43 @@ async def test_an_important_finding_starts_a_round_and_the_re_review_closes_it(
     [fix] = [e for e in events if e.kind == "fix"]
     assert fix.detail["finding"] == str(f.id) and fix.detail["round"] == 1
     assert [e.detail.get("round") for e in events if e.kind == "review"] == [None, 1]
+
+
+@pytest.mark.parametrize("proven", [True, False])
+async def test_a_proven_finding_goes_into_a_fix_round(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore, proven: bool,
+) -> None:  # fmt: skip
+    files = [{"path": "tests/repro.sh", "text": "echo refund 10000\n"}]
+    seen: list[str] = []
+    left: list[str] = []
+
+    async def proves(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "review":
+            return None
+        assert ask.run is not None
+        seen.append(await ask.run(command="sh tests/repro.sh", files=files))
+        proof = {"run": 1, "line": "refund 10000", "expected": "at most 5000"}
+        found = important(ask) | {"proof": proof if proven else None}
+        return {"spec": [], "findings": [found]}
+
+    async def looks(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            left.append(git(t.cwd, "status", "--porcelain", "--ignored"))
+        return await good(t)
+
+    engine.reviews[W1], engine.scripts[W1] = proves, looks
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert seen == ["run 1: exit 0\nrefund 10000"]
+    assert left == [""]  # the fix round started in a clone with no repro file
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.severity, f.state) == ("important", "fixed")
+    proof = {
+        "command": "sh tests/repro.sh", "files": files, "line": "refund 10000",
+        "expected": "at most 5000", "exit": 0, "output": seen[0],
+    }  # fmt: skip
+    assert f.detail == ({"proof": proof} if proven else {})
 
 
 @pytest.mark.parametrize(
@@ -2361,7 +2401,7 @@ async def test_the_reviewers_dropped_place_and_spec_refs_are_cleaned(
             return None
         bad = {
             "severity": "nit", "path": "/Users/bob/x.py", "line": 1,
-            "quote": "see /Users/bob/x.py", "scenario": "S", "why": "w",
+            "quote": "see /Users/bob/x.py", "scenario": "S", "why": "w", "proof": None,
         }  # fmt: skip
         spec = [{"ref": "SC-1 /Users/bob/r", "met": False, "where": None, "note": "n"}]
         return {"spec": spec, "findings": [bad]}
