@@ -160,6 +160,33 @@ def test_clean_prose_hides_a_local_path_after_more_slashes(text: str, out: str) 
     assert clean(text, [ROOT], prose=True) == out
 
 
+@pytest.mark.parametrize("prose", [False, True])
+@pytest.mark.parametrize(
+    ("text", "out"),
+    [
+        # a C compiler's line: the path comes directly after a short option
+        ("cc -I/Users/bob/include -L/home/bob/lib x.c", "cc -I<path> -L<path> x.c"),
+        ("-I/Users/bob/include", "-I<path>"),
+        # the color code ends in a letter; vitest dims the folder of a path
+        ("\x1b[31m/Users/bob/app/x.js\x1b[0m failed", "<path> failed"),
+        ("at \x1b[2m/Users/bob/app/\x1b[22mx.js:3", "at <path>:3"),
+        ("\x1b[1;38;5;9mFAIL\x1b[39m a.py", "FAIL a.py"),
+        # a terminal link holds the path in its code
+        ("\x1b]8;;file:///Users/bob/x.py\x1b\\x.py\x1b]8;;\x1b\\ red", "x.py red"),
+        ("\x1b]8;;file:///Users/bob/x.py\x07x.py\x1b]8;;\x07 red", "x.py red"),
+        # no local path: these stay
+        ("sed s/home/x/ src/home/page.tsx", "sed s/home/x/ src/home/page.tsx"),
+        ("sed -es/home/x/ my-a/home/x", "sed -es/home/x/ my-a/home/x"),
+    ],
+)
+def test_clean_hides_a_path_after_an_option_or_a_color(text: str, out: str, prose: bool) -> None:
+    assert clean(text, [ROOT], prose=prose) == out
+
+
+def test_clean_finds_the_run_folder_in_colored_output() -> None:
+    assert clean(f"\x1b[2m{ROOT}/\x1b[22mrepo/x.js", [ROOT]) == "./repo/x.js"
+
+
 def test_each_problem_of_a_fix_answer() -> None:
     def ask(*entries: dict[str, str], state: CloneState = GOOD) -> list[str]:
         return fix_problems(

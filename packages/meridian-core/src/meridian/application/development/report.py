@@ -253,11 +253,15 @@ def _list(value: object) -> list[object]:
     return list(value) if isinstance(value, list) else []
 
 
+#: A color code (`ESC[31m`) or a terminal link (`ESC]8;;file:///…`) of a command's output.
+_TERMINAL = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 #: A scheme-less `user:password@`, after `strip_userinfo` took the ones in a URL.
 _USERINFO = re.compile(r"[^\s/:@'\"]+:[^\s/@'\"]+@")
 #: A URL with a host is kept whole; `file:///…` has none, so its path is hidden.
 _URL = r"[A-Za-z][\w+.-]*://(?!/)[^\s'\"]*"
-_BEFORE = r"(?<![\w.~/$-])"  # a path starts a word: `s/a/b/` and `./x` are no paths
+_WORD = r"(?<![\w.~/$-])"
+#: A path starts a word (`s/a/b/` and `./x` are no paths), or follows a short option: `-I/usr/x`.
+_BEFORE = rf"(?:{_WORD}|(?<={_WORD}-[A-Za-z]))"
 _BODY = r"(?:\\.|[^\s'\";|&<>()`,:=])*"
 #: The top folders of macOS and Linux: in prose (`GET /orders`) only these are local paths.
 _LOCAL = (
@@ -277,10 +281,11 @@ _LOCAL_PATH = _paths(rf"/*{_LOCAL}")  # also `file:///Users/…`
 
 
 def clean(text: str, hide: Sequence[str], *, limit: int | None = 300, prose: bool = False) -> str:
-    """`text` as one line for the page, an event or the store: each text of `hide` (the run
-    folder) as `.`, no `user:password@`, each other local path as `<path>`, at most `limit`
-    characters. With `prose` (an agent's sentence, not a command) only a path under a top
+    """`text` as one line for the page, an event or the store: no color codes, each text of
+    `hide` (the run folder) as `.`, no `user:password@`, each other local path as `<path>`, at
+    most `limit` characters. With `prose` (an agent's sentence, not a command) only a path under a top
     folder of the machine is local: `/orders/{id}` stays."""
+    text = _TERMINAL.sub("", text)  # first: a code can hold a path, or stand inside one
     for path in sorted(hide, key=len, reverse=True):
         text = text.replace(path, ".")
     text = _USERINFO.sub("", strip_userinfo(text))
