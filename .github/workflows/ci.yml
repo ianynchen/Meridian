@@ -17,22 +17,10 @@ jobs:
   python:
     name: python
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg18
-        env:
-          POSTGRES_DB: meridian_test
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    # No database here: the tests that need one skip. The full gate with Postgres runs
+    # locally before each PR (DEC-0015, amended 2026-12-16).
     env:
-      MERIDIAN_TEST_DSN: postgresql://postgres:postgres@localhost:5432/meridian_test
+      MERIDIAN_SKIP_TEST_DB: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -41,16 +29,6 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           python-version: "3.13"
-
-      # No test touches the database yet -- meridian-store ships no schema. The
-      # service and the DSN are wired now so the first store test needs no CI
-      # change, and so the version Meridian is tested against is pinned from the
-      # start (ARCHITECTURE §6: PostgreSQL 18 + pgvector).
-      - name: Enable pgvector extension
-        run: |
-          sudo apt-get update && sudo apt-get install -y postgresql-client
-          PGPASSWORD=postgres psql -h localhost -U postgres -d meridian_test \
-            -c "CREATE EXTENSION IF NOT EXISTS vector"
 
       - name: Install Python dependencies
         run: uv sync --all-packages
