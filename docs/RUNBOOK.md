@@ -1645,8 +1645,8 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
   memory); the Scan of a second system is refused while a scan runs. You can leave the page:
   the scan goes on. You cannot remove a repo or delete a system while its scan runs.
 - **The check command** is the one shell line that installs the dependencies and runs the
-  checks of a repo. The development stage will run it after each coding run; nothing runs it yet
-  (MERIDIAN-154). After a scan, one agent
+  checks of a repo. The development stage runs it on the base commit before the first session of a
+  work order, and again in the gate after the coding. After a scan, one agent
   turn (`check-propose`) reads the README, the CI workflows, `CLAUDE.md`, `AGENTS.md`, the
   Makefile, `pyproject.toml` and `package.json`, and proposes the command. Each repo shows one
   state: "confirm the check command" (a proposal waits), "set the check command" (no proposal,
@@ -1908,6 +1908,55 @@ complex = "opus"
   A tool that is missing fails the run with "The gate needs <tool>: install it (see the
   RUNBOOK)".
 
+### The check command before the coding (MERIDIAN-184)
+
+Meridian runs the repo's check command on the clean clone before the first coding session of a run. It
+uses the sandbox (`srt`), the hosts and the environment of the gate. While it runs, the work order is
+`coding` with the line "the check command runs on main first", and no session is open. The design is in
+`docs/superpowers/specs/2026-12-16-red-before-coding-design.md`.
+
+- **Green.** The clone goes back to the base commit and the session opens. Files that git ignores stay, for
+  example installed packages. The brief tells the agent that the check passed on the base commit.
+- **Red.** No session opens. The run is `failed` and its slot is free. The Plans page and the work order
+  page show the cause in one line. The line is one of these two:
+  - "The check command is red on main (abc1234) before any change: `make check`, exit 1". The work order
+    page shows the last 40 lines under "The output of the check command".
+  - "The check command did not end in 60 minutes on main (abc1234)". It has no output.
+- **No `srt`.** The run fails before the coding with "The gate needs srt: install it (see the RUNBOOK)".
+  There is no "Start without the check": the check did not run. Install `srt`, then press "Start again".
+- **The time limit** is `time_cap_seconds` of the verb `code` (60 minutes by default). The check has its
+  own clock, so the session keeps its full time.
+- **When it does not run:** the check command is blank, or the run had a session before. The checks of the
+  plan do not run here; they run only in the gate.
+
+What you do with a red `main`:
+
+- **First, read the output.** The first red of a repo is often the command itself, not the code:
+  - a wrong line, or `pytest` in a repo with no tests (exit 5): press "Check command" on the system's page,
+    correct the line and confirm it;
+  - a host that is not in `allowed_domains`: add it in `meridian.toml`, then start `meridian serve` again.
+
+  Then press "Start again". A new start reads the present command.
+- **"Start again"**: when the code is red, repair `main` first. Meridian takes the new `main` and runs the
+  check on it.
+- **"Start without the check"**: the second button. It shows only on a `failed` run whose newest failure is
+  this check. It takes the present `main` and skips the check. Use it in two cases:
+  - a new repo: the check command is `make check`, and the first work order makes the `Makefile`;
+  - a work order whose purpose is to repair the red check.
+
+  It is valid for one start. The audit trail records it with who pressed it. The gate does not change: the
+  check command must be green there.
+- The two buttons are off for the same reasons (see "Start again" below).
+- If Meridian stops during the check, the run is `interrupted`. "Start again" runs the check again.
+
+**Known limits.**
+
+- A flaky check can stop a run. "Start again" runs it again.
+- A check that needs something that the sandbox does not have is red here, for example Docker. It is also
+  red in the gate.
+- Each work order starts later by the time of one check. When `main` is red, each work order of the wave
+  that takes a slot fails with the same line.
+
 ### The review, the fix loop and the gate
 
 When a run is `coded`, it takes a slot for its review. The reviewer is one agent turn that
@@ -2089,7 +2138,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | State | What it means | What you do |
 |---|---|---|
 | waiting | All slots are full (`parallel`), or development is paused | Nothing. Resume, if it is paused |
-| coding | The agent works. The page shows the tier, the profile, the minutes and the commits | Nothing |
+| coding | The agent works. The page shows the tier, the profile, the minutes and the commits. Before the first session it shows "the check command runs on main first" | Nothing |
 | coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>". With nothing to fix, in a repo with no CI, it shows "fixing - the gate on the new head": this is no round | Nothing |
@@ -2100,12 +2149,13 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | merged | The PR is merged, from the work order page or on GitHub. The run records who merged it and when. The ticket is closed and the run folder is gone | Nothing. If the page says "The ticket was not closed", close it by hand |
 | closed | The PR is closed without a merge, from the work order page or on GitHub. The run folder is gone and the ticket is open. Meridian does not start the work order again, and its wave is not complete | Close the ticket only when the work is merged in another PR. This completes the wave (the Plans page then shows "done outside Meridian") |
 | stopped | The agent found a design gap, or the work order left the plan | For a gap: answer the item (below). Then "Start again". For a work order that left the plan: close its PR, when it has one |
-| failed | An error, a limit, or a report that stayed wrong. The page shows one line, for example "The run stopped on an error: <text>" | Read the line. Fix the cause. "Start again" |
+| failed | An error, a limit, or a report that stayed wrong. The page shows one line, for example "The run stopped on an error: <text>" | Read the line. Fix the cause. "Start again". For a check command that is red before the coding, see "The check command before the coding" |
 | interrupted | `meridian serve` stopped or started while the run went ("Meridian stopped") | "Start again" |
 
 - **Start again** (stopped, failed or interrupted). The run waits for a slot again. It uses the
-  same clone and branch, so the commits stay. Meridian writes the brief again from the current
-  record. "Start again" is off in these cases:
+  same clone and branch, so the commits stay. A run that had no session yet has no commits: its clone
+  goes to the new head of the base branch. Meridian writes the brief again from the current record.
+  "Start again" is off in these cases:
   - development is paused;
   - the queue is out of date;
   - an earlier wave is not complete;
@@ -2124,7 +2174,8 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 - **The work order left the plan.** A poll stops a waiting, coded, failed or interrupted run
   with "The work order left the plan". A run that codes keeps its plan.
 - **Restart.** At `meridian serve` start (and at its stop) each `coding` run becomes
-  `interrupted`. A run is never `coding` with no agent behind it.
+  `interrupted`. A run is never `coding` with no task of Meridian behind it: the task prepares the clone,
+  runs the check command on the base commit, then drives the agent.
 - **One serve for each database.** A second `meridian serve` on the same database (and schema)
   stops at its start with "Another meridian serve uses this database: development does not start
   here." It changes no run. Stop the first serve before you start a new one.
@@ -2575,6 +2626,8 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   agent and Opus for the reviewers: the first test has at least four sessions, the second four of
   Opus. Each test stops after 3600 seconds. Add `-s` to read each finding and its proof; the same
   text is in `proven-findings.json` in the test's temporary folder.
+- `test_base_check_live.py` calls no model. It proves with the real `srt` that a red test on `main` stops
+  a run before the coding, and that "Start again" opens the session after the repair. It needs `srt`.
 
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the

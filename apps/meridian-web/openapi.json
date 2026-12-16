@@ -103,6 +103,17 @@
         "title": "ActionsOut",
         "type": "object"
       },
+      "AgainIn": {
+        "properties": {
+          "skip_check": {
+            "default": false,
+            "title": "Skip Check",
+            "type": "boolean"
+          }
+        },
+        "title": "AgainIn",
+        "type": "object"
+      },
       "BlockEditIn": {
         "properties": {
           "base_seq": {
@@ -952,6 +963,10 @@
             ],
             "title": "Run Id"
           },
+          "skip_check": {
+            "title": "Skip Check",
+            "type": "boolean"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -1027,7 +1042,8 @@
           "gap_document_id",
           "gap_thread_id",
           "started_at",
-          "commits"
+          "commits",
+          "skip_check"
         ],
         "title": "DevelopmentRunOut",
         "type": "object"
@@ -7141,6 +7157,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgainIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

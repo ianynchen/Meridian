@@ -7,6 +7,7 @@ import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { projectOf } from "@/lib/projects";
 import {
+  baseCheckOutput,
   briefLine,
   changedLine,
   findingCounts,
@@ -56,22 +57,22 @@ const STATE: Record<Exclude<Finding["state"], "dropped">, [TagKind, string]> = {
 const ProvenTag = ({ f }: { f: Finding }) =>
   f.proof && <Tag kind="none">Proven by a run</Tag>;
 
+type ExactProps = { label: string; children: React.ReactNode };
+
 /** Text as it is stored. A long line scrolls in the box, so the box takes the keyboard focus. */
-const Exact = ({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) => (
+const Box = ({ label, children }: ExactProps) => (
+  // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields
+  // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard scrolls it
+  <pre tabIndex={0} role="group" aria-label={label}>
+    {children}
+  </pre>
+);
+
+const Exact = ({ label, children }: ExactProps) => (
   <>
     <dt>{label}</dt>
     <dd>
-      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard scrolls it */}
-      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields */}
-      <pre tabIndex={0} role="group" aria-label={label}>
-        {children}
-      </pre>
+      <Box label={label}>{children}</Box>
     </dd>
   </>
 );
@@ -175,6 +176,7 @@ function Head({
   );
   const changed = changedLine(v);
   const ticketError = ticketErrorLine(v);
+  const checkOutput = baseCheckOutput(v);
   return (
     <>
       <div className="head">
@@ -188,6 +190,11 @@ function Head({
           {mergeButton}
         </div>
       </div>
+      {v.state === "failed" && v.tag.why && (
+        <p className="lead dev">
+          <span className="why">{v.tag.why}</span>
+        </p>
+      )}
       {changed && <p className="lead">{changed}</p>}
       {ticketError && <p role="alert">{ticketError}</p>}
       <dl className="wo-facts">
@@ -242,6 +249,12 @@ function Head({
           <dd>{roundsLine(v)}</dd>
         </div>
       </dl>
+      {checkOutput && (
+        <div className="wo-run">
+          <h2>The output of the check command</h2>
+          <Box label="The output of the check command">{checkOutput}</Box>
+        </div>
+      )}
       {reasons.length > 0 && !asking && (
         <ul className="wo-reasons">
           {reasons.map((r) => (

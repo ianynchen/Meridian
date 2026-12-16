@@ -9,6 +9,7 @@ break a part of the brief."""
 
 import re
 from collections.abc import Mapping, Sequence
+from typing import Literal
 
 from meridian.application.authoring.render import item_lines, render_markdown
 from meridian.application.development.ports import FindingRow
@@ -35,6 +36,14 @@ _RULES = """\
 - Add to the run report after each commit. End with your answer: `status`, `summary`, `calls`, `tests` and `gap`.\
 """
 
+#: The line after the check command: how the base commit of the run came through it.
+_BASE_CHECK = {
+    "passed": "It passed on the base commit before you started. A failure now comes from your"
+    " change.",
+    "skipped": "The owner started this work order without a green check on the base commit. It must"
+    " be green at the end of your work.",
+}
+
 
 def brief(
     declaration: Declaration,
@@ -46,14 +55,17 @@ def brief(
     check_command: str | None,
     answers: Sequence[tuple[str, str]] = (),
     open_findings: Sequence[FindingRow] = (),
+    base_check: Literal["passed", "skipped"] | None = None,
 ) -> str:
     """The brief of the work order `work_order` of the component plan `plan`. `ancestors` holds
     the low-level TDD (the parent of the plan) and the FRD, by document type. `answers` are the
     question and the answer of each design gap, and `open_findings` the findings still open, on
-    a new start."""
+    a new start. `base_check`: how the base commit came through the check command (None: no
+    step)."""
     parts = brief_parts(
         declaration, work_order, plan, ancestors, base_branch=base_branch,
         check_command=check_command, answers=answers, open_findings=open_findings,
+        base_check=base_check,
     )  # fmt: skip
     return render_brief(work_order, parts)
 
@@ -77,6 +89,7 @@ def brief_parts(
     check_command: str | None,
     answers: Sequence[tuple[str, str]] = (),
     open_findings: Sequence[FindingRow] = (),
+    base_check: Literal["passed", "skipped"] | None = None,
 ) -> dict[str, list[str]]:
     """The parts of the brief by heading (the PR body takes the proof part)."""
     plan_type = declaration.document_type(plan.document_type)
@@ -124,7 +137,7 @@ def brief_parts(
         "Clarifications": _shown(refs(work_order, "keeps"), clarifications),
     }
     parts["Rules of the run"] = [_RULES]
-    parts["Checks"] = _checks(base_branch, check_command, plan)
+    parts["Checks"] = _checks(base_branch, check_command, plan, base_check)
     if answers:
         parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
     if open_findings:
@@ -178,13 +191,19 @@ def _not_found(ids: Sequence[str]) -> list[str]:
     return [f"Not found: {' '.join(i.split())}" for i in ids]
 
 
-def _checks(base_branch: str, check_command: str | None, plan: StoredContent) -> list[str]:
-    command = (
-        f"The check command of the repository: {_code(check_command)}"
-        if check_command and check_command.strip()
-        else "The repository has no check command."
-    )
-    lines = [f"The base branch: {_code(base_branch)}", command]
+def _checks(
+    base_branch: str,
+    check_command: str | None,
+    plan: StoredContent,
+    base_check: Literal["passed", "skipped"] | None,
+) -> list[str]:
+    lines = [f"The base branch: {_code(base_branch)}"]
+    if check_command and check_command.strip():
+        lines.append(f"The check command of the repository: {_code(check_command)}")
+        if base_check is not None:
+            lines.append(_BASE_CHECK[base_check])
+    else:
+        lines.append("The repository has no check command.")
     plan_checks = [
         c for item in plan.structured.get("plan-summary", ()) for c in usable_checks(item)
     ]

@@ -303,8 +303,9 @@ async def test_a_real_reviewer_proves_a_planted_bug_and_the_coder_fixes_it(
 ) -> None:
     found = await systems.system_named("Shop")
     assert found is not None
+    # no check on the base, which has no test; the gate runs CHECK as the check of the plan
     for repo in found[1]:
-        await systems.confirm_check(found[0].id, repo.id, CHECK, False)
+        await meridian_store.confirm_check(repo.id, " ", False)
     async with asyncio.timeout(TIME_CAP_SECONDS):
         dev = make(engine=SeededEngine(real), limits={})
         await dev.start_wave(ready.tdd, 1, operator())

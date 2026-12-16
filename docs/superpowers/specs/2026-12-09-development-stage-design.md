@@ -138,6 +138,8 @@ The diagram is the whole design. The states built in MERIDIAN-153 are `waiting`,
   closed, for example because the PR was merged on GitHub or the work was built by hand before
   this stage existed) counts as merged for the readiness rule. The Plans page shows it as "done
   outside Meridian".
+- Before the first session of a run, the repo's check command must be green on the base commit; a red
+  one makes the run `failed` (MERIDIAN-184, `2026-12-16-red-before-coding-design.md`).
 - A `stopped`, `failed` or `interrupted` run shows "Start again" on the Plans page. It continues in
   the same clone and branch, with a brief rebuilt from the current record (below).
 - **A slot** (of the `parallel` limit) is held while any agent session of the run is active: the

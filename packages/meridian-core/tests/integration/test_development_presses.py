@@ -562,7 +562,8 @@ async def test_a_red_check_of_a_repo_with_no_ci_has_a_way_out(
     engine: FakeEngine, tmp_path: Path, remotes: Path,  # noqa: F811
 ) -> None:  # fmt: skip
     # `make check` is red until the agent's fix is there; before the PR the agent disputes it
-    red = '[ -f src/fix.py ] || { echo "1 test failed"; exit 1; }\n'
+    # (no `brief.md` yet: the check of the base before the coding, which is green)
+    red = '[ ! -f ../brief.md ] || [ -f src/fix.py ] || { echo "1 test failed"; exit 1; }\n'
     tool(tmp_path / "bin", "srt", RUNS_PROOF + red)
 
     async def disputes(t: Turn) -> EngineTurn:

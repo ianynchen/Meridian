@@ -48,6 +48,7 @@ from meridian.application.development.coding import (
     RunGone,
     first_line,
     hide_of,
+    skips_check,
     work_orders,
 )
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
@@ -108,6 +109,7 @@ PAUSED = "Development is paused"
 NOT_STARTED = "Development has not started"
 GAP_CLOSED = "The item on the low-level TDD is closed"
 LOCKED = "Another meridian serve uses this database: development does not start here."
+NOT_ON_CHECK = "The run did not stop on the check command"
 CLOSE_PR = "Meridian stopped this run: the work order left the plan. Close this PR."
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
@@ -151,6 +153,7 @@ class OrderView:
     started_at: datetime | None = None  # of a coding run: the start of its session
     commits: int = 0  # of a coding run
     pr_url: str | None = None
+    skip_check: bool = False  # the run failed on the check of its base; `again` says on or off
 
 
 @dataclass(frozen=True)
@@ -449,7 +452,10 @@ class DevelopmentService:
         calls = run.report.get("calls") if isinstance(run.report, dict) else None
         return WorkOrderView(
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
-            state=run.state, tag=tag(run, queued=queued, gate_only=self._gate_only(run)),
+            state=run.state,
+            tag=tag(
+                run, queued=queued, gate_only=self._gate_only(run), skips_check=skips_check(events)
+            ),
             repo="" if repo is None else repo.name,
             branch=run.branch, pr_url=pr,
             pr_number=run.pr_number, head_sha=head, base_sha=run.base_sha,
@@ -501,12 +507,13 @@ class DevelopmentService:
     async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
         """The row of a wave work order with its newest run, or of a run outside the queue."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
-        commits, profile, started_at = 0, None, None
+        commits, profile, started_at, skips = 0, None, None, False
         gate_only = run is not None and self._gate_only(run)
         # a fix round has a session too; the gate-only pass has none
         if run is not None and run.state in ("coding", "fixing") and not gate_only:
             events = await self._store.dev_events(run.id)
             commits = sum(e.kind == "commit" for e in events)
+            skips = skips_check(events)
             # the session's own "started" event names the profile it started with; before the
             # session opens (the clone), the current settings and the run's start
             session = next(
@@ -528,6 +535,7 @@ class DevelopmentService:
             paused=paused,
             queued=order is not None,
             gate_only=gate_only,
+            skips_check=skips,
         )
         gap = None if run is None else run.gap_thread_id
         if gap is not None and not await self._open(gap):
@@ -551,7 +559,16 @@ class DevelopmentService:
             started_at=started_at,
             commits=commits,
             pr_url=None if run is None else run.pr_url,
+            skip_check=run is not None and await self._red_base(run),
         )
+
+    async def _red_base(self, run: DevRunRow) -> bool:
+        """Whether the run is `failed` because the check command is red on its base commit."""
+        if run.state != "failed":
+            return False
+        events = await self._store.dev_events(run.id)
+        last = next((e for e in reversed(events) if e.kind == "failed"), None)
+        return last is not None and last.detail.get("base_check") == "failed"
 
     # -- the presses
 
@@ -579,15 +596,18 @@ class DevelopmentService:
         logger.info("development of %s resumed by %s", tdd_id, actor.as_str())
         self._fill_soon()
 
-    async def start_again(self, run_id: UUID, actor: Actor) -> None:
+    async def start_again(self, run_id: UUID, actor: Actor, *, skip_check: bool = False) -> None:
         """A stopped, failed or interrupted run waits for a slot again: the same clone and
-        branch, the plan revision and the tier of the current queue entry. Raises
-        `LookupError` for an unknown run, `DevelopmentRefused` with the reason."""
+        branch, the plan revision and the tier of the current queue entry. `skip_check`: this
+        start does not run the check command on the base commit; only for a run that failed on
+        it. Raises `LookupError` for an unknown run, `DevelopmentRefused` with the reason."""
         run = await self._store.dev_run(run_id)
         if run is None:
             raise LookupError(f"no run {run_id}")
         if run.state not in _AGAIN:
             raise DevelopmentRefused(f"The run is {run.state}")
+        if skip_check and not await self._red_base(run):
+            raise DevelopmentRefused(NOT_ON_CHECK)
         read = await self._read(run.tdd_id, self._every)
         if read is None:
             raise DevelopmentRefused(NO_QUEUE)
@@ -599,10 +619,13 @@ class DevelopmentService:
         )
         latest = await self._authoring.latest_ratification(run.plan_id)
         assert latest is not None  # a queued plan is ratified
+        detail: dict[str, object] = {"base_check": "skipped"} if skip_check else {}
         changed = await self._store.change_run(
-            run.id, run.state, "waiting", NewEvent(actor.as_str(), "again"),
+            run.id, run.state, "waiting", NewEvent(actor.as_str(), "again", detail=detail),
             plan_revision_id=latest.revision_id, tier_now=order.tier or "standard", error=None,
             stop_reason=None, ended_at=None, gap_document_id=None, gap_thread_id=None,
+            # with no session the page counts its minutes from here: the next slot sets it
+            started_at=None if run.base_sha is None else run.started_at,
         )  # fmt: skip
         if not changed:
             raise DevelopmentRefused("The run changed: read the page again")
@@ -1270,7 +1293,10 @@ class DevelopmentService:
                 )
                 state = "failed"
         if outcome.state == "failed":
-            event = NewEvent("meridian", "failed", detail={"reason": outcome.reason})
+            detail: dict[str, object] = {"reason": outcome.reason}
+            if outcome.red_base is not None:
+                detail |= {"base_check": "failed", "output": outcome.red_base.output}
+            event = NewEvent("meridian", "failed", detail=detail)
             fields["error"] = outcome.reason
         await self._write(run, "coding", state, event, fields)
 

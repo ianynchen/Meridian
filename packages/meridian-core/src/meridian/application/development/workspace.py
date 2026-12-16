@@ -161,15 +161,18 @@ class Workspaces:
 
     async def prepare(self, run: DevRunRow, repo: RepoRow) -> str:
         folder = self.folder(run.id)
-        if folder.repo.exists():  # Start again: the commits stay
+        if folder.repo.exists():  # Start again
             await self._check_clone(folder.repo)
             await self._repair(folder.root)  # a stop that the serve start could not repair
-            return (
-                run.base_sha
-                or (
-                    await self._git(folder.repo, "merge-base", run.branch, f"origin/{run.base_ref}")
-                ).strip()
-            )
+            if run.base_sha is not None:  # a session worked here: its commits stay
+                return run.base_sha
+            # no session opened, so no agent's work is here: take the new head of the base
+            async with self._locks.setdefault(repo.id, asyncio.Lock()):
+                await self._bring(run, repo, run.base_ref)
+                ref = f"refs/heads/{run.base_ref}^{{commit}}"
+                sha = (await self._git(self._mirror(repo), "rev-parse", ref, bare=True)).strip()
+            await self.to_base(run, sha)
+            return sha
         hide = [repo.url] if repo.url.startswith("/") else []
         name, email = await self._identity()
         bare = self._mirror(repo)
@@ -223,6 +226,14 @@ class Workspaces:
             await asyncio.to_thread(shutil.rmtree, tmp, True)
             raise
         return sha
+
+    async def to_base(self, run: DevRunRow, sha: str) -> None:
+        """The clone of a run with no session on the run's branch at `sha`: the check command can
+        leave another branch checked out, and the reset moves only ours."""
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        await self._git(repo, "symbolic-ref", "HEAD", f"refs/heads/{run.branch}")
+        await self._to_head(repo, sha)
 
     async def push(self, run: DevRunRow, repo: RepoRow) -> Literal["pushed", "rejected"]:
         """Push the run's branch to the repo's URL, from the bare clone, never forced. The clone

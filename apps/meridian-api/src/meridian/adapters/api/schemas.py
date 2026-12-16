@@ -852,6 +852,7 @@ class DevelopmentRunOut(BaseModel):
     started_at: datetime | None  # of a coding run: the start of its session (the page's minutes)
     commits: int  # of a coding run
     pr_url: str | None = None  # of a pr_open run
+    skip_check: bool  # "Start without the check" shows; `again` says on or off
 
 
 class DevelopmentOut(BaseModel):
@@ -866,6 +867,10 @@ class DevelopmentOut(BaseModel):
 
 class StartIn(BaseModel):
     wave: int
+
+
+class AgainIn(BaseModel):
+    skip_check: bool = False  # only for a run that failed on the check command of its base
 
 
 class HistoryOut(BaseModel):

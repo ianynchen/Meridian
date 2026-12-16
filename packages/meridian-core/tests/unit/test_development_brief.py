@@ -1,5 +1,7 @@
 """The brief of a coding run: the one file that holds all that the agent may build from."""
 
+from typing import Literal
+
 from meridian.application.development.brief import brief, built_sections
 from meridian.application.docmodel import load_declaration
 from meridian.domain.authoring import StoredContent
@@ -166,6 +168,7 @@ def make(
     check: str | None = "make test",
     answers: tuple[tuple[str, str], ...] = (),
     ancestors=ANCESTORS,
+    base_check: Literal["passed", "skipped"] | None = None,
 ) -> str:
     return brief(
         D,
@@ -175,6 +178,7 @@ def make(
         base_branch="main",
         check_command=check,
         answers=answers,
+        base_check=base_check,
     )
 
 
@@ -242,6 +246,22 @@ def test_with_no_command_the_brief_says_that_the_repository_has_none() -> None:
     assert "The repository has no check command." in checks
     assert "make test" not in checks and "`ruff check .`" in checks
     assert "The repository has no check command." in part(make(check=None, checks=[]), "Checks")
+
+
+def test_the_line_of_the_base_check_is_directly_after_the_command() -> None:
+    command = "The check command of the repository: `make test`"
+    passed = (
+        "It passed on the base commit before you started. A failure now comes from your change."
+    )
+    skipped = (
+        "The owner started this work order without a green check on the base commit. It must be"
+        " green at the end of your work."
+    )
+    plan_checks = "The checks of the plan."
+    assert f"{command}\n{passed}\n{plan_checks}" in part(make(base_check="passed"), "Checks")
+    assert f"{command}\n{skipped}\n{plan_checks}" in part(make(base_check="skipped"), "Checks")
+    assert f"{command}\n{plan_checks}" in part(make(), "Checks")
+    assert make(check=None, base_check="passed") == make(check=None)
 
 
 def test_answers_are_the_last_part_on_a_new_start_only() -> None:

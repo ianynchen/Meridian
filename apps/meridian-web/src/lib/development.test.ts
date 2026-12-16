@@ -31,6 +31,7 @@ const row = (r: Partial<Row>): Row => ({
   started_at: null,
   commits: 0,
   pr_url: null,
+  skip_check: false,
   ...r,
 });
 

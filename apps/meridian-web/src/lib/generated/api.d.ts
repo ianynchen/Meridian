@@ -1112,6 +1112,14 @@ export interface components {
             /** Retry */
             retry: string | null;
         };
+        /** AgainIn */
+        AgainIn: {
+            /**
+             * Skip Check
+             * @default false
+             */
+            skip_check: boolean;
+        };
         /** BlockEditIn */
         BlockEditIn: {
             /** Base Seq */
@@ -1393,6 +1401,8 @@ export interface components {
             pr_url?: string | null;
             /** Run Id */
             run_id: string | null;
+            /** Skip Check */
+            skip_check: boolean;
             /** Started At */
             started_at: string | null;
             /** State */
@@ -4018,7 +4028,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgainIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

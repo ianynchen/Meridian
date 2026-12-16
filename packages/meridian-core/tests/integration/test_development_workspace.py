@@ -157,11 +157,60 @@ async def test_start_again_keeps_the_commits(ws: Workspaces, origin: Path) -> No
     sh(clone, "add", ".")
     sh(clone, "commit", "-q", "-m", "add b")
     (clone / "scratch dé.txt").write_text("x")
-    assert await ws.prepare(run, repo) == base  # with no base_sha: the merge base
+    assert await ws.prepare(replace(run, base_sha=base), repo) == base  # after a session
     state = await ws.state(replace(run, base_sha=base))
     assert [s for _, s in state.commits] == ["add b"]
     assert state.dirty == ("scratch dé.txt",)
     assert await ws.has_file(run, "b.txt")
+
+
+def commit_in(path: Path, name: str, text: str = "x\n") -> str:
+    (path / name).write_text(text)
+    sh(path, "add", name)
+    sh(path, "commit", "-q", "-m", name)
+    return sh(path, "rev-parse", "HEAD")
+
+
+async def test_start_again_with_no_session_goes_to_the_new_base(
+    ws: Workspaces, origin: Path
+) -> None:
+    commit_in(origin, ".gitignore", "node_modules/\n")
+    repo = make_repo(origin)
+    run = make_run(repo)
+    await ws.prepare(run, repo)
+    new = commit_in(origin, "c.txt")
+    clone = ws.folder(run.id).repo
+    (clone / "a.txt").write_text("changed\n")
+    (clone / "x.txt").write_text("x")
+    (clone / "node_modules").mkdir()
+    (clone / "node_modules" / "y").write_text("y")
+    assert await ws.prepare(run, repo) == new
+    state = await ws.state(replace(run, base_sha=new))
+    assert (state.branch, state.head, state.commits, state.dirty) == ("meridian/w1", new, (), ())
+    assert (clone / "a.txt").read_text() == "a\n"
+    assert not (clone / "x.txt").exists()
+    assert (clone / "node_modules" / "y").exists()
+
+
+async def test_start_again_after_a_stop_in_the_check_goes_to_the_new_base(
+    ws: Workspaces, origin: Path, tmp_path: Path
+) -> None:
+    repo = make_repo(origin)
+    run = make_run(repo)
+    base = await ws.prepare(run, repo)
+    clone = ws.folder(run.id).repo
+    stuck = ws.scratch(run, base, [], wait=asyncio.get_running_loop().time() + 30)
+    await stuck.__aenter__()  # kept: a hard stop
+    (clone / "a.txt").write_text("changed\n")
+    sh(clone, "checkout", "-q", "-b", "other")  # the check command left another branch
+    (clone / ".git" / "index.lock").touch()
+    new = commit_in(origin, "c.txt")
+    again = Workspaces(tmp_path / "work")
+    assert await again.prepare(run, repo) == new
+    state = await again.state(replace(run, base_sha=new))
+    assert (state.branch, state.head, state.dirty) == ("meridian/w1", new, ())
+    assert sh(clone, "rev-parse", "other") == base  # only the run's branch moves
+    assert not marker(ws, run).exists()
 
 
 async def test_new_base_commit_is_in_the_next_run(ws: Workspaces, origin: Path) -> None:

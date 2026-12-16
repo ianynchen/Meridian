@@ -32,7 +32,7 @@ from meridian.application.development.findings import (
     weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
-from meridian.application.development.loop import NO_CAP, make_reviewer
+from meridian.application.development.loop import make_reviewer
 from meridian.application.development.ports import (
     CAP,
     RED_PROOF,
@@ -44,6 +44,7 @@ from meridian.application.development.ports import (
 from meridian.application.development.redproof import proof_tests
 from meridian.application.development.report import clean, merge_proof
 from meridian.application.development.review import ReviewFailed
+from meridian.application.development.sandbox import NO_CAP
 from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError

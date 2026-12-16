@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import {
+  baseCheckOutput,
   briefLine,
   changedLine,
   findingCounts,
@@ -64,6 +65,44 @@ describe("who", () => {
     expect(who("owner")).toBe("Owner");
     expect(who("meridian")).toBe("Meridian");
     expect(who("agent:opus")).toBe("agent:opus");
+  });
+});
+
+const event = (kind: string, detail: Record<string, unknown>) =>
+  ({
+    at: "2026-12-16T10:00:00Z",
+    actor: "meridian",
+    kind,
+    sha: null,
+    detail,
+  }) as WorkOrder["events"][number];
+
+describe("baseCheckOutput", () => {
+  const red = event("failed", {
+    reason: "The check command is red",
+    base_check: "failed",
+    output: "FAIL: test_total",
+  });
+
+  it("gives the output of the red check", () => {
+    const events = [red, event("started", {})];
+    expect(baseCheckOutput(wo({ state: "failed", events }))).toBe(
+      "FAIL: test_total",
+    );
+  });
+  it("is null when a newer failure has another cause", () => {
+    const events = [event("failed", { reason: "down" }), red];
+    expect(baseCheckOutput(wo({ state: "failed", events }))).toBeNull();
+  });
+  it("is null when the run is not failed", () => {
+    const events = [event("again", {}), red];
+    expect(baseCheckOutput(wo({ state: "coding", events }))).toBeNull();
+  });
+  it("is null when the output is blank", () => {
+    for (const output of ["", " \n"]) {
+      const events = [event("failed", { base_check: "failed", output })];
+      expect(baseCheckOutput(wo({ state: "failed", events }))).toBeNull();
+    }
   });
 });
 

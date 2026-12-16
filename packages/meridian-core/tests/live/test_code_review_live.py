@@ -141,6 +141,12 @@ async def test_a_real_review_loop_fixes_a_weakened_check_and_opens_the_pr(
     assert found is not None
     for repo in found[1]:
         await systems.confirm_check(found[0].id, repo.id, CHECK, False)
+    for name in ("api", "store", "web"):  # the check is green on the base: no test is exit 5
+        remote = remotes / f"{name}.git"
+        (remote / "tests").mkdir()
+        (remote / "tests/test_base.py").write_text("def test_base() -> None:\n    assert True\n")
+        git(remote, "add", "tests/test_base.py")
+        git(remote, "commit", "-q", "-m", "a green test")
     async with asyncio.timeout(TIME_CAP_SECONDS):
         dev = make(limits={})
         await dev.start_wave(ready.tdd, 1, operator())

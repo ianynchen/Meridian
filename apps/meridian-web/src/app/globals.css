@@ -2206,8 +2206,8 @@ button.small:last-child {
   margin-right: 0;
 }
 
-/* The Development cell: the state tag, the line under it, then "Start again" and its
-   reason when it is off. After `button.small`, so its margin wins. */
+/* The Development cell: the state tag, the line under it, then the start buttons and
+   their reason when they are off. After `button.small`, so its margin wins. */
 .queue-waves td.dev button.small {
   display: block;
   margin: 0.3rem 0 0;

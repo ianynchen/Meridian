@@ -22,6 +22,16 @@ export function pollsWorkOrder(v: WorkOrder | null): boolean {
   return !!v && v.state !== "merged" && v.state !== "closed";
 }
 
+/** What the check command printed on the base branch before the coding, when that stopped the run.
+ * The events are newest first. */
+export function baseCheckOutput(v: WorkOrder): string | null {
+  if (v.state !== "failed") return null;
+  const detail = v.events.find((e) => e.kind === "failed")?.detail;
+  if (detail?.base_check !== "failed") return null;
+  const { output } = detail;
+  return typeof output === "string" && output.trim() ? output : null;
+}
+
 /** The question before a merge with open issues; null when one press merges. */
 export function mergeQuestion(
   v: WorkOrder,

@@ -972,6 +972,11 @@ async def test_a_restart_interrupts_two_runs_and_starts_the_waiting_one(
     assert git(clone, "log", "--format=%s", "-2").splitlines() == ["add a test", "part one"]
 
 
+async def session_base(store: MeridianStore, run: DevRunRow, base: str) -> None:
+    """What the first session of a run stores before its agent can commit."""
+    assert await store.change_run(run.id, run.state, run.state, None, base_sha=base)
+
+
 async def test_a_start_after_a_crash_interrupts_the_runs_that_were_coding(
     make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path,
     systems: SystemsService,  # noqa: F811
@@ -986,7 +991,7 @@ async def test_a_start_after_a_crash_interrupts_the_runs_that_were_coding(
     for _ in range(2):
         run = await meridian_store.take_waiting(2)
         assert run is not None and run.repo_id == api.id
-        await workspaces.prepare(run, api)
+        await session_base(meridian_store, run, await workspaces.prepare(run, api))
         made[run.work_order] = commit(workspaces.folder(run.id).repo, "src/part.py", "part one")
     assert sorted(made) == sorted([W1, W1B])
 
@@ -1023,6 +1028,7 @@ async def test_serve_repairs_the_clones_before_its_first_run(
     run = await meridian_store.take_waiting(1)
     assert run is not None and run.repo_id == api.id
     base = await workspaces.prepare(run, api)
+    await session_base(meridian_store, run, base)
     clone = workspaces.folder(run.id).repo
     head = commit(clone, "src/part.py", "part one")
     stuck = workspaces.old_code(run, base, head, lambda _: False)  # kept: a drop would leave it
@@ -2600,20 +2606,30 @@ async def test_start_again_after_a_gate_failure_runs_the_gate_before_a_round(
     assert [s.schema is FIX_SCHEMA for s in engine.of(W1)] == [False, True, False]
 
 
+def srt_goes_in_review(engine: FakeEngine, tools: Tools, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`srt` is there for the check before the coding, and gone from the review of W1 on."""
+    srt = tools() / "srt"
+    dirs = [
+        d for d in os.environ["PATH"].split(os.pathsep)
+        if Path(d) == srt.parent or not (Path(d) / "srt").exists()
+    ]  # fmt: skip
+    monkeypatch.setenv("PATH", os.pathsep.join(dirs))
+
+    async def gone(ask: Ask) -> None:
+        srt.unlink(missing_ok=True)
+
+    engine.reviews[W1] = gone
+
+
 async def test_start_again_with_no_new_commit_and_no_finding_opens_no_reviewer(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools, monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    path = tools()
-    (path / "srt").unlink()
-    saved = os.environ["PATH"]
-    dirs = [d for d in saved.split(os.pathsep) if not (Path(d) / "srt").exists()]
-    monkeypatch.setenv("PATH", os.pathsep.join(dirs))
+    srt_goes_in_review(engine, tools, monkeypatch)
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
     assert run.state == "failed" and run.reviewed_sha == run.head_sha
 
-    monkeypatch.setenv("PATH", saved)
     tools()
 
     async def no_commit(t: Turn) -> EngineTurn:
@@ -2628,13 +2644,10 @@ async def test_start_again_with_no_new_commit_and_no_finding_opens_no_reviewer(
 
 
 async def test_a_missing_gate_tool_fails_the_run_with_its_line(
-    make: Make, ready: Integration, meridian_store: MeridianStore, tools: Tools,
-    monkeypatch: pytest.MonkeyPatch,
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, monkeypatch: pytest.MonkeyPatch,
 ) -> None:  # fmt: skip
-    path = tools()
-    (path / "srt").unlink()
-    dirs = [d for d in os.environ["PATH"].split(os.pathsep) if not (Path(d) / "srt").exists()]
-    monkeypatch.setenv("PATH", os.pathsep.join(dirs))
+    srt_goes_in_review(engine, tools, monkeypatch)
     dev = await run_wave(make, ready)
     run = await run_of(meridian_store, ready.tdd, W1)
     line = "The gate needs srt: install it (see the RUNBOOK)"
