@@ -182,7 +182,7 @@ async def test_a_work_order_goes_from_the_wave_to_the_merge(
         assert {"review", "gate", "push"} <= {e.kind for e in events[:opened]}, before
         ci = [e.detail["result"] for e in events if e.kind == "ci" and e.sha == run.head_sha]
         assert ci and ci[-1] == "green", before
-        assert run.brief, before
+        assert run.brief and run.brief_sha == run.head_sha, before
 
         # GitHub shows what Meridian says: the status, one comment, and the base branch
         assert (await host.statuses(owner, name, run.head_sha)).get(OWN_STATUS) == "success", before
