@@ -142,6 +142,27 @@ async def test_the_output_is_cut_and_clean(ws: Workspaces, run: DevRunRow) -> No
     assert out == "run 3: exit 0\n" + "x" * 19997 + "end"
 
 
+async def test_the_output_shows_routes_and_hides_local_paths_and_passwords(
+    ws: Workspaces, run: DevRunRow
+) -> None:
+    home = Path.home()
+    shown = {
+        "assert '/orders/7' == '/orders/8'": "assert '/orders/7' == '/orders/8'",
+        "GET /orders/7 -> 500": "GET /orders/7 -> 500",
+        "redirect to /login?next=/admin": "redirect to /login?next=/admin",
+        f"GET /orders/7 in {home}/a.py:3": "GET /orders/7 in <path>:3",
+        f"report: file://{home}/report.html": "report: file:<path>",
+        "/opt/x /etc/hosts /tmp/y": "<path> <path> <path>",
+        "HTTPS_PROXY=http://srt:p4ss@localhost:3128": "HTTPS_PROXY=http://<hidden>@localhost:3128",
+        "X_PROXY_PASSWORD=p4ss": "X_PROXY_PASSWORD=<hidden>",
+        "Proxy-Authorization: Basic YWJj/ZA==": "Proxy-Authorization: Basic <hidden>",
+        "curl -x srt:p4ss@localhost:3128 /orders": "curl -x localhost:3128 /orders",
+    }
+    files = [{"path": "out.txt", "text": "\n".join(shown)}]
+    out = await (await session(ws, run)).run(command="cat out.txt", files=files)
+    assert out.split("\n") == ["run 1: exit 0", *shown.values()]
+
+
 @pytest.mark.parametrize(
     ("files", "text"),
     [

@@ -2,7 +2,7 @@
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
 version: 7
 updated: 2026-12-16
-hash: 7f7f6e74554c
+hash: e807b0689e61
 ---
 ## Your role
 
@@ -184,7 +184,7 @@ In a fix round you get findings. Each has its `id`, `severity`, `source`, `path:
   fix, write each file with its exact `text` (decode the JSON string: `\n` is a new line), run the
   command from the root of the clone, and see the wrong line. Meridian writes a `line` that starts
   with `run <n>:`, not the command: look for that exit code, or for a hang, and give the command a
-  short time limit. When an earlier fix changed a name or a path, change the command and the files
+  short time limit. When a fix changed a name or a path, change the command and the files
   in the same way. Add the case to the tests of the repository when no test covers it, and see that
   test fail. After the fix, run the command again and see the expected result. Then remove the
   files: do not commit them as they are.

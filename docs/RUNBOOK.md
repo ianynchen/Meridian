@@ -1959,6 +1959,8 @@ head again and the files are gone. The design is in
 - A longer PR review. The commands of the lenses add at most 25 minutes, and those of the verifier at
   most 25 more. Example: in a repo with slow tests, the last lens gets no time, and its findings have no
   proof.
+  The review before the PR, each re-review and each dispute answer also have their own 25 minutes, one
+  after the other: a round with three disputes can add 75 minutes in a repo with slow tests.
 - A true line that proves nothing, because the expected result is wrong. The verifier looks for this
   after the PR. Before the PR the coding agent can dispute the finding.
 - A command can change a file that git ignores, for example an installed package or a build folder. The

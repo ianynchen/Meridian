@@ -36,7 +36,9 @@ def clean_output(text: str, hide: Sequence[str]) -> str:
     """Each line cleaned; a `user:password@` (the sandbox proxy's) shows as `<hidden>@`."""
     # clean() removes a whole `user:password@`; an empty one passes it and gets the mark after
     text = _PROXY_SECRET.sub(r"\1<hidden>", text)
-    lines = (clean(_USERINFO.sub("://@", x), hide, limit=None) for x in text.splitlines())
+    lines = (
+        clean(_USERINFO.sub("://@", x), hide, limit=None, prose=True) for x in text.splitlines()
+    )
     return "\n".join(x.replace("://@", "://<hidden>@") for x in lines)
 
 
