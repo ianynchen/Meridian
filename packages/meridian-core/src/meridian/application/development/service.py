@@ -50,6 +50,7 @@ from meridian.application.development.coding import (
     hide_of,
     work_orders,
 )
+from meridian.application.development.findings import round_findings
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
@@ -446,7 +447,8 @@ class DevelopmentService:
         calls = run.report.get("calls") if isinstance(run.report, dict) else None
         return WorkOrderView(
             run_id=run.id, plan_id=run.plan_id, work_order=run.work_order, title=run.title,
-            state=run.state, tag=tag(run, queued=queued), repo="" if repo is None else repo.name,
+            state=run.state, tag=tag(run, queued=queued, gate_only=not round_findings(found)),
+            repo="" if repo is None else repo.name,
             branch=run.branch, pr_url=pr,
             pr_number=run.pr_number, head_sha=head, base_sha=run.base_sha,
             ci=None if ci is None else str(ci.detail.get("result")),
@@ -512,6 +514,11 @@ class DevelopmentService:
                 profile, started_at = coder.get(run.tier_now), run.started_at
         wave = None if order is None else order.wave
         later = wave is not None and read.lowest is not None and wave > read.lowest
+        gate_only = (
+            run is not None
+            and run.state == "fixing"
+            and not round_findings(await self._store.findings(run.id))
+        )
         shown = tag(
             run,
             integration=order is not None and order.component == INTEGRATION,
@@ -520,6 +527,7 @@ class DevelopmentService:
             profile=profile,
             paused=paused,
             queued=order is not None,
+            gate_only=gate_only,
         )
         gap = None if run is None else run.gap_thread_id
         if gap is not None and not await self._open(gap):

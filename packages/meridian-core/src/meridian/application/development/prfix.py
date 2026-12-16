@@ -28,6 +28,7 @@ from meridian.application.development.findings import (
     lines_at,
     merge_same,
     record_answers,
+    round_findings,
     sync_findings,
     weakened_findings,
 )
@@ -126,10 +127,7 @@ class PrFixLoop:
     async def _round(self) -> None:
         self._repo = await self._read_repo()
         run, repo, ws = self._run, self._repo, self._ws
-        due = [
-            f for f in await self._store.findings(run.id)
-            if f.state == "open" and f.severity == "important" and f.stage == "pr"
-        ]  # fmt: skip
+        due = round_findings(await self._store.findings(run.id))
         if not due:
             self._round_no = None
         if await ws.reset(run, repo, self._pr_head) != self._pr_head:

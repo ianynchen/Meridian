@@ -2706,6 +2706,33 @@ async def make_due(store: MeridianStore, run: DevRunRow) -> None:
     )
 
 
+async def test_a_gate_only_pass_shows_no_round(
+    make: Make, ready: Integration, meridian_store: MeridianStore
+) -> None:
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.pr_number is not None
+
+    async def shown() -> list[str | None]:
+        page = await dev.work_order(ready.tdd, W1)
+        assert page is not None
+        return [states(await view_of(dev, ready.tdd))[W1][1].why, page.tag.why]
+
+    # the taker's state for a new head of a repo with no CI; a nit is no reason for a round
+    nit = NewFinding("reviewer:spec", "nit", "A name shadows a builtin")
+    await meridian_store.add_findings(
+        run.id, [nit], round=0, sha=run.head_sha, actor="agent:opus", stage="pr"
+    )
+    assert await meridian_store.change_run(run.id, "pr_open", "fixing", None, rounds_post=2)
+    assert await shown() == ["the gate on the new head"] * 2
+
+    await meridian_store.add_findings(
+        run.id, [NewFinding("ci", "important", "The CI job test / unit failed")],
+        round=0, sha=run.head_sha, actor="meridian", stage="pr",
+    )  # fmt: skip
+    assert await shown() == ["round 2 of 5 after the PR · standard"] * 2
+
+
 async def test_a_round_that_cannot_start_goes_back_to_pr_open(
     make: Make, ready: Integration, meridian_store: MeridianStore,
     tickets: TicketService, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
