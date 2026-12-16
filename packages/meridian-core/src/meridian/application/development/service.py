@@ -777,7 +777,7 @@ class DevelopmentService:
             try:
                 await self._job.workspaces.restore_left()
             except Exception:  # a failed repair must not stop the start
-                logger.exception("the clones left on the old code were not repaired")
+                logger.exception("the clones that a hard stop left were not repaired")
         self._fill_soon()
         self._poll = asyncio.create_task(self._polling())
 
