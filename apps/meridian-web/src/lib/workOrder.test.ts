@@ -7,6 +7,7 @@ import {
   mergeQuestion,
   pollsWorkOrder,
   press,
+  proofLineAt,
   readWorkOrder,
   roundsLine,
   ticketErrorLine,
@@ -256,6 +257,16 @@ describe("briefLine", () => {
       "for 4f10a2e, the head is now 9c2e41b",
       "Meridian is writing the review brief.",
     ]);
+  });
+});
+
+describe("proofLineAt", () => {
+  const output = "run 1: exit 0\n  refund \t 10000\nrefund 100\n";
+  it("finds the line when only its spaces are different", () => {
+    expect(proofLineAt(output, "refund 10000 ")).toBe(1);
+  });
+  it("is -1 when the output has no such line", () => {
+    expect(proofLineAt(output, "refund 1000")).toBe(-1);
   });
 });
 

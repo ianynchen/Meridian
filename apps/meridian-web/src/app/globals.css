@@ -2614,6 +2614,44 @@ form.queue-box > :first-child {
   overflow-wrap: anywhere;
 }
 
+.wo-refused,
+.wo-run p {
+  margin: 0 0 0.5rem;
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+.wo-run dl {
+  margin: 0 0 0.75rem;
+}
+
+.wo-run dt {
+  overflow-wrap: anywhere;
+}
+
+.wo-run pre {
+  margin: 0.2rem 0 0;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.8125rem;
+}
+
+/* The proof line: its words above it and its weight mark it too, not only the tint. */
+.wo-run mark {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  background: var(--accent-tint);
+  color: inherit;
+  font-weight: 600;
+}
+
+.wo-run mark span {
+  display: block;
+  color: var(--accent-strong);
+  font: 600 0.78rem / 1.5 var(--sans);
+  user-select: none;
+}
+
 .wo-history {
   margin: 0 0 0.75rem;
   padding: 0;

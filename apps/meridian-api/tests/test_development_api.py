@@ -305,6 +305,40 @@ async def test_get_work_order_answers_the_view(
     )  # fmt: skip
 
 
+async def test_the_page_shows_the_proof_of_a_finding(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
+) -> None:
+    tdd_id, ids = await ready(client, engine, dev_deps)
+    base = f"/documents/{tdd_id}/development"
+    assert (await client.post(f"{base}/start", json={"wave": 1})).status_code == 200
+    store = dev_deps.development._store  # type: ignore[union-attr]
+    [run] = [r for r in await store.dev_runs(UUID(tdd_id)) if r.work_order == ids["w1"]]
+    proof = {
+        "command": "cd api &&\n  python cap.py",
+        "files": [{"path": "api/cap.py", "text": "if True:\n    print('refund')\n"}],
+        "line": "refund  10000",
+        "expected": "at most 5000",
+        "exit": None,
+        "output": "run 1: stopped after 600 s\nrefund  10000",
+    }
+    refused = "run 3 does not have this line"
+    await store.add_findings(
+        run.id,
+        [
+            NewFinding("reviewer", "important", "proven", detail={"proof": proof}),
+            NewFinding("reviewer", "important", "refused", detail={"proof_refused": refused}),
+            NewFinding("reviewer", "important", "old"),
+        ],
+        round=1, sha=None, actor="agent:x", stage="pr",
+    )  # fmt: skip
+    body = (await client.get(f"{base}/work/{ids['w1']}")).json()
+    assert {f["scenario"]: (f["proof"], f["proof_refused"]) for f in body["findings"]} == {
+        "proven": (proof, None),
+        "refused": (None, refused),
+        "old": (None, None),
+    }
+
+
 async def test_get_work_order_404(
     client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
 ) -> None:

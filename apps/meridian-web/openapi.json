@@ -2857,6 +2857,73 @@
         "title": "ProfileBody",
         "type": "object"
       },
+      "ProofFileOut": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text"
+        ],
+        "title": "ProofFileOut",
+        "type": "object"
+      },
+      "ProofOut": {
+        "description": "The run that proves a finding. The command and the files are exact.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "exit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ProofFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "files",
+          "line",
+          "expected",
+          "exit",
+          "output"
+        ],
+        "title": "ProofOut",
+        "type": "object"
+      },
       "QueueEntryOut": {
         "properties": {
           "component": {
@@ -5386,6 +5453,27 @@
             ],
             "title": "Path"
           },
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proof_refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proof Refused"
+          },
           "quote": {
             "anyOf": [
               {
@@ -5447,7 +5535,9 @@
           "quote",
           "scenario",
           "open",
-          "history"
+          "history",
+          "proof",
+          "proof_refused"
         ],
         "title": "WorkFindingOut",
         "type": "object"

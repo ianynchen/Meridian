@@ -876,6 +876,22 @@ class HistoryOut(BaseModel):
     text: str  # the commit, the evidence, "kept|accepted — <reason>"; empty for the finding
 
 
+class ProofFileOut(BaseModel):
+    path: str
+    text: str
+
+
+class ProofOut(BaseModel):
+    """The run that proves a finding. The command and the files are exact."""
+
+    command: str
+    files: list[ProofFileOut]  # written before the command
+    line: str  # the line of `output` that shows the wrong result
+    expected: str
+    exit: int | None  # None: stopped at its time limit
+    output: str  # at most 40 lines around `line`
+
+
 class WorkFindingOut(BaseModel):
     id: UUID
     stage: Literal["pre_pr", "pr"]
@@ -890,6 +906,8 @@ class WorkFindingOut(BaseModel):
     scenario: str
     open: bool
     history: list[HistoryOut]
+    proof: ProofOut | None  # None: not proven by a run
+    proof_refused: str | None  # why the proof did not pass the check
 
 
 class EventOut(BaseModel):
