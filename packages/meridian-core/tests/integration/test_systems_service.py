@@ -24,7 +24,7 @@ from meridian.application.systems.service import (
     SystemsService,
     Tag,
 )
-from meridian.application.tickets.model import TrackerSettings
+from meridian.application.trackers import TrackerSettings
 
 FAKE = Path(__file__).with_name("fake_sextant.py")
 SEXTANT = SextantSettings(command=(sys.executable, str(FAKE)), auth=None, model=None)

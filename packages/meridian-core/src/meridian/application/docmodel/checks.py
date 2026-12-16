@@ -13,12 +13,12 @@ or it is not; nothing here inspects wording.
 import re
 from collections.abc import Mapping, Sequence
 
-from meridian.application.assistants.sources import evidence_in
 from meridian.application.docmodel.dependencies import (
     check_components,
     check_provided_operations,
     describe_dependency_checks,
 )
+from meridian.application.docmodel.evidence import evidence_in
 from meridian.application.docmodel.integration import describe_integration_checks
 from meridian.application.docmodel.placement import check_placement, describe_placement_checks
 from meridian.application.docmodel.scenarios import check_scenario_needs, describe_scenario_checks
@@ -1757,7 +1757,7 @@ def _field_lines(
     if field.required:
         lines.append(f"{section.id}: {field.name} is required")
     if field.evidence is not None:
-        # Current Architecture's `evidence` holds bare cites (`sources.evidence_in`)
+        # Current Architecture's `evidence` holds bare cites (`evidence.evidence_in`)
         cite = "a cite" if field.name == "evidence" else "an [evidence: …] cite"
         lines.append(f"{section.id}: {field.name} holds {cite}{_when(field)}")
     if field.type == "records":

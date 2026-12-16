@@ -18,7 +18,7 @@ from meridian.application.development.ports import (
     PullState,
     PullText,
 )
-from meridian.application.tickets.model import TrackerSettings
+from meridian.application.trackers import TrackerSettings
 
 
 class GitHubPulls:

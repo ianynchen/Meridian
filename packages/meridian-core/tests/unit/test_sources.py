@@ -13,14 +13,13 @@ from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.sessions import source_lines
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
-    Evidence,
     SourceReads,
     check_evidence,
     evidence_changed,
     normalize_remote,
-    parse_evidence,
     remote_commit,
 )
+from meridian.application.docmodel.evidence import Evidence, parse_evidence
 
 
 def git(repo: Path, *args: str) -> str:

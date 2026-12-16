@@ -16,7 +16,7 @@ from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.systems.model import SextantSettings
 from meridian.application.systems.service import SystemsService
-from meridian.application.tickets.model import TrackerSettings
+from meridian.application.trackers import TrackerSettings
 
 FAKE = (
     Path(__file__).parents[3]

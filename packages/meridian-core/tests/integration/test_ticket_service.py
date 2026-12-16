@@ -21,7 +21,6 @@ from meridian.application.docmodel.placement import Placement
 from meridian.application.identity import agent, operator
 from meridian.application.ports import RepoRow, SystemRow, TicketLinkRow
 from meridian.application.systems.service import SystemsService
-from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.ports import (
     KEY_LINE,
     BackLinks,
@@ -39,6 +38,7 @@ from meridian.application.tickets.service import (
     ticket_markdown,
     ticket_target,
 )
+from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 ORIGIN = "https://meridian.test"
 PROJECT = "0b6f3c2a-5d1e-4f7a-9c3b-2e8d1a4f6b90"

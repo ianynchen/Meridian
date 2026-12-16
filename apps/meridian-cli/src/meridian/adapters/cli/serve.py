@@ -42,9 +42,9 @@ from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
-from meridian.application.tickets.model import IssuesTarget
 from meridian.application.tickets.ports import IssueTracker
 from meridian.application.tickets.service import TicketService
+from meridian.application.trackers import IssuesTarget
 from meridian.domain.docmodel.model import Declaration
 
 logger = logging.getLogger(__name__)

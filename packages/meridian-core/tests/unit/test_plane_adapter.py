@@ -9,13 +9,13 @@ import pytest
 
 from meridian.adapters.integrations import http as tracker_http
 from meridian.adapters.integrations.plane import PlaneTracker
-from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.ports import (
     TicketBody,
     TicketHandle,
     TrackerError,
     WorkOrderRef,
 )
+from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 TOKEN = "plane_api_s3cret-token-value"
 SETTINGS = TrackerSettings("app.plane.so", "plane", "https://api.plane.so", TOKEN)

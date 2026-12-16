@@ -25,9 +25,9 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.review import _Marker, _ReviewRuns
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.assistants.sources import parse_cite
 from meridian.application.authoring import AuthoringService, ChecksFailed
 from meridian.application.docmodel import load_declaration
+from meridian.application.docmodel.evidence import parse_cite
 from meridian.application.identity import operator
 from meridian.domain.docmodel import DocFinding
 

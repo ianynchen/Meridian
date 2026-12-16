@@ -59,15 +59,7 @@ from meridian.application.assistants.sessions import (
     _tool_limit_item,
     _Verb,
 )
-from meridian.application.assistants.sources import (
-    Evidence,
-    SourceReads,
-    check_evidence,
-    evidence_changed,
-    evidence_in,
-    parse_cite,
-    without_markers,
-)
+from meridian.application.assistants.sources import SourceReads, check_evidence, evidence_changed
 from meridian.application.authoring import (
     ChecksFailed,
     render_markdown,
@@ -83,6 +75,12 @@ from meridian.application.authoring.service import (
 )
 from meridian.application.docmodel import (
     item_graph,
+)
+from meridian.application.docmodel.evidence import (
+    Evidence,
+    evidence_in,
+    parse_cite,
+    without_markers,
 )
 from meridian.application.docmodel.integration import integration_work_order_section
 from meridian.application.identity import agent

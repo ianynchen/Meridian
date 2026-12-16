@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- The packages of `meridian.application` have one dependency order, checked in the gate
+  (MERIDIAN-195, DEC-0027). The evidence cite form moved to `application/docmodel/evidence.py` and
+  `application/tickets/model.py` to `application/trackers.py`. No change of behaviour.
+
 ### Added
 - Findings proven by a run (MERIDIAN-170). Each reviewer session before and after the PR gets the tool
   `run`: a command and new files, in the run's clone at the head, under `srt`, with `.git` read-only.

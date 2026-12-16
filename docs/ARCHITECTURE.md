@@ -154,6 +154,7 @@ driver and no module. The **architectural test framework is import-linter**
 | domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
 | runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` |
+| application order | in `meridian.application`: `development` → `tickets`, `assistants` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 

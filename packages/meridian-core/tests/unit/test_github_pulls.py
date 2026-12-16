@@ -17,8 +17,8 @@ from meridian.application.development.ports import (
     PullState,
     PullText,
 )
-from meridian.application.tickets.model import TrackerSettings
 from meridian.application.tickets.ports import TrackerError
+from meridian.application.trackers import TrackerSettings
 
 TOKEN = "github_pat_s3cret-token-value"
 SETTINGS = TrackerSettings("github.com", "github", "https://api.github.com", TOKEN)

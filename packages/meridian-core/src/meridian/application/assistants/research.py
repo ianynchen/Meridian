@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 #: The statuses a research session can write; Meridian alone sets the others.
 RUN_STATUSES = ("verified", "cited", "nothing-found")
 NOTHING_FOUND = "nothing-found"
-#: The start of a cite that code attached to a text (`sources.evidence_in`): a claim holds none.
+#: The start of a cite that code attached to a text (`evidence.evidence_in`): a claim holds none.
 _MARKER = "[evidence:"
 #: The typographic quotes of a web page, as a model types them.
 _QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})

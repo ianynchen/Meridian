@@ -5,7 +5,7 @@ import re
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
-from meridian.application.assistants.sources import without_markers
+from meridian.application.docmodel.evidence import without_markers
 from meridian.application.ports import SuggestionRow, ThreadRow
 from meridian.domain.authoring import StoredContent, normalize_markdown, split_paragraphs
 from meridian.domain.authoring.model import _normalize_value

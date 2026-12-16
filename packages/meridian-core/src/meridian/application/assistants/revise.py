@@ -51,10 +51,7 @@ from meridian.application.assistants.sessions import (
     _tool_limit_item,
     _Verb,
 )
-from meridian.application.assistants.sources import (
-    check_evidence,
-    evidence_in,
-)
+from meridian.application.assistants.sources import check_evidence
 from meridian.application.authoring import (
     CALLS_CLASS,
     FIX_VERB,
@@ -80,6 +77,7 @@ from meridian.application.docmodel import (
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES
 from meridian.application.docmodel.dependencies import check_across_components
+from meridian.application.docmodel.evidence import evidence_in
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
 from meridian.application.docmodel.placement import has_placement
 from meridian.application.identity import agent
