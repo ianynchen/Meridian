@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Findings proven by a run (MERIDIAN-170). Each reviewer session before and after the PR gets the tool
+  `run`: a command and new files, in the run's clone at the head, under `srt`, with `.git` read-only.
+  After it the clone is at its head and the files are gone. One command has at most 10 minutes, all
+  commands of a session 25. A finding can have a `proof` (the run, the output line and the expected
+  result); code checks that the line is in that output. A failed check keeps the finding and its
+  severity, with the reason. The proof goes to the verifier, the coding agent, the re-review, the dispute
+  answer, the PR text, the API and the work order page ("Proven by a run"). The verifier drops a proven
+  finding only with the reason why the proof is wrong (`proof_wrong`). A proof changes no severity and
+  no verdict. The session of the review brief has no `run`. A check command of the gate now also ends
+  when its shell ends: a background child that holds the output no longer holds the gate. No migration.
 - The red proof at the gate (MERIDIAN-169). The coding agent gives the `command` of each test of a
   proof scenario. In each gate, after the check commands, Meridian runs each command on the new
   code, then on the code before the change (in the clone, under `srt`, with the test files at the

@@ -615,19 +615,33 @@ The parts of a run. Each part has one input and one output:
    `agent:coder`). The final state write is tried again until it lands. At `meridian serve`
    start and stop, each `coding` run becomes `interrupted`.
 6. **Review and gate** (MERIDIAN-154). Five modules. `findings.py`: the findings of a run and
-   their states. `review.py`: the reviewer, one read-only turn, one tier above the coder. `gate.py`:
+   their states. `review.py`: the reviewer, one turn that reads and runs commands, one tier above the coder. `gate.py`:
    the check command and the scanners. `publish.py`: the push (under the repo lock) and the
    pull request. `loop.py`: the order of them. A `coded` run takes a slot as `review`. The loop
    goes from `review` to `fixing` and back while an Important finding is open, also one that
    the gate found. Then it goes to `gate` and `pr_open`. A failure ends in `failed`.
+   **The commands of a reviewer** (MERIDIAN-170). `sandbox.py` runs one command in the clone under `srt`:
+   `shell` is the one way for the gate, the red proof and a reviewer. It waits for the command, not for
+   its output (files in place of pipes), then kills the process group: a background child holds neither a
+   gate check nor a reviewer. `runs.py` (`Runs`) is the tool `run` of one reviewer session. Its input is a
+   command and new files; its output is `run <n>: exit <code>` and the last 200 lines. It holds the two
+   time limits. A refused path, a file that cannot be written or a NUL in a file gives the reviewer a
+   text, and the run takes no number. `Runs.check` compares the `proof` of a finding (run, line, expected)
+   with the output that the reviewer saw, and gives `proof` or `proof_refused` for the `detail` of the
+   finding. `Reviewer._ask` closes the runs before the session ends: no command runs after it, and the
+   clone is at its head. Each session gets the tool except the one of the review brief.
+   `Workspaces.scratch` lends the clone to one command: it waits for its turn, puts the clone at the head,
+   writes the new files, and at the end puts the clone back and removes the files. The sandbox profile of
+   these commands has `.git` read-only.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's
    report). It runs each command on the head, then inside `Workspaces.old_code`, which restores each
    file that `base..head` adds, changes or deletes to the base, except the test files (`is_test`,
    and the paths of the entries). The clone goes back to its head at the end, also after an error or
-   a cancel. The context manager writes the marker file `.meridian-old-code` in the run folder first
-   and removes it last: `Workspaces.restore_left` repairs each folder with the marker at
+   a cancel. `old_code` and `scratch` share the marker file `.meridian-old-code` in the run folder: it
+   says that the clone is lent to a command, with the old code or with new files. It is written first
+   and removed last: `Workspaces.restore_left` repairs each folder with the marker at
    `meridian serve` start (`DevelopmentService.start`), and `prepare` does it at "Start again". Its output is
    the findings `gate:red-proof` (green on the old code, with the output of that run) and
    `gate:proof-command` (red on the new code), and one note. `finding_key` knows them by source,
@@ -677,7 +691,8 @@ The parts of a run. Each part has one input and one output:
 9. **The PR review** (MERIDIAN-174). `prreview.py` (`PrReview`) is one review of the PR head, in
    the style of `PrFixLoop`: code picks the lenses (`pick_lenses`), the lenses run at the same
    time under one slot, code checks each finding (path, line, quote; `outside_hunks`), one
-   verifier session keeps or drops each finding and groups duplicates, and the findings are
+   verifier session keeps or drops each finding and groups duplicates (`apply_verify` drops a proven one
+   only with a `proof_wrong`, and the kept one of a group takes the proof of another), and the findings are
    stored with the source `reviewer:<lens>`, the stage `pr` and the verifier's severity. Any
    failure of a lens or of the verifier stores nothing and writes a `failed` event
    (`{"pr_review": true, "reason": ...}`) on the head. `take_waiting` takes, in this order: a

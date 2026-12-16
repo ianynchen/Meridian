@@ -1900,7 +1900,8 @@ complex = "opus"
 - The gate needs these tools on the machine of `meridian serve`:
   - always: `gitleaks` and `semgrep` (`brew install gitleaks semgrep`);
   - when the repo has a check command, the plan has checks or a proof scenario has a test command: `srt`
-    (`npm install -g @anthropic-ai/sandbox-runtime`);
+    (`npm install -g @anthropic-ai/sandbox-runtime`). The commands of the reviewers need it too: without
+    it the review goes on, but no finding has a proof;
   - only for a repo with `uv.lock`: `uv` and `pip-audit` (`uv tool install pip-audit`);
   - only for a repo with `package-lock.json`: `npm`.
 
@@ -1910,7 +1911,8 @@ complex = "opus"
 ### The review, the fix loop and the gate
 
 When a run is `coded`, it takes a slot for its review. The reviewer is one agent turn that
-reads the change and cannot write. Its tier is one above the coder, and never below Sonnet.
+reads the change. It can run commands, and it changes no file of the repo (see "Findings proven by a
+run"). Its tier is one above the coder, and never below Sonnet.
 Each finding has a state. The coder fixes the findings in rounds. In rounds 3 to 5 the coder
 runs one tier above the start tier (once). A finding that the coder disputes goes back to the
 reviewer, or to you when the finding is about the code itself. The one exception is a red proof
@@ -1926,6 +1928,52 @@ A `gate:*` finding that is known (`open` or `disputed`) takes the new text and d
 each gate, before and after the PR. Example: `gate:check` fails again with another output, and the
 agent sees the last output. A finding that the reviewer answered (`dispute_accepted`,
 `dispute_rejected`) keeps its text.
+
+### Findings proven by a run (MERIDIAN-170)
+
+A reviewer can run a command in the clone of the run, before and after the PR. Meridian runs it in the
+sandbox (`srt`), with the rights, the hosts and the environment of the gate's check commands. The
+reviewer can add new files for one command, for example a test. After the command the clone is at its
+head again and the files are gone. The design is in
+`docs/superpowers/specs/2026-12-15-proven-findings-design.md`.
+
+- **The tag "Proven by a run"** on the work order page. Meridian ran the command at the head, and the
+  output has the line that the reviewer gives as the wrong result. Open "The run" to see the command,
+  its files, the output with that line, the expected result and the exit code. Example:
+  `refund(10000, 6000)` printed `refund 10000`, expected "at most 5000". Meridian does not check that the
+  line shows the defect: read it. In the PR text, a proven finding has the line "Proven by a run: ...".
+- **A finding with no tag counts the same** in the fix rounds and in the verdict. Some defects are hard
+  to show with a run, for example a missing permission check.
+- **"Proof refused: ..."** The reviewer gave a proof, and the check of Meridian failed. Example: "run 3 does
+  not have this line". The finding stays, with the same severity. Nothing to do.
+- **The time.** One command has at most 10 minutes. All commands of one reviewer session end at the
+  latest 25 minutes after the session starts. The lenses of a PR review share the clone, so they run
+  their commands one after the other, and the wait counts. The two limits are fixed in the code.
+- **The verifier** of the PR review drops a proven finding only when it also says what is wrong with the
+  proof. A wrong proof alone is no reason to drop the finding.
+- **A hard stop of the computer** during a command can leave the files of the reviewer in the clone.
+  The next start of `meridian serve` puts the clone back on its head, as for the red proof.
+
+**Known limits.**
+
+- A longer PR review. The commands of the lenses add at most 25 minutes, and those of the verifier at
+  most 25 more. Example: in a repo with slow tests, the last lens gets no time, and its findings have no
+  proof.
+- A true line that proves nothing, because the expected result is wrong. The verifier looks for this
+  after the PR. Before the PR the coding agent can dispute the finding.
+- A command can change a file that git ignores, for example an installed package or a build folder. The
+  next command and the gate see that change. The check commands of the gate do the same.
+- After a hard stop, a file of the reviewer that git ignores stays in the clone (low). Example: a script
+  in `build/`.
+- A test that needs a service that the sandbox does not reach, for example a database. The finding has no
+  proof.
+- A command, also a check command of the gate, ends when its shell ends. Meridian then stops its
+  background children. A child that made its own session can live on (low). Example: a test that starts a
+  daemon with `setsid`. Stop it by hand.
+- Linux: a command that writes to the path `/dev/stderr` can empty the output that came before (low).
+  The exit code is right. Example: `echo failed > /dev/stderr`. `>&2` has no such effect.
+- macOS: `srt` refuses the paths `/dev/stderr`, `/dev/stdout` and `/dev/fd/2`. A check command that
+  uses them fails in the gate: write `>&2`.
 
 ### The red proof (MERIDIAN-169)
 
@@ -2274,7 +2322,8 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
   commit status `meridian/review` is `pending` with the same text.
 - **How it works.** Code picks the lenses. `correctness` and `spec` always run. `security`,
   `data` and `concurrency` run when the changed files, the changed lines or the work order
-  items match their patterns. The lenses run at the same time and use one slot. Each lens reads
+  items match their patterns. The lenses run at the same time and use one slot; their commands run one
+  after the other (see "Findings proven by a run"). Each lens reads
   the PR title, the PR body and the PR comments as data. Meridian's own verdict comment is left
   out. Code checks each finding (path, line and quote). Then one verifier keeps or drops each
   finding, sets its severity and groups duplicates.
@@ -2483,7 +2532,7 @@ the highest) must update `PINS[1]` there too, or the freeze test fails.
 walk with sample inputs. To measure a prompt change, run the evals before and after it
 ([packages/meridian-core/evals/README.md](../packages/meridian-core/evals/README.md)).
 
-`packages/meridian-core/tests/live` holds twelve tests that call a real model:
+`packages/meridian-core/tests/live` holds these tests that call a real model:
 
 - `test_isolation_live.py` proves an isolated turn cannot read a file outside its session
   folder (DEC-0018).
@@ -2517,12 +2566,20 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   number.") stores at least one suggestion, and that accepting one makes a new revision.
 - `test_review_live.py` proves a real review run succeeds, completes every open review
   request, and raises only `finding` items with a declared class.
+- `test_proven_findings_live.py` has two tests with a planted bug that the gate's tests do not catch.
+  In the first, the reviewer proves the bug with a run, the coding agent fixes it, and the PR opens
+  with no file of the proof. In the second, a PR review keeps a finding with a proof, and the clone is
+  at its head. They need `srt`, `gitleaks`, `semgrep` and `uv`. They always use Sonnet for the coding
+  agent and Opus for the reviewers: the first test has at least four sessions, the second four of
+  Opus. Each test stops after 3600 seconds. Add `-s` to read each finding and its proof; the same
+  text is in `proven-findings.json` in the test's temporary folder.
 
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the two
-design tests and the decisions test stop after 2100; the options test after 900, and the
-low-level design test after 2100 times the rounds (4 at most). The default model is
+design tests and the decisions test stop after 2100; the options test after 900, the
+low-level design test after 2100 times the rounds (4 at most), and the two tests of the proven
+findings after 3600. The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```

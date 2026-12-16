@@ -102,7 +102,7 @@ class World:
         assert taken is not None and (taken.id, taken.state) == (run.id, "pr_review")
         return taken
 
-    async def drive(self, run: DevRunRow) -> DevRunRow:
+    async def drive(self, run: DevRunRow, seconds: float = 60) -> DevRunRow:
         async def read() -> RepoRow:
             return self.repo
 
@@ -110,7 +110,7 @@ class World:
             self.store, self.authoring, load_declaration(), run, read, self.job,
             lambda _: self.host,  # type: ignore[arg-type,return-value]
         )  # fmt: skip
-        await asyncio.wait_for(review.drive(), 60)
+        await asyncio.wait_for(review.drive(), seconds)
         return await self.run()
 
     def push_outside(self, files: dict[str, str]) -> str:

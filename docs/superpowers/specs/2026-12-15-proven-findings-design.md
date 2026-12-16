@@ -61,7 +61,8 @@ What it does, in this order:
 2. The clone is at the head of the review: no changed file and no file that git does not know, except
    ignored files (the installed packages).
 3. It writes the files. A path outside the clone, a path through a link, and a path that exists are
-   refused with a text that the reviewer can act on. So the reviewer can add a test file, and it cannot
+   refused with a text that the reviewer can act on, and the run takes no number. The same for a file that cannot be
+   written, and for a NUL in a file. So the reviewer can add a test file, and it cannot
    change a file of the repo.
 4. It runs the command in the sandbox, with the rights, the network list and the environment of the gate's
    check commands. One difference: the command cannot write in `.git`, so it cannot commit or move the head.
@@ -118,7 +119,8 @@ The findings that code makes from an unmet spec entry have no proof.
 - **The verifier** gets the proof of each finding. It may drop a proven finding only for one of two reasons:
   the expected result is not what the brief or the contract asks for (`wrong_expected`), or the command does not use
   the code as a real caller does (`not_real_use`). It gives that reason in a new field of its answer, `proof_wrong`, else
-  `null`. Code keeps a proven finding that the verifier drops with `null`, with the verifier's text. It can use `run` to decide a finding that it would drop today
+  `null`. Code keeps a proven finding that the verifier drops with `null`, with the verifier's text. A wrong proof
+  alone is no reason to drop (code review, 2026-12-16): the verifier then judges the finding as one with no proof. It can use `run` to decide a finding that it would drop today
   because it "cannot decide".
 - **Duplicates.** The verifier groups the findings of one defect, and code keeps the first of the group with its text and
   its severity. When the first is not proven and another one is, the kept finding gets the proof of the first proven

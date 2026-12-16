@@ -6,6 +6,9 @@ dispute", "The loop after the PR") and "Restart". This design is child 2 of MERI
 built the loop after the PR; this change feeds the loop the Important findings of the PR review.
 The code starts after PR #158 merges (no stacked PRs).
 
+Changed by MERIDIAN-170 (`2026-12-15-proven-findings-design.md`): the lenses, the verifier and the
+dispute answers can also run commands, and a finding can have a proof. The places below say so.
+
 ## Intent
 
 After MERIDIAN-173, an open PR gets fix rounds for red CI and conflicts, but no reviewer reads the
@@ -41,7 +44,7 @@ list of Pre-existing defects for later tickets.
 - `PrReview` (`prreview.py`): one review of the PR head, as one component with stated input and
   output, in the style of `PrFixLoop`.
   1. **Find.** Code picks the lenses. Each lens is one fresh session under the `pr-review` system
-     prompt, with the lens text, the read tools of DEC-0023 at the head, the brief, the
+     prompt, with the lens text, the read tools of DEC-0023 and the tool `run` at the head, the brief, the
      instruction files, the review package and the PR text. It gives `findings` and `unchecked`.
   2. **Verify by code.** A finding whose path or line is not at the head, or whose quote does not
      match that line, is stored `dropped` with its reason (the check of MERIDIAN-154). Code sets
@@ -203,8 +206,9 @@ does.
 5. When findings are left, the verifier runs: `Reviewer.verify(package, findings)`. It runs one
    session under `verify_system()`, with `verify_prompt(...)`. The findings get the ids `F1`, `F2`,
    and so on. `$findings` is a JSON list; each entry has `id`, `lens`, `severity`, `path`, `line`,
-   `quote`, `scenario`, `why` and `outside_hunks` (the fields that `verify.md` names). The schema is `{entries: [{id, decision: keep|drop, severity, reason}], duplicates:
-   [[id]]}`.
+   `quote`, `scenario`, `why` and `outside_hunks` (the fields that `verify.md` names). The schema is `{entries: [{id, decision: keep|drop, severity, reason, proof_wrong}],
+   duplicates: [[id]]}`. A finding that a run proved also has `proven_by`, and code drops it only with a
+   `proof_wrong` (MERIDIAN-170).
    - An entry for an unknown id is ignored.
    - A finding with no entry keeps the lens's severity, and gets the `verify` reason "The verifier
      gave no entry".
@@ -303,7 +307,7 @@ a run show its tier. The rest of the page does not change.
 
 ## Prompts
 
-All prompts exist and are unchanged:
+All prompts exist and are unchanged (MERIDIAN-170 changed them later):
 - `pr-review-system.md`;
 - `pr-review.md`;
 - `pr-lens-{correctness,spec,security,data,concurrency}.md`;
@@ -325,8 +329,9 @@ A test checks that each `$` variable of each file is filled.
 - The PR text is written by the owner or by Meridian. On a public repo, other people can also
   comment. It is untrusted: it is cleaned, cut, and put inside the untrusted block. The system
   prompt orders the lens to use it only to learn the stated intent.
-- The lenses and the verifier have the read tools only (DEC-0023), at the head of the run's clone.
-  They have no shell and no write.
+- The lenses and the verifier have the read tools (DEC-0023) and the tool `run` (MERIDIAN-170), at the
+  head of the run's clone. `run` uses the gate's sandbox with `.git` read-only, and the clone goes back
+  to its head after each command. They change no file of the repo.
 - No token reaches a prompt, an event or a finding. The host reads use the token in the adapter
   only.
 
