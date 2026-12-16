@@ -26,7 +26,7 @@ integration testing."
 1. **The locally installed Postgres is local production.** `meridian serve`
    uses the DSN in `meridian.toml`. The owner creates the database once;
    `serve` applies migrations and never creates or drops a database.
-2. **Docker Postgres (`pgvector/pgvector:pg18`, the CI image) is for unit and
+2. **Docker Postgres (`pgvector/pgvector:pg18`) is for unit and
    integration tests only.** `scripts/check.sh` starts a throwaway container
    when `MERIDIAN_TEST_DSN` is not set.
 3. **Tests refuse any DSN whose database name does not end in `_test`.** So a

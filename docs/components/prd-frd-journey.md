@@ -95,7 +95,7 @@ On the owner's machine:
 |---|---|
 | S1 | **Thin slice first.** Pages to create a PRD, view it with its items, edit any block in a plain text box, revise with the agent, accept or reject suggestions, settle items, review and ratify. Then extraction and the FRD loop. |
 | S2 | **Local only.** The only user is the owner, with no login. |
-| S3 | **The locally installed Postgres is local production.** Docker Postgres (`pgvector/pgvector:pg18`, the CI image) is only for unit and integration tests ([DEC-0015](../decisions/DEC-0015-local-production-and-test-databases.md)). |
+| S3 | **The locally installed Postgres is local production.** Docker Postgres (`pgvector/pgvector:pg18`) is only for unit and integration tests ([DEC-0015](../decisions/DEC-0015-local-production-and-test-databases.md)). |
 | S4 | **Cross-document checks and "children go back to draft" are in milestone 1.** |
 | S5 | **Usable slices, one PR each, in order:** 1 start and first draft; 2 work the PRD; 3 PRD → FRD; 4 keep them consistent. |
 | S6 | "Blueprint" is "TDD (technical design document)" (DEC-0013). |
