@@ -6,7 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Changed
 - The packages of `meridian.application` have one dependency order, checked in the gate
-  (MERIDIAN-195, DEC-0027). The evidence cite form moved to `application/docmodel/evidence.py` and
+  (MERIDIAN-195, DEC-0027). A second check stops the import of a private name from another package.
+  The evidence cite form moved to `application/docmodel/evidence.py` and
   `application/tickets/model.py` to `application/trackers.py`. No change of behaviour.
 
 ### Added

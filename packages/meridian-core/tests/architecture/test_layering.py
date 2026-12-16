@@ -22,3 +22,21 @@ def test_import_linter_contracts_pass() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def no_init(root: Path) -> list[str]:
+    """The directories of `root` that hold Python files but no `__init__.py`: import-linter
+    does not see such a package, so no contract holds for it."""
+    homes = {path.parent for path in root.rglob("*.py")}
+    return sorted(str(d.relative_to(root)) for d in homes if not (d / "__init__.py").exists())
+
+
+def test_import_linter_sees_every_application_package() -> None:
+    assert no_init(REPO_ROOT / "packages/meridian-core/src/meridian/application") == []
+
+
+def test_the_check_reports_a_package_without_init(tmp_path: Path) -> None:
+    for name in ("__init__.py", "seen/__init__.py", "seen/a.py", "unseen/a.py"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).touch()
+    assert no_init(tmp_path) == ["unseen"]

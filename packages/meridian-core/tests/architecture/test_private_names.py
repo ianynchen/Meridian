@@ -19,12 +19,14 @@ def _unit(module: str) -> str:
 
 
 def private_reports(module: str, source: str) -> list[str]:
-    """One report for each private name that `module` imports from another unit."""
-    return [
+    """One report for each private name that `module` imports from another unit, and for each
+    relative import: it hides the unit, and the code has none."""
+    nodes = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom)]
+    return [f"{module}: relative import at line {n.lineno}" for n in nodes if n.level] + [
         f"{module}: {alias.name} from {node.module}"
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.ImportFrom)
-        and node.module
+        for node in nodes
+        if node.module
+        and not node.level
         and node.module.split(".")[0] == "meridian"
         and _unit(node.module) != _unit(module)
         for alias in node.names
@@ -50,6 +52,13 @@ def test_the_check_reports_a_private_import() -> None:
         assert private_reports(module, source) == [
             f"{module}: _kill from meridian.application.systems.git"
         ]
+
+
+def test_the_check_reports_a_relative_import() -> None:
+    module = "meridian.application.development.sandbox"
+    assert private_reports(module, "from ..systems.git import GitError\n") == [
+        f"{module}: relative import at line 1"
+    ]
 
 
 def test_the_check_leaves_a_package_alone() -> None:
