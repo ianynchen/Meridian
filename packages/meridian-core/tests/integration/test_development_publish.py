@@ -258,8 +258,8 @@ def test_the_pr_body_says_how_an_open_finding_was_proven() -> None:
             answer=None,
         )  # fmt: skip
 
-    def proof(command: str) -> dict[str, object]:
-        return {"proof": {"command": command, "files": [], "line": "  refund\t10000",
+    def proof(command: str, line: str = "  refund\t10000") -> dict[str, object]:
+        return {"proof": {"command": command, "files": [], "line": line,
                           "expected": "at most\n5000", "exit": 0, "output": ""}}  # fmt: skip
 
     body = pr_body(
@@ -268,6 +268,7 @@ def test_the_pr_body_says_how_an_open_finding_was_proven() -> None:
         findings=[
             row("open", proof("cat /Users/bob/x\npython p.py")),
             row("disputed", proof("x" * 400)),
+            row("open", proof("echo `id`", "assertion `left == right` failed at /Users/bob/a.rs")),
             row("open", {}), row("open", {"proof_refused": "no run 2"}), row("fixed", proof("y")),
         ],
     )  # fmt: skip
@@ -278,6 +279,11 @@ def test_the_pr_body_says_how_an_open_finding_was_proven() -> None:
         "- important, disputed, reviewer: S disputed",
         f"  - Proven by a run: `{'x' * 300}` gave `refund 10000`, expected at most 5000",
         "  - Dispute: no",
+        "- important, open, reviewer: S open",
+        (
+            "  - Proven by a run: `echo 'id'` gave `assertion 'left == right' failed at <path>`,"
+            " expected at most 5000"
+        ),
         "- important, open, reviewer: S open",
         "- important, open, reviewer: S open",
     ]

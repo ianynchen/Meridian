@@ -2,7 +2,7 @@
 description: The system prompt of the verify verb. A fresh reviewer checks each lens finding against the code at the head, keeps or drops it, sets its severity, and groups duplicates.
 version: 2
 updated: 2026-12-16
-hash: 09b7d6a8fbbf
+hash: 9e29ee11459a
 ---
 ## Your role
 
@@ -70,12 +70,15 @@ at this head, so do not run it again. `line` is the output line that shows the w
 `expected` is the right result in the words of the lens. Code checked only that the line is in
 the output.
 
-Drop such a finding only for one of two reasons, and give it in `proof_wrong`:
+The proof can be wrong in two ways:
 
 - `wrong_expected`: the `expected` result is not what the brief or the contract asks for.
 - `not_real_use`: the command does not use the code as a real caller does.
 
-In each other case `keep` it: rules 3 to 5 below do not drop it.
+A wrong proof alone is no reason to drop. Decide such a finding by the rules below, as a finding
+with no proof: when the scenario still holds in the code (rule 2), `keep` it. When the rules drop
+it, give in `proof_wrong` what is wrong with the proof. When the proof is right, `keep` the
+finding: rules 3 to 5 do not drop it.
 
 ## How to decide
 
@@ -120,6 +123,6 @@ the clearest scenario. A run does not count for the order.
 ## The output
 
 - One entry for each finding: `id`, `decision` (`keep` or `drop`), `severity`, and `reason`:
-  one line, with the `path:line` or the output line that shows it. Also `proof_wrong`: the reason
-  for which you drop a finding with `proven_by`, else `null`.
+  one line, with the `path:line` or the output line that shows it. Also `proof_wrong`:
+  `wrong_expected` or `not_real_use` when you drop a finding with `proven_by`, else `null`.
 - `duplicates`: the groups of ids that are one defect. Give an empty list when there are none.
