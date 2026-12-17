@@ -23,14 +23,8 @@ from collections.abc import (
 from dataclasses import dataclass, field, replace
 from uuid import UUID, uuid4
 
-from meridian.application.assistants.budget import (
-    Limits,
-    fit,
-    governed,
-    limits_for,
-    over_token_cap,
-    size_for,
-)
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits, fit, governed, over_token_cap, size_for
 from meridian.application.assistants.engine import (
     SEARCH_ONLY,
     AgentEngine,

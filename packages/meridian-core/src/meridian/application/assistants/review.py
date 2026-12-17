@@ -21,10 +21,8 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Decision
 
-from meridian.application.assistants.budget import (
-    Limits,
-    limits_for,
-)
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
     AgentSession,
 )

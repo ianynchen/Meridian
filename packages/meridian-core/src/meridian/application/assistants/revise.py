@@ -18,12 +18,8 @@ from dataclasses import replace
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.assistants.budget import (
-    Limits,
-    fit,
-    limits_for,
-    size_for,
-)
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits, fit, size_for
 from meridian.application.assistants.engine import (
     AgentSession,
 )

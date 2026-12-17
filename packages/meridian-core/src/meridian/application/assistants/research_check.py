@@ -13,13 +13,8 @@ import logging
 from collections.abc import Mapping, Sequence
 from uuid import UUID, uuid4
 
-from meridian.application.assistants.budget import (
-    Limits,
-    ReadBudget,
-    governed,
-    limits_for,
-    size_for,
-)
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits, ReadBudget, governed, size_for
 from meridian.application.assistants.engine import AgentEngine, AgentSession
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (

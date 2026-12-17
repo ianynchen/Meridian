@@ -15,13 +15,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import uuid4
 
-from meridian.application.assistants.budget import (
-    Limits,
-    ReadBudget,
-    governed,
-    limits_for,
-    size_for,
-)
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits, ReadBudget, governed, size_for
 from meridian.application.assistants.engine import (
     SEARCH_ONLY,
     AgentEngine,

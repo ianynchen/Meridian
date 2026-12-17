@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
-from meridian.application.assistants.budget import Limits, limits_for, over_token_cap
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits, over_token_cap
 from meridian.application.assistants.engine import AgentEngine, AgentSession, Workspace
 from meridian.application.assistants.prompts import (
     code_fix_prompt,

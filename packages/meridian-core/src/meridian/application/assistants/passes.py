@@ -19,13 +19,13 @@ from collections.abc import (
 )
 from uuid import UUID, uuid4
 
+from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import (
     Limits,
     ReadBudget,
     ToolNotAllowed,
     fit,
     governed,
-    limits_for,
     size_for,
 )
 from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool

@@ -91,6 +91,8 @@ layers = [
   "meridian.application.assistants.review | meridian.application.assistants.revise | meridian.application.assistants.consistency | meridian.application.assistants.verbs",
   "meridian.application.assistants.passes",
   "meridian.application.assistants.sessions",
+  "meridian.application.assistants.actions.table",
+  "meridian.application.assistants.actions.base",
 ]
 
 # The order of the application packages (DEC-0027): a package imports only from the rows below

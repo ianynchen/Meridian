@@ -14,7 +14,8 @@ import logging
 from collections.abc import Coroutine, Mapping, Sequence
 from uuid import UUID
 
-from meridian.application.assistants.budget import Limits, ReadBudget, fit, limits_for, size_for
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits, ReadBudget, fit, size_for
 from meridian.application.assistants.engine import AgentSession
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (

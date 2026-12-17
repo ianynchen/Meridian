@@ -35,13 +35,13 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
+from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
     Limits,
     ReadBudget,
     ToolNotAllowed,
-    limits_for,
     size_for,
 )
 from meridian.application.assistants.consistency import (
