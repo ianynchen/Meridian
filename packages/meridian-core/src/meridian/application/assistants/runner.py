@@ -279,7 +279,7 @@ class DraftRunner:
         settings: RunnerSettings | None = None,
         systems_text: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
-        self._settings = settings = settings or RunnerSettings()
+        self._settings = settings = RunnerSettings() if settings is None else settings
         self._sweep = sweep
         self._service = service
         service.use_actions(is_run)

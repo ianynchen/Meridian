@@ -840,8 +840,8 @@ class _ReviewRuns:
     """The review run and what only it reads and checks: an object that the runner holds.
 
     `sweep` reads the decisions of Binnacle (None: none); `settings` gives the limits of each verb
-    and the four switches that turn the side passes of a review on. Concurrency: it keeps no state of a
-    run, so the reviews of different documents can run at the same time.
+    and the four switches that turn the side passes of a review on. Concurrency: it keeps no state
+    of a run, so the reviews of different documents can run at the same time.
     """
 
     def __init__(
