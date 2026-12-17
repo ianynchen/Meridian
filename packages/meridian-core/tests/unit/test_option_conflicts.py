@@ -1,11 +1,8 @@
 """Each option of a design question names its conflicts (docs/components/research.md §17)."""
 
-from meridian.application.assistants.revise import (
-    chosen_options,
-    conflicts_text,
-    option_texts,
-    options_without_conflicts,
-)
+from meridian.application.assistants.actions.content import option_texts
+from meridian.application.assistants.actions.rounds import options_without_conflicts
+from meridian.application.assistants.revise import chosen_options, conflicts_text
 
 
 def test_an_option_with_no_conflicts_line_is_named() -> None:

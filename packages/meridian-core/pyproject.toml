@@ -93,7 +93,8 @@ layers = [
   "meridian.application.assistants.sessions",
   "meridian.application.assistants.actions.table",
   # the entries, independent of each other
-  "meridian.application.assistants.actions.writing | meridian.application.assistants.actions.plans",
+  "meridian.application.assistants.actions.writing | meridian.application.assistants.actions.plans | meridian.application.assistants.actions.design | meridian.application.assistants.actions.details | meridian.application.assistants.actions.low_level",
+  "meridian.application.assistants.actions.rounds",
   "meridian.application.assistants.actions.content",
   "meridian.application.assistants.actions.base",
 ]

@@ -3,16 +3,22 @@ items."""
 
 import re
 from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 
 from meridian.application.authoring import ChecksFailed
 from meridian.domain.authoring import StoredContent
-from meridian.domain.docmodel import Declaration, DocFinding, ReviewItem
+from meridian.domain.docmodel import Declaration, DocFinding, DocumentType, ReviewItem
 
 #: The section a describe run changes, and the only one (high-level TDD §2). Every run on a
 #: document of the `design` stream reads the sources (owner decision 6, 2026-11-18); this
 #: section is the high-level TDD's, and only a type that has it gets the prompt sentences and
 #: the tool-limit finding about it.
 DESCRIBE_SECTION = "current-architecture"
+#: An item of this section ends the design of a TDD, and design 1 of a low-level TDD.
+SUMMARY_SECTION = "design-summary"
+#: An item of this section ends the details of a TDD.
+DELTA_SECTION = "architecture-delta"
+NFR_SECTION = "nfr-conformance"
 
 
 def after(
@@ -59,6 +65,57 @@ def content_after(
     return stored.model_copy(update={"structured": after(stored.structured, structured)}), changed
 
 
+def sections_after(
+    declaration: Declaration,
+    stored: StoredContent,
+    changes: Sequence[Mapping[str, object]],
+) -> dict[str, Sequence[Mapping[str, object]]]:
+    """The items of every section once `changes` apply: a narrative section has one for each of
+    its blocks. An item keeps its id, a new item has its label as its id (`content_after`; the
+    flow coverage reads ids)."""
+    blocks = {s: [{"block_id": b.block_id} for b in bs] for s, bs in stored.narrative.items()}
+    structured = content_after(declaration, stored, changes)[0].structured
+    return {**after(blocks, changes), **structured}
+
+
+class Phase(NamedTuple):
+    """The sections of one phase of a design action, besides the gate sections."""
+
+    may_change: tuple[str, ...]
+    #: These must have an item when the run ends (trial-drive fixes, Task 1), as each section of
+    #: `may_change` that the declaration says is `required`. Empty for a round that asks.
+    must_have: tuple[str, ...] = ()
+
+
+def phase_missing(
+    key: str,
+    phase: Phase,
+    doc_type: DocumentType,
+    after: Mapping[str, Sequence[Mapping[str, object]]],
+) -> list[DocFinding]:
+    """The findings (`{key}-missing`) of a run in `phase` whose output leaves the document
+    (`after`, from `sections_after`) without the sections of the phase: each section of
+    `must_have` and each `required` section of the phase with no item (a narrative section: no
+    block)."""
+    need = [
+        s
+        for s in doc_type.sections
+        if s.id in phase.must_have or (s.id in phase.may_change and s.required and s.role != "gate")
+    ]
+    return [
+        DocFinding(
+            code=f"{key}-missing",
+            section=s.id,
+            item=None,
+            field=None,
+            message=f"a {key} run writes {s.title}: it has no"
+            f" {'block' if s.part == 'narrative' else 'item'}",
+        )
+        for s in need
+        if not after.get(s.id)
+    ]
+
+
 def header_finding(section: str, note: str) -> ReviewItem:
     """The runner's advisory finding of class `missing` on the header of `section`."""
     return ReviewItem.model_validate(
@@ -103,3 +160,23 @@ def calls_item(items: Sequence[ReviewItem]) -> ReviewItem | None:
             ]
         )
     return next((i for i in questions if CALLS_START.match(i.note)), None)
+
+
+#: An option line of a design question: "- **A. In the run table.**" or "- A. In the run table."
+_OPTION = re.compile(r"^[\s>]*(?:[-*]\s*)?(?:\*\*)?([A-E])\.(?:\*\*)?\s")
+
+
+def option_texts(text: str) -> dict[str, str]:
+    """Letter -> the option's text, markup kept: from its line to the next option or to the
+    recommendation. shortcut: one note with two questions merges their options by letter;
+    split the note when a trial shows it."""
+    options: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in text.splitlines():
+        if match := _OPTION.match(line):
+            current = options.setdefault(match.group(1), [])
+        elif line.lstrip("*> ").startswith("Recommendation"):
+            current = None
+        if current is not None:
+            current.append(line)
+    return {letter: "\n".join(lines) for letter, lines in options.items()}

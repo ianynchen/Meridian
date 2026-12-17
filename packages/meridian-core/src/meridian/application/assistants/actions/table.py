@@ -3,6 +3,9 @@
 from collections.abc import Mapping
 
 from meridian.application.assistants.actions.base import Action, WritingAction
+from meridian.application.assistants.actions.design import DESIGN
+from meridian.application.assistants.actions.details import DESIGN_DETAILS
+from meridian.application.assistants.actions.low_level import LOW_LEVEL_DESIGN
 from meridian.application.assistants.actions.plans import PLAN, PLAN_FIX
 from meridian.application.assistants.actions.writing import DESCRIBE, DETAIL, OPTIONS, REVISE
 from meridian.application.assistants.budget import Limits
@@ -12,39 +15,14 @@ from meridian.application.authoring.service import (
     SYSTEM_REVIEW_VERB,
 )
 
-#: The shipped limits of the actions that read much; `code` has its own.
-_MANY_CALLS = Limits(tool_calls=150)
-
 _ENTRIES = (
     Action(name="draft", agent_type="drafter", doing="drafting", noun="draft"),
     Action(name="extract", agent_type="drafter", doing="extracting features", noun="extraction"),
     DETAIL,
     OPTIONS,
-    # The rules of this one and of the two after it are still in `run_revise`.
-    WritingAction(
-        name="design",
-        agent_type="designer",
-        doing="running a design round",
-        noun="design round",
-        limits=_MANY_CALLS,
-        form="design",
-        web=True,
-    ),
-    WritingAction(
-        name="design-details",
-        agent_type="designer",
-        doing="drafting the details",
-        noun="details draft",
-    ),
-    WritingAction(
-        name="low-level-design",
-        agent_type="designer",
-        doing="running a design round",
-        noun="design round",
-        limits=_MANY_CALLS,
-        form="design",
-        web=True,
-    ),
+    DESIGN,
+    DESIGN_DETAILS,
+    LOW_LEVEL_DESIGN,
     PLAN,
     REVISE,
     PLAN_FIX,
@@ -107,7 +85,7 @@ _ENTRIES = (
         name="code-review",
         agent_type="reviewer",
         kind="development",
-        limits=_MANY_CALLS,
+        limits=Limits(tool_calls=150),
         configurable=False,
     ),
 )

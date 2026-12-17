@@ -1,7 +1,7 @@
 """The code gate of a low-level design phase (trial-drive fixes, Task 1): which TDD items
 name the component."""
 
-from meridian.application.assistants.revise import _phase_missing
+from meridian.application.assistants.actions.low_level import component_missing as _phase_missing
 from meridian.application.docmodel import load_declaration
 
 COMPONENT = {"id": "COMP-SRCH-01", "name": "Indexer"}
@@ -58,7 +58,7 @@ def test_design_1_needs_each_operation_named_by_a_detail():
 def test_the_details_phase_comes_from_the_content():
     """Design-review-loop §2: details 1 while Cross-cutting Concerns has no item, details 2
     while Architecture Delta has no item, else none (the details are drafted)."""
-    from meridian.application.assistants.revise import _details_phase
+    from meridian.application.assistants.actions.details import details_phase as _details_phase
 
     assert _details_phase({"risks": [{}]}) == "details-1"
     assert _details_phase({"cross-cutting-concerns": [{}]}) == "details-2"
@@ -66,11 +66,13 @@ def test_the_details_phase_comes_from_the_content():
 
 
 def test_a_details_2_rollout_counts_by_its_narrative_blocks():
+    from meridian.application.assistants.actions.details import details_missing
+
     doc_type = load_declaration().document_type("tdd")
     delta = {"architecture-delta": [{"op": "add"}]}
 
     def sections(after: dict[str, list[dict[str, object]]]) -> list[str | None]:
-        return [f.section for f in _phase_missing("design-details-2", doc_type, after, {}, {})]
+        return [f.section for f in details_missing("design-details-2", doc_type, after)]
 
     assert sections(delta) == ["rollout"]
     assert sections({**delta, "rollout": [{"markdown": "Ship x first."}]}) == []
@@ -204,11 +206,11 @@ def test_tdd_delta_of_the_component_needs_a_parent_entry():
 
 def test_design_1_writes_flows_and_needs_an_item():
     """low-level-flows §3.2: design 1 writes Flows with the sections it depends on."""
-    from meridian.application.assistants.revise import _PHASE_SECTIONS, _VERB_SECTIONS
+    from meridian.application.assistants.actions.low_level import PHASES
 
-    assert "flows" in _VERB_SECTIONS["low-level-design-1"]
-    assert "flows" in _PHASE_SECTIONS["low-level-design-1"]
-    assert "flows" not in _VERB_SECTIONS["low-level-design-2"]
+    assert "flows" in PHASES["low-level-design-1"].may_change
+    assert "flows" in PHASES["low-level-design-1"].must_have
+    assert "flows" not in PHASES["low-level-design-2"].may_change
     doc_type = load_declaration().document_type("low-level-tdd")
     no_flows = {k: v for k, v in DESIGN_1.items() if k != "flows"}
     findings = _phase_missing("low-level-design-1", doc_type, no_flows, COMPONENT, {})

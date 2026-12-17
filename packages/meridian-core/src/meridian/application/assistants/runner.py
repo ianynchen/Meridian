@@ -35,7 +35,13 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.actions.content import DESCRIBE_SECTION
+from meridian.application.assistants.actions.content import (
+    DELTA_SECTION,
+    DESCRIBE_SECTION,
+    SUMMARY_SECTION,
+)
+from meridian.application.assistants.actions.details import details_phase
+from meridian.application.assistants.actions.low_level import PROVEN_ELSEWHERE, SCENARIOS_SECTION
 from meridian.application.assistants.actions.table import is_run, limits_for
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
@@ -86,14 +92,7 @@ from meridian.application.assistants.review import (
     _latest_full,
     _ReviewRuns,
 )
-from meridian.application.assistants.revise import (
-    _DELTA_SECTION,
-    _PROVEN_ELSEWHERE,
-    _SCENARIOS_SECTION,
-    _SUMMARY_SECTION,
-    _details_phase,
-    _ReviseRuns,
-)
+from meridian.application.assistants.revise import _ReviseRuns
 from meridian.application.assistants.sessions import (
     _built,
     _has_describe_section,
@@ -210,8 +209,8 @@ def _design_refusal(
     chosen = [i for i in structured.get(section.id, ()) if i.get(rule.field) == rule.chosen]
     if len(chosen) != 1:
         return f"{section.title} has no {rule.chosen} item"
-    if structured.get(_SUMMARY_SECTION):
-        return f"{doc_type.section(_SUMMARY_SECTION).title} has an item; the design is drafted"
+    if structured.get(SUMMARY_SECTION):
+        return f"{doc_type.section(SUMMARY_SECTION).title} has an item; the design is drafted"
     return None
 
 
@@ -220,21 +219,21 @@ def _details_refusal(
 ) -> str | None:
     """Why a design-details run is not available, or None: the Design Summary and Key Flows
     need an item, no item of the settle section may be open, and a phase must be left
-    (`_details_phase`)."""
+    (`details_phase`)."""
     if choice_section(doc_type) is None:
         return "Only a document with a choice section can have details"
     section = settle_section(doc_type)
     if section is None or section.settle is None:
         return "Only a document with a settle section can have details"
-    if not structured.get(_SUMMARY_SECTION):
-        return f"{doc_type.section(_SUMMARY_SECTION).title} has no item"
+    if not structured.get(SUMMARY_SECTION):
+        return f"{doc_type.section(SUMMARY_SECTION).title} has no item"
     rule = section.settle
     if any(i.get(rule.field) == rule.open for i in structured.get(section.id, ())):
         return f"{section.title} has an item that is {rule.open}"
     if not structured.get(_FLOWS_SECTION):
         return f"{doc_type.section(_FLOWS_SECTION).title} has no item"
-    if _details_phase(structured) is None:
-        return f"{doc_type.section(_DELTA_SECTION).title} has an item; the details are drafted"
+    if details_phase(structured) is None:
+        return f"{doc_type.section(DELTA_SECTION).title} has an item; the details are drafted"
     return None
 
 
@@ -251,7 +250,7 @@ def can_design_details(
     doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
 ) -> bool:
     """Whether the content `structured` allows a design-details run: a Design Summary and a
-    Key Flows item, no `pending` decision, and a phase left (`_details_phase`). The revision
+    Key Flows item, no `pending` decision, and a phase left (`details_phase`). The revision
     and the run lock are the caller's."""
     return _details_refusal(doc_type, structured) is None
 
@@ -395,12 +394,12 @@ def _integration_input(
             "name": names.get(part.component, part.component),
             "proven_elsewhere": [
                 keep(entry, "criterion", "reason")
-                for summary in items(part.low_level, _SUMMARY_SECTION)
-                for entry in rows(summary, _PROVEN_ELSEWHERE)
+                for summary in items(part.low_level, SUMMARY_SECTION)
+                for entry in rows(summary, PROVEN_ELSEWHERE)
             ],
             "scenarios_with_needs": [
                 keep(s, "id", "name", "needs")
-                for s in items(part.low_level, _SCENARIOS_SECTION)
+                for s in items(part.low_level, SCENARIOS_SECTION)
                 if s.get("needs")
             ],
             "work_orders": [
@@ -946,8 +945,8 @@ class DraftRunner:
         ) -> str | None:
             if not can_low_level_design(self._service, doc_type):
                 return "Only a document that designs one item of its parent can draft this design"
-            if structured.get(_SCENARIOS_SECTION):
-                title = doc_type.section(_SCENARIOS_SECTION).title
+            if structured.get(SCENARIOS_SECTION):
+                title = doc_type.section(SCENARIOS_SECTION).title
                 return f"{title} has an item; the design is drafted"
             return None
 
