@@ -2,11 +2,12 @@
 each one that writes is a transaction with no cache (MERIDIAN-128).
 
 The check is an AST walk. The text of a method is its own source and the source of each private
-method and module function that it uses.
+method, module function and module constant that it uses.
 """
 
 import ast
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -20,13 +21,26 @@ EXCEPTIONS = {
     "lock_development": "a session lock needs its own connection, out of the pool",
 }
 
-WRITES = re.compile(r"\b(INSERT|UPDATE|DELETE|TRUNCATE|FOR UPDATE|FOR SHARE)\b")
+WRITES = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|TRUNCATE|FOR UPDATE|FOR SHARE|LOCK TABLE)\b|\bpg_advisory"
+)
 
 type Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 def _functions(body: list[ast.stmt]) -> dict[str, Function]:
     return {n.name: n for n in body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+
+
+def _constants(body: list[ast.stmt]) -> dict[str, ast.expr]:
+    """The value of each name that the module assigns."""
+    return {
+        target.id: node.value
+        for node in body
+        if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Name)
+    }
 
 
 def _store_methods(tree: ast.Module) -> dict[str, Function]:
@@ -42,12 +56,12 @@ def _of_self(node: ast.AST) -> str | None:
 
 
 def _text(
-    function: Function, methods: dict[str, Function], helpers: dict[str, Function]
+    function: Function, methods: dict[str, Function], module: Mapping[str, ast.AST]
 ) -> list[ast.AST]:
-    """The nodes of `function`, and of each private method and module function that it uses."""
+    """The nodes of `function`, and of each private method and module name that it uses."""
     nodes: list[ast.AST] = []
     seen: set[int] = set()
-    waiting = [function]
+    waiting: list[ast.AST] = [function]
     while waiting:
         present = waiting.pop()
         if id(present) in seen:
@@ -58,15 +72,16 @@ def _text(
             name = _of_self(node)
             if name is not None and name.startswith("_") and name in methods:
                 waiting.append(methods[name])
-            elif isinstance(node, ast.Name) and node.id in helpers:
-                waiting.append(helpers[node.id])
+            elif isinstance(node, ast.Name) and node.id in module:
+                waiting.append(module[node.id])
     return nodes
 
 
 def read_reports(source: str) -> list[str]:
     """Each public async method that has not the connection and the mark of its kind."""
     tree = ast.parse(source)
-    methods, helpers = _store_methods(tree), _functions(tree.body)
+    methods = _store_methods(tree)
+    module = _functions(tree.body) | _constants(tree.body)
     reports = []
     for name, method in methods.items():
         if (
@@ -75,7 +90,7 @@ def read_reports(source: str) -> list[str]:
             or not isinstance(method, ast.AsyncFunctionDef)
         ):
             continue
-        nodes = _text(method, methods, helpers)
+        nodes = _text(method, methods, module)
         writes = any(
             isinstance(n, ast.Constant) and isinstance(n.value, str) and WRITES.search(n.value)
             for n in nodes
@@ -125,6 +140,15 @@ _READ_TX = "        async with self._tx() as conn: await conn.execute('SELECT 1'
             "        async with self._read() as conn: await conn.execute('SELECT 1 FOR SHARE')\n"
         ),
         (
+            "    @cached_read\n    async def a(self):\n"  # a table lock
+            "        async with self._read() as conn: await conn.execute('LOCK TABLE x')\n"
+        ),
+        (
+            "    @cached_read\n    async def a(self):\n"  # an advisory lock
+            "        async with self._read() as conn:\n"
+            "            await conn.execute('SELECT pg_advisory_xact_lock(1)')\n"
+        ),
+        (
             "    @cached_read\n    async def a(self):\n"  # a write with the decorator
             "        async with self._tx() as conn: await conn.execute('INSERT INTO x')\n"
         ),
@@ -138,6 +162,25 @@ def test_the_checker_reads_the_module_functions() -> None:
     body = f"    @cached_read\n    async def a(self):\n        _due()\n{_READ}"
     assert read_reports(_class(body)) == []
     assert len(read_reports(_class(body).replace("'x'", "'DELETE FROM x'"))) == 1
+
+
+def test_the_checker_reads_the_module_constants() -> None:
+    body = (
+        "    @cached_read\n    async def a(self):\n"
+        "        async with self._read() as conn: await conn.execute(f'SELECT 1 {_FROM}')\n"
+    )
+    assert read_reports(f"_FROM = 'FROM x'\n{_class(body)}") == []
+    assert len(read_reports(f"_FROM = 'FROM x FOR UPDATE'\n{_class(body)}")) == 1
+    assert len(read_reports(f"{_class(body)}\n_FROM: str = 'FROM x FOR UPDATE'\n")) == 1
+
+
+def test_the_checker_does_not_follow_a_public_method() -> None:
+    body = (
+        "    async def a(self):\n"
+        "        async with self._tx() as conn: await conn.execute('INSERT INTO x')\n"
+        f"    @cached_read\n    async def b(self):\n        self.a\n{_READ}"
+    )
+    assert read_reports(_class(body)) == []
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 from psycopg import sql
+from psycopg.pq import TransactionStatus
 from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
@@ -258,7 +259,10 @@ class MeridianStore:
             try:
                 yield conn
             finally:
-                await conn.set_autocommit(False)
+                # In any other state (a cancelled query, a lost connection) this call raises and
+                # hides the first error, and the pool discards the connection.
+                if conn.info.transaction_status == TransactionStatus.IDLE:
+                    await conn.set_autocommit(False)
 
     # -- lifecycle ---------------------------------------------------------
 

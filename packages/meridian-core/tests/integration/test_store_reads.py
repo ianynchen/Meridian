@@ -1,5 +1,6 @@
 """The reads of the store: no transaction, and fresh data after each write (MERIDIAN-128)."""
 
+import asyncio
 from uuid import UUID, uuid4
 
 import psycopg
@@ -78,6 +79,43 @@ async def test_a_read_gives_its_connection_back_as_it_was(
         assert used.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
     async with meridian_store.pool.connection() as conn:
         assert not conn.autocommit
+
+
+async def test_a_read_cancelled_twice_gives_the_cancel(meridian_store: MeridianStore) -> None:
+    used: list[psycopg.AsyncConnection] = []
+
+    async def slow_read() -> None:
+        async with meridian_store._read() as conn:
+            used.append(conn)
+            await conn.execute("SELECT pg_sleep(30)")
+
+    active = psycopg.pq.TransactionStatus.ACTIVE
+    async with asyncio.timeout(10):
+        read = asyncio.create_task(slow_read())
+        while not used or used[0].info.transaction_status != active:
+            await asyncio.sleep(0.01)
+        read.cancel()
+        await asyncio.sleep(0)  # psycopg starts to stop the query
+        read.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await read
+        assert used[0].closed  # the pool replaces it
+
+        pool = meridian_store.pool
+        present = [await pool.getconn() for _ in range(pool.min_size)]
+        try:
+            assert not any(conn.autocommit for conn in present)
+            idle = psycopg.pq.TransactionStatus.IDLE
+            assert all(conn.info.transaction_status == idle for conn in present)
+        finally:
+            for conn in present:
+                await pool.putconn(conn)
+
+
+async def test_a_lost_connection_keeps_its_error(meridian_store: MeridianStore) -> None:
+    with pytest.raises(psycopg.errors.AdminShutdown):
+        async with meridian_store._read() as conn:
+            await conn.execute("SELECT pg_terminate_backend(pg_backend_pid())")
 
 
 async def test_a_read_after_a_write_is_fresh(meridian_store: MeridianStore) -> None:
