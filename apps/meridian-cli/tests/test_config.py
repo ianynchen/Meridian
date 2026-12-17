@@ -472,14 +472,6 @@ def test_owner_brief_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     assert cfg.limits["owner_brief"] == Limits()
 
 
-def test_each_verb_has_an_agent_type() -> None:
-    assert agent_types().keys() == run_names() | session_names()
-
-
-def test_the_system_review_verb_is_a_reviewer() -> None:
-    assert agent_types()["system-review"] == "reviewer"
-
-
 def test_the_code_verb_is_a_coder_and_takes_limits(tmp_path: Path) -> None:
     assert agent_types()["code"] == "coder"
     cfg = load(tmp_path, ONE + "[agents.verbs.code]\ntool_calls = 200\n")

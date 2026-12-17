@@ -1,7 +1,9 @@
 """The table of the agent's actions (MERIDIAN-200): the names, words and limits in one place."""
 
 from meridian.application.assistants.actions.table import (
+    _ENTRIES,
     ACTIONS,
+    agent_types,
     limits_for,
     run_names,
     session_names,
@@ -24,8 +26,24 @@ def test_each_run_has_its_words() -> None:
     assert [a.name for a in ACTIONS.values() if a.kind == "run" and not (a.doing and a.noun)] == []
 
 
-def test_each_key_is_the_name_of_its_entry() -> None:
-    assert all(key == action.name for key, action in ACTIONS.items())
+def test_no_two_entries_have_one_name():
+    assert len(ACTIONS) == len(_ENTRIES)
+
+
+def test_the_agent_type_of_each_name():
+    by_type: dict[str, set[str]] = {}
+    for name, kind in agent_types().items():
+        by_type.setdefault(kind, set()).add(name)
+    assert by_type == {
+        "drafter": {"draft", "extract", "detail"},
+        "designer": {"options", "design", "design-details", "low-level-design", "plan"},
+        "editor": {"revise", "plan-fix"},
+        "reviewer": {"review", "builder", "executor", "consistency", "system-review", "rate",
+                     "complete"},
+        "recorder": {"decisions", "explain", "owner_brief"},
+        "researcher": {"describe", "research", "research-skip", "check-propose", "lookup"},
+        "coder": {"code"},
+    }  # fmt: skip
 
 
 def test_the_shipped_limits() -> None:
