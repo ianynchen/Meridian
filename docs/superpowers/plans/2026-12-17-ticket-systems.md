@@ -6,7 +6,7 @@
 
 **Architecture:** `application/trackers.py` holds the data of a system (`TicketSystem`). `adapters/integrations/ticket_systems.py` adds the adapters (`TicketSystemEntry`), the table `TICKET_SYSTEMS` and the two functions that make the adapters. `TrackerSettings` carries its system, so the services ask it and compare no kind.
 
-**Tech Stack:** Python 3.13, httpx, pytest on a real Postgres, import-linter, Svelte/TypeScript (vitest).
+**Tech Stack:** Python 3.13, httpx, pytest on a real Postgres, import-linter, Next.js/TypeScript (vitest).
 
 **Spec:** `docs/superpowers/specs/2026-12-17-ticket-systems-design.md` (approved by the owner on 2026-12-17).
 
