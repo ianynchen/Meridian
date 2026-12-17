@@ -1,7 +1,8 @@
 """Development and tickets state what they need of the documents (MERIDIAN-197): no module of
 theirs names `AuthoringService`, and each package calls exactly the methods of its `Protocol`.
 
-The check is an AST walk. The object is `self._documents`, or `documents` in a parameter.
+The check is an AST walk. The object is `self._documents`, or `documents` in a parameter. A call
+through another name is not seen here: mypy refuses a method that the `Protocol` does not have.
 """
 
 import ast

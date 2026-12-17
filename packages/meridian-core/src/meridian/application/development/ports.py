@@ -1,5 +1,6 @@
-"""The store of the development runs: one `dev_run` for each work order that a coding agent works
-on, and its append-only `dev_event` trail."""
+"""What the development stage needs: the documents (`DevelopmentDocuments`), and the store of its
+runs: one `dev_run` for each work order that a coding agent works on, and its append-only
+`dev_event` trail."""
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field

@@ -16,7 +16,7 @@ parts) on 2026-12-17.
 ## Goals
 
 1. The work queue does not know `AuthoringService`.
-2. Development and tickets state the methods that they need, and import nothing more.
+2. Development and tickets state the methods that they need, and do not import `AuthoringService`.
 3. A test fails when goal 1 or 2 is broken.
 4. MERIDIAN-199 (the split of the rest) can use the shared reads again.
 

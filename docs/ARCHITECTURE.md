@@ -193,9 +193,9 @@ writing action is one entry and needs no migration.
 
 ### The parts of `authoring`
 
-`meridian.application.authoring` has three parts (MERIDIAN-197):
+`meridian.application.authoring` has three classes that work on documents (MERIDIAN-197):
 
-| Part | Has |
+| Class | Has |
 |---|---|
 | `DocumentReads` (`reads.py`) | the reads of documents that more than one part needs; it writes nothing (an AST test) |
 | `WorkQueueService` (`queue.py`) | the work queue: build, view, move, set the tier |

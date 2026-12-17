@@ -1,6 +1,8 @@
 """The `IssueTracker` extension point (ARCHITECTURE §5.5; MERIDIAN-145 adds `find`, `block`
 and `close`).
 
+`TicketDocuments` is what the ticket service reads of the documents. The rest is the tracker.
+
 A work order becomes a ticket and the outcome comes back; Meridian never
 supervises the execution itself (P-7, DEC-0002). The port lives in the
 application layer so the ticket service can use it; the adapters (Plane,
