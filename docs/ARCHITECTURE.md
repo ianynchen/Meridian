@@ -159,6 +159,7 @@ driver and no module. The **architectural test framework is import-linter**
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 | no private name across packages | no module imports a name with a leading underscore from another layer, or from another package of `meridian.application` or `meridian.adapters` (an AST test) |
 | no decision on the name of an action | no Python code outside `assistants/actions/` compares a run's `verb` or an `action` with the name of an action, or looks a value up by it; a question about a past run uses `RunRow.is_a` (an AST test, DEC-0028) |
+| no question which ticket system is used | no Python code outside `adapters/integrations/ticket_systems.py` compares with a system's `kind`, looks a value up by it in a table of its own, or tests if a text starts with a system's name; no text literal of the portal is a `kind` or starts with a system's name (§5.5, an AST test and a text test) |
 
 A second architecture test asserts the **schema boundary** (DEC-0004 rule 1,
 as amended by `FLEET-0001`): no SQL text in the repository references both of
@@ -511,6 +512,23 @@ trackers and tokens of `[[trackers]]` are read once at `meridian serve` start). 
 a work order uses is code: `ticket_target` in `application/tickets/service.py` reads the
 issues link of its repo, else its system, against `[[trackers]]`.
 
+**One entry for each ticket system** (MERIDIAN-201). The table `TICKET_SYSTEMS` in
+`adapters/integrations/ticket_systems.py` has one `TicketSystemEntry` for each `kind` of
+`[[trackers]]`. The entry has two parts, because the application layer must not import an adapter:
+
+- `TicketSystem` (`application/trackers.py`), the data that the services use: `kind`, the default
+  API address, the form of an issues link and its help text, and the names of a place and of a
+  ticket on the page;
+- the adapters: `tracker` makes the ticket adapter, and `code_host` makes the pull request adapter
+  (the `CodeHost` port, §5.9). `code_host` is None for a system with no pull requests, as Plane.
+
+`meridian serve` reads the table through two functions: `tracker_factory` gives the ticket adapter
+of a target, and `code_hosts` gives the pull request adapter of each host that has one. A target is
+a host and a `place`, the rest of the stored text (`github.com/acme/orders`); only the adapter of
+the system splits the place. A new system is its adapter and one entry. No other code asks which
+system is used: an architecture test checks this, and a made-up system in the tests works from its
+entry alone.
+
 `ticket_link` (migration 0036; FR-4.1d): one row for each work order and target, keyed by
 `dedupe_key`. The row is written `pending` **before** the call and set `made` (or `failed`
 with one line) after, and the adapter's `find` looks for the key first, so a timeout cannot
@@ -796,7 +814,8 @@ meridian/
                             #      + the adapter modules meridian.adapters.store
                             #      (Postgres `meridian` schema, yoyo set) and
                             #      meridian.adapters.integrations (embedder,
-                            #      IssueTracker port + the Plane and GitHub adapters)
+                            #      the Plane and GitHub adapters, and ticket_systems:
+                            #      one entry for each ticket system, §5.5)
     meridian-ui/            # ts   React component library (Vite lib build)
   apps/
     meridian-api/           # py   FastAPI app, REST + MCP, mounts binnacle-router
@@ -936,7 +955,7 @@ revision and a stored brief per document; they land with the storage design.
 
 | Seam | Shape | First implementation |
 |---|---|---|
-| `IssueTracker` | Protocol, §5.5 | Plane and GitHub (REST, MERIDIAN-145); others later |
+| Ticket systems | one entry in `TICKET_SYSTEMS`: its link and names, its `IssueTracker` adapter and, when it has pull requests, its `CodeHost` adapter (§5.5) | Plane and GitHub (REST, MERIDIAN-145); others later |
 | LLM / agents | Tradewind backend selection | subscription-backed SDK locally |
 | Grounding sources | each optional, gap-aware (FR-2.1) | Binnacle + Sextant; the node store from the fast follow |
 | Document types | closed set, template + schema + lint rules per type | the four of FR-1.1 |

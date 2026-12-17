@@ -1731,6 +1731,9 @@ token_command = ["gh", "auth", "token"]         # the token of your `gh` login
   file with the token) or `token_command` (a command as a list; Meridian runs it and reads the
   token from its output). `api_url` is optional: `https://api.github.com` for GitHub,
   `https://api.plane.so` for `app.plane.so`, else `https://<host>` (a self-hosted Plane).
+- **Pull requests.** A coding run needs a tracker for the host of its repo, of a `kind` with pull
+  requests: today only `github`. Without it the wave does not start: "No token for pull requests
+  on <host>".
 - **Tokens.** Plane: a personal access token (Profile, Personal access tokens). GitHub with
   `gh auth token`: the `gh` login must have the `repo` scope. A fine-grained token needs Issues
   read and write on each repo that receives tickets.
