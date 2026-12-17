@@ -77,7 +77,6 @@ DESIGN = _Design(
     noun="design round",
     note=design_note,
     limits=Limits(tool_calls=150),
-    form="design",
     web=True,
     phases=PHASES,
 )

@@ -6,6 +6,7 @@ import itertools
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from meridian.application.assistants.actions.base import Answer, RunContext, WritingAction
 from meridian.application.assistants.actions.content import (
@@ -305,6 +306,8 @@ class RoundAction(WritingAction):
     """An action whose runs are rounds that ask, then a design. Its phases (`phase_of`) are
     "rounds", "design-1" and "design-2"."""
 
+    #: `save` needs the closes and the replies of this form.
+    form: Literal["revise", "design"] = "design"
     #: The sections of each phase, by `phase_key`.
     phases: Mapping[str, Phase]
     #: A round too makes at most one suggestion; a design phase always makes one.

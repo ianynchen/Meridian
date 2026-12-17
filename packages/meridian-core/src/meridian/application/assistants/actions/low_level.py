@@ -285,7 +285,6 @@ LOW_LEVEL_DESIGN = _LowLevelDesign(
     noun="design round",
     note=low_level_design_note,
     limits=Limits(tool_calls=150),
-    form="design",
     web=True,
     phases=PHASES,
     one_suggestion_in_round=True,
