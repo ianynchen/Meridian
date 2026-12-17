@@ -40,9 +40,9 @@ class Action:
 
 @dataclass
 class RunContext:
-    """One writing run, as its first prompt read it. The run lock keeps the revision, so `stored`
-    holds until the run ends. The items, their messages and the suggestions can change while the
-    agent works: a check that needs them as they are now reads them again from `service`."""
+    """One writing run, as its first prompt read it. The run lock refuses every other writer of
+    the document until the run ends, so a step may use these values after each turn. Other
+    documents, such as the parent, can change: read them from `service` when a step needs them."""
 
     service: AuthoringService
     declaration: Declaration

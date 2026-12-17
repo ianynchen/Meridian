@@ -115,7 +115,7 @@ def _integration(ctx: RunContext) -> bool:
 async def _answers(ctx: RunContext) -> list[tuple[str, list[str]]]:
     """(ref, the texts of its messages, oldest first) of each question of the plan that
     the owner accepted, the list "The agent's calls" included. `ref` is the first 8
-    characters of the item id. It reads the store: the owner can accept while the agent works."""
+    characters of the item id."""
     messages = await ctx.service.thread_messages(ctx.run.document_id)
     return [
         (str(t.id)[:8], [f"{m.author}: {m.body}" for m in messages if m.thread_id == t.id])

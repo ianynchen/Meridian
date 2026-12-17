@@ -449,8 +449,8 @@ class RoundAction(WritingAction):
         self, ctx: RunContext, changes: Sequence[Mapping[str, object]]
     ) -> list[DocFinding]:
         """The findings (`{name}-decision-missing`) when the output leaves an
-        owner-accepted question with no Design Decision (`_unrecorded`). It reads the items
-        again: the first prompt read them before the turn."""
+        owner-accepted question with no Design Decision (`_unrecorded`), on the items as the
+        store has them after the turn."""
         settled = self.settled(ctx.doc_type, ctx.stored)
         threads = await ctx.service.threads(ctx.run.document_id)
         missing = _unrecorded(

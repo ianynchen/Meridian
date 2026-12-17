@@ -1,6 +1,9 @@
 """The steps of `plan` and `plan-fix` (MERIDIAN-200), on a plan and on an integration plan."""
 
 from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from test_writing_actions import DECL, answer, context
@@ -44,6 +47,20 @@ def test_the_document_decides_the_sections(verb: str):
 @pytest.mark.parametrize("verb", BOTH)
 def test_the_check_names_the_gaps_that_the_save_would_name_again(verb: str):
     assert writing(verb).gap_codes == {"work-order-cycle-across", *INTEGRATION_CODES}
+
+
+@pytest.mark.parametrize(("doc_type", "parts"), [("plan", 2), ("integration-plan", 1)])
+async def test_only_a_plan_gets_the_answered_questions(doc_type: str, parts: int):
+    """An integration plan has no section for the answers."""
+    asked = SimpleNamespace(id=uuid4(), kind="question", state="accepted")
+    said = SimpleNamespace(thread_id=asked.id, author="human:o", body="Port 80.")
+    service = AsyncMock()
+    service.threads.return_value = [asked]
+    service.thread_messages.return_value = [said]
+    ctx = replace(on("plan", doc_type), service=service)
+    given = await writing("plan").prompt_parts(ctx, ["\n\ngroups"])
+    assert (given[0], len(given)) == ("\n\ngroups", parts)
+    assert all(f"- {str(asked.id)[:8]}:\n  human:o: Port 80." in p for p in given[1:])
 
 
 async def test_a_plan_that_asks_drops_its_suggestion():

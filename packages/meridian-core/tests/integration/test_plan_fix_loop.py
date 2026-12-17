@@ -11,7 +11,7 @@ import pytest
 from test_draft_runner import FakeEngine, FakeSession
 from test_frd import change, latest
 from test_low_level_state import Design, design, service  # noqa: F401 (fixtures)
-from test_plan_runner import GATED, GOOD, ORDER, plan, runner, started
+from test_plan_runner import GATED, GOOD, ORDER, SCENARIO, plan, runner, started
 from test_review_runner import review
 from test_revise_runner import turn
 
@@ -42,14 +42,15 @@ async def written(service: AuthoringService, design: Design) -> UUID:
     return plan_id
 
 
-def fix(service: AuthoringService, plan_id: UUID) -> Any:
-    """A turn of the fix run: it replaces the work order with a goal that names the page."""
+def fix(service: AuthoringService, plan_id: UUID, **fields: object) -> Any:
+    """A turn of the fix run: it replaces the work order with a goal that names the page, and
+    with `fields`."""
 
     async def step(_: FakeSession) -> EngineTurn:
         view = await service.document_view(plan_id)
         assert view.latest_revision is not None
         [order] = view.latest_revision.content["structured"]["work-orders"]
-        item = {k: v for k, v in ORDER.items() if k != "label"} | {"goal": NEW_GOAL}
+        item = {k: v for k, v in ORDER.items() if k != "label"} | {"goal": NEW_GOAL} | fields
         replace = {"section": "work-orders", "action": "replace", "after": None,
                    "block_id": order["block_id"], "item": item}  # fmt: skip
         return plan([replace])
@@ -228,6 +229,20 @@ async def test_a_refused_fix_is_repaired_in_the_next_turn(
     assert fake.verbs[2] == "plan-fix"
     repair = fake.sessions[2][3].prompts[1]
     assert said in repair, repair
+
+
+async def test_a_fix_that_removes_a_proof_is_repaired_in_the_next_turn(
+    service: AuthoringService, design: Design
+) -> None:
+    """A save does not read this gap: without the check only the Ratify gate would name it."""
+    plan_id = await written(service, design)
+    gap = fix(service, plan_id, proof=[], no_proof="None.")
+    fake, ran = await looped(
+        service, plan_id,
+        turn(review(new_items=[LAYER])), gap, fix(service, plan_id), answers(service, plan_id),
+    )  # fmt: skip
+    assert ran == [("review", "succeeded"), ("plan-fix", "succeeded"), ("review", "succeeded")]
+    assert f"no work-orders.proof names {SCENARIO}" in fake.sessions[2][3].prompts[1]
 
 
 async def test_a_fix_run_gets_no_web(service: AuthoringService, design: Design) -> None:
