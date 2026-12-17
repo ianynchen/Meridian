@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from meridian.adapters.integrations.github_pulls import GitHubPulls
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.application.development.ports import (
     CiJob,
     CiRun,
@@ -21,7 +22,7 @@ from meridian.application.tickets.ports import TrackerError
 from meridian.application.trackers import TrackerSettings
 
 TOKEN = "github_pat_s3cret-token-value"
-SETTINGS = TrackerSettings("github.com", "github", "https://api.github.com", TOKEN)
+SETTINGS = TrackerSettings("github.com", TICKET_SYSTEMS["github"], "https://api.github.com", TOKEN)
 PULLS = "/repos/o/r/pulls"
 PULL = {"number": 7, "html_url": "https://github.com/o/r/pull/7", "state": "open"}
 

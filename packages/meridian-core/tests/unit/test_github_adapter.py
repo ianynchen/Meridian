@@ -10,6 +10,7 @@ import pytest
 
 from meridian.adapters.integrations import http as tracker_http
 from meridian.adapters.integrations.github import GitHubTracker
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.application.tickets.ports import (
     TicketBody,
     TicketHandle,
@@ -19,8 +20,8 @@ from meridian.application.tickets.ports import (
 from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 TOKEN = "github_pat_s3cret-token-value"
-SETTINGS = TrackerSettings("github.com", "github", "https://api.github.com", TOKEN)
-TARGET = IssuesTarget("github", "github.com", "github.com/acme/orders", owner="acme", repo="orders")
+SETTINGS = TrackerSettings("github.com", TICKET_SYSTEMS["github"], "https://api.github.com", TOKEN)
+TARGET = IssuesTarget("github.com", "acme/orders")
 REPO = "/repos/acme/orders"
 KEY = "tdd-1/plan-1/WO-BIL-01@github.com/acme/orders"
 WO = WorkOrderRef(tdd_id="tdd-1", plan_id="plan-1", work_order="WO-BIL-01")

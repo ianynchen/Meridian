@@ -1,10 +1,22 @@
 """The trackers of `meridian.toml` and the issues link of a system or repo (MERIDIAN-145)."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Literal
 from urllib.parse import urlsplit
+
+
+@dataclass(frozen=True)
+class TicketSystem:
+    """What the services know of a ticket system, e.g. GitHub. Its adapters are in the entry of
+    `meridian.adapters.integrations.ticket_systems`."""
+
+    kind: str  # the word in meridian.toml
+    api_url: Callable[[str], str]  # host -> the default API address
+    link: re.Pattern[str]  # the path of an issues link; its groups, joined with "/", are the place
+    link_help: str  # the text for a wrong link, with "{host}"
+    place_name: Callable[[str, str | None], str]  # (place, number of a ticket made there)
+    ticket_name: Callable[[str, str], str]  # (place, number)
 
 
 @dataclass(frozen=True)
@@ -12,27 +24,22 @@ class TrackerSettings:
     """One `[[trackers]]` entry. The token is kept in memory only and is not in the repr."""
 
     host: str
-    kind: Literal["plane", "github"]
+    system: TicketSystem
     api_url: str
     token: str = field(repr=False)
 
 
 @dataclass(frozen=True)
 class IssuesTarget:
-    """Where tickets go: `target` is `<host>/<owner>/<repo>` (GitHub) or
-    `<host>/<workspace>/<project-id>` (Plane)."""
+    """Where tickets go. Only the adapter of the host's system splits `place`."""
 
-    kind: Literal["plane", "github"]
     host: str
-    target: str
-    owner: str | None = None
-    repo: str | None = None
-    workspace: str | None = None
-    project: str | None = None
+    place: str  # "acme/orders" (GitHub), "acme/<project id>" (Plane)
 
-
-_GITHUB = re.compile(r"^/([^/]+)/([^/]+)/issues/?$")
-_PLANE = re.compile(r"^/([^/]+)/projects/([^/]+)/(?:issues|work-items)/?$")
+    @property
+    def target(self) -> str:
+        """The stored text."""
+        return f"{self.host}/{self.place}"
 
 
 def parse_issues_link(url: str, trackers: Mapping[str, TrackerSettings]) -> IssuesTarget | None:
@@ -43,20 +50,7 @@ def parse_issues_link(url: str, trackers: Mapping[str, TrackerSettings]) -> Issu
     tracker = trackers.get(host)
     if tracker is None:
         return None
-    if tracker.kind == "github":
-        found = _GITHUB.match(parts.path)
-        if parts.scheme != "https" or not found:
-            raise ValueError(
-                f"A GitHub issues link looks like https://{host}/<owner>/<repo>/issues"
-            )
-        owner, repo = found.groups()
-        return IssuesTarget("github", host, f"{host}/{owner}/{repo}", owner=owner, repo=repo)
-    found = _PLANE.match(parts.path)
+    found = tracker.system.link.match(parts.path)
     if parts.scheme != "https" or not found:
-        raise ValueError(
-            f"A Plane issues link looks like https://{host}/<workspace>/projects/<id>/issues"
-        )
-    workspace, project = found.groups()
-    return IssuesTarget(
-        "plane", host, f"{host}/{workspace}/{project}", workspace=workspace, project=project
-    )
+        raise ValueError(tracker.system.link_help.format(host=host))
+    return IssuesTarget(host, "/".join(found.groups()))

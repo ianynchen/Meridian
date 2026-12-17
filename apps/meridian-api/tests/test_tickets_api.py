@@ -14,6 +14,7 @@ from test_slice2 import detail
 from test_work_queue_api import two_plans
 
 from meridian.adapters.api import AppDeps, make_app
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.ports import (
@@ -27,7 +28,11 @@ from meridian.application.tickets.service import TicketService
 from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 ANY_ID = "00000000-0000-0000-0000-000000000001"
-TRACKERS = {"github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t")}
+TRACKERS = {
+    "github.com": TrackerSettings(
+        "github.com", TICKET_SYSTEMS["github"], "https://api.github.com", "t"
+    )
+}
 
 
 class Tracker:

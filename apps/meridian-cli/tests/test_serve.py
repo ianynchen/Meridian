@@ -18,6 +18,7 @@ from meridian.adapters.cli.config import MeridianConfig, load_config
 from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
 from meridian.adapters.integrations.github import GitHubTracker
 from meridian.adapters.integrations.plane import PlaneTracker
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
@@ -339,10 +340,8 @@ async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
         assert isinstance(proposer, CheckProposer) and proposer._engine is made[2]
 
 
-GITHUB = IssuesTarget("github", "github.com", "github.com/acme/api", owner="acme", repo="api")
-PLANE = IssuesTarget(
-    "plane", "app.plane.so", "app.plane.so/acme/p1", workspace="acme", project="p1"
-)
+GITHUB = IssuesTarget("github.com", "acme/api")
+PLANE = IssuesTarget("app.plane.so", "acme/p1")
 
 
 async def test_prepare_builds_the_tickets_with_the_trackers_and_closes_their_client(
@@ -355,8 +354,12 @@ async def test_prepare_builds_the_tickets_with_the_trackers_and_closes_their_cli
         profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
         verbs={"default": "default"},
         trackers={
-            "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "g"),
-            "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "p"),
+            "github.com": TrackerSettings(
+                "github.com", TICKET_SYSTEMS["github"], "https://api.github.com", "g"
+            ),
+            "app.plane.so": TrackerSettings(
+                "app.plane.so", TICKET_SYSTEMS["plane"], "https://api.plane.so", "p"
+            ),
         },
     )
     async with AsyncExitStack() as stack:

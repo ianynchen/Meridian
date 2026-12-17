@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.application.development.ports import DevRunRow, RunState
 from meridian.application.development.readiness import (
     NOT_SET_UP,
@@ -24,8 +25,12 @@ from meridian.application.trackers import TrackerSettings
 
 NOW = datetime.now(UTC)
 TRACKERS = {
-    "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t"),
-    "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "t"),
+    "github.com": TrackerSettings(
+        "github.com", TICKET_SYSTEMS["github"], "https://api.github.com", "t"
+    ),
+    "app.plane.so": TrackerSettings(
+        "app.plane.so", TICKET_SYSTEMS["plane"], "https://api.plane.so", "t"
+    ),
 }
 API = RepoRow(
     uuid4(), uuid4(), "api", "git@github.com:acme/api.git", "main", None, 0,

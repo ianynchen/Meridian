@@ -108,7 +108,7 @@ def _repo_reason(repo: RepoRow | str | None, trackers: Mapping[str, TrackerSetti
     if host is None:  # the scan's git has no credential for HTTPS
         return f"Use an SSH URL for {repo.name}"
     tracker = trackers.get(host)
-    if tracker is None or tracker.kind != "github":
+    if tracker is None or tracker.system.kind != "github":
         return f"No GitHub token for {host}"
     return None
 

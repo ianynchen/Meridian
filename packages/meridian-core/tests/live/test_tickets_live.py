@@ -43,18 +43,13 @@ from test_ticket_service import (
 from test_ticket_service import Hub, press, queued, urls  # noqa: F401
 from test_work_queue_service import W1, W2, W3
 
-from meridian.adapters.integrations.github import GitHubTracker
-from meridian.adapters.integrations.plane import PlaneTracker
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS, tracker_factory
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.ports import IssueTracker, TicketHandle
 from meridian.application.tickets.service import TicketService
-from meridian.application.trackers import (
-    IssuesTarget,
-    TrackerSettings,
-    parse_issues_link,
-)
+from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 FAKE = os.environ.get("MERIDIAN_LIVE_FAKE_TRACKERS") == "1"
 ORIGIN = "https://meridian.test"
@@ -127,24 +122,20 @@ async def setup() -> AsyncIterator[Setup]:
     trackers = {
         "github.com": TrackerSettings(
             "github.com",
-            "github",
+            TICKET_SYSTEMS["github"],
             "https://api.github.com",
             _token("MERIDIAN_LIVE_GITHUB_TOKEN_FILE", ["gh", "auth", "token"]),
         ),
         plane_host: TrackerSettings(
             plane_host,
-            "plane",
-            "https://api.plane.so" if plane_host == "app.plane.so" else f"https://{plane_host}",
+            TICKET_SYSTEMS["plane"],
+            TICKET_SYSTEMS["plane"].api_url(plane_host),
             _token("MERIDIAN_LIVE_PLANE_TOKEN_FILE"),
         ),
     }
     async with httpx.AsyncClient() as client:
-
-        def tracker_for(target: IssuesTarget) -> IssueTracker:
-            kind = GitHubTracker if target.kind == "github" else PlaneTracker
-            return Recording(kind(trackers[target.host], target, client), calls)  # type: ignore[return-value]
-
-        yield Setup(trackers, links, tracker_for, calls)
+        make = tracker_factory(trackers, client)
+        yield Setup(trackers, links, lambda t: Recording(make(t), calls), calls)  # type: ignore[arg-type,return-value]
 
 
 @pytest.fixture
@@ -187,15 +178,10 @@ async def tickets(
     await made.aclose()
 
 
-def _target(row_target: str, setup: Setup) -> IssuesTarget:
-    """The target of a stored row, through its issues link."""
-    host, first, second = row_target.split("/")
-    path = (
-        f"{first}/{second}/issues" if host == "github.com" else f"{first}/projects/{second}/issues"
-    )
-    target = parse_issues_link(f"https://{host}/{path}", setup.trackers)
-    assert target is not None
-    return target
+def _target(row_target: str) -> IssuesTarget:
+    """The target of a stored row."""
+    host, place = row_target.split("/", 1)
+    return IssuesTarget(host, place)
 
 
 async def test_make_tickets_against_real_trackers(
@@ -229,7 +215,7 @@ async def test_make_tickets_against_real_trackers(
             url = urls(view)
             assert len(set(url.values())) == 5
             for row in await links():  # the ticket is in its tracker, and not started
-                to = setup.tracker_for(_target(row.target, setup))
+                to = setup.tracker_for(_target(row.target))
                 found = await to.find(row.dedupe_key)
                 assert found is not None and found.url == row.url
                 assert await to.read_status(found) == "not_started"
@@ -279,13 +265,13 @@ async def test_make_tickets_against_real_trackers(
             if not FAKE:  # the fake keeps no state
                 for target, handle in await made_handles():
                     if handle.url in old.values():
-                        to = setup.tracker_for(_target(target, setup))
+                        to = setup.tracker_for(_target(target))
                         assert await to.read_status(handle) == "done"
     finally:
         # 4. close the test tickets (a ticket already closed is left)
         for target, handle in await made_handles():
             try:  # one error must not hide the failure or stop the other closes
-                to = setup.tracker_for(_target(target, setup))
+                to = setup.tracker_for(_target(target))
                 if await to.read_status(handle) != "done":
                     await to.close(handle, "The live test of Meridian tickets ended.")
             except Exception:

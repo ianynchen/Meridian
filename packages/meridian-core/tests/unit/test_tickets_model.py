@@ -2,11 +2,16 @@
 
 import pytest
 
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.application.trackers import TrackerSettings, parse_issues_link
 
 TRACKERS = {
-    "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t1"),
-    "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "t2"),
+    "github.com": TrackerSettings(
+        "github.com", TICKET_SYSTEMS["github"], "https://api.github.com", "t1"
+    ),
+    "app.plane.so": TrackerSettings(
+        "app.plane.so", TICKET_SYSTEMS["plane"], "https://api.plane.so", "t2"
+    ),
 }
 PROJECT = "0b0a6a56-8d4f-4c36-9a3e-6a1b8c0f2d11"
 PLANE_TEXT = "A Plane issues link looks like https://app.plane.so/<workspace>/projects/<id>/issues"
@@ -16,8 +21,8 @@ GITHUB_TEXT = "A GitHub issues link looks like https://github.com/<owner>/<repo>
 def test_a_github_link_parses() -> None:
     got = parse_issues_link("https://github.com/acme/orders/issues", TRACKERS)
     assert got is not None
-    assert (got.kind, got.host, got.target) == ("github", "github.com", "github.com/acme/orders")
-    assert (got.owner, got.repo, got.workspace, got.project) == ("acme", "orders", None, None)
+    assert (got.host, got.target) == ("github.com", "github.com/acme/orders")
+    assert got.place == "acme/orders"
     assert parse_issues_link("https://github.com/acme/orders/issues/", TRACKERS) is not None
 
 
@@ -25,9 +30,8 @@ def test_a_github_link_parses() -> None:
 def test_a_plane_link_parses(tail: str) -> None:
     got = parse_issues_link(f"https://app.plane.so/acme/projects/{PROJECT}/{tail}", TRACKERS)
     assert got is not None
-    assert got.kind == "plane"
     assert got.target == f"app.plane.so/acme/{PROJECT}"
-    assert (got.workspace, got.project, got.owner, got.repo) == ("acme", PROJECT, None, None)
+    assert got.place == f"acme/{PROJECT}"
 
 
 def test_an_unknown_host_is_none() -> None:
