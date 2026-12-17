@@ -9,16 +9,18 @@ from uuid import UUID
 
 import pytest
 from test_draft_runner import FakeEngine, FakeSession
-from test_frd import latest
+from test_frd import change, latest
 from test_low_level_state import Design, design, service  # noqa: F401 (fixtures)
-from test_plan_runner import GOOD, ORDER, plan, runner, started
+from test_plan_runner import GATED, GOOD, ORDER, plan, runner, started
 from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
+from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
 #: The executor session of the one work order: the coding agent has no question.
@@ -196,3 +198,64 @@ async def test_only_the_suggestion_of_a_fix_run_is_applied_with_no_accept(
     [waiting] = [s for s in await service.suggestions(plan_id) if s.row.state == "waiting"]
     with pytest.raises(ValueError, match="only the suggestion of a plan-fix run"):
         await service.apply_fix(waiting.row.id)
+
+
+@pytest.mark.parametrize(
+    ("first", "said"),
+    [
+        (
+            plan([change("work-orders", ORDER)], [change("work-orders", ORDER)]),
+            "plan-one — -/-/- — A plan-fix run makes one suggestion: put every change in it",
+        ),
+        (
+            plan(items=[LAYER]),
+            (
+                "plan-asks — -/-/- — A plan-fix run raises no item on the plan: raise a missing fact"
+                " as a finding on the low-level TDD with parent_item"
+            ),
+        ),
+    ],
+)
+async def test_a_refused_fix_is_repaired_in_the_next_turn(
+    service: AuthoringService, design: Design, first: EngineTurn, said: str
+) -> None:
+    plan_id = await written(service, design)
+    fake, ran = await looped(
+        service, plan_id,
+        turn(review(new_items=[LAYER])), first, fix(service, plan_id), answers(service, plan_id),
+    )  # fmt: skip
+    assert ran == [("review", "succeeded"), ("plan-fix", "succeeded"), ("review", "succeeded")]
+    assert fake.verbs[2] == "plan-fix"
+    repair = fake.sessions[2][3].prompts[1]
+    assert said in repair, repair
+
+
+async def test_a_fix_run_gets_no_web(service: AuthoringService, design: Design) -> None:
+    plan_id = await written(service, design)
+    fake = FakeEngine([fix(service, plan_id)], caps=GATED)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.run_fix_step(plan_id, [])
+    assert (fake.verbs, fake.webs) == (["plan-fix"], [None])
+
+
+async def test_a_fix_run_with_a_suggestion_ends_with_the_mark_of_the_loop(
+    service: AuthoringService, design: Design
+) -> None:
+    """The step alone, with no loop after it: the loop writes over the mark and the line."""
+    plan_id = await written(service, design)
+    _, runs = runner(service, fix(service, plan_id))
+    done = await runs.run_fix_step(plan_id, [])
+    assert done is not None and done.usage is not None
+    assert done.usage["fix_loop"] == {"state": "running"}
+    assert "result" not in done.usage
+
+
+async def test_a_fix_run_with_no_suggestion_says_so_and_has_no_mark(
+    service: AuthoringService, design: Design
+) -> None:
+    plan_id = await written(service, design)
+    _, runs = runner(service, plan())
+    done = await runs.run_fix_step(plan_id, [])
+    assert done is not None and done.usage is not None
+    assert done.usage["result"] == "The fix run changed nothing."
+    assert "fix_loop" not in done.usage

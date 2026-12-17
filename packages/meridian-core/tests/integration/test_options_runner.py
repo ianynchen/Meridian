@@ -11,7 +11,7 @@ from test_frd import change
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.prompts import options_note
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.sessions import DESCRIBE_SECTION
@@ -19,6 +19,7 @@ from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
+GATED = EngineCapabilities(web_search="gated", fetch_url="gated")
 OPTIONS = "solution-options"
 NO_CURRENT = "No current architecture: the options do not know the current system."
 
@@ -198,3 +199,13 @@ async def test_an_open_question_with_its_question_item_needs_no_repair(
     assert waiting.row.changes[-1]["section"] == "open-questions"
     kinds = sorted(t.kind for t in await service.threads(doc_id))
     assert kinds == ["finding", "question"]  # with the no-current-architecture finding
+
+
+async def test_an_options_run_gets_no_web(service: AuthoringService, meridian_store: MeridianStore):
+    doc_id = await tdd(service, meridian_store)
+    await service.skip_research(doc_id, "Not what this test checks.", operator())
+    fake = FakeEngine([THREE], caps=GATED)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_options(doc_id)
+    await runs.wait_idle()
+    assert (fake.verbs, fake.webs) == (["options"], [None])

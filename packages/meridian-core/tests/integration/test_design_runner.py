@@ -1140,3 +1140,25 @@ async def test_a_run_on_a_tdd_sees_the_systems_list(
     assert "\n\nNo systems in Meridian yet: propose a system name and new repos\n" in none
     assert "\n\nshop: orders (git@github.com:acme/orders.git)\n" in listed
     assert "# The Systems" not in frd  # only a type that names its system gets the part
+
+
+async def test_the_design_phase_gets_open_web(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """As a round that asks: the web is of the action, not of its phase."""
+    tdd_id = await designing(service, meridian_store)
+    fake = FakeEngine([answer(*DESIGN)], caps=GATED)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_design(tdd_id)
+    await runs.wait_idle()
+    assert "\n\nPhase: design" in fake.sessions[0][3].prompts[0]
+    assert fake.webs == [WebScope("open", "")]
+
+
+async def test_a_details_run_gets_no_web(service: AuthoringService, meridian_store: MeridianStore):
+    tdd_id = await detailing(service, meridian_store)
+    fake = FakeEngine([answer(*DETAILS_1)], caps=GATED)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_design_details(tdd_id)
+    await runs.wait_idle()
+    assert (fake.verbs, fake.webs) == (["design-details"], [None])

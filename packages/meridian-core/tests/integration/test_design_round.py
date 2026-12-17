@@ -346,3 +346,42 @@ async def test_a_round_without_the_calls_item_needs_no_group_answer(
     tdd_id = await decided_three(service, meridian_store)
     prompts, state = await round_prompts(service, tdd_id, ask(QUESTION))
     assert len(prompts) == 1 and state == "succeeded"
+
+
+async def test_the_decision_group_comes_before_the_scope(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await decided_three(service, meridian_store)
+    prompts, state = await round_prompts(
+        service, tdd_id, writes(COMPONENT_CHANGE, items=[CALLS]), ask(CALLS, **OK)
+    )
+    assert state == "succeeded" and len(prompts) == 2
+    group_, scope = "coherence-unanswered — ", "design-round-scope — components/-/-"
+    assert prompts[1].index(group_) < prompts[1].index(scope)
+
+
+async def test_the_open_questions_come_before_the_accepted_ones_in_the_first_prompt(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    refs = {}
+    for note in ("Which queue?", "Which db?", "Which cache?"):
+        [thread] = await service.raise_items(tdd_id, [question(note)], agent())
+        refs[note] = str(thread.id)[:8]
+        if note != "Which db?":
+            await service.reply(thread.id, "Yes. Final.", operator())
+            await service.accept_item(thread.id, operator())
+    first, second = (
+        change("design-decisions", {"label": f"D{n}", "question": note, "state": "decided",
+               "choice": "Yes.", "alternatives": "No.", "rationale": f"{refs[note]}: yes."})
+        for n, note in enumerate(("Which queue?", "Which cache?"), 1)
+    )  # fmt: skip
+    prompts, state = await round_prompts(service, tdd_id, writes(first, second, items=[]))
+    assert state == "succeeded"
+    assert (
+        "\n\nOpen questions with their refs (a decided Design Decision that records the answer to"
+        f" one starts its rationale with its ref):\n- {refs['Which db?']}: Which db?"
+        "\n\nAccepted questions with no Design Decision (write each as a decided Design Decision"
+        f" whose rationale starts with its ref):\n- {refs['Which queue?']}: Which queue?"
+        f"\n- {refs['Which cache?']}: Which cache?" in prompts[0]
+    )
