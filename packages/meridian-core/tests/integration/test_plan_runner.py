@@ -15,10 +15,11 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.actions.plans import can_plan
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.prompts import plan_note
-from meridian.application.assistants.runner import DraftRunner, can_plan
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator

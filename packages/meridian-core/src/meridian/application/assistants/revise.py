@@ -35,13 +35,13 @@ from meridian.application.assistants.groups import (
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.passes import _Passes
 from meridian.application.assistants.prompts import (
+    _json,
     revise_prompt,
     systems_part,
 )
 from meridian.application.assistants.sessions import (
     _coherence_findings,
     _items,
-    _json,
     _named,
     _Sessions,
     _Sources,

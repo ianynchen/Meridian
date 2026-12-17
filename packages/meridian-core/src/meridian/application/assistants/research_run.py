@@ -25,6 +25,7 @@ from meridian.application.assistants.engine import (
 )
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
+    _json,
     prompt_record,
     repair_prompt,
     research_brief_part,
@@ -53,7 +54,6 @@ from meridian.application.assistants.research import (
 from meridian.application.assistants.sessions import (
     _TEXT,
     _built,
-    _json,
     _Sessions,
     _Sources,
     _Verb,

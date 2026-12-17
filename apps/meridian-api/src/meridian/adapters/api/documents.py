@@ -87,18 +87,18 @@ from meridian.adapters.api.schemas import (
     WaveOut,
 )
 from meridian.adapters.api.settings import SettingsPort
-from meridian.application.assistants.actions.content import DESCRIBE_SECTION
-from meridian.application.assistants.actions.table import next_follows, words
-from meridian.application.assistants.coordinator import RunCoordinator
-from meridian.application.assistants.runner import (
-    can_design,
-    can_design_details,
-    can_low_level_design,
+from meridian.application.assistants.actions.content import (
+    DESCRIBE_SECTION,
     can_research,
-    integration_not_ready,
-    plan_waits,
     research_waits,
 )
+from meridian.application.assistants.actions.design import can_design
+from meridian.application.assistants.actions.details import can_design_details
+from meridian.application.assistants.actions.low_level import can_low_level_design
+from meridian.application.assistants.actions.plans import plan_waits
+from meridian.application.assistants.actions.table import next_follows, words
+from meridian.application.assistants.coordinator import RunCoordinator
+from meridian.application.assistants.runner import integration_not_ready
 from meridian.application.authoring import (
     RESEARCH_SECTION,
     AuthoringService,

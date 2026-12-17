@@ -17,10 +17,11 @@ from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants.actions.low_level import can_low_level_design
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import low_level_design_note
-from meridian.application.assistants.runner import DraftRunner, can_low_level_design
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator

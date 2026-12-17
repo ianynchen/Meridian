@@ -17,8 +17,8 @@ REPO_ROOT = Path(__file__).parents[4]
 ASSISTANTS = REPO_ROOT / "packages/meridian-core/src/meridian/application/assistants"
 API_ROUTES = REPO_ROOT / "apps/meridian-api/src/meridian/adapters/api"
 
-#: The files that must hold no chain: every step module.
-CHECKED = sorted(p for p in ASSISTANTS.glob("*.py") if p.name != "coordinator.py")
+#: The files that must hold no chain: every step module, and the entries of the actions.
+CHECKED = sorted(p for p in ASSISTANTS.rglob("*.py") if p.name != "coordinator.py")
 
 #: Starts that a route must reach through the coordinator.
 CHAIN_STARTS = {"start_prd", "start_research", "start_review", "start_research_check"}
@@ -48,13 +48,13 @@ def chain_reports(source: str, *, route: bool = False) -> list[str]:
                 reports.append(f"{node.name}: a chain function")
             for inner in ast.walk(node):
                 name = _called_name(inner)
-                # `start_run` is the primitive that creates one run, and `start_child` makes a
-                # document, not a run; neither is a chain. A `start_*` (or `prepare_*`) may
+                # `start_run` is the primitive that creates one run, `start_child` makes a
+                # document and `start_note` a text, not a run; none is a chain. A `start_*` (or `prepare_*`) may
                 # await its own `_start_*` helper.
                 if (
                     isinstance(inner, ast.Call)
                     and name
-                    and name not in ("start_run", "start_child")
+                    and name not in ("start_run", "start_child", "start_note")
                     and (
                         name.startswith("start_")
                         or (name.lstrip("_").startswith("start_") and not _starts(node.name))

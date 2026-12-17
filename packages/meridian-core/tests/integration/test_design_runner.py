@@ -17,6 +17,8 @@ from test_tdd_ratify import NFR_IDS, add, chain
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants.actions.design import can_design
+from meridian.application.assistants.actions.details import can_design_details
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
@@ -25,7 +27,7 @@ from meridian.application.assistants.prompts import (
     design_note,
     review_web_note,
 )
-from meridian.application.assistants.runner import DraftRunner, can_design, can_design_details
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator

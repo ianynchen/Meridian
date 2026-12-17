@@ -31,6 +31,7 @@ from meridian.application.assistants.budget import (
 from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
+    _json,
     builder_retry_prompt,
     complete_prompt,
     complete_repair_prompt,
@@ -52,7 +53,6 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import (
     _built,
-    _json,
     _Verb,
     add_usage,
 )

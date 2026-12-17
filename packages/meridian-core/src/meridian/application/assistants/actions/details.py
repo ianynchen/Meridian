@@ -4,16 +4,24 @@ a TDD in two phases, and asks the owner nothing but the decision of an area that
 from collections.abc import Collection, Mapping, Sequence
 from typing import Literal
 
-from meridian.application.assistants.actions.base import Answer, RunContext, WritingAction
+from meridian.application.assistants.actions.base import (
+    Answer,
+    RunContext,
+    StartContext,
+    WritingAction,
+)
 from meridian.application.assistants.actions.content import (
     DELTA_SECTION,
     NFR_SECTION,
+    SUMMARY_SECTION,
     Phase,
     header_finding,
     phase_missing,
     sections_after,
 )
+from meridian.application.assistants.prompts import design_details_note
 from meridian.application.authoring import ChecksFailed, parent_covers
+from meridian.application.docmodel import choice_section, settle_section
 from meridian.domain.docmodel import DocFinding, DocumentType, ReviewItem
 
 #: The runner's finding, on the Architecture Delta header, of every design-details run in
@@ -35,6 +43,8 @@ PHASES = {
 }
 #: The section whose item ends phase details 1.
 _AREAS_SECTION = "cross-cutting-concerns"
+#: The section that the run needs an item of: the design phase writes it.
+_FLOWS_SECTION = "key-flows"
 #: The check of both phases: the output holds one suggestion.
 _ONE_SUGGESTION = DocFinding(
     code="design-one",
@@ -54,6 +64,38 @@ def details_phase(
     if not structured.get(_AREAS_SECTION):
         return "details-1"
     return None if structured.get(DELTA_SECTION) else "details-2"
+
+
+def _details_refusal(
+    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
+) -> str | None:
+    """Why a design-details run is not available, or None: the Design Summary and Key Flows
+    need an item, no item of the settle section may be open, and a phase must be left
+    (`details_phase`)."""
+    if choice_section(doc_type) is None:
+        return "Only a document with a choice section can have details"
+    section = settle_section(doc_type)
+    if section is None or section.settle is None:
+        return "Only a document with a settle section can have details"
+    if not structured.get(SUMMARY_SECTION):
+        return f"{doc_type.section(SUMMARY_SECTION).title} has no item"
+    rule = section.settle
+    if any(i.get(rule.field) == rule.open for i in structured.get(section.id, ())):
+        return f"{section.title} has an item that is {rule.open}"
+    if not structured.get(_FLOWS_SECTION):
+        return f"{doc_type.section(_FLOWS_SECTION).title} has no item"
+    if details_phase(structured) is None:
+        return f"{doc_type.section(DELTA_SECTION).title} has an item; the details are drafted"
+    return None
+
+
+def can_design_details(
+    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
+) -> bool:
+    """Whether the content `structured` allows a design-details run: a Design Summary and a
+    Key Flows item, no `pending` decision, and a phase left (`details_phase`). The revision
+    and the run lock are the caller's."""
+    return _details_refusal(doc_type, structured) is None
 
 
 def _phase_asks(key: str) -> DocFinding:
@@ -123,8 +165,11 @@ async def _ancestor_nfrs(ctx: RunContext) -> list[str]:
 
 
 class _Details(WritingAction):
+    async def refusal(self, start: StartContext) -> str | None:
+        return _details_refusal(start.doc_type, start.structured)
+
     def phase_of(self, ctx: RunContext) -> str:
-        # `start_design_details` refused a document with no phase left.
+        # `refusal` refused a document with no phase left.
         return details_phase(ctx.stored.structured) or "details-2"
 
     async def prompt_parts(self, ctx: RunContext, groups: list[str]) -> list[str]:
@@ -159,4 +204,5 @@ DESIGN_DETAILS = _Details(
     agent_type="designer",
     doing="drafting the details",
     noun="details draft",
+    note=design_details_note,
 )

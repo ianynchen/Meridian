@@ -4,24 +4,24 @@ phases of the low-level TDD of one component."""
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 
-from meridian.application.assistants.actions.base import RunContext
+from meridian.application.assistants.actions.base import RunContext, StartContext
 from meridian.application.assistants.actions.content import (
     DELTA_SECTION,
     NFR_SECTION,
+    PROVEN_ELSEWHERE,
+    SCENARIOS_SECTION,
     SUMMARY_SECTION,
     Phase,
     phase_missing,
 )
 from meridian.application.assistants.actions.rounds import RoundAction
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.prompts import low_level_design_note
+from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.service import listed
 from meridian.application.docmodel import flow_coverage
 from meridian.domain.docmodel import DocFinding, DocumentType
 
-#: The Design Summary field that lists the ACs that no scenario of the component can prove.
-PROVEN_ELSEWHERE = "proven_elsewhere"
-#: The section whose item ends the design rounds: the design is drafted.
-SCENARIOS_SECTION = "integration-scenarios"
 #: The phases come from the content (design-evidence §3). Contracts (detail) and NFR Conformance
 #: need items only for what the TDD gives the component (`component_missing`).
 PHASES = {
@@ -50,6 +50,13 @@ PHASES = {
         must_have=("integration-scenarios", "risks", "architecture-delta"),
     ),
 }
+
+
+def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> bool:
+    """Whether a `doc_type` document allows a low-level-design run: the type designs one
+    item of its parent (`AuthoringService.item_section`). The revision and the run lock are
+    the caller's."""
+    return service.item_section(doc_type) is not None
 
 
 def component_missing(
@@ -241,6 +248,14 @@ async def _realizes_line(ctx: RunContext) -> list[str]:
 
 
 class _LowLevelDesign(RoundAction):
+    async def refusal(self, start: StartContext) -> str | None:
+        if not can_low_level_design(start.service, start.doc_type):
+            return "Only a document that designs one item of its parent can draft this design"
+        if start.structured.get(SCENARIOS_SECTION):
+            title = start.doc_type.section(SCENARIOS_SECTION).title
+            return f"{title} has an item; the design is drafted"
+        return None
+
     def phase_key(self, phase: str) -> str:
         return "low-level-round" if phase == "rounds" else f"low-level-{phase}"
 
@@ -268,6 +283,7 @@ LOW_LEVEL_DESIGN = _LowLevelDesign(
     agent_type="designer",
     doing="running a design round",
     noun="design round",
+    note=low_level_design_note,
     limits=Limits(tool_calls=150),
     form="design",
     web=True,

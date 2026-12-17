@@ -10,7 +10,6 @@ modules, `runner`; a module uses only the modules before it.
 import asyncio
 import contextvars
 import itertools
-import json
 import logging
 from collections.abc import (
     Awaitable,
@@ -39,6 +38,7 @@ from meridian.application.assistants.groups import (
 )
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
+    _json,
     open_prompt_record,
     parent_items_part,
     prompt_record,
@@ -692,10 +692,6 @@ def _items(
             }
         )
     return items
-
-
-def _json(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2)
 
 
 def _log_outcome(run: RunRow) -> None:

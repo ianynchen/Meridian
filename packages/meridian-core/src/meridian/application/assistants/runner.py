@@ -35,14 +35,10 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.actions.content import (
-    DELTA_SECTION,
-    DESCRIBE_SECTION,
-    SUMMARY_SECTION,
-)
-from meridian.application.assistants.actions.details import details_phase
-from meridian.application.assistants.actions.low_level import PROVEN_ELSEWHERE, SCENARIOS_SECTION
-from meridian.application.assistants.actions.table import is_run, limits_for
+from meridian.application.assistants.actions.base import StartContext
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION, research_waits
+from meridian.application.assistants.actions.plans import suggestion_waits
+from meridian.application.assistants.actions.table import is_run, limits_for, writing
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
@@ -73,15 +69,9 @@ from meridian.application.assistants.prompts import (
     builder_system,
     consistency_fix_note,
     describe_note,
-    design_details_note,
-    design_note,
     details_note,
-    integration_plan_note,
-    low_level_design_note,
     open_prompt_record,
-    options_note,
     plan_fix_note,
-    plan_note,
     prompt_record,
     repair_prompt,
 )
@@ -96,7 +86,6 @@ from meridian.application.assistants.revise import _ReviseRuns
 from meridian.application.assistants.sessions import (
     _built,
     _has_describe_section,
-    _json,
     _log_escaped,
     _Sessions,
     _Sources,
@@ -124,17 +113,8 @@ from meridian.application.authoring import (
 )
 from meridian.application.docmodel import (
     builder_schema,
-    choice_section,
     describe_checks,
-    settle_section,
-    work_order_section,
 )
-from meridian.application.docmodel.dependencies import ComponentDocs
-from meridian.application.docmodel.integration import (
-    integration_work_order_section,
-    operation_builders,
-)
-from meridian.application.docmodel.work_orders import rows
 from meridian.application.ports import (
     DocumentRow,
     RatificationRow,
@@ -153,8 +133,6 @@ logger = logging.getLogger(__name__)
 
 #: The PRD section whose text a describe run reads.
 _PRD_CURRENT_STATE = "current-state"
-#: The section that a design-details run needs an item of: the design phase writes it.
-_FLOWS_SECTION = "key-flows"
 
 
 @dataclass(frozen=True)
@@ -197,84 +175,6 @@ class ResearchPlan:
     new_prd: bool
 
 
-def _design_refusal(
-    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
-) -> str | None:
-    """Why a design run is not available for `doc_type` with `structured` content, or None:
-    its choice section needs exactly one chosen item and its Design Summary no item."""
-    section = choice_section(doc_type)
-    if section is None or section.choice is None:
-        return "Only a document with a choice section can be designed"
-    rule = section.choice
-    chosen = [i for i in structured.get(section.id, ()) if i.get(rule.field) == rule.chosen]
-    if len(chosen) != 1:
-        return f"{section.title} has no {rule.chosen} item"
-    if structured.get(SUMMARY_SECTION):
-        return f"{doc_type.section(SUMMARY_SECTION).title} has an item; the design is drafted"
-    return None
-
-
-def _details_refusal(
-    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
-) -> str | None:
-    """Why a design-details run is not available, or None: the Design Summary and Key Flows
-    need an item, no item of the settle section may be open, and a phase must be left
-    (`details_phase`)."""
-    if choice_section(doc_type) is None:
-        return "Only a document with a choice section can have details"
-    section = settle_section(doc_type)
-    if section is None or section.settle is None:
-        return "Only a document with a settle section can have details"
-    if not structured.get(SUMMARY_SECTION):
-        return f"{doc_type.section(SUMMARY_SECTION).title} has no item"
-    rule = section.settle
-    if any(i.get(rule.field) == rule.open for i in structured.get(section.id, ())):
-        return f"{section.title} has an item that is {rule.open}"
-    if not structured.get(_FLOWS_SECTION):
-        return f"{doc_type.section(_FLOWS_SECTION).title} has no item"
-    if details_phase(structured) is None:
-        return f"{doc_type.section(DELTA_SECTION).title} has an item; the details are drafted"
-    return None
-
-
-def can_design(
-    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
-) -> bool:
-    """Whether the content `structured` of a `doc_type` document allows a design run:
-    exactly one chosen option and no Design Summary item. The revision and the run lock are
-    the caller's."""
-    return _design_refusal(doc_type, structured) is None
-
-
-def can_design_details(
-    doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
-) -> bool:
-    """Whether the content `structured` allows a design-details run: a Design Summary and a
-    Key Flows item, no `pending` decision, and a phase left (`details_phase`). The revision
-    and the run lock are the caller's."""
-    return _details_refusal(doc_type, structured) is None
-
-
-def can_low_level_design(service: AuthoringService, doc_type: DocumentType) -> bool:
-    """Whether a `doc_type` document allows a low-level-design run: the type designs one
-    item of its parent (`AuthoringService.item_section`). The revision and the run lock are
-    the caller's."""
-    return service.item_section(doc_type) is not None
-
-
-def can_plan(doc_type: DocumentType) -> bool:
-    """Whether a `doc_type` document allows a plan run: the type has work orders or
-    integration work orders. The revision, the empty Work Orders section, the start rule of an
-    integration plan and the run lock are the caller's."""
-    return (work_order_section(doc_type) or integration_work_order_section(doc_type)) is not None
-
-
-def can_research(doc_type: DocumentType, state: str) -> bool:
-    """Whether a `doc_type` document in `state` allows research, a run or a skip
-    (research.md §4.3, `research_refusal`). The revision and the run lock are the caller's."""
-    return research_refusal(doc_type, state) is None
-
-
 def can_run_subjects(
     doc_type: DocumentType,
     sources: Sequence[str],
@@ -315,37 +215,6 @@ def can_run_subjects(
 NO_RESEARCH = "No research was possible: web access is off and no source was chosen"
 
 
-def research_waits(
-    doc_type: DocumentType, stored: StoredContent | None, threads: Sequence[ThreadRow]
-) -> str | None:
-    """Why the options run of a `doc_type` document with the content `stored` waits for its
-    research (research.md §4.5), or None: the Research section is empty (no research and no
-    skip), or a blocking question on that section is open. None for a type that research
-    does not take."""
-    if not can_research(doc_type, "draft"):  # the type rule; a ratified one has no options open
-        return None
-    if stored is None or not stored.structured.get(RESEARCH_SECTION):
-        return "Run the research or skip it first: the next step rests on its claims"
-    header = stored.section_headers.get(RESEARCH_SECTION)
-    n = sum(
-        t.kind == "question" and t.state == "open" and t.severity == "blocking"
-        and t.block_id == header
-        for t in threads
-    )  # fmt: skip
-    if n:
-        return (
-            f"The research has {n} open blocking question{'s' if n > 1 else ''}: answer"
-            f" {'them' if n > 1 else 'it'} first"
-        )
-    return None
-
-
-def plan_waits(threads: Sequence[ThreadRow]) -> bool:
-    """Whether a plan waits for its owner (plan-clarifications §5): a question item on it is
-    open. The list "The agent's calls" is a question item, and Accept closes it."""
-    return any(t.kind == "question" and t.state == "open" for t in threads)
-
-
 #: The reason of the integration plan's start rule for each status of a component.
 _NOT_READY = {
     "no-low-level": "no low-level TDD",
@@ -361,55 +230,6 @@ def integration_not_ready(
     """The components that hold the integration plan's start, from `queue_preview`'s `status`
     and `names`: (id, name, reason), in the TDD's order."""
     return [(c, names.get(c) or c, _NOT_READY[s]) for c, s in status.items() if s != "queued"]
-
-
-def _integration_input(
-    declaration: Declaration,
-    tdd: Mapping[str, Sequence[object]],
-    parts: Sequence[ComponentDocs],
-    names: Mapping[str, str],
-) -> tuple[str, str]:
-    """The input of an integration plan run: the work orders that build each operation of a
-    key flow of `tdd` (`operation_builders`, one line each), and for each component of
-    `parts` (the latest ratified ones, in the TDD's order) its `proven_elsewhere` entries,
-    its integration scenarios that have `needs` and its ratified plan's work orders (JSON)."""
-    table = "\n".join(
-        f"{op}: {', '.join(orders) or 'none'}"
-        for op, orders in operation_builders(declaration, tdd, parts).items()
-    )
-
-    def items(
-        content: Mapping[str, Sequence[object]] | None, section: str
-    ) -> list[Mapping[str, object]]:
-        return [i for i in (content or {}).get(section, ()) if isinstance(i, Mapping)]
-
-    def keep(item: Mapping[str, object], *fields: str) -> dict[str, object]:
-        return {f: item.get(f, []) for f in fields}
-
-    orders = work_order_section(declaration.document_type("plan"))
-    assert orders is not None  # a plan has work orders
-    components = [
-        {
-            "component": part.component,
-            "name": names.get(part.component, part.component),
-            "proven_elsewhere": [
-                keep(entry, "criterion", "reason")
-                for summary in items(part.low_level, SUMMARY_SECTION)
-                for entry in rows(summary, PROVEN_ELSEWHERE)
-            ],
-            "scenarios_with_needs": [
-                keep(s, "id", "name", "needs")
-                for s in items(part.low_level, SCENARIOS_SECTION)
-                if s.get("needs")
-            ],
-            "work_orders": [
-                keep(o, "id", "title", "goal", "builds", "depends_on")
-                for o in items(part.plan, orders.id)
-            ],
-        }
-        for part in parts
-    ]
-    return table or "none", _json(components)
 
 
 #: The types whose review is followed by the review-fix loop (plan §5.5; owner ruling
@@ -890,79 +710,63 @@ class DraftRunner:
         await self._service.skip_by_rule(check.document_id, reasons)
         return ResearchPlan(sources, [], {}, [], new_prd)
 
-    async def start_options(self, document_id: UUID) -> RunRow:
-        """Start a revise run of verb `options` that suggests the candidates of the
-        document's choice section (high-level TDD §3); the PRD, the document's grandparent,
-        comes with the parent in its prompt. Raises `ValueError` when the type has no choice section
-        or that section has a chosen item, else as `start_revise`."""
+    async def start_action(self, document_id: UUID, name: str) -> RunRow:
+        """Start a run of the writing action `name` in the background and return its `running`
+        row. The entry of the action in the table says whether it may start (`refusal`) and
+        gives the note (`start_note`), so a new action needs no start of its own. Raises
+        `ValueError` for a name that is no writing action, with the reason of the entry, and
+        for an action that has no note of its own (`start_revise` and the other starts that
+        take a value give it one), else as `start_revise`. Nothing is started when it
+        raises."""
         open_prompt_record()
+        return await self._start_action(document_id, name)
+
+    async def _start_action(self, document_id: UUID, name: str) -> RunRow:
+        """`start_action`, in the prompt record that the caller opened."""
+        action = writing(name)
         view = await self._service.document_view(document_id)
-        section = choice_section(self._declaration.document_type(view.document.doc_type))
-        if section is None or section.choice is None:
-            raise ValueError("Only a document with a choice section can have options")
-        rule = section.choice
-        stored = (
-            {}
-            if view.latest_revision is None
-            else StoredContent.model_validate(view.latest_revision.content).structured
+        latest = view.latest_revision
+        start = StartContext(
+            service=self._service,
+            declaration=self._declaration,
+            document=view.document,
+            doc_type=self._declaration.document_type(view.document.doc_type),
+            stored=None if latest is None else StoredContent.model_validate(latest.content),
+            routed_items=lambda: self._sessions.routed_items(document_id),
+            integration_refusal=self.integration_refusal,
         )
-        if any(item.get(rule.field) == rule.chosen for item in stored.get(section.id, ())):
-            raise ValueError(f"{section.title} has a {rule.chosen} item; options are closed")
-        content = (
-            None
-            if view.latest_revision is None
-            else StoredContent.model_validate(view.latest_revision.content)
-        )
-        doc_type = self._declaration.document_type(view.document.doc_type)
-        if waits := research_waits(doc_type, content, await self._service.threads(document_id)):
-            raise ValueError(waits)
-        return await self._start_revise(document_id, options_note(), "options")
+        if reason := await action.refusal(start):
+            raise ValueError(reason)
+        return await self._start_revise(document_id, await action.start_note(start), name)
+
+    async def start_options(self, document_id: UUID) -> RunRow:
+        """`start_action` of `options`: the candidates of the document's choice section
+        (high-level TDD §3)."""
+        open_prompt_record()
+        return await self._start_action(document_id, "options")
 
     async def start_design(self, document_id: UUID) -> RunRow:
-        """Start a revise run of verb `design` (high-level TDD §4). Raises `ValueError` with
-        the reason when the document has no one chosen option or has a Design Summary item,
-        else as `start_revise`."""
+        """`start_action` of `design`: a design round or the design (high-level TDD §4)."""
         open_prompt_record()
-        return await self._start_verb(document_id, _design_refusal, design_note(), "design")
+        return await self._start_action(document_id, "design")
 
     async def start_design_details(self, document_id: UUID) -> RunRow:
-        """Start a revise run of verb `design-details` (high-level TDD §4). Raises
-        `ValueError` with the reason when the document has no Design Summary item or has an
-        pending decision, else as `start_revise`."""
+        """`start_action` of `design-details`: the next phase of the details (high-level TDD
+        §4)."""
         open_prompt_record()
-        return await self._start_verb(
-            document_id, _details_refusal, design_details_note(), "design-details"
-        )
+        return await self._start_action(document_id, "design-details")
 
     async def start_low_level_design(self, document_id: UUID) -> RunRow:
-        """Start a revise run of verb `low-level-design`, a decide-first round (low-level
-        TDD §3, slice 3 §1). Raises `ValueError` when the document's type does not design one
-        item of its parent or its Integration Scenarios has an item, else as `start_revise`."""
+        """`start_action` of `low-level-design`: a decide-first round or a design phase
+        (low-level TDD §3, slice 3 §1)."""
         open_prompt_record()
-
-        def refusal(
-            doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
-        ) -> str | None:
-            if not can_low_level_design(self._service, doc_type):
-                return "Only a document that designs one item of its parent can draft this design"
-            if structured.get(SCENARIOS_SECTION):
-                title = doc_type.section(SCENARIOS_SECTION).title
-                return f"{title} has an item; the design is drafted"
-            return None
-
-        return await self._start_verb(
-            document_id, refusal, low_level_design_note(), "low-level-design"
-        )
+        return await self._start_action(document_id, "low-level-design")
 
     async def start_plan(self, document_id: UUID) -> RunRow:
-        """Start a revise run of verb `plan` (plan §4): it writes the whole plan as one
-        suggestion. Raises `ValueError` when the document's type has no work orders or its
-        Work Orders section has an item, or while a question on the plan is open
-        (`plan_waits`) or a suggestion of it waits on the owner, else as `start_revise`. On
-        an integration plan (integration plan spec, "The run") the note is `integration-plan.md` with its input, the start rule
-        (`integration_refusal`) refuses, and no question holds the run."""
+        """`start_action` of `plan`: the whole plan as one suggestion (plan §4), also on an
+        integration plan (integration plan spec, "The run")."""
         open_prompt_record()
-        return await self._start_plan(document_id)
+        return await self._start_action(document_id, "plan")
 
     async def start_integration_plan(self, tdd_id: UUID, operator: Actor) -> RunRow:
         """Start the TDD's integration plan if it has none (`start_child`, by `operator`),
@@ -974,46 +778,7 @@ class DraftRunner:
         plan = await self._service.integration_plan_of(tdd_id) or await self._service.start_child(
             tdd_id, operator, child_type="integration-plan"
         )
-        return await self._start_plan(plan.id)
-
-    async def _start_plan(self, document_id: UUID) -> RunRow:
-        """`start_plan`, in the prompt record that the caller opened."""
-
-        def refusal(
-            doc_type: DocumentType, structured: Mapping[str, Sequence[Mapping[str, object]]]
-        ) -> str | None:
-            section = work_order_section(doc_type) or integration_work_order_section(doc_type)
-            if section is None:
-                return "Only a plan can be planned"
-            if structured.get(section.id):
-                return f"{section.title} has an item; the plan is drafted"
-            # after the drafted check: on a drafted plan, accepting its suggestion would not help
-            return waiting
-
-        waiting: str | None = None
-        doc = (await self._service.document_view(document_id)).document
-        doc_type = self._declaration.document_type(doc.doc_type)
-        if work_order_section(doc_type) is not None:
-            if plan_waits(await self._service.threads(document_id)):
-                raise ValueError(
-                    "The plan has open questions: answer and accept each one, and accept the"
-                    " list of the agent's calls"
-                )
-            waiting = await self._suggestion_waits(document_id, "The plan")
-        checks = "\n".join(f"- {line}" for line in describe_checks(self._declaration, doc.doc_type))
-        items = await self._sessions.routed_items(document_id)
-        if integration_work_order_section(doc_type) is None or doc.parent_id is None:
-            note = plan_note(checks, items)
-        else:
-            if reason := await self.integration_refusal(doc.parent_id):
-                raise ValueError(reason)
-            assert doc_type.parent is not None  # an integration plan's parent is its TDD
-            tdd = (await self._service.ancestors(document_id))[doc_type.parent].structured
-            parts, names = await self._service.ratified_parts(doc.parent_id)
-            note = integration_plan_note(
-                checks, *_integration_input(self._declaration, tdd, parts, names), items
-            )
-        return await self._start_verb(document_id, refusal, note, "plan")
+        return await self._start_action(plan.id, "plan")
 
     async def integration_refusal(
         self, tdd_id: UUID, not_ready: Sequence[tuple[str, str, str]] | None = None
@@ -1027,16 +792,9 @@ class DraftRunner:
         if reason := await self._parts_refusal(tdd_id, not_ready):
             return reason
         plan = await self._service.integration_plan_of(tdd_id)
-        return (
-            None if plan is None else await self._suggestion_waits(plan.id, "The integration plan")
-        )
-
-    async def _suggestion_waits(self, plan_id: UUID, name: str) -> str | None:
-        """Why the plan `name` cannot start a run, or None: a suggestion of it waits on the
-        owner (a run stores the plan as a suggestion, so its work orders are still empty)."""
-        if any(s.row.state == "waiting" for s in await self._service.suggestions(plan_id)):
-            return f"{name} has a suggestion that waits on you: accept or reject it first"
-        return None
+        if plan is None:
+            return None
+        return await suggestion_waits(self._service, plan.id, "The integration plan")
 
     async def _parts_refusal(
         self, tdd_id: UUID, not_ready: Sequence[tuple[str, str, str]] | None = None
@@ -1079,25 +837,6 @@ class DraftRunner:
         run, work = await self._system_review_runs.prepare(tdd_id)
         self._schedule(work)
         return run
-
-    async def _start_verb(
-        self,
-        document_id: UUID,
-        refusal: Callable[[DocumentType, Mapping[str, Sequence[Mapping[str, object]]]], str | None],
-        note: str,
-        verb: str,
-    ) -> RunRow:
-        """Start the `verb` run unless `refusal` gives a reason for the latest revision."""
-        view = await self._service.document_view(document_id)
-        doc_type = self._declaration.document_type(view.document.doc_type)
-        stored = (
-            {}
-            if view.latest_revision is None
-            else StoredContent.model_validate(view.latest_revision.content).structured
-        )
-        if reason := refusal(doc_type, stored):
-            raise ValueError(reason)
-        return await self._start_revise(document_id, note, verb)
 
     async def _start_revise(
         self,

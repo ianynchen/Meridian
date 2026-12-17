@@ -29,6 +29,7 @@ from meridian.application.assistants.lookups import (
     lookup_system,
 )
 from meridian.application.assistants.prompts import (
+    _json,
     decisions_prompt,
     decisions_repair_prompt,
     decisions_retry_prompt,
@@ -48,7 +49,6 @@ from meridian.application.assistants.sessions import (
     _TEXT,
     _built,
     _head,
-    _json,
     _Sessions,
     _Sources,
     _suggestions,

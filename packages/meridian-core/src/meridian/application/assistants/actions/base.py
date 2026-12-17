@@ -9,6 +9,7 @@ a rule is a subclass that overrides the step that the rule belongs to.
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
+from uuid import UUID
 
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.groups import Group
@@ -36,6 +37,27 @@ class Action:
     limits: Limits = field(default_factory=Limits)  # the shipped ones
     next_follows: bool = False  # the runner starts the next run by itself
     configurable: bool = True  # False: `[agents.verbs.<name>]` is refused
+
+
+@dataclass(frozen=True)
+class StartContext:
+    """What the steps of a start read: the document at its latest revision, before any run
+    exists. Nothing holds the document yet: the run lock comes after these steps."""
+
+    service: AuthoringService
+    declaration: Declaration
+    document: DocumentRow
+    doc_type: DocumentType
+    stored: StoredContent | None  # None: the document has no revision
+    #: The open items that the document raised on its ancestors, as JSON.
+    routed_items: Callable[[], Awaitable[str]]
+    #: Why the integration plan of the TDD with this id cannot be written now, or None.
+    integration_refusal: Callable[[UUID], Awaitable[str | None]]
+
+    @property
+    def structured(self) -> Mapping[str, Sequence[Mapping[str, object]]]:
+        """The items of each section; empty when the document has no revision."""
+        return {} if self.stored is None else self.stored.structured
 
 
 @dataclass
@@ -101,10 +123,19 @@ class WritingAction(Action):
     (`_ReviseRuns.run_revise`) calls the steps. An entry is one object for all runs, so a step
     keeps nothing on `self`; what a run has read is in its `RunContext`.
 
+    The start, when the owner presses the button (`DraftRunner.start_action`): `refusal`, then
+    `start_note`; then the run exists. An action that needs a value from its caller, such as
+    the owner's words for `revise`, has a start method of its own in the runner, and these two
+    steps are not called.
+
     The first prompt: `phase_of`, then `prompt_parts`. After each turn: `check`, then
     `own_items`. Then `save`, only when no check, the shared ones included, found a problem;
     else the findings go back to the agent, which answers again."""
 
+    #: Gives the note of a run, the text that asks the agent for the work, when it is the same
+    #: for every document. A function, called at each start: the run records the prompt files
+    #: that it reads. None: the action has its own `start_note`, or its caller gives the note.
+    note: Callable[[], str] | None = None
     #: The sections that the action may change, besides the gate sections; None: every section.
     scope: tuple[str, ...] | None = None
     #: The output schema of the session; "design" adds the closes and the replies of a round.
@@ -116,6 +147,22 @@ class WritingAction(Action):
     evidence_required: bool = False
     #: The codes of the save's own findings that `check` already gives in full.
     gap_codes: frozenset[str] = frozenset()
+
+    async def refusal(self, start: StartContext) -> str | None:
+        """May the action start on this document now? None: yes; else the reason, which the
+        owner reads as the answer to the button. Called first at a start, before anything is
+        stored. When more than one reason holds, give the one that the owner must act on
+        first. Not for this step: a document with no revision (`start.structured` is empty
+        then) and one that another run works on; the start refuses both after the two steps."""
+        return None
+
+    async def start_note(self, start: StartContext) -> str:
+        """What is the agent asked to do? Called once at a start, after `refusal` gave no
+        reason; the answer goes into the first prompt. The default is `note()`. Override it
+        when the note depends on the document, such as the checks of its type."""
+        if self.note is None:
+            raise ValueError(f"{self.name} needs a note")
+        return self.note()
 
     def phase_of(self, ctx: RunContext) -> str:
         """Which phase does the content ask for? Called once, for the first prompt, before any

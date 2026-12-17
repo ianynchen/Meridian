@@ -16,6 +16,7 @@ from meridian.application.assistants.engine import (
 )
 from meridian.application.assistants.landed import _blocks
 from meridian.application.assistants.prompts import (
+    _json,
     consistency_prompt,
     consistency_repair_prompt,
     consistency_retry_prompt,
@@ -24,7 +25,6 @@ from meridian.application.assistants.prompts import (
 from meridian.application.assistants.sessions import (
     _TEXT,
     _built,
-    _json,
     _Sessions,
     _Verb,
 )

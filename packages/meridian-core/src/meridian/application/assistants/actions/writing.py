@@ -1,9 +1,14 @@
 """The writing actions with few rules of their own: `revise`, `detail`, `describe` and
 `options`."""
 
-from meridian.application.assistants.actions.base import RunContext, WritingAction
-from meridian.application.assistants.actions.content import DESCRIBE_SECTION, header_finding
+from meridian.application.assistants.actions.base import RunContext, StartContext, WritingAction
+from meridian.application.assistants.actions.content import (
+    DESCRIBE_SECTION,
+    header_finding,
+    research_waits,
+)
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.prompts import options_note
 from meridian.application.docmodel import choice_section
 from meridian.domain.docmodel import ReviewItem
 
@@ -28,9 +33,20 @@ DESCRIBE = WritingAction(
 
 
 class _Options(WritingAction):
+    async def refusal(self, start: StartContext) -> str | None:
+        """A choice that is closed needs no research, so the research comes last."""
+        section = choice_section(start.doc_type)
+        if section is None or section.choice is None:
+            return "Only a document with a choice section can have options"
+        rule = section.choice
+        if any(i.get(rule.field) == rule.chosen for i in start.structured.get(section.id, ())):
+            return f"{section.title} has a {rule.chosen} item; options are closed"
+        threads = await start.service.threads(start.document.id)
+        return research_waits(start.doc_type, start.stored, threads)
+
     def sections(self, ctx: RunContext) -> tuple[str, ...]:
         section = choice_section(ctx.doc_type)
-        assert section is not None  # `start_options` refused a type without it
+        assert section is not None  # `refusal` refused a type without it
         return (section.id,)
 
     async def own_items(self, ctx: RunContext) -> list[ReviewItem]:
@@ -41,4 +57,10 @@ class _Options(WritingAction):
         return [header_finding(section, _NO_CURRENT_NOTE)]
 
 
-OPTIONS = _Options(name="options", agent_type="designer", doing="proposing options", noun="options")
+OPTIONS = _Options(
+    name="options",
+    agent_type="designer",
+    doing="proposing options",
+    noun="options",
+    note=options_note,
+)

@@ -5,7 +5,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
-from meridian.application.authoring import ChecksFailed
+from meridian.application.authoring import RESEARCH_SECTION, ChecksFailed, research_refusal
+from meridian.application.ports import ThreadRow
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, DocFinding, DocumentType, ReviewItem
 
@@ -19,6 +20,41 @@ SUMMARY_SECTION = "design-summary"
 #: An item of this section ends the details of a TDD.
 DELTA_SECTION = "architecture-delta"
 NFR_SECTION = "nfr-conformance"
+#: The section whose item ends the design of a low-level TDD.
+SCENARIOS_SECTION = "integration-scenarios"
+#: The Design Summary field that lists the ACs that no scenario of the component can prove.
+PROVEN_ELSEWHERE = "proven_elsewhere"
+
+
+def can_research(doc_type: DocumentType, state: str) -> bool:
+    """Whether a `doc_type` document in `state` allows research, a run or a skip
+    (research.md §4.3, `research_refusal`). The revision and the run lock are the caller's."""
+    return research_refusal(doc_type, state) is None
+
+
+def research_waits(
+    doc_type: DocumentType, stored: StoredContent | None, threads: Sequence[ThreadRow]
+) -> str | None:
+    """Why the options run of a `doc_type` document with the content `stored` waits for its
+    research (research.md §4.5), or None: the Research section is empty (no research and no
+    skip), or a blocking question on that section is open. None for a type that research
+    does not take."""
+    if not can_research(doc_type, "draft"):  # the type rule; a ratified one has no options open
+        return None
+    if stored is None or not stored.structured.get(RESEARCH_SECTION):
+        return "Run the research or skip it first: the next step rests on its claims"
+    header = stored.section_headers.get(RESEARCH_SECTION)
+    n = sum(
+        t.kind == "question" and t.state == "open" and t.severity == "blocking"
+        and t.block_id == header
+        for t in threads
+    )  # fmt: skip
+    if n:
+        return (
+            f"The research has {n} open blocking question{'s' if n > 1 else ''}: answer"
+            f" {'them' if n > 1 else 'it'} first"
+        )
+    return None
 
 
 def after(

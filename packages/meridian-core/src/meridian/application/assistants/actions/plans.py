@@ -4,22 +4,43 @@ the integration plan, which asks the owner nothing, are here too."""
 
 import re
 from collections.abc import Mapping, Sequence
+from uuid import UUID
 
 from meridian.application.assistants.actions.base import (
     Answer,
     RunContext,
+    StartContext,
     Suggestion,
     WritingAction,
 )
-from meridian.application.assistants.actions.content import calls_item, content_after
+from meridian.application.assistants.actions.content import (
+    PROVEN_ELSEWHERE,
+    SCENARIOS_SECTION,
+    SUMMARY_SECTION,
+    calls_item,
+    content_after,
+)
 from meridian.application.assistants.fix_loop import PENDING as FIX_PENDING
-from meridian.application.authoring import FIX_VERB, ChecksFailed
-from meridian.application.docmodel import check_against_parent, check_document
+from meridian.application.assistants.prompts import _json, integration_plan_note, plan_note
+from meridian.application.authoring import FIX_VERB, AuthoringService, ChecksFailed
+from meridian.application.docmodel import (
+    check_against_parent,
+    check_document,
+    describe_checks,
+    work_order_section,
+)
 from meridian.application.docmodel.checks import COMPLETENESS_CODES
-from meridian.application.docmodel.dependencies import check_across_components
-from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
+from meridian.application.docmodel.dependencies import ComponentDocs, check_across_components
+from meridian.application.docmodel.integration import (
+    INTEGRATION_CODES,
+    check_integration,
+    integration_work_order_section,
+    operation_builders,
+)
+from meridian.application.docmodel.work_orders import rows
 from meridian.application.identity import agent
-from meridian.domain.docmodel import DocFinding
+from meridian.application.ports import ThreadRow
+from meridian.domain.docmodel import Declaration, DocFinding, DocumentType
 
 _CLARIFICATIONS = "clarifications"
 #: The sections a run on a plan changes, besides the Plan Summary, its gate section.
@@ -108,6 +129,76 @@ _PLAN_NOT_WRITTEN = (
 )
 
 
+def can_plan(doc_type: DocumentType) -> bool:
+    """Whether a `doc_type` document allows a plan run: the type has work orders or
+    integration work orders. The revision, the empty Work Orders section, the start rule of an
+    integration plan and the run lock are the caller's."""
+    return (work_order_section(doc_type) or integration_work_order_section(doc_type)) is not None
+
+
+def plan_waits(threads: Sequence[ThreadRow]) -> bool:
+    """Whether a plan waits for its owner (plan-clarifications §5): a question item on it is
+    open. The list "The agent's calls" is a question item, and Accept closes it."""
+    return any(t.kind == "question" and t.state == "open" for t in threads)
+
+
+async def suggestion_waits(service: AuthoringService, plan_id: UUID, name: str) -> str | None:
+    """Why the plan `name` cannot start a run, or None: a suggestion of it waits on the
+    owner (a run stores the plan as a suggestion, so its work orders are still empty)."""
+    if any(s.row.state == "waiting" for s in await service.suggestions(plan_id)):
+        return f"{name} has a suggestion that waits on you: accept or reject it first"
+    return None
+
+
+def _integration_input(
+    declaration: Declaration,
+    tdd: Mapping[str, Sequence[object]],
+    parts: Sequence[ComponentDocs],
+    names: Mapping[str, str],
+) -> tuple[str, str]:
+    """The input of an integration plan run: the work orders that build each operation of a
+    key flow of `tdd` (`operation_builders`, one line each), and for each component of
+    `parts` (the latest ratified ones, in the TDD's order) its `proven_elsewhere` entries,
+    its integration scenarios that have `needs` and its ratified plan's work orders (JSON)."""
+    table = "\n".join(
+        f"{op}: {', '.join(orders) or 'none'}"
+        for op, orders in operation_builders(declaration, tdd, parts).items()
+    )
+
+    def items(
+        content: Mapping[str, Sequence[object]] | None, section: str
+    ) -> list[Mapping[str, object]]:
+        return [i for i in (content or {}).get(section, ()) if isinstance(i, Mapping)]
+
+    def keep(item: Mapping[str, object], *fields: str) -> dict[str, object]:
+        return {f: item.get(f, []) for f in fields}
+
+    orders = work_order_section(declaration.document_type("plan"))
+    assert orders is not None  # a plan has work orders
+    components = [
+        {
+            "component": part.component,
+            "name": names.get(part.component, part.component),
+            "proven_elsewhere": [
+                keep(entry, "criterion", "reason")
+                for summary in items(part.low_level, SUMMARY_SECTION)
+                for entry in rows(summary, PROVEN_ELSEWHERE)
+            ],
+            "scenarios_with_needs": [
+                keep(s, "id", "name", "needs")
+                for s in items(part.low_level, SCENARIOS_SECTION)
+                if s.get("needs")
+            ],
+            "work_orders": [
+                keep(o, "id", "title", "goal", "builds", "depends_on")
+                for o in items(part.plan, orders.id)
+            ],
+        }
+        for part in parts
+    ]
+    return table or "none", _json(components)
+
+
 def _integration(ctx: RunContext) -> bool:
     return ctx.doc_type.id == _INTEGRATION_PLAN
 
@@ -191,6 +282,45 @@ class _PlanAction(WritingAction):
 
 
 class _Plan(_PlanAction):
+    async def refusal(self, start: StartContext) -> str | None:
+        """A plan waits for its owner; an integration plan asks the owner nothing, and its
+        start rule holds it."""
+        service, doc, doc_type = start.service, start.document, start.doc_type
+        orders = work_order_section(doc_type)
+        integration_orders = integration_work_order_section(doc_type)
+        if orders is not None and plan_waits(await service.threads(doc.id)):
+            return (
+                "The plan has open questions: answer and accept each one, and accept the"
+                " list of the agent's calls"
+            )
+        if (
+            integration_orders is not None
+            and doc.parent_id is not None
+            and (reason := await start.integration_refusal(doc.parent_id))
+        ):
+            return reason
+        section = orders or integration_orders
+        if section is None:
+            return "Only a plan can be planned"
+        if start.structured.get(section.id):
+            return f"{section.title} has an item; the plan is drafted"
+        # after the drafted check: on a drafted plan, accepting its suggestion would not help
+        return None if orders is None else await suggestion_waits(service, doc.id, "The plan")
+
+    async def start_note(self, start: StartContext) -> str:
+        """The note has the checks and the routed items; on an integration plan also the
+        ratified parts of its TDD."""
+        service, doc, doc_type = start.service, start.document, start.doc_type
+        checks = "\n".join(f"- {line}" for line in describe_checks(start.declaration, doc_type.id))
+        items = await start.routed_items()
+        if integration_work_order_section(doc_type) is None or doc.parent_id is None:
+            return plan_note(checks, items)
+        assert doc_type.parent is not None  # an integration plan's parent is its TDD
+        tdd = (await service.ancestors(doc.id))[doc_type.parent].structured
+        parts, names = await service.ratified_parts(doc.parent_id)
+        table, inputs = _integration_input(start.declaration, tdd, parts, names)
+        return integration_plan_note(checks, table, inputs, items)
+
     async def prompt_parts(self, ctx: RunContext, groups: list[str]) -> list[str]:
         if _integration(ctx) or not (answers := await _answers(ctx)):
             return groups

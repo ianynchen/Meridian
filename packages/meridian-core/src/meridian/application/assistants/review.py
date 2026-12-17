@@ -40,6 +40,7 @@ from meridian.application.assistants.passes import (
     _quote_rule,
 )
 from meridian.application.assistants.prompts import (
+    _json,
     plan_parent_items_part,
     review_builder_part,
     review_decisions_part,
@@ -51,7 +52,6 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.sessions import (
     _coherence_findings,
-    _json,
     _Sessions,
     _Sources,
     _tool_limit_item,
