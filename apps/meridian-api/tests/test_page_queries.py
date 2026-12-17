@@ -1,6 +1,8 @@
 """No page sends the same query twice, and its queries grow by a fixed number (MERIDIAN-128).
 
-The tests count queries, never time: time changes with the machine."""
+The tests count queries, never time: time changes with the machine. They count only the queries to
+Meridian's tables. The growth is tested with no plan and with a draft plan: with ratified plans or an
+integration plan it is above the limit of 10 (MERIDIAN-211)."""
 
 from collections import Counter
 from collections.abc import AsyncIterator, Iterator

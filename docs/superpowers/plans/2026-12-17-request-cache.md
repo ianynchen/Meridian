@@ -36,7 +36,7 @@ Paths: `C` = `packages/meridian-core/src/meridian`, `T` = `packages/meridian-cor
 ### Task 1: The cache and the reads of the store
 
 **Files:**
-- Create: `C/application/request_cache.py`, `T/unit/test_request_cache.py`, `T/architecture/test_store_reads.py`, `T/integration/test_store_reads.py`
+- Create: `C/application/request_cache.py`, `T/unit/test_request_cache.py`, `T/architecture/test_store_read_marks.py`, `T/integration/test_store_reads.py`
 - Modify: `C/adapters/store/store.py` (`_tx`, the new `_read`, each read method), `packages/meridian-core/pyproject.toml` (the import contract)
 
 **Interfaces — Produces:**
@@ -77,7 +77,7 @@ async def _read(self) -> AsyncIterator[Conn]: ...      # a pooled connection in 
   - after a read, and after a read that raises, a connection from `store.pool` has `autocommit` False and is idle;
   - in `request_cache()`: `latest_revision`, then `save_revision`, then `latest_revision` gives the new revision;
   - in `request_cache()`: a write that raises also empties the cache.
-- [ ] **Step 5: Write the failing source test** `T/architecture/test_store_reads.py`. An AST walk over `MeridianStore`. For each public `async` method, its text is its source and the source of each private method and module function that it calls (recursive):
+- [ ] **Step 5: Write the failing source test** `T/architecture/test_store_read_marks.py`. An AST walk over `MeridianStore`. For each public `async` method, its text is its source and the source of each private method and module function that it calls (recursive):
   - the text has a writing word (`INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `FOR UPDATE`, `FOR SHARE`) in a string → it uses `_tx`, and has no `@cached_read`;
   - no writing word → it uses `_read`, and has `@cached_read`;
   - the exceptions are `apply_migrations`, `aclose` and `lock_development`, each with its reason.

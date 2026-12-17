@@ -59,8 +59,8 @@ The API opens the cache for each `GET` request, in one middleware. Other request
 | What if a `GET` starts a background task? | The cache is closed when the request ends, so the task reads the database. |
 | What if two functions read the same thing at the same time? | Both can query. The result is correct. No page does this today. |
 
-One request sees one version of a document, also when an agent saves during the request. Today the
-parts of one page can show two versions.
+The same read gives the same result in one request, also when an agent saves during the request. Today
+the parts of one page can show two versions.
 
 ### 2. Reads without a transaction
 
@@ -93,6 +93,8 @@ The rows are frozen dataclasses, but the content in them is a dictionary, which 
    route with no case in the test fails it.
 2. **Fixed growth.** The test measures the pages with 2, 3 and 4 components. The growth from 2 to 3 and
    from 3 to 4 must be equal, and at most 10 queries. A second document must add no query to the list.
+   *Found in the build:* this is true with no plan and with a draft plan. With ratified plans or an
+   integration plan the growth is 11 to 17 (MERIDIAN-211).
 3. **Each read method is marked.** A test of the source: each public method of the store that only
    reads has `@cached_read`, and each method that writes does not have it.
 4. **The responses do not change.** The present API tests pass with no change of an assertion.

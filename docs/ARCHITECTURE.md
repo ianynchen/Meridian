@@ -797,7 +797,7 @@ that has a run that is not `merged` or `closed`. Meridian reads `[development]` 
 
 - **The cache.** One middleware of the API opens a local cache for each `GET` request
   (`application/request_cache.py`, a `ContextVar`) and closes it when the request ends. In that
-  time `MeridianStore` reads the same thing once, so one page shows one version of a document.
+  time `MeridianStore` reads the same thing once: the same read gives the same result in one page.
   There is no cache between requests. `POST`, `PUT` and `DELETE`, the agent runs, the poll of the
   development stage and the CLI have none. Each write empties the open cache.
 - **Reads without a transaction.** A read method uses `_read()`: a connection of the pool in
@@ -807,7 +807,11 @@ that has a run that is not `merged` or `closed`. Meridian reads `[development]` 
 - **Shared data.** The functions of a page get the same cached object, so code that changes one
   makes its own copy first. The API tests fail when a page changes a cached result.
 - **The queries of a page.** `apps/meridian-api/tests/test_page_queries.py` fails when a page sends
-  the same query twice, and when a new `GET` route has no case in its table `PAGES`.
+  the same query to Meridian's tables twice (it does not count the queries of Binnacle), and when a
+  new `GET` route has no case in its table `PAGES`. It also fails when a component adds more than 10
+  queries to a page, or not the same number each time. This test covers components with no plan and
+  with a draft plan. With ratified plans or an integration plan the growth is 11 to 17
+  (MERIDIAN-211).
 
 ---
 
