@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-core"
-version = "0.9.3"
+version = "0.9.4"
 description = "Meridian's library (ARCHITECTURE §6): domain, application, and the store/integrations adapter modules."
 requires-python = ">=3.13"
 dependencies = [
@@ -126,6 +126,15 @@ source_modules = [
   "meridian.application.authoring.reads",
 ]
 forbidden_modules = ["meridian.application.authoring.service"]
+
+# MERIDIAN-197: development and tickets take a small `Protocol` of the documents, not the service.
+# The package `authoring` imports its service, so only a direct import is refused.
+[[tool.importlinter.contracts]]
+name = "development and tickets are free of AuthoringService"
+type = "forbidden"
+source_modules = ["meridian.application.development", "meridian.application.tickets"]
+forbidden_modules = ["meridian.application.authoring.service"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "domain is pure"

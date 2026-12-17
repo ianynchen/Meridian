@@ -24,13 +24,13 @@ from meridian.application.assistants.prompts import (
     code_system,
 )
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
-from meridian.application.authoring import AuthoringService
 from meridian.application.development.basecheck import RedBase, base_check
 from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
 from meridian.application.development.ports import (
     CAP,
     PROOF_COMMAND,
     RED_PROOF,
+    DevelopmentDocuments,
     DevelopmentStore,
     DevEventRow,
     DevRunRow,
@@ -149,7 +149,7 @@ class CodingRun:
     def __init__(
         self,
         store: DevelopmentStore,
-        authoring: AuthoringService,
+        documents: DevelopmentDocuments,
         declaration: Declaration,
         run: DevRunRow,
         repo: RepoRow,
@@ -157,7 +157,7 @@ class CodingRun:
         state: RunState = "coding",
     ) -> None:
         self._store = store
-        self._authoring = authoring
+        self._documents = documents
         self._declaration = declaration
         self._run = run
         self._repo = repo
@@ -451,18 +451,18 @@ class CodingRun:
         """The brief of the run from the record (never from the run folder, which the agent
         can write), with the work order, its proof part and the plan's checks."""
         run, repo = self._run, self._repo
-        plan = await self._authoring.stored_revision(run.plan_revision_id)
+        plan = await self._documents.stored_revision(run.plan_revision_id)
         section = work_order_section(self._declaration.document_type(plan.document_type))
         assert section is not None  # a queued plan has work orders
         order = with_ids(plan.structured.get(section.id, ())).get(run.work_order)
         if order is None:
             raise LookupError(f"The plan revision has no work order {run.work_order}")
-        ancestors = await self._authoring.ancestors(run.plan_id)
+        ancestors = await self._documents.ancestors(run.plan_id)
         titles: dict[str, str] = {}
-        doc = (await self._authoring.document_view(run.plan_id)).document
+        doc = (await self._documents.document_view(run.plan_id)).document
         for doc_type in ancestors:  # parent first
             assert doc.parent_id is not None
-            doc = (await self._authoring.document_view(doc.parent_id)).document
+            doc = (await self._documents.document_view(doc.parent_id)).document
             titles[doc_type] = doc.title
         parts = brief_parts(
             self._declaration, order, plan, ancestors,
@@ -502,14 +502,14 @@ class CodingRun:
             if event.kind != "stopped" or not isinstance(thread_id, str):
                 continue
             try:
-                thread = await self._authoring.thread(UUID(thread_id))
+                thread = await self._documents.thread(UUID(thread_id))
             except LookupError:
                 continue
             if thread.state == "open":
                 continue
             messages = [
                 m
-                for m in await self._authoring.thread_messages(thread.document_id)
+                for m in await self._documents.thread_messages(thread.document_id)
                 if m.thread_id == thread.id
             ]
             owner = [m.body for m in messages[1:] if m.author.startswith("human:")]

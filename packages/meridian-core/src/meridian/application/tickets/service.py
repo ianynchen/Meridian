@@ -20,7 +20,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from meridian.application.authoring import AuthoringService, QueueView, WorkQueueService
+from meridian.application.authoring import QueueView, WorkQueueService
 from meridian.application.docmodel.placement import Placement
 from meridian.application.docmodel.queue import INTEGRATION, Entry
 from meridian.application.docmodel.work_orders import TIER_FIELDS, refs, with_ids
@@ -30,6 +30,7 @@ from meridian.application.tickets.ports import (
     KEY_LINE,
     IssueTracker,
     TicketBody,
+    TicketDocuments,
     TicketHandle,
     TicketStatus,
     TrackerError,
@@ -217,7 +218,7 @@ class TicketService:
     def __init__(
         self,
         store: TicketStore,
-        authoring: AuthoringService,
+        documents: TicketDocuments,
         queue: WorkQueueService,
         systems: SystemsService,
         trackers: Mapping[str, TrackerSettings],
@@ -225,7 +226,7 @@ class TicketService:
         portal_origin: str,
     ) -> None:
         self._store = store
-        self._authoring = authoring
+        self._documents = documents
         self._queue = queue
         self._systems = systems
         self._trackers = trackers
@@ -345,10 +346,10 @@ class TicketService:
         """The `seq` of the plan's latest ratified revision when the work order's own item
         differs from its item in `revision_id`; None when it does not, when the item is gone,
         or when no ratified revision is newer."""
-        latest = await self._authoring.ratified_revision(plan_id)
+        latest = await self._documents.ratified_revision(plan_id)
         if latest is None or latest.id == revision_id:
             return None
-        before = _item(await self._authoring.stored_revision(revision_id), work_order)
+        before = _item(await self._documents.stored_revision(revision_id), work_order)
         after = _item(StoredContent.model_validate(latest.content), work_order)
         return latest.seq if after and _differs(before, after) else None
 
@@ -371,7 +372,7 @@ class TicketService:
         queue = await self._queue.view(tdd_id)
         if queue is None:
             return None
-        place = await self._authoring.ratified_placement(tdd_id)
+        place = await self._documents.ratified_placement(tdd_id)
         found = await self._systems.system_named(place.system) if place.system else None
         orders = [
             QueueOrder(
@@ -401,7 +402,7 @@ class TicketService:
         # a queued plan's latest revision: the one the queue was built from
         plans: dict[UUID, RevisionRow] = {}
         for plan_id in dict.fromkeys(queue.plan_ids.values()):
-            latest = (await self._authoring.document_view(plan_id)).latest_revision
+            latest = (await self._documents.document_view(plan_id)).latest_revision
             assert latest is not None  # a queued plan is ratified
             plans[plan_id] = latest
         trackers: dict[str, IssueTracker] = {}
@@ -515,7 +516,7 @@ class TicketService:
         """A comment only when the work order's own item changed (ruling R4); the new revision
         is stored either way, so a later press does not compare again."""
         assert row.plan_revision_id is not None  # a made row has it
-        before = _item(await self._authoring.stored_revision(row.plan_revision_id), row.work_order)
+        before = _item(await self._documents.stored_revision(row.plan_revision_id), row.work_order)
         after = _item(StoredContent.model_validate(now.content), row.work_order)
         if _differs(before, after):
             await tracker(row).comment(
