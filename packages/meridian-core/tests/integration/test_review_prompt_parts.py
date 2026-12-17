@@ -17,6 +17,8 @@ from test_design_runner import detailing
 from test_draft_runner import FakeEngine
 from test_evidence_review import described
 from test_frd import change
+from test_integration_plan_review import asked
+from test_integration_plan_review import written as written_integration_plan
 from test_low_level_design_runner import low_level
 from test_narrow_review import fixed
 from test_plan_executor import ASKED
@@ -43,7 +45,9 @@ _HEX_ID = re.compile(r"\b[0-9a-f]{32}\b")  # a UUID with no dashes: a block id
 _COMMIT = re.compile(r"\b[0-9a-f]{40}\b")
 #: The directory of a test source repository: the remote of source `app` or `lib`.
 _SOURCE_DIR = re.compile(r"""[^\s"'()\[\]`:]+/(?=(?:app|lib)[@,)])""")
-#: A line of the part "Coherence groups" that names a block with no item id. `groups_part`
+#: The part "Coherence groups": its heading and its lines.
+_GROUPS_PART = re.compile(r"^Coherence groups \(.*(?:\n- .*)+", re.MULTILINE)
+#: A line of that part that names a block with no item id. `groups_part`
 #: sorts such a block by its random block id, so its place changes between two runs.
 _GROUP_LINE = re.compile(r"^(- \S+ \([a-z-]+\): )(.*<hex-\d+>.*)$", re.MULTILINE)
 
@@ -63,12 +67,12 @@ def _numbered(text: str, pattern: re.Pattern[str], name: str) -> str:
 def stable(text: str) -> str:
     """`text` with each value that changes between two runs replaced: each UUID by `<id-N>`
     (`<hex-N>` for its form with no dashes) and each Git commit by `<sha-N>` (N: the order of
-    its first occurrence), and the directory of a test source repository by `<tmp>`. In a
-    coherence group line, the block ids move after the item ids (`_GROUP_LINE`)."""
+    its first occurrence), and the directory of a test source repository by `<tmp>`. In a line
+    of the coherence groups part, the block ids move after the item ids (`_GROUP_LINE`)."""
     text = _SOURCE_DIR.sub("<tmp>/", text)
     for pattern, name in ((_UUID, "id"), (_HEX_ID, "hex"), (_COMMIT, "sha")):
         text = _numbered(text, pattern, name)
-    return _GROUP_LINE.sub(_blocks_last, text)
+    return _GROUPS_PART.sub(lambda part: _GROUP_LINE.sub(_blocks_last, part[0]), text)
 
 
 @pytest.fixture
@@ -121,14 +125,18 @@ async def first_review_prompt(
         design = await inspect.unwrap(test_low_level_state.design)(service, store)
         doc_id = await written(service, design)
         script.insert(0, turn({"questions": [ASKED]}))
+    elif case == "integration-plan":
+        # its accepted suggestion opened the review request
+        ready, doc_id = await written_integration_plan(service, store)
+        script.insert(0, turn({"questions": [asked(ready)]}))
     elif case == "tdd-narrow":
         doc_id, _ = await fixed(service, store)  # its accepted fix opened the review request
     else:
         raise ValueError(f"unknown case {case}")
-    if case != "tdd-narrow":
+    if case not in ("tdd-narrow", "integration-plan"):
         await service.request_review(doc_id, operator())
     fake = FakeEngine(script)
-    if case == "tdd":
+    if case in ("tdd", "low-level-tdd"):
         fake.caps = GATED  # the web search
     runs = DraftRunner(
         service,
@@ -162,11 +170,23 @@ SHOWN = {
     ),
     "tdd-builder": ("# The planner's questions",),
     "tdd-groups": ("Coherence groups (",),
-    "low-level-tdd": ("# Findings on the ancestors", "CON-ACME-01 does not match the code."),
+    "low-level-tdd": (
+        "# Findings on the ancestors",
+        "CON-ACME-01 does not match the code.",
+        "You have web search.",
+    ),
     "plan": ("# Findings on the low-level TDD", "The flow names no module."),
     "plan-executor": ("# The coding agent's questions",),
+    "integration-plan": ("# Findings on the TDD", "An integration plan has no Clarifications"),
     "tdd-narrow": ('\n[\n  "DD-ACME-01"\n]\n\n# The document',),
 }
+
+
+def test_stable_reorders_only_the_lines_of_the_groups_part():
+    line = "- choice (choice): <hex-1>, DD-ACME-01"
+    moved = "- choice (choice): DD-ACME-01, <hex-1>"
+    text = f"{line}\n\nCoherence groups (the kinds):\n{line}\n\n{line}"
+    assert stable(text) == f"{line}\n\nCoherence groups (the kinds):\n{moved}\n\n{line}"
 
 
 @pytest.mark.parametrize("case", SHOWN)
