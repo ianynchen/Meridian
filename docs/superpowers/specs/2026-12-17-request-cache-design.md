@@ -1,6 +1,6 @@
 # A local cache for each page request (MERIDIAN-128)
 
-Parent: MERIDIAN-194. Status: waits for the owner's approval.
+Parent: MERIDIAN-194. Approved by the owner on 2026-12-17.
 
 The owner decided on 2026-12-17 (option A): `MeridianStore`, the Python class that reads and writes
 the database, gets a local cache with a short life: one page request.
