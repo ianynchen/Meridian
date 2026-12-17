@@ -40,7 +40,7 @@ from meridian.application.docmodel.integration import (
 from meridian.application.docmodel.work_orders import rows
 from meridian.application.identity import agent
 from meridian.application.ports import ThreadRow
-from meridian.domain.docmodel import Declaration, DocFinding, DocumentType
+from meridian.domain.docmodel import Declaration, DocFinding
 
 _CLARIFICATIONS = "clarifications"
 #: The sections a run on a plan changes, besides the Plan Summary, its gate section.
@@ -127,13 +127,6 @@ _PLAN_NOT_WRITTEN = (
     "The plan is not written: the low-level TDD lacks what a work order needs. The run"
     " raised its findings on the low-level TDD. Close them there, then write the plan again."
 )
-
-
-def can_plan(doc_type: DocumentType) -> bool:
-    """Whether a `doc_type` document allows a plan run: the type has work orders or
-    integration work orders. The revision, the empty Work Orders section, the start rule of an
-    integration plan and the run lock are the caller's."""
-    return (work_order_section(doc_type) or integration_work_order_section(doc_type)) is not None
 
 
 def plan_waits(threads: Sequence[ThreadRow]) -> bool:

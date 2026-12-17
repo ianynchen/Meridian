@@ -158,7 +158,7 @@ driver and no module. The **architectural test framework is import-linter**
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 | no private name across packages | no module imports a name with a leading underscore from another layer, or from another package of `meridian.application` or `meridian.adapters` (an AST test) |
-| no decision on the name of an action | no product code outside `assistants/actions/` compares a run's `verb` with the name of an action; a question about a past run uses `RunRow.is_a` (an AST test, DEC-0028) |
+| no decision on the name of an action | no Python code outside `assistants/actions/` compares a run's `verb` or an `action` with the name of an action, or looks a value up by it; a question about a past run uses `RunRow.is_a` (an AST test, DEC-0028) |
 
 A second architecture test asserts the **schema boundary** (DEC-0004 rule 1,
 as amended by `FLEET-0001`): no SQL text in the repository references both of
@@ -175,8 +175,8 @@ code (`_Sessions`: the repair loop and what every verb shares), the side passes
 (`_Passes`), and one object for each group of verbs (`_ReviewRuns`,
 `_ReviseRuns`, `_ConsistencyRuns`, `_ShortRuns`). Each object gets what it reads
 when it is made and has no reference to the runner. The runner itself has the
-builder run, every `start_*` and the chain between runs. The `runner chain`
-contract above holds the order of the modules.
+builder run and every `start_*`; the chains between runs are in `RunCoordinator`
+(`coordinator.py`). The `runner chain` contract above holds the order of the modules.
 
 What one action (a *verb*) does in its own way is in its entry in the table
 `ACTIONS` (`assistants/actions/`, [DEC-0028](decisions/DEC-0028-action-entries.md)).

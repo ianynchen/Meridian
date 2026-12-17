@@ -41,7 +41,7 @@ note.
 - `rate` is a session verb, not a run verb: its entry in `actions/table.py` has `kind="session"`,
   which the `[agents.verbs]` check also accepts. `rate` takes a profile name only (no limits
   table: the rater has no tools, and §3.6 sets its time). No `agent_run` row has it, so the
-  migrations' verb CHECK, the API and the page need no change.
+  API and the page need no change.
 - The session id is a new canonical UUID; the session is closed in `finally`.
 - The rating runs after `if found: raise ChecksFailed(found)` and before
   `usage["new_blocking"]`. It keeps the order of the items, because the evidence rows link to

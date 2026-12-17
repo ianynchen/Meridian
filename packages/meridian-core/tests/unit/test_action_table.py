@@ -57,6 +57,11 @@ def test_a_name_with_no_entry_is_its_own_words():
     assert next_follows("old-action") is False
 
 
+def test_after_which_runs_the_next_one_follows():
+    """The page goes on asking for the next run; without the mark it would stop too early."""
+    assert {name for name in ACTIONS if next_follows(name)} == {"builder", "consistency"}
+
+
 def test_no_two_entries_have_one_name():
     assert len(ACTIONS) == len(_ENTRIES)
 

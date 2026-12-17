@@ -7,8 +7,8 @@ its result is stored and the run `succeeded` in one transaction (`submit_draft`,
 `submit_suggestions`, `apply_review` or `submit_extraction` with the run id), or the run
 `failed` with a reason and nothing is stored (`fail_run`). Either way releases the lock.
 
-`DraftRunner` has the builder run, every `start_*`, the background tasks and the chain between
-runs. It holds one object for each other part, and each object gets what it reads when it is
+`DraftRunner` has the builder run, every `start_*` and the background tasks; the chains between
+runs are in `RunCoordinator` (`coordinator.py`). It holds one object for each other part, and each object gets what it reads when it is
 made: the shared session code (`_sessions`, `sessions.py`: the repair loop and what every verb
 shares), the side passes (`_passes`, `passes.py`), and one object for each group of verbs:
 `_ReviewRuns` (`review.py`), `_ReviseRuns` (`revise.py`), `_ConsistencyRuns` (`consistency.py`)

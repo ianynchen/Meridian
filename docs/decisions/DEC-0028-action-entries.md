@@ -62,9 +62,12 @@ of the others.
 - To add a writing action:
   1. Write its `WritingAction` in a module of `assistants/actions/`: name, agent type, words, note
      and sections.
-  2. For a rule of its own, make a subclass and override the step that the rule belongs to.
+  2. For a rule of its own, make a subclass and override the step that the rule belongs to. An own
+     `check` adds the findings of `super().check`, else the sections are not checked.
   3. Add the entry to `_ENTRIES` in `table.py`, and a new module to the contract `runner chain`.
-  4. Do nothing for the settings, the limits, the run, the status words or the database.
+  4. Add the name to the lists that people read: `docs/meridian.example.toml`, and the expected
+     names and words in `tests/unit/test_action_table.py`. A test fails until both have it. The
+     settings, the limits, the run, the status words and the database need no other change.
   5. Start it with `DraftRunner.start_action(document_id, name)`; a button needs a route of its own.
 - An action with its own run code (`review`, `research` and others) has an entry for its data only.
 - The database no longer refuses a wrong name that a person writes with SQL.

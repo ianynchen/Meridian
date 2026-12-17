@@ -4,6 +4,7 @@ What one action does in its own way is in its entry (`assistants/actions/`), so 
 needs no other change. A comparison of a run's `verb` with the name of an action, outside the
 entries, is such a decision. A question about a past run ("was there a review after this
 fix?") is about one certain action, and a new action does not change it: it uses `RunRow.is_a`.
+The shared run code has no such question, so `is_a` is refused there.
 
 The check is an AST walk, so a word in a docstring or a comment cannot trip it.
 """
@@ -28,6 +29,9 @@ CHECKED = sorted(
     if not any(part in path.as_posix() for part in LEFT_OUT)
 )
 
+#: The code that every writing action shares.
+SHARED = frozenset({"revise.py", "sessions.py", "passes.py"})
+
 
 def _called(node: ast.AST) -> str:
     """The last word of a name or an attribute: `verb` of `run.verb`; "" for any other."""
@@ -37,10 +41,31 @@ def _called(node: ast.AST) -> str:
 
 
 def _asks_the_verb(node: ast.AST) -> bool:
-    """`verb`, `run.verb`, or a tuple that holds one."""
+    """`verb`, `run.verb`, `action.name`, or a tuple that holds one."""
     if isinstance(node, ast.Tuple | ast.List):
         return any(_asks_the_verb(e) for e in node.elts)
+    if isinstance(node, ast.Attribute) and node.attr == "name":
+        return _called(node.value) == "action"
     return _called(node) == "verb"
+
+
+def _asks_the_entry(left: ast.AST, right: ast.AST) -> bool:
+    """`action is DESIGN` or `action == DESIGN`: a comparison with a constant of a module."""
+    return _called(left) == "action" and _called(right).isupper()
+
+
+def _looks_up(node: ast.AST, named: frozenset[str]) -> bool:
+    """`SECTIONS[run.verb]` or `{"plan": …}.get(run.verb)`: a value by the name of an action."""
+    if isinstance(node, ast.Subscript):
+        return _asks_the_verb(node.slice) and _names_an_action(node.value, named)
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and bool(node.args)
+        and _asks_the_verb(node.args[0])
+        and _names_an_action(node.func.value, named)
+    )
 
 
 def _names_an_action(node: ast.AST, named: frozenset[str] = frozenset()) -> bool:
@@ -66,8 +91,9 @@ def _collections(tree: ast.Module) -> frozenset[str]:
     )
 
 
-def name_reports(source: str) -> list[str]:
-    """Each line of `source` that decides on the name of an action."""
+def name_reports(source: str, *, shared: bool = False) -> list[str]:
+    """Each line of `source` that decides on the name of an action; with `shared`, also each
+    call of `is_a`."""
     tree = ast.parse(source)
     named = _collections(tree)
     lines: set[int] = set()
@@ -75,13 +101,20 @@ def name_reports(source: str) -> list[str]:
         if isinstance(node, ast.Compare):
             sides = [node.left, *node.comparators]
             for op, left, right in zip(node.ops, sides, sides[1:], strict=False):
-                if isinstance(op, ast.Eq | ast.NotEq | ast.In | ast.NotIn) and (
-                    (_asks_the_verb(left) and _names_an_action(right, named))
-                    or (_asks_the_verb(right) and _names_an_action(left, named))
-                ):
+                if (
+                    isinstance(op, ast.Eq | ast.NotEq | ast.In | ast.NotIn)
+                    and (
+                        (_asks_the_verb(left) and _names_an_action(right, named))
+                        or (_asks_the_verb(right) and _names_an_action(left, named))
+                    )
+                ) or (_asks_the_entry(left, right) or _asks_the_entry(right, left)):
                     lines.add(node.lineno)
         elif isinstance(node, ast.Match) and _asks_the_verb(node.subject):
             lines |= {c.pattern.lineno for c in node.cases if _names_an_action(c.pattern, named)}
+        elif _looks_up(node, named) or (
+            shared and isinstance(node, ast.Call) and _called(node.func) == "is_a"
+        ):
+            lines.add(node.lineno)
     text = source.splitlines()
     return [f"{line}: {text[line - 1].strip()}" for line in sorted(lines)]
 
@@ -91,7 +124,12 @@ def test_no_product_code_decides_on_the_name_of_an_action() -> None:
     found = {
         path.relative_to(REPO_ROOT).as_posix(): reports
         for path in CHECKED
-        if (reports := name_reports(path.read_text(encoding="utf-8")))
+        if (
+            reports := name_reports(
+                path.read_text(encoding="utf-8"),
+                shared=path.parent.name == "assistants" and path.name in SHARED,
+            )
+        )
     }
     assert not found, f"give the action a field or a step, or ask `RunRow.is_a`: {found}"
 
@@ -106,6 +144,12 @@ def test_no_product_code_decides_on_the_name_of_an_action() -> None:
         'if (run.id, run.verb) != (wanted, "research"): ...',
         'match run.verb:\n    case "plan" | "design": ...',
         'PLANS = frozenset({"plan", "plan-fix"})\nif run.verb not in PLANS: ...',
+        'if action.name == "plan": ...',
+        "if action is DESIGN: ...",
+        "if plans.PLAN_FIX != action: ...",
+        'SECTIONS = {"plan": 1}\nx = SECTIONS[run.verb]',
+        'SECTIONS = {"plan": 1}\nx = SECTIONS.get(verb, 0)',
+        'x = {"plan": 1}.get(action.name)',
     ],
 )
 def test_the_checker_reports_a_decision_on_a_name(source: str) -> None:
@@ -122,7 +166,15 @@ def test_the_checker_reports_a_decision_on_a_name(source: str) -> None:
         'if doc_type == "plan": ...',
         'start("plan")',
         'match run.verb:\n    case "default": ...',
+        "if action is None: ...",
+        "x = self._limits.get(run.verb)",
+        "x = table[verb]",
     ],
 )
 def test_the_checker_permits_what_is_no_decision_on_a_name(source: str) -> None:
     assert name_reports(source) == []
+
+
+def test_the_shared_run_code_does_not_ask_is_a() -> None:
+    source = 'if run.is_a("plan"): ...'
+    assert name_reports(source, shared=True) == [f"1: {source}"]

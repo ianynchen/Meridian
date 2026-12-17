@@ -192,7 +192,8 @@ class WritingAction(Action):
         """What is wrong with the answer? Called after each turn. The findings go back to the
         agent together with those of the shared checks; raise `ChecksFailed` for a problem that
         makes the other checks useless. It may change `answer`, for example set `calls`. The
-        default holds the changes to `sections`."""
+        default holds the changes to `sections`: an action that overrides this step adds the
+        findings of `super().check`, else the agent may change every section."""
         sections = self.sections(ctx)
         if sections is None:
             return []

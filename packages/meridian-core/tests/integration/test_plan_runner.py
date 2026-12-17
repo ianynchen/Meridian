@@ -15,7 +15,6 @@ from test_review_runner import review
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.actions.plans import can_plan
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.prompts import plan_note
@@ -79,13 +78,6 @@ def test_the_note_has_the_checks_and_the_routed_items() -> None:
         "not a layer",
     ):
         assert words in note
-
-
-def test_can_plan_is_the_type_with_work_orders() -> None:
-    declaration = load_declaration()
-    assert can_plan(declaration.document_type("plan"))
-    for type_id in ("prd", "frd", "tdd", "low-level-tdd"):
-        assert not can_plan(declaration.document_type(type_id))
 
 
 async def test_start_refuses_a_document_that_is_no_plan(
