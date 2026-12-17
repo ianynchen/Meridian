@@ -47,9 +47,9 @@ Example, for the trial's item 1 ("The sink replaces the usage of a label with th
 - After the rating pass, because the rater changes the gate (`new_blocking`) and must have the
   time first; and so the explanation sees the final rating and note. An attempt that
   `apply_review` refuses never calls the explain session.
-- A second session of the same run, with the session verb `explain` (added to `SESSION_VERBS`,
-  a profile name only, like `rate`), its own inner time-out, and no effect on the review when it
-  fails.
+- A second session of the same run, with the session verb `explain` (`kind="session"` in
+  `actions/table.py`, a profile name only, like `rate`), its own inner time-out, and no effect on
+  the review when it fails.
 
 ### 3.2 What it explains
 

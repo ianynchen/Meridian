@@ -153,11 +153,12 @@ driver and no module. The **architectural test framework is import-linter**
 | layers | `meridian.adapters` → `meridian.application` → `meridian.domain` |
 | domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
-| runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` |
+| runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` → `actions.table` → the entries `actions.writing`, `plans`, `design`, `details`, `low_level` (independent of each other) → `actions.rounds` → `actions.content` → `actions.base` |
 | application order | in `meridian.application`: `development` → `tickets`, `assistants` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 | no private name across packages | no module imports a name with a leading underscore from another layer, or from another package of `meridian.application` or `meridian.adapters` (an AST test) |
+| no decision on the name of an action | no product code outside `assistants/actions/` compares a run's `verb` with the name of an action; a question about a past run uses `RunRow.is_a` (an AST test, DEC-0028) |
 
 A second architecture test asserts the **schema boundary** (DEC-0004 rule 1,
 as amended by `FLEET-0001`): no SQL text in the repository references both of
@@ -176,6 +177,16 @@ code (`_Sessions`: the repair loop and what every verb shares), the side passes
 when it is made and has no reference to the runner. The runner itself has the
 builder run, every `start_*` and the chain between runs. The `runner chain`
 contract above holds the order of the modules.
+
+What one action (a *verb*) does in its own way is in its entry in the table
+`ACTIONS` (`assistants/actions/`, [DEC-0028](decisions/DEC-0028-action-entries.md)).
+An `Action` gives the agent type, the shipped limits and the status words; the
+settings, the API and the service's check of the name read them there. An action
+that suggests changes to a document is a `WritingAction`: it also has the steps
+of its run (the refusal, the note, the phase, the parts of the prompt, the
+sections, the checks and the save). `DraftRunner.start_action` and
+`_ReviseRuns.run_revise` call the steps and know no action by its name, so a new
+writing action is one entry and needs no migration.
 
 ---
 

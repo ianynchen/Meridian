@@ -431,8 +431,8 @@ The rulings made while planning:
   has one. Cost if wrong: small.
 - **"Exactly one suggestion" is a check for this verb only.** The other design verbs say it
   in their notes. Cost if wrong: small.
-- **The verb is not added to `_VERB_SECTIONS`.** Its scope is every agent section, which
-  the schema already gives. Cost if wrong: none.
+- **The verb has no list of sections (the field `scope` of its entry).** Its scope is every
+  agent section, which the schema already gives. Cost if wrong: none.
 - **The live test uses haiku by default** (`MERIDIAN_LIVE_MODEL`) and the 900 s cap of A6
   and A8. Cost if wrong: the cost of one run.
 

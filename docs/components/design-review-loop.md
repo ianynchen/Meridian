@@ -185,7 +185,7 @@ New & Changed Components, so Details wrote 7 empty sections (about 55,000 tokens
   (`design-details-1-scope`, `design-details-2-scope`), and asks nothing except a question
   item on Design Decisions for an area with no decision (details 1, as today).
 - The Sextant advisory finding goes with details 2 (the delta).
-- The code reuses `_VERB_SECTIONS`, `_PHASE_SECTIONS`, `_phase_missing`, `_check_scope`.
+- The code uses `PHASES` (`actions/details.py`), `phase_missing` and `scope_findings`.
 
 ### Edge cases
 
@@ -648,7 +648,7 @@ you are not sure, keep them apart." The model judges it.
     `parties`, or its `subject` names the component) has a low-level delta entry whose
     `parent_entry` is that entry.
 
-Tests: unit tests of each `_phase_missing` rule on fixtures; integration for the child check
+Tests: unit tests of each `component_missing` rule on fixtures; integration for the child check
 (a never-ratified child gets a `parent_changed` request at the parent Ratify).
 
 ## Data, config and declaration

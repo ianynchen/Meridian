@@ -398,7 +398,7 @@ change to a component.
 - **Config:** `[agents] research_skip` (`ask`, `rule` or `assisted`, §19; default `ask`);
   the run verb `research-skip`. The default of `web_lookups` becomes `true` (the example file, the README
   and the RUNBOOK change with it). `research` is a run verb (it has a run row and its own limits and
-  allowed tools), in `VERB_TYPES` with the type `researcher`. No new key.
+  allowed tools), in `actions/table.py` with the agent type `researcher`. No new key.
 - **Service:** a save by code that sets the status of the kept claims and attaches a
   revision (§4.5); revision 1 with only the Research section for a document with no
   revision.

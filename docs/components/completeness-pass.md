@@ -57,10 +57,11 @@ entity has no field known_ids", class `missing`, quoting CD-PRI1-05.
 - When `apply_review` refuses the review's own output and the attempt repeats, the pass does not
   run again: its checked gaps from the first run are kept (the run lock keeps the document the
   same) and appended again.
-- A side session (the pattern of `_side_session`): the session verb `complete` (added to
-  `SESSION_VERBS`, a profile name only), its own inner time-out, at most 2 turns (one repair), and
-  no effect on the review when it fails. `_side_session` gets a `seconds` parameter: the pass has at
-  most 300 seconds, and it leaves at least `_RATE_LEAST` for the rating pass after it.
+- A side session (the pattern of `_side_session`): the session verb `complete` (`kind="session"`
+  in `actions/table.py`, a profile name only), its own inner time-out, at most 2 turns (one
+  repair), and no effect on the review when it fails. `_side_session` gets a `seconds` parameter:
+  the pass has at most 300 seconds, and it leaves at least `_RATE_LEAST` for the rating pass after
+  it.
 - Only in a **full** review of a **low-level TDD** (the four checks are about operations, flows and
   their endings). A narrow re-check does not run it. Other document types: record as an issue if
   the owner wants it there.
