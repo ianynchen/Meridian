@@ -1,6 +1,6 @@
 # The Work Queue as Its Own Service: Design (MERIDIAN-197)
 
-Parent: MERIDIAN-194. Status: waits for the owner's approval. The owner chose approach A (three
+Parent: MERIDIAN-194. Approved by the owner on 2026-12-17. The owner chose approach A (three
 parts) on 2026-12-17.
 
 ## Problem
@@ -98,7 +98,7 @@ change, the list of seven methods in `DevelopmentDocuments` is the answer.
 
 ## Documents
 
-ARCHITECTURE (the parts of `authoring`, the interfaces) and the CHANGELOG. Patch versions of core and
+ARCHITECTURE (the parts of `authoring`, the interfaces) and the CHANGELOG. Patch versions of core, CLI and
 API.
 
 ## What this shows for MERIDIAN-199
