@@ -2450,6 +2450,11 @@ It writes its branches through the REST API (no git, no SSH) and opens two PRs:
 
 At the end the test deletes both branches. Each verdict waits at most 10 minutes.
 
+`test_whole_flow_live.py` uses the same repo and token, and takes one work order from the start of its
+wave to "Merge". It calls the models, so it also needs `MERIDIAN_RUN_AGENT_LIVE=1`, and it pushes over
+SSH, so the key of the machine must have write access to the test repo. The PR goes to a base branch
+`meridian-flow-<time>`, which the test makes and deletes; the default branch does not change.
+
 ### Where the clones are
 
 ```

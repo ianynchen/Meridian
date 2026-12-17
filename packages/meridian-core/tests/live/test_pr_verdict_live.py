@@ -59,7 +59,7 @@ API = "https://api.github.com"
 LINK = "https://meridian.test/projects/live/plans"
 STEP_SECONDS = 600
 POLL_SECONDS = 10
-END_TRIES = 12  # x 5 s: up to 60 s for GitHub to report the merge or the close
+END_TRIES = 12  # x 5 s: up to 60 s for GitHub to report the merge, the close or a new status
 END_WAIT_SECONDS = 5
 
 pytestmark = [
@@ -221,6 +221,16 @@ class Case:
         assert state in [e.kind for e in await self.store.dev_events(self.run_id)]
         return run
 
+    async def own_status(self, sha: str, state: str) -> None:
+        """Wait until GitHub reports Meridian's status on `sha` as `state`: a read right after the
+        write can still give the older one."""
+        for _ in range(END_TRIES):
+            got = (await self.pulls.statuses(self.owner, self.name, sha)).get(OWN_STATUS)
+            if got == state:
+                return
+            await asyncio.sleep(END_WAIT_SECONDS)
+        pytest.fail(f"the status {OWN_STATUS} on {sha[:7]} is {got}, not {state}")
+
     async def comments(self) -> list[dict[str, Any]]:
         got = await self.gh.call(
             "GET", f"/issues/{self.number}/comments", params={"per_page": "100"}
@@ -260,7 +270,7 @@ async def test_the_verdict_on_a_real_pr(
         head = await gh.put_file(a.branch, f"live/{a.branch}-2.txt", "a second harmless change\n")
         run = await a.settle(head)
         assert (run.verdict, run.verdict_reasons) == ("passes", [])
-        assert (await pulls.statuses(a.owner, a.name, head)).get(OWN_STATUS) == "success"
+        await a.own_status(head, "success")
         assert run.verdict_comment_id is not None
         assert [c["id"] for c in await a.comments()] == [run.verdict_comment_id]
 
@@ -300,7 +310,7 @@ async def test_the_verdict_on_a_real_pr(
         assert run.verdict_comment_id == comment_id
         [comment] = await b.comments()
         assert comment["id"] == comment_id and "has issues" in str(comment["body"])
-        assert (await pulls.statuses(b.owner, b.name, second)).get(OWN_STATUS) == "failure"
+        await b.own_status(second, "failure")
 
         # PR B is closed, not merged: the next polls end the run as `closed`
         assert b.number is not None
