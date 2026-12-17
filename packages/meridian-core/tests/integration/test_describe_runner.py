@@ -24,6 +24,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTool, EngineTurn
 from meridian.application.assistants.prompts import open_prompt_record, ste_system
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import normalize_remote
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -85,8 +86,10 @@ def runner(
         load_declaration(),
         fake,
         {name: path for name, (path, _) in sources.items()},
-        limits=limits,
-        consistency_pass=False,  # its own tests: consistency-pass §8
+        settings=RunnerSettings(
+            limits=limits or {},
+            consistency_pass=False,  # its own tests: consistency-pass §8
+        ),
     )
 
 
@@ -330,7 +333,9 @@ async def test_a_review_whose_read_budget_is_reached_reports_the_tool_limit(
     output = {"new_items": [], "replies": [], "answered": [], "judgements": []}
     fake = FakeEngine([reading("app.py", turn(output))])  # the session's own limit stays off
     paths = {name: path for name, (path, _) in sources.items()}
-    reviews = DraftRunner(service, load_declaration(), fake, paths, read_chars=5)
+    reviews = DraftRunner(
+        service, load_declaration(), fake, paths, settings=RunnerSettings(read_chars=5)
+    )
     chains = RunCoordinator(reviews)
 
     run = await chains.start_review(doc_id)
@@ -511,7 +516,9 @@ async def test_a_describe_run_gets_no_web(
         caps=EngineCapabilities(web_search="gated", fetch_url="gated"),
     )
     paths = {name: path for name, (path, _) in sources.items()}
-    runs = DraftRunner(service, load_declaration(), fake, paths, web_lookups=True)
+    runs = DraftRunner(
+        service, load_declaration(), fake, paths, settings=RunnerSettings(web_lookups=True)
+    )
     await runs.start_describe(doc_id, ["app"])
     await runs.wait_idle()
     assert (fake.verbs, fake.webs) == (["describe"], [None])

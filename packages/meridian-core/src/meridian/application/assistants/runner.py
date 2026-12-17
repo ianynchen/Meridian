@@ -41,9 +41,6 @@ from meridian.application.assistants.actions.content import DESCRIBE_SECTION, re
 from meridian.application.assistants.actions.plans import suggestion_waits
 from meridian.application.assistants.actions.table import is_run, limits_for, writing
 from meridian.application.assistants.budget import (
-    DEFAULT_PROMPT_CHARS,
-    DEFAULT_READ_CHARS,
-    Limits,
     ReadBudget,
     ToolNotAllowed,
     size_for,
@@ -93,6 +90,7 @@ from meridian.application.assistants.sessions import (
     _Verb,
     source_lines,
 )
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import (
     SourceReads,
     remote_commit,
@@ -278,25 +276,10 @@ class DraftRunner:
         engine: AgentEngine,
         sources: Mapping[str, Path] | None = None,
         sweep: DecisionSweep | None = None,
-        web_lookups: bool = False,
-        source_refs: Mapping[str, str] | None = None,
-        prompt_chars: int | None = DEFAULT_PROMPT_CHARS,
-        read_chars: int | None = DEFAULT_READ_CHARS,
-        consistency_pass: bool = True,
-        limits: Mapping[str, Limits] | None = None,
-        rating_pass: bool = False,
-        explain_pass: bool = False,
-        completeness_pass: bool = False,
-        owner_brief_pass: bool = False,
-        research_skip: str = "ask",
+        settings: RunnerSettings | None = None,
         systems_text: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
-        self._limits = limits or {}
-        self._read_chars = read_chars
-        self._source_refs = dict(source_refs or {})  # name -> branch; default "main"
-        self._web_lookups = web_lookups
-        self._research_skip = research_skip
-        self._consistency_pass = consistency_pass
+        self._settings = settings = settings or RunnerSettings()
         self._sweep = sweep
         self._service = service
         service.use_actions(is_run)
@@ -311,44 +294,23 @@ class DraftRunner:
                 repair_prompt,  # never sent: a builder output has no check
             )
         )
-        self._passes = _Passes(service, declaration, engine, prompt_chars, read_chars, self._limits)
-        self._sessions = _Sessions(
-            service, declaration, engine, self._limits, prompt_chars, web_lookups
-        )
+        self._passes = _Passes(service, declaration, engine, settings)
+        self._sessions = _Sessions(service, declaration, engine, settings)
         self._review_runs = _ReviewRuns(
-            service,
-            declaration,
-            self._sessions,
-            self._passes,
-            sweep,
-            self._limits,
-            rating_pass=rating_pass,
-            explain_pass=explain_pass,
-            completeness_pass=completeness_pass,
-            owner_brief_pass=owner_brief_pass,
+            service, declaration, self._sessions, self._passes, sweep, settings
         )
         self._revise_runs = _ReviseRuns(
-            service,
-            declaration,
-            self._sessions,
-            self._passes,
-            sweep,
-            self._limits,
-            prompt_chars,
-            explain_pass,
-            systems_text,
+            service, declaration, self._sessions, self._passes, sweep, settings, systems_text
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
         self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep)
         self._research_runs = _ResearchRuns(
-            service, declaration, engine, self._sessions, sweep, self._limits, read_chars
+            service, declaration, engine, self._sessions, sweep, settings
         )
         self._research_checks = _ResearchChecks(
-            service, declaration, engine, self._sessions, self._limits, read_chars
+            service, declaration, engine, self._sessions, settings
         )
-        self._system_review_runs = _SystemReviewRuns(
-            service, declaration, self._sessions, self._limits, prompt_chars, read_chars
-        )
+        self._system_review_runs = _SystemReviewRuns(service, declaration, self._sessions, settings)
         # The work of each verb, under the names that the API, the tests and the evals call.
         self.run_review = self._review_runs.run_review
         self.run_revise = self._revise_runs.run_revise
@@ -367,6 +329,11 @@ class DraftRunner:
         return self._service
 
     @property
+    def settings(self) -> RunnerSettings:
+        """The switches and limits of the runs."""
+        return self._settings
+
+    @property
     def source_names(self) -> list[str]:
         """The names of the configured source repositories, sorted."""
         return sorted(self._sources)
@@ -374,7 +341,7 @@ class DraftRunner:
     @property
     def research_skip(self) -> str:
         """The research step's mode: `ask`, `rule` or `assisted` (research-skip spec)."""
-        return self._research_skip
+        return self._settings.research_skip
 
     async def start_prd_draft(self, document_id: UUID) -> RunRow:
         """Start a first-draft run in the background and return its `running` row.
@@ -466,7 +433,7 @@ class DraftRunner:
         reads = await self._read_sources(sorted(set(sources)), "describe")
         if len(reads.sources) < len(set(sources)):
             missing = min(set(sources) - set(reads.sources))
-            ref = self._source_refs.get(missing, "main")
+            ref = self._settings.source_refs.get(missing, "main")
             raise ValueError(  # no path out
                 f"source {missing!r} has no origin remote or no origin/{ref}"
             )
@@ -573,7 +540,7 @@ class DraftRunner:
         reads = await self._read_sources(sorted(set(sources)), verb)
         if len(reads.sources) < len(set(sources)):
             missing = min(set(sources) - set(reads.sources))
-            ref = self._source_refs.get(missing, "main")
+            ref = self._settings.source_refs.get(missing, "main")
             raise ValueError(f"source {missing!r} has no origin remote or no origin/{ref}")
         return reads
 
@@ -617,7 +584,7 @@ class DraftRunner:
         (`prepare_research_check`). None in the `ask` mode (the owner starts the research), for
         a type that takes no research, and when the check cannot start (logged): the `ask`
         actions stay, as after a failed check."""
-        if self._research_skip == "ask":
+        if self._settings.research_skip == "ask":
             return None
         view = await self._service.document_view(document_id)
         doc_type = self._declaration.document_type(view.document.doc_type)
@@ -883,7 +850,9 @@ class DraftRunner:
         if item_id is not None and sources is None:
             items = await self._item_reads(
                 document_id,
-                ReadBudget(size_for(self._limits, verb, "read_chars", self._read_chars)),
+                ReadBudget(
+                    size_for(self._settings.limits, verb, "read_chars", self._settings.read_chars)
+                ),
             )
         run = await self._service.start_run(document_id, verb, latest.id, item_id)
         return run, self.run_revise(run, note, sources, items, fix=fix, pass_run=pass_run)
@@ -945,7 +914,7 @@ class DraftRunner:
             path = self._sources[name]
             try:
                 remote, commit, fetched = await remote_commit(
-                    path, self._source_refs.get(name, "main")
+                    path, self._settings.source_refs.get(name, "main")
                 )
             except ValueError:
                 continue
@@ -956,7 +925,9 @@ class DraftRunner:
             commits,
             remotes,
             stale,
-            read_chars=size_for(self._limits, verb, "read_chars", self._read_chars),
+            read_chars=size_for(
+                self._settings.limits, verb, "read_chars", self._settings.read_chars
+            ),
         )
 
     async def _sources_for(self, document_id: UUID, verb: str) -> _Sources | None:
@@ -1070,7 +1041,7 @@ class DraftRunner:
         if view.document.doc_type in _CONSISTENCY_TYPES:
             since = _latest_review(runs)
             if (
-                self._consistency_pass
+                self._settings.consistency_pass
                 and since is not None
                 and since.base_revision_id is not None
                 and consistency_due(
@@ -1213,7 +1184,7 @@ class DraftRunner:
         profile does not offer), `RunInProgress` and `DocumentNotFound`; nothing is stored
         when it raises."""
         open_prompt_record()
-        if not self._web_lookups:
+        if not self._settings.web_lookups:
             raise ValueError("web lookups are off")
         row = next(
             (
@@ -1231,7 +1202,7 @@ class DraftRunner:
         if query is not None and url is not None:
             raise ValueError("give either a query or a url, not both")
         caps = self._engine.capabilities("lookup")
-        allowed = limits_for(self._limits, "lookup").allowed_tools
+        allowed = limits_for(self._settings.limits, "lookup").allowed_tools
         needed = "fetch_url" if url is not None else "web_search"
         if allowed is not None and needed not in allowed:
             # a lookup is its one web action: with no such tool it refuses to start

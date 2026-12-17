@@ -12,6 +12,7 @@ from test_draft_runner import FakeEngine, payload, prompts_used, tokens
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.identity import agent, engine, operator
@@ -360,7 +361,7 @@ async def test_a_revise_run_gets_no_web(service: AuthoringService):
         [turn(output(await problem_block(service, doc_id)))],
         caps=EngineCapabilities(web_search="gated", fetch_url="gated"),
     )
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_revise(doc_id, NOTE)
     await runs.wait_idle()
     assert (fake.verbs, fake.webs) == (["revise"], [None])

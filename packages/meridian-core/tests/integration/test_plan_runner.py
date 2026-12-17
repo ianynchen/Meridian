@@ -19,6 +19,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.prompts import plan_note
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
@@ -368,7 +369,7 @@ async def test_the_findings_of_a_plan_come_before_its_scope(
 async def test_a_plan_run_gets_no_web(service: AuthoringService, design: Design) -> None:
     plan_id = await started(service, design)
     fake = FakeEngine([GOOD], caps=GATED)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_plan(plan_id)
     await runs.wait_idle()
     assert (fake.verbs, fake.webs) == (["plan"], [None])

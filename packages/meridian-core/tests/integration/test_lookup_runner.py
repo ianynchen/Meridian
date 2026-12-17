@@ -14,6 +14,7 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineCapabilities, WebScope
 from meridian.application.assistants.lookups import MARKER, fact_line
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
@@ -32,7 +33,7 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
 
 
 def lookups(service: AuthoringService, fake: FakeEngine, on: bool = True) -> DraftRunner:
-    return DraftRunner(service, load_declaration(), fake, web_lookups=on)
+    return DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=on))
 
 
 def result(verdict: str = "confirmed", sources: list[Any] | None = None, **over: Any) -> Any:
@@ -117,7 +118,9 @@ async def test_a_lookup_refuses_when_its_web_tool_is_not_allowed(
     doc_id, suggestion = await waiting(service)
     fake = FakeEngine([], caps=GATED)
     limits = {"lookup": Limits(allowed_tools=frozenset({"read_items"}))}
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=limits)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True, limits=limits)
+    )
     with pytest.raises(ValueError, match=f"lookup needs the tool {tool}"):
         await runs.start_lookup(doc_id, suggestion, FACT, **args)
     assert fake.sessions == []

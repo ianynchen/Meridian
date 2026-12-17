@@ -23,7 +23,7 @@ from meridian.application.assistants.actions.content import (
     option_texts,
 )
 from meridian.application.assistants.actions.table import limits_for, writing
-from meridian.application.assistants.budget import Limits, fit, size_for
+from meridian.application.assistants.budget import fit, size_for
 from meridian.application.assistants.engine import (
     AgentSession,
 )
@@ -49,6 +49,7 @@ from meridian.application.assistants.sessions import (
     _tool_limit_item,
     _Verb,
 )
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import check_evidence
 from meridian.application.authoring import (
     ChecksFailed,
@@ -285,9 +286,7 @@ class _ReviseRuns:
         sessions: _Sessions,
         passes: _Passes,
         sweep: DecisionSweep | None,
-        limits: Mapping[str, Limits],
-        prompt_chars: int | None,
-        explain_pass: bool,
+        settings: RunnerSettings,
         systems_text: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._systems_text = systems_text
@@ -296,9 +295,7 @@ class _ReviseRuns:
         self._sessions = sessions
         self._passes = passes
         self._sweep = sweep
-        self._limits = limits
-        self._prompt_chars = prompt_chars
-        self._explain_pass = explain_pass
+        self._settings = settings
 
     async def run_revise(
         self,
@@ -468,7 +465,7 @@ class _ReviseRuns:
             asks = [  # as the store writes them: an operation's name goes in the note
                 op_anchor(i)
                 for i in answer.items
-                if self._explain_pass
+                if self._settings.explain_pass
                 and i.kind == "question"
                 and i.parent_item is None
                 and i is not answer.calls
@@ -494,7 +491,7 @@ class _ReviseRuns:
                 await self._explain_asks(run, asks, before, deadline)
             return stored_rows
 
-        time_cap = limits_for(self._limits, run.verb).time_cap_seconds
+        time_cap = limits_for(self._settings.limits, run.verb).time_cap_seconds
         # As the review's: the run's cap starts in `_Sessions.attempts`, a little later.
         deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
         extra = () if items is None else (items.tool(),)  # `sources` adds its own
@@ -677,7 +674,8 @@ class _ReviseRuns:
         ]
         # an answer run is a `revise` run
         texts, fits = fit(
-            parts, size_for(self._limits, "revise", "prompt_chars", self._prompt_chars)
+            parts,
+            size_for(self._settings.limits, "revise", "prompt_chars", self._settings.prompt_chars),
         )
         if not fits:  # known issue: the slice alone is over the budget; the run goes on
             logger.warning("answer run on item %s: the first prompt is over the budget", item_id)

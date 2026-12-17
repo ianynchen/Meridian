@@ -25,6 +25,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.review import _Marker, _ReviewRuns
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService, ChecksFailed
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.evidence import parse_cite
@@ -69,10 +70,9 @@ async def review_with(
         service,
         load_declaration(),
         fake,
-        rating_pass=rating,
-        explain_pass=explain,
-        completeness_pass=on,
-        limits=limits,
+        settings=RunnerSettings(
+            rating_pass=rating, explain_pass=explain, completeness_pass=on, limits=limits or {}
+        ),
     )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
@@ -163,7 +163,9 @@ async def test_a_narrow_review_does_not_run_the_pass(
     doc_id = await low(service, meridian_store)
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(), reviewed(), completed(), turn(review())])
-    runs = DraftRunner(service, load_declaration(), fake, completeness_pass=True)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(completeness_pass=True)
+    )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
     await chains.wait_idle()
@@ -184,7 +186,9 @@ async def test_a_tdd_review_does_not_run_the_pass(
     tdd_id = await detailing(service, meridian_store)
     await service.request_review(tdd_id, operator())
     fake = FakeEngine([turn(review(coherence=answers()))])
-    runs = DraftRunner(service, load_declaration(), fake, completeness_pass=True)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(completeness_pass=True)
+    )
     chains = RunCoordinator(runs)
     run = await chains.start_review(tdd_id)
     await chains.wait_idle()

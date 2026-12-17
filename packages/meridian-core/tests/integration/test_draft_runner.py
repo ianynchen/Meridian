@@ -20,6 +20,7 @@ from meridian.application.assistants.engine import (
     WebScope,
 )
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
@@ -156,7 +157,9 @@ def tokens(usage: dict[str, object] | None) -> dict[str, object]:
 def runner(
     service: AuthoringService, engine: FakeEngine, limits: dict[str, Limits] | None = None
 ) -> DraftRunner:
-    return DraftRunner(service, load_declaration(), engine, limits=limits)
+    return DraftRunner(
+        service, load_declaration(), engine, settings=RunnerSettings(limits=limits or {})
+    )
 
 
 async def ready_prd(service: AuthoringService) -> UUID:

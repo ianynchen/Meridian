@@ -19,6 +19,7 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.docmodel import load_declaration
@@ -70,7 +71,9 @@ async def first_review(
     doc_id = await low(service, store)
     await service.request_review(doc_id, operator())
     fake = FakeEngine(list(script))
-    runs = DraftRunner(service, load_declaration(), fake, limits=limits)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(limits=limits or {})
+    )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
     await chains.wait_idle()
@@ -306,7 +309,12 @@ async def test_a_failed_review_reuses_the_builder_run_of_the_same_revision(
     block = await header(meridian_store, doc_id, "open-questions")
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(block), turn(None)])
-    runs = DraftRunner(service, load_declaration(), fake, limits={"review": Limits(max_attempts=1)})
+    runs = DraftRunner(
+        service,
+        load_declaration(),
+        fake,
+        settings=RunnerSettings(limits={"review": Limits(max_attempts=1)}),
+    )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
     await chains.wait_idle()

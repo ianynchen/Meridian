@@ -28,6 +28,7 @@ from meridian.application.assistants.prompts import (
     review_web_note,
 )
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
@@ -83,7 +84,9 @@ async def detailing(service: AuthoringService, store: MeridianStore) -> UUID:
 def runner(service: AuthoringService, *script: EngineTurn) -> tuple[FakeEngine, DraftRunner]:
     fake = FakeEngine(list(script))
     # The TDD's consistency pass (consistency-pass §8) has its own tests; these script reviews.
-    return fake, DraftRunner(service, load_declaration(), fake, consistency_pass=False)
+    return fake, DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(consistency_pass=False)
+    )
 
 
 #: The self-check answers of a design or details phase: `ok` for the choice group and for
@@ -600,7 +603,7 @@ async def test_a_design_run_has_a_1800_second_time_cap(
         runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
     )
     fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert delays == [1800.0]
@@ -617,7 +620,9 @@ async def test_a_design_run_with_no_time_cap_sets_no_timeout(
     )
     fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
     limits = {"design": Limits(time_cap_seconds=None)}
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=limits)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True, limits=limits)
+    )
     await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert delays == [None]
@@ -647,7 +652,9 @@ async def test_no_web_when_lookups_are_off(
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
     fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=False)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(web_lookups=False)
+    )
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert fake.webs == [None]
@@ -661,7 +668,7 @@ async def test_a_design_round_records_its_web_calls(
     tdd_id = await tdd_with_choice(service, meridian_store)
     calls = ["sqs limits", "https://e.com/sqs"]
     fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=calls)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert fake.webs == [WebScope("open", "")]
@@ -677,7 +684,9 @@ async def test_a_design_round_gets_no_web_when_the_web_search_is_not_allowed(
     tdd_id = await tdd_with_choice(service, meridian_store)
     fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
     limits = {"design": Limits(allowed_tools=frozenset({"read_items", "read_file"}))}
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=limits)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True, limits=limits)
+    )
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert fake.webs == [None]
@@ -690,7 +699,9 @@ async def test_a_design_round_reads_no_page_when_fetch_url_is_not_allowed(
     tdd_id = await tdd_with_choice(service, meridian_store)
     fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
     limits = {"design": Limits(allowed_tools=frozenset({"web_search", "read_items"}))}
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=limits)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True, limits=limits)
+    )
     await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert fake.webs == [WebScope("open", "search")]  # the search, and no page
@@ -702,7 +713,9 @@ async def test_the_allowed_tools_of_another_verb_do_not_take_the_web_from_a_desi
     tdd_id = await tdd_with_choice(service, meridian_store)
     fake = FakeEngine([answer(DECISION_CHANGE)], caps=GATED, web_calls=["q"])
     other = {"review": Limits(allowed_tools=frozenset({"read_items"}))}
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True, limits=other)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True, limits=other)
+    )
     await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert fake.webs == [WebScope("open", "")]
@@ -713,7 +726,7 @@ async def test_a_profile_without_search_gets_no_web(
 ):
     tdd_id = await tdd_with_choice(service, meridian_store)
     fake = FakeEngine([answer(DECISION_CHANGE)])  # caps: no web search
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert fake.webs == [None]
@@ -724,7 +737,7 @@ async def test_only_a_tdd_review_gets_web_and_records_its_calls(
 ):
     _, frd_id, tdd_id = await chain(service, meridian_store)
     fake = FakeEngine([turn(review()), turn(review())], caps=GATED, web_calls=["q"])
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     chains = RunCoordinator(runs)
     runs_done = []
     for doc_id in (tdd_id, frd_id):
@@ -747,7 +760,7 @@ async def test_a_failed_design_run_records_its_web_calls(
     tdd_id = await tdd_with_choice(service, meridian_store)
     script = [answer(OPTION_CHANGE)] * 3  # out of scope three times
     fake = FakeEngine(script, caps=GATED, web_calls=["sqs limits"])
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     done = await service.get_run(run.id)
@@ -765,8 +778,7 @@ async def test_a_design_run_stopped_at_the_time_cap_records_its_web_calls(
         service,
         load_declaration(),
         fake,
-        web_lookups=True,
-        limits={"design": Limits(time_cap_seconds=0.05)},
+        settings=RunnerSettings(web_lookups=True, limits={"design": Limits(time_cap_seconds=0.05)}),
     )
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
@@ -1126,7 +1138,7 @@ async def test_a_run_on_a_tdd_sees_the_systems_list(
     tdd_id = await tdd_with_choice(service, meridian_store)
     fake = FakeEngine([answer(DECISION_CHANGE), answer(DECISION_CHANGE), answer()])
     runs = DraftRunner(
-        service, load_declaration(), fake, consistency_pass=False,
+        service, load_declaration(), fake, settings=RunnerSettings(consistency_pass=False),
         systems_text=systems.systems_text,
     )  # fmt: skip
     await runs.start_design(tdd_id)
@@ -1150,7 +1162,7 @@ async def test_the_design_phase_gets_open_web(
     """As a round that asks: the web is of the action, not of its phase."""
     tdd_id = await designing(service, meridian_store)
     fake = FakeEngine([answer(*DESIGN)], caps=GATED)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert "\n\nPhase: design" in fake.sessions[0][3].prompts[0]
@@ -1160,7 +1172,7 @@ async def test_the_design_phase_gets_open_web(
 async def test_a_details_run_gets_no_web(service: AuthoringService, meridian_store: MeridianStore):
     tdd_id = await detailing(service, meridian_store)
     fake = FakeEngine([answer(*DETAILS_1)], caps=GATED)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_design_details(tdd_id)
     await runs.wait_idle()
     assert (fake.verbs, fake.webs) == (["design-details"], [None])

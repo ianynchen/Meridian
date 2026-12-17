@@ -20,6 +20,7 @@ from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.assistants.budget import BUDGET_USED
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -99,7 +100,9 @@ async def run_answer(
     service: AuthoringService, item_id: UUID, *script: Any, read_chars: int = 300_000
 ) -> tuple[FakeEngine, UUID]:
     fake = FakeEngine(list(script))
-    runs = DraftRunner(service, load_declaration(), fake, read_chars=read_chars)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(read_chars=read_chars)
+    )
     run = await runs.start_answer(item_id)
     await runs.wait_idle()
     return fake, run.id

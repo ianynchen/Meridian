@@ -18,6 +18,7 @@ from meridian.application.assistants import revise as revise_module
 from meridian.application.assistants import sessions as sessions_module
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
@@ -81,7 +82,9 @@ async def first_prompt(
     service: AuthoringService, low_id: UUID, verb: str, prompt_chars: int | None, spy: list[int]
 ) -> Prompt:
     fake = FakeEngine([nothing()] * 6)  # a first low-level review: a builder run first (§5)
-    runs = DraftRunner(service, load_declaration(), fake, prompt_chars=prompt_chars)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(prompt_chars=prompt_chars)
+    )
     chains = RunCoordinator(runs)
     if verb == "review":
         await chains.start_review(low_id)
@@ -174,7 +177,9 @@ async def test_an_answer_prompt_counts_the_template_too(
 
     async def prompt(chars: int | None) -> str:
         fake = FakeEngine([nothing()] * 3)
-        runs = DraftRunner(service, load_declaration(), fake, prompt_chars=chars)
+        runs = DraftRunner(
+            service, load_declaration(), fake, settings=RunnerSettings(prompt_chars=chars)
+        )
         await runs.start_answer(item_id)
         await runs.wait_idle()
         return fake.sessions[0][3].prompts[0]

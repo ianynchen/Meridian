@@ -30,6 +30,7 @@ from meridian.application.assistants.engine import (
     WebScope,
 )
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import engine as engine_actor
@@ -174,11 +175,13 @@ def runner(
         load_declaration(),
         fake,  # type: ignore[arg-type]
         {name: path for name, (path, _) in (sources or {}).items()},
-        web_lookups=web,
-        consistency_pass=False,
-        limits=limits,
+        settings=RunnerSettings(
+            web_lookups=web,
+            consistency_pass=False,
+            limits=limits or {},
+            research_skip=research_skip,
+        ),
         sweep=sweep,
-        research_skip=research_skip,
     )
 
 
