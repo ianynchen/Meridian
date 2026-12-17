@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
+import pytest
 from conftest import PORTAL, FakeEngine, good, nothing
 
 from meridian.adapters.api import AppDeps, make_app
@@ -191,6 +192,9 @@ async def test_a_failed_run_shows_its_reason(
         "explain_pending",
         "owner_brief_pending",
         "fix_loop_pending",
+        "doing",
+        "noun",
+        "next_follows",
     }
     assert run["explain_pending"] is False  # only a review with the explain pass waits
     assert run["owner_brief_pending"] is False
@@ -344,6 +348,35 @@ async def test_an_unknown_binnacle_decision_is_a_404() -> None:
     from binnacle_core import DecisionNotFound
 
     assert (await _get_with(DecisionNotFound("no such decision"))).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("verb", "doing", "noun", "follows"),
+    [
+        ("lookup", "looking up a fact", "lookup", False),
+        ("builder", "listing what a builder would have to guess", "builder pass", True),
+    ],
+)
+async def test_a_run_gives_the_words_of_its_action(
+    client: httpx.AsyncClient,
+    engine: FakeEngine,
+    deps: AppDeps,
+    verb: str,
+    doing: str,
+    noun: str,
+    follows: bool,
+) -> None:
+    engine.script = [good()]
+    doc_id = (await create(client))["document_id"]
+    await settle(deps)
+    await deps.service.start_run(UUID(doc_id), verb, None)
+    run = (await client.get(f"/documents/{doc_id}")).json()["run"]
+    assert (run["state"], run["doing"], run["noun"], run["next_follows"]) == (
+        "running",
+        doing,
+        noun,
+        follows,
+    )
 
 
 async def test_the_read_gives_the_latest_review_runs_evidence_summary(

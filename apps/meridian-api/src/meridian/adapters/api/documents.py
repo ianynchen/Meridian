@@ -87,6 +87,7 @@ from meridian.adapters.api.schemas import (
     WaveOut,
 )
 from meridian.adapters.api.settings import SettingsPort
+from meridian.application.assistants.actions.table import next_follows, words
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import (
     can_design,
@@ -185,9 +186,13 @@ _SAVE_ERRORS: dict[int | str, dict[str, Any]] = {**_ERRORS, 422: {"model": Error
 
 
 def _run_out(run: RunRow) -> RunOut:
+    doing, noun = words(run.verb)
     return RunOut(
         id=run.id,
         verb=run.verb,
+        doing=doing,
+        noun=noun,
+        next_follows=next_follows(run.verb),
         state=run.state,
         reason=run.reason,
         attempts=run.attempts,

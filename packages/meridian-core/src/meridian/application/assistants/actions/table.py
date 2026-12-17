@@ -129,6 +129,21 @@ def limits_for(table: Mapping[str, Limits], verb: str | None) -> Limits:
     return action.limits if action else Limits()
 
 
+def words(verb: str) -> tuple[str, str]:
+    """The `doing` and `noun` of `verb`; its own name when the table has none (an old run)."""
+    action = ACTIONS.get(verb)
+    if action and action.doing:
+        return action.doing, action.noun
+    name = verb.replace("-", " ")
+    return f"working ({name})", name
+
+
+def next_follows(verb: str) -> bool:
+    """Whether the runner starts the next run by itself after a run of `verb`."""
+    action = ACTIONS.get(verb)
+    return bool(action and action.next_follows)
+
+
 # Functions, not constants: a test that adds an entry sees it.
 def run_names() -> frozenset[str]:
     """The names that `[agents.verbs]` can give a table of limits."""

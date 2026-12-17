@@ -5,8 +5,10 @@ from meridian.application.assistants.actions.table import (
     ACTIONS,
     agent_types,
     limits_for,
+    next_follows,
     run_names,
     session_names,
+    words,
 )
 from meridian.application.assistants.budget import Limits, size_for
 
@@ -24,6 +26,11 @@ def test_the_names_are_the_ones_of_the_cli_before() -> None:
 
 def test_each_run_has_its_words() -> None:
     assert [a.name for a in ACTIONS.values() if a.kind == "run" and not (a.doing and a.noun)] == []
+
+
+def test_a_name_with_no_entry_is_its_own_words():
+    assert words("old-action") == ("working (old action)", "old action")
+    assert next_follows("old-action") is False
 
 
 def test_no_two_entries_have_one_name():

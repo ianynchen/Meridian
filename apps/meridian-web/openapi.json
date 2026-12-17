@@ -3938,6 +3938,10 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "doing": {
+            "title": "Doing",
+            "type": "string"
+          },
           "ended_at": {
             "anyOf": [
               {
@@ -3963,6 +3967,14 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "next_follows": {
+            "title": "Next Follows",
+            "type": "boolean"
+          },
+          "noun": {
+            "title": "Noun",
             "type": "string"
           },
           "owner_brief_pending": {
@@ -4009,6 +4021,9 @@
         "required": [
           "id",
           "verb",
+          "doing",
+          "noun",
+          "next_follows",
           "state",
           "reason",
           "attempts",
