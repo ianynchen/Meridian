@@ -2,6 +2,7 @@
 names (migration 0047)."""
 
 import asyncio
+import re
 from uuid import UUID
 
 import pytest
@@ -56,18 +57,51 @@ def _migrate(store: MeridianStore, action: str) -> None:
             backend.apply_migrations(backend.to_apply(last))
 
 
-async def _checks(store: MeridianStore) -> list[tuple[str, bool]]:
-    """The name and `convalidated` of each CHECK on `agent_run.verb`."""
+#: The names that the rollback permits: those of 0033 and `system-review`.
+_OLD_NAMES = {
+    "draft",
+    "revise",
+    "review",
+    "extract",
+    "detail",
+    "describe",
+    "options",
+    "design",
+    "design-details",
+    "decisions",
+    "low-level-design",
+    "lookup",
+    "builder",
+    "consistency",
+    "plan",
+    "plan-fix",
+    "research",
+    "research-skip",
+    "system-review",
+}
+
+
+async def _checks(store: MeridianStore) -> tuple[dict[str, tuple[bool, set[str]]], set[str]]:
+    """The CHECKs of `agent_run`: `convalidated` and the names of each one on `verb`, and the
+    definitions of the others."""
     async with store._tx() as conn:
         cur = await conn.execute(
             store._q(
-                "SELECT conname, convalidated FROM pg_constraint WHERE contype = 'c'"
+                "SELECT conname, convalidated, pg_get_constraintdef(oid) AS definition"
+                " FROM pg_constraint WHERE contype = 'c'"
                 " AND conrelid = '{s}.agent_run'::regclass"
-                " AND pg_get_constraintdef(oid) LIKE '%%verb = ANY%%'"
             ),
             (),
         )
-        return [(row["conname"], row["convalidated"]) for row in await cur.fetchall()]
+        rows = await cur.fetchall()
+    verb = [row for row in rows if "verb = ANY" in row["definition"]]
+    return (
+        {
+            row["conname"]: (row["convalidated"], set(re.findall("'([^']+)'", row["definition"])))
+            for row in verb
+        },
+        {row["definition"] for row in rows if row not in verb},
+    )
 
 
 @pytest.mark.fresh_schema
@@ -78,10 +112,15 @@ async def test_migration_0047_rolls_back_with_an_unknown_name_and_applies_again(
     runner(service, FakeEngine([]))
     add_simplify(monkeypatch)
     await service.start_run(doc_id, "simplify", None)
-    assert await _checks(meridian_store) == []
+    on_verb, others = await _checks(meridian_store)
+    assert on_verb == {}
+    assert len(others) == 3  # on the state, its reason and its end: 0047 leaves them
 
     await asyncio.to_thread(_migrate, meridian_store, "rollback")  # the row stays: NOT VALID
-    assert await _checks(meridian_store) == [("agent_run_verb_check", False)]
+    assert await _checks(meridian_store) == (
+        {"agent_run_verb_check": (False, _OLD_NAMES)},
+        others,
+    )
 
     await asyncio.to_thread(_migrate, meridian_store, "apply")
-    assert await _checks(meridian_store) == []
+    assert await _checks(meridian_store) == ({}, others)
