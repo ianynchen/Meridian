@@ -161,6 +161,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   "Resume development".
 
 ### Changed
+- Tradewind v0.19.2 (MERIDIAN-207). The first open of a session store asks no name server: on a machine
+  whose name server does not answer, it took 106 s. A store path with `#`, `?` or `%` works.
 - Indexes for the reads of one document or one development run (MERIDIAN-202). Seven reads scanned
   the rows of all documents. With 1,000 documents, the messages of a document and its latest
   evidence checks took 32 ms each; now they take 4 ms and 3 ms. Migration 0046 also removes

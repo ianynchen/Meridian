@@ -1410,7 +1410,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "sentence-transformers", marker = "extra == 'embeddings'", specifier = "==6.2.0" },
-    { name = "tradewind", marker = "extra == 'agents'", git = "https://github.com/ianynchen/Tradewind.git?tag=v0.19.1" },
+    { name = "tradewind", marker = "extra == 'agents'", git = "https://github.com/ianynchen/Tradewind.git?tag=v0.19.2" },
     { name = "yoyo-migrations", specifier = "==9.0.0" },
 ]
 provides-extras = ["embeddings", "agents"]
@@ -2804,8 +2804,8 @@ wheels = [
 
 [[package]]
 name = "tradewind"
-version = "0.19.1"
-source = { git = "https://github.com/ianynchen/Tradewind.git?tag=v0.19.1#1704e0d0321250247b6498821ed084ba20d37a4f" }
+version = "0.19.2"
+source = { git = "https://github.com/ianynchen/Tradewind.git?tag=v0.19.2#49295134c6af56ac9a892631b200d46fae9d437a" }
 dependencies = [
     { name = "anyio" },
     { name = "certifi" },
