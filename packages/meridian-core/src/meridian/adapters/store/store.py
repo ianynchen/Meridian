@@ -77,6 +77,7 @@ from meridian.application.ports import (
     TicketLinkRow,
     items_snapshot,
 )
+from meridian.application.request_cache import cached_read, forget_reads
 from meridian.domain.docmodel import type_name
 
 type Conn = psycopg.AsyncConnection[DictRow]
@@ -214,7 +215,8 @@ _RUN_FIELDS = frozenset(
 
 
 class MeridianStore:
-    """Implements `DocumentStore`. Each method is one transaction on one pooled connection."""
+    """Implements `DocumentStore`. Each write is one transaction on one pooled connection; each
+    read is a cached read with no transaction."""
 
     def __init__(self, dsn: str, schema_name: str = "meridian") -> None:
         self._dsn = dsn
@@ -238,10 +240,25 @@ class MeridianStore:
 
     @asynccontextmanager
     async def _tx(self) -> AsyncIterator[Conn]:
-        """One pooled connection, one transaction: commit on exit, roll back on error."""
+        """One pooled connection, one transaction: commit on exit, roll back on error. The end
+        empties the cache of the request."""
+        try:
+            await self._pool.open()  # idempotent
+            async with self._pool.connection() as conn:
+                yield conn
+        finally:
+            forget_reads()
+
+    @asynccontextmanager
+    async def _read(self) -> AsyncIterator[Conn]:
+        """One pooled connection in autocommit mode: a read sends no `BEGIN` and no `COMMIT`."""
         await self._pool.open()  # idempotent
         async with self._pool.connection() as conn:
-            yield conn
+            await conn.set_autocommit(True)
+            try:
+                yield conn
+            finally:
+                await conn.set_autocommit(False)
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -289,19 +306,22 @@ class MeridianStore:
             ),
         )
 
+    @cached_read
     async def get_document(self, document_id: UUID) -> DocumentRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             return await self._document(conn, document_id)
 
+    @cached_read
     async def list_documents(self) -> list[DocumentRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} ORDER BY d.created_at DESC, d.id")
             )
             return [DocumentRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def children_of(self, parent_id: UUID) -> list[DocumentRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_DOCUMENT} {_DOCUMENT_FROM} WHERE d.parent_id = %s"
@@ -471,8 +491,9 @@ class MeridianStore:
             for close in orphan_closes:
                 await self._close(conn, close, settled_is_done=True)
 
+    @cached_read
     async def live_proposal(self, document_id: UUID) -> ProposalRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_PROPOSAL} FROM {{s}}.proposal"
@@ -587,8 +608,9 @@ class MeridianStore:
         )
         return row
 
+    @cached_read
     async def latest_revision(self, document_id: UUID) -> RevisionRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             return await self._latest_revision(conn, document_id)
 
     async def _latest_revision(self, conn: Conn, document_id: UUID) -> RevisionRow | None:
@@ -602,8 +624,9 @@ class MeridianStore:
         found = await cur.fetchone()
         return None if found is None else RevisionRow(**found)
 
+    @cached_read
     async def revision(self, document_id: UUID, seq: int) -> RevisionRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_REVISION} FROM {{s}}.revision WHERE document_id = %s AND seq = %s"
@@ -613,8 +636,9 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else RevisionRow(**found)
 
+    @cached_read
     async def used_item_ids(self, document_id: UUID) -> frozenset[str]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT DISTINCT jsonb_object_keys(item_hashes) AS id FROM {s}.revision"
@@ -624,8 +648,9 @@ class MeridianStore:
             )
             return frozenset(row["id"] for row in await cur.fetchall())
 
+    @cached_read
     async def revisions(self, document_id: UUID) -> list[RevisionRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_REVISION} FROM {{s}}.revision WHERE document_id = %s ORDER BY seq"
@@ -634,8 +659,9 @@ class MeridianStore:
             )
             return [RevisionRow(**row) for row in await cur.fetchall()]
 
+    @cached_read
     async def get_revision(self, revision_id: UUID) -> RevisionRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(f"SELECT {_REVISION} FROM {{s}}.revision WHERE id = %s"), (revision_id,)
             )
@@ -831,8 +857,9 @@ class MeridianStore:
             if await cur.fetchone() is None:
                 raise ThreadNotFound(str(move.thread_id))
 
+    @cached_read
     async def open_threads(self, document_id: UUID) -> list[ThreadRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_THREAD} FROM {{s}}.thread"
@@ -842,8 +869,9 @@ class MeridianStore:
             )
             return [ThreadRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             return await self._thread_messages(conn, document_id)
 
     async def _thread_messages(self, conn: Conn, document_id: UUID) -> list[ThreadMessageRow]:
@@ -857,8 +885,9 @@ class MeridianStore:
         )
         return [ThreadMessageRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def threads(self, document_id: UUID) -> list[ThreadRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_THREAD} FROM {{s}}.thread"
@@ -868,8 +897,9 @@ class MeridianStore:
             )
             return [ThreadRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def get_thread(self, thread_id: UUID) -> ThreadRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(f"SELECT {_THREAD} FROM {{s}}.thread WHERE id = %s"), (thread_id,)
             )
@@ -957,8 +987,9 @@ class MeridianStore:
             )
             return row
 
+    @cached_read
     async def ratifications(self, document_id: UUID) -> list[RatificationRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_RATIFICATION} FROM {{s}}.ratification"
@@ -1003,8 +1034,9 @@ class MeridianStore:
             await self._refuse_foreign_run(conn, review.document_id, None)
             return await self._insert_review(conn, review)
 
+    @cached_read
     async def review_requests(self, document_id: UUID) -> list[ReviewRequestRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_REVIEW} FROM {{s}}.review_request"
@@ -1202,8 +1234,9 @@ class MeridianStore:
         if cur.rowcount == 0:
             raise ValueError(f"run {run_id} is not running on document {document_id}")
 
+    @cached_read
     async def get_run(self, run_id: UUID) -> RunRow:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             return await self._run(conn, run_id)
 
     async def _run(self, conn: Conn, run_id: UUID) -> RunRow:
@@ -1214,8 +1247,9 @@ class MeridianStore:
             raise LookupError(f"no run {run_id}")
         return RunRow(**found)
 
+    @cached_read
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_RUN} FROM {{s}}.agent_run"
@@ -1260,8 +1294,9 @@ class MeridianStore:
                 (_json(brief), revision_id),
             )
 
+    @cached_read
     async def owner_brief(self, document_id: UUID) -> tuple[int, Json] | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT seq, owner_brief FROM {s}.revision WHERE document_id = %s"
@@ -1272,10 +1307,11 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else (found["seq"], found["owner_brief"])
 
+    @cached_read
     async def verified_evidence(
         self, document_id: UUID
     ) -> dict[tuple[str, str | None], str | None]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT DISTINCT ON (evidence, block_hash) evidence, block_hash,"
@@ -1289,8 +1325,9 @@ class MeridianStore:
                 (r["evidence"], r["block_hash"]): r["commit_checked"] for r in await cur.fetchall()
             }
 
+    @cached_read
     async def open_evidence_findings(self, document_id: UUID) -> dict[tuple[str, str | None], UUID]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT DISTINCT ON (e.evidence, e.block_hash) e.evidence, e.block_hash,"
@@ -1303,8 +1340,9 @@ class MeridianStore:
             )
             return {(r["evidence"], r["block_hash"]): r["thread_id"] for r in await cur.fetchall()}
 
+    @cached_read
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_EVIDENCE} FROM {{s}}.evidence_check WHERE run_id = ("
@@ -1376,8 +1414,9 @@ class MeridianStore:
                 ),
             )  # fmt: skip
 
+    @cached_read
     async def queue(self, tdd_id: UUID) -> QueueRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q("SELECT built_at, built_by, sources FROM {s}.work_queue WHERE tdd_id = %s"),
                 (tdd_id,),
@@ -1440,16 +1479,18 @@ class MeridianStore:
             )
             return [DevRunRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def dev_queue(self, tdd_id: UUID) -> DevQueueRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q("SELECT * FROM {s}.dev_queue WHERE tdd_id = %s"), (tdd_id,)
             )
             found = await cur.fetchone()
         return None if found is None else DevQueueRow(**found)
 
+    @cached_read
     async def started_queues(self) -> list[DevQueueRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(self._q("SELECT * FROM {s}.dev_queue ORDER BY tdd_id"))
             return [DevQueueRow(**r) for r in await cur.fetchall()]
 
@@ -1460,8 +1501,9 @@ class MeridianStore:
                 (paused, tdd_id),
             )
 
+    @cached_read
     async def dev_runs(self, tdd_id: UUID) -> list[DevRunRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_DEV_RUN} FROM {{s}}.dev_run WHERE tdd_id = %s ORDER BY created_at, id"
@@ -1470,16 +1512,18 @@ class MeridianStore:
             )
             return [DevRunRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def dev_run(self, run_id: UUID) -> DevRunRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(f"SELECT {_DEV_RUN} FROM {{s}}.dev_run WHERE id = %s"), (run_id,)
             )
             found = await cur.fetchone()
         return None if found is None else DevRunRow(**found)
 
+    @cached_read
     async def brief_due(self, run_id: UUID) -> bool:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT EXISTS (SELECT 1 FROM {{s}}.dev_run d WHERE d.id = %s AND {_due_brief('d')})"
@@ -1488,8 +1532,9 @@ class MeridianStore:
             )
             return bool((await _one(cur))["exists"])
 
+    @cached_read
     async def fix_due(self, run_id: UUID) -> bool:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT EXISTS (SELECT 1 FROM {{s}}.dev_run d WHERE d.id = %s AND {_due_fix('d')})"
@@ -1585,8 +1630,9 @@ class MeridianStore:
             (run_id, event.actor, event.kind, event.sha, Jsonb(event.detail)),
         )
 
+    @cached_read
     async def dev_events(self, run_id: UUID) -> list[DevEventRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT id, run_id, at, actor, kind, sha, detail FROM {s}.dev_event"
@@ -1647,8 +1693,9 @@ class MeridianStore:
                 )  # fmt: skip
         return rows
 
+    @cached_read
     async def findings(self, run_id: UUID) -> list[FindingRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_FINDING} FROM {{s}}.dev_finding WHERE run_id = %s"
@@ -1700,8 +1747,9 @@ class MeridianStore:
 
     # -- suggestions -------------------------------------------------------
 
+    @cached_read
     async def suggestions(self, document_id: UUID) -> list[SuggestionRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     f"SELECT {_SUGGESTION} FROM {{s}}.suggestion WHERE document_id = %s"
@@ -1711,8 +1759,9 @@ class MeridianStore:
             )
             return [SuggestionRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def get_suggestion(self, suggestion_id: UUID) -> SuggestionRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(f"SELECT {_SUGGESTION} FROM {{s}}.suggestion WHERE id = %s"),
                 (suggestion_id,),
@@ -1872,15 +1921,17 @@ class MeridianStore:
                 raise ScanActive(str(system_id))
             await conn.execute(self._q("DELETE FROM {s}.system WHERE id = %s"), (system_id,))
 
+    @cached_read
     async def systems(self) -> list[SystemRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q("SELECT " + _SYSTEM_COLS + " FROM {s}.system ORDER BY name")
             )
             return [SystemRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def system(self, system_id: UUID) -> SystemRow | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q("SELECT " + _SYSTEM_COLS + " FROM {s}.system WHERE id = %s"),
                 (system_id,),
@@ -1964,8 +2015,9 @@ class MeridianStore:
                 raise ScanActive(str(repo_id))
             await conn.execute(self._q("DELETE FROM {s}.system_repo WHERE id = %s"), (repo_id,))
 
+    @cached_read
     async def repos(self, system_id: UUID) -> list[RepoRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT " + _REPO_COLS + " FROM {s}.system_repo WHERE system_id = %s"
@@ -2067,10 +2119,11 @@ class MeridianStore:
             )
             return cur.rowcount
 
+    @cached_read
     async def last_scans(
         self, repo_ids: list[UUID]
     ) -> dict[UUID, tuple[ScanRow | None, ScanRow | None]]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             found: dict[UUID, list[ScanRow | None]] = {r: [None, None] for r in repo_ids}
             for slot, where in ((0, "AND state = 'succeeded'"), (1, "")):
                 cur = await conn.execute(
@@ -2084,8 +2137,9 @@ class MeridianStore:
                     found[r["repo_id"]][slot] = ScanRow(**r)
             return {repo: (pair[0], pair[1]) for repo, pair in found.items()}
 
+    @cached_read
     async def active_scans(self) -> list[ScanRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT " + _SCAN_COLS + " FROM {s}.repo_scan"
@@ -2094,8 +2148,9 @@ class MeridianStore:
             )
             return [ScanRow(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def documents(self, repo_ids: list[UUID]) -> list[DocumentInfo]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT " + _DOC_COLS + " FROM {s}.repo_document"
@@ -2105,8 +2160,9 @@ class MeridianStore:
             )
             return [DocumentInfo(**r) for r in await cur.fetchall()]
 
+    @cached_read
     async def document(self, doc_id: UUID) -> DocumentText | None:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT d.id, d.repo_id, d.scan_id, d.name, octet_length(d.markdown) AS size,"
@@ -2125,8 +2181,9 @@ class MeridianStore:
 
     # -- tickets -----------------------------------------------------------
 
+    @cached_read
     async def ticket_links(self, tdd_id: UUID) -> list[TicketLinkRow]:
-        async with self._tx() as conn:
+        async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
                     "SELECT " + _TICKET_COLS + " FROM {s}.ticket_link WHERE tdd_id = %s"
