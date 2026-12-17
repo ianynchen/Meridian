@@ -11,6 +11,7 @@ from test_frd import G1, G2, accept_all, change, feature, latest, prd
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import EngineCapabilities
 from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
@@ -205,7 +206,7 @@ async def test_a_feature_and_its_user_story_are_one_suggestion(
     ] == [story]
 
 
-async def test_a_bad_detail_is_repaired_in_the_next_turn(
+async def test_a_bad_detail_is_repaired_in_the_next_turn_and_a_detail_gets_no_web(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, frd = await extracted(service, meridian_store)
@@ -222,14 +223,18 @@ async def test_a_bad_detail_is_repaired_in_the_next_turn(
             {"suggestions": [{"reason": "Details.", "changes": changes}], "review_items": []}
         )
 
-    fake = FakeEngine([details_of("FEAT-ACME-99"), details_of("FEAT-ACME-01")])
-    details = runner(service, fake)
+    fake = FakeEngine(
+        [details_of("FEAT-ACME-99"), details_of("FEAT-ACME-01")],
+        caps=EngineCapabilities(web_search="gated", fetch_url="gated"),
+    )
+    details = DraftRunner(service, load_declaration(), fake, web_lookups=True)
 
     run = await details.start_details(frd.id, "FEAT-ACME-01")
     await details.wait_idle()
 
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("detail", "succeeded", 2)
+    assert fake.webs == [None]
     ((_, _, _, session),) = fake.sessions
     assert "ref-unresolved — functional-requirements/REQ-ACME-001/feature" in session.prompts[1]
     assert len([s for s in await service.suggestions(frd.id) if s.row.state == "waiting"]) == 1

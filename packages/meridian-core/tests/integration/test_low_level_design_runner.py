@@ -616,12 +616,10 @@ async def test_an_accepted_question_leaves_the_rounds(
     assert await phase(service, low_id) == "Phase: design 1"
 
 
-async def test_a_design_run_must_record_an_owner_accepted_question(
-    service: AuthoringService, meridian_store: MeridianStore
-):
-    """Review fix: an accepted question closes at once, so the code makes the run write a
-    Design Decision that names it (its first 8 characters in the rationale)."""
-    low_id = (await designing(service, meridian_store))[1]
+async def accepted_question(
+    service: AuthoringService, low_id: UUID
+) -> tuple[str, dict[str, object]]:
+    """An owner-accepted question on `low_id`: its ref and the Design Decision that records it."""
     await service.raise_items(low_id, [ReviewItem.model_validate(QUESTION)], agent())
     question = next(t for t in await service.threads(low_id) if t.state == "open")
     await service.reply(question.id, "Yes. Final.", operator())
@@ -632,6 +630,16 @@ async def test_a_design_run_must_record_an_owner_accepted_question(
         {"label": "D1", "question": "Q?", "state": "decided", "choice": "Yes.",
          "alternatives": "No.", "rationale": f"{ref}: the owner chose yes."},
     )  # fmt: skip
+    return ref, decision
+
+
+async def test_a_design_run_must_record_an_owner_accepted_question(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Review fix: an accepted question closes at once, so the code makes the run write a
+    Design Decision that names it (its first 8 characters in the rationale)."""
+    low_id = (await designing(service, meridian_store))[1]
+    ref, decision = await accepted_question(service, low_id)
     fake, runs = runner(service, suggest(DESIGN_1), suggest([decision, *DESIGN_1]))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
@@ -1005,15 +1013,7 @@ async def test_the_sections_of_design_1_come_before_the_missing_decisions(
     service: AuthoringService, meridian_store: MeridianStore
 ):
     _, low_id = await designing(service, meridian_store)
-    await service.raise_items(low_id, [ReviewItem.model_validate(QUESTION)], agent())
-    question = next(t for t in await service.threads(low_id) if t.state == "open")
-    await service.reply(question.id, "Yes. Final.", operator())
-    await service.accept_item(question.id, operator())
-    decision = change(
-        "design-decisions",
-        {"label": "D1", "question": "Q?", "state": "decided", "choice": "Yes.",
-         "alternatives": "No.", "rationale": f"{str(question.id)[:8]}: the owner chose yes."},
-    )  # fmt: skip
+    _, decision = await accepted_question(service, low_id)
     prompt = await repair_prompt(
         service, low_id, suggest([SUMMARY, STRUCTURE, CONTRACT, ERROR]), [decision, *DESIGN_1]
     )

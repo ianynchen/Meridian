@@ -356,8 +356,8 @@ async def test_the_decision_group_comes_before_the_scope(
         service, tdd_id, writes(COMPONENT_CHANGE, items=[CALLS]), ask(CALLS, **OK)
     )
     assert state == "succeeded" and len(prompts) == 2
-    group_, scope = "coherence-unanswered — ", "design-round-scope — components/-/-"
-    assert prompts[1].index(group_) < prompts[1].index(scope)
+    unanswered, scope = "coherence-unanswered — ", "design-round-scope — components/-/-"
+    assert prompts[1].index(unanswered) < prompts[1].index(scope)
 
 
 async def test_the_open_questions_come_before_the_accepted_ones_in_the_first_prompt(
