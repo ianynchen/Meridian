@@ -275,7 +275,7 @@ class PullRequest:
 class PullState:
     state: Literal["open", "closed"]
     merged: bool
-    merged_by: str | None
+    merged_by: str | None  # with the system's name: "github:octo"; stored as it is
     merged_at: datetime | None
     head_sha: str
     mergeable: bool | None  # None: GitHub has not computed it yet
@@ -317,7 +317,7 @@ class MergeRefused(RuntimeError):
 
 
 class CodeHost(Protocol):
-    """The host of the pull requests of one repo host (GitHub)."""
+    """The pull requests of one repo host; the entry of its ticket system makes it."""
 
     async def find_pull(self, owner: str, repo: str, branch: str) -> PullRequest | None:
         """The first open pull request whose head is `branch`, or None."""

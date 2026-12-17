@@ -430,7 +430,7 @@ async def test_a_deleted_comment_is_posted_again(world: World) -> None:
 async def test_a_merged_pr_ends_the_run(world: World, merged: bool) -> None:
     at = datetime(2026, 12, 13, 9, 30, tzinfo=UTC)
     world.set_pull(
-        state="closed", merged=merged, merged_by="octo" if merged else None,
+        state="closed", merged=merged, merged_by="github:octo" if merged else None,
         merged_at=at if merged else None,
     )  # fmt: skip
     before = datetime.now(UTC)

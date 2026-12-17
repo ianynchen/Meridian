@@ -83,14 +83,11 @@ export type TicketCell =
 export function ticketCell(t: Ticket): TicketCell {
   if (t.state === "failed") return { kind: "failed", reason: t.error ?? "" };
   if (t.state !== "made" || !t.number || !t.url) return null;
-  const github = t.target.startsWith("GitHub ");
   return {
     kind: "link",
     number: t.number,
     url: t.url,
-    label: github
-      ? `${t.target.slice("GitHub ".length)}${t.number}`
-      : `${t.target.split(" ")[0]} ${t.number}`,
+    label: t.ticket_name ?? t.number,
     oldUrl: t.left_open ? t.old_url : null,
   };
 }

@@ -42,6 +42,7 @@ from test_development_store import make_tdd, new_run
 
 from meridian.adapters.integrations.github import API_VERSION
 from meridian.adapters.integrations.github_pulls import GitHubPulls
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.application.development.ports import DevRunRow, MergeRefused, NewEvent, RunState
 from meridian.application.development.prend import PrEnd
@@ -259,7 +260,7 @@ async def test_the_verdict_on_a_real_pr(
     if not REPO or not TOKEN:  # one of the two is set: a skip would look like a pass
         pytest.fail("set both MERIDIAN_LIVE_GITHUB_REPO and MERIDIAN_LIVE_GITHUB_TOKEN")
     gh = Repo(client, REPO)
-    pulls = GitHubPulls(TrackerSettings("github.com", "github", API, TOKEN), client)
+    pulls = GitHubPulls(TrackerSettings("github.com", TICKET_SYSTEMS["github"], API, TOKEN), client)
     default = str((await gh.call("GET", ""))["default_branch"])
     stamp = f"{datetime.now(UTC):%Y%m%d%H%M%S}"
     a = Case(live_store, gh, pulls, tmp_path / "work-a", default)

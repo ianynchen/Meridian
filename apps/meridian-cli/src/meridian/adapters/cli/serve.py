@@ -25,9 +25,7 @@ from meridian.adapters.cli.config import MeridianConfig
 from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
-from meridian.adapters.integrations.github import GitHubTracker
-from meridian.adapters.integrations.github_pulls import GitHubPulls
-from meridian.adapters.integrations.plane import PlaneTracker
+from meridian.adapters.integrations.ticket_systems import code_hosts, tracker_factory
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
@@ -42,9 +40,7 @@ from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
-from meridian.application.tickets.ports import IssueTracker
 from meridian.application.tickets.service import TicketService
-from meridian.application.trackers import IssuesTarget
 from meridian.domain.docmodel.model import Declaration
 
 logger = logging.getLogger(__name__)
@@ -220,12 +216,11 @@ def _development(
     current = _engine(config, make_engine)
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
-    client = httpx.AsyncClient(timeout=30)  # the pull requests of every GitHub host
+    client = httpx.AsyncClient(timeout=30)  # the pull requests of every repo host
     stack.push_async_callback(client.aclose)  # LIFO: after the runs end
-    hosts = {h: GitHubPulls(t, client) for h, t in config.trackers.items() if t.kind == "github"}
     development = DevelopmentService(
-        store, service, tickets, config.trackers, declaration, current, config.development,
-        config.limits, hosts=hosts, portal_origin=config.portal_origin,
+        store, service, tickets, declaration, current, config.development,
+        config.limits, hosts=code_hosts(config.trackers, client), portal_origin=config.portal_origin,
     )  # fmt: skip
 
     async def close(engine: ClosableEngine) -> None:
@@ -270,11 +265,9 @@ def _tickets(
     client = httpx.AsyncClient(timeout=30)  # httpx's 5 s default fails a slow create: a failed row
     stack.push_async_callback(client.aclose)  # LIFO: after the runs end, before the store
 
-    def tracker_for(target: IssuesTarget) -> IssueTracker:
-        kind = GitHubTracker if target.kind == "github" else PlaneTracker
-        return kind(trackers[target.host], target, client)
-
-    tickets = TicketService(store, service, systems, trackers, tracker_for, config.portal_origin)
+    tickets = TicketService(
+        store, service, systems, trackers, tracker_factory(trackers, client), config.portal_origin
+    )
     stack.push_async_callback(tickets.aclose)
     return tickets
 

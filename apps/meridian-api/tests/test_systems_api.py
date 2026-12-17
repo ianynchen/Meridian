@@ -13,6 +13,7 @@ import pytest
 from conftest import PORTAL
 
 from meridian.adapters.api import AppDeps, make_app
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.application.systems.model import SextantSettings
 from meridian.application.systems.service import SystemsService
@@ -274,7 +275,9 @@ async def test_cors_allows_delete(http: httpx.AsyncClient) -> None:
 async def test_a_known_host_issues_link_that_does_not_parse_is_400(
     deps: AppDeps, meridian_store: MeridianStore, tmp_path: Path
 ) -> None:
-    trackers = {"github.com": TrackerSettings("github.com", "github", "https://x", "t")}
+    trackers = {
+        "github.com": TrackerSettings("github.com", TICKET_SYSTEMS["github"], "https://x", "t")
+    }
     service = SystemsService(meridian_store, None, tmp_path / "scratch", 60, trackers)
     app = make_app(dataclasses.replace(deps, systems=service))
     text = "A GitHub issues link looks like https://github.com/<owner>/<repo>/issues"

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from systems_repos import denied_ssh, make_bare_repo
 
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.application.ports import RepoRow
 from meridian.application.systems import git
@@ -453,8 +454,12 @@ async def test_a_known_host_issues_link_that_does_not_parse_is_refused(
     meridian_store: MeridianStore, tmp_path: Path
 ) -> None:
     trackers = {
-        "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t"),
-        "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "t"),
+        "github.com": TrackerSettings(
+            "github.com", TICKET_SYSTEMS["github"], "https://api.github.com", "t"
+        ),
+        "app.plane.so": TrackerSettings(
+            "app.plane.so", TICKET_SYSTEMS["plane"], "https://api.plane.so", "t"
+        ),
     }
     service = SystemsService(meridian_store, None, tmp_path / "scratch", 60, trackers)
     with pytest.raises(ValueError, match="^A GitHub issues link looks like https://github.com/"):

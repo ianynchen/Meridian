@@ -14,7 +14,7 @@ import httpx
 import pytest
 from conftest import FakeEngine
 from test_slice2 import detail
-from test_tickets_api import TRACKERS, Tracker, deps, gate  # noqa: F401
+from test_tickets_api import Tracker, deps, gate  # noqa: F401
 from test_work_queue_api import two_plans
 
 from meridian.adapters.api import AppDeps, make_app
@@ -112,9 +112,10 @@ async def dev_deps(
     assert deps.tickets is not None
     coder = {"small": "haiku", "standard": "sonnet", "complex": "opus"}
     dev = DevelopmentService(
-        meridian_store, deps.service, deps.tickets, TRACKERS, load_declaration(), HeldEngine(),  # type: ignore[arg-type]
+        meridian_store, deps.service, deps.tickets, load_declaration(), HeldEngine(),  # type: ignore[arg-type]
         DevelopmentSettings(tmp_path / "work", coder, 1),  # type: ignore[arg-type]
         {"code": Limits(time_cap_seconds=60.0, tool_calls=400, max_attempts=3)},
+        hosts={"github.com": PullHost()},  # type: ignore[dict-item]
     )  # fmt: skip
     yield replace(deps, development=dev)
     await dev.aclose()
@@ -429,7 +430,7 @@ class PullHost:
 
     async def merge_pull(self, owner: str, repo: str, number: int, *, sha: str) -> None:
         self.calls.append(("merge", number, sha))
-        self.state = replace(self.state, state="closed", merged=True, merged_by="me")
+        self.state = replace(self.state, state="closed", merged=True, merged_by="github:me")
 
     async def close_pull(self, owner: str, repo: str, number: int) -> None:
         if self.down:

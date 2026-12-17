@@ -5,6 +5,7 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.application.assistants.actions.table import (
     agent_types,
     limits_for,
@@ -466,7 +467,7 @@ def _token(where: str, entry: dict[str, object], run_command: bool) -> str:
 
 
 def _trackers(raw: object, run_command: bool) -> dict[str, TrackerSettings]:
-    """`[[trackers]]`: the Plane and GitHub hosts that Meridian files tickets in."""
+    """`[[trackers]]`: the hosts that Meridian files tickets in."""
     if raw is None:
         return {}
     if not isinstance(raw, list) or not all(isinstance(e, dict) for e in raw):
@@ -481,23 +482,18 @@ def _trackers(raw: object, run_command: bool) -> dict[str, TrackerSettings]:
         host = host.strip().lower()
         where = f"[[trackers]] {host}"
         kind = entry.get("kind")
-        if kind not in ("plane", "github"):
-            raise ConfigError(f"{where} kind: plane or github is required")
+        system = TICKET_SYSTEMS.get(kind) if isinstance(kind, str) else None
+        if system is None:
+            raise ConfigError(f"{where} kind: {' or '.join(TICKET_SYSTEMS)} is required")
         if host in trackers:
             raise ConfigError(f"{where}: the host is listed twice")
         api_url = entry.get("api_url")
         if api_url is None:
-            api_url = (
-                "https://api.github.com"
-                if kind == "github"
-                else "https://api.plane.so"
-                if host == "app.plane.so"
-                else f"https://{host}"
-            )
+            api_url = system.api_url(host)
         elif not isinstance(api_url, str) or not api_url.startswith("https://"):
             raise ConfigError(f"{where} api_url: a link that starts with https:// is required")
         trackers[host] = TrackerSettings(
-            host, kind, api_url.rstrip("/"), _token(where, entry, run_command)
+            host, system, api_url.rstrip("/"), _token(where, entry, run_command)
         )
     return trackers
 
