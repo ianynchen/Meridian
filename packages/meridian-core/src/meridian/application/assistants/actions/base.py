@@ -150,7 +150,7 @@ class WritingAction(Action):
 
     async def refusal(self, start: StartContext) -> str | None:
         """May the action start on this document now? None: yes; else the reason, which the
-        owner reads as the answer to the button. Called first at a start, before anything is
+        owner reads as the answer to the button. Called first at a start, before the run is
         stored. When more than one reason holds, give the one that the owner must act on
         first. Not for this step: a document with no revision (`start.structured` is empty
         then) and one that another run works on; the start refuses both after the two steps."""

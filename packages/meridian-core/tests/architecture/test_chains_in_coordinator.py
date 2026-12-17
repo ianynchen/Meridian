@@ -49,8 +49,8 @@ def chain_reports(source: str, *, route: bool = False) -> list[str]:
             for inner in ast.walk(node):
                 name = _called_name(inner)
                 # `start_run` is the primitive that creates one run, `start_child` makes a
-                # document and `start_note` a text, not a run; none is a chain. A `start_*` (or `prepare_*`) may
-                # await its own `_start_*` helper.
+                # document and `start_note` a text, not a run; none is a chain. A `start_*` (or
+                # `prepare_*`) may await its own `_start_*` helper.
                 if (
                     isinstance(inner, ast.Call)
                     and name
