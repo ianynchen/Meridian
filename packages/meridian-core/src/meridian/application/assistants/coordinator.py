@@ -331,7 +331,7 @@ class RunCoordinator:
         requests = await service.review_requests(document_id)
         runs = await service.runs_for(document_id)
         if all(r.completed_at is not None for r in requests) or any(
-            r.verb == "review" and r.started_at > fix.started_at for r in runs
+            r.is_a("review") and r.started_at > fix.started_at for r in runs
         ):
             return None
         return await self.start_review(document_id)

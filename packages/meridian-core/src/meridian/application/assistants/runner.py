@@ -256,7 +256,7 @@ def consistency_due(
     return (
         latest is not None
         and bool(changed or parent_changed)
-        and not any(r.verb == "consistency" and r.started_at > latest.started_at for r in runs)
+        and not any(r.is_a("consistency") and r.started_at > latest.started_at for r in runs)
     )
 
 
@@ -1056,7 +1056,7 @@ class DraftRunner:
                 (
                     r
                     for r in runs
-                    if r.verb == "builder"
+                    if r.is_a("builder")
                     and r.state == "succeeded"
                     and r.base_revision_id == latest.id
                 ),

@@ -792,7 +792,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         """The integration plan's review of all plans, its findings with their homes."""
         status = await service.system_review_status(integration.id)
         runs = await service.runs_for(integration.id)
-        running = any(r.verb == "system-review" and r.state == "running" for r in runs)
+        running = any(r.is_a("system-review") and r.state == "running" for r in runs)
         component = {doc.id: c for c, pair in view.rows.items() for doc in pair if doc is not None}
 
         def named(doc: DocumentRow) -> str:

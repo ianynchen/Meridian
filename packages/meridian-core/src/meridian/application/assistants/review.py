@@ -352,7 +352,7 @@ def _latest_full(runs: Sequence[RunRow]) -> RunRow | None:
     fulls = [
         r
         for r in runs
-        if r.verb == "review"
+        if r.is_a("review")
         and r.state == "succeeded"
         and (r.usage or {}).get("review_scope", "full") == "full"
     ]

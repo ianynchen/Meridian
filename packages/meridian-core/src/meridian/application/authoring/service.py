@@ -799,7 +799,7 @@ class AuthoringService:
         DEC-0020). As `accept_suggestion`, saved by the engine. Raises `ValueError` for a
         suggestion of any other run, else as `accept_suggestion`."""
         suggestion = await self.get_suggestion(suggestion_id)
-        if (await self.get_run(suggestion.run_id)).verb != FIX_VERB:
+        if not (await self.get_run(suggestion.run_id)).is_a(FIX_VERB):
             raise ValueError(f"only the suggestion of a {FIX_VERB} run is applied with no Accept")
         return await self._accept(suggestion_id, engine())
 
@@ -2192,7 +2192,7 @@ class AuthoringService:
         succeeded run, a failed run newer than it, and the documents whose latest revision is
         not the one that run read. Raises `DocumentNotFound`."""
         plan = await self._document(integration_plan_id)
-        runs = [r for r in await self._store.runs_for(plan.id) if r.verb == SYSTEM_REVIEW_VERB]
+        runs = [r for r in await self._store.runs_for(plan.id) if r.is_a(SYSTEM_REVIEW_VERB)]
         last = next((r for r in runs if r.state == "succeeded"), None)
         newer = runs[: runs.index(last)] if last is not None else runs
         failed = next((r for r in newer if r.state == "failed"), None)
@@ -2924,7 +2924,7 @@ class AuthoringService:
         ):
             raise ValueError("Only a document with a Research section has research")
         run = await self._store.get_run(run_id)
-        if (run.document_id, run.verb, run.state) != (document_id, RESEARCH_VERB, "running"):
+        if not run.is_a(RESEARCH_VERB) or (run.document_id, run.state) != (document_id, "running"):
             raise ValueError(f"run {run_id} is not a running research run of the document")
         latest = await self._store.latest_revision(document_id)
         content = self.research_base(doc, latest)
@@ -3051,7 +3051,7 @@ class AuthoringService:
         (`skip_research`), or the rule's reason of each subject and the engine
         (`skip_by_rule`). None when the newest research run did research, or there is none."""
         for run in await self._store.runs_for(document_id):  # newest first
-            if run.verb != RESEARCH_VERB or run.state != "succeeded":
+            if not run.is_a(RESEARCH_VERB) or run.state != "succeeded":
                 continue
             record = (run.usage or {}).get("research")
             if not isinstance(record, dict):
@@ -3085,7 +3085,7 @@ class AuthoringService:
         claim in the Research section and no skip before any revision), else None. Its
         sources are read back with no repeat, sorted."""
         check = next(
-            (r for r in await self._store.runs_for(document_id) if r.verb == RESEARCH_SKIP_VERB),
+            (r for r in await self._store.runs_for(document_id) if r.is_a(RESEARCH_SKIP_VERB)),
             None,
         )
         if check is None:
