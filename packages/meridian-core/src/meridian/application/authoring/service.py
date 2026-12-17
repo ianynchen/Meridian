@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from binnacle_core import Actor
 from pydantic import BaseModel, ConfigDict
 
+from meridian.application.authoring.reads import DocumentReads, _component_names
 from meridian.application.authoring.render import (
     Place,
     quotable_places,
@@ -37,14 +38,13 @@ from meridian.application.docmodel.dependencies import (
     check_across_components,
 )
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
-from meridian.application.docmodel.placement import Placement, check_systems, placement
+from meridian.application.docmodel.placement import check_systems, placement
 from meridian.application.docmodel.queue import (
     INTEGRATION,
     TIERS,
     Direction,
     Entry,
     MoveRefused,
-    Status,
     Waiting,
     build_queue,
     move,
@@ -54,7 +54,6 @@ from meridian.application.docmodel.work_orders import with_ids
 from meridian.application.identity import agent, engine, operator
 from meridian.application.ports import (
     ChildExists,
-    DocumentNotFound,
     DocumentRow,
     DocumentStore,
     EvidenceCheck,
@@ -313,17 +312,6 @@ class GateStatus:
 
 
 @dataclass(frozen=True)
-class DocumentView:
-    """A document and what is pending on it (spec §7): the row (with derived state), the
-    latest revision, the live proposal, and the open threads."""
-
-    document: DocumentRow
-    latest_revision: RevisionRow | None
-    live_proposal: ProposalRow | None
-    open_threads: tuple[ThreadRow, ...]
-
-
-@dataclass(frozen=True)
 class ResearchCheck:
     """The newest research-skip check of a document whose research step waits (research-skip
     spec): its run, the run's state, the verdicts (`subject`, `verdict`, `reason`; none unless
@@ -377,36 +365,6 @@ class QueueView:
     integration: str | None
     notices: tuple[str, ...]
     notes: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class _QueueSources:
-    """What a queue is built from now: the TDD's latest ratification, each component's
-    low-level TDD at its latest ratification, the plan id and revision of each ratified plan,
-    and each component's status and name, in the TDD's order; the integration plan's id (None:
-    there is none) and its revision while it is ratified."""
-
-    tdd: RatificationRow | None
-    low_level: Mapping[str, RatificationRow]
-    plans: Mapping[str, tuple[UUID, UUID]]
-    status: Mapping[str, Status]
-    names: Mapping[str, str]
-    integration_id: UUID | None
-    integration: tuple[UUID, UUID] | None
-
-    def json(self) -> Json:
-        """The `sources` stored with the queue: what a read compares, and the status."""
-        return {
-            "tdd": None if self.tdd is None else str(self.tdd.revision_id),
-            "low_level": {c: str(r.revision_id) for c, r in self.low_level.items()},
-            "status": dict(self.status),
-            "integration_plan": None
-            if self.integration_id is None
-            else {
-                "id": str(self.integration_id),
-                "revision": None if self.integration is None else str(self.integration[1]),
-            },
-        }
 
 
 @dataclass(frozen=True)
@@ -475,14 +433,14 @@ class _ReviewOutput(BaseModel):
     judgements: tuple[_Judgement, ...]
 
 
-class AuthoringService:
+class AuthoringService(DocumentReads):
     """Create documents, take the agent's proposals, comments and review items, and take
     the operator's saves, comments and item settlements. Agents propose, comment and raise
     items, and nothing else (a reply is commenting): every other act, creating a document
     included, is human-only (spec §7)."""
 
     def __init__(self, store: DocumentStore, declaration: Declaration) -> None:
-        self._store = store
+        super().__init__(store)
         self._declaration = declaration
         self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
         self._system_repos: SystemRepos | None = None
@@ -1469,16 +1427,6 @@ class AuthoringService:
         plan), oldest first."""
         return await self._store.children_of(document_id)
 
-    async def component_children(self, tdd_id: UUID) -> list[DocumentRow]:
-        """The TDD's low-level TDDs (its children without the integration plan), oldest
-        first."""
-        return [c for c in await self._store.children_of(tdd_id) if c.doc_type == "low-level-tdd"]
-
-    async def integration_plan_of(self, tdd_id: UUID) -> DocumentRow | None:
-        """The TDD's integration plan, or None."""
-        children = await self._store.children_of(tdd_id)
-        return next((c for c in children if c.doc_type == "integration-plan"), None)
-
     async def unclaimed(self, document_id: UUID) -> list[str]:
         """The ids of the latest revision's items in each section that a `claims` field of
         the child type targets, minus every id that a `claims` field names in the latest
@@ -1817,17 +1765,9 @@ class AuthoringService:
         ratified = await self._store.ratifications(doc.parent_id)
         return ratified[-1] if ratified else None
 
-    async def _ratified(self, ratification: RatificationRow | None) -> StoredContent | None:
-        """The content of the revision `ratification` covers."""
-        if ratification is None:
-            return None
-        row = await self._store.get_revision(ratification.revision_id)
-        assert row is not None  # a ratification names a revision
-        return StoredContent.model_validate(row.content)
-
     async def _parent(self, doc: DocumentRow) -> StoredContent | None:
         """What the document reads of its parent: its latest ratified revision."""
-        return await self._ratified(await self._parent_ratification(doc))
+        return await self.ratified_content(await self._parent_ratification(doc))
 
     async def _ancestors(self, doc: DocumentRow) -> dict[str, StoredContent]:
         """What the document reads of its ancestors, by type id, parent first: the parent's
@@ -1837,7 +1777,7 @@ class AuthoringService:
         ratification = await self._parent_ratification(doc)
         while ratification is not None and doc.parent_id is not None:
             doc = await self._document(doc.parent_id)
-            if (content := await self._ratified(ratification)) is None:
+            if (content := await self.ratified_content(ratification)) is None:
                 break
             found[doc.doc_type] = content
             pinned = ratification.parent_ratification_id
@@ -1908,11 +1848,11 @@ class AuthoringService:
         its wave when the move rules still allow it (the result's `notes` say which did not).
         Human-only. Raises `ValueError` ("not a TDD"), `QueueCycle` (nothing is stored)."""
         _require_human(actor, "build the work queue")
-        await self._tdd(tdd_id)
-        sources = await self._queue_sources(tdd_id)
-        tdd = await self._ratified(sources.tdd)
+        await self.tdd(tdd_id)
+        sources = await self.queue_sources(tdd_id)
+        tdd = await self.ratified_content(sources.tdd)
         structured = {} if tdd is None else tdd.structured
-        parts = await self._sourced_parts(sources)
+        parts = await self.sourced_parts(sources)
         stored = await self._store.queue(tdd_id)
         plans = dict(sources.plans)
         integration = None
@@ -1937,41 +1877,12 @@ class AuthoringService:
         )
         return await self._queue_view(row, tuple(notes))
 
-    async def ratified_parts(self, tdd_id: UUID) -> tuple[list[ComponentDocs], dict[str, str]]:
-        """What the work queue reads now (`_queue_sources`): each component's low-level TDD at
-        its latest ratification and its plan only while it is ratified, and the component
-        names, in the TDD's order. Raises `DocumentNotFound`."""
-        sources = await self._queue_sources(tdd_id)
-        return await self._sourced_parts(sources), dict(sources.names)
-
-    async def _sourced_parts(self, sources: _QueueSources) -> list[ComponentDocs]:
-        """The structured content of the revisions `sources` names, per component."""
-        parts = []
-        for component, ratification in sources.low_level.items():
-            low = await self.stored_revision(ratification.revision_id)
-            plan = sources.plans.get(component)
-            parts.append(
-                ComponentDocs(
-                    component,
-                    low.structured,
-                    None if plan is None else (await self.stored_revision(plan[1])).structured,
-                )
-            )
-        return parts
-
     async def queue_view(self, tdd_id: UUID) -> QueueView | None:
         """The TDD's stored work queue with the out-of-date notices, or None before a build.
         Raises `ValueError` ("not a TDD")."""
-        await self._tdd(tdd_id)
+        await self.tdd(tdd_id)
         row = await self._store.queue(tdd_id)
         return None if row is None else await self._queue_view(row)
-
-    async def queue_preview(self, tdd_id: UUID) -> tuple[Mapping[str, Status], Mapping[str, str]]:
-        """What a build would read now: each component's status and name, in the TDD's order,
-        from the TDD's latest ratified revision. Raises `ValueError` ("not a TDD")."""
-        await self._tdd(tdd_id)
-        sources = await self._queue_sources(tdd_id)
-        return sources.status, sources.names
 
     async def move_queue_entry(
         self, tdd_id: UUID, plan_id: UUID, work_order: str, direction: str
@@ -2014,7 +1925,7 @@ class AuthoringService:
         self, tdd_id: UUID, plan_id: UUID, work_order: str
     ) -> tuple[QueueRow, QueueEntryRow]:
         """The TDD's stored queue and its entry of the work order. Raises `MoveRefused`."""
-        await self._tdd(tdd_id)
+        await self.tdd(tdd_id)
         row = await self._store.queue(tdd_id)
         key = (plan_id, work_order)
         found = (r for r in (row.entries if row else ()) if (r.plan_id, r.work_order) == key)
@@ -2032,57 +1943,9 @@ class AuthoringService:
             raise MoveRefused("The queue was rebuilt. Reload the page.") from None
         return await self._queue_view(saved)
 
-    async def _tdd(self, tdd_id: UUID) -> DocumentRow:
-        doc = await self._document(tdd_id)
-        if doc.doc_type != "tdd":
-            raise ValueError("not a TDD")
-        return doc
-
-    async def _queue_sources(self, tdd_id: UUID) -> _QueueSources:
-        """What the TDD's queue is built from now: the components of the TDD's latest ratified
-        revision (a low-level TDD of a component no longer in it is left out). A low-level TDD
-        counts at its latest ratification, as a child reads its parent; a plan only while it is
-        ratified (one back to draft is not ratified)."""
-        tdd, names = await self._tdd_components(tdd_id)
-        lows = {d.component: d for d in await self.component_children(tdd_id) if d.component}
-        status: dict[str, Status] = {}
-        low_level: dict[str, RatificationRow] = {}
-        plans: dict[str, tuple[UUID, UUID]] = {}
-        for c in names:
-            low = lows.get(c)
-            ratification = None if low is None else await self.latest_ratification(low.id)
-            if low is None or ratification is None:
-                status[c] = "no-low-level" if low is None else "low-level-not-ratified"
-                continue
-            low_level[c] = ratification
-            plan = next(iter(await self._store.children_of(low.id)), None)
-            ratified = await self.latest_ratification(plan.id) if plan else None
-            if plan is None:
-                status[c] = "no-plan"
-            elif plan.state != "ratified" or ratified is None:
-                status[c] = "plan-not-ratified"
-            else:
-                status[c] = "queued"
-                plans[c] = (plan.id, ratified.revision_id)
-        doc = await self.integration_plan_of(tdd_id)
-        ratified = await self.latest_ratification(doc.id) if doc else None
-        integration = None
-        if doc is not None and doc.state == "ratified" and ratified is not None:
-            integration = (doc.id, ratified.revision_id)
-        return _QueueSources(
-            tdd, low_level, plans, status, names, None if doc is None else doc.id, integration
-        )
-
-    async def _tdd_components(self, tdd_id: UUID) -> tuple[RatificationRow | None, dict[str, str]]:
-        """The TDD's latest ratification and the component id -> name of its revision: the
-        components that the work queue and the review of all plans read."""
-        tdd = await self.latest_ratification(tdd_id)
-        content = await self._ratified(tdd)
-        return tdd, _component_names({} if content is None else content.structured)
-
     async def _queue_view(self, row: QueueRow, notes: tuple[str, ...] = ()) -> QueueView:
         """`row` as a view, with a notice for each document that changed after the build."""
-        built, now = row.sources, await self._queue_sources(row.tdd_id)
+        built, now = row.sources, await self.queue_sources(row.tdd_id)
         current = now.json()
         tdd = None if built["tdd"] is None else await self.stored_revision(UUID(built["tdd"]))
         names = _component_names({} if tdd is None else tdd.structured)
@@ -2158,7 +2021,7 @@ class AuthoringService:
     async def _tdd_documents(self, tdd_id: UUID) -> list[DocumentRow]:
         """The TDD, then each child (a low-level TDD with its plan, the integration plan),
         oldest first: what the review of all plans reads. A low-level TDD of a component that
-        the TDD's latest ratified revision no longer has is left out, as in `_queue_sources`."""
+        the TDD's latest ratified revision no longer has is left out, as in `queue_sources`."""
         found = [await self._document(tdd_id)]
         _, names = await self._tdd_components(tdd_id)
         for child in await self._store.children_of(tdd_id):
@@ -2755,42 +2618,6 @@ class AuthoringService:
         outside this store). Raises `ValueError` (not running on the document)."""
         await self._store.succeed_run(run_id, document_id, attempts, usage)
 
-    async def latest_ratification(self, document_id: UUID) -> RatificationRow | None:
-        """The document's latest ratification, or None. Raises `DocumentNotFound`."""
-        await self._document(document_id)
-        ratified = await self._store.ratifications(document_id)
-        return ratified[-1] if ratified else None
-
-    async def ratified_revision(self, document_id: UUID) -> RevisionRow | None:
-        """The revision of the document's latest ratification, or None. Raises
-        `DocumentNotFound`."""
-        ratification = await self.latest_ratification(document_id)
-        return (
-            None
-            if ratification is None
-            else await self._store.get_revision(ratification.revision_id)
-        )
-
-    async def ratified_placement(self, tdd_id: UUID) -> Placement:
-        """The system and components of the TDD's latest ratified revision (none before one)."""
-        ratification = await self.latest_ratification(tdd_id)
-        row = (
-            None
-            if ratification is None
-            else await self._store.get_revision(ratification.revision_id)
-        )
-        if row is None:
-            return Placement(None, [])
-        content = StoredContent.model_validate(row.content).as_document_content()
-        return placement(load_declaration(row.declaration_version), content)
-
-    async def stored_revision(self, revision_id: UUID) -> StoredContent:
-        """The content of revision `revision_id`. Raises `LookupError` for an unknown one."""
-        row = await self._store.get_revision(revision_id)
-        if row is None:
-            raise LookupError(f"no revision {revision_id}")
-        return StoredContent.model_validate(row.content)
-
     async def revision_block_hashes(self, document_id: UUID) -> list[tuple[int, dict[str, str]]]:
         """(seq, block hashes) of each revision of the document, oldest first: the one read
         of the review loop for "which blocks changed in which revision" (`block_hashes`)."""
@@ -3313,16 +3140,6 @@ class AuthoringService:
     async def latest_evidence_checks(self, document_id: UUID) -> list[EvidenceCheck]:
         """The evidence rows of the document's latest succeeded review run ([] for none)."""
         return await self._store.latest_evidence_checks(document_id)
-
-    async def document_view(self, document_id: UUID) -> DocumentView:
-        """The document with its derived state, latest revision, live proposal and open
-        threads. Raises `DocumentNotFound`."""
-        return DocumentView(
-            document=await self._document(document_id),
-            latest_revision=await self._store.latest_revision(document_id),
-            live_proposal=await self._store.live_proposal(document_id),
-            open_threads=tuple(await self._store.open_threads(document_id)),
-        )
 
     async def latest_and_open_threads(
         self, document_id: UUID
@@ -3933,12 +3750,6 @@ class AuthoringService:
         if thread is None:
             raise ThreadNotFound(str(thread_id))
         return thread
-
-    async def _document(self, document_id: UUID) -> DocumentRow:
-        doc = await self._store.get_document(document_id)
-        if doc is None:
-            raise DocumentNotFound(str(document_id))
-        return doc
 
     async def _propose(
         self,
@@ -4641,15 +4452,6 @@ def _names(ancestors: Mapping[str, StoredContent]) -> dict[str, str]:
     `ratified_parts` reads too; {} without a TDD."""
     tdd = ancestors.get("tdd")
     return {} if tdd is None else _component_names(tdd.structured)
-
-
-def _component_names(tdd: Mapping[str, Sequence[object]]) -> dict[str, str]:
-    """The TDD's component id -> name, in the TDD's order."""
-    return {
-        str(c["id"]): str(c.get("name", ""))
-        for c in tdd.get("components", ())
-        if isinstance(c, Mapping)
-    }
 
 
 def _queue_entry(row: QueueEntryRow) -> Entry:
