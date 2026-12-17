@@ -159,7 +159,7 @@ driver and no module. The **architectural test framework is import-linter**
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 | no private name across packages | no module imports a name with a leading underscore from another layer, or from another package of `meridian.application` or `meridian.adapters` (an AST test) |
 | no decision on the name of an action | no Python code outside `assistants/actions/` compares a run's `verb` or an `action` with the name of an action, or looks a value up by it; a question about a past run uses `RunRow.is_a` (an AST test, DEC-0028) |
-| no question which ticket system is used | no Python code outside `adapters/integrations/ticket_systems.py` compares with a system's `kind`, looks a value up by it in a table of its own, or tests if a text starts with a system's name; no text literal of the portal is a `kind` or starts with a system's name (§5.5, an AST test and a text test) |
+| no question which ticket system is used | no Python code outside `adapters/integrations/ticket_systems.py` compares with a system's `kind`, looks a value up by it in a table of its own, tests a text for a system's name, or imports an adapter; no text literal of the portal is a `kind` or starts with a system's name (§5.5, an AST test and a text test) |
 
 A second architecture test asserts the **schema boundary** (DEC-0004 rule 1,
 as amended by `FLEET-0001`): no SQL text in the repository references both of
@@ -527,7 +527,8 @@ of a target, and `code_hosts` gives the pull request adapter of each host that h
 a host and a `place`, the rest of the stored text (`github.com/acme/orders`); only the adapter of
 the system splits the place. A new system is its adapter and one entry. No other code asks which
 system is used: an architecture test checks this, and a made-up system in the tests works from its
-entry alone.
+entry alone. Some code and prompts of the development stage know only GitHub's CI files, `gh` and
+domains; another system with pull requests needs a decision on them first (MERIDIAN-146).
 
 `ticket_link` (migration 0036; FR-4.1d): one row for each work order and target, keyed by
 `dedupe_key`. The row is written `pending` **before** the call and set `made` (or `failed`

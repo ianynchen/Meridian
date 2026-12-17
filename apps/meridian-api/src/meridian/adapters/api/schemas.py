@@ -780,7 +780,7 @@ class WaveTicketOut(BaseModel):
     component: str
     work_order: str
     title: str
-    target: str  # "GitHub acme/orders", "Plane <project id>"
+    target: str  # "GitHub acme/orders", "Plane BILL"
     state: Literal["pending", "made", "failed", "moved"] | None
     number: str | None
     url: str | None

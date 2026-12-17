@@ -2,8 +2,8 @@
 
 What one system does in its own way is in its entry (`adapters/integrations/ticket_systems.py`),
 so a new system needs its adapter and one entry. A comparison with a system's `kind`, a look-up by
-it, or a test of a name that the page shows ("GitHub acme/orders"), outside the entries, is such
-a question.
+it, a test of a name that the page shows ("GitHub acme/orders"), or an import of an adapter,
+outside the entries, is such a question.
 
 The Python check is an AST walk, so a word in a docstring or a comment cannot trip it. The portal
 check reads the text literals of the TypeScript files without their comments.
@@ -39,6 +39,15 @@ WEB_CHECKED = sorted(
 #: The first word of a place's name on the page: "GitHub ", "Plane ".
 NAMES = tuple(f"{s.place_name('a/b', None).split()[0]} " for s in TICKET_SYSTEMS.values())
 
+#: The adapters, as `module.Class`, and their modules: only the entries import them.
+ADAPTERS = frozenset(
+    name
+    for s in TICKET_SYSTEMS.values()
+    for make in (s.tracker, s.code_host)
+    if isinstance(make, type)
+    for name in (make.__module__, f"{make.__module__}.{make.__qualname__}")
+)
+
 #: What holds a ticket system or its kind.
 HOLDERS = frozenset({"system", "tracker", "target", "settings"})
 
@@ -71,10 +80,10 @@ def _names_a_system(node: ast.AST, named: frozenset[str] = frozenset()) -> bool:
 
 
 def _collections(tree: ast.Module) -> frozenset[str]:
-    """The module's own names for a value that holds a kind."""
+    """The names in the module for a value that holds a kind."""
     return frozenset(
         _called(target)
-        for node in tree.body
+        for node in ast.walk(tree)
         if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None
         for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
         if _names_a_system(node.value)
@@ -97,19 +106,32 @@ def _looks_up(node: ast.AST, named: frozenset[str]) -> bool:
     return _names_a_system(table, named) or _names_a_system(key, named) or _asks_the_kind(key)
 
 
+def _holds_a_name(node: ast.AST) -> bool:
+    """Whether an expression holds a text that is or begins with the name of a system."""
+    return any(
+        isinstance(inner, ast.Constant)
+        and isinstance(inner.value, str)
+        and f"{inner.value} ".startswith(NAMES)
+        for inner in ast.walk(node)
+    )
+
+
 def _reads_the_name(node: ast.AST) -> bool:
     """`target.startswith("GitHub ")`, also with a tuple of texts."""
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "startswith"
-        and any(
-            isinstance(inner, ast.Constant)
-            and isinstance(inner.value, str)
-            and inner.value.startswith(NAMES)
-            for arg in node.args
-            for inner in ast.walk(arg)
-        )
+        and any(_holds_a_name(arg) for arg in node.args)
+    )
+
+
+def _imports_an_adapter(node: ast.AST) -> bool:
+    """`from meridian.adapters.integrations.github import GitHubTracker`, in each form."""
+    if isinstance(node, ast.Import):
+        return any(alias.name in ADAPTERS for alias in node.names)
+    return isinstance(node, ast.ImportFrom) and any(
+        f"{node.module}.{alias.name}" in ADAPTERS for alias in node.names
     )
 
 
@@ -123,7 +145,8 @@ def kind_reports(source: str) -> list[str]:
             sides = [node.left, *node.comparators]
             for op, left, right in zip(node.ops, sides, sides[1:], strict=False):
                 if isinstance(op, ast.Eq | ast.NotEq | ast.In | ast.NotIn) and any(
-                    _asks_the_kind(side) or _names_a_system(side, named) for side in (left, right)
+                    _asks_the_kind(side) or _names_a_system(side, named) or _holds_a_name(side)
+                    for side in (left, right)
                 ):
                     lines.add(node.lineno)
         elif isinstance(node, ast.Match):
@@ -132,19 +155,23 @@ def kind_reports(source: str) -> list[str]:
             else:
                 cases = [c.pattern for c in node.cases]
                 lines |= {p.lineno for p in cases if _names_a_system(p, named)}
-        elif _looks_up(node, named) or _reads_the_name(node):
+        elif _looks_up(node, named) or _reads_the_name(node) or _imports_an_adapter(node):
             lines.add(node.lineno)
     text = source.splitlines()
     return [f"{line}: {text[line - 1].strip()}" for line in sorted(lines)]
 
 
-_COMMENT = re.compile(r"/\*.*?\*/|(?<!:)//[^\n]*", re.DOTALL)  # not the "//" of a URL
+#: A text literal in one line (group 1, kept: it can hold "/*" or "//"), or a comment.
+_COMMENT = re.compile(
+    r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`)|/\*.*?\*/|//[^\n]*""",
+    re.DOTALL,
+)
 _LITERAL = re.compile(rf"""["'`](?:{"|".join(NAMES)})|(["'`])(?:{"|".join(TICKET_SYSTEMS)})\1""")
 
 
 def web_reports(source: str) -> list[str]:
     """Each line of a portal file with a text literal that names a ticket system."""
-    bare = _COMMENT.sub(lambda m: "\n" * m[0].count("\n"), source)
+    bare = _COMMENT.sub(lambda m: m[1] or "\n" * m[0].count("\n"), source)
     return [
         f"{n}: {line.strip()}"
         for n, line in enumerate(bare.splitlines(), 1)
@@ -153,6 +180,7 @@ def web_reports(source: str) -> list[str]:
 
 
 def test_no_product_code_asks_which_ticket_system_is_used() -> None:
+    assert len(ADAPTERS) == 6  # three adapters: a class each, so the import check sees them
     assert any(path.name == "readiness.py" for path in CHECKED)  # the paths are right
     assert any(path.name == "serve.py" for path in CHECKED)
     found = {
@@ -198,6 +226,12 @@ def test_the_portal_does_not_ask_which_ticket_system_is_used() -> None:
         "if self._tracker.kind != other: ...",
         'if t.target.startswith("GitHub "): ...',
         'if name.startswith(("GitHub ", "Plane ")): ...',
+        'if "GitHub " in ticket.target: ...',
+        'if t.target.split()[0] == "GitHub": ...',
+        'def f(kind):\n    links = {"github": 1}\n    return links[kind]',
+        "from meridian.adapters.integrations.github import GitHubTracker",
+        "from meridian.adapters.integrations import plane",
+        "import meridian.adapters.integrations.github_pulls",
     ],
 )
 def test_the_checker_reports_a_question_about_the_system(source: str) -> None:
@@ -214,6 +248,8 @@ def test_the_checker_reports_a_question_about_the_system(source: str) -> None:
         'if url.startswith("git@"): ...',
         "system = TICKET_SYSTEMS.get(kind)",
         "if host in trackers: ...",
+        "from meridian.adapters.integrations.ticket_systems import tracker_factory",
+        "from meridian.adapters.integrations.github import API_VERSION",
         'match section.kind:\n    case "list": ...',
         '"""Asks `tracker.kind == "github"`."""  # kind == "github"',
     ],
@@ -230,6 +266,7 @@ def test_the_checker_permits_what_is_no_question_about_the_system(source: str) -
         "const name = `Plane ${t.number}`;",
         "const help = 'GitHub issues';",
         'const url = "https://x"; const kind = "github";',
+        'const types = "image/*"; const kind = "github"; const end = "*/";',
     ],
 )
 def test_the_portal_checker_reports_a_literal_of_a_system(source: str) -> None:
@@ -245,6 +282,7 @@ def test_the_portal_checker_reports_a_literal_of_a_system(source: str) -> None:
         'const path = ".github/workflows";',
         'const text = "Merge on GitHub";',
         'const word = "planes";',
+        """const a = 1; // don't use "github"\nconst b = 'x';""",
     ],
 )
 def test_the_portal_checker_permits_other_text(source: str) -> None:

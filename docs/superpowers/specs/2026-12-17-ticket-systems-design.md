@@ -101,8 +101,10 @@ All other texts stay the same.
 - The pull request adapter takes one owner and one repo name, and `repo_path` refuses a nested group.
   MERIDIAN-146 decides this for GitLab, with a real GitLab to test against.
 - The port `CodeHost` speaks of CI runs and jobs as GitHub has them. MERIDIAN-146 maps them.
-- Some names stay, because they do not ask which ticket system is used: `.github/workflows` in the
-  scan of a repo's check command, and the domains that a coding run may reach.
+- Some code and prompts know only GitHub, but ask no kind: `.github/workflows` in the scan of a
+  repo's check command, in the "weakened-check" finding and in the prompts; the refusal of `gh` in a
+  coding run; and the domains that a run may reach. They need a decision before another system gives
+  pull requests. MERIDIAN-146 has the list.
 
 ## Documents
 

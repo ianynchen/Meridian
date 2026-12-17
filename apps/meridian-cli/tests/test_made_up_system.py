@@ -78,6 +78,8 @@ async def test_a_made_up_system_works_from_its_entry_alone(
         assert deps.systems is not None and deps.tickets is not None
         link = f"https://{HOST}/{PLACE}/board"
         assert (await deps.systems.create_system("Shop", link)).issues_url == link
+        with pytest.raises(ValueError, match="^A Desk link looks like https://desk.example/"):
+            await deps.systems.create_system("Other", f"https://{HOST}/x")
 
         target = IssuesTarget(HOST, PLACE)
         tracker = deps.tickets._tracker_for(target)
