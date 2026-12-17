@@ -1,0 +1,435 @@
+# The scope of this review
+
+`full`: this is a full review. Read the whole document.
+
+Else this is a narrow re-check, and here is the JSON list of the blocks that changed since
+the latest full review, by item id (a block with no item id by its block id). The document
+then shows in full the changed blocks, the blocks next to them in the ref graph and the
+blocks of the open items. Each other block is one outline line. Read it with `read_items`
+when you need its full text. The items part holds only the open items and the items on
+the blocks in full. Example: `["RISK-SHOP-04"]` means that only RISK-SHOP-04 changed.
+
+full
+
+# The document
+
+Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id.
+
+<!-- mdid:<hex-1> -->
+# Web
+
+<!-- mdid:<hex-2> -->
+## Parent low-level TDD link
+
+<!-- mdid:<hex-3> -->
+- low_level_tdd: <id-1>
+
+<!-- mdid:<hex-4> -->
+## Plan Summary
+
+<!-- mdid:<hex-5> -->
+## Clarifications
+
+<!-- mdid:<hex-6> -->
+## Work Orders
+
+
+# The parent document
+
+When this document has a parent, here is the parent's latest ratified revision, with
+its block markers. Read it; do not change it. Name its items by their ids and its
+passages by their block ids. When the parent has a parent of its own, that document
+follows under its own heading.
+
+<!-- mdid:<hex-7> -->
+# Web
+
+<!-- mdid:<hex-8> -->
+## Parent TDD link
+
+<!-- mdid:<hex-9> -->
+- tdd: <id-2>; component: COMP-ACME-03; repo: web
+
+<!-- mdid:<hex-10> -->
+## Design Summary
+
+<!-- mdid:<hex-11> -->
+- summary: It serves.
+
+<!-- mdid:<hex-12> -->
+## Internal Structure
+
+<!-- mdid:<hex-13> -->
+## Contracts (detail)
+
+<!-- mdid:<hex-14> -->
+## Data Model
+
+<!-- mdid:<hex-15> -->
+## Error Handling
+
+<!-- mdid:<hex-16> -->
+## Flows
+
+<!-- mdid:<hex-17> -->
+- id: LF-ACME3-01; name: serve; inputs: request
+  - step: s1; actor: Api; action: serves; uses: request
+  - name: served; kind: success; after: s1; writes: nothing; returns: the page
+
+<!-- mdid:<hex-18> -->
+## Integration Scenarios
+
+<!-- mdid:<hex-19> -->
+- id: IS-ACME3-01; name: Serves.; kind: positive; given: G.; input: I.; expected: E.; contracts: ; errors: 
+
+<!-- mdid:<hex-20> -->
+## Design Decisions
+
+<!-- mdid:<hex-21> -->
+## NFR Conformance
+
+<!-- mdid:<hex-22> -->
+## Risks
+
+<!-- mdid:<hex-23> -->
+## Open Questions
+
+<!-- mdid:<hex-24> -->
+## Clarifications
+
+<!-- mdid:<hex-25> -->
+## Architecture Delta
+
+
+## The TDD, the parent's parent
+
+<!-- mdid:<hex-26> -->
+# Acme
+
+<!-- mdid:<hex-27> -->
+## Parent FRD link
+
+<!-- mdid:<hex-28> -->
+- frd: <id-3>
+
+<!-- mdid:<hex-29> -->
+## Solution Options
+
+<!-- mdid:<hex-30> -->
+- id: OPT-ACME-01; name: A; summary: S.; components: C.; decisions: D.; nfr_fit: F.; risks: R.; current_cost: None.; state: chosen
+
+<!-- mdid:<hex-31> -->
+- id: OPT-ACME-02; name: B; summary: S.; components: C.; decisions: D.; nfr_fit: F.; risks: R.; current_cost: None.; state: rejected; why_rejected: Slower.
+
+<!-- mdid:<hex-32> -->
+## Design Summary
+
+<!-- mdid:<hex-33> -->
+- summary: One service.; realizes: REQ-ACME-001, REQ-ACME-002; system: Shop
+
+<!-- mdid:<hex-34> -->
+## Current Architecture
+
+<!-- mdid:<hex-35> -->
+## Research
+
+<!-- mdid:<hex-36> -->
+## New & Changed Components
+
+<!-- mdid:<hex-37> -->
+- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; repo: api
+
+<!-- mdid:<hex-38> -->
+- id: COMP-ACME-02; name: Store; op: add; responsibility: Does.; repo: store
+
+<!-- mdid:<hex-39> -->
+- id: COMP-ACME-03; name: Web; op: add; responsibility: Does.; repo: web
+
+<!-- mdid:<hex-40> -->
+## Key Flows
+
+<!-- mdid:<hex-41> -->
+## Contracts
+
+<!-- mdid:<hex-42> -->
+- id: CON-ACME-01; name: Orders API; kind: api; op: add; parties: COMP-ACME-01, COMP-ACME-02; provider: COMP-ACME-01; description: Reads orders.
+  - name: read_orders; input: A customer id.; output: The orders.; errors: none; outside_flows: A test fixture: no key flow.
+
+<!-- mdid:<hex-43> -->
+## Design Decisions
+
+<!-- mdid:<hex-44> -->
+- id: DD-ACME-01; question: Which queue?; state: decided; alternatives: None.; choice: SQS; rationale: Managed.
+
+<!-- mdid:<hex-45> -->
+## NFR Conformance
+
+<!-- mdid:<hex-46> -->
+- nfr: NFR-ACME-001; how: By design.; components: Api
+
+<!-- mdid:<hex-47> -->
+- nfr: NFR-ACME-002; how: By design.; components: Api
+
+<!-- mdid:<hex-48> -->
+- nfr: NFR-ACME-001.1; how: By design.; components: Api
+
+<!-- mdid:<hex-49> -->
+## Cross-cutting Concerns
+
+<!-- mdid:<hex-50> -->
+- area: security; entry: Not affected: test fixture
+
+<!-- mdid:<hex-51> -->
+- area: privacy; entry: Not affected: test fixture
+
+<!-- mdid:<hex-52> -->
+- area: availability; entry: Not affected: test fixture
+
+<!-- mdid:<hex-53> -->
+- area: reliability; entry: Not affected: test fixture
+
+<!-- mdid:<hex-54> -->
+- area: performance; entry: Not affected: test fixture
+
+<!-- mdid:<hex-55> -->
+- area: data-integrity; entry: Not affected: test fixture
+
+<!-- mdid:<hex-56> -->
+- area: observability; entry: Not affected: test fixture
+
+<!-- mdid:<hex-57> -->
+- area: extensibility; entry: Not affected: test fixture
+
+<!-- mdid:<hex-58> -->
+- area: operability; entry: Not affected: test fixture
+
+<!-- mdid:<hex-59> -->
+- area: compatibility; entry: Not affected: test fixture
+
+<!-- mdid:<hex-60> -->
+- area: usability; entry: Not affected: test fixture
+
+<!-- mdid:<hex-61> -->
+- area: cost; entry: Not affected: test fixture
+
+<!-- mdid:<hex-62> -->
+## Rollout & Migration
+
+<!-- mdid:<hex-63> -->
+## Risks
+
+<!-- mdid:<hex-64> -->
+- risk: Load.; mitigation: Cache.
+
+<!-- mdid:<hex-65> -->
+## Open Questions
+
+<!-- mdid:<hex-66> -->
+## Architecture Delta
+
+<!-- mdid:<hex-67> -->
+- id: DELTA-ACME-001; op: add; kind: component; subject: Api; driven_by: REQ-ACME-001; contract: CON-ACME-01; verification: review-only
+
+
+## The FRD, the parent's grandparent
+
+<!-- mdid:<hex-68> -->
+# Acme
+
+<!-- mdid:<hex-69> -->
+## Features
+
+<!-- mdid:<hex-70> -->
+- id: FEAT-ACME-01; name: Feature 1; summary: Delivers GOAL-ACME-001.; goals: GOAL-ACME-001; derived_from: <hex-71>
+
+<!-- mdid:<hex-72> -->
+- id: FEAT-ACME-02; name: Feature 2; summary: Delivers GOAL-ACME-002.; goals: GOAL-ACME-002; derived_from: <hex-73>
+
+<!-- mdid:<hex-74> -->
+## Parent PRD link
+
+<!-- mdid:<hex-75> -->
+- prd: <id-4>
+
+<!-- mdid:<hex-76> -->
+## User Stories
+
+<!-- mdid:<hex-77> -->
+## Functional Requirements
+
+<!-- mdid:<hex-78> -->
+- id: REQ-ACME-001; statement: It does 1.; feature: FEAT-ACME-01
+
+<!-- mdid:<hex-79> -->
+- id: REQ-ACME-002; statement: It does 2.; feature: FEAT-ACME-02
+
+<!-- mdid:<hex-80> -->
+## Acceptance Criteria
+
+<!-- mdid:<hex-81> -->
+- id: AC-ACME-001.1; requirement: REQ-ACME-001; criterion: invariant: always=1
+
+<!-- mdid:<hex-82> -->
+- id: AC-ACME-002.1; requirement: REQ-ACME-002; criterion: invariant: always=2
+
+<!-- mdid:<hex-83> -->
+## Feature-specific NFRs
+
+<!-- mdid:<hex-84> -->
+- id: NFR-ACME-001.1; statement: Tighter.; target: Less; feature: FEAT-ACME-01; tightens: NFR-ACME-001
+
+<!-- mdid:<hex-85> -->
+## Dependencies & Affected Components
+
+<!-- mdid:<hex-86> -->
+## Out of Scope
+
+<!-- mdid:<hex-87> -->
+## Open Questions
+
+
+## The PRD, the parent's grandparent
+
+<!-- mdid:<hex-88> -->
+# Acme
+
+<!-- mdid:<hex-89> -->
+## Business Problem
+
+<!-- mdid:<hex-90> -->
+Orders get lost.
+
+<!-- mdid:<hex-91> -->
+## Current State
+
+<!-- mdid:<hex-92> -->
+## Product Description
+
+<!-- mdid:<hex-93> -->
+A tracker for orders.
+
+<!-- mdid:<hex-94> -->
+## Personas
+
+<!-- mdid:<hex-95> -->
+- name: Clerk; description: Packs orders.
+
+<!-- mdid:<hex-96> -->
+## Goals & Success Metrics
+
+<!-- mdid:<hex-71> -->
+- id: GOAL-ACME-001; outcome: No lost orders; success_metric: 0 per week
+
+<!-- mdid:<hex-73> -->
+- id: GOAL-ACME-002; outcome: Orders ship on time; success_metric: 99%
+
+<!-- mdid:<hex-97> -->
+## Non-Goals
+
+<!-- mdid:<hex-98> -->
+## Product-wide NFRs
+
+<!-- mdid:<hex-99> -->
+- id: NFR-ACME-001; statement: Quality 1.; target: Target 1
+
+<!-- mdid:<hex-100> -->
+- id: NFR-ACME-002; statement: Quality 2.; target: Target 2
+
+<!-- mdid:<hex-101> -->
+## Constraints & Assumptions
+
+<!-- mdid:<hex-102> -->
+## Grouping & Sequencing
+
+<!-- mdid:<hex-103> -->
+## Terminology
+
+<!-- mdid:<hex-104> -->
+## Open Questions
+
+<!-- mdid:<hex-105> -->
+## Research
+
+
+# The items on the document
+
+Every item, open or closed, as a JSON list; an empty list `[]` means there are none.
+Each item has:
+
+- `id`: the item's id. Name an item by this id in your replies, answers and judgements.
+- `kind` and `rating`: what the item is and how much it matters.
+  An item of kind `comment` is the owner's note on a block. It has no rating. When it
+  asks you something, reply on it. Never close it: only the owner closes it.
+- `class`: the finding class, or null.
+- `block`: the block id the item is on.
+- `state`: `open`, or how the item was settled.
+- `state_reason`: why it was settled, or null.
+- `reopened_at`: when a review reopened the item, or null.
+- `reopened_reason`: when a review reopened the item, the owner's reason it challenged;
+  null otherwise.
+- `block_changed`: true when its block, or its whole section for an item on a section
+  heading, changed since the item was settled; false for an open item, or when it is
+  not known.
+- `messages`: the item's messages in order, each with its `author` and `body`. The
+  first message is the item's note; the others are replies.
+
+[]
+
+# What changed in the parent
+
+When a request has the reason `parent_changed`, here is what changed in the parent
+since this document last read it, as a unified diff of the parent's text. A line that
+starts with `-` was removed; a line that starts with `+` was added.
+
+No review request asks about a change in the parent.
+
+# The open review requests
+
+As a JSON list. Each request has its `reason` (`save`, `rejection`, `deferral`,
+`requested` or `parent_changed`) and the `item` that a rejection or deferral names, else null.
+
+[
+  {
+    "reason": "save",
+    "item": null
+  }
+]
+
+# The source repositories
+
+No source repository can be read: meridian.toml names none, or none has a commit. So you
+cannot read the code.
+
+# Findings on the low-level TDD
+
+When the low-level TDD has a fault (two of its items do not agree, or a scenario that no
+component can prove), raise the finding on the low-level TDD, not on the plan. Give `parent_item`: the
+full id of the item of the low-level TDD, for example `LF-LIB3-02`. Meridian puts the
+finding on that item, and the owner corrects the design there. Give `section` as for an
+item of this document; Meridian does not use it for this finding. For each other item,
+give `parent_item` as null. A detail that the low-level TDD does not say is not a fault: it
+is a gap, and the owner's answer to it is a clarification of the plan.
+
+This plan raised these items on the low-level TDD, and they are open. `block` is a block
+of the low-level TDD. Do not raise them again:
+
+[
+  {
+    "id": "<id-5>",
+    "kind": "finding",
+    "rating": "advisory",
+    "class": "missing",
+    "block": "<hex-17>",
+    "state": "open",
+    "state_reason": null,
+    "reopened_at": null,
+    "reopened_reason": null,
+    "block_changed": false,
+    "messages": [
+      {
+        "author": "agent:meridian",
+        "body": "The flow names no module."
+      }
+    ]
+  }
+]
