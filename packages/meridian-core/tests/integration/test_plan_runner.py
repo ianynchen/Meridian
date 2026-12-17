@@ -16,13 +16,14 @@ from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
-from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.prompts import plan_note
-from meridian.application.assistants.runner import DraftRunner, can_plan
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 
+GATED = EngineCapabilities(web_search="gated", fetch_url="gated")
 SUMMARY = change("plan-summary", {"goal": "The web serves a page.", "checks": ["scripts/check.sh"]})
 FLOW, SCENARIO = "LF-ACME3-01", "IS-ACME3-01"  # of the low-level TDD of C3 (the `design` fixture)
 ORDER = {
@@ -31,6 +32,15 @@ ORDER = {
 }  # fmt: skip
 FINDING = {"kind": "finding", "rating": "blocking", "section": "work-orders",
            "class": "missing", "note": "The design does not say which."}  # fmt: skip
+#: The two result lines of a run that writes no plan.
+WAITS = (
+    "The plan is not written: the planner has questions. Answer and accept each question,"
+    " and accept the list of the agent's calls. Then write the plan again."
+)
+NOT_WRITTEN = (
+    "The plan is not written: the low-level TDD lacks what a work order needs. The run"
+    " raised its findings on the low-level TDD. Close them there, then write the plan again."
+)
 
 
 def plan(
@@ -68,13 +78,6 @@ def test_the_note_has_the_checks_and_the_routed_items() -> None:
         "not a layer",
     ):
         assert words in note
-
-
-def test_can_plan_is_the_type_with_work_orders() -> None:
-    declaration = load_declaration()
-    assert can_plan(declaration.document_type("plan"))
-    for type_id in ("prd", "frd", "tdd", "low-level-tdd"):
-        assert not can_plan(declaration.document_type(type_id))
 
 
 async def test_start_refuses_a_document_that_is_no_plan(
@@ -198,7 +201,7 @@ async def test_a_finding_on_the_low_level_tdd_goes_to_it_and_needs_no_plan(
     done = await service.get_run(run.id)
     assert done.state == "succeeded"
     # no plan and no item on the plan: the result line says why
-    assert str((done.usage or {})["result"]).startswith("The plan is not written: ")
+    assert (done.usage or {})["result"] == NOT_WRITTEN
     assert await service.threads(plan_id) == []
     [routed] = await service.raised_on_parent(plan_id)
     assert routed.document_id == design.low[C3]
@@ -276,7 +279,7 @@ async def test_a_run_asks_and_the_next_run_writes_the_answers_as_clarifications(
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert done.state == "succeeded"
-    assert str((done.usage or {})["result"]).startswith("The plan is not written: the planner")
+    assert (done.usage or {})["result"] == WAITS
     question, calls = await service.threads(plan_id)
     assert (question.kind, calls.class_) == ("question", "agent-calls")
     # the plan waits for its owner
@@ -335,7 +338,37 @@ async def test_an_output_that_asks_and_writes_keeps_the_questions_only(
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert (done.state, done.attempts) == ("succeeded", 1)
-    assert str((done.usage or {})["result"]).startswith("The plan is not written: the planner")
+    assert (done.usage or {})["result"] == WAITS
     assert await service.suggestions(plan_id) == []
     [question] = await service.threads(plan_id)
     assert question.kind == "question"
+
+
+async def test_the_findings_of_a_plan_come_before_its_scope(
+    service: AuthoringService,
+    design: Design,
+) -> None:
+    """A finding on the plan keeps the suggestion of the output (questions alone drop it), so
+    one output can have a question with no home and a change outside the scope."""
+    plan_id = await started(service, design)
+    asks = [FINDING, ASK | {"note": "Which level has the log line?"}]
+    risk = change("risks", {"risk": "R.", "mitigation": "M."})
+    fake, runs = runner(
+        service, plan([SUMMARY, change("work-orders", ORDER), risk], items=asks), GOOD
+    )
+    run = await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    repair = fake.sessions[0][3].prompts[1]
+    codes = ("plan-asks — ", "plan-home — ", "plan-scope — risks/-/- — ")
+    places = [repair.index(code) for code in codes]
+    assert places == sorted(places), repair
+
+
+async def test_a_plan_run_gets_no_web(service: AuthoringService, design: Design) -> None:
+    plan_id = await started(service, design)
+    fake = FakeEngine([GOOD], caps=GATED)
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    assert (fake.verbs, fake.webs) == (["plan"], [None])

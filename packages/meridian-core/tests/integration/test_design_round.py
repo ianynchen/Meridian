@@ -346,3 +346,75 @@ async def test_a_round_without_the_calls_item_needs_no_group_answer(
     tdd_id = await decided_three(service, meridian_store)
     prompts, state = await round_prompts(service, tdd_id, ask(QUESTION))
     assert len(prompts) == 1 and state == "succeeded"
+
+
+async def test_the_decision_group_comes_before_the_scope(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await decided_three(service, meridian_store)
+    prompts, state = await round_prompts(
+        service, tdd_id, writes(COMPONENT_CHANGE, items=[CALLS]), ask(CALLS, **OK)
+    )
+    assert state == "succeeded" and len(prompts) == 2
+    unanswered, scope = "coherence-unanswered — ", "design-round-scope — components/-/-"
+    assert prompts[1].index(unanswered) < prompts[1].index(scope)
+
+
+async def test_the_check_reads_the_accepted_questions_again_after_the_turn(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """MERIDIAN-200, Review Focus 3: the first prompt read the question as open."""
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    [thread] = await service.raise_items(tdd_id, [question("Which queue?")], agent())
+    await service.reply(thread.id, "SQS. Final.", operator())
+    ref = str(thread.id)[:8]
+
+    async def accepted_meanwhile(_: object) -> object:
+        # the run lock refuses the owner's Accept while the run works, so the row is set directly
+        async with meridian_store._tx() as conn:
+            await conn.execute(
+                meridian_store._q(
+                    "UPDATE {s}.thread SET state = 'accepted', state_reason = %s WHERE id = %s"
+                ),
+                (f"accepted by {operator().as_str()}", thread.id),
+            )
+        return ask(QUESTION)
+
+    decision = change(
+        "design-decisions",
+        {"label": "D1", "question": "Which queue?", "state": "decided", "choice": "SQS",
+         "alternatives": "None.", "rationale": f"{ref}: the owner chose SQS."},
+    )  # fmt: skip
+    prompts, state = await round_prompts(
+        service, tdd_id, accepted_meanwhile, writes(decision, items=[])
+    )
+    assert state == "succeeded" and len(prompts) == 2
+    assert prompts[0].endswith(f"starts its rationale with its ref):\n- {ref}: Which queue?")
+    assert "design-decision-missing" in prompts[1] and ref in prompts[1]
+
+
+async def test_the_open_questions_come_before_the_accepted_ones_in_the_first_prompt(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    tdd_id = await tdd_with_choice(service, meridian_store)
+    refs = {}
+    for note in ("Which queue?", "Which db?", "Which cache?"):
+        [thread] = await service.raise_items(tdd_id, [question(note)], agent())
+        refs[note] = str(thread.id)[:8]
+        if note != "Which db?":
+            await service.reply(thread.id, "Yes. Final.", operator())
+            await service.accept_item(thread.id, operator())
+    first, second = (
+        change("design-decisions", {"label": f"D{n}", "question": note, "state": "decided",
+               "choice": "Yes.", "alternatives": "No.", "rationale": f"{refs[note]}: yes."})
+        for n, note in enumerate(("Which queue?", "Which cache?"), 1)
+    )  # fmt: skip
+    prompts, state = await round_prompts(service, tdd_id, writes(first, second, items=[]))
+    assert state == "succeeded"
+    assert (
+        "\n\nOpen questions with their refs (a decided Design Decision that records the answer to"
+        f" one starts its rationale with its ref):\n- {refs['Which db?']}: Which db?"
+        "\n\nAccepted questions with no Design Decision (write each as a decided Design Decision"
+        f" whose rationale starts with its ref):\n- {refs['Which queue?']}: Which queue?"
+        f"\n- {refs['Which cache?']}: Which cache?" in prompts[0]
+    )

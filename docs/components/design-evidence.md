@@ -383,7 +383,7 @@ What was built is in `CHANGELOG.md` ([Unreleased]). These rulings changed the te
   accepted the calls item; the design phase after, with one suggestion. Rounds write only
   Design Decisions and Open Questions (`design-round-scope`); the design run writes Design
   Summary and New & Changed Components (`design-missing`) and asks nothing (`design-scope`).
-  The mechanism is `_design_phase`, `_calls_item` and `_check_scope`; none is new.
+  The mechanism is `_design_phase`, `calls_item` and `scope_findings`; none is new.
 - **An unparseable cite is a blocking code finding.** An old-form cite
   (`meridian@<commit>:<path>`) or any `[evidence: ...]` text that does not parse gets a
   blocking `evidence-form` finding, once for each cite, with the same no-duplicate rule as the

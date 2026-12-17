@@ -16,10 +16,10 @@ from dataclasses import asdict, dataclass, replace
 from typing import Literal, cast
 from uuid import UUID
 
+from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
-    limits_for,
     size_for,
 )
 from meridian.application.assistants.sources import SourceReads, normalize_remote

@@ -236,7 +236,7 @@ The last round writes the Design Summary and the components from the decided dec
 It adds no new decision. When it finds a decision that it needs and that is not decided,
 it asks it (the frontier was not empty) and writes nothing else.
 
-`details` keeps today's gate (`runner.py`, `_details_refusal`): the last round writes the
+`details` keeps today's gate (`actions/details.py`, `_details_refusal`): the last round writes the
 Design Summary only when the frontier is empty, and the rounds write no `pending` decision.
 
 ## 4. Review

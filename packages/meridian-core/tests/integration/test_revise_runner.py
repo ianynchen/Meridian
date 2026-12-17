@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from test_draft_runner import FakeEngine, payload, prompts_used, tokens
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import check_document, load_declaration
@@ -18,6 +18,10 @@ from meridian.application.identity import agent, engine, operator
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import ReviewItem
 
+NO_CHANGE = (
+    "No change: this answer run found nothing to change for the reply. If the document"
+    " already says it, accept the item. Otherwise reply again with the change spelled out."
+)
 NOTE = "Say who loses orders — and cost: $5 {per} order."
 
 
@@ -344,7 +348,19 @@ async def test_an_answer_run_that_changes_nothing_says_so_on_the_item(service: A
 
     done = await service.get_run(run.id)
     assert done.state == "succeeded"
-    assert done.usage["result"].startswith("No change: this answer run found nothing")
+    assert done.usage["result"] == NO_CHANGE
     bodies = [m for m in await service.thread_messages(doc_id) if m.thread_id == thread.id]
-    assert bodies[-1].body.startswith("No change: this answer run found nothing")
+    assert bodies[-1].body == NO_CHANGE
     assert bodies[-1].author == engine().as_str()
+
+
+async def test_a_revise_run_gets_no_web(service: AuthoringService):
+    doc_id = await saved_prd(service)
+    fake = FakeEngine(
+        [turn(output(await problem_block(service, doc_id)))],
+        caps=EngineCapabilities(web_search="gated", fetch_url="gated"),
+    )
+    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    await runs.start_revise(doc_id, NOTE)
+    await runs.wait_idle()
+    assert (fake.verbs, fake.webs) == (["revise"], [None])

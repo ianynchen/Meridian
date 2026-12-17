@@ -27,14 +27,15 @@ from meridian.adapters.api.settings import (
     VerbInEffect,
 )
 from meridian.adapters.cli.config import (
-    AGENT_TYPES,
     LIMIT_KEYS,
-    RUN_VERBS,
-    SESSION_VERBS,
-    VERB_TYPES,
     ConfigError,
     MeridianConfig,
     parse_config,
+)
+from meridian.application.assistants.actions.table import (
+    agent_types,
+    run_names,
+    session_names,
 )
 
 #: What a save calls with the new configuration.
@@ -253,10 +254,14 @@ def _write_sources(doc: Container, edits: SettingsIn, old: SettingsOut) -> None:
 
 def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> SettingsOut:
     """`raw` gives the file's own value at each layer; `cfg` gives the value in effect."""
+    runs, sessions, verb_types = run_names(), session_names(), agent_types()
     agents = _table(raw.get("agents"))
-    types = {kind: _table(_table(agents.get("types")).get(kind)) for kind in sorted(AGENT_TYPES)}
+    types = {
+        kind: _table(_table(agents.get("types")).get(kind))
+        for kind in sorted(set(verb_types.values()))
+    }
     entries = _table(agents.get("verbs"))
-    verb_tables = {v: _table(entries.get(v)) for v in RUN_VERBS}
+    verb_tables = {v: _table(entries.get(v)) for v in runs}
 
     def own_profile(verb: str) -> str | None:
         entry = entries.get(verb)
@@ -273,7 +278,7 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
     )
 
     def in_effect(verb: str) -> VerbInEffect:
-        kind = VERB_TYPES[verb]
+        kind = verb_types[verb]
         if own_profile(verb) is not None:
             profile_source = "verb"
         elif "profile" in types[kind]:
@@ -319,14 +324,14 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
         verbs={
             verb: LayerBody(
                 profile=own_profile(verb),
-                limits=_limits(verb_tables[verb]) if verb in RUN_VERBS else None,
+                limits=_limits(verb_tables[verb]) if verb in runs else None,
             )
-            for verb in ("default", *sorted(RUN_VERBS), *sorted(SESSION_VERBS))
+            for verb in ("default", *sorted(runs), *sorted(sessions))
         },
         sources=[SourceBody(**entry) for entry in raw.get("sources", [])],
         scratch_dir=raw["scratch_dir"],
         operator=cfg.operator,
         portal_origin=cfg.portal_origin,
-        in_effect={verb: in_effect(verb) for verb in sorted(RUN_VERBS | SESSION_VERBS)},
-        verb_types=dict(VERB_TYPES),
+        in_effect={verb: in_effect(verb) for verb in sorted(runs | sessions)},
+        verb_types=verb_types,
     )

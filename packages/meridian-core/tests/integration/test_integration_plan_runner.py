@@ -26,6 +26,10 @@ from meridian.domain.docmodel import ReviewItem
 
 SYS, IWO = "SYS-ACME-01", "IWO-ACME-01"
 REASON = "Only the whole system shows it."
+NOT_WRITTEN = (
+    "The integration plan is not written: the TDD lacks what a work order needs. The run"
+    " raised its findings on the TDD. Close them there, then write the plan again."
+)
 NOT_READY = "The integration plan needs a ratified plan of each component. Not ready: "
 
 
@@ -261,7 +265,7 @@ async def test_no_owner_question_parts_run_for_the_type(
     assert (done.state, done.attempts) == ("succeeded", 2), done.reason
     assert "plan-asks — " in fake.sessions[0][3].prompts[1]
     assert "finding on the TDD with parent_item" in fake.sessions[0][3].prompts[1]
-    assert str((done.usage or {})["result"]).startswith("The integration plan is not written: ")
+    assert (done.usage or {})["result"] == NOT_WRITTEN
     assert await service.threads(run.document_id) == []
     [routed] = await service.raised_on_parent(run.document_id)
     assert routed.document_id == ready.tdd
@@ -303,3 +307,36 @@ async def test_an_agent_proposal_keeps_an_integration_failure_that_its_base_has(
         )
     assert "wait-unknown" in [f.code for f in refused.value.findings]
     assert "criterion-not-proven" not in [f.code for f in refused.value.findings]
+
+
+@pytest.mark.parametrize(
+    ("suggestions", "said"),
+    [
+        (
+            2,
+            (
+                "plan-one — -/-/- — An integration plan run makes one suggestion: put the Integration"
+                " Summary, every system scenario and every integration work order in it"
+            ),
+        ),
+        (
+            0,
+            (
+                "plan-empty — -/-/- — An integration plan run has no suggestion and no item: write the"
+                " plan, or raise with parent_item the findings on the TDD that say why it cannot be"
+                " written"
+            ),
+        ),
+    ],
+)
+async def test_an_output_without_one_suggestion_is_repaired(
+    service: AuthoringService, meridian_store: MeridianStore, suggestions: int, said: str
+) -> None:
+    ready = await components(service, meridian_store)
+    fake, runs = runner(service, plan(*[[SUMMARY]] * suggestions), answer(ready, [W1]))
+    run = await runs.start_integration_plan(ready.tdd, operator())
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2), done.reason
+    repair = fake.sessions[0][3].prompts[1]
+    assert said in repair, repair

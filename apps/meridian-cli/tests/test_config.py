@@ -8,11 +8,8 @@ import pytest
 from meridian.adapters.cli.config import (
     BACKENDS,
     EFFORTS,
-    RUN_VERBS,
-    SESSION_VERBS,
     TOOL_LIMIT_KEYS,
     TOOLS,
-    VERB_TYPES,
     WEB_TOOLS,
     ConfigError,
     MeridianConfig,
@@ -20,6 +17,7 @@ from meridian.adapters.cli.config import (
     parse_config,
 )
 from meridian.adapters.cli.config import LIMIT_KEYS as CONFIG_LIMIT_KEYS
+from meridian.application.assistants.actions.table import agent_types, run_names, session_names
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
@@ -59,7 +57,7 @@ def test_happy_path(tmp_path: Path) -> None:
             verb: Limits(
                 1800.0, 150 if verb in ("describe", "design", "low-level-design") else 60, 3
             )
-            for verb in RUN_VERBS | SESSION_VERBS | {"default"}
+            for verb in run_names() | session_names() | {"default"}
         }
         | {"code": Limits(3600.0, 400, 3)},
     )
@@ -474,16 +472,8 @@ def test_owner_brief_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     assert cfg.limits["owner_brief"] == Limits()
 
 
-def test_each_verb_has_an_agent_type() -> None:
-    assert VERB_TYPES.keys() == RUN_VERBS | SESSION_VERBS
-
-
-def test_the_system_review_verb_is_a_reviewer() -> None:
-    assert VERB_TYPES["system-review"] == "reviewer"
-
-
 def test_the_code_verb_is_a_coder_and_takes_limits(tmp_path: Path) -> None:
-    assert VERB_TYPES["code"] == "coder"
+    assert agent_types()["code"] == "coder"
     cfg = load(tmp_path, ONE + "[agents.verbs.code]\ntool_calls = 200\n")
     assert cfg.limits["code"] == Limits(3600.0, 200, 3)
 
@@ -540,7 +530,8 @@ def test_a_verb_entry_and_a_none_limit_win_over_the_type(tmp_path: Path) -> None
 
 def test_a_profile_on_each_type_does_not_replace_the_default(tmp_path: Path) -> None:
     types = "".join(
-        f'[agents.types.{kind}]\nprofile = "codex"\n' for kind in sorted(set(VERB_TYPES.values()))
+        f'[agents.types.{kind}]\nprofile = "codex"\n'
+        for kind in sorted(set(agent_types().values()))
     )
     with pytest.raises(ConfigError, match="default is required"):
         load(tmp_path, TWO + types)
@@ -641,11 +632,11 @@ def test_the_example_gives_the_research_skip_check_its_own_limits(tmp_path: Path
 
 def test_the_example_file_names_each_setting_that_the_code_knows(tmp_path: Path) -> None:
     text = EXAMPLE.read_text(encoding="utf-8")
-    for verb in sorted(RUN_VERBS | SESSION_VERBS):
+    for verb in sorted(run_names() | session_names()):
         # an active entry, a commented entry, or a verb table
         entry = rf"^#? ?{re.escape(verb)} = |^\[agents\.verbs\.{re.escape(verb)}\]"
         assert re.search(entry, text, re.MULTILINE), f"the example does not show the verb {verb}"
-    for kind in sorted(set(VERB_TYPES.values())):
+    for kind in sorted(set(agent_types().values())):
         assert f"[agents.types.{kind}]" in text, f"the example does not show the type {kind}"
     for key in (*CONFIG_LIMIT_KEYS, "prompt_chars", "read_chars", "web_lookups",
                 "delete_transcripts", "consistency_pass", "rating_pass", "explain_pass",

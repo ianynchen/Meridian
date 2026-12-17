@@ -18,12 +18,12 @@ from test_store_parent_state import ratified_frd
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants import sessions as sessions_module
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.coordinator import RunCoordinator
-from meridian.application.assistants.engine import EngineTool, EngineTurn
+from meridian.application.assistants.engine import EngineCapabilities, EngineTool, EngineTurn
 from meridian.application.assistants.prompts import open_prompt_record, ste_system
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.assistants.sources import normalize_remote
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -500,3 +500,18 @@ async def test_a_describe_run_with_no_time_cap_sets_no_timeout(
 
     assert delays == [None]
     assert (await service.get_run(run.id)).state == "succeeded"
+
+
+async def test_a_describe_run_gets_no_web(
+    service: AuthoringService, meridian_store: MeridianStore, sources: dict[str, Any]
+):
+    doc_id = await tdd(service, meridian_store)
+    fake = FakeEngine(
+        [reading("app.py", answer(entry([cite(sources, "app.py")])))],
+        caps=EngineCapabilities(web_search="gated", fetch_url="gated"),
+    )
+    paths = {name: path for name, (path, _) in sources.items()}
+    runs = DraftRunner(service, load_declaration(), fake, paths, web_lookups=True)
+    await runs.start_describe(doc_id, ["app"])
+    await runs.wait_idle()
+    assert (fake.verbs, fake.webs) == (["describe"], [None])

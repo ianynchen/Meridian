@@ -5,10 +5,15 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from meridian.application.assistants.actions.table import (
+    agent_types,
+    limits_for,
+    run_names,
+    session_names,
+)
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
-    SHIPPED_LIMITS,
     Limits,
     ToolLimits,
 )
@@ -25,69 +30,6 @@ DEFAULT_PORTAL_ORIGIN = "http://localhost:3000"
 BACKENDS = frozenset({"claude", "codex", "langchain"})
 #: The thinking depth of a profile (`effort`), as Tradewind names it.
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-RUN_VERBS = frozenset(
-    {
-        "draft",
-        "revise",
-        "review",
-        "extract",
-        "detail",
-        "describe",
-        "options",
-        "design",
-        "design-details",
-        "low-level-design",
-        "decisions",
-        "lookup",
-        "builder",
-        "consistency",
-        "plan",
-        "plan-fix",
-        "research",
-        "research-skip",
-        "system-review",
-        "code",
-    }
-)
-#: Verbs of a session inside a run (no run row has them): a profile name only, no limits table.
-SESSION_VERBS = frozenset(
-    {"rate", "explain", "complete", "owner_brief", "executor", "check-propose"}
-)
-
-
-#: The agent type of each verb (MERIDIAN-25, owner design 2026-11-26): the job that the
-#: agent of the verb does. `[agents.types.<type>]` sets the profile and the limits of all
-#: its verbs at one place; a verb entry still wins.
-VERB_TYPES = {
-    "draft": "drafter",
-    "extract": "drafter",
-    "detail": "drafter",
-    "options": "designer",
-    "design": "designer",
-    "design-details": "designer",
-    "low-level-design": "designer",
-    "plan": "designer",
-    "revise": "editor",
-    "plan-fix": "editor",
-    "review": "reviewer",
-    "builder": "reviewer",
-    "executor": "reviewer",  # the sessions of the builder run on a plan
-    "consistency": "reviewer",
-    "system-review": "reviewer",  # the review of all plans of a TDD
-    "rate": "reviewer",
-    "complete": "reviewer",
-    "decisions": "recorder",
-    "explain": "recorder",
-    "owner_brief": "recorder",
-    "describe": "researcher",
-    "research": "researcher",  # each subject session of a research run
-    "research-skip": "researcher",  # the check run of the Research section (research.md §4.5)
-    "check-propose": "researcher",  # the check command that a scan proposes (MERIDIAN-151)
-    "lookup": "researcher",
-    "code": "coder",  # its profile comes from `[development.coder]`, by tier
-}
-AGENT_TYPES = frozenset(VERB_TYPES.values())
-
 #: Each key of `[agents]`: its tables, its switches and its limits. Another key is a wrong
 #: spelling, and it stops the start.
 AGENTS_KEYS = frozenset(
@@ -281,12 +223,12 @@ def _verbs(
             "[agents.verbs]: a table of verb = profile name strings (or verb tables) is required"
         )
     for verb in raw:
-        if verb != "default" and verb not in RUN_VERBS | SESSION_VERBS:
+        if verb != "default" and verb not in run_names() | session_names():
             raise ConfigError(f"[agents.verbs]: unknown verb {verb!r}")
     tables = {verb: v for verb, v in raw.items() if isinstance(v, dict)}
     for verb, table in tables.items():
         where = f"[agents.verbs.{verb}]"
-        if verb == "default" or verb in SESSION_VERBS:
+        if verb == "default" or verb in session_names():
             raise ConfigError(f"{where}: {verb} is a profile name, not a table")
         for key in table.keys() - {"profile", *RULE_KEYS}:
             raise ConfigError(f"{where}: unknown key {key!r}")
@@ -343,8 +285,9 @@ def _types(
     limits: dict[str, dict[str, object]] = {}
     for kind, table in raw.items():
         where = f"[agents.types.{kind}]"
-        if kind not in AGENT_TYPES:
-            raise ConfigError(f"{where}: unknown agent type; use one of {sorted(AGENT_TYPES)}")
+        kinds = set(agent_types().values())
+        if kind not in kinds:
+            raise ConfigError(f"{where}: unknown agent type; use one of {sorted(kinds)}")
         for key in table.keys() - {"profile", *RULE_KEYS}:
             raise ConfigError(f"{where}: unknown key {key!r}")
         if "profile" in table:
@@ -363,15 +306,16 @@ def _limits(
     """Per verb: its own table, else the table of its type, else `[agents]`, else the
     shipped limits."""
     shared = _rules(agents, "[agents]")
+    types = agent_types()
     return {
         verb: replace(
-            SHIPPED_LIMITS.get(verb, Limits()),
+            limits_for({}, verb),
             **_merged(  # type: ignore[arg-type]
-                shared, type_limits.get(VERB_TYPES.get(verb, ""), {}), verb_limits.get(verb, {})
+                shared, type_limits.get(types.get(verb, ""), {}), verb_limits.get(verb, {})
             ),
         )
         # a session verb has no table of its own, but it takes the limits of its type
-        for verb in ("default", *RUN_VERBS, *SESSION_VERBS)
+        for verb in ("default", *run_names(), *session_names())
     }
 
 
@@ -629,7 +573,7 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
     type_profiles, type_limits = _types(table.get("types"), profiles)
     # a verb with no entry of its own takes the profile of its type
     verbs = {
-        **{v: type_profiles[t] for v, t in VERB_TYPES.items() if t in type_profiles},
+        **{v: type_profiles[t] for v, t in agent_types().items() if t in type_profiles},
         **verbs,
     }
     limits = _limits(table, verb_limits, type_limits)

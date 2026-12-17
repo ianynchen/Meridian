@@ -87,17 +87,18 @@ from meridian.adapters.api.schemas import (
     WaveOut,
 )
 from meridian.adapters.api.settings import SettingsPort
-from meridian.application.assistants.coordinator import RunCoordinator
-from meridian.application.assistants.runner import (
-    can_design,
-    can_design_details,
-    can_low_level_design,
+from meridian.application.assistants.actions.content import (
+    DESCRIBE_SECTION,
     can_research,
-    integration_not_ready,
-    plan_waits,
     research_waits,
 )
-from meridian.application.assistants.sessions import DESCRIBE_SECTION
+from meridian.application.assistants.actions.design import can_design
+from meridian.application.assistants.actions.details import can_design_details
+from meridian.application.assistants.actions.low_level import can_low_level_design
+from meridian.application.assistants.actions.plans import plan_waits
+from meridian.application.assistants.actions.table import next_follows, words
+from meridian.application.assistants.coordinator import RunCoordinator
+from meridian.application.assistants.runner import integration_not_ready
 from meridian.application.authoring import (
     RESEARCH_SECTION,
     AuthoringService,
@@ -185,9 +186,13 @@ _SAVE_ERRORS: dict[int | str, dict[str, Any]] = {**_ERRORS, 422: {"model": Error
 
 
 def _run_out(run: RunRow) -> RunOut:
+    doing, noun = words(run.verb)
     return RunOut(
         id=run.id,
         verb=run.verb,
+        doing=doing,
+        noun=noun,
+        next_follows=next_follows(run.verb),
         state=run.state,
         reason=run.reason,
         attempts=run.attempts,
@@ -787,7 +792,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         """The integration plan's review of all plans, its findings with their homes."""
         status = await service.system_review_status(integration.id)
         runs = await service.runs_for(integration.id)
-        running = any(r.verb == "system-review" and r.state == "running" for r in runs)
+        running = any(r.is_a("system-review") and r.state == "running" for r in runs)
         component = {doc.id: c for c, pair in view.rows.items() for doc in pair if doc is not None}
 
         def named(doc: DocumentRow) -> str:

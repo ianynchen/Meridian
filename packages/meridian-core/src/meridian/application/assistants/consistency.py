@@ -16,6 +16,7 @@ from meridian.application.assistants.engine import (
 )
 from meridian.application.assistants.landed import _blocks
 from meridian.application.assistants.prompts import (
+    _json,
     consistency_prompt,
     consistency_repair_prompt,
     consistency_retry_prompt,
@@ -24,7 +25,6 @@ from meridian.application.assistants.prompts import (
 from meridian.application.assistants.sessions import (
     _TEXT,
     _built,
-    _json,
     _Sessions,
     _Verb,
 )
@@ -48,7 +48,7 @@ from meridian.domain.docmodel import (
 
 def _latest_review(runs: Sequence[RunRow]) -> RunRow | None:
     """The latest succeeded review of `runs`, of any scope, or None."""
-    reviews = [r for r in runs if r.verb == "review" and r.state == "succeeded"]
+    reviews = [r for r in runs if r.is_a("review") and r.state == "succeeded"]
     return max(reviews, key=lambda r: r.started_at, default=None)
 
 
@@ -211,7 +211,7 @@ class _ConsistencyRuns:
             return None, None, frozenset()
         recorded: object = None
         for r in sorted(runs, key=lambda r: r.started_at, reverse=True):
-            if r.verb != "consistency" or r.state != "succeeded":
+            if not r.is_a("consistency") or r.state != "succeeded":
                 continue
             done = (r.usage or {}).get("consistency")
             if isinstance(done, dict) and done.get("parent_revision"):

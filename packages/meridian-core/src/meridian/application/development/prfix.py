@@ -10,7 +10,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from uuid import UUID
 
-from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, limits_for, size_for
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
 from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import (
     Brief,
