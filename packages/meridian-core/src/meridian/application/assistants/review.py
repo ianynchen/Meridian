@@ -1,5 +1,6 @@
 """The review verb of the agent runner (journey §3; design-review-loop §4 to §6): the review
-run, its tasks (`_REVIEW_TASKS`), the claims and the evidence checks, and the review scope.
+run, the parts of its prompt (`_REVIEW_PARTS`), its tasks (`_REVIEW_TASKS`), the claims and the
+evidence checks, and the review scope.
 """
 
 import asyncio
@@ -26,6 +27,7 @@ from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
     AgentSession,
+    WebScope,
 )
 from meridian.application.assistants.groups import (
     Group,
@@ -60,6 +62,7 @@ from meridian.application.assistants.sessions import (
 from meridian.application.assistants.sources import SourceReads, check_evidence, evidence_changed
 from meridian.application.authoring import (
     ChecksFailed,
+    DocumentView,
     render_markdown,
 )
 from meridian.application.authoring.render import quotable_places, quotable_texts
@@ -72,6 +75,7 @@ from meridian.application.authoring.service import (
     quoted,
 )
 from meridian.application.docmodel import (
+    ItemGraph,
     item_graph,
 )
 from meridian.application.docmodel.evidence import (
@@ -834,6 +838,137 @@ _REVIEW_TASKS: tuple[type[_ReviewTask], ...] = (
 )
 
 
+@dataclass
+class _ReviewContext:
+    """What the parts of one review prompt read, beside what `_Review` holds."""
+
+    runner: "_ReviewRuns"
+    review: _Review
+    view: DocumentView
+    stored: StoredContent
+    graph: ItemGraph
+    web: WebScope | None
+    #: A plan's parent type: its low-level TDD, or an integration plan's TDD; else None.
+    plan_parent: str | None
+
+
+class _ReviewPart:
+    """One part of the first prompt of a review, after the base prompt: an entry of
+    `_REVIEW_PARTS`."""
+
+    def __init__(self, context: _ReviewContext) -> None:
+        self._context = context
+
+    async def text(self) -> str | None:
+        """The text of the part; None: this prompt does not have it."""
+        raise NotImplementedError
+
+
+class _SourcesPart(_ReviewPart):
+    async def text(self) -> str | None:
+        sources = self._context.review.sources
+        return None if sources is None else sources.part(review=True)
+
+
+class _EvidencePart(_ReviewPart):
+    """The evidence to read and the statements that need a cite; it sets `review.markers`."""
+
+    async def text(self) -> str | None:
+        runner, review = self._context.runner, self._context.review
+        if not review.verified:
+            return None
+        sources, document_id = review.sources, review.run.document_id
+        review.markers[:] = await runner._markers(
+            self._context.stored,
+            None if sources is None else sources.reads,
+            await runner._service.verified_evidence(document_id),
+            await runner._service.open_evidence_findings(document_id),
+        )
+        texts = []
+        if to_read := _to_read(review.markers):
+            texts.append(review_evidence_part(to_read))
+        if review.gaps:
+            held = _blocks(self._context.stored)
+            lines = "\n".join(
+                f"- {held[b][1] or b} {f} ({held[b][0]})" for b, f in review.gaps.items()
+            )
+            texts.append(
+                "Statements that need a cite (the item, the field and its section;"
+                " give each a claim, true or false):\n" + lines
+            )
+        return "\n\n".join(texts) or None
+
+
+class _DecisionsPart(_ReviewPart):
+    async def text(self) -> str | None:
+        runner = self._context.runner
+        doc_type = runner._declaration.document_type(self._context.view.document.doc_type)
+        return await runner._decisions_part() if is_deciding(doc_type) else None
+
+
+class _WebNotePart(_ReviewPart):
+    async def text(self) -> str | None:
+        return None if self._context.web is None else review_web_note()
+
+
+class _ParentItemsPart(_ReviewPart):
+    async def text(self) -> str | None:
+        if self._context.view.document.doc_type != "low-level-tdd":
+            return None
+        sessions = self._context.runner._sessions
+        return await sessions.parent_items(self._context.review.run.document_id)
+
+
+class _RoutedItemsPart(_ReviewPart):
+    """A plan's review: the items that it raised on its parent."""
+
+    async def text(self) -> str | None:
+        plan_parent = self._context.plan_parent
+        if plan_parent is None:
+            return None
+        sessions = self._context.runner._sessions
+        routed = await sessions.routed_items(self._context.review.run.document_id)
+        return plan_parent_items_part(routed, plan_parent)
+
+
+class _GroupsPart(_ReviewPart):
+    async def text(self) -> str | None:
+        groups = self._context.review.groups
+        if not groups:
+            return None
+        return (
+            "Coherence groups (the group id, its kind and the ids of its blocks; a"
+            " component group is the child preview of that component):\n"
+            + groups_part(groups, self._context.graph)
+        )
+
+
+class _QuestionsPart(_ReviewPart):
+    """The questions that the review sorts (`builder_sort`)."""
+
+    async def text(self) -> str | None:
+        asked, plan_parent = self._context.review.asked, self._context.plan_parent
+        if not asked:
+            return None
+        listed = _json([{"n": n, **q} for n, q in enumerate(asked, 1)])
+        if plan_parent is not None:  # a plan's questions come from the executor pass (plan §5.3)
+            return review_executor_part(listed, plan_parent)
+        return review_builder_part(listed)
+
+
+#: The parts after the base prompt, in their order there.
+_REVIEW_PARTS: tuple[type[_ReviewPart], ...] = (
+    _SourcesPart,
+    _EvidencePart,
+    _DecisionsPart,
+    _WebNotePart,
+    _ParentItemsPart,
+    _RoutedItemsPart,
+    _GroupsPart,
+    _QuestionsPart,
+)
+
+
 class _ReviewRuns:
     """The review run and what only it reads and checks: an object that the runner holds.
 
@@ -1190,6 +1325,59 @@ class _ReviewRuns:
             ]
         )
 
+    async def _narrow(
+        self,
+        review: _Review,
+        since: RunRow,
+        stored: StoredContent,
+        ancestors: Mapping[str, StoredContent],
+        graph: ItemGraph,
+    ) -> tuple[frozenset[str], str]:
+        """The slice of a narrow re-check since full review `since` (§4) and its changed part;
+        it narrows `review.groups` and sets `review.landed`."""
+        document_id = review.run.document_id
+        assert since.base_revision_id is not None  # a review's is set
+        changed = await self._service.changed_since(document_id, since.base_revision_id)
+        old = item_graph(
+            self._declaration,
+            await self._service.stored_revision(since.base_revision_id),
+            ancestors,
+        )
+        # A removed block's neighbours are read where it was.
+        touch = changed | (old.hop(changed - stored.block_ids()) & stored.block_ids())
+        review.groups[:] = touched(review.groups, touch)
+        threads = await self._service.threads(document_id)
+        full = (
+            graph.hop(touch)
+            | {t.block_id for t in threads if t.state == "open"}
+            | frozenset(review.gaps)  # a gap is claimed in a narrow re-check too
+        )
+        by_block = {b: i for g in (old, graph) for i, b in g.ids.items()}
+        changed_part = _json(sorted(by_block.get(b, b) for b in changed))
+        fixes = await self._service.answer_fixes_since(document_id, since.started_at)
+        accepted = [
+            v.row
+            for v in await self._service.suggestions(document_id)
+            if v.row.state == "accepted"
+            and v.row.decided_at is not None
+            and v.row.decided_at >= since.started_at
+        ]
+        bases = {
+            r: await self._service.stored_revision(r)
+            for r in {s.base_revision_id for s in [*(f for f, _ in fixes), *accepted]}
+        }
+        first: dict[UUID, str] = {}
+        for m in await self._service.thread_messages(document_id):
+            first.setdefault(m.thread_id, m.body)
+        # A finding raised before, in any state (a rejected one too), is not raised again.
+        raised = {(t.block_id, first.get(t.id)) for t in threads}
+        review.landed = [
+            i.model_copy(update={"kind": self._declaration.classed_kind})
+            for i in unlanded(fixes, accepted, stored, bases, self._declaration.normalization)
+            if (item_anchor(stored, i), i.note) not in raised
+        ]
+        return full, changed_part
+
     async def run_review(
         self,
         run: RunRow,
@@ -1240,7 +1428,6 @@ class _ReviewRuns:
             self._declaration.document_type(doc.doc_type),
             verified,
         )
-        markers, groups, gaps, asked = review.markers, review.groups, review.gaps, review.asked
 
         async def first_prompt() -> tuple[str, _Verb]:
             view = await self._service.document_view(run.document_id)
@@ -1249,7 +1436,7 @@ class _ReviewRuns:
             stored = StoredContent.model_validate(view.latest_revision.content)
             ancestors = await self._service.ancestors(run.document_id)
             graph = item_graph(self._declaration, stored, ancestors)
-            groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
+            review.groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
             review.quotes = _group_quotes(self._declaration, stored, ancestors)
             review.stored = stored
             review.ancestors = list(ancestors.values())
@@ -1264,51 +1451,10 @@ class _ReviewRuns:
             full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
             changed_part = "full"
             if verified:
-                gaps.clear()
-                gaps.update(await self._service.evidence_gaps(run.document_id))
+                review.gaps.clear()
+                review.gaps.update(await self._service.evidence_gaps(run.document_id))
             if since is not None:
-                assert since.base_revision_id is not None  # a review's is set
-                changed = await self._service.changed_since(run.document_id, since.base_revision_id)
-                old = item_graph(
-                    self._declaration,
-                    await self._service.stored_revision(since.base_revision_id),
-                    ancestors,
-                )
-                # A removed block's neighbours are read where it was.
-                touch = changed | (old.hop(changed - stored.block_ids()) & stored.block_ids())
-                groups[:] = touched(groups, touch)
-                threads = await self._service.threads(run.document_id)
-                full = (
-                    graph.hop(touch)
-                    | {t.block_id for t in threads if t.state == "open"}
-                    | frozenset(gaps)  # a gap is claimed in a narrow re-check too
-                )
-                by_block = {b: i for g in (old, graph) for i, b in g.ids.items()}
-                changed_part = _json(sorted(by_block.get(b, b) for b in changed))
-                fixes = await self._service.answer_fixes_since(run.document_id, since.started_at)
-                accepted = [
-                    v.row
-                    for v in await self._service.suggestions(run.document_id)
-                    if v.row.state == "accepted"
-                    and v.row.decided_at is not None
-                    and v.row.decided_at >= since.started_at
-                ]
-                bases = {
-                    r: await self._service.stored_revision(r)
-                    for r in {s.base_revision_id for s in [*(f for f, _ in fixes), *accepted]}
-                }
-                first: dict[UUID, str] = {}
-                for m in await self._service.thread_messages(run.document_id):
-                    first.setdefault(m.thread_id, m.body)
-                # A finding raised before, in any state (a rejected one too), is not raised again.
-                raised = {(t.block_id, first.get(t.id)) for t in threads}
-                review.landed = [
-                    i.model_copy(update={"kind": self._declaration.classed_kind})
-                    for i in unlanded(
-                        fixes, accepted, stored, bases, self._declaration.normalization
-                    )
-                    if (item_anchor(stored, i), i.note) not in raised
-                ]
+                full, changed_part = await self._narrow(review, since, stored, ancestors, graph)
             requests = [
                 {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}
                 for r in await self._service.review_requests(run.document_id)
@@ -1317,55 +1463,13 @@ class _ReviewRuns:
             document = render_markdown(self._declaration, view.document.title, stored, full=full)
             parent_diff = await self._parent_diff(run.document_id, requests)
             # Every part after the document is built first: the size rule weighs them all.
-            tail: list[str] = []
-            if sources is not None:
-                tail.append("\n\n" + sources.part(review=True))
-            if verified:
-                markers[:] = await self._markers(
-                    stored,
-                    None if sources is None else sources.reads,
-                    await self._service.verified_evidence(run.document_id),
-                    await self._service.open_evidence_findings(run.document_id),
-                )
-                if to_read := _to_read(markers):
-                    tail.append("\n\n" + review_evidence_part(to_read))
-                if gaps:
-                    held = _blocks(stored)
-                    lines = "\n".join(
-                        f"- {held[b][1] or b} {f} ({held[b][0]})" for b, f in gaps.items()
-                    )
-                    tail.append(
-                        "\n\nStatements that need a cite (the item, the field and its section;"
-                        " give each a claim, true or false):\n" + lines
-                    )
-            if is_deciding(self._declaration.document_type(view.document.doc_type)):
-                tail.append("\n\n" + await self._decisions_part())
-            if web is not None:
-                tail.append("\n\n" + review_web_note())
-            if view.document.doc_type == "low-level-tdd":
-                tail.append("\n\n" + await self._sessions.parent_items(run.document_id))
             plan_parent = (  # a plan's parent: its low-level TDD, or an integration plan's TDD
                 self._declaration.document_type(view.document.doc_type).parent
                 if view.document.doc_type in EXECUTOR_TYPES
                 else None
             )
-            if plan_parent is not None:
-                routed = await self._sessions.routed_items(run.document_id)
-                tail.append("\n\n" + plan_parent_items_part(routed, plan_parent))
-            if groups:
-                tail.append(
-                    "\n\nCoherence groups (the group id, its kind and the ids of its blocks; a"
-                    " component group is the child preview of that component):\n"
-                    + groups_part(groups, graph)
-                )
-            if asked:
-                listed = [{"n": n, **q} for n, q in enumerate(asked, 1)]
-                part = (  # a plan's questions come from the executor pass (plan §5.3)
-                    review_executor_part(_json(listed), plan_parent)
-                    if plan_parent is not None
-                    else review_builder_part(_json(listed))
-                )
-                tail.append("\n\n" + part)
+            context = _ReviewContext(self, review, view, stored, graph, web, plan_parent)
+            tail = ["\n\n" + t for part in _REVIEW_PARTS if (t := await part(context).text())]
             shown_items, parent = await self._sessions.fit_first(
                 view.document,
                 stored,
@@ -1386,7 +1490,10 @@ class _ReviewRuns:
             )
             prompt += "".join(tail)
             return prompt, self._sessions.verb(
-                "review", view.document.doc_type, coherence=bool(groups), builder=bool(asked)
+                "review",
+                view.document.doc_type,
+                coherence=bool(review.groups),
+                builder=bool(review.asked),
             )
 
         async def submit(

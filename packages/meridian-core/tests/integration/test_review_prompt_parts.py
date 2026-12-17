@@ -29,6 +29,7 @@ from test_revise_runner import saved_prd, turn
 from test_store_parent_state import ratified_frd
 from test_tdd_ratify import add
 
+import meridian.application.assistants.review as review_module
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.budget import Limits
@@ -215,3 +216,31 @@ def test_the_recorded_prompts_show_each_part():
     # `frd` shows its parent
     parent = recorded["frd"].split("\n# The parent document\n")[1]
     assert "<!-- mdid:<hex-" in parent.split("\n# The items on the document\n")[0]
+
+
+async def test_a_new_part_is_one_entry(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    class _Extra(review_module._ReviewPart):
+        async def text(self) -> str | None:
+            return "An extra part of the test."
+
+    monkeypatch.setattr(review_module, "_REVIEW_PARTS", (*review_module._REVIEW_PARTS, _Extra))
+    prompt = await first_review_prompt(service, "prd", meridian_store, tmp_path)
+    assert prompt.endswith("\n\nAn extra part of the test.")
+
+
+def test_the_parts_are_in_the_order_of_the_prompt():
+    assert [part.__name__ for part in review_module._REVIEW_PARTS] == [
+        "_SourcesPart",
+        "_EvidencePart",
+        "_DecisionsPart",
+        "_WebNotePart",
+        "_ParentItemsPart",
+        "_RoutedItemsPart",
+        "_GroupsPart",
+        "_QuestionsPart",
+    ]
