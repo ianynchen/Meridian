@@ -19,7 +19,7 @@ import pytest
 from test_development_store import make_tdd, new_run
 from test_integration_plan_checks import IWO, W1B, Integration, design  # noqa: F401
 from test_low_level_state import C1, service  # noqa: F401
-from test_ticket_service import TRACKERS, Hub, drop, hub, press, queued, shop, systems, tickets  # noqa: F401
+from test_ticket_service import Hub, drop, hub, press, queued, shop, systems, tickets  # noqa: F401
 from test_work_queue_service import W1, W2, W3
 
 from meridian.adapters.store import MeridianStore
@@ -438,7 +438,7 @@ class Host:
         if self.refusal is not None:
             raise self.refusal
         self.states[number] = replace(
-            self.states[number], state="closed", merged=True, merged_by="me", merged_at=AT
+            self.states[number], state="closed", merged=True, merged_by="github:me", merged_at=AT
         )
         if self.lost is not None:
             raise self.lost
@@ -512,7 +512,7 @@ async def make(
         store: object = meridian_store,
     ) -> DevelopmentService:
         dev = DevelopmentService(
-            store, service, tickets, TRACKERS,  # type: ignore[arg-type]
+            store, service, tickets,  # type: ignore[arg-type]
             load_declaration(), engine, settings(tmp_path, parallel) if set_up else None,  # type: ignore[arg-type]
             limits, poll_seconds=poll, hosts={"github.com": host}, portal_origin=ORIGIN,
         )  # fmt: skip
@@ -1397,7 +1397,7 @@ async def merge_all(store: MeridianStore, host: Host, tdd: UUID) -> None:
     for run in await open_runs(store, tdd):
         assert run.pr_number is not None
         host.states[run.pr_number] = replace(
-            green(run), state="closed", merged=True, merged_by="octocat", merged_at=AT
+            green(run), state="closed", merged=True, merged_by="github:octocat", merged_at=AT
         )
 
 

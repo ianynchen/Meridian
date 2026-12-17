@@ -39,7 +39,7 @@ class GitHubTracker:
         self._target = target
         self._client = client
         self._api = settings.api_url.rstrip("/")
-        self._repo = f"/repos/{target.owner}/{target.repo}"
+        self._repo = f"/repos/{target.place}"
         self._headers = {
             "Authorization": f"Bearer {settings.token}",
             "Accept": "application/vnd.github+json",

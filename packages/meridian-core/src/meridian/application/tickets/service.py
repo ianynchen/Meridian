@@ -35,7 +35,12 @@ from meridian.application.tickets.ports import (
     TrackerError,
     WorkOrderRef,
 )
-from meridian.application.trackers import IssuesTarget, TrackerSettings, parse_issues_link
+from meridian.application.trackers import (
+    IssuesTarget,
+    TicketSystem,
+    TrackerSettings,
+    parse_issues_link,
+)
 from meridian.domain.authoring import StoredContent
 
 logger = logging.getLogger(__name__)
@@ -72,6 +77,7 @@ class WaveTicket:
     error: str | None
     left_open: bool
     old_url: str | None
+    ticket_name: str | None  # "acme/orders#41", "Plane BILL-7"; None with no number
 
 
 @dataclass(frozen=True)
@@ -165,18 +171,13 @@ def _differs(before: Mapping[str, object], after: Mapping[str, object]) -> bool:
     return _bare(before) != _bare(after)
 
 
-def _name(target: IssuesTarget, links: Sequence[TicketLinkRow]) -> str:
-    """The target's name: "GitHub acme/orders"; "Plane BILL" from a made ticket's number
-    ("BILL-7"), else "Plane <workspace>/<first 8 characters of the project id>"."""
-    if target.kind == "github":
-        return f"GitHub {target.owner}/{target.repo}"
+def _name(target: IssuesTarget, links: Sequence[TicketLinkRow], system: TicketSystem) -> str:
+    """The target's name, with the number of a ticket made there (None: none yet)."""
     number = next(
         (r.number for r in links if r.target == target.target and r.state == "made" and r.number),
         None,
     )
-    if number is not None:
-        return f"Plane {number.rsplit('-', 1)[0]}"
-    return f"Plane {target.workspace}/{(target.project or '')[:8]}"
+    return system.place_name(target.place, number)
 
 
 def _handle(row: TicketLinkRow) -> TicketHandle:
@@ -255,19 +256,22 @@ class TicketService:
                 ),
                 None,
             )
+            system = self._trackers[order.target.host].system
+            number = row.number if row else None
             tickets.append(
                 WaveTicket(
                     plan_id=order.plan_id,
                     component=entry.ref[0],
                     work_order=wo,
                     title=entry.title,
-                    target=_name(order.target, read.links),
+                    target=_name(order.target, read.links, system),
                     state=row.state if row else None,
-                    number=row.number if row else None,
+                    number=number,
                     url=row.url if row else None,
                     error=row.error if row else None,
                     left_open=old is not None,
                     old_url=old,
+                    ticket_name=system.ticket_name(order.target.place, number) if number else None,
                 )
             )
         counts: dict[str, int] = {}
@@ -535,9 +539,9 @@ class TicketService:
         return TicketBody(order.entry.title, ticket_markdown(item, needs, link, key))
 
     def _target_of(self, target: str) -> IssuesTarget:
-        """The target of a stored row (`<host>/<owner>/<repo>`, `<host>/<workspace>/<id>`).
-        `KeyError` when no tracker has the host now."""
-        host, first, second = target.split("/")
-        if self._trackers[host].kind == "github":
-            return IssuesTarget("github", host, target, owner=first, repo=second)
-        return IssuesTarget("plane", host, target, workspace=first, project=second)
+        """The target of a stored row (`<host>/<place>`). `KeyError` when no tracker has the
+        host now."""
+        host, place = target.split("/", 1)
+        if host not in self._trackers:
+            raise KeyError(host)
+        return IssuesTarget(host, place)

@@ -20,13 +20,8 @@ from meridian.application.development.readiness import (
 from meridian.application.docmodel.placement import Placement
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import Tag
-from meridian.application.trackers import TrackerSettings
 
 NOW = datetime.now(UTC)
-TRACKERS = {
-    "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t"),
-    "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "t"),
-}
 API = RepoRow(
     uuid4(), uuid4(), "api", "git@github.com:acme/api.git", "main", None, 0,
     check_command="make check", check_confirmed_at=NOW,
@@ -54,7 +49,7 @@ def order(wo: str = "WO-1", wave: int | None = 1, **fields: object) -> Order:
 
 
 def reason(orders: list[Order], wave: int | None = 1, **kw: object) -> str | None:
-    args: dict[str, object] = {"set_up": True, "out_of_date": False, "trackers": TRACKERS}
+    args: dict[str, object] = {"set_up": True, "out_of_date": False, "hosts": {"github.com"}}
     return start_reason(orders, wave, **(args | kw))  # type: ignore[arg-type]
 
 
@@ -82,9 +77,9 @@ def test_each_reason_in_its_order() -> None:
     https = replace(API, url="https://github.com/acme/api.git")
     assert reason([order(repo=https)]) == "Use an SSH URL for api"
     other = replace(API, url="git@gitlab.com:acme/api.git")
-    assert reason([order(repo=other)]) == "No GitHub token for gitlab.com"
+    assert reason([order(repo=other)]) == "No token for pull requests on gitlab.com"
     plane = replace(API, url="ssh://git@app.plane.so/acme/api.git")
-    assert reason([order(repo=plane)]) == "No GitHub token for app.plane.so"
+    assert reason([order(repo=plane)]) == "No token for pull requests on app.plane.so"
     assert reason([order(needs_ticket=True)]) == "Make the tickets first: WO-1 has no ticket"
 
 

@@ -9,6 +9,7 @@ import pytest
 
 from meridian.adapters.integrations import http as tracker_http
 from meridian.adapters.integrations.plane import PlaneTracker
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.application.tickets.ports import (
     TicketBody,
     TicketHandle,
@@ -18,10 +19,8 @@ from meridian.application.tickets.ports import (
 from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 TOKEN = "plane_api_s3cret-token-value"
-SETTINGS = TrackerSettings("app.plane.so", "plane", "https://api.plane.so", TOKEN)
-TARGET = IssuesTarget(
-    "plane", "app.plane.so", "app.plane.so/acme/proj-1", workspace="acme", project="proj-1"
-)
+SETTINGS = TrackerSettings("app.plane.so", TICKET_SYSTEMS["plane"], "https://api.plane.so", TOKEN)
+TARGET = IssuesTarget("app.plane.so", "acme/proj-1")
 BASE = "/api/v1/workspaces/acme/projects/proj-1"
 KEY = "tdd-1/plan-1/WO-BIL-01@app.plane.so/acme/proj-1"
 WO = WorkOrderRef(tdd_id="tdd-1", plan_id="plan-1", work_order="WO-BIL-01")

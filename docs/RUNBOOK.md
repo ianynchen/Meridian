@@ -1731,6 +1731,9 @@ token_command = ["gh", "auth", "token"]         # the token of your `gh` login
   file with the token) or `token_command` (a command as a list; Meridian runs it and reads the
   token from its output). `api_url` is optional: `https://api.github.com` for GitHub,
   `https://api.plane.so` for `app.plane.so`, else `https://<host>` (a self-hosted Plane).
+- **Pull requests.** A coding run needs a tracker for the host of its repo, of a `kind` with pull
+  requests: today only `github`. Without it the wave does not start: "No token for pull requests
+  on <host>".
 - **Tokens.** Plane: a personal access token (Profile, Personal access tokens). GitHub with
   `gh auth token`: the `gh` login must have the `repo` scope. A fine-grained token needs Issues
   read and write on each repo that receives tickets.
@@ -1886,7 +1889,7 @@ complex = "opus"
 - A repo needs: an SSH URL (`ssh://…` or `git@host:path`); a confirmed check command; a GitHub
   token for its host in `[[trackers]]`; and its tickets, when it has a ticket target. If one is
   missing, "Start wave N" is off and the page shows the reason. Examples: "Confirm the check
-  command of <repo>", "Use an SSH URL for <repo>", "No GitHub token for <host>", "Make the
+  command of <repo>", "Use an SSH URL for <repo>", "No token for pull requests on <host>", "Make the
   tickets first: <work order> has no ticket". No run is made, and the work order shows "not
   started".
 - Set `git config --global user.name` and `user.email` once. The commits of the agent use your

@@ -54,6 +54,7 @@ from test_proven_findings_live import (  # noqa: F401
 )
 
 from meridian.adapters.integrations.github_pulls import GitHubPulls
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.development.ports import ACTIVE
@@ -115,7 +116,9 @@ async def gh(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Repo]:
 
 @pytest.fixture
 def host(gh: Repo) -> GitHubPulls:
-    return GitHubPulls(TrackerSettings("github.com", "github", API, TOKEN), gh._client)
+    return GitHubPulls(
+        TrackerSettings("github.com", TICKET_SYSTEMS["github"], API, TOKEN), gh._client
+    )
 
 
 @pytest.fixture

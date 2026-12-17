@@ -56,7 +56,7 @@ from meridian.application.development.ports import (
     RunState,
 )
 from meridian.application.development.publish import publish
-from meridian.application.development.readiness import repo_path, ssh_host
+from meridian.application.development.readiness import no_code_host, repo_path, ssh_host
 from meridian.application.development.redproof import proof_tests
 from meridian.application.development.report import clean, merge_proof
 from meridian.application.development.review import (
@@ -279,7 +279,7 @@ class ReviewLoop:
         name = ssh_host(self._repo.url) or self._repo.url
         host = self._hosts.get(name)
         if host is None:
-            raise _Stop(f"No GitHub token for {name}")
+            raise _Stop(no_code_host(name))
         findings = await self._store.findings(run.id)
         spec = await self._spec(findings)
         pushed = await publish(

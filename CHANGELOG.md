@@ -179,6 +179,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Migration 0047 removes the list of action names from the database (`agent_run.verb`), so a new action
   needs no migration. The service refuses an unknown name before it writes the run.
 - API: a run has `doing`, `noun` and `next_follows`. The portal reads its status words from them.
+- One entry for each ticket system (MERIDIAN-201): its link form, its names on the page, its ticket
+  adapter and its pull request adapter. A new system is its adapter and one entry. No change of
+  `meridian.toml` or the database. "No GitHub token for <host>" is now "No token for pull requests
+  on <host>". API: a ticket has `ticket_name`.
 
 ### Fixed
 - A `lookup` run shows "The agent is looking up a fact…", not "The agent is drafting…" (MERIDIAN-200).

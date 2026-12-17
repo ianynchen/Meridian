@@ -4,6 +4,7 @@ ticket", "The run", "The queue must be current")."""
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -15,6 +16,7 @@ from test_low_level_state import C1, C2, C3, edit, service  # noqa: F401
 from test_tdd_ratify import ratify
 from test_work_queue_service import W1, W2, W3, a_plan, three
 
+from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel.placement import Placement
@@ -44,8 +46,12 @@ ORIGIN = "https://meridian.test"
 PROJECT = "0b6f3c2a-5d1e-4f7a-9c3b-2e8d1a4f6b90"
 PLANE = f"https://app.plane.so/acme/projects/{PROJECT}/issues"
 TRACKERS = {
-    "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t"),
-    "app.plane.so": TrackerSettings("app.plane.so", "plane", "https://api.plane.so", "t"),
+    "github.com": TrackerSettings(
+        "github.com", TICKET_SYSTEMS["github"], "https://api.github.com", "t"
+    ),
+    "app.plane.so": TrackerSettings(
+        "app.plane.so", TICKET_SYSTEMS["plane"], "https://api.plane.so", "t"
+    ),
 }
 OUT_OF_DATE = "The queue is out of date: rebuild it first"
 RUNNING = "Tickets are being made"
@@ -73,10 +79,11 @@ class Hub:
 class FakeTracker:
     def __init__(self, hub: Hub, target: IssuesTarget) -> None:
         self._hub, self._target = hub, target
+        self._kind = TRACKERS[target.host].system.kind
 
     def _check(self) -> None:
         if self._target.host in self._hub.refuse:
-            name = "GitHub" if self._target.kind == "github" else "Plane"
+            name = "GitHub" if self._kind == "github" else "Plane"
             raise TrackerError(f"{name} refused the token (401)")
 
     async def create(self, wo: WorkOrderRef, body: TicketBody, *, dedupe_key: str) -> TicketHandle:
@@ -85,7 +92,7 @@ class FakeTracker:
             await self._hub.gate.wait()
         n = len(self._hub.tickets) + 1
         target = self._target.target
-        number = f"BILL-{n}" if self._target.kind == "plane" else f"#{n}"
+        number = f"BILL-{n}" if self._kind == "plane" else f"#{n}"
         handle = TicketHandle(self._target.host, target, f"id-{n}", number, f"https://{target}/{n}")
         self._hub.tickets[dedupe_key] = (handle, body)
         self._hub.calls.append(("create", wo.work_order, target))
@@ -238,9 +245,7 @@ def test_each_skip_reason() -> None:
     assert target() == "no issues link for api"
     assert target(component="integration") == "no issues link for Shop"
     assert target(repo="web") == "no tracker for gitlab.com in meridian.toml"
-    plane = IssuesTarget(
-        "plane", "app.plane.so", f"app.plane.so/acme/{PROJECT}", workspace="acme", project=PROJECT
-    )
+    plane = IssuesTarget("app.plane.so", f"acme/{PROJECT}")
     assert target(issues=PLANE) == plane  # the system's link when the repo has none
     assert target(component="integration", issues=PLANE) == plane
     # a new repo that is in the system now is used
@@ -248,6 +253,41 @@ def test_each_skip_reason() -> None:
         target(repo="web", repo_op="new", issues=PLANE)
         == "no tracker for gitlab.com in meridian.toml"
     )
+
+
+def test_a_changed_kind_gives_the_link_text_of_the_new_system() -> None:
+    system = SystemRow(uuid4(), "Shop", "https://github.com/acme/api/issues", datetime.now(UTC))
+    now = {"github.com": replace(TRACKERS["github.com"], system=TICKET_SYSTEMS["plane"])}
+    place = Placement("Shop", [(C1, "Api", "api", None)])
+    assert ticket_target("integration", place, (system, []), now) == (
+        "A Plane issues link looks like https://github.com/<workspace>/projects/<id>/issues"
+    )
+
+
+async def test_a_ticket_whose_host_has_no_tracker_is_a_key_error(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    systems: SystemsService,
+    hub: Hub,
+) -> None:
+    tickets = TicketService(meridian_store, service, systems, {}, hub, ORIGIN)
+    row = TicketLinkRow(
+        tdd_id=uuid4(), plan_id=uuid4(), work_order="WO-1", target="github.com/acme/api",
+        dedupe_key="k", tracker_host="github.com", external_id="1", number="#1",
+        url="https://github.com/acme/api/issues/1", state="made", error=None,
+        plan_revision_id=None, made_at=datetime.now(UTC), removed_noted_at=None,
+        blocked_by_done=[], left_open=False,
+    )  # fmt: skip
+    pr = "https://github.com/acme/api/pull/2"
+    for call in (
+        lambda: tickets.read_status(row),
+        lambda: tickets.note_pr(row, pr),
+        lambda: tickets.pr_merged(row, pr),
+        lambda: tickets.pr_closed(row, pr, None),
+    ):
+        with pytest.raises(KeyError, match="github.com"):
+            await call()
+    assert hub.calls == []
 
 
 async def test_each_wave_work_order_has_its_target(
@@ -341,6 +381,17 @@ async def test_a_press_makes_one_ticket_for_each_wave_work_order(
     hub.calls.clear()
     assert await press(tickets, queued.tdd) == view
     assert hub.calls == []  # nothing new, no link twice
+
+
+async def test_a_ticket_has_its_name_once_it_has_a_number(
+    tickets: TicketService, queued: Integration
+) -> None:
+    before = await tickets.tickets_view(queued.tdd)
+    assert before is not None
+    assert {t.ticket_name for t in before.tickets} == {None}
+    by = {t.work_order: t for t in (await press(tickets, queued.tdd)).tickets}
+    assert by[W1].ticket_name == f"acme/api{by[W1].number}"
+    assert by[W2].ticket_name == f"Plane {by[W2].number}"
 
 
 async def test_a_refused_token_fails_only_that_tracker_s_tickets(

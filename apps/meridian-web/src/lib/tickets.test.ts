@@ -19,6 +19,7 @@ const ticket = (t: Partial<Ticket>): Ticket => ({
   target: "GitHub acme/orders",
   state: null,
   number: null,
+  ticket_name: null,
   url: null,
   error: null,
   left_open: false,
@@ -32,6 +33,7 @@ const made = (n: number, target = "GitHub acme/orders"): Ticket =>
     target,
     state: "made",
     number: `#${n}`,
+    ticket_name: `acme/orders#${n}`,
     url: `https://github.com/acme/orders/issues/${n}`,
   });
 
@@ -182,10 +184,16 @@ describe("ticketCell", () => {
         target: "Plane 0b6f",
         state: "made",
         number: "BILL-7",
+        ticket_name: "Plane BILL-7",
         url: "u",
       }),
     );
     expect(cell).toMatchObject({ number: "BILL-7", label: "Plane BILL-7" });
+  });
+
+  it("takes the accessible name from the API, not from the target", () => {
+    const cell = ticketCell({ ...made(2), ticket_name: "acme/ops!2" });
+    expect(cell).toMatchObject({ label: "acme/ops!2" });
   });
 
   it("gives the old ticket of a moved work order when it stayed open", () => {

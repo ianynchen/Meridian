@@ -780,13 +780,14 @@ class WaveTicketOut(BaseModel):
     component: str
     work_order: str
     title: str
-    target: str  # "GitHub acme/orders", "Plane <project id>"
+    target: str  # "GitHub acme/orders", "Plane BILL"
     state: Literal["pending", "made", "failed", "moved"] | None
     number: str | None
     url: str | None
     error: str | None
     left_open: bool  # an old ticket stayed open when the work order moved; it is at `old_url`
     old_url: str | None
+    ticket_name: str | None  # "acme/orders#41", "Plane BILL-7"; None with no number
 
 
 class SkippedOrderOut(BaseModel):

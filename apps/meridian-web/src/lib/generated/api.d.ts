@@ -2902,6 +2902,8 @@ export interface components {
             state: ("pending" | "made" | "failed" | "moved") | null;
             /** Target */
             target: string;
+            /** Ticket Name */
+            ticket_name: string | null;
             /** Title */
             title: string;
             /** Url */

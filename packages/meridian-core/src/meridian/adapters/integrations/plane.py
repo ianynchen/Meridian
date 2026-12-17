@@ -49,10 +49,11 @@ class PlaneTracker:
         self._token = settings.token
         self._target = target
         self._client = client
+        workspace, project = target.place.split("/")
         self._base = (
-            f"{settings.api_url.rstrip('/')}/api/v1/workspaces/{target.workspace}"
-            f"/projects/{target.project}"
+            f"{settings.api_url.rstrip('/')}/api/v1/workspaces/{workspace}/projects/{project}"
         )
+        self._page = f"https://{target.host}/{workspace}/projects/{project}/issues"
         self._identifier: str | None = None
         self._states: list[dict[str, Any]] | None = None
 
@@ -77,7 +78,7 @@ class PlaneTracker:
             target=target.target,
             external_id=item["id"],
             number=f"{self._identifier}-{item['sequence_id']}",
-            url=f"https://{target.host}/{target.workspace}/projects/{target.project}/issues/{item['id']}",
+            url=f"{self._page}/{item['id']}",
         )
 
     async def _all_states(self, *, fresh: bool = False) -> list[dict[str, Any]]:

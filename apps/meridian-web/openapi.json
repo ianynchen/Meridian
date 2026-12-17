@@ -5408,6 +5408,17 @@
             "title": "Target",
             "type": "string"
           },
+          "ticket_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Name"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -5439,7 +5450,8 @@
           "url",
           "error",
           "left_open",
-          "old_url"
+          "old_url",
+          "ticket_name"
         ],
         "title": "WaveTicketOut",
         "type": "object"
@@ -5942,7 +5954,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.3.1"
+    "version": "0.3.2"
   },
   "openapi": "3.1.0",
   "paths": {

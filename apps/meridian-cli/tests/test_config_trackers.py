@@ -41,7 +41,7 @@ def test_a_plane_and_a_github_entry_parse(tmp_path: Path) -> None:
         + entry("github.com", "github", f'token_file = "{path}"'),
     ).trackers
     assert set(got) == {"app.plane.so", "github.com"}
-    assert (got["app.plane.so"].kind, got["app.plane.so"].token) == ("plane", "secret-token")
+    assert (got["app.plane.so"].system.kind, got["app.plane.so"].token) == ("plane", "secret-token")
     assert got["app.plane.so"].api_url == "https://api.plane.so"
     assert got["github.com"].api_url == "https://api.github.com"
 
@@ -101,6 +101,13 @@ def test_a_bad_entry_is_refused(tmp_path: Path) -> None:
     both = entry("x.example", "plane", path) * 2
     with pytest.raises(ConfigError, match="twice"):
         parse(tmp_path, both)
+
+
+@pytest.mark.parametrize("kind", ['"jira"', '["plane"]'])
+def test_an_unknown_kind_names_the_known_ones(tmp_path: Path, kind: str) -> None:
+    text = f'[[trackers]]\nhost = "x.example"\nkind = {kind}\ntoken_file = "{token(tmp_path)}"\n'
+    with pytest.raises(ConfigError, match="x.example kind: plane or github is required$"):
+        parse(tmp_path, text)
 
 
 def test_the_token_is_not_in_the_repr(tmp_path: Path) -> None:

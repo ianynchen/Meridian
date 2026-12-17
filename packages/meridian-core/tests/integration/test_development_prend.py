@@ -21,7 +21,7 @@ from meridian.application.tickets.ports import TrackerError
 URL = "https://github.com/o/app/pull/7"
 HEAD = "a" * 40
 AT = datetime(2026, 12, 15, 9, 30, tzinfo=UTC)
-MERGED = PullState("closed", True, "octo", AT, HEAD, None, "unknown")
+MERGED = PullState("closed", True, "github:octo", AT, HEAD, None, "unknown")
 CLOSED = replace(MERGED, merged=False, merged_by=None, merged_at=None)
 
 
