@@ -48,13 +48,13 @@ from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.systems.service import SystemsService
-from meridian.application.tickets.model import (
+from meridian.application.tickets.ports import IssueTracker, TicketHandle
+from meridian.application.tickets.service import TicketService
+from meridian.application.trackers import (
     IssuesTarget,
     TrackerSettings,
     parse_issues_link,
 )
-from meridian.application.tickets.ports import IssueTracker, TicketHandle
-from meridian.application.tickets.service import TicketService
 
 FAKE = os.environ.get("MERIDIAN_LIVE_FAKE_TRACKERS") == "1"
 ORIGIN = "https://meridian.test"

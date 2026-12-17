@@ -51,10 +51,7 @@ from meridian.application.assistants.sessions import (
     _tool_limit_item,
     _Verb,
 )
-from meridian.application.assistants.sources import (
-    check_evidence,
-    evidence_in,
-)
+from meridian.application.assistants.sources import check_evidence
 from meridian.application.authoring import (
     CALLS_CLASS,
     FIX_VERB,
@@ -66,8 +63,8 @@ from meridian.application.authoring import (
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.authoring.service import (
     AuthoringService,
-    _op_anchor,
     listed,
+    op_anchor,
     quoted,
 )
 from meridian.application.docmodel import (
@@ -80,6 +77,7 @@ from meridian.application.docmodel import (
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES
 from meridian.application.docmodel.dependencies import check_across_components
+from meridian.application.docmodel.evidence import evidence_in
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
 from meridian.application.docmodel.placement import has_placement
 from meridian.application.identity import agent
@@ -1455,7 +1453,7 @@ class _ReviseRuns:
                 items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
             # The run's own questions for the owner (readable-items §3.8): not routed, not the list.
             asks = [  # as the store writes them: an operation's name goes in the note
-                _op_anchor(i)
+                op_anchor(i)
                 for i in items
                 if self._explain_pass
                 and i.kind == "question"

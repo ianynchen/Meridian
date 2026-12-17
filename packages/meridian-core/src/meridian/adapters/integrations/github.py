@@ -12,7 +12,6 @@ from typing import Any, Final
 import httpx
 
 from meridian.adapters.integrations.http import with_retry
-from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.ports import (
     KEY_LINE,
     BackLinks,
@@ -21,6 +20,7 @@ from meridian.application.tickets.ports import (
     TicketStatus,
     WorkOrderRef,
 )
+from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 API_VERSION: Final = "2022-11-28"
 

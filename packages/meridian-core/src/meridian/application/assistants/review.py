@@ -59,15 +59,7 @@ from meridian.application.assistants.sessions import (
     _tool_limit_item,
     _Verb,
 )
-from meridian.application.assistants.sources import (
-    Evidence,
-    SourceReads,
-    check_evidence,
-    evidence_changed,
-    evidence_in,
-    parse_cite,
-    without_markers,
-)
+from meridian.application.assistants.sources import SourceReads, check_evidence, evidence_changed
 from meridian.application.authoring import (
     ChecksFailed,
     render_markdown,
@@ -77,12 +69,18 @@ from meridian.application.authoring.service import (
     CALL_MARK,
     NOT_CHECKED,
     AuthoringService,
-    _anchor,
     folded,
+    item_anchor,
     quoted,
 )
 from meridian.application.docmodel import (
     item_graph,
+)
+from meridian.application.docmodel.evidence import (
+    Evidence,
+    evidence_in,
+    parse_cite,
+    without_markers,
 )
 from meridian.application.docmodel.integration import integration_work_order_section
 from meridian.application.identity import agent
@@ -1311,7 +1309,7 @@ class _ReviewRuns:
                     for i in unlanded(
                         fixes, accepted, stored, bases, self._declaration.normalization
                     )
-                    if (_anchor(stored, i), i.note) not in raised
+                    if (item_anchor(stored, i), i.note) not in raised
                 ]
             requests = [
                 {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}

@@ -18,7 +18,7 @@ from meridian.application.development.settings import DEFAULT_DOMAINS, Developme
 from meridian.application.docmodel.queue import TIERS
 from meridian.application.identity import operator as parse_operator
 from meridian.application.systems.model import SextantSettings
-from meridian.application.tickets.model import TrackerSettings
+from meridian.application.trackers import TrackerSettings
 
 DEFAULT_CONFIG_PATH = Path("~/.config/meridian/meridian.toml")
 DEFAULT_PORTAL_ORIGIN = "http://localhost:3000"

@@ -12,8 +12,8 @@ from meridian.application.docmodel.placement import Placement
 from meridian.application.docmodel.queue import INTEGRATION, Tier
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import Tag
-from meridian.application.tickets.model import TrackerSettings
 from meridian.application.tickets.service import OUT_OF_DATE
+from meridian.application.trackers import TrackerSettings
 
 NOT_SET_UP = "Development is not set up in meridian.toml"
 #: The states of a run that holds a slot, or waits for one.

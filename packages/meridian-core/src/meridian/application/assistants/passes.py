@@ -61,7 +61,7 @@ from meridian.application.authoring import (
 )
 from meridian.application.authoring.render import quotable_places, quotable_texts
 from meridian.application.authoring.service import (
-    _CONTROL,
+    CONTROL_CHARS,
     AuthoringService,
     folded,
     listed,
@@ -253,7 +253,7 @@ def _rating_problems(
     problems += [
         f"finding {e.get('n')}: why contains a control character (only tab and newline)"
         for e in given
-        if _CONTROL.search(str(e.get("why")))
+        if CONTROL_CHARS.search(str(e.get("why")))
     ]
     problems += [
         f"finding {e.get('n')}: why is empty" for e in given if not str(e.get("why") or "").strip()
@@ -301,7 +301,7 @@ def _explain_problems(given: Sequence[Mapping[str, object]], numbers: Collection
             if isinstance(says, list)
             else []
         )
-        if any(_CONTROL.search(t) for t in texts if isinstance(t, str)):
+        if any(CONTROL_CHARS.search(t) for t in texts if isinstance(t, str)):
             problems.append(
                 f"item {e.get('n')}: a text contains a control character (only tab and newline)"
             )
@@ -444,7 +444,7 @@ def _owner_brief_problems(given: Sequence[Mapping[str, object]], graph: ItemGrap
             for key in _BRIEF_TEXTS:
                 if not isinstance(text := entry.get(key), str):
                     continue
-                if _CONTROL.search(text):
+                if CONTROL_CHARS.search(text):
                     problems.append(
                         f"{part} {n}: {key} contains a control character (only tab and newline)"
                     )

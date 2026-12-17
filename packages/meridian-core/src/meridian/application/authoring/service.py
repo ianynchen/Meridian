@@ -199,7 +199,7 @@ _ENGINE = "engine:meridian"
 # structure: a block marker anywhere; a line that opens a heading, an item line or raw
 # HTML that runs to the document's end; or a code fence, HTML comment or declaration that
 # does not close within the text (spec §4 lists exactly these).
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f]")
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f]")
 _MARKER = re.compile(r"<!--\s*mdid:", re.IGNORECASE)
 # (what the line opens, its pattern after the line's indentation, whether it opens one on
 # the text's first line too). A narrative block starts its own line, after its marker's
@@ -2672,7 +2672,7 @@ class AuthoringService:
                 check_document(rules, document) + check_against_parent(rules, document, ancestors)
             )
             if f.section is not None
-            and (_anchor(content, item := _conflict(f)), item.note) not in raised
+            and (item_anchor(content, item := _conflict(f)), item.note) not in raised
         ]
         if items:
             pairs = self._item_threads(child.id, content, items, meridian, revision=latest)
@@ -3509,9 +3509,9 @@ class AuthoringService:
         """The items checked at the item level (kinds, ratings, anchors, forced ratings)
         against `content`, as threads with their first messages, raised on `proposal` when
         given, else on `revision`. An item on an operation is anchored on its contract first
-        (`_op_anchor`), so the checks and the threads use the same anchor. Raises
+        (`op_anchor`), so the checks and the threads use the same anchor. Raises
         `ChecksFailed`."""
-        review_items = [_op_anchor(i) for i in review_items]
+        review_items = [op_anchor(i) for i in review_items]
         findings = review_item_findings(self._declaration, content, review_items)
         if findings:
             raise ChecksFailed(findings)
@@ -3520,7 +3520,7 @@ class AuthoringService:
             thread = NewThread(
                 id=uuid4(),
                 document_id=document_id,
-                block_id=_anchor(content, item),
+                block_id=item_anchor(content, item),
                 kind=item.kind,
                 severity=_severity(item.rating),
                 class_=item.class_,
@@ -3543,7 +3543,7 @@ class AuthoringService:
         ancestor's latest revision, checked at the item level there, with `doc` as its origin. It keeps the review's
         rating (§2.1, owner ruling 2026-11-29). Raises `ChecksFailed` (`doc` has no parent, or an item no ancestor's
         latest revision has, a failed item check)."""
-        review_items = [_op_anchor(i) for i in review_items]
+        review_items = [op_anchor(i) for i in review_items]
         local = [i for i in review_items if i.parent_item is None]
         routed = [i for i in review_items if i.parent_item is not None]
         if not routed:
@@ -3958,7 +3958,7 @@ class AuthoringService:
         )
         if findings:
             raise ChecksFailed(findings)
-        anchors = [(item, _anchor(content, item)) for item in items]
+        anchors = [(item, item_anchor(content, item)) for item in items]
         latest = await self._store.latest_revision(doc.id)
         live = live if live is not None else await self._store.live_proposal(doc.id)
         orphans, reanchors = (
@@ -4320,7 +4320,7 @@ def _text_problem(text: str) -> tuple[str, str] | None:
     """What is wrong with an agent's reply or evidence, as (finding code, what), or None."""
     if not text.strip():
         return "review-text-blank", "is blank"
-    if _CONTROL.search(text):
+    if CONTROL_CHARS.search(text):
         return "door-control", "contains a control character (only tab and newline)"
     return None
 
@@ -4342,7 +4342,7 @@ def quoted(quote: str, texts: Sequence[str], rules: Normalization) -> bool:
 
 
 def _require_plain(text: str, what: str) -> None:
-    if _CONTROL.search(text):
+    if CONTROL_CHARS.search(text):
         raise ValueError(f"{what} contains a control character (only tab and newline)")
 
 
@@ -4433,7 +4433,7 @@ def _nested_forgery(
 def _door_problem(texts: Iterable[str], *, owns_first_line: bool) -> tuple[str, str] | None:
     """The first door refusal among `texts` as (finding code, what is wrong), or None."""
     for text in texts:
-        if _CONTROL.search(text):
+        if CONTROL_CHARS.search(text):
             return "door-control", "a control character (only tab and newline)"
         if (forged := _forgery(text, owns_first_line=owns_first_line)) is not None:
             return "door-forgery", forged
@@ -4447,10 +4447,10 @@ def review_item_findings(
 ) -> list[DocFinding]:
     """The item-level checks of a review's new `items` on `content`, the reviewed revision:
     each validated as a `ReviewItem` (raises `ValidationError` on a wrong shape) and anchored
-    by `_op_anchor`, then the note rule (`_note_findings`) and the `ITEM_CODES` findings of
+    by `op_anchor`, then the note rule (`_note_findings`) and the `ITEM_CODES` findings of
     `check_document`. `apply_review` checks its local items with it, and the completeness pass
     each gap (completeness-pass §3.4), so a gap that passes here is never refused there."""
-    checked = [_op_anchor(ReviewItem.model_validate(i)) for i in items]
+    checked = [op_anchor(ReviewItem.model_validate(i)) for i in items]
     view = content.as_document_content().model_copy(update={"review_items": tuple(checked)})
     return _note_findings(checked) + [
         f for f in check_document(declaration, view) if f.code in ITEM_CODES
@@ -4469,7 +4469,7 @@ def _note_findings(items: Iterable[ReviewItem]) -> list[DocFinding]:
             message="a review item's note contains a control character (only tab and newline)",
         )
         for item in items
-        if _CONTROL.search(item.note)
+        if CONTROL_CHARS.search(item.note)
     ]
 
 
@@ -4700,7 +4700,7 @@ def _conflict(finding: DocFinding) -> ReviewItem:
     )
 
 
-def _op_anchor(item: ReviewItem) -> ReviewItem:
+def op_anchor(item: ReviewItem) -> ReviewItem:
     """An item on an operation (`CON-PRI-06.add_failed_cleanups` in `item` or `parent_item`)
     anchored on its contract item, with the operation's name kept in the note
     (design-review-loop §2a). A dotted id (`AC-ACME-01.1`) ends in digits: it stays."""
@@ -4711,7 +4711,7 @@ def _op_anchor(item: ReviewItem) -> ReviewItem:
     return item
 
 
-def _anchor(content: StoredContent, item: ReviewItem) -> str:
+def item_anchor(content: StoredContent, item: ReviewItem) -> str:
     """The block id a review item's `(section, item)` anchor names (spec §5)."""
     if item.section not in content.section_headers:
         raise ValueError(f"review item names unknown section {item.section!r}")

@@ -5,10 +5,10 @@ import re
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
-from meridian.application.assistants.sources import without_markers
+from meridian.application.docmodel.evidence import without_markers
 from meridian.application.ports import SuggestionRow, ThreadRow
 from meridian.domain.authoring import StoredContent, normalize_markdown, split_paragraphs
-from meridian.domain.authoring.model import _normalize_value
+from meridian.domain.authoring.model import normalize_value
 from meridian.domain.docmodel import Normalization, ReviewItem
 
 #: A label the accept rewrote to an id: a value that holds one is not compared.
@@ -35,7 +35,7 @@ def _same(given: object, saved: object, rules: Normalization, narrative: bool) -
     given, saved = without_markers(given), without_markers(saved)
     if narrative:
         return normalize_markdown(str(given), rules) == normalize_markdown(str(saved), rules)
-    return _normalize_value(given, rules) == _normalize_value(saved, rules)
+    return normalize_value(given, rules) == normalize_value(saved, rules)
 
 
 def _finding(answered: ThreadRow, section: str, anchor: str | None, what: str) -> ReviewItem:

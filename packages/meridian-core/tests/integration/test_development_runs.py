@@ -352,13 +352,13 @@ async def test_close_waits_for_a_command_that_the_engine_dropped(
     runs, head = await session(ws, run), await ws.head(run)
     command, pid = sleeper(ws, run)
     seen = gone_before_the_put_back(ws, pid, monkeypatch)
-    kill = sandbox._kill
+    kill = sandbox.kill_group
 
     async def slow(process: asyncio.subprocess.Process) -> None:
         await asyncio.sleep(0.2)  # a second cancel of the work would end this wait
         await kill(process)
 
-    monkeypatch.setattr(sandbox, "_kill", slow)
+    monkeypatch.setattr(sandbox, "kill_group", slow)
     call = asyncio.create_task(runs.run(command=command, files=[]))
     await started(pid)
     for _ in range(3):

@@ -13,7 +13,7 @@ from pathlib import Path
 from meridian.application.assistants.workspace import ENV_ALLOW
 from meridian.application.development.report import clean
 from meridian.application.development.workspace import RunFolder
-from meridian.application.systems.git import _kill
+from meridian.application.systems.git import kill_group
 
 _USERINFO = re.compile(r"://[^/@\s]+@")
 #: The other forms of the sandbox proxy's password in a command's environment.
@@ -75,7 +75,7 @@ async def call(
         except TimeoutError:
             raise TimeoutError(_LATE) from None
         finally:
-            await _kill(process)  # also after a normal exit: a background child of a check
+            await kill_group(process)  # also after a normal exit: a background child of a check
         # `pread` does not move the position, which a child that lives on shares;
         # the database refuses a text with a NUL character
         text, errors = (

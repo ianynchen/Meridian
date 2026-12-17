@@ -164,6 +164,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `evidence_check_place`, an index that no query used.
 - CI runs without Postgres (DEC-0015, amended). The tests that need the database skip there and run
   in the local gate, `scripts/check.sh`.
+- The packages of `meridian.application` have one dependency order, checked in the gate
+  (MERIDIAN-195, DEC-0027). A second check stops the import of a private name from another package.
+  The evidence cite form moved to `application/docmodel/evidence.py` and
+  `application/tickets/model.py` to `application/trackers.py`. No change of behaviour.
 
 ## [0.9.0] - 2026-12-08
 

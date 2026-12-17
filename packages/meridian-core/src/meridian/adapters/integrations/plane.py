@@ -11,7 +11,6 @@ from typing import Any, Final
 import httpx
 
 from meridian.adapters.integrations.http import with_retry
-from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.ports import (
     BackLinks,
     TicketBody,
@@ -20,6 +19,7 @@ from meridian.application.tickets.ports import (
     TrackerError,
     WorkOrderRef,
 )
+from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 SOURCE: Final = "meridian"
 # Posted on the blocked work item with the blocker in `issues`: "this one waits on those".

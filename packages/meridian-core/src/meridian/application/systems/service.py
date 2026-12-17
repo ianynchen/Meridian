@@ -38,7 +38,7 @@ from meridian.application.systems.model import (
     systems_text,
 )
 from meridian.application.systems.scan import ScanFailed, scan_repo, sextant_version
-from meridian.application.tickets.model import TrackerSettings, parse_issues_link
+from meridian.application.trackers import TrackerSettings, parse_issues_link
 
 logger = logging.getLogger(__name__)
 
