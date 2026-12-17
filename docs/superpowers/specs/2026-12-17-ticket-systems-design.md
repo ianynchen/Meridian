@@ -1,6 +1,6 @@
 # One place to register a ticket system (MERIDIAN-201)
 
-Parent: MERIDIAN-194. Status: waits for the owner's approval.
+Parent: MERIDIAN-194. Approved by the owner on 2026-12-17.
 
 The owner decided on 2026-12-17 (option B): one entry for each ticket system holds its settings, its
 link form, its name on the page, its ticket adapter and, when it has one, its pull request adapter.
