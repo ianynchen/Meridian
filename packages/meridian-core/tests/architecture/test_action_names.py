@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from meridian.application.assistants.actions import design, details, low_level, plans, writing
+from meridian.application.assistants.actions.base import Action, WritingAction
 from meridian.application.assistants.actions.table import ACTIONS
 
 REPO_ROOT = Path(__file__).parents[4]
@@ -27,6 +29,14 @@ CHECKED = sorted(
     for group in ("packages", "apps")
     for path in REPO_ROOT.glob(f"{group}/*/src/**/*.py")
     if not any(part in path.as_posix() for part in LEFT_OUT)
+)
+
+#: The names of the entries in their modules, for example `DESIGN`.
+ENTRIES = frozenset(
+    name
+    for module in (design, details, low_level, plans, writing)
+    for name, value in vars(module).items()
+    if isinstance(value, Action)
 )
 
 #: The code that every writing action shares.
@@ -50,8 +60,9 @@ def _asks_the_verb(node: ast.AST) -> bool:
 
 
 def _asks_the_entry(left: ast.AST, right: ast.AST) -> bool:
-    """`action is DESIGN` or `action == DESIGN`: a comparison with a constant of a module."""
-    return _called(left) == "action" and _called(right).isupper()
+    """`action is DESIGN`, `action == DESIGN` or `action in (DESIGN, PLAN)`."""
+    others = right.elts if isinstance(right, ast.Tuple | ast.List | ast.Set) else [right]
+    return _called(left) == "action" and any(_called(o) in ENTRIES for o in others)
 
 
 def _looks_up(node: ast.AST, named: frozenset[str]) -> bool:
@@ -121,6 +132,7 @@ def name_reports(source: str, *, shared: bool = False) -> list[str]:
 
 def test_no_product_code_decides_on_the_name_of_an_action() -> None:
     assert any(path.name == "revise.py" for path in CHECKED)  # the paths are right
+    assert len(ENTRIES) == sum(isinstance(a, WritingAction) for a in ACTIONS.values())
     found = {
         path.relative_to(REPO_ROOT).as_posix(): reports
         for path in CHECKED
@@ -147,6 +159,7 @@ def test_no_product_code_decides_on_the_name_of_an_action() -> None:
         'if action.name == "plan": ...',
         "if action is DESIGN: ...",
         "if plans.PLAN_FIX != action: ...",
+        "if action in (DESIGN, PLAN): ...",
         'SECTIONS = {"plan": 1}\nx = SECTIONS[run.verb]',
         'SECTIONS = {"plan": 1}\nx = SECTIONS.get(verb, 0)',
         'x = {"plan": 1}.get(action.name)',
@@ -167,6 +180,7 @@ def test_the_checker_reports_a_decision_on_a_name(source: str) -> None:
         'start("plan")',
         'match run.verb:\n    case "default": ...',
         "if action is None: ...",
+        "if action == REPLACE: ...",  # the action of a change
         "x = self._limits.get(run.verb)",
         "x = table[verb]",
     ],

@@ -120,7 +120,7 @@ def words(verb: str) -> tuple[str, str]:
 
 
 def next_follows(verb: str) -> bool:
-    """Whether the runner starts the next run by itself after a run of `verb`."""
+    """Whether `RunCoordinator` starts the next run by itself after a run of `verb`."""
     action = ACTIONS.get(verb)
     return bool(action and action.next_follows)
 

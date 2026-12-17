@@ -66,8 +66,8 @@ of the others.
      `check` adds the findings of `super().check`, else the sections are not checked.
   3. Add the entry to `_ENTRIES` in `table.py`, and a new module to the contract `runner chain`.
   4. Add the name to the lists that people read: `docs/meridian.example.toml`, and the expected
-     names and words in `tests/unit/test_action_table.py`. A test fails until both have it. The
-     settings, the limits, the run, the status words and the database need no other change.
+     names, words and agent types in `packages/meridian-core/tests/unit/test_action_table.py`.
+     Tests fail until each list has it. The settings, the limits, the run, the status words and the database need no other change.
   5. Start it with `DraftRunner.start_action(document_id, name)`; a button needs a route of its own.
 - An action with its own run code (`review`, `research` and others) has an entry for its data only.
 - The database no longer refuses a wrong name that a person writes with SQL.

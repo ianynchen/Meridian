@@ -175,8 +175,8 @@ code (`_Sessions`: the repair loop and what every verb shares), the side passes
 (`_Passes`), and one object for each group of verbs (`_ReviewRuns`,
 `_ReviseRuns`, `_ConsistencyRuns`, `_ShortRuns`). Each object gets what it reads
 when it is made and has no reference to the runner. The runner itself has the
-builder run and every `start_*`; the chains between runs are in `RunCoordinator`
-(`coordinator.py`). The `runner chain` contract above holds the order of the modules.
+builder run and the `start_*` of each single run; the chains between runs are in
+`RunCoordinator` (`coordinator.py`). The `runner chain` contract above holds the order of the modules.
 
 What one action (a *verb*) does in its own way is in its entry in the table
 `ACTIONS` (`assistants/actions/`, [DEC-0028](decisions/DEC-0028-action-entries.md)).

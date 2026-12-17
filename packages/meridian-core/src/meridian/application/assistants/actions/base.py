@@ -35,7 +35,7 @@ class Action:
     doing: str = ""  # "The agent is <doing>…"
     noun: str = ""  # "The <noun> failed: …"
     limits: Limits = field(default_factory=Limits)  # the shipped ones
-    next_follows: bool = False  # the runner starts the next run by itself
+    next_follows: bool = False  # `RunCoordinator` starts the next run by itself
     configurable: bool = True  # False: `[agents.verbs.<name>]` is refused
 
 
