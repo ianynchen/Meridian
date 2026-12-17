@@ -26,7 +26,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn, Workspace
 from meridian.application.assistants.prompts import code_fresh_prompt, code_prompt, code_system
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.development.coding import CodingRun, FixOutcome
 from meridian.application.development.ports import (
     CiJob,
@@ -1135,7 +1135,7 @@ async def test_the_end_of_a_run_is_written_again_after_a_store_error(
 
 
 async def test_start_again_is_off_with_its_reason(
-    make: Make, ready: Integration, meridian_store: MeridianStore,
+    queue: WorkQueueService, make: Make, ready: Integration, meridian_store: MeridianStore,
     service: AuthoringService,  # noqa: F811
     tmp_path: Path,
 ) -> None:  # fmt: skip
@@ -1155,7 +1155,7 @@ async def test_start_again_is_off_with_its_reason(
     await drop(service, meridian_store, ready.api_plan, W1B)  # the queue is out of date now
     with pytest.raises(DevelopmentRefused, match="^The queue is out of date: rebuild it first$"):
         await dev.start_again(run.id, operator())
-    await service.build_queue(ready.tdd, operator())
+    await queue.build(ready.tdd, operator())
     w1b = await run_of(meridian_store, ready.tdd, W1B)
     with pytest.raises(DevelopmentRefused, match=f"^{W1B} is not in a wave of the queue$"):
         await dev.start_again(w1b.id, operator())
@@ -1513,7 +1513,7 @@ async def test_a_pr_open_run_whose_work_order_left_the_plan_stops_with_a_comment
 
 
 async def test_a_stopped_run_with_a_pr_is_read_only_for_its_end(
-    make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
+    queue: WorkQueueService, make: Make, ready: Integration, meridian_store: MeridianStore, host: Host,
     service: AuthoringService, systems: SystemsService, tickets: TicketService,  # noqa: F811
     hub: Hub, tmp_path: Path,  # noqa: F811
 ) -> None:  # fmt: skip
@@ -1523,7 +1523,7 @@ async def test_a_stopped_run_with_a_pr_is_read_only_for_its_end(
     assert before.pr_number is not None
     host.states[before.pr_number] = green(before)
     await drop(service, meridian_store, ready.api_plan, W1B)
-    await service.build_queue(ready.tdd, operator())  # the queue has no W1B now
+    await queue.build(ready.tdd, operator())  # the queue has no W1B now
     await dev.poll_once()
     assert (await run_of(meridian_store, ready.tdd, W1B)).state == "stopped"
     host.calls.clear()
@@ -1682,10 +1682,10 @@ def finding(run: DevRunRow) -> FindingRow:
 
 async def fixing(
     make: Make, ready: Integration, store: MeridianStore, service: AuthoringService,  # noqa: F811
-    tickets: TicketService, tier: str = "standard",  # noqa: F811
+    queue: WorkQueueService, tickets: TicketService, tier: str = "standard",  # noqa: F811
 ) -> tuple[CodingRun, DevRunRow]:  # fmt: skip
     """A run of W1 at `tier` (its PR open) put in `fixing`, and the CodingRun that fixes it."""
-    await service.set_queue_tier(ready.tdd, ready.api_plan, W1, tier)
+    await queue.set_tier(ready.tdd, ready.api_plan, W1, tier)
     dev = make()
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
@@ -1725,11 +1725,11 @@ def fixed_with_commit(sha: list[str], fid: list[UUID]) -> Script:
     ],
 )
 async def test_fix_rounds(
-    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    queue: WorkQueueService, make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     service: AuthoringService, tickets: TicketService, tmp_path: Path,  # noqa: F811
     tier: str, profile: str, bump: str,
 ) -> None:  # fmt: skip
-    coding, run = await fixing(make, ready, meridian_store, service, tickets, tier)
+    coding, run = await fixing(make, ready, meridian_store, service, queue, tickets, tier)
     f = finding(run)
     sha: list[str] = []
     engine.scripts[W1] = fixed_with_commit(sha, [f.id])
@@ -1762,10 +1762,10 @@ async def test_fix_rounds(
 
 
 async def test_fix_round_3_bumps_from_the_base_tier(
-    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    queue: WorkQueueService, make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     service: AuthoringService, tickets: TicketService,  # noqa: F811
 ) -> None:  # fmt: skip
-    coding, run = await fixing(make, ready, meridian_store, service, tickets, "small")
+    coding, run = await fixing(make, ready, meridian_store, service, queue, tickets, "small")
     f = finding(run)
     sha: list[str] = []
     engine.scripts[W1] = fixed_with_commit(sha, [f.id])
@@ -1784,10 +1784,10 @@ async def test_fix_round_3_bumps_from_the_base_tier(
 
 
 async def test_a_fix_round_past_its_time_cap_fails_with_its_line(
-    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    queue: WorkQueueService, make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     service: AuthoringService, tickets: TicketService,  # noqa: F811
 ) -> None:  # fmt: skip
-    coding, run = await fixing(make, ready, meridian_store, service, tickets)
+    coding, run = await fixing(make, ready, meridian_store, service, queue, tickets)
     coding._job = replace(coding._job, limits={"code": Limits(time_cap_seconds=1, tool_calls=9)})
 
     async def slow(t: Turn) -> EngineTurn:
@@ -1802,10 +1802,10 @@ async def test_a_fix_round_past_its_time_cap_fails_with_its_line(
 
 
 async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
-    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    queue: WorkQueueService, make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     service: AuthoringService, tickets: TicketService,  # noqa: F811
 ) -> None:  # fmt: skip
-    coding, run = await fixing(make, ready, meridian_store, service, tickets)
+    coding, run = await fixing(make, ready, meridian_store, service, queue, tickets)
     f = finding(run)
     sha: list[str] = []
     good_turn = fixed_with_commit(sha, [f.id])
@@ -2115,10 +2115,10 @@ async def test_the_proof_reaches_the_coder_and_the_re_review_and_still_runs(
     ("tier", "end"), [("standard", "complex"), ("small", "standard"), ("complex", "complex")]
 )
 async def test_round_three_bumps_the_tier_once_and_the_cap_leaves_findings_open(
-    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    queue: WorkQueueService, make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     host: Host, service: AuthoringService, tier: str, end: str,  # noqa: F811
 ) -> None:  # fmt: skip
-    await service.set_queue_tier(ready.tdd, ready.api_plan, W1, tier)
+    await queue.set_tier(ready.tdd, ready.api_plan, W1, tier)
 
     async def stays(ask: Ask) -> dict[str, object] | None:
         if ask.kind == "review":

@@ -20,7 +20,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from meridian.application.authoring import AuthoringService, QueueView
+from meridian.application.authoring import AuthoringService, QueueView, WorkQueueService
 from meridian.application.docmodel.placement import Placement
 from meridian.application.docmodel.queue import INTEGRATION, Entry
 from meridian.application.docmodel.work_orders import TIER_FIELDS, refs, with_ids
@@ -218,6 +218,7 @@ class TicketService:
         self,
         store: TicketStore,
         authoring: AuthoringService,
+        queue: WorkQueueService,
         systems: SystemsService,
         trackers: Mapping[str, TrackerSettings],
         tracker_for: Callable[[IssuesTarget], IssueTracker],
@@ -225,6 +226,7 @@ class TicketService:
     ) -> None:
         self._store = store
         self._authoring = authoring
+        self._queue = queue
         self._systems = systems
         self._trackers = trackers
         self._tracker_for = tracker_for
@@ -366,7 +368,7 @@ class TicketService:
     async def read(self, tdd_id: UUID) -> QueueRead | None:
         """The queue with the target of each wave work order, the ticket links and the
         placement; None before the queue is built (the development service reads it too)."""
-        queue = await self._authoring.queue_view(tdd_id)
+        queue = await self._queue.view(tdd_id)
         if queue is None:
             return None
         place = await self._authoring.ratified_placement(tdd_id)

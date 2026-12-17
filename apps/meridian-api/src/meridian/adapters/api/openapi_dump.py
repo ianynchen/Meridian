@@ -21,7 +21,7 @@ def dump() -> str:
 def _schema_only_deps() -> AppDeps:
     # Routes are registered at build time and read nothing from the deps until a request
     # arrives, so None stands in for each collaborator.
-    return AppDeps(None, None, None, None, "")  # type: ignore[arg-type]
+    return AppDeps(None, None, None, None, "", None)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

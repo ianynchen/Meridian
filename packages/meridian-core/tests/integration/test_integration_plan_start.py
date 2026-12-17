@@ -10,7 +10,7 @@ from test_low_level_state import parent_changed
 from test_tdd_ratify import add, ratify
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService, RatificationRefused
+from meridian.application.authoring import AuthoringService, RatificationRefused, WorkQueueService
 from meridian.application.identity import operator
 from meridian.application.ports import ChildExists
 
@@ -44,6 +44,7 @@ async def test_a_tdd_with_low_level_tdds_starts_its_integration_plan(
 
 
 async def test_the_components_readers_leave_the_integration_plan_out(
+    queue: WorkQueueService,
     service: AuthoringService,  # noqa: F811
     meridian_store: MeridianStore,
 ):
@@ -55,8 +56,8 @@ async def test_the_components_readers_leave_the_integration_plan_out(
         "low-level-tdd",
     ]
     assert [d.component for d in await service.component_documents(tdd_id)] == [C1, C2]
-    queue = await service.build_queue(tdd_id, operator())
-    assert set(queue.status) == {C1, C2}
+    built = await queue.build(tdd_id, operator())
+    assert set(built.status) == {C1, C2}
     assert await service.unclaimed(tdd_id) == unclaimed
     assert C1 not in unclaimed and C2 not in unclaimed
 

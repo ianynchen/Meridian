@@ -31,7 +31,7 @@ from meridian.application.assistants.engine import (
     WebScope,
 )
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
@@ -225,6 +225,7 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
         declaration=declaration,
         operator=operator(),
         portal_origin=PORTAL,
+        queue=WorkQueueService(service, meridian_store, declaration),
     )
 
 

@@ -19,6 +19,8 @@ from dsn_guard import require_test_dsn
 from psycopg import sql
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.authoring import DocumentReads, WorkQueueService
+from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ports import EmbedderError
 
@@ -127,3 +129,10 @@ async def meridian_store(
             yield client
         finally:
             await client.aclose()
+
+
+@pytest.fixture
+def queue(meridian_store: MeridianStore) -> WorkQueueService:
+    """The work queue with no `AuthoringService`."""
+    reads = DocumentReads(meridian_store)
+    return WorkQueueService(reads, meridian_store, load_declaration())

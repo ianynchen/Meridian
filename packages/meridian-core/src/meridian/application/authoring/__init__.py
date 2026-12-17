@@ -1,6 +1,7 @@
 """The authoring acts: create a document, propose, reject, save, comment, settle, ratify
 (spec §7)."""
 
+from meridian.application.authoring.queue import QueueView, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads, DocumentView
 from meridian.application.authoring.render import render_markdown
 from meridian.application.authoring.service import (
@@ -14,7 +15,6 @@ from meridian.application.authoring.service import (
     BlockEdit,
     ChecksFailed,
     Coverage,
-    QueueView,
     RatificationRefused,
     ResearchCheck,
     SourcesChanged,
@@ -48,6 +48,7 @@ __all__ = [
     "SourcesChanged",
     "SuggestionView",
     "SystemReviewStatus",
+    "WorkQueueService",
     "can_defer",
     "detail_sections",
     "only_research",

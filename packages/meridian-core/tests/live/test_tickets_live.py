@@ -45,7 +45,8 @@ from test_work_queue_service import W1, W2, W3
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS, tracker_factory
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, DocumentReads, WorkQueueService
+from meridian.application.docmodel import load_declaration
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.ports import IssueTracker, TicketHandle
 from meridian.application.tickets.service import TicketService
@@ -144,6 +145,12 @@ async def meridian_store(live_store: MeridianStore) -> MeridianStore:
 
 
 @pytest.fixture
+def queue(meridian_store: MeridianStore) -> WorkQueueService:
+    reads = DocumentReads(meridian_store)
+    return WorkQueueService(reads, meridian_store, load_declaration())
+
+
+@pytest.fixture
 async def systems(
     meridian_store: MeridianStore, tmp_path: Path, setup: Setup
 ) -> AsyncIterator[SystemsService]:
@@ -166,13 +173,14 @@ async def shop(systems: SystemsService, setup: Setup) -> UUID:
 
 @pytest.fixture
 async def tickets(
+    queue: WorkQueueService,
     service: AuthoringService,  # noqa: F811
     meridian_store: MeridianStore,
     systems: SystemsService,
     setup: Setup,
 ) -> AsyncIterator[TicketService]:
     made = TicketService(
-        meridian_store, service, systems, setup.trackers, setup.tracker_for, ORIGIN
+        meridian_store, service, queue, systems, setup.trackers, setup.tracker_for, ORIGIN
     )
     yield made
     await made.aclose()
