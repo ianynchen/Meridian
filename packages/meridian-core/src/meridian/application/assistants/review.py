@@ -1334,7 +1334,8 @@ class _ReviewRuns:
         graph: ItemGraph,
     ) -> tuple[frozenset[str], str]:
         """The slice of a narrow re-check since full review `since` (§4) and its changed part;
-        it narrows `review.groups` and sets `review.landed`."""
+        it narrows `review.groups` and sets `review.landed`. The caller sets `review.gaps`
+        first: a gap's block is in the slice."""
         document_id = review.run.document_id
         assert since.base_revision_id is not None  # a review's is set
         changed = await self._service.changed_since(document_id, since.base_revision_id)
