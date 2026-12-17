@@ -95,9 +95,9 @@ from meridian.application.identity import coder
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.systems.git import GitError
 from meridian.application.systems.service import Tag
-from meridian.application.tickets.model import TrackerSettings
 from meridian.application.tickets.ports import TrackerError
 from meridian.application.tickets.service import NO_QUEUE, OUT_OF_DATE, QueueRead, TicketService
+from meridian.application.trackers import TrackerSettings
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, ReviewItem
 

@@ -93,6 +93,24 @@ layers = [
   "meridian.application.assistants.sessions",
 ]
 
+# The order of the application packages (DEC-0027): a package imports only from the rows below
+# it, and packages in one row do not import each other. `exhaustive`: a new package or module
+# directly under `meridian.application` must get a place here.
+[[tool.importlinter.contracts]]
+name = "application order"
+type = "layers"
+containers = ["meridian.application"]
+layers = [
+  "development",
+  "tickets | assistants",
+  "authoring | systems",
+  "sweep",
+  "ingestion",
+  "docmodel | decision_lint",
+  "ports | identity | strict_yaml | trackers",
+]
+exhaustive = true
+
 [[tool.importlinter.contracts]]
 name = "domain is pure"
 type = "forbidden"

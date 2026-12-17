@@ -83,7 +83,7 @@ One item is one claim:
 | `subject` | tag | One of the subjects of the document type (§4.2). |
 | `claim` | text | One fact, in one or two sentences. |
 | `status` | tag | `verified`, `cited`, `owner`, `nothing-found` or `skipped`. |
-| `evidence` | text | The cite of a `verified` claim, in the existing cite form. The existing evidence check reads a field of this name (`sources.py`, `evidence_in`). |
+| `evidence` | text | The cite of a `verified` claim, in the existing cite form. The existing evidence check reads a field of this name (`docmodel/evidence.py`, `evidence_in`). |
 | `url`, `quote` | text | The page and the words of a `cited` claim. |
 | `inference` | text, optional | What the agent concludes from the fact. Kept apart from the fact (rule 15). |
 | `use` | text, optional | What the document must do with it: "Use X because Y", never a list of options (rule 6). |

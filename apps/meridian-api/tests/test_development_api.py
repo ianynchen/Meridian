@@ -343,7 +343,10 @@ async def test_get_work_order_answers_the_view(
     await store.add_event(
         run.id, NewEvent("meridian", "review", "abc", {"unchecked": {"spec": ["x"]}})
     )
-    await store.change_run(run.id, run.state, run.state, None, report={"calls": ["a call"]})
+    # the started run still changes its state: a write for an older state changes nothing
+    report = {"calls": ["a call"]}
+    while not await store.change_run(run.id, run.state, run.state, None, report=report):
+        run = await store.dev_run(run.id)
     body = (await client.get(f"{base}/work/{ids['w1']}")).json()
     assert [(x["id"], x["history"][0]["kind"]) for x in body["findings"]] == [
         (str(f.id), "finding")

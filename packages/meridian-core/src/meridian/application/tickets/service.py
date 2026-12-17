@@ -26,7 +26,6 @@ from meridian.application.docmodel.queue import INTEGRATION, Entry
 from meridian.application.docmodel.work_orders import TIER_FIELDS, refs, with_ids
 from meridian.application.ports import RepoRow, RevisionRow, SystemRow, TicketLinkRow, TicketStore
 from meridian.application.systems.service import SystemsService
-from meridian.application.tickets.model import IssuesTarget, TrackerSettings, parse_issues_link
 from meridian.application.tickets.ports import (
     KEY_LINE,
     IssueTracker,
@@ -36,6 +35,7 @@ from meridian.application.tickets.ports import (
     TrackerError,
     WorkOrderRef,
 )
+from meridian.application.trackers import IssuesTarget, TrackerSettings, parse_issues_link
 from meridian.domain.authoring import StoredContent
 
 logger = logging.getLogger(__name__)

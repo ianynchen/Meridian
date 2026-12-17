@@ -22,7 +22,7 @@ from uuid import UUID
 
 from meridian.application.development.ports import DevRunRow
 from meridian.application.ports import RepoRow
-from meridian.application.systems.git import GitError, _git
+from meridian.application.systems.git import GitError, run_git
 
 logger = logging.getLogger(__name__)
 _FETCH_TIMEOUT = 600.0
@@ -121,7 +121,7 @@ class Workspaces:
             pre += ["-c", value]
         paths = {str(self._work_dir), str(self._work_dir.resolve()), *hide}
         # the longer path first: /private/tmp/x holds /tmp/x's text as a part
-        return await _git(
+        return await run_git(
             *args,
             timeout=timeout,
             hide=sorted(paths, key=len, reverse=True),

@@ -32,8 +32,8 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
-from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.service import TicketService
+from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 #: The core tests' stand-in for `sextant` (run by its path, not imported): `--version` → 9.9.9.
 FAKE_SEXTANT = (

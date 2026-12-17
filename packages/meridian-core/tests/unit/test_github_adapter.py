@@ -10,13 +10,13 @@ import pytest
 
 from meridian.adapters.integrations import http as tracker_http
 from meridian.adapters.integrations.github import GitHubTracker
-from meridian.application.tickets.model import IssuesTarget, TrackerSettings
 from meridian.application.tickets.ports import (
     TicketBody,
     TicketHandle,
     TrackerError,
     WorkOrderRef,
 )
+from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 TOKEN = "github_pat_s3cret-token-value"
 SETTINGS = TrackerSettings("github.com", "github", "https://api.github.com", TOKEN)

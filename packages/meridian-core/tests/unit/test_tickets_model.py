@@ -2,7 +2,7 @@
 
 import pytest
 
-from meridian.application.tickets.model import TrackerSettings, parse_issues_link
+from meridian.application.trackers import TrackerSettings, parse_issues_link
 
 TRACKERS = {
     "github.com": TrackerSettings("github.com", "github", "https://api.github.com", "t1"),

@@ -665,7 +665,7 @@ async def test_a_kill_that_finds_no_process_is_not_an_error(
     monkeypatch.setattr(git.os, "killpg", killpg_then_gone)
     assert signal.SIGKILL
     with pytest.raises(GitError, match="timed out"):
-        await git._git("hash-object", "--stdin", timeout=0.0)
+        await git.run_git("hash-object", "--stdin", timeout=0.0)
 
 
 async def test_cancel_after_the_clone_leaves_no_clone(
@@ -958,7 +958,7 @@ async def test_a_kill_that_gets_permission_denied_is_not_an_error(
 
     monkeypatch.setattr(git.os, "killpg", killpg_then_denied)
     with pytest.raises(GitError, match="timed out"):
-        await git._git("hash-object", "--stdin", timeout=0.0)
+        await git.run_git("hash-object", "--stdin", timeout=0.0)
 
 
 async def test_branch_auto_setup_rebase_in_the_owner_config(

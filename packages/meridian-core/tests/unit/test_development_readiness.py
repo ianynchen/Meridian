@@ -20,7 +20,7 @@ from meridian.application.development.readiness import (
 from meridian.application.docmodel.placement import Placement
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import Tag
-from meridian.application.tickets.model import TrackerSettings
+from meridian.application.trackers import TrackerSettings
 
 NOW = datetime.now(UTC)
 TRACKERS = {

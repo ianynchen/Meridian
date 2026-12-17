@@ -49,7 +49,7 @@ from meridian.application.development.verdict import MARK, OWN_STATUS
 from meridian.application.development.watch import NO_LOG, PrWatch
 from meridian.application.development.workspace import RunFolder, Workspaces
 from meridian.application.ports import RepoRow
-from meridian.application.tickets.model import TrackerSettings
+from meridian.application.trackers import TrackerSettings
 
 #: This test has its own gate: the live conftest does not skip it on `MERIDIAN_RUN_AGENT_LIVE`.
 OWN_GATE = True
