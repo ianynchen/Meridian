@@ -54,13 +54,16 @@ class RunContext:
     parent_items: Callable[[], Awaitable[str]]
     phase: str = ""  # what `phase_of` gave; "" for an action with no phases
     threads: Sequence[ThreadRow] = ()  # every item of the document
-    decision_group: Group | None = None  # a round sets it: the group of every Design Decision
+    #: A round sets it in `prompt_parts`: the group of every Design Decision. The agent then
+    #: answers for that group, with quotes, and the shared coherence check does not run.
+    decision_group: Group | None = None
 
 
 @dataclass
 class Answer:
     """What one turn of the agent gave. `check` may change it: what is in `suggestions` and
-    `items` after the checks is what `save` stores."""
+    `items` after the checks is what `save` stores. The shared run adds items of its own after
+    `check`: those of `own_items`, the conflicts that the owner chose, and the tool limit."""
 
     output: Mapping[str, object]
     suggestions: list[Suggestion]
@@ -108,8 +111,8 @@ class WritingAction(Action):
     form: Literal["revise", "design"] = "revise"
     web: bool = False  # the session gets the open web search, when the settings permit it
     sources_part: bool = True  # False: the note of the action lists the sources itself
-    #: The run describes the code: each entry needs evidence, and it changes only the section
-    #: Current Architecture (`check_evidence(describe=…)`).
+    #: The run describes the code: it may change only the section Current Architecture
+    #: (`check_evidence(describe=…)`). The entries of that section need evidence in every run.
     evidence_required: bool = False
     #: The codes of the save's own findings that `check` already gives in full.
     gap_codes: frozenset[str] = frozenset()
@@ -129,7 +132,8 @@ class WritingAction(Action):
 
     def scope_key(self, ctx: RunContext) -> str:
         """Under which name does a finding on the scope speak of the run? An action with phases
-        names the phase here."""
+        names the phase here. A key that ends in "-round" is a round that asks the owner, and
+        the finding says so."""
         return self.name
 
     def sections(self, ctx: RunContext) -> tuple[str, ...] | None:
