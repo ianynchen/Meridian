@@ -130,6 +130,7 @@ async def test_a_press_makes_the_tickets(
         (ids["w1"], "GitHub acme/api", None),
         (ids["w1b"], "GitHub acme/api", None),
     ]
+    assert [t["ticket_name"] for t in view["tickets"]] == [None, None]
     assert [(s["work_order"], s["reason"]) for s in view["skipped"]] == [
         (ids["w2"], "no issues link for store")
     ]
@@ -150,6 +151,7 @@ async def test_a_press_makes_the_tickets(
         ("made", "#1", "https://github.com/acme/api/issues/1"),
         ("made", "#2", "https://github.com/acme/api/issues/2"),
     ]
+    assert [t["ticket_name"] for t in after["tickets"]] == ["acme/api#1", "acme/api#2"]
     assert (after["running"], after["counts"]) == (False, [])
 
 

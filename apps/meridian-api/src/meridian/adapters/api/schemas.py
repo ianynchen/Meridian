@@ -787,6 +787,7 @@ class WaveTicketOut(BaseModel):
     error: str | None
     left_open: bool  # an old ticket stayed open when the work order moved; it is at `old_url`
     old_url: str | None
+    ticket_name: str | None  # "acme/orders#41", "Plane BILL-7"; None with no number
 
 
 class SkippedOrderOut(BaseModel):

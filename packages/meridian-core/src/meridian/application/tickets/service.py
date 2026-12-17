@@ -77,6 +77,7 @@ class WaveTicket:
     error: str | None
     left_open: bool
     old_url: str | None
+    ticket_name: str | None  # "acme/orders#41", "Plane BILL-7"; None with no number
 
 
 @dataclass(frozen=True)
@@ -255,21 +256,22 @@ class TicketService:
                 ),
                 None,
             )
+            system = self._trackers[order.target.host].system
+            number = row.number if row else None
             tickets.append(
                 WaveTicket(
                     plan_id=order.plan_id,
                     component=entry.ref[0],
                     work_order=wo,
                     title=entry.title,
-                    target=_name(
-                        order.target, read.links, self._trackers[order.target.host].system
-                    ),
+                    target=_name(order.target, read.links, system),
                     state=row.state if row else None,
-                    number=row.number if row else None,
+                    number=number,
                     url=row.url if row else None,
                     error=row.error if row else None,
                     left_open=old is not None,
                     old_url=old,
+                    ticket_name=system.ticket_name(order.target.place, number) if number else None,
                 )
             )
         counts: dict[str, int] = {}

@@ -383,6 +383,17 @@ async def test_a_press_makes_one_ticket_for_each_wave_work_order(
     assert hub.calls == []  # nothing new, no link twice
 
 
+async def test_a_ticket_has_its_name_once_it_has_a_number(
+    tickets: TicketService, queued: Integration
+) -> None:
+    before = await tickets.tickets_view(queued.tdd)
+    assert before is not None
+    assert {t.ticket_name for t in before.tickets} == {None}
+    by = {t.work_order: t for t in (await press(tickets, queued.tdd)).tickets}
+    assert by[W1].ticket_name == f"acme/api{by[W1].number}"
+    assert by[W2].ticket_name == f"Plane {by[W2].number}"
+
+
 async def test_a_refused_token_fails_only_that_tracker_s_tickets(
     tickets: TicketService, queued: Integration, hub: Hub
 ) -> None:
