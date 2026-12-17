@@ -163,7 +163,7 @@ def kind_reports(source: str) -> list[str]:
 
 #: A text literal in one line (group 1, kept: it can hold "/*" or "//"), or a comment.
 _COMMENT = re.compile(
-    r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`)|/\*.*?\*/|//[^\n]*""",
+    r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`)|/\*.*?\*/|(?<!:)//[^\n]*""",
     re.DOTALL,
 )
 _LITERAL = re.compile(rf"""["'`](?:{"|".join(NAMES)})|(["'`])(?:{"|".join(TICKET_SYSTEMS)})\1""")
@@ -266,6 +266,7 @@ def test_the_checker_permits_what_is_no_question_about_the_system(source: str) -
         "const name = `Plane ${t.number}`;",
         "const help = 'GitHub issues';",
         'const url = "https://x"; const kind = "github";',
+        '<a>http://x</a>{kind === "github"}',
         'const types = "image/*"; const kind = "github"; const end = "*/";',
     ],
 )
