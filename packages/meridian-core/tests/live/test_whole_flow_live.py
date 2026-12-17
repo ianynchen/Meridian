@@ -61,7 +61,7 @@ from meridian.application.development.verdict import MARK, OWN_STATUS
 from meridian.application.development.workspace import Workspaces
 from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService
-from meridian.application.tickets.model import TrackerSettings
+from meridian.application.trackers import TrackerSettings
 
 # ruff: noqa: F811 (a fixture as a parameter)
 
