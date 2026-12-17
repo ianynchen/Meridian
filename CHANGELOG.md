@@ -183,6 +183,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   adapter and its pull request adapter. A new system is its adapter and one entry. No change of
   `meridian.toml` or the database. "No GitHub token for <host>" is now "No token for pull requests
   on <host>". API: a ticket has `ticket_name`.
+- Faster pages (MERIDIAN-128). Each page request has a local cache, so a page never sends the same
+  query twice, and a read sends no `BEGIN` and no `COMMIT`. The document list reads the working runs in
+  one query, not one for each document. On a test project with 3 components: the plan page 48 ms to
+  8 ms, the TDD page 30 ms to 7 ms, the components page 31 ms to 6 ms, the document list 3.6 ms to
+  0.8 ms. No change of a response.
 
 ### Fixed
 - A `lookup` run shows "The agent is looking up a fact…", not "The agent is drafting…" (MERIDIAN-200).

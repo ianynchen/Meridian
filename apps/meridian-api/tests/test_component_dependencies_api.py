@@ -63,14 +63,14 @@ async def a_tdd(
     engine_: FakeEngine,
     deps: AppDeps,
     more: tuple[tuple[str, str], ...] = (("C2", "Store"), ("C3", "Web")),
+    parties: tuple[str, ...] = (C1, C2),
 ) -> str:
-    """A ratified TDD with three components (C1 and `more`); K2 has the parties C1 and C2,
-    provided by C1."""
+    """A ratified TDD with the components C1 and `more`; K2 has `parties`, provided by C1."""
     tdd_id = await new_tdd(client, engine_, deps)
     await complete(client, tdd_id)
     for label, name in more:
         await put(deps, tdd_id, "components", {"label": label, "name": name, "op": "add", "responsibility": "Does.", "repo": name.lower()})  # fmt: skip
-    await put(deps, tdd_id, "contracts", {"label": "K2", "name": "Stock API", "kind": "api", "op": "add", "parties": [C1, C2], "provider": C1, "description": "Reads stock.", "operations": [READ_STOCK]})  # fmt: skip
+    await put(deps, tdd_id, "contracts", {"label": "K2", "name": "Stock API", "kind": "api", "op": "add", "parties": list(parties), "provider": C1, "description": "Reads stock.", "operations": [READ_STOCK]})  # fmt: skip
     await put(deps, tdd_id, "architecture-delta", {"label": "X2", "op": "add", "kind": "endpoint", "subject": "Stock", "driven_by": ["REQ-ACME-001"], "verification": "review-only", "contract": K2})  # fmt: skip
     await reviewed(deps, tdd_id)
     await ratify_only(client, tdd_id)

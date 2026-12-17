@@ -132,6 +132,30 @@ async def test_the_list_shows_the_newest_run_of_a_document_when_it_works(
     assert [r.id for r in await deps.service.running_runs()] == [run.id]
 
 
+@pytest.mark.parametrize("next_id", [-1, 1])
+async def test_the_list_and_the_runs_agree_on_two_runs_of_equal_age(
+    client: httpx.AsyncClient, deps: AppDeps, meridian_store: MeridianStore, next_id: int
+) -> None:
+    """A failed run that started with the working one: the smaller id is the newest run."""
+    doc_id = await new_document(deps, "Order Tracker")
+    run = await deps.service.start_run(doc_id, "draft", None)
+    async with meridian_store.pool.connection() as conn:
+        await conn.execute(
+            sql.SQL(
+                "INSERT INTO {s}.agent_run (id, document_id, verb, state, reason, attempts,"
+                " started_at, ended_at) SELECT %s, document_id, verb, 'failed', 'It failed', 1,"
+                " started_at, started_at FROM {s}.agent_run WHERE id = %s"
+            ).format(s=sql.Identifier(meridian_store.schema_name)),
+            (UUID(int=run.id.int + next_id), run.id),
+        )
+
+    newest = (await deps.service.runs_for(doc_id))[0]
+    assert newest.state == ("failed" if next_id < 0 else "running")
+    (row,) = (await client.get("/documents")).json()
+    shown = row["running_run"]
+    assert (shown and shown["id"]) == (str(newest.id) if newest.state == "running" else None)
+
+
 async def test_a_changed_cached_result_is_noted(
     meridian_store: MeridianStore, deps: AppDeps, changed_reads: list[str]
 ) -> None:
