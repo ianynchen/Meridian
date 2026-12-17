@@ -72,8 +72,8 @@ A read method with a row lock stays on `_tx()` and is not cached.
 
 ### 3. The document list
 
-A new store method, `running_documents()`, gives the ids of all documents whose newest run works, in
-one query. The list uses it. The list shows only if a run works, as today.
+A new store method, `running_runs()`, gives the working run of each document that has one, in one
+query. The list uses it. The response stays the same.
 
 ## The risk: shared data
 
