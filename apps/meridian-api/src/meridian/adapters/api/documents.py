@@ -106,6 +106,7 @@ from meridian.application.authoring import (
     ChecksFailed,
     QueueView,
     RatificationRefused,
+    WorkQueueService,
     can_defer,
     detail_sections,
     only_research,
@@ -171,6 +172,7 @@ class AppDeps:
     declaration: Declaration
     operator: Actor
     portal_origin: str
+    queue: WorkQueueService
     sweep: DecisionSweep | None = None
     settings: SettingsPort | None = None
     systems: SystemsService | None = None
@@ -1025,7 +1027,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="The work queue of a TDD: its work orders in waves, or waiting",
     )
     async def get_queue(document_id: UUID) -> QueueOut:
-        view = await service.queue_view(document_id)
+        view = await deps.queue.view(document_id)
         if view is None:
             raise LookupError("No work queue yet")
         return await queue_out(view)
@@ -1050,7 +1052,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def build_queue(document_id: UUID) -> QueueOut:
         if deps.tickets is not None:
             deps.tickets.check_rebuild(document_id)  # 409 while a ticket run goes
-        return await queue_out(await service.build_queue(document_id, deps.operator))
+        return await queue_out(await deps.queue.build(document_id, deps.operator))
 
     @router.post(
         "/documents/{document_id}/queue/move",
@@ -1059,9 +1061,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def move_queue_entry(document_id: UUID, body: MoveIn) -> QueueOut:
         return await queue_out(
-            await service.move_queue_entry(
-                document_id, body.plan_id, body.work_order, body.direction
-            )
+            await deps.queue.move(document_id, body.plan_id, body.work_order, body.direction)
         )
 
     @router.post(
@@ -1075,7 +1075,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         ):
             raise DevelopmentRefused("The run has started")
         return await queue_out(
-            await service.set_queue_tier(document_id, body.plan_id, body.work_order, body.tier)
+            await deps.queue.set_tier(document_id, body.plan_id, body.work_order, body.tier)
         )
 
     @router.get("/documents/{document_id}", responses=_ERRORS, summary="One document in full")

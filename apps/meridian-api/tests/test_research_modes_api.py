@@ -17,7 +17,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
@@ -39,6 +39,7 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
         declaration=declaration,
         operator=operator(),
         portal_origin=PORTAL,
+        queue=WorkQueueService(service, meridian_store, declaration),
     )
 
 
@@ -175,6 +176,7 @@ async def test_ask_mode_detail_has_no_check(
         declaration=deps.declaration,
         operator=deps.operator,
         portal_origin=PORTAL,
+        queue=deps.queue,
     )
     tdd_id = await checked_tdd(client, engine, deps)
     assert await deps.service.research_check(UUID(tdd_id)) is not None

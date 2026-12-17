@@ -34,6 +34,8 @@ from meridian.application.assistants.engine import AgentEngine, EngineSettings
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
+from meridian.application.authoring.queue import WorkQueueService
+from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import load_declaration
@@ -162,7 +164,8 @@ async def prepare(
     stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
     service.use_systems(systems.repo_names)
     await store.clear_ticket_runs()  # the guard of a run that a restart interrupted
-    tickets = _tickets(config, store, service, systems, stack)
+    queue = WorkQueueService(DocumentReads(store), store, declaration)
+    tickets = _tickets(config, store, service, queue, systems, stack)
     runner, close = build_runner(config, service, declaration, sweep, make_engine, systems)
     coordinator = RunCoordinator(runner, close)
     # LIFO: runs finish first, then the engines close, then the store.
@@ -196,6 +199,7 @@ async def prepare(
         declaration=declaration,
         operator=operator(config.operator),
         portal_origin=config.portal_origin,
+        queue=queue,
         sweep=sweep,
         settings=SettingsFile(config_path, apply) if config_path else None,
         systems=systems,
@@ -259,6 +263,7 @@ def _tickets(
     config: MeridianConfig,
     store: MeridianStore,
     service: AuthoringService,
+    queue: WorkQueueService,
     systems: SystemsService,
     stack: AsyncExitStack,
 ) -> TicketService:
@@ -269,7 +274,13 @@ def _tickets(
     stack.push_async_callback(client.aclose)  # LIFO: after the runs end, before the store
 
     tickets = TicketService(
-        store, service, systems, trackers, tracker_factory(trackers, client), config.portal_origin
+        store,
+        service,
+        queue,
+        systems,
+        trackers,
+        tracker_factory(trackers, client),
+        config.portal_origin,
     )
     stack.push_async_callback(tickets.aclose)
     return tickets

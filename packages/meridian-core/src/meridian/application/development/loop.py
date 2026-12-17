@@ -23,7 +23,6 @@ from meridian.application.assistants.budget import (
     size_for,
 )
 from meridian.application.assistants.sources import SourceReads, normalize_remote
-from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import (
     CodingRun,
     FixOutcome,
@@ -47,6 +46,7 @@ from meridian.application.development.ports import (
     CAP,
     RED_PROOF,
     CodeHost,
+    DevelopmentDocuments,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -99,7 +99,7 @@ class ReviewLoop:
     def __init__(
         self,
         store: DevelopmentStore,
-        authoring: AuthoringService,
+        documents: DevelopmentDocuments,
         declaration: Declaration,
         tickets: TicketService,
         hosts: Mapping[str, CodeHost],
@@ -111,7 +111,7 @@ class ReviewLoop:
         ticket: TicketLinkRow | None,
     ) -> None:
         """`link`: the Plans page in the portal; `ticket`: the made ticket of the work order."""
-        self._store, self._authoring, self._declaration = store, authoring, declaration
+        self._store, self._documents, self._declaration = store, documents, declaration
         self._tickets, self._hosts, self._run, self._repo, self._job = (
             tickets,
             hosts,
@@ -156,7 +156,7 @@ class ReviewLoop:
 
     async def _steps(self) -> LoopOutcome:
         coder = CodingRun(
-            self._store, self._authoring, self._declaration, self._run, self._repo, self._job,
+            self._store, self._documents, self._declaration, self._run, self._repo, self._job,
             state=self._state,
         )  # fmt: skip
         self._brief = await coder.read_brief()
@@ -226,7 +226,7 @@ class ReviewLoop:
             await self._move("fixing", rounds_pre=n)
             self._rounds = n
             coding = CodingRun(
-                self._store, self._authoring, self._declaration, await self._fresh(),
+                self._store, self._documents, self._declaration, await self._fresh(),
                 self._repo, self._job, state="fixing",
             )  # fmt: skip
             outcome = await coding.fix(n, todo, proof=refs(self._brief.order, "proof"))

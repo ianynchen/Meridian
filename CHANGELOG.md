@@ -164,6 +164,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - One settings object for the runner (MERIDIAN-215). The 11 switches and limits of `DraftRunner` are
   the frozen `RunnerSettings`, with the same defaults; the runner and its run classes read it, and
   `build_runner` makes it from the configuration. No change of behaviour or of the configuration file.
+- The work queue is its own service (MERIDIAN-197). The shared reads of documents are
+  `DocumentReads`; development and tickets state the methods that they need of the documents. No
+  change of behaviour, of a route or of the database.
 - Tradewind v0.19.2 (MERIDIAN-207). The first open of a session store asks no name server: on a machine
   whose name server does not answer, it took 106 s. A store path with `#`, `?` or `%` works.
 - Indexes for the reads of one document or one development run (MERIDIAN-202). Seven reads scanned

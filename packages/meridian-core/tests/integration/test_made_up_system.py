@@ -21,7 +21,7 @@ from meridian.adapters.integrations.ticket_systems import (
     tracker_factory,
 )
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.ports import TicketBody, TicketHandle, TicketStatus, WorkOrderRef
 from meridian.application.tickets.service import TicketService
@@ -104,6 +104,7 @@ async def shop(systems: SystemsService) -> UUID:
 
 @pytest.fixture
 async def tickets(
+    queue: WorkQueueService,
     service: AuthoringService,  # noqa: F811
     meridian_store: MeridianStore,
     systems: SystemsService,
@@ -111,7 +112,7 @@ async def tickets(
 ) -> AsyncIterator[TicketService]:
     async with httpx.AsyncClient() as client:
         make = tracker_factory(trackers, client)
-        made = TicketService(meridian_store, service, systems, trackers, make, ORIGIN)
+        made = TicketService(meridian_store, service, queue, systems, trackers, make, ORIGIN)
         yield made
         await made.aclose()
 

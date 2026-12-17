@@ -12,7 +12,6 @@ from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
-from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import (
     Brief,
     CodingRun,
@@ -37,6 +36,7 @@ from meridian.application.development.loop import make_reviewer
 from meridian.application.development.ports import (
     CAP,
     RED_PROOF,
+    DevelopmentDocuments,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -65,7 +65,7 @@ class PrFixLoop:
     def __init__(
         self,
         store: DevelopmentStore,
-        authoring: AuthoringService,
+        documents: DevelopmentDocuments,
         declaration: Declaration,
         run: DevRunRow,
         repo: Callable[[], Awaitable[RepoRow]],
@@ -76,7 +76,7 @@ class PrFixLoop:
         """`run` is `fixing`, as `take_waiting` gave it (its `rounds_post` already counts this
         round); `repo` reads the run's repo, the round's first step (its failure ends the round
         as any other); `pr_head`: the run's `head_sha` then, the head of the PR."""
-        self._store, self._authoring, self._declaration = store, authoring, declaration
+        self._store, self._documents, self._declaration = store, documents, declaration
         self._run, self._read_repo, self._job = run, repo, job
         self._repo: RepoRow  # read by `_round`
         self._pr_head = pr_head
@@ -149,7 +149,7 @@ class PrFixLoop:
             await self._end(None, **fields)
             return
         coder = CodingRun(
-            self._store, self._authoring, self._declaration, run, repo, self._job,
+            self._store, self._documents, self._declaration, run, repo, self._job,
             state="fixing",
         )  # fmt: skip
         brief = await coder.read_brief()
