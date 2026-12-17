@@ -351,6 +351,12 @@ class RunRow:
     item_id: UUID | None = None
     sources: dict[str, object] | None = None  # what a system-review run read (None otherwise)
 
+    def is_a(self, verb: str) -> bool:
+        """Whether this is a run of the action `verb`: for a question about a run that exists,
+        such as "was there a review after this fix?". What a run does is in the entry of its
+        action (`assistants/actions/`), never in a comparison of its name (DEC-0028)."""
+        return self.verb == verb
+
 
 @dataclass(frozen=True)
 class EvidenceCheck:

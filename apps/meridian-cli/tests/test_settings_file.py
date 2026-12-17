@@ -20,14 +20,11 @@ from meridian.adapters.api.settings import (
     SourceBody,
 )
 from meridian.adapters.cli.config import (
-    AGENT_TYPES,
-    RUN_VERBS,
-    SESSION_VERBS,
-    VERB_TYPES,
     MeridianConfig,
     parse_config,
 )
 from meridian.adapters.cli.settings import SettingsFile, version_of
+from meridian.application.assistants.actions.table import agent_types, run_names, session_names
 from meridian.application.assistants.engine import AgentProfile
 
 # Paths with "/./" in them: the reader's Path() drops it, so a match proves the file's string.
@@ -107,7 +104,7 @@ async def test_read_shows_operator_and_portal_origin(path: Path) -> None:
 # which verbs a type covers; the map comes from the reader, not from a copy in the page.
 async def test_read_gives_the_agent_type_of_each_verb(path: Path) -> None:
     out = await read(path)
-    assert out.verb_types == VERB_TYPES
+    assert out.verb_types == agent_types()
     assert out.verb_types["rate"] == "reviewer"
 
 
@@ -116,12 +113,12 @@ async def test_read_gives_each_layer_its_own_values(path: Path) -> None:
     assert out.agents.web_lookups is False
     assert out.shared_limits.tool_calls == 100
     assert out.shared_limits.time_cap_seconds is None
-    assert set(out.types) == AGENT_TYPES
+    assert set(out.types) == set(agent_types().values())
     assert out.types["reviewer"].profile == "opus"
     assert out.types["reviewer"].limits is not None
     assert out.types["reviewer"].limits.time_cap_seconds == 900
     assert out.types["drafter"].profile is None
-    assert set(out.verbs) == {"default"} | RUN_VERBS | SESSION_VERBS
+    assert set(out.verbs) == {"default"} | run_names() | session_names()
     assert out.verbs["default"].profile == "sonnet"
     assert out.verbs["research"].profile == "sonnet"
     assert out.verbs["describe"].limits is not None
@@ -137,7 +134,7 @@ async def test_read_gives_each_layer_its_own_values(path: Path) -> None:
 
 async def test_read_shows_what_is_in_effect_and_from_where(path: Path) -> None:
     out = await read(path)
-    assert set(out.in_effect) == RUN_VERBS | SESSION_VERBS
+    assert set(out.in_effect) == run_names() | session_names()
     assert out.in_effect["review"].profile == InEffect(value="opus", source="type reviewer")
     assert out.in_effect["draft"].profile == InEffect(value="sonnet", source="default")
     assert out.in_effect["research"].profile.source == "verb"

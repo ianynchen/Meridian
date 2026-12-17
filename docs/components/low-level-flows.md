@@ -135,7 +135,7 @@ Handling, and one new optional field on Error Handling items.
 
 **Design 1** of the low-level design writes Flows, with the sections that it depends on (Contract
 Details and Error Handling are design-1 sections). `flows` is added to the design-1 section lists
-of the runner (`_VERB_SECTIONS["low-level-design-1"]`, `_PHASE_SECTIONS`) and to the phase table of
+of the action (`PHASES["low-level-design-1"]` in `actions/low_level.py`) and to the phase table of
 design-evidence. The `low-level-design.md` prompt gets the section's rules and an example in a
 neutral domain (a library loan).
 

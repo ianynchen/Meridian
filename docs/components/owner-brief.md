@@ -41,8 +41,8 @@ Name: "owner brief" (`owner_brief` in code), never "brief", because the PRD's br
 ### 3.1 Where it runs
 
 In the review run's `submit`, for a document of type `tdd` or `low-level-tdd` only. A fourth side
-session of the run (after completeness, rating and explain), session verb `owner_brief` (added to
-`SESSION_VERBS` in the CLI config, like `explain`; a session verb needs no migration).
+session of the run (after completeness, rating and explain), session verb `owner_brief`
+(`kind="session"` in `actions/table.py`, like `explain`; a session verb needs no migration).
 
 - It does not use the review's items, so it runs **at the same time as the explain pass**
   (`asyncio.gather`), after `apply_review`. With the explain pass off, it runs alone at that

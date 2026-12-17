@@ -16,6 +16,10 @@ from meridian.application.systems.service import RepoState
 class RunOut(BaseModel):
     id: UUID
     verb: str
+    # The status words of the verb's action: "The agent is <doing>…", "The <noun> failed: …".
+    doing: str
+    noun: str
+    next_follows: bool  # the runner starts the next run by itself: the page keeps polling
     state: str
     reason: str | None
     attempts: int

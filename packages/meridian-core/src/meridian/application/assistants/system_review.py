@@ -14,15 +14,17 @@ import logging
 from collections.abc import Coroutine, Mapping, Sequence
 from uuid import UUID
 
-from meridian.application.assistants.budget import Limits, ReadBudget, fit, limits_for, size_for
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits, ReadBudget, fit, size_for
 from meridian.application.assistants.engine import AgentSession
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
+    _json,
     review_repair_prompt,
     review_retry_prompt,
     system_review_prompt,
 )
-from meridian.application.assistants.sessions import _built, _json, _Sessions, _Sources, _Verb
+from meridian.application.assistants.sessions import _built, _Sessions, _Sources, _Verb
 from meridian.application.authoring import SYSTEM_REVIEW_VERB, AuthoringService, SourcesChanged
 from meridian.application.authoring.render import OUTLINE_CHARS
 from meridian.application.docmodel.integration import integration_work_order_section

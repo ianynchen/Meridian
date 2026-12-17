@@ -173,6 +173,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   (MERIDIAN-195, DEC-0027). A second check stops the import of a private name from another package.
   The evidence cite form moved to `application/docmodel/evidence.py` and
   `application/tickets/model.py` to `application/trackers.py`. No change of behaviour.
+- One table of the agent's actions (MERIDIAN-200, DEC-0028). Each action has one entry with its agent
+  type, limits and status words; an action that writes to a document also has its own steps there. A
+  new writing action is one entry. No change of prompts, checks or settings keys.
+- Migration 0047 removes the list of action names from the database (`agent_run.verb`), so a new action
+  needs no migration. The service refuses an unknown name before it writes the run.
+- API: a run has `doing`, `noun` and `next_follows`. The portal reads its status words from them.
+
+### Fixed
+- A `lookup` run shows "The agent is looking up a fact…", not "The agent is drafting…" (MERIDIAN-200).
 
 ## [0.9.0] - 2026-12-08
 

@@ -21,10 +21,9 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Decision
 
-from meridian.application.assistants.budget import (
-    Limits,
-    limits_for,
-)
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
     AgentSession,
 )
@@ -41,6 +40,7 @@ from meridian.application.assistants.passes import (
     _quote_rule,
 )
 from meridian.application.assistants.prompts import (
+    _json,
     plan_parent_items_part,
     review_builder_part,
     review_decisions_part,
@@ -51,9 +51,7 @@ from meridian.application.assistants.prompts import (
     review_web_note,
 )
 from meridian.application.assistants.sessions import (
-    DESCRIBE_SECTION,
     _coherence_findings,
-    _json,
     _Sessions,
     _Sources,
     _tool_limit_item,
@@ -354,7 +352,7 @@ def _latest_full(runs: Sequence[RunRow]) -> RunRow | None:
     fulls = [
         r
         for r in runs
-        if r.verb == "review"
+        if r.is_a("review")
         and r.state == "succeeded"
         and (r.usage or {}).get("review_scope", "full") == "full"
     ]

@@ -26,7 +26,8 @@ from tradewind.domain.models import (
 )
 from tradewind.domain.policy import Matcher, Rule
 
-from meridian.application.assistants.budget import DEFAULT_TOOL_CALLS, limits_for
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import DEFAULT_TOOL_CALLS
 from meridian.application.assistants.engine import (
     SEARCH_ONLY,
     AgentProfile,

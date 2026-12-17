@@ -146,8 +146,8 @@ async def test_a_plan_run_that_closes_a_work_order_cycle_hears_it_once(
 ) -> None:
     """C1 serves K1 and asks K2; C2 serves K2 and asks K1; no flow cycle. C2's plan builds both
     of its flows in one work order. A plan run of C1 that does the same closes a work-order
-    cycle; `_plan_gaps` and the save's own findings both find it, and the repair turn names it
-    once."""
+    cycle; the plan action's `check` and the save's own findings both find it, and the repair
+    turn names it once."""
     tdd_id = await old_tdd(meridian_store)
     lows = {}
     for component, serves, asks in ((C1, READ, STOCK), (C2, STOCK, READ)):

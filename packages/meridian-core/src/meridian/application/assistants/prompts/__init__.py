@@ -2,6 +2,7 @@
 owner can read and edit it without reading Python; this module only loads and fills it
 (`$name` placeholders, `string.Template`)."""
 
+import json
 import re
 from collections.abc import Sequence
 from contextvars import ContextVar
@@ -50,6 +51,11 @@ def _text(name: str) -> str:
     if (record := _record.get()) is not None:
         record[name] = digest
     return body
+
+
+def _json(value: object) -> str:
+    """`value` as the JSON that a prompt shows."""
+    return json.dumps(value, ensure_ascii=False, indent=2)
 
 
 def ste_system() -> str:

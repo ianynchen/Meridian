@@ -80,7 +80,7 @@ def test_the_next_id_after_item_100_is_101() -> None:
 
 def test_the_component_id_of_a_question_is_found_past_99() -> None:
     # review of MERIDIAN-124: revise.py had its own two-digit component id regex
-    from meridian.application.assistants.revise import _COMP_ID
+    from meridian.application.assistants.actions.rounds import _COMP_ID
 
     assert _COMP_ID.findall("See COMP-AB-07 and COMP-AB-100.") == ["COMP-AB-07", "COMP-AB-100"]
 

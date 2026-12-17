@@ -2371,6 +2371,8 @@ export interface components {
         RunOut: {
             /** Attempts */
             attempts: number;
+            /** Doing */
+            doing: string;
             /** Ended At */
             ended_at: string | null;
             /**
@@ -2388,6 +2390,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Next Follows */
+            next_follows: boolean;
+            /** Noun */
+            noun: string;
             /**
              * Owner Brief Pending
              * @default false

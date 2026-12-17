@@ -17,10 +17,11 @@ from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
+from meridian.application.assistants.actions.low_level import can_low_level_design
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import low_level_design_note
-from meridian.application.assistants.runner import DraftRunner, can_low_level_design
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
@@ -616,12 +617,10 @@ async def test_an_accepted_question_leaves_the_rounds(
     assert await phase(service, low_id) == "Phase: design 1"
 
 
-async def test_a_design_run_must_record_an_owner_accepted_question(
-    service: AuthoringService, meridian_store: MeridianStore
-):
-    """Review fix: an accepted question closes at once, so the code makes the run write a
-    Design Decision that names it (its first 8 characters in the rationale)."""
-    low_id = (await designing(service, meridian_store))[1]
+async def accepted_question(
+    service: AuthoringService, low_id: UUID
+) -> tuple[str, dict[str, object]]:
+    """An owner-accepted question on `low_id`: its ref and the Design Decision that records it."""
     await service.raise_items(low_id, [ReviewItem.model_validate(QUESTION)], agent())
     question = next(t for t in await service.threads(low_id) if t.state == "open")
     await service.reply(question.id, "Yes. Final.", operator())
@@ -632,6 +631,16 @@ async def test_a_design_run_must_record_an_owner_accepted_question(
         {"label": "D1", "question": "Q?", "state": "decided", "choice": "Yes.",
          "alternatives": "No.", "rationale": f"{ref}: the owner chose yes."},
     )  # fmt: skip
+    return ref, decision
+
+
+async def test_a_design_run_must_record_an_owner_accepted_question(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """Review fix: an accepted question closes at once, so the code makes the run write a
+    Design Decision that names it (its first 8 characters in the rationale)."""
+    low_id = (await designing(service, meridian_store))[1]
+    ref, decision = await accepted_question(service, low_id)
     fake, runs = runner(service, suggest(DESIGN_1), suggest([decision, *DESIGN_1]))
     run = await runs.start_low_level_design(low_id)
     await runs.wait_idle()
@@ -959,3 +968,55 @@ async def test_a_question_in_its_lane_passes(
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert (done.state, done.attempts) == ("succeeded", 1), done.reason
+
+
+async def test_the_lane_of_a_question_comes_before_the_scope(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await low_level(service, meridian_store)
+    fake, runs = runner(service, suggest([STRUCTURE], items=[OFF_LANE]), suggest(items=[QUESTION]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    assert (await service.get_run(run.id)).attempts == 2
+    repair = fake.sessions[0][3].prompts[1]
+    lane, scope = "low-level-round-lane — ", "low-level-round-scope — internal-structure/-/-"
+    assert repair.index(lane) < repair.index(scope)
+
+
+async def test_design_1_missing_an_operation_of_a_contract_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The contract has its detail, and the detail names none of its operations."""
+    _, low_id = await designing(service, meridian_store)
+    bare = change("contract-details", {**CONTRACT["item"], "operations": []})
+    prompt = await repair_prompt(service, low_id, suggest([SUMMARY, STRUCTURE, bare, ERROR, FLOW]))
+    assert (
+        "low-level-design-1-missing — contract-details/CON-ACME-01/operations — name"
+        " CON-ACME-01.read_orders in the operations of a Contracts (detail) item" in prompt
+    )
+
+
+async def test_design_2_with_a_scenario_of_no_contract_and_no_error_is_refused(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    low_id = await with_summary(service, meridian_store)
+    bare = change(
+        "integration-scenarios", {k: v for k, v in SCENARIO["item"].items() if k != "contracts"}
+    )
+    prompt = await repair_prompt(service, low_id, suggest([bare, *DESIGN_2[1:]]))
+    assert (
+        "low-level-design-2-scenario — integration-scenarios/Serves./- — name a contract detail"
+        " in contracts or an error item in errors of Serves." in prompt
+    )
+
+
+async def test_the_sections_of_design_1_come_before_the_missing_decisions(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    _, low_id = await designing(service, meridian_store)
+    _, decision = await accepted_question(service, low_id)
+    prompt = await repair_prompt(
+        service, low_id, suggest([SUMMARY, STRUCTURE, CONTRACT, ERROR]), [decision, *DESIGN_1]
+    )
+    missing, decided = "low-level-design-1-missing — flows/-/-", "low-level-design-decision-missing"
+    assert prompt.index(missing) < prompt.index(decided)

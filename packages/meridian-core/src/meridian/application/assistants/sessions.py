@@ -10,7 +10,6 @@ modules, `runner`; a module uses only the modules before it.
 import asyncio
 import contextvars
 import itertools
-import json
 import logging
 from collections.abc import (
     Awaitable,
@@ -23,14 +22,9 @@ from collections.abc import (
 from dataclasses import dataclass, field, replace
 from uuid import UUID, uuid4
 
-from meridian.application.assistants.budget import (
-    Limits,
-    fit,
-    governed,
-    limits_for,
-    over_token_cap,
-    size_for,
-)
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits, fit, governed, over_token_cap, size_for
 from meridian.application.assistants.engine import (
     SEARCH_ONLY,
     AgentEngine,
@@ -44,6 +38,7 @@ from meridian.application.assistants.groups import (
 )
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
+    _json,
     open_prompt_record,
     parent_items_part,
     prompt_record,
@@ -90,11 +85,6 @@ from meridian.domain.docmodel import (
 
 logger = logging.getLogger(__name__)
 
-#: The section a describe run changes, and the only one (high-level TDD §2). Every run on a
-#: document of the `design` stream reads the sources (owner decision 6, 2026-11-18); this
-#: section is the high-level TDD's, and only a type that has it gets the prompt sentences and
-#: the tool-limit finding about it.
-DESCRIBE_SECTION = "current-architecture"
 #: The runner's finding when the broker refused a tool call at its cap (global constraints),
 #: for a type with `DESCRIBE_SECTION`; `_tool_limit_item` gives the other types' form.
 _TOOL_LIMIT_ITEM: dict[str, object] = {
@@ -340,21 +330,21 @@ class _Sessions:
 
     def verb(
         self,
-        verb: str,
+        form: str,
         doc_type: str,
         *,
         coherence: bool = False,
         quotes: bool = False,
         builder: bool = False,
     ) -> _Verb:
-        """The `revise`, `design` (a revise with the round fields) or `review` verb for
-        `doc_type`, built once; with `coherence` the output has the self-check's answers, with `quotes` (a
+        """The verb of the output form `form`, `revise`, `design` (a revise with the round
+        fields) or `review`, for `doc_type`, built once; with `coherence` the output has the self-check's answers, with `quotes` (a
         round) each answer also has the quotes of a conflict, with `builder` (a review after a
         builder pass) the review's output has `builder_sort`."""
-        key = (verb, doc_type, coherence, quotes, builder)
+        key = (form, doc_type, coherence, quotes, builder)
         if key not in self._typed:
             instructions = (
-                format_instructions(self._declaration, doc_type, reviewing=verb == "review") + "\n"
+                format_instructions(self._declaration, doc_type, reviewing=form == "review") + "\n"
             )
             criteria = review_criteria_part(self._declaration, doc_type)
             review_head = instructions + (criteria + "\n" if criteria else "")
@@ -365,14 +355,14 @@ class _Sessions:
                         revise_schema(
                             self._declaration,
                             doc_type,
-                            rounds=verb == "design",
+                            rounds=form == "design",
                             coherence=coherence,
                             quotes=quotes,
                         ),
                         revise_retry_prompt,
                         revise_repair_prompt,
                     )
-                    if verb in ("revise", "design")
+                    if form in ("revise", "design")
                     else _Verb(
                         review_head + review_system(),
                         review_schema(
@@ -702,10 +692,6 @@ def _items(
             }
         )
     return items
-
-
-def _json(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, indent=2)
 
 
 def _log_outcome(run: RunRow) -> None:

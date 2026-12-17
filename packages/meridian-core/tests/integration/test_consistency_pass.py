@@ -11,7 +11,7 @@ from test_answer_slice import answered, replace
 from test_builder_pass import built, first_review, reviewed, runs_by_verb
 from test_coordinator import FakeClose
 from test_design_runner import detailing
-from test_draft_runner import FakeEngine
+from test_draft_runner import FakeEngine, FakeSession
 from test_low_level_sources import low
 from test_review_coherence import answers
 from test_review_runner import review
@@ -498,3 +498,49 @@ async def test_a_parent_label_in_a_record_is_refused(
     done = (await runs_by_verb(service, doc_id))["consistency"]
     assert (done.state, done.attempts) == ("succeeded", 2)
     assert "consistency-format" in fake.sessions[0][3].prompts[1]
+
+
+async def test_the_fix_may_not_replace_a_block_that_the_note_does_not_name(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    other: list[str] = []  # the block of RISK, which the pass did not name
+
+    def script(block: str) -> list[Any]:
+        async def outside(_: FakeSession) -> Any:
+            docs = await service.list_documents()
+            [low_id] = [d.id for d in docs if d.doc_type == "low-level-tdd"]
+            view = await service.document_view(low_id)
+            risks = view.latest_revision.content["structured"]["risks"]  # type: ignore[union-attr]
+            other.extend(r["block_id"] for r in risks if r["block_id"] != block)
+            return fixed(replacing(other[0]))
+
+        return [STALE, outside, fixed(replacing(block))]
+
+    doc_id, fake, _, _ = await stale_round(service, meridian_store, script)
+
+    assert (await runs_by_verb(service, doc_id))["revise"].attempts == 2
+    assert (
+        "consistency-outside — risks/-/- — change only the blocks the note names:"
+        f" {other[0]} is not one of them" in fake.sessions[1][3].prompts[1]
+    )
+
+
+async def test_the_findings_of_a_fix_keep_their_order(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """The count of suggestions first, then each change, then the items."""
+
+    def wrong(block: str) -> Any:
+        insert = {**replacing(block), "action": "insert", "block_id": None, "after": block}
+        out = fixed(insert, items=[QUESTION])
+        out.structured_output["suggestions"] *= 2
+        return out
+
+    _, fake, _, _ = await stale_round(
+        service, meridian_store, lambda b: [STALE, wrong(b), fixed(replacing(b))]
+    )
+
+    repair = fake.sessions[1][3].prompts[1]
+    codes = ("consistency-one-suggestion — ", "consistency-outside — ", "consistency-item — ")
+    places = [repair.index(code) for code in codes]
+    assert places == sorted(places), repair

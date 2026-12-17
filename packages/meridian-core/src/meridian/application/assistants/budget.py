@@ -49,22 +49,6 @@ class Limits:
     tool_limits: Mapping[str, ToolLimits] = field(default_factory=dict)
 
 
-#: The shipped limits of the verbs that read much or write code; every other verb has `Limits()`.
-SHIPPED_LIMITS: dict[str, Limits] = {
-    **{
-        verb: Limits(tool_calls=150)
-        for verb in ("describe", "design", "low-level-design", "code-review")
-    },
-    "code": Limits(time_cap_seconds=3600.0, tool_calls=400),
-}
-
-
-def limits_for(table: Mapping[str, Limits], verb: str | None) -> Limits:
-    """The limits of `verb` in `table`, else the shipped ones."""
-    verb = verb or "default"
-    return table.get(verb) or SHIPPED_LIMITS.get(verb, Limits())
-
-
 def size_for(
     table: Mapping[str, Limits], verb: str | None, key: str, default: int | None
 ) -> int | None:
