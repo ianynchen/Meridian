@@ -17,6 +17,7 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -1379,6 +1380,159 @@ class _ReviewRuns:
         ]
         return full, changed_part
 
+    async def _context(
+        self, review: _Review, web: WebScope | None
+    ) -> tuple[_ReviewContext, Mapping[str, StoredContent]]:
+        """What the first prompt reads of the document, and its ancestors (the parent first);
+        it sets the fields of `review` that the answer reads."""
+        run = review.run
+        view = await self._service.document_view(run.document_id)
+        # The run lock: nothing saves between `start_review` and here.
+        assert view.latest_revision is not None
+        stored = StoredContent.model_validate(view.latest_revision.content)
+        ancestors = await self._service.ancestors(run.document_id)
+        graph = item_graph(self._declaration, stored, ancestors)
+        review.groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
+        review.quotes = _group_quotes(self._declaration, stored, ancestors)
+        review.stored = stored
+        review.ancestors = list(ancestors.values())
+        review.sort_texts = [  # the document and every ancestor (the FRD's ACs too)
+            t for c in (stored, *ancestors.values()) for t in quotable_texts(self._declaration, c)
+        ]
+        review.far_texts = [
+            t for c in ancestors.values() for t in quotable_texts(self._declaration, c)
+        ]
+        if review.verified:
+            review.gaps.clear()
+            review.gaps.update(await self._service.evidence_gaps(run.document_id))
+        plan_parent = (  # a plan's parent: its low-level TDD, or an integration plan's TDD
+            self._declaration.document_type(view.document.doc_type).parent
+            if view.document.doc_type in EXECUTOR_TYPES
+            else None
+        )
+        context = _ReviewContext(self, review, view, stored, graph, web, plan_parent)
+        return context, ancestors
+
+    async def _first_prompt(
+        self, review: _Review, since: RunRow | None, web: WebScope | None
+    ) -> tuple[str, _Verb]:
+        """The prompt of attempt 1 and its verb; with `since`, a narrow re-check's."""
+        run = review.run
+        context, ancestors = await self._context(review, web)
+        view, stored, graph = context.view, context.stored, context.graph
+        full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
+        changed_part = "full"
+        if since is not None:
+            full, changed_part = await self._narrow(review, since, stored, ancestors, graph)
+        requests = [
+            {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}
+            for r in await self._service.review_requests(run.document_id)
+            if r.completed_at is None
+        ]
+        document = render_markdown(self._declaration, view.document.title, stored, full=full)
+        parent_diff = await self._parent_diff(run.document_id, requests)
+        # Every part after the document is built first: the size rule weighs them all.
+        tail = ["\n\n" + t for part in _REVIEW_PARTS if (t := await part(context).text())]
+        shown_items, parent = await self._sessions.fit_first(
+            view.document,
+            stored,
+            [
+                document,
+                _json(requests),
+                parent_diff or "",
+                changed_part,
+                review_prompt("", "", "", "", None if parent_diff is None else "", ""),
+                *tail,
+            ],
+            f"run {run.id}",
+            full,
+            verb="review",
+        )
+        prompt = review_prompt(
+            document, shown_items, _json(requests), parent, parent_diff, changed_part
+        )
+        prompt += "".join(tail)
+        return prompt, self._sessions.verb(
+            "review",
+            view.document.doc_type,
+            coherence=bool(review.groups),
+            builder=bool(review.asked),
+        )
+
+    @staticmethod
+    def _note_usage(
+        review: _Review,
+        follows: str | None,
+        new_items: Sequence[Mapping[str, object]],
+        usage: dict[str, object],
+    ) -> None:
+        """The run's usage that code adds to a turn that passed its checks."""
+        builder, scope = review.builder, review.scope
+        usage["review_scope"] = scope
+        if follows is not None:
+            usage[follows] = {"state": "running"}
+        if builder is not None and builder.state == "failed":  # the page shows it (§5)
+            usage["result"] = (
+                f"The builder pass failed: {builder.reason}. The review ran without the"
+                " planner's questions."
+            )
+        elif builder is not None and (lost := _failed_sessions(builder)):
+            usage["result"] = (  # an executor pass: some work orders have no questions
+                f"The executor pass gave no questions for {', '.join(lost)}: its session"
+                " failed. The review ran without them. Select Review to try again."
+            )
+        usage["new_blocking"] = sum(
+            i.get("rating") == "blocking" and not i.get("parent_item") for i in new_items
+        )
+        if scope == "narrow":
+            advisory = sum(
+                i.get("rating") == "advisory" and not i.get("parent_item") for i in new_items
+            )
+            usage["result"] = (
+                f"Narrow re-check: {usage['new_blocking']} blocking; {advisory} advisory"
+                " listed (not required for Ratify)"
+            )
+
+    async def _submit(
+        self,
+        review: _Review,
+        follows: str | None,
+        output: Mapping[str, object],
+        attempt: int,
+        usage: dict[str, object],
+        session: AgentSession,
+    ) -> None:
+        """Check the output of one turn with the tasks and store it; `ChecksFailed` sends it
+        back."""
+        run = review.run
+        turn = _Turn(dict(output), attempt, usage, session)
+        tasks = [t for t in (make(self, review, turn) for make in _REVIEW_TASKS) if t.on()]
+        for task in tasks:  # the agent's items first: every code item is added after (§6)
+            await task.check()
+        if turn.found:
+            raise ChecksFailed(turn.found)
+        turn.linked = len(turn.items)  # the items the evidence rows link: gaps come after
+        for task in tasks:
+            await task.before_store()
+        self._note_usage(review, follows, turn.items, usage)
+        for task in tasks:
+            if task.pending is not None:
+                usage[task.pending] = {"state": "running"}
+        turn.threads = await self._service.apply_review(
+            run.document_id,
+            turn.output,
+            agent(),
+            run_id=run.id,
+            attempts=attempt,
+            usage=usage,
+            started_at=run.started_at,
+            questions=turn.ask_at,
+            calls=turn.calls_at,
+        )
+        for task in tasks:
+            await task.stored()
+        await asyncio.gather(*(task.after() for task in tasks))
+
     async def run_review(
         self,
         run: RunRow,
@@ -1430,136 +1584,17 @@ class _ReviewRuns:
             verified,
         )
 
-        async def first_prompt() -> tuple[str, _Verb]:
-            view = await self._service.document_view(run.document_id)
-            # The run lock: nothing saves between `start_review` and here.
-            assert view.latest_revision is not None
-            stored = StoredContent.model_validate(view.latest_revision.content)
-            ancestors = await self._service.ancestors(run.document_id)
-            graph = item_graph(self._declaration, stored, ancestors)
-            review.groups[:] = coherence_groups(self._declaration, stored, ancestors, graph)
-            review.quotes = _group_quotes(self._declaration, stored, ancestors)
-            review.stored = stored
-            review.ancestors = list(ancestors.values())
-            review.sort_texts = [  # the document and every ancestor (the FRD's ACs too)
-                t
-                for c in (stored, *ancestors.values())
-                for t in quotable_texts(self._declaration, c)
-            ]
-            review.far_texts = [
-                t for c in ancestors.values() for t in quotable_texts(self._declaration, c)
-            ]
-            full: frozenset[str] | None = None  # a narrow re-check's slice (§4); None: all
-            changed_part = "full"
-            if verified:
-                review.gaps.clear()
-                review.gaps.update(await self._service.evidence_gaps(run.document_id))
-            if since is not None:
-                full, changed_part = await self._narrow(review, since, stored, ancestors, graph)
-            requests = [
-                {"reason": r.reason, "item": None if r.thread_id is None else str(r.thread_id)}
-                for r in await self._service.review_requests(run.document_id)
-                if r.completed_at is None
-            ]
-            document = render_markdown(self._declaration, view.document.title, stored, full=full)
-            parent_diff = await self._parent_diff(run.document_id, requests)
-            # Every part after the document is built first: the size rule weighs them all.
-            plan_parent = (  # a plan's parent: its low-level TDD, or an integration plan's TDD
-                self._declaration.document_type(view.document.doc_type).parent
-                if view.document.doc_type in EXECUTOR_TYPES
-                else None
-            )
-            context = _ReviewContext(self, review, view, stored, graph, web, plan_parent)
-            tail = ["\n\n" + t for part in _REVIEW_PARTS if (t := await part(context).text())]
-            shown_items, parent = await self._sessions.fit_first(
-                view.document,
-                stored,
-                [
-                    document,
-                    _json(requests),
-                    parent_diff or "",
-                    changed_part,
-                    review_prompt("", "", "", "", None if parent_diff is None else "", ""),
-                    *tail,
-                ],
-                f"run {run.id}",
-                full,
-                verb="review",
-            )
-            prompt = review_prompt(
-                document, shown_items, _json(requests), parent, parent_diff, changed_part
-            )
-            prompt += "".join(tail)
-            return prompt, self._sessions.verb(
-                "review",
-                view.document.doc_type,
-                coherence=bool(review.groups),
-                builder=bool(review.asked),
-            )
-
-        async def submit(
-            output: Mapping[str, object],
-            attempt: int,
-            usage: dict[str, object],
-            session: AgentSession,
-        ) -> None:
-            turn = _Turn(dict(output), attempt, usage, session)
-            tasks = [t for t in (make(self, review, turn) for make in _REVIEW_TASKS) if t.on()]
-            for task in tasks:  # the agent's items first: every code item is added after (§6)
-                await task.check()
-            if turn.found:
-                raise ChecksFailed(turn.found)
-            turn.linked = len(turn.items)  # the items the evidence rows link: gaps come after
-            for task in tasks:
-                await task.before_store()
-            new_items = turn.items
-            usage["review_scope"] = scope
-            if follows is not None:
-                usage[follows] = {"state": "running"}
-            if builder is not None and builder.state == "failed":  # the page shows it (§5)
-                usage["result"] = (
-                    f"The builder pass failed: {builder.reason}. The review ran without the"
-                    " planner's questions."
-                )
-            elif builder is not None and (lost := _failed_sessions(builder)):
-                usage["result"] = (  # an executor pass: some work orders have no questions
-                    f"The executor pass gave no questions for {', '.join(lost)}: its session"
-                    " failed. The review ran without them. Select Review to try again."
-                )
-            usage["new_blocking"] = sum(
-                i.get("rating") == "blocking" and not i.get("parent_item") for i in new_items
-            )
-            if scope == "narrow":
-                advisory = sum(
-                    i.get("rating") == "advisory" and not i.get("parent_item") for i in new_items
-                )
-                usage["result"] = (
-                    f"Narrow re-check: {usage['new_blocking']} blocking; {advisory} advisory"
-                    " listed (not required for Ratify)"
-                )
-            for task in tasks:
-                if task.pending is not None:
-                    usage[task.pending] = {"state": "running"}
-            turn.threads = await self._service.apply_review(
-                run.document_id,
-                turn.output,
-                agent(),
-                run_id=run.id,
-                attempts=attempt,
-                usage=usage,
-                started_at=run.started_at,
-                questions=turn.ask_at,
-                calls=turn.calls_at,
-            )
-            for task in tasks:
-                await task.stored()
-            await asyncio.gather(*(task.after() for task in tasks))
-
         time_cap = limits_for(self._limits, run.verb).time_cap_seconds
         # The review's cap starts in `_Sessions.attempts`, a little later: the rater's time is
         # not more.
         review.deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap
-        return await self._sessions.attempts(run, first_prompt, submit, sources, web)
+        return await self._sessions.attempts(
+            run,
+            partial(self._first_prompt, review, since, web),
+            partial(self._submit, review, follows),
+            sources,
+            web,
+        )
 
     async def _parent_diff(
         self, document_id: UUID, requests: list[dict[str, str | None]]

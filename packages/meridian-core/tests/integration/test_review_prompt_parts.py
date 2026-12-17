@@ -15,7 +15,7 @@ from test_builder_pass import built, header
 from test_decisions_runner import ratified_tdd
 from test_design_runner import detailing
 from test_draft_runner import FakeEngine
-from test_evidence_review import described
+from test_evidence_review import answers, described, push_db_change, reviewed
 from test_frd import change
 from test_integration_plan_review import asked
 from test_integration_plan_review import written as written_integration_plan
@@ -100,6 +100,16 @@ async def first_review_prompt(
         entry = {"entity": "#pool", "kind": "dependency", "description": "A pool.",
                  "as_of": "2026-11-17", "evidence": []}  # fmt: skip
         await add(service, store, doc_id, DESCRIBE_SECTION, entry)  # a gap: it has no cite
+    elif case == "tdd-narrow-sources":
+        sources = inspect.unwrap(test_describe_runner.sources)(tmp_path)
+        doc_id, on_app, on_db = await described(service, store, sources)
+        # a full review finds both cites true; then one cited place changes and a gap is added
+        verified = answers(**{on_app: "verified", on_db: "verified"})
+        await reviewed(service, doc_id, sources, verified)
+        push_db_change(sources)
+        entry = {"entity": "#pool", "kind": "dependency", "description": "A pool.",
+                 "as_of": "2026-11-17", "evidence": []}  # fmt: skip
+        await add(service, store, doc_id, DESCRIBE_SECTION, entry)
     elif case == "tdd-builder":
         _, doc_id = await low_level(service, store)
         script.insert(0, built(await header(store, doc_id, "open-questions")))
@@ -168,6 +178,12 @@ SHOWN = {
         "- app@<sha-1> (<tmp>/app)",
         "# The evidence to read",
         "Statements that need a cite",
+    ),
+    "tdd-narrow-sources": (
+        "- app@<sha-1> (<tmp>/app)",
+        "# The evidence to read",
+        "Statements that need a cite",
+        '\n[\n  "<hex-1>"\n]\n\n# The document',  # narrow: the added entry only
     ),
     "tdd-builder": ("# The planner's questions",),
     "tdd-groups": ("Coherence groups (",),
