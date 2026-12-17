@@ -137,7 +137,7 @@ class PrBrief(PrStep):
             await self._end(NewEvent("meridian", "push", tip, {"outside": True}), head_sha=tip)
             return
         coder = CodingRun(
-            self._store, self._authoring, self._declaration, run, repo, self._job,
+            self._store, self._documents, self._declaration, run, repo, self._job,
             state="pr_brief",
         )  # fmt: skip
         brief = await coder.read_brief()

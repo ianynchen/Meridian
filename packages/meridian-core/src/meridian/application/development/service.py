@@ -27,7 +27,6 @@ from binnacle_core import Actor
 
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
-from meridian.application.authoring import AuthoringService
 from meridian.application.development.actions import (
     MOVED,
     NO_RETRY,
@@ -56,6 +55,7 @@ from meridian.application.development.ports import (
     ACTIVE,
     CAP,
     CodeHost,
+    DevelopmentDocuments,
     DevelopmentStore,
     DevQueueRow,
     DevRunRow,
@@ -298,7 +298,7 @@ class DevelopmentService:
     def __init__(
         self,
         store: DevelopmentStore,
-        authoring: AuthoringService,
+        documents: DevelopmentDocuments,
         tickets: TicketService,
         declaration: Declaration,
         engine: AgentEngine,
@@ -315,7 +315,7 @@ class DevelopmentService:
         self._store = store
         self._hosts = hosts or {}
         self._origin = portal_origin.rstrip("/")
-        self._authoring = authoring
+        self._documents = documents
         self._tickets = tickets
         self._declaration = declaration
         self._every = poll_seconds
@@ -615,7 +615,7 @@ class DevelopmentService:
         order = next(
             o for o in read.orders if (o.plan_id, o.work_order) == (run.plan_id, run.work_order)
         )
-        latest = await self._authoring.latest_ratification(run.plan_id)
+        latest = await self._documents.latest_ratification(run.plan_id)
         assert latest is not None  # a queued plan is ratified
         detail: dict[str, object] = {"base_check": "skipped"} if skip_check else {}
         changed = await self._store.change_run(
@@ -891,12 +891,12 @@ class DevelopmentService:
             if run.state not in _IDLE:
                 continue
             if run.plan_id not in plans:
-                latest = await self._authoring.latest_ratification(run.plan_id)
+                latest = await self._documents.latest_ratification(run.plan_id)
                 plans[run.plan_id] = (
                     None
                     if latest is None
                     else work_orders(
-                        self._declaration, await self._authoring.stored_revision(latest.revision_id)
+                        self._declaration, await self._documents.stored_revision(latest.revision_id)
                     )
                 )
             held = plans[run.plan_id]
@@ -964,7 +964,7 @@ class DevelopmentService:
         if run.state == "stopped":  # read only for its end: no verdict
             proof = []
         elif proof is None:
-            coding = CodingRun(self._store, self._authoring, self._declaration, run, repo, job)
+            coding = CodingRun(self._store, self._documents, self._declaration, run, repo, job)
             proof = self._proofs[run.id] = refs((await coding.read_brief()).order, "proof")
         link = await self._link(run)
         end = self._end_of(run, read, job)
@@ -1077,7 +1077,7 @@ class DevelopmentService:
 
     async def _open(self, thread_id: UUID) -> bool:
         try:
-            return (await self._authoring.thread(thread_id)).state == "open"
+            return (await self._documents.thread(thread_id)).state == "open"
         except LookupError:
             return False
 
@@ -1095,7 +1095,7 @@ class DevelopmentService:
         for order in to_start(read.orders, wave):
             assert order.repo is not None and not isinstance(order.repo, str)  # `_why` holds
             if order.plan_id not in revisions:
-                latest = await self._authoring.latest_ratification(order.plan_id)
+                latest = await self._documents.latest_ratification(order.plan_id)
                 assert latest is not None  # a queue that is not out of date has it
                 revisions[order.plan_id] = latest.revision_id
             new.append(
@@ -1165,7 +1165,7 @@ class DevelopmentService:
                     "failed", "The repo of the run is not in its system now.", "review"
                 )
             loop = ReviewLoop(
-                self._store, self._authoring, self._declaration, self._tickets, self._hosts,
+                self._store, self._documents, self._declaration, self._tickets, self._hosts,
                 run, repo, job, link=await self._link(run), ticket=_ticket(read, run),
             )  # fmt: skip
             return await loop.drive()
@@ -1186,7 +1186,7 @@ class DevelopmentService:
 
         assert run.head_sha is not None  # a run with a PR has its head
         loop = PrFixLoop(
-            self._store, self._authoring, self._declaration, run, repo, job, pr_head=run.head_sha
+            self._store, self._documents, self._declaration, run, repo, job, pr_head=run.head_sha
         )
         self._fixes[run.id] = loop
         try:
@@ -1207,7 +1207,7 @@ class DevelopmentService:
             return _repo_of(await self._tickets.read(run.tdd_id), run)
 
         review = PrReview(
-            self._store, self._authoring, self._declaration, run, repo, job, self._host_of
+            self._store, self._documents, self._declaration, run, repo, job, self._host_of
         )
         try:
             await review.drive()
@@ -1220,7 +1220,7 @@ class DevelopmentService:
         async def repo() -> RepoRow:
             return _repo_of(await self._tickets.read(run.tdd_id), run)
 
-        brief = PrBrief(self._store, self._authoring, self._declaration, run, repo, job)
+        brief = PrBrief(self._store, self._documents, self._declaration, run, repo, job)
         try:
             await brief.drive()
         except RunGone:
@@ -1230,7 +1230,7 @@ class DevelopmentService:
         """The Plans page of the run's project: the root document above its TDD."""
         project = run.tdd_id
         while (
-            parent := (await self._authoring.document_view(project)).document.parent_id
+            parent := (await self._documents.document_view(project)).document.parent_id
         ) is not None:
             project = parent
         return f"{self._origin}/projects/{project}/plans"
@@ -1259,7 +1259,7 @@ class DevelopmentService:
             repo = next((r for r in repos if r.id == run.repo_id), None)
             if repo is None:
                 return Outcome("failed", "The repo of the run is not in its system now.", None)
-            coding = CodingRun(self._store, self._authoring, self._declaration, run, repo, job)
+            coding = CodingRun(self._store, self._documents, self._declaration, run, repo, job)
             return await coding.drive()
         except RunGone:
             logger.warning("coding run %s is not coding now: it ends here", run.id)
@@ -1320,13 +1320,13 @@ class DevelopmentService:
         self, run: DevRunRow, gap: Mapping[str, str], hide: tuple[str, ...]
     ) -> tuple[NewEvent, dict[str, object]]:
         """One blocking question on the low-level TDD of the plan, by `agent:coder`."""
-        plan = (await self._authoring.document_view(run.plan_id)).document
+        plan = (await self._documents.document_view(run.plan_id)).document
         assert plan.parent_id is not None  # a component plan's parent is its low-level TDD
-        low = await self._authoring.document_view(plan.parent_id)
+        low = await self._documents.document_view(plan.parent_id)
         row = low.live_proposal or low.latest_revision
         assert row is not None  # a ratified document has a revision
         content = StoredContent.model_validate(row.content)
-        stored = await self._authoring.stored_revision(run.plan_revision_id)
+        stored = await self._documents.stored_revision(run.plan_revision_id)
         section = work_order_section(self._declaration.document_type(stored.document_type))
         order = (
             with_ids(stored.structured.get(section.id, ())).get(run.work_order, {})
@@ -1351,7 +1351,7 @@ class DevelopmentService:
             {"kind": "question", "rating": "blocking", "note": note,
              "section": place[built] if built else gate, "item": built}
         )  # fmt: skip
-        [thread] = await self._authoring.raise_items(plan.parent_id, [item], coder())
+        [thread] = await self._documents.raise_items(plan.parent_id, [item], coder())
         reason = clean(f"Waiting on the low-level TDD: {text['question']}", (), prose=True)
         detail = {
             "reason": reason, "question": text["question"],

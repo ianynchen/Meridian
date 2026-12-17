@@ -1,6 +1,8 @@
 """The `IssueTracker` extension point (ARCHITECTURE §5.5; MERIDIAN-145 adds `find`, `block`
 and `close`).
 
+`TicketDocuments` is what the ticket service reads of the documents. The rest is the tracker.
+
 A work order becomes a ticket and the outcome comes back; Meridian never
 supervises the execution itself (P-7, DEC-0002). The port lives in the
 application layer so the ticket service can use it; the adapters (Plane,
@@ -27,6 +29,12 @@ required invariants, ordering and idempotency expectations"):
 
 from dataclasses import dataclass
 from typing import Final, Literal, Protocol
+from uuid import UUID
+
+from meridian.application.authoring import DocumentView
+from meridian.application.docmodel.placement import Placement
+from meridian.application.ports import RevisionRow
+from meridian.domain.authoring import StoredContent
 
 #: The last line of a ticket's body is this and the dedupe key; GitHub's `find` matches it.
 KEY_LINE: Final = "meridian-key: "
@@ -76,6 +84,26 @@ class BackLinks:
 
 type TicketStatus = Literal["not_started", "started", "done"]
 """The tracker's current status for a ticket (FR-4.3)."""
+
+
+class TicketDocuments(Protocol):
+    """What the ticket service reads of the documents."""
+
+    async def document_view(self, document_id: UUID) -> DocumentView:
+        """The document with its latest revision, live proposal and open threads."""
+        ...
+
+    async def stored_revision(self, revision_id: UUID) -> StoredContent:
+        """The content of one revision."""
+        ...
+
+    async def ratified_revision(self, document_id: UUID) -> RevisionRow | None:
+        """The revision of the document's latest ratification, or None."""
+        ...
+
+    async def ratified_placement(self, tdd_id: UUID) -> Placement:
+        """The system and components of the TDD's latest ratified revision."""
+        ...
 
 
 class IssueTracker(Protocol):

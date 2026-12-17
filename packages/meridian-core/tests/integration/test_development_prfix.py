@@ -44,7 +44,7 @@ from test_work_queue_service import W1
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import code_fresh_prompt
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.development.actions import Button, actions
 from meridian.application.development.coding import Job, RunGone
 from meridian.application.development.ports import (
@@ -342,9 +342,9 @@ async def test_an_unfinished_merge_is_aborted_and_nothing_is_pushed(
 
 
 @pytest.fixture
-async def small(service: AuthoringService, ready: Integration) -> None:  # noqa: F811
+async def small(queue: WorkQueueService, ready: Integration) -> None:  # noqa: F811
     """W1 starts `small`: its `tier_start`."""
-    await service.set_queue_tier(ready.tdd, ready.api_plan, W1, "small")
+    await queue.set_tier(ready.tdd, ready.api_plan, W1, "small")
 
 
 async def test_round_3_uses_a_fresh_session_one_tier_above_the_pr_tier(

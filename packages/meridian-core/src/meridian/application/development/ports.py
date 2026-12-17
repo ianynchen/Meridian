@@ -1,5 +1,6 @@
-"""The store of the development runs: one `dev_run` for each work order that a coding agent works
-on, and its append-only `dev_event` trail."""
+"""What the development stage needs: the documents (`DevelopmentDocuments`), and the store of its
+runs: one `dev_run` for each work order that a coding agent works on, and its append-only
+`dev_event` trail."""
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -7,8 +8,13 @@ from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
+from binnacle_core import Actor
+
+from meridian.application.authoring import DocumentView
 from meridian.application.docmodel.queue import Tier
-from meridian.application.ports import Json
+from meridian.application.ports import Json, RatificationRow, ThreadMessageRow, ThreadRow
+from meridian.domain.authoring import StoredContent
+from meridian.domain.docmodel import ReviewItem
 
 RunState = Literal[
     "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open", "pr_review",
@@ -157,6 +163,45 @@ class DevQueueRow:
     tdd_id: UUID
     started_from_wave: int
     paused: bool
+
+
+class DevelopmentDocuments(Protocol):
+    """What the development stage needs of the documents. Only `raise_items` writes."""
+
+    async def document_view(self, document_id: UUID) -> DocumentView:
+        """The document with its latest revision, live proposal and open threads."""
+        ...
+
+    async def stored_revision(self, revision_id: UUID) -> StoredContent:
+        """The content of one revision."""
+        ...
+
+    async def latest_ratification(self, document_id: UUID) -> RatificationRow | None:
+        """The document's latest ratification, or None."""
+        ...
+
+    async def ancestors(self, document_id: UUID) -> dict[str, StoredContent]:
+        """The ratified ancestors of the document, by type id, parent first."""
+        ...
+
+    async def thread(self, thread_id: UUID) -> ThreadRow:
+        """One item."""
+        ...
+
+    async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
+        """Every message of every thread of the document, oldest first."""
+        ...
+
+    async def raise_items(
+        self,
+        document_id: UUID,
+        review_items: Sequence[ReviewItem],
+        author: Actor,
+        *,
+        run_id: UUID | None = None,
+    ) -> list[ThreadRow]:
+        """Raise review items on the document with no content change."""
+        ...
 
 
 class DevelopmentStore(Protocol):

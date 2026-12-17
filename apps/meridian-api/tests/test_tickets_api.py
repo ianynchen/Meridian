@@ -91,6 +91,7 @@ async def deps(
     tickets = TicketService(
         meridian_store,
         deps.service,
+        deps.queue,
         systems,
         TRACKERS,
         lambda target: Tracker(made, target, gate),

@@ -304,7 +304,7 @@ async def test_proposal_pending_is_409() -> None:
     service.runs_for = AsyncMock(return_value=[])
     service.document_view = AsyncMock(return_value=MagicMock(latest_revision=None))
     service.save = AsyncMock(side_effect=ProposalPending())
-    deps = AppDeps(service, MagicMock(), MagicMock(), MagicMock(), PORTAL)
+    deps = AppDeps(service, MagicMock(), MagicMock(), MagicMock(), PORTAL, MagicMock())
     transport = httpx.ASGITransport(app=make_app(deps))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
         response = await http.post(
@@ -321,7 +321,7 @@ async def _get_with(error: Exception) -> httpx.Response:
     service = MagicMock()
     service.runs_for = AsyncMock(return_value=[])
     service.document_view = AsyncMock(side_effect=error)
-    deps = AppDeps(service, MagicMock(), MagicMock(), MagicMock(), PORTAL)
+    deps = AppDeps(service, MagicMock(), MagicMock(), MagicMock(), PORTAL, MagicMock())
     transport = httpx.ASGITransport(app=make_app(deps))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
         return await http.get(

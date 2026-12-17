@@ -60,7 +60,7 @@ class FakePort:
 
 
 def client(port: FakePort | None) -> httpx.AsyncClient:
-    app = make_app(AppDeps(None, None, None, None, PORTAL, settings=port))  # type: ignore[arg-type]
+    app = make_app(AppDeps(None, None, None, None, PORTAL, None, settings=port))  # type: ignore[arg-type]
     return httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test")
 
 
