@@ -3324,6 +3324,16 @@ class AuthoringService:
             open_threads=tuple(await self._store.open_threads(document_id)),
         )
 
+    async def latest_and_open_threads(
+        self, document_id: UUID
+    ) -> tuple[RevisionRow | None, list[ThreadRow]]:
+        """The latest revision and the open threads of a document that the caller has read:
+        no check that it exists."""
+        return (
+            await self._store.latest_revision(document_id),
+            await self._store.open_threads(document_id),
+        )
+
     async def diff_view(
         self, document_id: UUID, *, against_seq: int | None = None
     ) -> tuple[BlockChange, ...]:

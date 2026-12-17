@@ -583,12 +583,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
 
     async def waiting(document_id: UUID) -> int:
         """The open items that wait on the owner: the ones that gate, then open questions."""
-        view = await service.document_view(document_id)
-        latest = view.latest_revision
+        latest, open_threads = await service.latest_and_open_threads(document_id)
         # the detail view's rule: the declaration of the latest revision decides what gates
         rules = deps.declaration if latest is None else load_declaration(latest.declaration_version)
         gating = {r.id for r in rules.ratings if r.ratification != "none"}
-        return sum(t.severity in gating or t.kind == "question" for t in view.open_threads)
+        return sum(t.severity in gating or t.kind == "question" for t in open_threads)
 
     def need_out(view: _ComponentView, need: Need) -> NeedOut:
         plan = view.rows.get(need.component, (None, None))[1]
