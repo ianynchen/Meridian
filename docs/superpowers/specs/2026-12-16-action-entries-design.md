@@ -1,6 +1,6 @@
 # One entry for each action (MERIDIAN-200)
 
-Parent: MERIDIAN-194. Status: waits for the owner's approval.
+Parent: MERIDIAN-194. Approved by the owner on 2026-12-16, with the patch version bump.
 
 The owner decided on 2026-12-16: (1) an entry holds its data and its own steps (option B);
 (2) the database no longer lists the action names.
@@ -134,8 +134,10 @@ This is a small addition to the ticket, which counts all comparisons together.
 
 ## Proof
 
-1. **The prompts do not change.** Before any move, a test records the full prompt, the system text
-   and the output schema of each of the nine actions, in each phase. They must stay equal, byte for byte.
+1. **The prompts do not change.** Before any move, the full prompts, the system text, the tools and the
+   output schema of each session in the present runner tests are recorded. They cover the nine actions in
+   each phase. They must stay equal, byte for byte, without the ids and times, which differ in each run.
+   The record is a tool of the branch and is not kept.
 2. **One entry is enough.** A test adds the made-up `simplify` to `ACTIONS` and nothing else. It sets a
    limit for it in the settings file, starts it with `start_action`, refuses a first answer through its
    own `check`, stores the second, and reads its words from the API. It uses the real service and a
