@@ -1,9 +1,12 @@
-"""What the entries and the shared run code both need to read a document's content."""
+"""What the entries and the shared run code both need to read a document's content and an answer's
+items."""
 
+import re
 from collections.abc import Mapping, Sequence
 
+from meridian.application.authoring import ChecksFailed
 from meridian.domain.authoring import StoredContent
-from meridian.domain.docmodel import Declaration, ReviewItem
+from meridian.domain.docmodel import Declaration, DocFinding, ReviewItem
 
 #: The section a describe run changes, and the only one (high-level TDD §2). Every run on a
 #: document of the `design` stream reads the sources (owner decision 6, 2026-11-18); this
@@ -68,3 +71,35 @@ def header_finding(section: str, note: str) -> ReviewItem:
             "note": note,
         }
     )
+
+
+#: The question item that lists the agent's calls (`low-level-design.md` step 6) starts with
+#: these words, after Markdown marks and a label such as "Q4.".
+CALLS_START = re.compile(r"[\s*#_>]*(?:Q\d+[.:)]?[\s*_]*)?the agent['’]s calls", re.IGNORECASE)
+_CALLS_WORDS = re.compile(r"agent['’]s calls", re.IGNORECASE)
+
+
+def calls_item(items: Sequence[ReviewItem]) -> ReviewItem | None:
+    """The question item of `items` that is the list "The agent's calls", or None. Raises
+    `ChecksFailed` (`low-level-calls`) for a question whose first line names the calls but
+    does not start with them: the code marks the list by its start (`CALLS_CLASS`)."""
+    questions = [i for i in items if i.kind == "question"]
+    bad = [
+        i
+        for i in questions
+        if _CALLS_WORDS.search(i.note.split("\n", 1)[0]) and not CALLS_START.match(i.note)
+    ]
+    if bad:
+        raise ChecksFailed(
+            [
+                DocFinding(
+                    code="low-level-calls",
+                    section=i.section,
+                    item=i.item,
+                    field="note",
+                    message="start the text of the list with the words: The agent's calls",
+                )
+                for i in bad
+            ]
+        )
+    return next((i for i in questions if CALLS_START.match(i.note)), None)

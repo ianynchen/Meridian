@@ -21,6 +21,8 @@ NINE = (
     "revise", "detail", "describe", "options", "design", "design-details", "low-level-design",
     "plan", "plan-fix",
 )  # fmt: skip
+#: These override steps; the rules of the design actions are still in the shared code.
+OWN_STEPS = ("options", "plan", "plan-fix")
 
 
 def context(verb: str, **structured: tuple[dict[str, object], ...]) -> RunContext:
@@ -119,7 +121,7 @@ async def test_options_with_no_current_architecture_says_so():
     assert await options.own_items(described) == []
 
 
-@pytest.mark.parametrize("verb", [v for v in NINE if v != "options"])
+@pytest.mark.parametrize("verb", [v for v in NINE if v not in OWN_STEPS])
 async def test_the_default_steps_add_nothing(verb: str):
     """So a branch of the shared code that still holds a rule has no second one beside it."""
     action, ctx = writing(verb), context(verb)

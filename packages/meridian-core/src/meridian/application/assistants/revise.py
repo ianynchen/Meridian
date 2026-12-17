@@ -1,7 +1,7 @@
 """The writing run of the agent runner (journey §2; tdd-decide-first; low-level-tdd): the order
 of a run and what is the same for all writing actions, with the answer run and the explanations
 of a run's questions. What one action does in its own way is in its entry (`actions/`); the rules
-of the plan and design actions are still here.
+of the design actions are still here.
 """
 
 import asyncio
@@ -21,7 +21,9 @@ from uuid import UUID
 
 from meridian.application.assistants.actions.base import Answer, RunContext, scope_findings
 from meridian.application.assistants.actions.content import (
+    CALLS_START,
     DESCRIBE_SECTION,
+    calls_item,
     content_after,
     header_finding,
 )
@@ -31,7 +33,6 @@ from meridian.application.assistants.budget import Limits, fit, size_for
 from meridian.application.assistants.engine import (
     AgentSession,
 )
-from meridian.application.assistants.fix_loop import PENDING as FIX_PENDING
 from meridian.application.assistants.groups import (
     Group,
     coherence_groups,
@@ -57,7 +58,6 @@ from meridian.application.assistants.sessions import (
 from meridian.application.assistants.sources import check_evidence
 from meridian.application.authoring import (
     CALLS_CLASS,
-    FIX_VERB,
     RESEARCH_SECTION,
     ChecksFailed,
     parent_covers,
@@ -72,16 +72,11 @@ from meridian.application.authoring.service import (
 )
 from meridian.application.docmodel import (
     ItemGraph,
-    check_against_parent,
-    check_document,
     choice_section,
     flow_coverage,
     item_graph,
 )
-from meridian.application.docmodel.checks import COMPLETENESS_CODES
-from meridian.application.docmodel.dependencies import check_across_components
 from meridian.application.docmodel.evidence import evidence_in
-from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
 from meridian.application.docmodel.placement import has_placement
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
@@ -111,7 +106,6 @@ _NO_SEXTANT_NOTE = (
 )
 #: The sections a design and a design-details run (by `_phase_verb` key) change, besides the
 #: `role: gate` ones (the choice section is an options run's).
-_CLARIFICATIONS = "clarifications"
 _VERB_SECTIONS = {
     "design": ("design-summary", "components", "design-decisions", "key-flows", "contracts"),
     # The split Details (design-review-loop §2): the phase comes from the content.
@@ -137,17 +131,7 @@ _VERB_SECTIONS = {
         "risks",
         "architecture-delta",
     ),
-    "plan": ("work-orders", _CLARIFICATIONS),  # and the Plan Summary, its gate section
-    FIX_VERB: (
-        "work-orders",
-        _CLARIFICATIONS,
-    ),  # the fix of a plan review's blocking findings (plan §5.5)
 }
-#: The type whose plan run asks the owner nothing (integration plan spec, "The run").
-_INTEGRATION_PLAN = "integration-plan"
-#: The sections a plan run (and its fix) on an integration plan changes, besides the
-#: Integration Summary, its gate section.
-_INTEGRATION_SECTIONS = ("system-scenarios", "integration-work-orders")
 #: The Design Summary field that lists the ACs that no scenario of the component can prove.
 _PROVEN_ELSEWHERE = "proven_elsewhere"
 #: The section whose item ends the design rounds: the design is drafted.
@@ -281,83 +265,6 @@ _ONE_SUGGESTION = DocFinding(
     item=None,
     field=None,
     message="A low-level-design round makes at most one suggestion",
-)
-#: The checks of a plan run (plan §4, plan-clarifications §5): one suggestion; an output
-#: with a suggestion, a question or a finding on the low-level TDD; an item on the plan is
-#: a question item with its home. Code drops the suggestion of an output that asks.
-_PLAN_ONE = DocFinding(
-    code="plan-one",
-    section=None,
-    item=None,
-    field=None,
-    message="A plan run makes one suggestion: put the Plan Summary and every work order in it",
-)
-_PLAN_EMPTY = DocFinding(
-    code="plan-empty",
-    section=None,
-    item=None,
-    field=None,
-    message="A plan run has no suggestion and no item: write the plan, ask your questions,"
-    " or raise with parent_item the findings that say why the low-level TDD cannot be cut",
-)
-_PLAN_MIXED = DocFinding(
-    code="plan-asks",
-    section=None,
-    item=None,
-    field=None,
-    message="An item on the plan is a question item: raise each gap as a question with its"
-    ' Home line, or put it on the list "The agent\'s calls". Do not drop a gap to write the'
-    " plan. Raise a fault of the design with parent_item",
-)
-#: The line of a plan question that proposes the home of its answer (plan-clarifications §3).
-_HOME = re.compile(r"^[\s*_>`-]*Home:[\s*_`]*(design|plan)\b", re.IGNORECASE | re.MULTILINE)
-_PLAN_ASKS = DocFinding(
-    code="plan-asks",
-    section=None,
-    item=None,
-    field=None,
-    message="A plan-fix run raises no item on the plan: raise a missing fact as a finding on"
-    " the low-level TDD with parent_item",
-)
-#: The one-suggestion check of a plan-fix run (plan §5.5), in its words.
-_FIX_ONE_SUGGESTION = _PLAN_ONE.model_copy(
-    update={"message": "A plan-fix run makes one suggestion: put every change in it"}
-)
-#: The result line of a plan run that asked.
-_PLAN_WAITS = (
-    "The plan is not written: the planner has questions. Answer and accept each question,"
-    " and accept the list of the agent's calls. Then write the plan again."
-)
-#: The checks of a plan run on an integration plan: it asks the owner nothing, so an item on
-#: the plan goes back; a question or a gap is a finding on the TDD.
-_INTEGRATION_ASKS = _PLAN_ASKS.model_copy(
-    update={
-        "message": "An integration plan run asks the owner nothing and raises no item on the"
-        " plan: raise a question, a gap or a fault of the design as a finding on the TDD with"
-        " parent_item"
-    }
-)
-_INTEGRATION_ONE = _PLAN_ONE.model_copy(
-    update={
-        "message": "An integration plan run makes one suggestion: put the Integration Summary,"
-        " every system scenario and every integration work order in it"
-    }
-)
-_INTEGRATION_EMPTY = _PLAN_EMPTY.model_copy(
-    update={
-        "message": "An integration plan run has no suggestion and no item: write the plan, or"
-        " raise with parent_item the findings on the TDD that say why it cannot be written"
-    }
-)
-#: The result line of an integration plan run that raised only findings on the TDD.
-_INTEGRATION_NOT_WRITTEN = (
-    "The integration plan is not written: the TDD lacks what a work order needs. The run"
-    " raised its findings on the TDD. Close them there, then write the plan again."
-)
-#: The result line of a plan run that raised only findings on the low-level TDD.
-_PLAN_NOT_WRITTEN = (
-    "The plan is not written: the low-level TDD lacks what a work order needs. The run"
-    " raised its findings on the low-level TDD. Close them there, then write the plan again."
 )
 #: The check of a TDD's design phase: its output holds one suggestion.
 _DESIGN_ONE = DocFinding(
@@ -503,44 +410,12 @@ def _details_phase(
     return None if structured.get(_DELTA_SECTION) else "details-2"
 
 
-#: The question item that lists the agent's calls (`low-level-design.md` step 6) starts with
-#: these words, after Markdown marks and a label such as "Q4.".
-_CALLS_START = re.compile(r"[\s*#_>]*(?:Q\d+[.:)]?[\s*_]*)?the agent['’]s calls", re.IGNORECASE)
-_CALLS_WORDS = re.compile(r"agent['’]s calls", re.IGNORECASE)
-
-
-def _calls_item(items: Sequence[ReviewItem]) -> ReviewItem | None:
-    """The question item of `items` that is the list "The agent's calls", or None. Raises
-    `ChecksFailed` (`low-level-calls`) for a question whose first line names the calls but
-    does not start with them: the code marks the list by its start (`CALLS_CLASS`)."""
-    questions = [i for i in items if i.kind == "question"]
-    bad = [
-        i
-        for i in questions
-        if _CALLS_WORDS.search(i.note.split("\n", 1)[0]) and not _CALLS_START.match(i.note)
-    ]
-    if bad:
-        raise ChecksFailed(
-            [
-                DocFinding(
-                    code="low-level-calls",
-                    section=i.section,
-                    item=i.item,
-                    field="note",
-                    message="start the text of the list with the words: The agent's calls",
-                )
-                for i in bad
-            ]
-        )
-    return next((i for i in questions if _CALLS_START.match(i.note)), None)
-
-
 def _off_lane(items: Sequence[ReviewItem], component: str | None) -> list[DocFinding]:
     """The findings (`low-level-round-lane`) of the question items of a low-level round that
     name another component than `component` as their source (`_SOURCE`). A question stays
     in its component's lane (owner ruling, 2026-11-26): a contract, a requirement or the
     component itself as the source passes; an item with `parent_item`, and the calls list
-    (`_calls_item`), are not checked.
+    (`calls_item`), are not checked.
     A document with no component (not a low-level TDD) gives none."""
     if component is None:
         return []
@@ -555,7 +430,7 @@ def _off_lane(items: Sequence[ReviewItem], component: str | None) -> list[DocFin
             " value of the contract (CON-...), not its internals",
         )
         for i in items
-        if i.kind == "question" and i.parent_item is None and not _CALLS_START.match(i.note)
+        if i.kind == "question" and i.parent_item is None and not CALLS_START.match(i.note)
         for other in sorted(
             {c for s in _SOURCE.findall(i.note) for c in _COMP_ID.findall(s)} - {component}
         )
@@ -1010,13 +885,6 @@ def _design_2_missing(
     return findings
 
 
-def _own_sections(doc_type: DocumentType, verb: str) -> tuple[str, ...]:
-    """The sections a `verb` run (`_phase_verb` key) may change, besides the gate sections."""
-    if doc_type.id == _INTEGRATION_PLAN and verb in ("plan", FIX_VERB):
-        return _INTEGRATION_SECTIONS
-    return _VERB_SECTIONS[verb]
-
-
 class _ReviseRuns:
     """The revise run and what only it reads and checks: an object that the runner holds.
 
@@ -1074,8 +942,8 @@ class _ReviseRuns:
         runner adds its finding to the review items.
 
         The action of the run (`writing(run.verb)`) answers what differs between the actions:
-        `WritingAction` says when each step is called. The rules of the plan and design actions
-        are still branches here. A design or design-details run may change only the sections of
+        `WritingAction` says when each step is called. The rules of the design actions are
+        still branches here. A design or design-details run may change only the sections of
         its verb and the gate sections; the runner adds its finding to every design-details run
         of phase details 2. A design-details run has the phase
         `_details_phase` (read once with the first prompt): it makes one suggestion, changes
@@ -1085,7 +953,7 @@ class _ReviseRuns:
         (read once with the first prompt): a round that asks changes only Design Decisions;
         a design phase changes the sections of its phase, raises no item on its own document
         (`_phase_asks`) and leaves each section of its phase with an item (`_check_phase`);
-        the round's list "The agent's calls" is marked by `_calls_item`. A low-level-design
+        the round's list "The agent's calls" is marked by `calls_item`. A low-level-design
         round makes at most one suggestion, and its questions stay in the component's lane
         (`_off_lane`); a design phase of a TDD makes one suggestion. A design or
         low-level-design round gets the web
@@ -1107,12 +975,10 @@ class _ReviseRuns:
         item_ids: dict[str, str] = {}  # of an answer run: block id -> item id
         coherence = False  # the run got the coherence groups: `first_prompt` sets it
         reads = items if items is not None else None if sources is None else sources.items
-        integration = False  # a plan run on an integration plan: `first_prompt` sets it
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal ctx, full, item_ids, coherence, integration
+            nonlocal ctx, full, item_ids, coherence
             view = await self._service.document_view(run.document_id)
-            integration = view.document.doc_type == _INTEGRATION_PLAN
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
             stored = StoredContent.model_validate(view.latest_revision.content)
@@ -1220,17 +1086,6 @@ class _ReviseRuns:
                     " decided Design Decision whose rationale starts with its ref):\n"
                     + "\n".join(f"- {ref}: {text}" for ref, text in missing)
                 )
-            if (
-                run.verb == "plan"
-                and not integration
-                and (answers := await self._plan_answers(run.document_id))
-            ):
-                tail.append(
-                    "\n\nAnswered questions, with the list of your calls that the owner kept"
-                    " (write each answer and each kept call as an item of Clarifications; the"
-                    " label of the item starts with the ref):\n"
-                    + "\n".join(f"- {ref}:\n  " + "\n  ".join(texts) for ref, texts in answers)
-                )
             fixed = [revise_prompt("", "", "", "", ""), *tail]  # the template and every later part
             if run.item_id is not None:
                 prompt, full, graph = await self._answer_prompt(
@@ -1276,7 +1131,7 @@ class _ReviseRuns:
                     raise ChecksFailed([_ONE_SUGGESTION])
                 if run.verb == "design" and ctx.phase != "rounds" and len(answer.suggestions) > 1:
                     raise ChecksFailed([_DESIGN_ONE])
-                answer.calls = _calls_item(answer.items)
+                answer.calls = calls_item(answer.items)
                 if run.verb == "low-level-design" and ctx.phase == "rounds":
                     # the model's items only: the code's conflict question quotes its note (M1)
                     view = await self._service.document_view(run.document_id)
@@ -1293,9 +1148,7 @@ class _ReviseRuns:
                 key = _phase_verb(run.verb, ctx.phase)
                 if ctx.phase != "rounds" and any(item.parent_item is None for item in answer.items):
                     found.append(_phase_asks(key))
-                found += scope_findings(
-                    ctx, _own_sections(ctx.doc_type, key), key, answer.suggestions
-                )
+                found += scope_findings(ctx, _VERB_SECTIONS[key], key, answer.suggestions)
                 if ctx.phase != "rounds":
                     found += await self._check_phase(run.document_id, key, answer.suggestions)
                 if ctx.phase in ("rounds", "design-1"):
@@ -1306,52 +1159,8 @@ class _ReviseRuns:
                     raise ChecksFailed([_DETAILS_ONE])
                 if _details_asks(key, answer.items):
                     found.append(_phase_asks(key))
-                found += scope_findings(
-                    ctx, _own_sections(ctx.doc_type, key), key, answer.suggestions
-                )
+                found += scope_findings(ctx, _VERB_SECTIONS[key], key, answer.suggestions)
                 found += await self._check_phase(run.document_id, key, answer.suggestions)
-            elif run.verb in ("plan", FIX_VERB):
-                fixes = run.verb == FIX_VERB
-                if len(answer.suggestions) > 1:
-                    one = _INTEGRATION_ONE if integration else _PLAN_ONE
-                    raise ChecksFailed([_FIX_ONE_SUGGESTION if fixes else one])
-                # a fix can find no fault
-                if not answer.suggestions and not answer.items and not fixes:
-                    found.append(_INTEGRATION_EMPTY if integration else _PLAN_EMPTY)
-                local = [item for item in answer.items if item.parent_item is None]
-                if fixes:
-                    found += [_PLAN_ASKS] if local else []
-                elif integration:  # no owner question on this type
-                    found += [_INTEGRATION_ASKS] if local else []
-                else:
-                    answer.calls = _calls_item(answer.items)
-                    if any(i.kind != "question" for i in local):
-                        found.append(_PLAN_MIXED)
-                    elif local:
-                        # An output that asks: the plan is written after the answers. A
-                        # refusal made the planner drop its questions (trial, 2026-12-01).
-                        answer.suggestions = []
-                    found += [
-                        DocFinding(
-                            code="plan-home",
-                            section=i.section,
-                            item=i.item,
-                            field="note",
-                            message="end the question with the line `Home: design` (the"
-                            " answer matters to another component, an operator or a later"
-                            " plan) or `Home: plan` (it matters only to the coder). Keep the"
-                            " question: do not drop it to write the plan",
-                        )
-                        for i in local
-                        if i.kind == "question"
-                        and i is not answer.calls
-                        and not _HOME.search(i.note)
-                    ]
-                    found += await self._plan_unrecorded(run.document_id, answer.suggestions)
-                found += scope_findings(
-                    ctx, _own_sections(ctx.doc_type, run.verb), run.verb, answer.suggestions
-                )
-                found += await self._plan_gaps(run.document_id, answer.suggestions)
             if coherence and ctx.decision_group is None:
                 found += await self._check_coherence(ctx, answer)
             answer.items += await action.own_items(ctx)
@@ -1385,9 +1194,6 @@ class _ReviseRuns:
                         run.document_id, answer.suggestions, agent()
                     )
                     saved = [f for f in saved if f.code not in action.gap_codes]
-                    if run.verb in ("plan", FIX_VERB):  # `_plan_gaps` named each of them
-                        named = {"work-order-cycle-across", *INTEGRATION_CODES}
-                        saved = [f for f in saved if f.code not in named]
                     found += saved
                 raise ChecksFailed(found)
             if run.item_id is not None:  # what the chosen option breaks (research.md §18)
@@ -1417,27 +1223,13 @@ class _ReviseRuns:
             no_change = run.item_id is not None and not answer.suggestions and not answer.items
             if no_change:  # a success that changes nothing must say so (MERIDIAN-99)
                 usage["result"] = _NO_CHANGE
-            if run.verb == "plan" and answer.calls is not None:  # the store marks the list
-                usage["result"] = _PLAN_WAITS
-                stored_rows: object = await self._service.submit_round(
-                    run.document_id,
-                    answer.suggestions,
-                    answer.items,
-                    [],
-                    [],
-                    agent(),
-                    run_id=run.id,
-                    attempts=attempt,
-                    usage=usage,
-                    calls=answer.calls,
-                )
-            elif rounds:
+            if rounds:
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
                 if not (answer.suggestions or answer.items or answered or replies):
                     # moves nothing (drive 2); ask again. A tool-limit item counts: it tells the owner
                     raise ChecksFailed([_EMPTY_ROUND])
-                stored_rows = await self._service.submit_round(
+                stored_rows: object = await self._service.submit_round(
                     run.document_id,
                     answer.suggestions,
                     answer.items,
@@ -1450,19 +1242,6 @@ class _ReviseRuns:
                     calls=answer.calls,
                 )
             else:
-                if run.verb == "plan" and not answer.suggestions:  # the page must say why (plan §4)
-                    waits = any(i.parent_item is None for i in answer.items)
-                    usage["result"] = (
-                        _INTEGRATION_NOT_WRITTEN
-                        if integration
-                        else _PLAN_WAITS
-                        if waits
-                        else _PLAN_NOT_WRITTEN
-                    )
-                if run.verb == FIX_VERB and not answer.suggestions:
-                    usage["result"] = "The fix run changed nothing."
-                if run.verb == FIX_VERB and answer.suggestions:  # the loop applies it and reviews
-                    usage[FIX_PENDING] = {"state": "running"}
                 stored_rows = await action.save(ctx, answer, attempt, usage)
             if no_change:  # after the store, so a failed save writes no note
                 assert run.item_id is not None
@@ -1664,82 +1443,6 @@ class _ReviseRuns:
         items, *rest, document, waiting, note = texts[: len(texts) - len(fixed)]
         parent = "\n\n".join([*rest[-1:], *rest[:-1]]) or None
         return revise_prompt(document, items, waiting, note, parent), full, graph
-
-    async def _plan_answers(self, document_id: UUID) -> list[tuple[str, list[str]]]:
-        """(ref, the texts of its messages, oldest first) of each question of the plan that
-        the owner accepted, the list "The agent's calls" included. `ref` is the first 8
-        characters of the item id."""
-        messages = await self._service.thread_messages(document_id)
-        return [
-            (str(t.id)[:8], [f"{m.author}: {m.body}" for m in messages if m.thread_id == t.id])
-            for t in await self._service.threads(document_id)
-            if t.kind == "question" and t.state == "accepted"
-        ]
-
-    async def _plan_unrecorded(
-        self,
-        document_id: UUID,
-        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
-    ) -> list[DocFinding]:
-        """`plan-clarification-missing` for each accepted question of the plan that the
-        plan's suggestion does not record: no new item of Clarifications has a label that
-        starts with its ref (plan-clarifications §5). `[]` with no suggestion."""
-        if not suggestions:
-            return []
-        labels = [
-            str(item.get("label", ""))
-            for _, changes in suggestions
-            for c in changes
-            if c.get("section") == _CLARIFICATIONS and isinstance(item := c.get("item"), Mapping)
-        ]
-        return [
-            DocFinding(
-                code="plan-clarification-missing",
-                section=_CLARIFICATIONS,
-                item=None,
-                field=None,
-                message=f"the owner accepted the question {ref}: write its answer as an item"
-                f" of Clarifications whose label starts with {ref}",
-            )
-            for ref, _ in await self._plan_answers(document_id)
-            if not any(label.startswith(ref) for label in labels)
-        ]
-
-    async def _plan_gaps(
-        self,
-        document_id: UUID,
-        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
-    ) -> list[DocFinding]:
-        """The coverage gaps of a plan run's suggestion (plan §5.1): the `COMPLETENESS_CODES`
-        findings of the content after it, the ancestors' included (a flow or a scenario in
-        no work order, a module or a data entity in no work order), and a cycle with the work
-        orders of other plans, one the plan had before included. On an integration plan, also
-        each failure of I4 to I7 (`check_integration`, on the ratified parts of its TDD). A
-        save does not read them (a save refuses only a new failure), so without this only the
-        Ratify gate would, after the run. `[]` with no suggestion."""
-        if not suggestions:
-            return []
-        view = await self._service.document_view(document_id)
-        assert view.latest_revision is not None  # the run lock keeps the revision
-        stored = StoredContent.model_validate(view.latest_revision.content)
-        changes = [c for _, cs in suggestions for c in cs]
-        after = content_after(self._declaration, stored, changes)[0].as_document_content()
-        ancestors = await self._service.ancestors(document_id)
-        doc = view.document
-        if doc.doc_type == _INTEGRATION_PLAN and doc.parent_id is not None:
-            parts, names = await self._service.ratified_parts(doc.parent_id)
-        else:
-            parts, names = await self._service.parts_for(document_id), {}
-        return (
-            [
-                f
-                for f in check_document(self._declaration, after)
-                + check_against_parent(self._declaration, after, ancestors)
-                if f.code in COMPLETENESS_CODES
-            ]
-            + check_across_components(self._declaration, after, ancestors, parts)
-            + check_integration(self._declaration, after, ancestors, parts, names)
-        )
 
     async def _check_coherence(self, ctx: RunContext, answer: Answer) -> list[DocFinding]:
         """`_coherence_findings` of a writing run's answer on its revision: the groups

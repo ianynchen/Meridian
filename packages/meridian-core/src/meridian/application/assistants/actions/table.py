@@ -3,10 +3,10 @@
 from collections.abc import Mapping
 
 from meridian.application.assistants.actions.base import Action, WritingAction
+from meridian.application.assistants.actions.plans import PLAN, PLAN_FIX
 from meridian.application.assistants.actions.writing import DESCRIBE, DETAIL, OPTIONS, REVISE
 from meridian.application.assistants.budget import Limits
 from meridian.application.authoring.service import (
-    FIX_VERB,
     RESEARCH_SKIP_VERB,
     RESEARCH_VERB,
     SYSTEM_REVIEW_VERB,
@@ -20,7 +20,7 @@ _ENTRIES = (
     Action(name="extract", agent_type="drafter", doing="extracting features", noun="extraction"),
     DETAIL,
     OPTIONS,
-    # The rules of this one, of the three after it and of `plan-fix` are still in `run_revise`.
+    # The rules of this one and of the two after it are still in `run_revise`.
     WritingAction(
         name="design",
         agent_type="designer",
@@ -45,14 +45,9 @@ _ENTRIES = (
         form="design",
         web=True,
     ),
-    WritingAction(name="plan", agent_type="designer", doing="writing the plan", noun="plan run"),
+    PLAN,
     REVISE,
-    WritingAction(
-        name=FIX_VERB,
-        agent_type="editor",
-        doing="fixing the blocking findings of the review",
-        noun="fix run",
-    ),
+    PLAN_FIX,
     Action(name="review", agent_type="reviewer", doing="reviewing", noun="review"),
     # of a low-level TDD (the planner) and of a plan (the coding agent, one for each work order)
     Action(
