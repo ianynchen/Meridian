@@ -809,8 +809,9 @@ that has a run that is not `merged` or `closed`. Meridian reads `[development]` 
 - **The queries of a page.** `apps/meridian-api/tests/test_page_queries.py` fails when a page sends
   the same query to Meridian's tables twice (it does not count the queries of Binnacle), and when a
   new `GET` route has no case in its table `PAGES`. It also fails when a component adds more than 10
-  queries to a page, or not the same number each time. This test covers components with no plan and
-  with a draft plan. With ratified plans or an integration plan the growth is 11 to 17
+  queries, or not the same number each time, to the TDD, low-level TDD, components, queue or plan
+  page. This test covers components with no plan and with a draft plan. With ratified plans or an
+  integration plan, the growth of the components page and the integration plan page is 11 to 17
   (MERIDIAN-211).
 
 ---
