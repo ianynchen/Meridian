@@ -1,0 +1,217 @@
+"""No page sends the same query twice, and its queries grow by a fixed number (MERIDIAN-128).
+
+The tests count queries, never time: time changes with the machine. They count only the queries to
+Meridian's tables. The growth is tested with no plan and with a draft plan: with ratified plans or an
+integration plan it is above the limit of 10 (MERIDIAN-211)."""
+
+from collections import Counter
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import httpx
+import psycopg
+import pytest
+from binnacle_core import Binnacle
+from conftest import FakeEngine
+from fastapi.routing import APIRoute, iter_route_contexts
+from test_component_dependencies_api import C1, C2, C3, a_low_level, a_plan, a_tdd
+from test_decisions import binnacle  # noqa: F401
+from test_development_api import dev_deps, open_pr, remotes  # noqa: F401
+from test_request_cache_api import new_document
+from test_settings_api import FakePort
+from test_slice2 import detail
+from test_systems_api import bare_repo, new_system, systems  # noqa: F401
+from test_tickets_api import deps, gate  # noqa: F401
+
+from meridian.adapters.api import AppDeps, make_app
+from meridian.adapters.store import MeridianStore
+from meridian.application.development.ports import NewFinding
+from meridian.application.sweep import DecisionSweep
+from meridian.application.systems.service import SystemsService
+
+C4 = "COMP-ACME-04"
+MORE = (("C2", "Store"), ("C3", "Web"), ("C4", "Mobile"))
+
+#: These pages read nothing from Meridian's schema: the decisions page reads Binnacle's only.
+NO_QUERY = {"/health", "/settings", "/documents/{document_id}/decisions"}
+
+#: The route of each page -> its URLs on the project of `a_project`.
+PAGES = {
+    "/health": ["/health"],
+    "/settings": ["/settings"],
+    "/documents": ["/documents"],
+    "/documents/{document_id}": [
+        "/documents/{prd}",
+        "/documents/{frd}",
+        "/documents/{tdd}",
+        "/documents/{low1}",
+        "/documents/{low2}",
+        "/documents/{plan1}",
+        "/documents/{plan2}",
+    ],
+    "/documents/{document_id}/components": ["/documents/{tdd}/components"],
+    "/documents/{document_id}/queue": ["/documents/{tdd}/queue"],
+    "/documents/{document_id}/queue/preview": ["/documents/{tdd}/queue/preview"],
+    "/documents/{document_id}/decisions": ["/documents/{tdd}/decisions"],
+    "/documents/{document_id}/tickets": ["/documents/{tdd}/tickets"],
+    "/documents/{document_id}/development": ["/documents/{tdd}/development"],
+    "/documents/{document_id}/development/work/{work_order}": [
+        "/documents/{tdd}/development/work/{work_order}"
+    ],
+    "/systems": ["/systems"],
+    "/systems/{system_id}": ["/systems/{system}"],
+    "/systems/{system_id}/repos/{repo_id}/documents/{doc_id}": [
+        "/systems/{system}/repos/{repo}/documents/{scanned}"
+    ],
+}
+
+type Query = tuple[str, str]
+
+
+@contextmanager
+def recorded(schema: str) -> Iterator[list[Query]]:
+    """The text and the values of each query on `schema`, in order."""
+    sent: list[Query] = []
+    execute = psycopg.AsyncCursor.execute
+
+    async def spy(self: Any, query: Any, params: Any = None, **options: Any) -> Any:
+        text = query if isinstance(query, str) else query.as_string(None)
+        if schema in text:
+            sent.append((text, repr(params)))
+        return await execute(self, query, params, **options)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(psycopg.AsyncCursor, "execute", spy)
+        yield sent
+
+
+@pytest.fixture
+def app_deps(
+    dev_deps: AppDeps,  # noqa: F811
+    systems: SystemsService,  # noqa: F811
+    binnacle: Binnacle,  # noqa: F811
+) -> AppDeps:
+    """Every service of the API, so each page shows its data."""
+    return replace(dev_deps, systems=systems, settings=FakePort(), sweep=DecisionSweep(binnacle))
+
+
+@pytest.fixture
+async def client(app_deps: AppDeps) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=make_app(app_deps))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        yield http
+
+
+async def queries(client: httpx.AsyncClient, store: MeridianStore, url: str) -> list[Query]:
+    with recorded(store.schema_name) as sent:
+        shown = await client.get(url)
+    assert shown.status_code == 200, f"{url}: {shown.text}"
+    return sent
+
+
+async def a_project(
+    client: httpx.AsyncClient,
+    engine: FakeEngine,
+    app: AppDeps,
+    store: MeridianStore,
+    scans: SystemsService,
+    folder: Path,
+) -> dict[str, str]:
+    """The ids of a project with data on every page: two low-level TDDs with ratified plans, a
+    queue, tickets, a development run with a finding, and a scanned repo."""
+    _, run = await open_pr(client, engine, app)
+    await app.development._store.add_findings(  # type: ignore[union-attr]
+        run.id, [NewFinding("reviewer", "nit", "meh", path="a.py")], round=1, sha=None,
+        actor="agent:x", stage="pr",
+    )  # fmt: skip
+    system = await new_system(client)
+    repo = await store.add_repo(UUID(system), bare_repo(folder), "main", None, "r")
+    assert (await client.post(f"/systems/{system}/scan")).status_code == 202
+    await scans.wait_idle()
+    [shown] = (await client.get(f"/systems/{system}")).json()["repos"]
+    tdd = str(run.tdd_id)
+    frd = (await detail(client, tdd))["parent_id"]
+    parts = (await client.get(f"/documents/{tdd}/components")).json()["components"]
+    return {
+        "prd": (await detail(client, frd))["parent_id"],
+        "frd": frd,
+        "tdd": tdd,
+        "low1": parts[0]["low_level_id"],
+        "low2": parts[1]["low_level_id"],
+        "plan1": parts[0]["plan_id"],
+        "plan2": parts[1]["plan_id"],
+        "work_order": run.work_order,
+        "system": system,
+        "repo": str(repo.id),
+        "scanned": shown["documents"][0]["id"],
+    }
+
+
+def test_each_page_has_a_case(app_deps: AppDeps) -> None:
+    pages = {
+        r.path
+        for r in iter_route_contexts(make_app(app_deps).routes)
+        if isinstance(r.original_route, APIRoute) and "GET" in (r.methods or ())
+    }
+    assert pages - set(PAGES) == set(), "add a case to PAGES"
+    assert set(PAGES) - pages == set(), "no such page"
+
+
+async def test_no_page_sends_a_query_twice(
+    client: httpx.AsyncClient,
+    engine: FakeEngine,
+    app_deps: AppDeps,
+    meridian_store: MeridianStore,
+    systems: SystemsService,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    ids = await a_project(client, engine, app_deps, meridian_store, systems, tmp_path / "scanned")
+    twice: dict[str, list[Query]] = {}
+    for path, urls in PAGES.items():
+        for url in urls:
+            sent = await queries(client, meridian_store, url.format(**ids))
+            assert bool(sent) == (path not in NO_QUERY), url
+            if again := [query for query, n in Counter(sent).items() if n > 1]:
+                twice[url] = again
+    assert twice == {}
+
+
+@pytest.mark.parametrize("with_plan", [False, True])
+async def test_each_component_adds_the_same_small_number_of_queries(
+    client: httpx.AsyncClient,
+    engine: FakeEngine,
+    app_deps: AppDeps,
+    meridian_store: MeridianStore,
+    with_plan: bool,
+) -> None:
+    tdd = await a_tdd(client, engine, app_deps, more=MORE, parties=(C1, C2, C3, C4))
+    pages: list[str] = []
+    counts: dict[str, list[int]] = {}
+    for component in (C1, C2, C3, C4):
+        low = await a_low_level(client, app_deps, tdd, component, ratify=with_plan)
+        plan = await a_plan(app_deps, low) if with_plan else None
+        assert (await client.post(f"/documents/{tdd}/queue")).status_code == 200
+        if component == C1:
+            tdd_page = f"/documents/{tdd}"
+            pages = [tdd_page, f"/documents/{low}", f"{tdd_page}/components", f"{tdd_page}/queue"]
+            if plan is not None:
+                pages.append(f"/documents/{plan}")
+            continue
+        for url in pages:
+            counts.setdefault(url, []).append(len(await queries(client, meridian_store, url)))
+    for url, (two, three, four) in counts.items():
+        assert three - two == four - three <= 10, f"{url}: {two}, {three}, {four}"
+
+
+async def test_a_document_adds_no_query_to_the_list(
+    client: httpx.AsyncClient, app_deps: AppDeps, meridian_store: MeridianStore
+) -> None:
+    counts = []
+    for number in range(1, 6):
+        await new_document(app_deps, f"Document {number}")
+        counts.append(len(await queries(client, meridian_store, "/documents")))
+    assert counts[1] == counts[4], counts

@@ -154,7 +154,7 @@ driver and no module. The **architectural test framework is import-linter**
 | domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
 | runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` → `actions.table` → the entries `actions.writing`, `plans`, `design`, `details`, `low_level` (independent of each other) → `actions.rounds` → `actions.content` → `actions.base` |
-| application order | in `meridian.application`: `development` → `tickets`, `assistants` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
+| application order | in `meridian.application`: `development` → `tickets`, `assistants` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 | no private name across packages | no module imports a name with a leading underscore from another layer, or from another package of `meridian.application` or `meridian.adapters` (an AST test) |
@@ -792,6 +792,27 @@ The routes (`meridian.adapters.api.development`) are transport only. A refusal i
 The route `POST /documents/{id}/queue/tier` answers 409 "The run has started" for a work order
 that has a run that is not `merged` or `closed`. Meridian reads `[development]` of
 `meridian.toml` once, at `meridian serve` start (`apps/meridian-cli/.../config.py`).
+
+### 5.10 A page request (MERIDIAN-128)
+
+- **The cache.** One middleware of the API opens a local cache for each `GET` request
+  (`application/request_cache.py`, a `ContextVar`) and closes it when the request ends. In that
+  time `MeridianStore` reads the same thing once: the same read gives the same result in one page.
+  There is no cache between requests. `POST`, `PUT` and `DELETE`, the agent runs, the poll of the
+  development stage and the CLI have none. Each write empties the open cache.
+- **Reads without a transaction.** A read method uses `_read()`: a connection of the pool in
+  autocommit mode, with no `BEGIN` and no `COMMIT`. A write, and a read with a row lock, use `_tx()`.
+- **The rule: a new read method of the store has `@cached_read`.** A test of the source fails when
+  it is missing, or when a method that writes has it.
+- **Shared data.** The functions of a page get the same cached object, so code that changes one
+  makes its own copy first. The API tests fail when a page changes a cached result.
+- **The queries of a page.** `apps/meridian-api/tests/test_page_queries.py` fails when a page sends
+  the same query to Meridian's tables twice (it does not count the queries of Binnacle), and when a
+  new `GET` route has no case in its table `PAGES`. It also fails when a component adds more than 10
+  queries, or not the same number each time, to the TDD, low-level TDD, components, queue or plan
+  page. This test covers components with no plan and with a draft plan. With ratified plans or an
+  integration plan, the growth of the components page and the integration plan page is 11 to 17
+  (MERIDIAN-211).
 
 ---
 

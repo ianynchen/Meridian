@@ -550,7 +550,7 @@ SystemRepos = Callable[[str], Awaitable[list[str] | None]]
 
 
 class SystemStore(Protocol):
-    """Systems, their repos, scans and scanned documents. Each method is one transaction."""
+    """Systems, their repos, scans and scanned documents. Each write is one transaction."""
 
     async def create_system(self, name: str, issues_url: str | None) -> SystemRow: ...
 
@@ -660,7 +660,7 @@ class TicketLinkRow:
 
 
 class TicketStore(Protocol):
-    """The work order -> ticket map and the one-run-per-TDD guard. Each method is one
+    """The work order -> ticket map and the one-run-per-TDD guard. Each write is one
     transaction."""
 
     async def ticket_links(self, tdd_id: UUID) -> list[TicketLinkRow]: ...
@@ -700,7 +700,7 @@ class TicketStore(Protocol):
 
 
 class DocumentStore(Protocol):
-    """Documents, revisions, proposals, threads, ratifications. Each method is one
+    """Documents, revisions, proposals, threads, ratifications. Each write is one
     transaction; the composites carry spec §4-§6's same-transaction rules.
 
     Constraint violations surface as the driver's integrity errors (human-only saves and
@@ -1006,6 +1006,10 @@ class DocumentStore(Protocol):
 
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
         """Every run of the document, newest first."""
+        ...
+
+    async def running_runs(self) -> list[RunRow]:
+        """The newest run of each document, when it is running."""
         ...
 
     async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:

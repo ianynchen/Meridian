@@ -3277,6 +3277,10 @@ class AuthoringService:
         """Every run of the document, newest first."""
         return await self._store.runs_for(document_id)
 
+    async def running_runs(self) -> list[RunRow]:
+        """The newest run of each document, when it is running."""
+        return await self._store.running_runs()
+
     async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
         """Store a review run's evidence rows (design-evidence §1.4 rule 4)."""
         await self._store.insert_evidence_checks(rows)
@@ -3318,6 +3322,16 @@ class AuthoringService:
             latest_revision=await self._store.latest_revision(document_id),
             live_proposal=await self._store.live_proposal(document_id),
             open_threads=tuple(await self._store.open_threads(document_id)),
+        )
+
+    async def latest_and_open_threads(
+        self, document_id: UUID
+    ) -> tuple[RevisionRow | None, list[ThreadRow]]:
+        """The latest revision and the open threads of a document that the caller has read:
+        no check that it exists."""
+        return (
+            await self._store.latest_revision(document_id),
+            await self._store.open_threads(document_id),
         )
 
     async def diff_view(
