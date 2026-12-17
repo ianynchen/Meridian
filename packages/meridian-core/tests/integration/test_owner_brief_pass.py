@@ -20,10 +20,10 @@ from test_revise_runner import turn
 from test_tdd_ratify import add
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator

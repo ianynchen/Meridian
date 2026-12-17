@@ -1,12 +1,28 @@
-"""What one entry of the table of actions states."""
+"""What one entry of the table of actions states: its data (`Action`) and, for an action that
+suggests changes to a document, its steps (`WritingAction`).
 
+A new writing action is one `WritingAction` in the table. Each step has a default, the
+behaviour of `revise`, so an action with no rule of its own gives only its data. An action with
+a rule is a subclass that overrides the step that the rule belongs to.
+"""
+
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
 from meridian.application.assistants.budget import Limits
+from meridian.application.assistants.groups import Group
+from meridian.application.authoring import AuthoringService
+from meridian.application.identity import agent
+from meridian.application.ports import DocumentRow, RunRow, ThreadRow
+from meridian.domain.authoring import StoredContent
+from meridian.domain.docmodel import Declaration, DocFinding, DocumentType, ReviewItem
 
 #: "run": it has a run row. "session": a session inside a run. "development": the coding loop.
 Kind = Literal["run", "session", "development"]
+
+#: One suggestion of an answer: its reason and its changes.
+type Suggestion = tuple[str, Sequence[Mapping[str, object]]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -20,3 +36,133 @@ class Action:
     limits: Limits = field(default_factory=Limits)  # the shipped ones
     next_follows: bool = False  # the runner starts the next run by itself
     configurable: bool = True  # False: `[agents.verbs.<name>]` is refused
+
+
+@dataclass
+class RunContext:
+    """One writing run, as its first prompt read it. The run lock keeps the revision, so `stored`
+    holds until the run ends. The items, their messages and the suggestions can change while the
+    agent works: a check that needs them as they are now reads them again from `service`."""
+
+    service: AuthoringService
+    declaration: Declaration
+    run: RunRow
+    document: DocumentRow
+    doc_type: DocumentType
+    stored: StoredContent
+    #: The prompt part with the open items that the document raised on its ancestors.
+    parent_items: Callable[[], Awaitable[str]]
+    phase: str = ""  # what `phase_of` gave; "" for an action with no phases
+    threads: Sequence[ThreadRow] = ()  # every item of the document
+    decision_group: Group | None = None  # a round sets it: the group of every Design Decision
+
+
+@dataclass
+class Answer:
+    """What one turn of the agent gave. `check` may change it: what is in `suggestions` and
+    `items` after the checks is what `save` stores."""
+
+    output: Mapping[str, object]
+    suggestions: list[Suggestion]
+    items: list[ReviewItem]
+    calls: ReviewItem | None = None  # the one of `items` that is the list "The agent's calls"
+
+
+def scope_findings(
+    ctx: RunContext, sections: Sequence[str], key: str, suggestions: Sequence[Suggestion]
+) -> list[DocFinding]:
+    """The findings (`{key}-scope`) of each change outside `sections` and the gate sections (a
+    missing fact is an Open Questions entry; owner ruling, 2026-11-17)."""
+    allowed = [s for s in ctx.doc_type.sections if s.id in sections or s.role == "gate"]
+    titles = [s.title for s in allowed]
+    scope = " and ".join([", ".join(titles[:-1]), titles[-1]] if len(titles) > 1 else titles)
+    article = "an" if key[0] in "aeiou" else "a"
+    who = "a round that asks" if key.endswith("-round") else f"{article} {key} run"
+    return [
+        DocFinding(
+            code=f"{key}-scope",
+            section=str(change.get("section")),
+            item=None,
+            field=None,
+            message=f"{who} changes only {scope}",
+        )
+        for _, changes in suggestions
+        for change in changes
+        if change.get("section") not in {s.id for s in allowed}
+    ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class WritingAction(Action):
+    """An action that suggests changes to a document: its data and its steps. The shared run
+    (`_ReviseRuns.run_revise`) calls the steps. An entry is one object for all runs, so a step
+    keeps nothing on `self`; what a run has read is in its `RunContext`.
+
+    The first prompt: `phase_of`, then `prompt_parts`. After each turn: `check`, then
+    `own_items`. Then `save`, only when no check, the shared ones included, found a problem;
+    else the findings go back to the agent, which answers again."""
+
+    #: The sections that the action may change, besides the gate sections; None: every section.
+    scope: tuple[str, ...] | None = None
+    #: The output schema of the session; "design" adds the closes and the replies of a round.
+    form: Literal["revise", "design"] = "revise"
+    web: bool = False  # the session gets the open web search, when the settings permit it
+    sources_part: bool = True  # False: the note of the action lists the sources itself
+    #: The run describes the code: each entry needs evidence, and it changes only the section
+    #: Current Architecture (`check_evidence(describe=…)`).
+    evidence_required: bool = False
+    #: The codes of the save's own findings that `check` already gives in full.
+    gap_codes: frozenset[str] = frozenset()
+
+    def phase_of(self, ctx: RunContext) -> str:
+        """Which phase does the content ask for? Called once, for the first prompt, before any
+        part is built; the answer is `ctx.phase` from then on. "" is no phase; "rounds" is a
+        round that asks the owner. In any other phase the run gets the coherence groups."""
+        return ""
+
+    async def prompt_parts(self, ctx: RunContext, groups: list[str]) -> list[str]:
+        """Which parts follow the document, in which order? Called once, for the first prompt.
+        `groups` is the shared part with the coherence groups (empty when the run has none): put
+        it where it belongs. The sources and the list of systems come before these parts. Each
+        part starts with an empty line."""
+        return groups
+
+    def scope_key(self, ctx: RunContext) -> str:
+        """Under which name does a finding on the scope speak of the run? An action with phases
+        names the phase here."""
+        return self.name
+
+    def sections(self, ctx: RunContext) -> tuple[str, ...] | None:
+        """Which sections may the run change, besides the gate sections? None: every section.
+        Override it when the document or the phase decides; else set `scope`."""
+        return self.scope
+
+    async def check(self, ctx: RunContext, answer: Answer) -> list[DocFinding]:
+        """What is wrong with the answer? Called after each turn. The findings go back to the
+        agent together with those of the shared checks; raise `ChecksFailed` for a problem that
+        makes the other checks useless. It may change `answer`, for example set `calls`. The
+        default holds the changes to `sections`."""
+        sections = self.sections(ctx)
+        if sections is None:
+            return []
+        return scope_findings(ctx, sections, self.scope_key(ctx), answer.suggestions)
+
+    async def own_items(self, ctx: RunContext) -> list[ReviewItem]:
+        """Which items does Meridian itself add to the answer? Called after each `check`."""
+        return []
+
+    async def save(
+        self, ctx: RunContext, answer: Answer, attempt: int, usage: dict[str, object]
+    ) -> object:
+        """How is the answer stored? Called once the answer has no findings; it ends the run as
+        succeeded. `usage["result"]` is the text that the page shows for the run. A
+        `ChecksFailed` sends the answer back, as a finding of `check` does."""
+        return await ctx.service.submit_suggestions(
+            ctx.run.document_id,
+            answer.suggestions,
+            answer.items,
+            agent(),
+            run_id=ctx.run.id,
+            attempts=attempt,
+            usage=usage,
+        )

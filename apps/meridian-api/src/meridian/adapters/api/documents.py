@@ -87,6 +87,7 @@ from meridian.adapters.api.schemas import (
     WaveOut,
 )
 from meridian.adapters.api.settings import SettingsPort
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.actions.table import next_follows, words
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import (
@@ -98,7 +99,6 @@ from meridian.application.assistants.runner import (
     plan_waits,
     research_waits,
 )
-from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import (
     RESEARCH_SECTION,
     AuthoringService,

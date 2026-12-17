@@ -35,6 +35,7 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.actions.table import is_run, limits_for
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
@@ -94,7 +95,6 @@ from meridian.application.assistants.revise import (
     _ReviseRuns,
 )
 from meridian.application.assistants.sessions import (
-    DESCRIBE_SECTION,
     _built,
     _has_describe_section,
     _json,

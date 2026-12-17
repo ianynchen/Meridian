@@ -2,7 +2,8 @@
 
 from collections.abc import Mapping
 
-from meridian.application.assistants.actions.base import Action
+from meridian.application.assistants.actions.base import Action, WritingAction
+from meridian.application.assistants.actions.writing import DESCRIBE, DETAIL, OPTIONS, REVISE
 from meridian.application.assistants.budget import Limits
 from meridian.application.authoring.service import (
     FIX_VERB,
@@ -17,31 +18,36 @@ _MANY_CALLS = Limits(tool_calls=150)
 _ENTRIES = (
     Action(name="draft", agent_type="drafter", doing="drafting", noun="draft"),
     Action(name="extract", agent_type="drafter", doing="extracting features", noun="extraction"),
-    Action(name="detail", agent_type="drafter", doing="drafting details", noun="details draft"),
-    Action(name="options", agent_type="designer", doing="proposing options", noun="options"),
-    Action(
+    DETAIL,
+    OPTIONS,
+    # The rules of this one, of the three after it and of `plan-fix` are still in `run_revise`.
+    WritingAction(
         name="design",
         agent_type="designer",
         doing="running a design round",
         noun="design round",
         limits=_MANY_CALLS,
+        form="design",
+        web=True,
     ),
-    Action(
+    WritingAction(
         name="design-details",
         agent_type="designer",
         doing="drafting the details",
         noun="details draft",
     ),
-    Action(
+    WritingAction(
         name="low-level-design",
         agent_type="designer",
         doing="running a design round",
         noun="design round",
         limits=_MANY_CALLS,
+        form="design",
+        web=True,
     ),
-    Action(name="plan", agent_type="designer", doing="writing the plan", noun="plan run"),
-    Action(name="revise", agent_type="editor", doing="revising", noun="revision"),
-    Action(
+    WritingAction(name="plan", agent_type="designer", doing="writing the plan", noun="plan run"),
+    REVISE,
+    WritingAction(
         name=FIX_VERB,
         agent_type="editor",
         doing="fixing the blocking findings of the review",
@@ -82,13 +88,7 @@ _ENTRIES = (
     ),
     Action(name="explain", agent_type="recorder", kind="session"),
     Action(name="owner_brief", agent_type="recorder", kind="session"),
-    Action(
-        name="describe",
-        agent_type="researcher",
-        doing="describing the current architecture",
-        noun="description",
-        limits=_MANY_CALLS,
-    ),
+    DESCRIBE,
     # each subject session of a research run
     Action(name=RESEARCH_VERB, agent_type="researcher", doing="researching", noun="research"),
     # the check run of the Research section (research.md §4.5)
@@ -118,6 +118,14 @@ _ENTRIES = (
 )
 
 ACTIONS: dict[str, Action] = {action.name: action for action in _ENTRIES}
+
+
+def writing(verb: str) -> WritingAction:
+    """The entry of `verb` with its steps. Raises `ValueError` for any other action."""
+    action = ACTIONS.get(verb)
+    if not isinstance(action, WritingAction):
+        raise ValueError(f"{verb} is not a writing action")  # noqa: TRY004 - a wrong name
+    return action
 
 
 def limits_for(table: Mapping[str, Limits], verb: str | None) -> Limits:

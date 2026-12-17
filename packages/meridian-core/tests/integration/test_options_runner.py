@@ -11,10 +11,10 @@ from test_frd import change
 from test_revise_runner import turn
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.prompts import options_note
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator

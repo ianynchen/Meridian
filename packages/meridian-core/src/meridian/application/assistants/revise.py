@@ -1,6 +1,7 @@
-"""The writing verbs of the agent runner (journey §2; tdd-decide-first; low-level-tdd): the
-revise run, which is also the answer, detail, describe, options, design, design-details and
-low-level-design run, with its prompt, its checks and the explanations of its questions.
+"""The writing run of the agent runner (journey §2; tdd-decide-first; low-level-tdd): the order
+of a run and what is the same for all writing actions, with the answer run and the explanations
+of a run's questions. What one action does in its own way is in its entry (`actions/`); the rules
+of the plan and design actions are still here.
 """
 
 import asyncio
@@ -18,7 +19,14 @@ from dataclasses import replace
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.actions.base import Answer, RunContext, scope_findings
+from meridian.application.assistants.actions.content import (
+    DESCRIBE_SECTION,
+    content_after,
+    header_finding,
+)
+from meridian.application.assistants.actions.content import after as _after
+from meridian.application.assistants.actions.table import limits_for, writing
 from meridian.application.assistants.budget import Limits, fit, size_for
 from meridian.application.assistants.engine import (
     AgentSession,
@@ -36,7 +44,6 @@ from meridian.application.assistants.prompts import (
     systems_part,
 )
 from meridian.application.assistants.sessions import (
-    DESCRIBE_SECTION,
     _coherence_findings,
     _items,
     _json,
@@ -92,14 +99,10 @@ from meridian.domain.docmodel import (
     DocumentType,
     Normalization,
     ReviewItem,
-    Section,
 )
 
 logger = logging.getLogger(__name__)
 
-#: The runner's finding, on the choice section's header, when an options run's document has
-#: no Current Architecture entries (global constraints).
-_NO_CURRENT_NOTE = "No current architecture: the options do not know the current system."
 #: The runner's finding, on the Architecture Delta header, of every design-details run in
 #: phase details 2, the delta (global constraints; FR-2.1, FR-3.5).
 _NO_SEXTANT_NOTE = (
@@ -702,50 +705,6 @@ _PHASE_SECTIONS: dict[str, tuple[str, ...]] = {
 _NFR_SECTION = "nfr-conformance"
 
 
-def _after(
-    structured: Mapping[str, Sequence[Mapping[str, object]]],
-    changes: Sequence[Mapping[str, object]],
-) -> dict[str, list[Mapping[str, object]]]:
-    """The items of each section once `changes` apply, as far as the gate below needs them:
-    a replace or a delete drops its block, a replace or an insert adds its item (a narrative
-    block: `{"markdown": ...}`). A bad block id is the save check's finding, not this one's."""
-    after = {section: list(items) for section, items in structured.items()}
-    for change in changes:
-        items = after.setdefault(str(change.get("section")), [])
-        if change.get("action") in ("replace", "delete"):
-            items[:] = [i for i in items if i.get("block_id") != change.get("block_id")]
-        item = change.get("item", change.get("markdown"))
-        if change.get("action") in ("replace", "insert") and isinstance(item, Mapping | str):
-            items.append(item if isinstance(item, Mapping) else {"markdown": item})
-    return after
-
-
-def _content_after(
-    declaration: Declaration,
-    stored: StoredContent,
-    changes: Sequence[Mapping[str, object]],
-) -> tuple[StoredContent, set[str]]:
-    """The content once `changes` apply, and the blocks that `changes` write. In the content
-    after (`_after`), a replaced item keeps its block id and id, and an inserted item gets a
-    block id of its own (`+n`) and its label as its id (owner ruling, Task 9)."""
-    parts = {s.id: s.part for s in declaration.document_type(stored.document_type).sections}
-    ids = {str(i["block_id"]): i.get("id") for items in stored.structured.values() for i in items}
-    changed: set[str] = set()
-    structured: list[Mapping[str, object]] = []
-    for n, change in enumerate(changes):
-        block = f"+{n}" if change.get("action") == "insert" else str(change.get("block_id"))
-        changed.add(block)
-        if parts.get(str(change.get("section"))) != "structured":
-            continue  # a narrative block is in no group; an unknown section is the save's finding
-        item = change.get("item")
-        if isinstance(item, Mapping):
-            own = item.get("label") if change.get("action") == "insert" else ids.get(block)
-            fields = {k: v for k, v in item.items() if k != "label"}
-            item = {**fields, "block_id": block, **({"id": own} if isinstance(own, str) else {})}
-        structured.append({**change, "item": item})
-    return stored.model_copy(update={"structured": _after(stored.structured, structured)}), changed
-
-
 def _changed_groups(
     declaration: Declaration,
     stored: StoredContent,
@@ -754,8 +713,8 @@ def _changed_groups(
 ) -> tuple[list[Group], set[str]]:
     """The coherence groups of `stored` and of the content once `changes` apply (a group of
     both: the blocks of both), and the blocks that `changes` write (design-review-loop §3).
-    The group of an item that the run adds is named by its label (`_content_after`)."""
-    content, changed = _content_after(declaration, stored, changes)
+    The group of an item that the run adds is named by its label (`content_after`)."""
+    content, changed = content_after(declaration, stored, changes)
     merged: dict[str, Group] = {}
     for each in (stored, content):
         graph = item_graph(declaration, each, ancestors)
@@ -1051,32 +1010,11 @@ def _design_2_missing(
     return findings
 
 
-def _header_finding(section: str, note: str) -> ReviewItem:
-    """The runner's advisory finding of class `missing` on the header of `section`."""
-    return ReviewItem.model_validate(
-        {
-            "kind": "finding",
-            "rating": "advisory",
-            "class": "missing",
-            "item": None,
-            "section": section,
-            "note": note,
-        }
-    )
-
-
-def _scope(doc_type: DocumentType, verb: str) -> list[Section]:
-    """The sections a `verb` run may change, in declaration order: its own and the gate
-    sections."""
-    if verb == "options":
-        section = choice_section(doc_type)
-        assert section is not None  # `start_options` refused a type without it
-        own: tuple[str, ...] = (section.id,)
-    elif doc_type.id == _INTEGRATION_PLAN and verb in ("plan", FIX_VERB):
-        own = _INTEGRATION_SECTIONS
-    else:
-        own = _VERB_SECTIONS[verb]
-    return [s for s in doc_type.sections if s.id in own or s.role == "gate"]
+def _own_sections(doc_type: DocumentType, verb: str) -> tuple[str, ...]:
+    """The sections a `verb` run (`_phase_verb` key) may change, besides the gate sections."""
+    if doc_type.id == _INTEGRATION_PLAN and verb in ("plan", FIX_VERB):
+        return _INTEGRATION_SECTIONS
+    return _VERB_SECTIONS[verb]
 
 
 class _ReviseRuns:
@@ -1131,12 +1069,15 @@ class _ReviseRuns:
         tools over them and the time cap; a new or changed evidence cite in any change
         that `check_evidence` refuses (a cite of what the run did not read, a bad form, an
         unknown Binnacle record, a Sextant cite), or any agent entry in `DESCRIBE_SECTION`
-        from a run without tools, goes back as a finding, as does, for a describe run, a
-        change outside that section; at the tool cap the
-        runner adds its finding to the review items. An options, design or design-details run may
-        change only the sections of its verb and the gate sections; the runner adds its
-        finding to an options run without Current Architecture entries and to every
-        design-details run of phase details 2. A design-details run has the phase
+        from a run without tools, goes back as a finding, as does, for a run whose action is
+        `evidence_required`, a change outside that section; at the tool cap the
+        runner adds its finding to the review items.
+
+        The action of the run (`writing(run.verb)`) answers what differs between the actions:
+        `WritingAction` says when each step is called. The rules of the plan and design actions
+        are still branches here. A design or design-details run may change only the sections of
+        its verb and the gate sections; the runner adds its finding to every design-details run
+        of phase details 2. A design-details run has the phase
         `_details_phase` (read once with the first prompt): it makes one suggestion, changes
         the sections of its phase, raises no local item except the area question of details 1
         (`_details_asks`) and leaves each section of its phase with an item (`_check_phase`).
@@ -1158,23 +1099,35 @@ class _ReviseRuns:
         block of `fix` (else `consistency-outside`), makes one suggestion (else
         `consistency-one-suggestion`) and raises no item of its own (else
         `consistency-item`); its usage records `consistency_fix`."""
-        rounds = run.verb in ("design", "low-level-design")
-        web = self._sessions.open_web(run.verb) if rounds else None
-        phase = "rounds"  # of a design round: `first_prompt` sets it, `submit` reads it
+        action = writing(run.verb)
+        rounds = action.form == "design"
+        web = self._sessions.open_web(run.verb) if action.web else None
+        ctx: RunContext  # `first_prompt` makes it, `submit` reads it
         full: frozenset[str] = frozenset()  # of an answer run: `first_prompt` sets it
         item_ids: dict[str, str] = {}  # of an answer run: block id -> item id
-        coherence = False  # a writing run on a document with groups: `first_prompt` sets it
-        decision_group: Group | None = None  # of a round: the group of every Design Decision
+        coherence = False  # the run got the coherence groups: `first_prompt` sets it
         reads = items if items is not None else None if sources is None else sources.items
         integration = False  # a plan run on an integration plan: `first_prompt` sets it
 
         async def first_prompt() -> tuple[str, _Verb]:
-            nonlocal phase, full, item_ids, coherence, decision_group, integration
+            nonlocal ctx, full, item_ids, coherence, integration
             view = await self._service.document_view(run.document_id)
             integration = view.document.doc_type == _INTEGRATION_PLAN
             # The run lock: nothing saves between `start_revise` and here.
             assert view.latest_revision is not None
             stored = StoredContent.model_validate(view.latest_revision.content)
+            doc_type = self._declaration.document_type(view.document.doc_type)
+            ctx = RunContext(
+                service=self._service,
+                declaration=self._declaration,
+                run=run,
+                document=view.document,
+                doc_type=doc_type,
+                stored=stored,
+                parent_items=lambda: self._sessions.parent_items(run.document_id),
+                threads=await self._service.threads(run.document_id),
+            )
+            ctx.phase = action.phase_of(ctx)
             waiting = [
                 {"reason": s.row.reason}
                 for s in await self._service.suggestions(run.document_id)
@@ -1182,13 +1135,12 @@ class _ReviseRuns:
             ]
             # Every part after the document is built first: the size rule weighs them all.
             tail: list[str] = []
-            if sources is not None and run.verb != "describe":  # the describe note says it
+            if sources is not None and action.sources_part:
                 tail.append("\n\n" + sources.part(review=False))
-            doc_type = self._declaration.document_type(view.document.doc_type)
             if self._systems_text is not None and has_placement(doc_type):
                 tail.append("\n\n" + systems_part(await self._systems_text()))
             if run.verb == "low-level-design":
-                tail.append("\n\n" + await self._sessions.parent_items(run.document_id))
+                tail.append("\n\n" + await ctx.parent_items())
             settled = _settled(run.verb, doc_type, stored)
             # an open advisory research question waits for the owner and is not the round's
             # frontier: it holds no round, and the round's list of open questions leaves it out
@@ -1196,34 +1148,36 @@ class _ReviseRuns:
             research = stored.section_headers.get(RESEARCH_SECTION)
             threads = [
                 t
-                for t in await self._service.threads(run.document_id)
+                for t in ctx.threads
                 if t.block_id not in settled
                 and not (t.block_id == research and t.state == "open" and t.severity == "advisory")
             ]
             if rounds:
-                phase = _design_phase(stored.structured, threads)
-                shown = "design" if run.verb == "design" and phase != "rounds" else phase
+                ctx.phase = _design_phase(stored.structured, threads)
+                shown = "design" if run.verb == "design" and ctx.phase != "rounds" else ctx.phase
                 tail.append("\n\nPhase: " + shown.replace("-", " "))
-                if run.verb == "low-level-design" and phase == "design-1":
+                if run.verb == "low-level-design" and ctx.phase == "design-1":
                     tail += await self._realizes_line(run.document_id, view.document.component)
             elif run.verb == "design-details":
                 # `start_design_details` refused a document with no phase left.
-                phase = _details_phase(stored.structured) or "details-2"
-                tail.append("\n\nPhase: " + phase.replace("-", " "))
-            if run.item_id is not None or run.verb == "design-details" or phase != "rounds":
+                ctx.phase = _details_phase(stored.structured) or "details-2"
+                tail.append("\n\nPhase: " + ctx.phase.replace("-", " "))
+            shared: list[str] = []
+            if run.item_id is not None or ctx.phase not in ("", "rounds"):
                 ancestors = await self._service.ancestors(run.document_id)
                 graph = item_graph(self._declaration, stored, ancestors)
                 groups = coherence_groups(self._declaration, stored, ancestors, graph)
                 coherence = bool(groups)
                 if coherence:
-                    tail.append(
+                    shared.append(
                         "\n\nCoherence groups (the group id, its kind and the ids of its"
                         " blocks):\n" + groups_part(groups, graph)
                     )
-            if rounds and phase == "rounds" and run.item_id is None:
+            tail += await action.prompt_parts(ctx, shared)
+            if rounds and ctx.phase == "rounds" and run.item_id is None:
                 ancestors = await self._service.ancestors(run.document_id)
                 graph = item_graph(self._declaration, stored, ancestors)
-                decision_group = next(
+                ctx.decision_group = next(
                     (
                         g
                         for g in coherence_groups(self._declaration, stored, ancestors, graph)
@@ -1231,12 +1185,11 @@ class _ReviseRuns:
                     ),
                     None,
                 )  # the TDD group exists once an option is chosen
-                coherence = decision_group is not None
-                if decision_group is not None:
+                if ctx.decision_group is not None:
                     tail.append(
                         "\n\nDecision group (it holds every Design Decision; answer it in"
                         ' coherence before you raise the list "The agent\'s calls"):\n'
-                        + groups_part([decision_group], graph)
+                        + groups_part([ctx.decision_group], graph)
                     )
             if rounds and (
                 open_refs := [
@@ -1295,12 +1248,11 @@ class _ReviseRuns:
                 )
                 prompt = revise_prompt(document, shown_items, _json(waiting), note, parent)
             prompt += "".join(tail)
-            verb = "design" if rounds else "revise"
             return prompt, self._sessions.verb(
-                verb,
+                action.form,
                 view.document.doc_type,
-                coherence=coherence,
-                quotes=decision_group is not None,
+                coherence=coherence or ctx.decision_group is not None,
+                quotes=ctx.decision_group is not None,
             )
 
         async def submit(
@@ -1309,71 +1261,76 @@ class _ReviseRuns:
             usage: dict[str, object],
             session: AgentSession,
         ) -> object:
-            suggestions, items = _suggestions(output)
+            answer = Answer(output, *_suggestions(output))
             # Final review I1: every stage's findings go back in one repair turn.
             found: list[DocFinding] = []
             if run.item_id is not None:
                 found += _unseen(
-                    [change for _, changes in suggestions for change in changes],
+                    [change for _, changes in answer.suggestions for change in changes],
                     full | (set() if reads is None else reads.seen),
                     item_ids,
                 )
-            calls = None
+            found += await action.check(ctx, answer)
             if rounds:
-                if run.verb == "low-level-design" and len(suggestions) > 1:
+                if run.verb == "low-level-design" and len(answer.suggestions) > 1:
                     raise ChecksFailed([_ONE_SUGGESTION])
-                if run.verb == "design" and phase != "rounds" and len(suggestions) > 1:
+                if run.verb == "design" and ctx.phase != "rounds" and len(answer.suggestions) > 1:
                     raise ChecksFailed([_DESIGN_ONE])
-                calls = _calls_item(items)
-                if run.verb == "low-level-design" and phase == "rounds":
+                answer.calls = _calls_item(answer.items)
+                if run.verb == "low-level-design" and ctx.phase == "rounds":
                     # the model's items only: the code's conflict question quotes its note (M1)
                     view = await self._service.document_view(run.document_id)
-                    found += _off_lane(items, view.document.component)
+                    found += _off_lane(answer.items, view.document.component)
                 answers = output.get("coherence", [])
                 assert isinstance(answers, list)  # the schema's
-                if decision_group is not None:
+                if ctx.decision_group is not None:
                     group_found, asked = await self._check_decision_group(
-                        run, decision_group, answers, suggestions, calls
+                        run, ctx.decision_group, answers, answer.suggestions, answer.calls
                     )
                     found += group_found
                     if asked is not None:
-                        items.append(asked)
-                key = _phase_verb(run.verb, phase)
-                if phase != "rounds" and any(item.parent_item is None for item in items):
+                        answer.items.append(asked)
+                key = _phase_verb(run.verb, ctx.phase)
+                if ctx.phase != "rounds" and any(item.parent_item is None for item in answer.items):
                     found.append(_phase_asks(key))
-                found += await self._check_scope(run.document_id, key, suggestions)
-                if phase != "rounds":
-                    found += await self._check_phase(run.document_id, key, suggestions)
-                if phase in ("rounds", "design-1"):
-                    found += await self._check_recorded(run, suggestions)
+                found += scope_findings(
+                    ctx, _own_sections(ctx.doc_type, key), key, answer.suggestions
+                )
+                if ctx.phase != "rounds":
+                    found += await self._check_phase(run.document_id, key, answer.suggestions)
+                if ctx.phase in ("rounds", "design-1"):
+                    found += await self._check_recorded(run, answer.suggestions)
             elif run.verb == "design-details":
-                key = _phase_verb(run.verb, phase)
-                if len(suggestions) > 1:
+                key = _phase_verb(run.verb, ctx.phase)
+                if len(answer.suggestions) > 1:
                     raise ChecksFailed([_DETAILS_ONE])
-                if _details_asks(key, items):
+                if _details_asks(key, answer.items):
                     found.append(_phase_asks(key))
-                found += await self._check_scope(run.document_id, key, suggestions)
-                found += await self._check_phase(run.document_id, key, suggestions)
+                found += scope_findings(
+                    ctx, _own_sections(ctx.doc_type, key), key, answer.suggestions
+                )
+                found += await self._check_phase(run.document_id, key, answer.suggestions)
             elif run.verb in ("plan", FIX_VERB):
                 fixes = run.verb == FIX_VERB
-                if len(suggestions) > 1:
+                if len(answer.suggestions) > 1:
                     one = _INTEGRATION_ONE if integration else _PLAN_ONE
                     raise ChecksFailed([_FIX_ONE_SUGGESTION if fixes else one])
-                if not suggestions and not items and not fixes:  # a fix can find no fault
+                # a fix can find no fault
+                if not answer.suggestions and not answer.items and not fixes:
                     found.append(_INTEGRATION_EMPTY if integration else _PLAN_EMPTY)
-                local = [item for item in items if item.parent_item is None]
+                local = [item for item in answer.items if item.parent_item is None]
                 if fixes:
                     found += [_PLAN_ASKS] if local else []
                 elif integration:  # no owner question on this type
                     found += [_INTEGRATION_ASKS] if local else []
                 else:
-                    calls = _calls_item(items)
+                    answer.calls = _calls_item(answer.items)
                     if any(i.kind != "question" for i in local):
                         found.append(_PLAN_MIXED)
                     elif local:
                         # An output that asks: the plan is written after the answers. A
                         # refusal made the planner drop its questions (trial, 2026-12-01).
-                        suggestions = []
+                        answer.suggestions = []
                     found += [
                         DocFinding(
                             code="plan-home",
@@ -1386,120 +1343,115 @@ class _ReviseRuns:
                             " question: do not drop it to write the plan",
                         )
                         for i in local
-                        if i.kind == "question" and i is not calls and not _HOME.search(i.note)
+                        if i.kind == "question"
+                        and i is not answer.calls
+                        and not _HOME.search(i.note)
                     ]
-                    found += await self._plan_unrecorded(run.document_id, suggestions)
-                found += await self._check_scope(run.document_id, run.verb, suggestions)
-                found += await self._plan_gaps(run.document_id, suggestions)
-            elif run.verb in ("options", *_VERB_SECTIONS):
-                found += await self._check_scope(run.document_id, run.verb, suggestions)
-            if coherence and decision_group is None:
-                found += await self._check_coherence(run, output, suggestions, items)
-            if run.verb == "options":
-                items.extend(await self._check_options(run.document_id))
-            if run.verb == "design-details" and phase == "details-2":
-                items.append(_header_finding(_DELTA_SECTION, _NO_SEXTANT_NOTE))
+                    found += await self._plan_unrecorded(run.document_id, answer.suggestions)
+                found += scope_findings(
+                    ctx, _own_sections(ctx.doc_type, run.verb), run.verb, answer.suggestions
+                )
+                found += await self._plan_gaps(run.document_id, answer.suggestions)
+            if coherence and ctx.decision_group is None:
+                found += await self._check_coherence(ctx, answer)
+            answer.items += await action.own_items(ctx)
+            if run.verb == "design-details" and ctx.phase == "details-2":
+                answer.items.append(header_finding(_DELTA_SECTION, _NO_SEXTANT_NOTE))
             if sources is not None:
-                changes = [change for _, changes in suggestions for change in changes]
-                latest = (await self._service.document_view(run.document_id)).latest_revision
-                assert latest is not None  # the run lock keeps the revision
+                changes = [change for _, changes in answer.suggestions for change in changes]
                 found += await check_evidence(
                     changes,
                     sources.reads,
                     DESCRIBE_SECTION,
-                    stored=_stored_evidence(StoredContent.model_validate(latest.content)),
+                    stored=_stored_evidence(ctx.stored),
                     binnacle_ids=None if self._sweep is None else self._sweep.exists,
-                    describe=run.verb == "describe",
+                    describe=action.evidence_required,
                 )
-            if rounds and phase == "rounds":  # each option says what it breaks first
-                found += _bare_options(items, calls)
+            if rounds and ctx.phase == "rounds":  # each option says what it breaks first
+                found += _bare_options(answer.items, answer.calls)
             if fix is not None:
                 assert pass_run is not None  # `start_fix` gives both
-                if len(suggestions) > 1:
+                if len(answer.suggestions) > 1:
                     found.append(_FIX_ONE)
                 found += _outside_fix(
-                    [change for _, changes in suggestions for change in changes], fix
+                    [change for _, changes in answer.suggestions for change in changes], fix
                 )
-                if items:  # the model's own; the runner adds its tool-limit item below
+                if answer.items:  # the model's own; the runner adds its tool-limit item below
                     found.append(_FIX_ITEM)
             if found:
                 # the save's own findings of the same output, which it would raise next turn
-                if suggestions:
+                if answer.suggestions:
                     saved = await self._service.suggestion_findings(
-                        run.document_id, suggestions, agent()
+                        run.document_id, answer.suggestions, agent()
                     )
+                    saved = [f for f in saved if f.code not in action.gap_codes]
                     if run.verb in ("plan", FIX_VERB):  # `_plan_gaps` named each of them
                         named = {"work-order-cycle-across", *INTEGRATION_CODES}
                         saved = [f for f in saved if f.code not in named]
                     found += saved
                 raise ChecksFailed(found)
             if run.item_id is not None:  # what the chosen option breaks (research.md §18)
-                latest = (await self._service.document_view(run.document_id)).latest_revision
-                assert latest is not None  # the run lock keeps the revision
-                items += await self._chosen_conflicts(
-                    run, StoredContent.model_validate(latest.content)
-                )
+                answer.items += await self._chosen_conflicts(run, ctx.stored)
             # `reads` alone: the `read_items` of a PRD or FRD answer run
             used = (sources is not None and sources.budget_reached) or (
                 reads is not None and reads.budget.reached
             )
             if (sources is not None or reads is not None) and (session.tool_limit_reached or used):
-                doc = (await self._service.document_view(run.document_id)).document
-                doc_type = self._declaration.document_type(doc.doc_type)
-                items.append(ReviewItem.model_validate(_tool_limit_item(doc_type)))
+                answer.items.append(ReviewItem.model_validate(_tool_limit_item(ctx.doc_type)))
             # The run's own questions for the owner (readable-items §3.8): not routed, not the list.
             asks = [  # as the store writes them: an operation's name goes in the note
                 op_anchor(i)
-                for i in items
+                for i in answer.items
                 if self._explain_pass
                 and i.kind == "question"
                 and i.parent_item is None
-                and i is not calls
+                and i is not answer.calls
             ]
             before: set[UUID] = set()
-            no_change = False  # of an answer run with no output: set on the revise path
             usage.pop("explain", None)  # a refused attempt's mark (the dict is shared)
             if asks:  # the page polls until the explain session ends (§3.5)
                 usage["explain"] = {"state": "running"}
                 before = {m.thread_id for m in await self._service.thread_messages(run.document_id)}
-            if run.verb == "plan" and calls is not None:  # the store marks the list
+            if fix is not None:
+                usage["consistency_fix"] = {"blocks": sorted(fix), "pass_run": str(pass_run)}
+            no_change = run.item_id is not None and not answer.suggestions and not answer.items
+            if no_change:  # a success that changes nothing must say so (MERIDIAN-99)
+                usage["result"] = _NO_CHANGE
+            if run.verb == "plan" and answer.calls is not None:  # the store marks the list
                 usage["result"] = _PLAN_WAITS
-                stored_rows = await self._service.submit_round(
+                stored_rows: object = await self._service.submit_round(
                     run.document_id,
-                    suggestions,
-                    items,
+                    answer.suggestions,
+                    answer.items,
                     [],
                     [],
                     agent(),
                     run_id=run.id,
                     attempts=attempt,
                     usage=usage,
-                    calls=calls,
+                    calls=answer.calls,
                 )
             elif rounds:
                 answered, replies = output["answered"], output["replies"]
                 assert isinstance(answered, list) and isinstance(replies, list)  # the schema's
-                if not (suggestions or items or answered or replies):
+                if not (answer.suggestions or answer.items or answered or replies):
                     # moves nothing (drive 2); ask again. A tool-limit item counts: it tells the owner
                     raise ChecksFailed([_EMPTY_ROUND])
                 stored_rows = await self._service.submit_round(
                     run.document_id,
-                    suggestions,
-                    items,
+                    answer.suggestions,
+                    answer.items,
                     answered,
                     replies,
                     agent(),
                     run_id=run.id,
                     attempts=attempt,
                     usage=usage,
-                    calls=calls,
+                    calls=answer.calls,
                 )
             else:
-                if fix is not None:
-                    usage["consistency_fix"] = {"blocks": sorted(fix), "pass_run": str(pass_run)}
-                no_change = run.item_id is not None and not suggestions and not items
-                if run.verb == "plan" and not suggestions:  # the page must say why (plan §4)
-                    waits = any(i.parent_item is None for i in items)
+                if run.verb == "plan" and not answer.suggestions:  # the page must say why (plan §4)
+                    waits = any(i.parent_item is None for i in answer.items)
                     usage["result"] = (
                         _INTEGRATION_NOT_WRITTEN
                         if integration
@@ -1507,21 +1459,11 @@ class _ReviseRuns:
                         if waits
                         else _PLAN_NOT_WRITTEN
                     )
-                if run.verb == FIX_VERB and not suggestions:
+                if run.verb == FIX_VERB and not answer.suggestions:
                     usage["result"] = "The fix run changed nothing."
-                if run.verb == FIX_VERB and suggestions:  # the loop applies it and reviews
+                if run.verb == FIX_VERB and answer.suggestions:  # the loop applies it and reviews
                     usage[FIX_PENDING] = {"state": "running"}
-                if no_change:  # a success that changes nothing must say so (MERIDIAN-99)
-                    usage["result"] = _NO_CHANGE
-                stored_rows = await self._service.submit_suggestions(
-                    run.document_id,
-                    suggestions,
-                    items,
-                    agent(),
-                    run_id=run.id,
-                    attempts=attempt,
-                    usage=usage,
-                )
+                stored_rows = await action.save(ctx, answer, attempt, usage)
             if no_change:  # after the store, so a failed save writes no note
                 assert run.item_id is not None
                 try:
@@ -1723,35 +1665,6 @@ class _ReviseRuns:
         parent = "\n\n".join([*rest[-1:], *rest[:-1]]) or None
         return revise_prompt(document, items, waiting, note, parent), full, graph
 
-    async def _check_scope(
-        self,
-        document_id: UUID,
-        verb: str,
-        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
-    ) -> list[DocFinding]:
-        """The findings (`{verb}-scope`) of each change outside the sections of
-        `verb` and the gate sections (a missing fact is an Open Questions entry; owner
-        ruling, 2026-11-17)."""
-        view = await self._service.document_view(document_id)
-        allowed = _scope(self._declaration.document_type(view.document.doc_type), verb)
-        titles = [s.title for s in allowed]
-        scope = " and ".join([", ".join(titles[:-1]), titles[-1]] if len(titles) > 1 else titles)
-        article = "an" if verb[0] in "aeiou" else "a"
-        who = "a round that asks" if verb.endswith("-round") else f"{article} {verb} run"
-        outside = [
-            DocFinding(
-                code=f"{verb}-scope",
-                section=str(change.get("section")),
-                item=None,
-                field=None,
-                message=f"{who} changes only {scope}",
-            )
-            for _, changes in suggestions
-            for change in changes
-            if change.get("section") not in {s.id for s in allowed}
-        ]
-        return outside
-
     async def _plan_answers(self, document_id: UUID) -> list[tuple[str, list[str]]]:
         """(ref, the texts of its messages, oldest first) of each question of the plan that
         the owner accepted, the list "The agent's calls" included. `ref` is the first 8
@@ -1810,7 +1723,7 @@ class _ReviseRuns:
         assert view.latest_revision is not None  # the run lock keeps the revision
         stored = StoredContent.model_validate(view.latest_revision.content)
         changes = [c for _, cs in suggestions for c in cs]
-        after = _content_after(self._declaration, stored, changes)[0].as_document_content()
+        after = content_after(self._declaration, stored, changes)[0].as_document_content()
         ancestors = await self._service.ancestors(document_id)
         doc = view.document
         if doc.doc_type == _INTEGRATION_PLAN and doc.parent_id is not None:
@@ -1828,28 +1741,20 @@ class _ReviseRuns:
             + check_integration(self._declaration, after, ancestors, parts, names)
         )
 
-    async def _check_coherence(
-        self,
-        run: RunRow,
-        output: Mapping[str, object],
-        suggestions: list[tuple[str, Sequence[Mapping[str, object]]]],
-        items: Sequence[ReviewItem],
-    ) -> list[DocFinding]:
-        """`_coherence_findings` of a writing run's output on the latest revision: the groups
+    async def _check_coherence(self, ctx: RunContext, answer: Answer) -> list[DocFinding]:
+        """`_coherence_findings` of a writing run's answer on its revision: the groups
         of the content before and after its changes (`_changed_groups`), with the full
         ancestor chain. An answer run may raise the conflict finding; a phase may not."""
-        latest = (await self._service.document_view(run.document_id)).latest_revision
-        assert latest is not None  # the run lock keeps the revision
         groups, changed = _changed_groups(
             self._declaration,
-            StoredContent.model_validate(latest.content),
-            await self._service.ancestors(run.document_id),
-            [c for _, changes in suggestions for c in changes],
+            ctx.stored,
+            await self._service.ancestors(ctx.run.document_id),
+            [c for _, changes in answer.suggestions for c in changes],
         )
-        answers = output.get("coherence", [])
+        answers = answer.output.get("coherence", [])
         assert isinstance(answers, list)  # the schema's
         return _coherence_findings(
-            groups, answers, changed, may_raise=run.item_id is not None, items=items
+            groups, answers, changed, may_raise=ctx.run.item_id is not None, items=answer.items
         )
 
     async def _check_decision_group(
@@ -1861,13 +1766,13 @@ class _ReviseRuns:
         calls: ReviewItem | None,
     ) -> tuple[list[DocFinding], ReviewItem | None]:
         """`_decision_group_findings` on the Design Decisions of `group` once the round's
-        changes apply (`_content_after`), each with its texts as `_group_quotes` reads the
+        changes apply (`content_after`), each with its texts as `_group_quotes` reads the
         texts of a block (`quotable_texts` of the content with that item only). The group is
         the saved one's; its blocks and the new blocks of the round are the decisions."""
         latest = (await self._service.document_view(run.document_id)).latest_revision
         assert latest is not None  # the run lock keeps the revision
         stored = StoredContent.model_validate(latest.content)
-        after, _ = _content_after(
+        after, _ = content_after(
             self._declaration, stored, [c for _, changes in suggestions for c in changes]
         )
         saved = [str(i["block_id"]) for i in stored.structured.get("design-decisions", ())]
@@ -1956,7 +1861,7 @@ class _ReviseRuns:
         )
         changes = [c for _, cs in suggestions for c in cs]
         # an item keeps its id, a new item has its label as its id (the flow coverage reads ids)
-        structured = _content_after(self._declaration, stored, changes)[0].structured
+        structured = content_after(self._declaration, stored, changes)[0].structured
         return _phase_missing(
             verb,
             doc_type,
@@ -1966,19 +1871,6 @@ class _ReviseRuns:
             nfrs,
             frd.structured.get("acceptance-criteria", ()) if (frd := ancestors.get("frd")) else (),
         )
-
-    async def _check_options(self, document_id: UUID) -> list[ReviewItem]:
-        """The runner's review items of an options run: its finding when Current Architecture
-        is empty."""
-        view = await self._service.document_view(document_id)
-        section = choice_section(self._declaration.document_type(view.document.doc_type))
-        # `start_options` refused a type without the section; the run lock keeps the revision.
-        assert section is not None and view.latest_revision is not None
-        if StoredContent.model_validate(view.latest_revision.content).structured.get(
-            DESCRIBE_SECTION
-        ):
-            return []
-        return [_header_finding(section.id, _NO_CURRENT_NOTE)]
 
     async def _realizes_line(self, document_id: UUID, component: str | None) -> list[str]:
         """The design 1 line that gives the `realizes` ids of the TDD's item of `component`

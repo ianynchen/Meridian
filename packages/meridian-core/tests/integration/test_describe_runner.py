@@ -18,12 +18,12 @@ from test_store_parent_state import ratified_frd
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants import runner as runner_module
 from meridian.application.assistants import sessions as sessions_module
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTool, EngineTurn
 from meridian.application.assistants.prompts import open_prompt_record, ste_system
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.assistants.sessions import DESCRIBE_SECTION
 from meridian.application.assistants.sources import normalize_remote
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration

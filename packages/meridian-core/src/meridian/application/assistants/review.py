@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Decision
 
+from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
@@ -49,7 +50,6 @@ from meridian.application.assistants.prompts import (
     review_web_note,
 )
 from meridian.application.assistants.sessions import (
-    DESCRIBE_SECTION,
     _coherence_findings,
     _json,
     _Sessions,
