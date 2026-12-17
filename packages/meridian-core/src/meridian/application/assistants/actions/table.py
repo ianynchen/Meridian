@@ -144,6 +144,12 @@ def next_follows(verb: str) -> bool:
     return bool(action and action.next_follows)
 
 
+def is_run(verb: str) -> bool:
+    """Whether `verb` can have a run row."""
+    action = ACTIONS.get(verb)
+    return bool(action and action.kind == "run")
+
+
 # Functions, not constants: a test that adds an entry sees it.
 def run_names() -> frozenset[str]:
     """The names that `[agents.verbs]` can give a table of limits."""

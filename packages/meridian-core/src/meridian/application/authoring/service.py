@@ -486,11 +486,17 @@ class AuthoringService:
         self._declaration = declaration
         self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
         self._system_repos: SystemRepos | None = None
+        self._is_run: Callable[[str], bool] | None = None
 
     def use_systems(self, lookup: SystemRepos) -> None:
         """Set at wiring: `lookup(name)` is the repo names of the system with that name, or
         None; the Ratify gate checks a TDD's system and repos against it."""
         self._system_repos = lookup
+
+    def use_actions(self, is_run: Callable[[str], bool]) -> None:
+        """Set at wiring: `is_run(name)` is whether the action `name` can have a run row. It is
+        asked at each start, so it sees the table as it is then."""
+        self._is_run = is_run
 
     def on_decisions_pending(self, check: Callable[[UUID], Awaitable[bool]]) -> None:
         """Set at wiring: `check(document_id)` is whether the decision sweep has items left."""
@@ -2734,7 +2740,10 @@ class AuthoringService:
     ) -> RunRow:
         """Record a running run, which takes the document's run lock (journey §2); an answer
         run names its item `item_id`, a system-review run its `sources`. Raises
-        `RunInProgress` and `DocumentNotFound`."""
+        `RunInProgress` and `DocumentNotFound`; after `use_actions`, first `ValueError` for a
+        `verb` that is no action with a run."""
+        if self._is_run is not None and not self._is_run(verb):
+            raise ValueError(f"unknown action '{verb}'")
         return await self._store.start_run(
             document_id, verb, base_revision_id, item_id, sources=sources
         )

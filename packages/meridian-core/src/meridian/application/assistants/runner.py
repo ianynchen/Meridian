@@ -35,7 +35,7 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.actions.table import is_run, limits_for
 from meridian.application.assistants.budget import (
     DEFAULT_PROMPT_CHARS,
     DEFAULT_READ_CHARS,
@@ -479,6 +479,7 @@ class DraftRunner:
         self._consistency_pass = consistency_pass
         self._sweep = sweep
         self._service = service
+        service.use_actions(is_run)
         self._sources = dict(sources or {})
         self._engine = engine
         self._declaration = declaration

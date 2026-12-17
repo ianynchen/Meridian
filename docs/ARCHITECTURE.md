@@ -307,9 +307,7 @@ CREATE TABLE review_request (
 CREATE TABLE agent_run (
     id                 uuid PRIMARY KEY,
     document_id        uuid NOT NULL REFERENCES document(id),
-    verb               text NOT NULL CHECK (verb IN ('draft','revise','review','extract','detail',
-                                                  'describe','options','design',
-                                                  'design-details','decisions')),  -- migrations 0007-0010
+    verb               text NOT NULL,  -- the service refuses an unknown name (migration 0047)
     base_revision_id   uuid REFERENCES revision(id),
     state              text NOT NULL CHECK (state IN ('running','succeeded','failed')),
     reason             text,
