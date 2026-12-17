@@ -259,8 +259,8 @@ class MeridianStore:
             try:
                 yield conn
             finally:
-                # In any other state (a cancelled query, a lost connection) this call raises and
-                # hides the first error, and the pool discards the connection.
+                # A cancelled or lost connection is not IDLE: this call would raise and hide the
+                # first error, and the pool discards the connection. No read sends `BEGIN`.
                 if conn.info.transaction_status == TransactionStatus.IDLE:
                     await conn.set_autocommit(False)
 
@@ -1260,6 +1260,18 @@ class MeridianStore:
                     " WHERE document_id = %s ORDER BY started_at DESC, id"
                 ),
                 (document_id,),
+            )
+            return [RunRow(**r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def running_runs(self) -> list[RunRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_RUN} FROM (SELECT DISTINCT ON (document_id) {_RUN}"
+                    " FROM {s}.agent_run ORDER BY document_id, started_at DESC, id) newest"
+                    " WHERE state = 'running'"
+                )
             )
             return [RunRow(**r) for r in await cur.fetchall()]
 

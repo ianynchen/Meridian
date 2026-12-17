@@ -1008,6 +1008,10 @@ class DocumentStore(Protocol):
         """Every run of the document, newest first."""
         ...
 
+    async def running_runs(self) -> list[RunRow]:
+        """The newest run of each document, when it is running."""
+        ...
+
     async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
         """Store a review run's evidence rows, `checked_at` now."""
         ...

@@ -7,8 +7,9 @@ store's pool and the runner's background tasks share the test's one event loop.
 """
 
 import asyncio
+import copy
 import os
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Hashable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -21,6 +22,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
+from meridian.application import request_cache
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import (
     EngineCapabilities,
@@ -134,6 +136,38 @@ def _test_dsn() -> str:
     if not dsn:
         pytest.skip("MERIDIAN_TEST_DSN is not set")
     return require_test_dsn(dsn)
+
+
+@pytest.fixture(autouse=True)
+def changed_reads(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """The store methods whose cached result a page changed; the test fails when there is one.
+
+    The functions of a page share each cached object, so the one that changes it must make its
+    own copy first (MERIDIAN-128)."""
+    changed: list[str] = []
+
+    class CheckedCache(request_cache.RequestCache):
+        def __init__(self) -> None:
+            super().__init__()
+            self._copies: dict[Hashable, object] = {}
+
+        def put(self, key: Hashable, value: object) -> None:
+            super().put(key, value)
+            if key in self._found:  # a closed cache keeps nothing
+                self._copies[key] = copy.deepcopy(value)
+
+        def clear(self) -> None:  # `close` calls it too
+            for key, before in self._copies.items():
+                if self._found[key] != before:
+                    assert isinstance(key, tuple)  # the key of `cached_read`
+                    changed.append(key[1].rpartition(".")[2])
+            self._copies.clear()
+            super().clear()
+
+    monkeypatch.setattr(request_cache, "RequestCache", CheckedCache)
+    yield changed
+    if changed:
+        pytest.fail(f"a page changed the cached result of {', '.join(sorted(set(changed)))}")
 
 
 @pytest.fixture(scope="session")

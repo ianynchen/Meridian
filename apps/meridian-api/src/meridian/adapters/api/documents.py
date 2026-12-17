@@ -532,7 +532,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
 
     @router.get("/documents", summary="List documents, newest first")
     async def list_documents() -> list[DocumentSummary]:
-        return [_summary(doc, await running_run(doc.id)) for doc in await service.list_documents()]
+        docs = await service.list_documents()
+        running = {run.document_id: run for run in await service.running_runs()}
+        return [_summary(doc, running.get(doc.id)) for doc in docs]
 
     @router.post(
         "/documents",

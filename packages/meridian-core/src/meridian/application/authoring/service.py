@@ -3277,6 +3277,10 @@ class AuthoringService:
         """Every run of the document, newest first."""
         return await self._store.runs_for(document_id)
 
+    async def running_runs(self) -> list[RunRow]:
+        """The newest run of each document, when it is running."""
+        return await self._store.running_runs()
+
     async def insert_evidence_checks(self, rows: Sequence[EvidenceCheck]) -> None:
         """Store a review run's evidence rows (design-evidence §1.4 rule 4)."""
         await self._store.insert_evidence_checks(rows)

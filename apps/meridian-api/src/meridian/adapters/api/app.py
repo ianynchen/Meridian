@@ -22,6 +22,7 @@ from meridian.adapters.api.systems import systems_router
 from meridian.adapters.api.tickets import tickets_router
 from meridian.application.development.service import DevelopmentRefused
 from meridian.application.ports import ScanActive
+from meridian.application.request_cache import request_cache
 from meridian.application.systems.service import ScanRefused
 from meridian.application.tickets.service import TicketsRefused
 
@@ -115,5 +116,16 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         app.include_router(tickets_router(deps.tickets))
         app.include_router(development_router(deps.development, deps.operator))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
+
+    # Added last, so it is the outermost: an error closes the cache too.
+    @app.middleware("http")
+    async def _cache_reads(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """A `GET` reads the same thing once; any other request has no cache (MERIDIAN-128)."""
+        if request.method != "GET":
+            return await call_next(request)
+        with request_cache():
+            return await call_next(request)
 
     return app
