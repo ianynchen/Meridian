@@ -7,16 +7,20 @@ from dataclasses import dataclass
 import httpx
 
 from meridian.adapters.integrations.github import GitHubTracker
+from meridian.adapters.integrations.github_pulls import GitHubPulls
 from meridian.adapters.integrations.plane import PlaneTracker
+from meridian.application.development.ports import CodeHost
 from meridian.application.tickets.ports import IssueTracker
 from meridian.application.trackers import IssuesTarget, TicketSystem, TrackerSettings
 
 
 @dataclass(frozen=True)
 class TicketSystemEntry(TicketSystem):
-    """A ticket system with the adapter that the application layer must not import."""
+    """A ticket system with the adapters that the application layer must not import.
+    `code_host`: makes its pull request adapter; None when it has no pull requests."""
 
     tracker: Callable[[TrackerSettings, IssuesTarget, httpx.AsyncClient], IssueTracker]
+    code_host: Callable[[TrackerSettings, httpx.AsyncClient], CodeHost] | None = None
 
 
 def _plane_place(place: str, number: str | None) -> str:
@@ -45,6 +49,7 @@ _GITHUB = TicketSystemEntry(
     place_name=lambda place, number: f"GitHub {place}",
     ticket_name=lambda place, number: f"{place}{number}",
     tracker=GitHubTracker,
+    code_host=GitHubPulls,
 )
 
 #: By the `kind` of `[[trackers]]`, in the order that the settings error names them.
@@ -61,3 +66,14 @@ def tracker_factory(
         return TICKET_SYSTEMS[settings.system.kind].tracker(settings, target, client)
 
     return make
+
+
+def code_hosts(
+    trackers: Mapping[str, TrackerSettings], client: httpx.AsyncClient
+) -> dict[str, CodeHost]:
+    """The pull request adapter of each host whose system has one."""
+    return {
+        host: make(settings, client)
+        for host, settings in trackers.items()
+        if (make := TICKET_SYSTEMS[settings.system.kind].code_host) is not None
+    }

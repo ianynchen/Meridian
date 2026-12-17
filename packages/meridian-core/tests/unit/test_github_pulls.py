@@ -96,7 +96,7 @@ async def test_pull_reads_state_head_and_mergeable() -> None:
     }  # fmt: skip
     host, _ = _host({("GET", f"{PULLS}/7"): httpx.Response(200, json=merged)})
     state = await host.pull("o", "r", 7)
-    assert (state.merged, state.merged_by, state.mergeable) == (True, "octo", True)
+    assert (state.merged, state.merged_by, state.mergeable) == (True, "github:octo", True)
     assert state.merged_at == datetime(2026, 12, 11, 10, tzinfo=UTC)
 
 

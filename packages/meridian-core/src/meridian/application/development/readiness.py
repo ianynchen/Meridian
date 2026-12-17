@@ -2,7 +2,7 @@
 page (development stage spec, "The flow of one work order": a wave is a barrier). Pure: the
 service reads the rows."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -13,7 +13,6 @@ from meridian.application.docmodel.queue import INTEGRATION, Tier
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import Tag
 from meridian.application.tickets.service import OUT_OF_DATE
-from meridian.application.trackers import TrackerSettings
 
 NOT_SET_UP = "Development is not set up in meridian.toml"
 #: The states of a run that holds a slot, or waits for one.
@@ -64,9 +63,10 @@ def start_reason(
     *,
     set_up: bool,
     out_of_date: bool,
-    trackers: Mapping[str, TrackerSettings],
+    hosts: Collection[str],
 ) -> str | None:
-    """Why "Start wave `wave`" is off, or None; the first reason wins."""
+    """Why "Start wave `wave`" is off, or None; the first reason wins. `hosts`: the
+    hosts with a pull request adapter."""
     if not set_up:
         return NOT_SET_UP
     if out_of_date:
@@ -90,14 +90,14 @@ def start_reason(
             return f"Each work order of wave {wave} has a run"
         return f"Wave {wave} has no work order that an agent can build"
     for order in todo:
-        if (why := _repo_reason(order.repo, trackers)) is not None:
+        if (why := _repo_reason(order.repo, hosts)) is not None:
             return why
         if order.needs_ticket:
             return f"Make the tickets first: {order.work_order} has no ticket"
     return None
 
 
-def _repo_reason(repo: RepoRow | str | None, trackers: Mapping[str, TrackerSettings]) -> str | None:
+def _repo_reason(repo: RepoRow | str | None, hosts: Collection[str]) -> str | None:
     if repo is None:  # not a component work order: never started
         return None
     if isinstance(repo, str):
@@ -107,10 +107,12 @@ def _repo_reason(repo: RepoRow | str | None, trackers: Mapping[str, TrackerSetti
     host = ssh_host(repo.url)
     if host is None:  # the scan's git has no credential for HTTPS
         return f"Use an SSH URL for {repo.name}"
-    tracker = trackers.get(host)
-    if tracker is None or tracker.system.kind != "github":
-        return f"No GitHub token for {host}"
-    return None
+    return None if host in hosts else no_code_host(host)
+
+
+def no_code_host(host: str) -> str:
+    """The reason when no tracker gives a pull request adapter for `host`."""
+    return f"No token for pull requests on {host}"
 
 
 def component_repo(component: str, place: Placement, repos: Sequence[RepoRow]) -> RepoRow | str:

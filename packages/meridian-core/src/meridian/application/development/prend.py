@@ -27,7 +27,7 @@ class PrEnd:
         self._ticket = ticket
 
     async def end(self, pull: PullState) -> None:
-        """`pull`: the PR as GitHub gives it, closed. A ticket error is logged and kept in the
+        """`pull`: the PR as its host gives it, closed. A ticket error is logged and kept in the
         event."""
         run, detail = self._run, dict[str, object]()
         reason = None if pull.merged else await self._reason()
@@ -47,10 +47,9 @@ class PrEnd:
         await self._ws.remove(run.id)
         now = datetime.now(UTC)
         if pull.merged:
-            by = f"github:{pull.merged_by}" if pull.merged_by else None
             await self._store.change_run(
                 run.id, run.state, "merged", NewEvent("meridian", "merged", pull.head_sha, detail),
-                merged_by=by, merged_at=pull.merged_at, ended_at=now,
+                merged_by=pull.merged_by, merged_at=pull.merged_at, ended_at=now,
             )  # fmt: skip
         else:
             await self._store.change_run(

@@ -67,10 +67,11 @@ class GitHubPulls:
     async def pull(self, owner: str, repo: str, number: int) -> PullState:
         pull = (await self._call("GET", f"/repos/{owner}/{repo}/pulls/{number}")).json()
         merged_at = pull.get("merged_at")
+        merged_by = (pull.get("merged_by") or {}).get("login")
         return PullState(
             state=cast(Literal["open", "closed"], pull["state"]),
             merged=bool(pull.get("merged")),
-            merged_by=(pull.get("merged_by") or {}).get("login"),
+            merged_by=f"github:{merged_by}" if merged_by else None,
             merged_at=datetime.fromisoformat(merged_at) if merged_at else None,
             head_sha=pull["head"]["sha"],
             mergeable=pull.get("mergeable"),

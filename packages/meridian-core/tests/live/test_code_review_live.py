@@ -29,7 +29,6 @@ meridian_store = _integration.meridian_store
 embedder = _integration.embedder
 
 from test_development_service import (  # noqa: F401
-    TRACKERS,
     W1,
     Host,
     Hub,

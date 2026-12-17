@@ -78,6 +78,7 @@ from meridian.application.development.readiness import (
     complete,
     component_repo,
     lowest_wave,
+    no_code_host,
     repo_path,
     ssh_host,
     start_reason,
@@ -97,7 +98,6 @@ from meridian.application.systems.git import GitError
 from meridian.application.systems.service import Tag
 from meridian.application.tickets.ports import TrackerError
 from meridian.application.tickets.service import NO_QUEUE, OUT_OF_DATE, QueueRead, TicketService
-from meridian.application.trackers import TrackerSettings
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, ReviewItem
 
@@ -300,7 +300,6 @@ class DevelopmentService:
         store: DevelopmentStore,
         authoring: AuthoringService,
         tickets: TicketService,
-        trackers: Mapping[str, TrackerSettings],
         declaration: Declaration,
         engine: AgentEngine,
         settings: DevelopmentSettings | None,
@@ -311,14 +310,13 @@ class DevelopmentService:
         portal_origin: str = "",
     ) -> None:
         """`poll_seconds`: the time between two polls, and the age at which a ticket status
-        that the page reads is read again. `hosts`: the pull requests of each GitHub host;
+        that the page reads is read again. `hosts`: the pull requests of each repo host;
         `portal_origin`: the portal of the PR body's link."""
         self._store = store
         self._hosts = hosts or {}
         self._origin = portal_origin.rstrip("/")
         self._authoring = authoring
         self._tickets = tickets
-        self._trackers = trackers
         self._declaration = declaration
         self._every = poll_seconds
         self._job: Job | None = None
@@ -981,7 +979,7 @@ class DevelopmentService:
     def _host_of(self, repo: RepoRow) -> CodeHost:
         name = ssh_host(repo.url) or repo.url
         if (host := self._hosts.get(name)) is None:
-            raise LookupError(f"No GitHub token for {name}")
+            raise LookupError(no_code_host(name))
         return host
 
     # -- reads
@@ -1053,7 +1051,7 @@ class DevelopmentService:
             wave,
             set_up=self._job is not None,
             out_of_date=bool(read.queue.queue.notices),
-            trackers=self._trackers,
+            hosts=self._hosts,
         )
 
     async def _again_reason(self, read: _Read, run: DevRunRow, paused: bool) -> str | None:
