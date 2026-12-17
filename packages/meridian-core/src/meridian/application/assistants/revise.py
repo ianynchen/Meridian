@@ -273,9 +273,9 @@ _NO_CHANGE = (
 class _ReviseRuns:
     """The revise run and what only it reads and checks: an object that the runner holds.
 
-    `sweep` reads the decisions of Binnacle (None: none); `limits` are the limits of each verb;
-    `prompt_chars` is the prompt budget (None: no limit); with `explain_pass`, the questions of
-    a round get explanations; `systems_text` gives the Systems list that a run on a type that
+    `sweep` reads the decisions of Binnacle (None: none); `settings` gives the limits of each
+    verb, the prompt budget (`prompt_chars`; None: no limit) and `explain_pass` (the questions of
+    a round get explanations); `systems_text` gives the Systems list that a run on a type that
     names its system gets (None: no list). Concurrency: it keeps no state of a run.
     """
 
