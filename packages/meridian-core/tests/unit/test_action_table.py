@@ -24,6 +24,30 @@ def test_the_names_are_the_ones_of_the_cli_before() -> None:
     }  # fmt: skip
 
 
+def test_the_words_of_each_run() -> None:
+    assert {a.name: words(a.name) for a in ACTIONS.values() if a.kind == "run"} == {
+        "draft": ("drafting", "draft"),
+        "revise": ("revising", "revision"),
+        "review": ("reviewing", "review"),
+        "extract": ("extracting features", "extraction"),
+        "detail": ("drafting details", "details draft"),
+        "describe": ("describing the current architecture", "description"),
+        "research": ("researching", "research"),
+        "research-skip": ("checking which research is needed", "research check"),
+        "options": ("proposing options", "options"),
+        "design": ("running a design round", "design round"),
+        "design-details": ("drafting the details", "details draft"),
+        "decisions": ("recording the decisions", "decision records"),
+        "low-level-design": ("running a design round", "design round"),
+        "system-review": ("reviewing all plans", "all-plans review"),
+        "plan": ("writing the plan", "plan run"),
+        "plan-fix": ("fixing the blocking findings of the review", "fix run"),
+        "builder": ("listing what a builder would have to guess", "builder pass"),
+        "consistency": ("checking the round's changes against the document", "consistency pass"),
+        "lookup": ("looking up a fact", "lookup"),
+    }
+
+
 def test_each_run_has_its_words() -> None:
     assert [a.name for a in ACTIONS.values() if a.kind == "run" and not (a.doing and a.noun)] == []
 
