@@ -45,8 +45,7 @@ from test_work_queue_service import W1, W2, W3
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS, tracker_factory
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService, DocumentReads, WorkQueueService
-from meridian.application.docmodel import load_declaration
+from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.ports import IssueTracker, TicketHandle
 from meridian.application.tickets.service import TicketService
@@ -142,12 +141,6 @@ async def setup() -> AsyncIterator[Setup]:
 @pytest.fixture
 async def meridian_store(live_store: MeridianStore) -> MeridianStore:
     return live_store
-
-
-@pytest.fixture
-def queue(meridian_store: MeridianStore) -> WorkQueueService:
-    reads = DocumentReads(meridian_store)
-    return WorkQueueService(reads, meridian_store, load_declaration())
 
 
 @pytest.fixture
