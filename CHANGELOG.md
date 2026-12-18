@@ -165,6 +165,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   research methods; callers use `service.research`. The content rules that need only the declaration
   are functions in `authoring/content.py`, and the reads of a document's parents and of a TDD's
   documents are in `DocumentReads`. No change of behaviour, of a route or of the database.
+- The first prompt of a review comes from a table of parts (MERIDIAN-214). Each of the eight parts
+  is a small class in `_REVIEW_PARTS`; a new part is one class and one entry. `run_review` went from
+  262 lines to 62. Tests compare the prompt of 12 cases with records of the code before the change:
+  no prompt text changed.
 - One settings object for the runner (MERIDIAN-215). The 11 switches and limits of `DraftRunner` are
   the frozen `RunnerSettings`, with the same defaults; the runner and its run classes read it, and
   `build_runner` makes it from the configuration. No change of behaviour or of the configuration file.

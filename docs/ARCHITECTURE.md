@@ -198,6 +198,12 @@ sections, the checks and the save). `DraftRunner.start_action` and
 `_ReviseRuns.run_revise` call the steps and know no action by its name, so a new
 writing action is one entry and needs no migration.
 
+The first prompt of a review is the base prompt and then the parts of the table
+`_REVIEW_PARTS` (`assistants/review.py`), in the order of the table. Each part is
+a `_ReviewPart`: it reads a `_ReviewContext` and gives its text, or None when this
+prompt does not have it. The size rule weighs all parts. A new part is one class
+and one entry in the table (MERIDIAN-214).
+
 ### The parts of `authoring`
 
 `meridian.application.authoring` has these parts that work on documents (MERIDIAN-197,
