@@ -55,11 +55,9 @@ from meridian.application.authoring import (
     ChecksFailed,
     render_markdown,
 )
+from meridian.application.authoring.content import op_anchor
 from meridian.application.authoring.render import quotable_texts
-from meridian.application.authoring.service import (
-    AuthoringService,
-    op_anchor,
-)
+from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import (
     ItemGraph,
     item_graph,

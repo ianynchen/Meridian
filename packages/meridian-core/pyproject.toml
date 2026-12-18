@@ -122,6 +122,7 @@ exhaustive = true
 name = "queue and reads are free of AuthoringService"
 type = "forbidden"
 source_modules = [
+  "meridian.application.authoring.content",
   "meridian.application.authoring.queue",
   "meridian.application.authoring.reads",
 ]

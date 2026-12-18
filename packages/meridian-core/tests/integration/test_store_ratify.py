@@ -404,7 +404,7 @@ async def test_re_deriving_at_carry_forward_reports_nesting_as_a_finding(
     """Re-deriving the latest revision for carry-forward is guarded like the base is."""
     doc_id, block = await struck_v2_draft(meridian_store)
     v3 = AuthoringService(meridian_store, load_declaration(3))
-    monkeypatch.setattr("meridian.application.authoring.service.renormalized", refusing_on_call(2))
+    monkeypatch.setattr("meridian.application.authoring.content.renormalized", refusing_on_call(2))
     with pytest.raises(ChecksFailed, match="door-nesting"):
         await v3.save(
             doc_id, base_seq=2, proposal_id=None,
@@ -421,7 +421,7 @@ async def test_re_deriving_a_superseded_proposal_reports_nesting_as_a_finding(
         doc_id, [InsertAfter(section_id="business-problem", markdown=STRUCK)], [], AGENT
     )
     v3 = AuthoringService(meridian_store, load_declaration(3))
-    monkeypatch.setattr("meridian.application.authoring.service.renormalized", refusing_on_call(1))
+    monkeypatch.setattr("meridian.application.authoring.content.renormalized", refusing_on_call(1))
     with pytest.raises(ChecksFailed, match="door-nesting"):
         await v3.submit_changes(
             doc_id, [InsertAfter(section_id="business-problem", markdown=PLAIN)], [], AGENT

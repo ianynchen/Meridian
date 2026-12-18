@@ -13,6 +13,7 @@ from yoyo import get_backend, read_migrations
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.content import new_revision
 from meridian.application.docmodel import check_document, load_declaration
 from meridian.application.identity import operator
 from meridian.application.ports import ChildExists, NewDocument, NewRevision
@@ -232,7 +233,9 @@ async def test_one_integration_plan_for_each_tdd(
                 id=doc_id, doc_type="integration-plan", stream="design", prefix="ACME",
                 title="Integration plan", created_by=operator().as_str(), parent_id=tdd_id,
             ),
-            service._new_revision(uuid4(), doc_id, "integration-plan", None, content, operator()),
+            new_revision(
+                service._declaration, uuid4(), doc_id, "integration-plan", None, content, operator()
+            ),
         )  # fmt: skip
 
     created = await meridian_store.insert_child(*new())

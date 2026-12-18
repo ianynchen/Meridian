@@ -62,13 +62,13 @@ from meridian.application.authoring import (
     ChecksFailed,
     render_markdown,
 )
+from meridian.application.authoring.content import item_anchor
 from meridian.application.authoring.render import quotable_places, quotable_texts
 from meridian.application.authoring.service import (
     CALL_MARK,
     NOT_CHECKED,
     AuthoringService,
     folded,
-    item_anchor,
     quoted,
 )
 from meridian.application.docmodel import (
