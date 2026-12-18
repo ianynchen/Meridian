@@ -18,7 +18,7 @@ export type ClaimGroup = { subject: string; blocks: BlockOut[] };
 export function claimGroups(blocks: BlockOut[]): ClaimGroup[] {
   const groups = new Map<string, BlockOut[]>();
   for (const b of blocks) {
-    const subject = String(b.fields?.subject ?? "");
+    const subject = String(b.fields?.subject ?? "").trim();
     groups.set(subject, [...(groups.get(subject) ?? []), b]);
   }
   return [...groups].map(([subject, blocks]) => ({ subject, blocks }));
@@ -36,8 +36,13 @@ export function evidenceHref(cite: string): string | null {
     : null;
 }
 
-/** `url` when it is an http or https address, else null: an agent wrote it, so no other
- * scheme becomes a link. */
+/** The address of `url` when it is an http or https address with no user part, else null:
+ * an agent wrote it, so no other scheme becomes a link, and `https://shown@other/` does not
+ * lead to a host that the reader did not see first. */
 export function webHref(url: string): string | null {
-  return /^https?:\/\/\S+$/.test(url) ? url : null;
+  if (!URL.canParse(url) || /\s/.test(url)) return null;
+  const u = new URL(url);
+  return /^https?:$/.test(u.protocol) && !u.username && !u.password
+    ? u.href
+    : null;
 }

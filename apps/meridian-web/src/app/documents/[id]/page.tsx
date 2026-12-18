@@ -36,13 +36,7 @@ import {
   recordsTable,
   typeName,
 } from "@/lib/readable";
-import {
-  claimGroups,
-  evidenceHref,
-  RESEARCH,
-  STATUS_WORDS,
-  webHref,
-} from "@/lib/research";
+import { claimGroups, RESEARCH } from "@/lib/research";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
 import { PART, REVIEW_WORDS } from "@/lib/systemReview";
 import {
@@ -69,6 +63,7 @@ import {
 } from "./ItemParts";
 import { OwnerBrief } from "./OwnerBrief";
 import { PlanNeeds, WorkOrderNeeds } from "./PlanNeeds";
+import { claimShown } from "./ResearchClaim";
 import { ResearchDialog } from "./ResearchDialog";
 
 type Detail = components["schemas"]["DocumentDetail"];
@@ -152,6 +147,7 @@ function BlockBody({
   last,
   shownAs,
   hide,
+  labelAs: Label = "h4",
 }: {
   b: Block;
   sec: Section;
@@ -160,6 +156,8 @@ function BlockBody({
   shownAs?: Record<string, [string, React.ReactNode]>;
   // Fields that the page shows in another place (a claim's subject is its group's heading).
   hide?: string[];
+  // The heading level of the item's label: one lower under a subject heading.
+  labelAs?: "h4" | "h5";
   // Each item id as a link to its block; ids that name no block stay text.
   links?: (id: string) => React.ReactNode;
   // A last row, its label and its value: what a work order needs from other components, or
@@ -174,10 +172,10 @@ function BlockBody({
   return (
     <>
       {(name || b.label.trim()) && (
-        <h4 className="block-label">
+        <Label className="block-label">
           {name && <span className="block-name">{name} </span>}
           {b.label.trim() && <span className="id">{b.label}</span>}
-        </h4>
+        </Label>
       )}
       <dl className="fields">
         {parts.map(([field, text]) => (
@@ -207,50 +205,6 @@ function BlockBody({
       </dl>
     </>
   );
-}
-
-/** A research claim's status as a label, and its source as a link (research.md §7). */
-function claimShown(
-  fields: Block["fields"],
-): Record<string, [string, React.ReactNode]> {
-  const status = String(fields?.status ?? "");
-  const url = String(fields?.url ?? "");
-  const href = webHref(url);
-  return {
-    status: [
-      "Status",
-      <span key="status" className="tag none">
-        {STATUS_WORDS[status] ?? status}
-      </span>,
-    ],
-    url: [
-      "Source",
-      href ? (
-        <a key="url" href={href} target="_blank" rel="noreferrer">
-          {url}
-        </a>
-      ) : (
-        url
-      ),
-    ],
-    evidence: [
-      "Source",
-      [fields?.evidence ?? []].flat().map((cite) => {
-        const at = evidenceHref(String(cite));
-        return (
-          <div key={String(cite)}>
-            {at ? (
-              <a href={at} target="_blank" rel="noreferrer">
-                {String(cite)}
-              </a>
-            ) : (
-              String(cite)
-            )}
-          </div>
-        );
-      }),
-    ],
-  };
 }
 
 /** An integration work order's waits: each component's name, then its work orders, each a
@@ -1506,6 +1460,7 @@ export default function DocumentPage() {
                           passages={detail.parent_passages}
                           links={linkOf}
                           hide={sec.id === RESEARCH ? ["subject"] : undefined}
+                          labelAs={sec.id === RESEARCH ? "h5" : "h4"}
                           shownAs={
                             sec.id === RESEARCH
                               ? claimShown(b.fields)

@@ -13,7 +13,7 @@ describe("claimGroups", () => {
     const groups = claimGroups([
       block("RS-1", "libraries"),
       block("RS-2", "pitfalls"),
-      block("RS-3", "libraries"),
+      block("RS-3", "libraries "),
     ]);
     expect(
       groups.map((g) => [g.subject, g.blocks.map((b) => b.label)]),
@@ -60,6 +60,7 @@ describe("webHref", () => {
     );
     expect(webHref("javascript:alert(1)")).toBeNull();
     expect(webHref("not an address")).toBeNull();
+    expect(webHref("https://docs.python.org@evil.example/x")).toBeNull();
   });
 });
 
