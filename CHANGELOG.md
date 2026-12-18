@@ -161,6 +161,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   "Resume development".
 
 ### Changed
+- The first prompt of a review comes from a table of parts (MERIDIAN-214). Each of the eight parts
+  is a small class in `_REVIEW_PARTS`; a new part is one class and one entry. `run_review` went from
+  262 lines to 62. Tests compare the prompt of 12 cases with records of the code before the change:
+  no prompt text changed.
 - The work queue is its own service (MERIDIAN-197). The shared reads of documents are
   `DocumentReads`; development and tickets state the methods that they need of the documents. No
   change of behaviour, of a route or of the database.
