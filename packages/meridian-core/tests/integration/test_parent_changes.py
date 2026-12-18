@@ -8,8 +8,13 @@ from test_frd import G1, G2, extract, goal_block, latest, prd, reviewed
 from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService, BlockEdit, RatificationRefused
-from meridian.application.authoring.service import ChecksFailed, ParentStatus
+from meridian.application.authoring import (
+    AuthoringService,
+    BlockEdit,
+    ChecksFailed,
+    RatificationRefused,
+)
+from meridian.application.authoring.service import ParentStatus
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 from meridian.domain.authoring import DeleteBlock

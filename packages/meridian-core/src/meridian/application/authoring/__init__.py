@@ -21,6 +21,7 @@ from meridian.application.authoring.research import (
     only_research,
     research_refusal,
 )
+from meridian.application.authoring.runs import RunRecords
 from meridian.application.authoring.service import (
     CALLS_CLASS,
     FIX_VERB,
@@ -55,6 +56,7 @@ __all__ = [
     "RatificationRefused",
     "ResearchCheck",
     "ResearchService",
+    "RunRecords",
     "SourcesChanged",
     "SuggestionView",
     "SystemReviewStatus",

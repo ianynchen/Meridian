@@ -43,7 +43,7 @@ Example, for the trial's item 1 ("The sink replaces the usage of a label with th
 - In the review run's `submit`, **after `apply_review`** has stored the items, and after the
   rating pass. `apply_review` returns the thread ids in `new_items` order; the explain session
   then writes the `explanation` column of those threads with one store call. This is the pattern
-  of `insert_evidence_checks`: if the session or the write fails, only the explanation is lost.
+  of `service.evidence.insert_evidence_checks`: if the session or the write fails, only the explanation is lost.
 - After the rating pass, because the rater changes the gate (`new_blocking`) and must have the
   time first; and so the explanation sees the final rating and note. An attempt that
   `apply_review` refuses never calls the explain session.

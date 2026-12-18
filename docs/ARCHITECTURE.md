@@ -207,7 +207,7 @@ and one entry in the table (MERIDIAN-214).
 ### The parts of `authoring`
 
 `meridian.application.authoring` has these parts that work on documents (MERIDIAN-197,
-MERIDIAN-212):
+MERIDIAN-212, MERIDIAN-213):
 
 | Part | Has |
 |---|---|
@@ -215,12 +215,20 @@ MERIDIAN-212):
 | `DocumentReads` (`reads.py`) | the reads of documents that more than one part needs; it writes nothing (an AST test) |
 | `WorkQueueService` (`queue.py`) | the work queue: build, view, move, set the tier |
 | `ResearchService` (`research.py`) | the research of a document: its base, its claims, and the skip of it |
-| `AuthoringService` (`service.py`) | the other acts on documents; it inherits from `DocumentReads` |
+| `EvidenceService` (`evidence.py`) | the evidence of a document: its gaps, the cites that code attaches, the evidence checks of a review run |
+| `PlanReviewService` (`plan_review.py`) | the review of all plans of a TDD: what it reads, its result, its status |
+| `RunRecords` (`runs.py`) | the run rows of the documents: start, end, usage, reads |
+| `AuthoringService` (`service.py`) | the other acts on documents; it inherits from `DocumentReads` and `RunRecords` |
 
-The queue and the research service take a `DocumentReads` and do not know
-`AuthoringService`. A new read that more than one part needs goes to `DocumentReads`.
+The queue, the research service, the evidence service, the plan-review service and the run
+records do not know `AuthoringService`; the first four take a `DocumentReads`, and `RunRecords`
+takes only the store (an import contract proves it). A new read that more than one part needs
+goes to `DocumentReads`.
 The core makes the research service and gives it as `service.research`: a caller writes
-`service.research.skip_research(...)`, and `AuthoringService` has no research method.
+`service.research.skip_research(...)`, and `AuthoringService` has no research method. The
+core makes the evidence service and the plan-review service in the same way (`service.evidence`,
+`service.plan_review`). The run methods are different: `AuthoringService` inherits them from
+`RunRecords`, so `service.start_run(...)` stays as it is.
 `submit_draft` uses the function `skipped_claims` of `research.py`; its caller reads the
 item ids that it needs, so the function reads no database.
 
