@@ -206,16 +206,23 @@ and one entry in the table (MERIDIAN-214).
 
 ### The parts of `authoring`
 
-`meridian.application.authoring` has three classes that work on documents (MERIDIAN-197):
+`meridian.application.authoring` has these parts that work on documents (MERIDIAN-197,
+MERIDIAN-212):
 
-| Class | Has |
+| Part | Has |
 |---|---|
+| `content.py` (functions) | the content rules: build a revision, run the checks, find the new failures; no state |
 | `DocumentReads` (`reads.py`) | the reads of documents that more than one part needs; it writes nothing (an AST test) |
 | `WorkQueueService` (`queue.py`) | the work queue: build, view, move, set the tier |
+| `ResearchService` (`research.py`) | the research of a document: its base, its claims, and the skip of it |
 | `AuthoringService` (`service.py`) | the other acts on documents; it inherits from `DocumentReads` |
 
-The queue takes a `DocumentReads` and does not know `AuthoringService`. A new read
-that more than one part needs goes to `DocumentReads`.
+The queue and the research service take a `DocumentReads` and do not know
+`AuthoringService`. A new read that more than one part needs goes to `DocumentReads`.
+The core makes the research service and gives it as `service.research`: a caller writes
+`service.research.skip_research(...)`, and `AuthoringService` has no research method.
+`submit_draft` uses the function `skipped_claims` of `research.py`; its caller reads the
+item ids that it needs, so the function reads no database.
 
 Development and tickets do not take the service's type. Each states what it needs
 in a `Protocol` of its `ports.py`: `DevelopmentDocuments` (only `raise_items`

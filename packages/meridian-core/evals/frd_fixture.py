@@ -16,6 +16,7 @@ from test_frd import reviewed
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.content import new_revision
 from meridian.application.identity import operator
 from meridian.application.ports import NewDocument
 from meridian.domain.authoring import StoredContent
@@ -135,7 +136,7 @@ def prd_content(variant: PrdVariant) -> dict[str, Any]:
     return content
 
 
-# shortcut: load_prd and load_frd store content through the service's private revision builder; add a public import seam if a product feature needs one.
+# shortcut: load_prd and load_frd store content under the service's private declaration; add a public import seam if a product feature needs one.
 async def load_prd(
     service: AuthoringService, store: MeridianStore, content: dict[str, Any] | None = None
 ) -> UUID:
@@ -146,7 +147,8 @@ async def load_prd(
         brief_problem=prd["brief_problem"], brief_proposal=prd["brief_proposal"],
         actor=operator(),
     )  # fmt: skip
-    rev = service._new_revision(
+    rev = new_revision(
+        service._declaration,
         uuid4(),
         doc.id,
         "prd",
@@ -168,8 +170,14 @@ async def load_frd(
     content["structured"]["parent-prd-link"][0]["prd"] = str(prd_id)
     frd = FIXTURE["frd"]
     frd_id = uuid4()
-    rev = service._new_revision(
-        uuid4(), frd_id, "frd", None, StoredContent.model_validate(content), operator()
+    rev = new_revision(
+        service._declaration,
+        uuid4(),
+        frd_id,
+        "frd",
+        None,
+        StoredContent.model_validate(content),
+        operator(),
     )
     await store.insert_child(
         NewDocument(

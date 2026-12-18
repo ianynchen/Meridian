@@ -96,7 +96,7 @@ async def test_coverage_leaves_out_an_item_of_the_parent_that_has_no_id(
 ) -> None:
     # A design ratified before v18 has modules with no id (the plan trial of 2026-12-01).
     plan = await service.start_child(design.low[C3], operator())
-    real = service._ancestors
+    real = service.ancestors_of
 
     async def old_design(doc: object) -> dict[str, StoredContent]:
         found = await real(doc)  # type: ignore[arg-type]
@@ -107,5 +107,5 @@ async def test_coverage_leaves_out_an_item_of_the_parent_that_has_no_id(
         )
         return found
 
-    monkeypatch.setattr(service, "_ancestors", old_design)
+    monkeypatch.setattr(service, "ancestors_of", old_design)
     assert "Flows" not in {c.section for c in await service.coverage(plan.id)}

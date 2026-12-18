@@ -16,6 +16,7 @@ from test_work_queue_store import run
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, WorkQueueService
+from meridian.application.authoring import content as authoring_content
 from meridian.application.authoring import service as authoring_service
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.queue import MoveRefused, QueueCycle, Waiting
@@ -155,7 +156,9 @@ async def test_a_cycle_in_old_data_refuses_and_keeps_the_queue(
     before = await queue.build(tdd_id, operator())
     assert waves(before) == {W2: None}  # it needs Api, which has no plan
 
+    # Both patches are needed: the save calls it in `content`, the gate in `service`.
     with monkeypatch.context() as pre_140:  # the save and the gate before the check existed
+        pre_140.setattr(authoring_content, "check_across_components", lambda *_: [])
         pre_140.setattr(authoring_service, "check_across_components", lambda *_: [])
         await a_plan(service, meridian_store, lows[C1])
     with pytest.raises(QueueCycle, match="^Cycle: Api → Store → Api. Fix it in the TDD.$"):

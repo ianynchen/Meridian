@@ -165,7 +165,7 @@ def runner(
 async def ready_prd(service: AuthoringService) -> UUID:
     """A new PRD whose research the owner skipped: its draft can start (research.md §4.7)."""
     doc_id = await new_prd(service)
-    await service.skip_research(doc_id, "Not what this test checks.", operator())
+    await service.research.skip_research(doc_id, "Not what this test checks.", operator())
     return doc_id
 
 

@@ -9,11 +9,8 @@ from meridian.application.assistants.actions.low_level import LOW_LEVEL_DESIGN
 from meridian.application.assistants.actions.plans import PLAN, PLAN_FIX
 from meridian.application.assistants.actions.writing import DESCRIBE, DETAIL, OPTIONS, REVISE
 from meridian.application.assistants.budget import Limits
-from meridian.application.authoring.service import (
-    RESEARCH_SKIP_VERB,
-    RESEARCH_VERB,
-    SYSTEM_REVIEW_VERB,
-)
+from meridian.application.authoring.research import RESEARCH_SKIP_VERB, RESEARCH_VERB
+from meridian.application.authoring.service import SYSTEM_REVIEW_VERB
 
 _ENTRIES = (
     Action(name="draft", agent_type="drafter", doing="drafting", noun="draft"),

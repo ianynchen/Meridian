@@ -91,7 +91,7 @@ async def test_rule_on_a_new_prd_checks_researches_and_drafts(
         "skipped",
         f"Skipped by the rule: {NO_SERVICE}",
     )
-    assert await service.research_check(doc_id) is None  # the research step is done
+    assert await service.research.research_check(doc_id) is None  # the research step is done
 
 
 async def test_rule_skips_all_and_the_prd_drafts(service: AuthoringService) -> None:
@@ -180,7 +180,7 @@ async def test_assisted_on_a_new_tdd_checks_and_waits(
 
     assert run is not None and run.verb == "research-skip"
     assert await verbs(service, doc_id) == ["research-skip"]  # no research run
-    check = await service.research_check(doc_id)
+    check = await service.research.research_check(doc_id)
     assert check is not None
     assert (check.run_id, check.state, check.reason) == (run.id, "succeeded", None)
     assert [(v["subject"], v["verdict"]) for v in check.verdicts] == [
@@ -222,7 +222,7 @@ async def test_assisted_choice_runs_the_ticked_subjects_and_skips_the_others(
         ("architecture", "skipped", "Skipped by the owner: The parent fixes the architecture."),
         ("pitfalls", "skipped", f"Skipped by the rule: {NO_SERVICE}"),
     ]
-    assert await service.research_check(doc_id) is None
+    assert await service.research.research_check(doc_id) is None
 
 
 async def test_skipping_a_subject_the_agent_said_to_research_needs_a_reason(
@@ -354,7 +354,7 @@ async def test_a_failed_check_gives_the_ask_actions_and_rule_starts_nothing(
     await chains.wait_idle()
 
     assert await verbs(service, doc_id) == ["research-skip"]
-    check = await service.research_check(doc_id)
+    check = await service.research.research_check(doc_id)
     assert check is not None and (check.state, check.verdicts) == ("failed", [])
     assert check.reason is not None and "has no verdict" in check.reason
     with pytest.raises(ValueError, match="^No research check waits for a choice"):
@@ -375,7 +375,7 @@ async def test_a_failed_check_gives_the_ask_actions_and_rule_starts_nothing(
     await chains.wait_idle()
 
     assert await verbs(service, doc_id) == ["research-skip", "research-skip"]
-    check = await service.research_check(doc_id)
+    check = await service.research.research_check(doc_id)
     assert check is not None
     assert (check.run_id, check.state, check.verdicts, check.reason) == (
         run.id,
@@ -384,8 +384,8 @@ async def test_a_failed_check_gives_the_ask_actions_and_rule_starts_nothing(
         "Meridian restarted",
     )
     # the `ask` actions: the owner's skip
-    await service.skip_research(doc_id, "Not needed.", operator())
-    assert await service.research_check(doc_id) is None
+    await service.research.skip_research(doc_id, "Not needed.", operator())
+    assert await service.research.research_check(doc_id) is None
 
 
 async def test_ask_mode_starts_no_check(
@@ -401,7 +401,7 @@ async def test_ask_mode_starts_no_check(
     assert (await chains.start_prd(prd, [])).verb == "research"  # as today
     await chains.wait_idle()
     assert await verbs(service, prd) == ["research"]
-    assert await service.research_check(prd) is None
+    assert await service.research.research_check(prd) is None
 
 
 async def test_the_reasons_of_a_runs_skipped_subjects_are_checked_before_it_starts(
@@ -528,7 +528,7 @@ async def test_a_swap_to_assisted_during_a_rule_check_starts_no_research(
     assert run is not None and (await service.get_run(run.id)).state == "succeeded"
     assert await verbs(service, doc_id) == ["research-skip"]  # no research run
     assert new.sessions == []
-    check = await service.research_check(doc_id)
+    check = await service.research.research_check(doc_id)
     assert check is not None and check.run_id == run.id  # it waits for the owner's choice
 
 

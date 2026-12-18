@@ -510,7 +510,7 @@ async def test_a_session_error_or_a_failed_store_never_leaves_the_owner_without_
     async def broken(*_: object, **__: object) -> None:
         raise RuntimeError("the store is down")
 
-    monkeypatch.setattr(service, "store_research", broken)
+    monkeypatch.setattr(service.research, "store_research", broken)
     fake.steps["libraries"] = [found(claim())]
     again = await runs.start_research(doc_id, [], ["libraries"])
     await runs.wait_idle()

@@ -370,7 +370,7 @@ class DraftRunner:
         if running := [r for r in await self._service.runs_for(document_id) if r.ended_at is None]:
             raise RunInProgress(f"run {running[0].id} is working on document {document_id}")
         research_skip = (
-            None if stored is not None else await self._service.creation_skip(document_id)
+            None if stored is not None else await self._service.research.creation_skip(document_id)
         )
         if research_skip is None and (waits := research_waits(doc_type, stored, threads)):
             raise ValueError(waits)
@@ -510,7 +510,7 @@ class DraftRunner:
                 raise ValueError(f"unknown subject {unknown[0]!r}")
             if both := sorted(set(skipped) & set(asked)):
                 raise ValueError(f"The subject {both[0]} is both asked and skipped")
-            skipped = await self._service.skip_reasons(document_id, skipped, by_owner)
+            skipped = await self._service.research.skip_reasons(document_id, skipped, by_owner)
         # the subject `existing` of a type with Current Architecture is Describe (§4.3); of a
         # PRD it is a local research session
         describe = "existing" in asked and _has_describe_section(doc_type)
@@ -614,7 +614,7 @@ class DraftRunner:
         other subjects cannot run). Raises `ValueError` (no check waits: the research step is
         done, or the check has no verdicts; an unknown source or subject; a subject that cannot
         run; a reason needed); nothing is recorded then."""
-        check = await self._service.research_check(document_id)
+        check = await self._service.research.research_check(document_id)
         if check is None or not check.verdicts:
             raise ValueError(
                 "No research check waits for a choice: the research step is done, or the"
@@ -642,11 +642,11 @@ class DraftRunner:
             LOCAL_SUBJECTS.isdisjoint(run) and self._sessions.open_web(RESEARCH_VERB) is None
         ):
             if by_owner:  # the owner skips against the agent's advice: the owner's skip
-                await self._service.skip_research(document_id, reason or "", actor)
+                await self._service.research.skip_research(document_id, reason or "", actor)
             else:  # the owner keeps the agent's skips: the rule's skip, as in `rule_research`
                 agent = {v["subject"]: v["reason"] for v in left}
                 reasons = dict.fromkeys(run, NO_RESEARCH) | agent | left_out
-                await self._service.skip_by_rule(document_id, reasons)
+                await self._service.research.skip_by_rule(document_id, reasons)
             return ResearchPlan(list(sources), [], {}, [], new_prd)
         skipped = {
             v["subject"]: (reason or "") if v["subject"] in by_owner else v["reason"] for v in left
@@ -675,7 +675,7 @@ class DraftRunner:
             return ResearchPlan(sources, research, skipped, [], new_prd)
         # no subject can find a fact (research.md §4.7): the rule skips each subject
         reasons = dict.fromkeys(research, NO_RESEARCH) | skipped | left_out
-        await self._service.skip_by_rule(check.document_id, reasons)
+        await self._service.research.skip_by_rule(check.document_id, reasons)
         return ResearchPlan(sources, [], {}, [], new_prd)
 
     async def start_action(self, document_id: UUID, name: str) -> RunRow:
