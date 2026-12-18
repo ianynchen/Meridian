@@ -119,7 +119,7 @@ exhaustive = true
 
 # MERIDIAN-197: the work queue and the shared reads do not know `AuthoringService`.
 [[tool.importlinter.contracts]]
-name = "queue and reads are free of AuthoringService"
+name = "the authoring parts are free of AuthoringService"
 type = "forbidden"
 source_modules = [
   "meridian.application.authoring.content",
