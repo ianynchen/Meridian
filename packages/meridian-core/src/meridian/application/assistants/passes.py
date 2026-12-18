@@ -21,7 +21,6 @@ from uuid import UUID, uuid4
 
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import (
-    Limits,
     ReadBudget,
     ToolNotAllowed,
     fit,
@@ -56,6 +55,7 @@ from meridian.application.assistants.sessions import (
     _Verb,
     add_usage,
 )
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import (
     render_markdown,
 )
@@ -523,7 +523,7 @@ _RATE_SECONDS, _RATE_MARGIN, _RATE_LEAST = 300.0, 30.0, 60.0
 class _Passes:
     """The side passes: each takes the items or the content of a run and never raises.
 
-    `prompt_chars` and `read_chars` are the runner's budgets (None: no limit). Concurrency: an
+    `settings` gives the budgets and the limits of each pass. Concurrency: an
     instance keeps no state of a run, so the passes of different runs can run at the same time.
     """
 
@@ -532,16 +532,12 @@ class _Passes:
         service: AuthoringService,
         declaration: Declaration,
         engine: AgentEngine,
-        prompt_chars: int | None,
-        read_chars: int | None,
-        limits: Mapping[str, Limits] | None = None,
+        settings: RunnerSettings,
     ) -> None:
-        self._limits = limits or {}
+        self._settings = settings
         self._service = service
         self._declaration = declaration
         self._engine = engine
-        self._prompt_chars = prompt_chars
-        self._read_chars = read_chars
 
         self._rate = _built(
             lambda: _Verb(
@@ -586,11 +582,11 @@ class _Passes:
 
     def _prompt(self, verb: str) -> int | None:
         """The prompt budget of a pass: the size of its verb, or of its agent type."""
-        return size_for(self._limits, verb, "prompt_chars", self._prompt_chars)
+        return size_for(self._settings.limits, verb, "prompt_chars", self._settings.prompt_chars)
 
     def _read(self, verb: str) -> int | None:
         """The read budget of a pass: the size of its verb, or of its agent type."""
-        return size_for(self._limits, verb, "read_chars", self._read_chars)
+        return size_for(self._settings.limits, verb, "read_chars", self._settings.read_chars)
 
     async def executor_pass_on(
         self,
@@ -745,7 +741,7 @@ class _Passes:
                     session_id=str(uuid4()),
                     system_prompt=ste_system() + "\n\n" + spec.system,
                     output_schema=spec.schema,
-                    tools=tuple(governed(tools, limits_for(self._limits, verb), verb)),
+                    tools=tuple(governed(tools, limits_for(self._settings.limits, verb), verb)),
                     verb=verb,
                 )
                 prompt = first_prompt

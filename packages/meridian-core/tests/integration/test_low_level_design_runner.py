@@ -22,6 +22,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn, WebScope
 from meridian.application.assistants.prompts import low_level_design_note
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import CALLS_CLASS, AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
@@ -308,7 +309,7 @@ async def test_low_level_rounds_and_review_get_open_web(
     _, low_id = await designing(service, meridian_store)
     built = turn({"questions": []})  # the builder pass of a first low-level review (§5)
     fake = FakeEngine([suggest(DESIGN_1), built, turn(review())], caps=GATED)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     chains = RunCoordinator(runs)
     await runs.start_low_level_design(low_id)
     await chains.wait_idle()
@@ -369,7 +370,7 @@ async def test_a_low_level_design_run_has_a_1800_second_time_cap(
         runner_module.asyncio, "timeout", lambda delay: (delays.append(delay), timeout(delay))[1]
     )
     fake = FakeEngine([suggest(DESIGN_1)], caps=GATED)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_low_level_design(low_id)
     await runs.wait_idle()
     assert delays == [1800.0]

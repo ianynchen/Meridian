@@ -181,6 +181,13 @@ when it is made and has no reference to the runner. The runner itself has the
 builder run and the `start_*` of each single run; the chains between runs are in
 `RunCoordinator` (`coordinator.py`). The `runner chain` contract above holds the order of the modules.
 
+The switches and limits of the runs are one frozen object, `RunnerSettings`
+(`assistants/settings.py`). `serve.py`'s `build_runner` makes it from the
+configuration and gives it to the runner; each part that needs a switch or a
+limit gets the same object and keeps no copy of a field, so a new switch is one
+field and its reads (and, for a switch that the owner sets, one configuration
+key and one line in `build_runner`).
+
 What one action (a *verb*) does in its own way is in its entry in the table
 `ACTIONS` (`assistants/actions/`, [DEC-0028](decisions/DEC-0028-action-entries.md)).
 An `Action` gives the agent type, the shipped limits and the status words; the

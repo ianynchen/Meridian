@@ -24,7 +24,7 @@ from uuid import UUID, uuid4
 
 from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.actions.table import limits_for
-from meridian.application.assistants.budget import Limits, fit, governed, over_token_cap, size_for
+from meridian.application.assistants.budget import fit, governed, over_token_cap, size_for
 from meridian.application.assistants.engine import (
     SEARCH_ONLY,
     AgentEngine,
@@ -51,6 +51,7 @@ from meridian.application.assistants.prompts import (
     sources_part,
     ste_system,
 )
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import (
     TOOL_SPECS,
     SourceReads,
@@ -304,8 +305,8 @@ class _Sessions:
     """The session code that every verb shares: an object that the runner holds
     (`DraftRunner._sessions`). It keeps the verbs it built (`verb`) and no state of a run.
 
-    `limits` are the limits of each verb; `prompt_chars` is the prompt budget (None: no limit);
-    with `web_lookups`, a verb whose profile can search gets the web search (`open_web`).
+    `settings` gives the limits of each verb and the prompt budget; with its `web_lookups`, a
+    verb whose profile can search gets the web search (`open_web`).
     Concurrency: a runner has one instance; the runs of different documents use it at the
     same time.
     """
@@ -315,16 +316,12 @@ class _Sessions:
         service: AuthoringService,
         declaration: Declaration,
         engine: AgentEngine,
-        limits: Mapping[str, Limits],
-        prompt_chars: int | None,
-        web_lookups: bool,
+        settings: RunnerSettings,
     ) -> None:
         self._service = service
         self._declaration = declaration
         self._engine = engine
-        self._limits = limits
-        self._prompt_chars = prompt_chars
-        self._web_lookups = web_lookups
+        self._settings = settings
         #: The revise and review verbs of each document type, built on first use.
         self._typed: dict[tuple[str, str, bool, bool, bool], _Verb] = {}
 
@@ -379,10 +376,10 @@ class _Sessions:
         """The web search of a design round or a TDD review (tdd-decide-first §2.2): open,
         when web lookups are on, the verb's profile can search, and the allowed tools of the
         verb have `web_search` (or the verb has no such list); else None."""
-        allowed = limits_for(self._limits, verb).allowed_tools
+        allowed = limits_for(self._settings.limits, verb).allowed_tools
         if allowed is not None and "web_search" not in allowed:
             return None  # the owner did not allow the web for this verb (MERIDIAN-25)
-        if self._web_lookups and self._engine.capabilities(verb).web_search is not None:
+        if self._settings.web_lookups and self._engine.capabilities(verb).web_search is not None:
             pages = allowed is None or "fetch_url" in allowed
             return WebScope("open", "" if pages else SEARCH_ONLY)
         return None
@@ -427,7 +424,10 @@ class _Sessions:
             *zip(wide[:1], narrow[:1], strict=True),
             *((text, None) for text in rest),
         ]
-        texts, fits = fit(parts, size_for(self._limits, verb, "prompt_chars", self._prompt_chars))
+        texts, fits = fit(
+            parts,
+            size_for(self._settings.limits, verb, "prompt_chars", self._settings.prompt_chars),
+        )
         if not fits:  # known issue: the document alone is over the budget; the run goes on
             logger.warning("%s: the first prompt is over the budget", label)
         items, *ancestors = texts[: len(wide) + 1]
@@ -483,7 +483,7 @@ class _Sessions:
         which fails the run. With read tools in `sources` the session gets them. With `web` the
         usage holds the sessions' `web_calls`, on a failed run too."""
         tools = () if sources is None else sources.tools()
-        limits = limits_for(self._limits, run.verb)
+        limits = limits_for(self._settings.limits, run.verb)
         time_cap = limits.time_cap_seconds
         if sources is not None and sources.items is not None:  # every design-stream run
             extra_tools = (*extra_tools, sources.items.tool())

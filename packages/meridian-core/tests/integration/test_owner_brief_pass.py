@@ -24,6 +24,7 @@ from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -102,7 +103,9 @@ async def review(
     `script`."""
     await service.request_review(doc_id, operator())
     fake = FakeEngine([built(), reviewed(new_items=[]), *script])
-    runs = DraftRunner(service, load_declaration(), fake, owner_brief_pass=on)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(owner_brief_pass=on)
+    )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
     await chains.wait_idle()
@@ -270,9 +273,7 @@ async def test_a_tdd_review_runs_the_owner_brief_and_the_explain_session_togethe
         service,
         load_declaration(),
         fake,
-        explain_pass=True,
-        owner_brief_pass=True,
-        consistency_pass=False,
+        settings=RunnerSettings(explain_pass=True, owner_brief_pass=True, consistency_pass=False),
     )
     chains = RunCoordinator(runs)
     run = await chains.start_review(tdd_id)
@@ -331,8 +332,7 @@ async def test_a_review_that_attaches_evidence_puts_the_brief_on_the_attach_revi
         load_declaration(),
         fake,
         {name: path for name, (path, _) in sources.items()},
-        consistency_pass=False,
-        owner_brief_pass=True,
+        settings=RunnerSettings(consistency_pass=False, owner_brief_pass=True),
     )
     chains = RunCoordinator(runs)
     run = await chains.start_review(doc_id)

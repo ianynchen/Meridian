@@ -21,6 +21,7 @@ from test_tdd_ratify import add, ratify
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -42,7 +43,7 @@ async def second_review(
     await add(service, store, doc_id, "risks", RISK)
     await service.request_review(doc_id, operator())
     fake = FakeEngine(list(script))
-    runs = DraftRunner(service, load_declaration(), fake, **runner)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(**runner))
     chains = RunCoordinator(runs)
     started = await chains.start_review(doc_id)
     await chains.wait_idle()

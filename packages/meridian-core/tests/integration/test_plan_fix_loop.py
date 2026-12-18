@@ -19,6 +19,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -248,7 +249,7 @@ async def test_a_fix_that_removes_a_proof_is_repaired_in_the_next_turn(
 async def test_a_fix_run_gets_no_web(service: AuthoringService, design: Design) -> None:
     plan_id = await written(service, design)
     fake = FakeEngine([fix(service, plan_id)], caps=GATED)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.run_fix_step(plan_id, [])
     assert (fake.verbs, fake.webs) == (["plan-fix"], [None])
 

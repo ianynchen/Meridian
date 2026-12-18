@@ -31,6 +31,7 @@ from meridian.application.assistants.engine import (
     WebScope,
 )
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -221,7 +222,9 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
         service=service,
         # web lookups on, as by default (DEC-0024); the fake engine has no web until a test
         # sets `caps`
-        coordinator=RunCoordinator(DraftRunner(service, declaration, engine, web_lookups=True)),
+        coordinator=RunCoordinator(
+            DraftRunner(service, declaration, engine, settings=RunnerSettings(web_lookups=True))
+        ),
         declaration=declaration,
         operator=operator(),
         portal_origin=PORTAL,

@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from uuid import UUID, uuid4
 
 from meridian.application.assistants.actions.table import limits_for
-from meridian.application.assistants.budget import Limits, ReadBudget, governed, size_for
+from meridian.application.assistants.budget import ReadBudget, governed, size_for
 from meridian.application.assistants.engine import AgentEngine, AgentSession
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
@@ -33,6 +33,7 @@ from meridian.application.assistants.sessions import (
     add_usage,
     source_lines,
 )
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import SourceReads
 from meridian.application.authoring import (
     RESEARCH_SKIP_VERB,
@@ -108,15 +109,13 @@ class _ResearchChecks:
         declaration: Declaration,
         engine: AgentEngine,
         sessions: _Sessions,
-        limits: Mapping[str, Limits],
-        read_chars: int | None,
+        settings: RunnerSettings,
     ) -> None:
         self._service = service
         self._declaration = declaration
         self._engine = engine
         self._sessions = sessions
-        self._limits = limits
-        self._read_chars = read_chars
+        self._settings = settings
 
     async def run_research_check(
         self,
@@ -149,7 +148,12 @@ class _ResearchChecks:
                 doc, stored, [document], f"run {run.id}", verb=RESEARCH_SKIP_VERB, with_items=False
             )
             budget = ReadBudget(
-                size_for(self._limits, RESEARCH_SKIP_VERB, "read_chars", self._read_chars)
+                size_for(
+                    self._settings.limits,
+                    RESEARCH_SKIP_VERB,
+                    "read_chars",
+                    self._settings.read_chars,
+                )
             )
             own = (
                 None
@@ -198,7 +202,7 @@ class _ResearchChecks:
         the checked verdicts (None: none passed), the turns made and why it failed. The
         time of the session is the time cap of the verb; the tokens are added to `usage`. It
         never raises; the session is closed."""
-        limits = limits_for(self._limits, RESEARCH_SKIP_VERB)
+        limits = limits_for(self._settings.limits, RESEARCH_SKIP_VERB)
         session: AgentSession | None = None
         reason = "no turn"
         attempts = 0

@@ -1,12 +1,14 @@
 """`meridian serve`: the preparation before the server (no server is started)."""
 
 import asyncio
+import dataclasses
 import os
 import signal
 import sys
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import httpx
@@ -15,13 +17,15 @@ import pytest
 from meridian.adapters.api import make_app
 from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli.config import MeridianConfig, load_config
-from meridian.adapters.cli.serve import _serve, allowed_hosts, prepare
+from meridian.adapters.cli.serve import _serve, allowed_hosts, build_runner, prepare
 from meridian.adapters.integrations.github import GitHubTracker
 from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.ports import NewRun
 from meridian.application.development.service import (
@@ -545,3 +549,46 @@ def test_the_cli_names_the_other_serve(
     monkeypatch.setattr("meridian.adapters.cli.serve.serve", locked)
     assert main(["serve", "--config", str(path)]) == EXIT_USAGE
     assert capsys.readouterr().err == f"meridian: {LOCKED}\n"
+
+
+def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: Path) -> None:
+    """Each value is not the default of `RunnerSettings`, so a missing line shows."""
+    limits = {"default": Limits(time_cap_seconds=5.0)}
+    config = MeridianConfig(
+        dsn="unused",
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+        web_lookups=True,
+        source_refs={"app": "develop"},
+        prompt_chars=11,
+        read_chars=12,
+        limits=limits,
+        consistency_pass=False,
+        rating_pass=True,
+        explain_pass=True,
+        completeness_pass=True,
+        owner_brief_pass=True,
+        research_skip="rule",
+    )
+    runner, _ = build_runner(
+        config, MagicMock(), load_declaration(), MagicMock(), lambda _: MagicMock()
+    )
+    assert runner.settings == RunnerSettings(
+        web_lookups=True,
+        source_refs={"app": "develop"},
+        prompt_chars=11,
+        read_chars=12,
+        limits=limits,
+        consistency_pass=False,
+        rating_pass=True,
+        explain_pass=True,
+        completeness_pass=True,
+        owner_brief_pass=True,
+        research_skip="rule",
+    )
+    assert RunnerSettings() != runner.settings and not any(
+        getattr(RunnerSettings(), f.name) == getattr(runner.settings, f.name)
+        for f in dataclasses.fields(RunnerSettings)
+    )
