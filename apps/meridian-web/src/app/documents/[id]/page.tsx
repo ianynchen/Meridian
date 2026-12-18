@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { blockName, idTargets, shownParts } from "@/lib/blockText";
 import { childFor, startableItems } from "@/lib/children";
 import { comparison } from "@/lib/comparison";
@@ -36,6 +36,13 @@ import {
   recordsTable,
   typeName,
 } from "@/lib/readable";
+import {
+  claimGroups,
+  evidenceHref,
+  RESEARCH,
+  STATUS_WORDS,
+  webHref,
+} from "@/lib/research";
 import { keepsPolling, runStatusText } from "@/lib/runStatus";
 import { PART, REVIEW_WORDS } from "@/lib/systemReview";
 import {
@@ -144,19 +151,24 @@ function BlockBody({
   links,
   last,
   shownAs,
+  hide,
 }: {
   b: Block;
   sec: Section;
   passages: Passage[];
   // A field shown in its own way: its label and its value (an integration work order's waits).
   shownAs?: Record<string, [string, React.ReactNode]>;
+  // Fields that the page shows in another place (a claim's subject is its group's heading).
+  hide?: string[];
   // Each item id as a link to its block; ids that name no block stay text.
   links?: (id: string) => React.ReactNode;
   // A last row, its label and its value: what a work order needs from other components, or
   // an integration work order's empty "Depends on".
   last?: [string, React.ReactNode];
 }) {
-  const parts = shownParts(b, sec, passages);
+  const parts = shownParts(b, sec, passages)?.filter(
+    ([field]) => !hide?.includes(field),
+  );
   if (!parts) return <div className="prose">{readable(b.markdown ?? "")}</div>;
   const name = blockName(b);
   return (
@@ -195,6 +207,50 @@ function BlockBody({
       </dl>
     </>
   );
+}
+
+/** A research claim's status as a label, and its source as a link (research.md §7). */
+function claimShown(
+  fields: Block["fields"],
+): Record<string, [string, React.ReactNode]> {
+  const status = String(fields?.status ?? "");
+  const url = String(fields?.url ?? "");
+  const href = webHref(url);
+  return {
+    status: [
+      "Status",
+      <span key="status" className="tag none">
+        {STATUS_WORDS[status] ?? status}
+      </span>,
+    ],
+    url: [
+      "Source",
+      href ? (
+        <a key="url" href={href} target="_blank" rel="noreferrer">
+          {url}
+        </a>
+      ) : (
+        url
+      ),
+    ],
+    evidence: [
+      "Source",
+      [fields?.evidence ?? []].flat().map((cite) => {
+        const at = evidenceHref(String(cite));
+        return (
+          <div key={String(cite)}>
+            {at ? (
+              <a href={at} target="_blank" rel="noreferrer">
+                {String(cite)}
+              </a>
+            ) : (
+              String(cite)
+            )}
+          </div>
+        );
+      }),
+    ],
+  };
 }
 
 /** An integration work order's waits: each component's name, then its work orders, each a
@@ -1394,210 +1450,227 @@ export default function DocumentPage() {
                   {sec.title} ({sec.blocks.length})
                 </h3>
               </summary>
-              {sec.blocks.map((b) => (
-                <div
-                  key={b.block_id}
-                  id={`block-${b.block_id}`}
-                  className={
-                    landed === `block-${b.block_id}` ? "block landed" : "block"
-                  }
-                >
-                  {editing === b.block_id ? (
-                    <div>
-                      {b.fields === null ? (
-                        <label>
-                          Text
-                          <br />
-                          <textarea
-                            value={draftText}
-                            onChange={(e) => setDraftText(e.target.value)}
-                            rows={6}
-                            style={WIDE}
-                          />
-                        </label>
-                      ) : (
-                        fieldBoxes(sec)
-                      )}
-                      <button
-                        type="button"
-                        disabled={running || busy}
-                        onClick={() => saveEdit(b, sec)}
-                      >
-                        Save
-                      </button>
-                      <button type="button" onClick={() => setEditing(null)}>
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <BlockBody
-                        b={b}
-                        sec={sec}
-                        passages={detail.parent_passages}
-                        links={linkOf}
-                        shownAs={
-                          sec.id === "integration-work-orders" &&
-                          integration?.waits[b.label]?.length
-                            ? {
-                                waits: [
-                                  "Waits for",
-                                  <WaitsFor
-                                    key="waits"
-                                    waits={integration.waits[b.label]}
-                                  />,
-                                ],
-                              }
-                            : undefined
-                        }
-                        last={
-                          sec.id === "work-orders" && detail.needs
-                            ? [
-                                "Needs",
-                                <WorkOrderNeeds
-                                  key="needs"
-                                  needs={
-                                    detail.needs.work_orders[b.label] ?? []
+              {(sec.id === RESEARCH
+                ? claimGroups(sec.blocks).flatMap((g) =>
+                    g.blocks.map((b, n) => ({
+                      b,
+                      subject: n === 0 && g.subject,
+                    })),
+                  )
+                : sec.blocks.map((b) => ({ b, subject: "" }))
+              ).map(({ b, subject }) => (
+                <Fragment key={b.block_id}>
+                  {subject && (
+                    <h4 className="subject">{fieldLabel(subject)}</h4>
+                  )}
+                  <div
+                    id={`block-${b.block_id}`}
+                    className={
+                      landed === `block-${b.block_id}`
+                        ? "block landed"
+                        : "block"
+                    }
+                  >
+                    {editing === b.block_id ? (
+                      <div>
+                        {b.fields === null ? (
+                          <label>
+                            Text
+                            <br />
+                            <textarea
+                              value={draftText}
+                              onChange={(e) => setDraftText(e.target.value)}
+                              rows={6}
+                              style={WIDE}
+                            />
+                          </label>
+                        ) : (
+                          fieldBoxes(sec)
+                        )}
+                        <button
+                          type="button"
+                          disabled={running || busy}
+                          onClick={() => saveEdit(b, sec)}
+                        >
+                          Save
+                        </button>
+                        <button type="button" onClick={() => setEditing(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <BlockBody
+                          b={b}
+                          sec={sec}
+                          passages={detail.parent_passages}
+                          links={linkOf}
+                          hide={sec.id === RESEARCH ? ["subject"] : undefined}
+                          shownAs={
+                            sec.id === RESEARCH
+                              ? claimShown(b.fields)
+                              : sec.id === "integration-work-orders" &&
+                                  integration?.waits[b.label]?.length
+                                ? {
+                                    waits: [
+                                      "Waits for",
+                                      <WaitsFor
+                                        key="waits"
+                                        waits={integration.waits[b.label]}
+                                      />,
+                                    ],
                                   }
-                                />,
-                              ]
-                            : sec.id === "integration-work-orders" &&
-                                dependsOnNothing(b.fields)
+                                : undefined
+                          }
+                          last={
+                            sec.id === "work-orders" && detail.needs
                               ? [
-                                  fieldLabel("depends_on"),
-                                  <span key="none" className="wait-note">
-                                    nothing in this plan
-                                  </span>,
+                                  "Needs",
+                                  <WorkOrderNeeds
+                                    key="needs"
+                                    needs={
+                                      detail.needs.work_orders[b.label] ?? []
+                                    }
+                                  />,
                                 ]
-                              : undefined
-                        }
-                      />
-                      {sec.id === FLOWS && b.fields && (
-                        <FlowDiagram
-                          blockId={b.block_id}
-                          label={b.label}
-                          fields={b.fields}
+                              : sec.id === "integration-work-orders" &&
+                                  dependsOnNothing(b.fields)
+                                ? [
+                                    fieldLabel("depends_on"),
+                                    <span key="none" className="wait-note">
+                                      nothing in this plan
+                                    </span>,
+                                  ]
+                                : undefined
+                          }
                         />
-                      )}
-                      <RecordsTables b={b} sec={sec} />
-                      <button
-                        type="button"
-                        disabled={running || busy || editOpen}
-                        title={blockedWhy}
-                        onClick={() => startEdit(b, sec)}
-                      >
-                        Edit
-                      </button>
-                      {sec.id === detail.child_item_section &&
-                        (startable.has(b.label) ? (
+                        {sec.id === FLOWS && b.fields && (
+                          <FlowDiagram
+                            blockId={b.block_id}
+                            label={b.label}
+                            fields={b.fields}
+                          />
+                        )}
+                        <RecordsTables b={b} sec={sec} />
+                        <button
+                          type="button"
+                          disabled={running || busy || editOpen}
+                          title={blockedWhy}
+                          onClick={() => startEdit(b, sec)}
+                        >
+                          Edit
+                        </button>
+                        {sec.id === detail.child_item_section &&
+                          (startable.has(b.label) ? (
+                            <button
+                              type="button"
+                              disabled={blocked}
+                              title={blockedWhy}
+                              onClick={() =>
+                                void act(() =>
+                                  api.POST("/documents/{document_id}/child", {
+                                    params: { path: { document_id: id } },
+                                    body: { item: b.label },
+                                  }),
+                                )
+                              }
+                            >
+                              Start the low-level TDD
+                            </button>
+                          ) : (
+                            childFor(b.label, detail.children) && (
+                              <Link
+                                href={`/documents/${childFor(b.label, detail.children)?.id}`}
+                              >
+                                Open the {typeName(detail.child_type ?? "")}
+                              </Link>
+                            )
+                          ))}
+                        {sec.has_details && (
                           <button
                             type="button"
                             disabled={blocked}
                             title={blockedWhy}
                             onClick={() =>
                               void act(() =>
-                                api.POST("/documents/{document_id}/child", {
-                                  params: { path: { document_id: id } },
-                                  body: { item: b.label },
-                                }),
+                                api.POST(
+                                  "/documents/{document_id}/features/{feature_id}/details",
+                                  {
+                                    params: {
+                                      path: {
+                                        document_id: id,
+                                        feature_id: b.label,
+                                      },
+                                    },
+                                  },
+                                ),
                               )
                             }
                           >
-                            Start the low-level TDD
+                            Draft details
                           </button>
-                        ) : (
-                          childFor(b.label, detail.children) && (
-                            <Link
-                              href={`/documents/${childFor(b.label, detail.children)?.id}`}
-                            >
-                              Open the {typeName(detail.child_type ?? "")}
-                            </Link>
-                          )
-                        ))}
-                      {sec.has_details && (
+                        )}
                         <button
                           type="button"
                           disabled={blocked}
                           title={blockedWhy}
+                          onClick={() => {
+                            setEditing(`comment:${b.block_id}`);
+                            setDraftText("");
+                          }}
+                        >
+                          Comment
+                        </button>
+                      </>
+                    )}
+                    {editing === `comment:${b.block_id}` && (
+                      <div>
+                        <label>
+                          Comment
+                          <br />
+                          <textarea
+                            value={draftText}
+                            onChange={(e) => setDraftText(e.target.value)}
+                            rows={3}
+                            style={WIDE}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={running || busy || draftText.trim() === ""}
+                          title={
+                            draftText.trim() === ""
+                              ? "Write a comment first."
+                              : undefined
+                          }
                           onClick={() =>
-                            void act(() =>
-                              api.POST(
-                                "/documents/{document_id}/features/{feature_id}/details",
-                                {
-                                  params: {
-                                    path: {
-                                      document_id: id,
-                                      feature_id: b.label,
+                            void act(
+                              () =>
+                                api.POST(
+                                  "/documents/{document_id}/blocks/{block_id}/comments",
+                                  {
+                                    params: {
+                                      path: {
+                                        document_id: id,
+                                        block_id: b.block_id,
+                                      },
                                     },
+                                    body: { body: draftText },
                                   },
-                                },
-                              ),
+                                ),
+                              () => setEditing(null),
                             )
                           }
                         >
-                          Draft details
+                          Send comment
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={blocked}
-                        title={blockedWhy}
-                        onClick={() => {
-                          setEditing(`comment:${b.block_id}`);
-                          setDraftText("");
-                        }}
-                      >
-                        Comment
-                      </button>
-                    </>
-                  )}
-                  {editing === `comment:${b.block_id}` && (
-                    <div>
-                      <label>
-                        Comment
-                        <br />
-                        <textarea
-                          value={draftText}
-                          onChange={(e) => setDraftText(e.target.value)}
-                          rows={3}
-                          style={WIDE}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        disabled={running || busy || draftText.trim() === ""}
-                        title={
-                          draftText.trim() === ""
-                            ? "Write a comment first."
-                            : undefined
-                        }
-                        onClick={() =>
-                          void act(
-                            () =>
-                              api.POST(
-                                "/documents/{document_id}/blocks/{block_id}/comments",
-                                {
-                                  params: {
-                                    path: {
-                                      document_id: id,
-                                      block_id: b.block_id,
-                                    },
-                                  },
-                                  body: { body: draftText },
-                                },
-                              ),
-                            () => setEditing(null),
-                          )
-                        }
-                      >
-                        Send comment
-                      </button>
-                      <button type="button" onClick={() => setEditing(null)}>
-                        Cancel
-                      </button>
-                    </div>
-                  )}
-                </div>
+                        <button type="button" onClick={() => setEditing(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </Fragment>
               ))}
               {sec.choice && sec.blocks.length > 0 && (
                 <OptionsTable sec={sec} choice={sec.choice} />
