@@ -12,6 +12,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import WebScope
 from meridian.application.assistants.research import check_claims
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -27,7 +28,9 @@ async def test_a_real_research_session_stores_only_claims_with_a_checked_cite(
     async with asyncio.timeout(RESEARCH_TIME_CAP_SECONDS):
         declaration = load_declaration()
         service = AuthoringService(live_store, declaration)
-        runner = DraftRunner(service, declaration, engine, web_lookups=True)
+        runner = DraftRunner(
+            service, declaration, engine, settings=RunnerSettings(web_lookups=True)
+        )
         tdd = await service.start_child(await ratified_frd(service, live_store), operator())
 
         run = await runner.start_research(tdd.id, [], ["libraries"])

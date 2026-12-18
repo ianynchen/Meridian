@@ -14,6 +14,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineCapabilities
 from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -227,7 +228,9 @@ async def test_a_bad_detail_is_repaired_in_the_next_turn_and_a_detail_gets_no_we
         [details_of("FEAT-ACME-99"), details_of("FEAT-ACME-01")],
         caps=EngineCapabilities(web_search="gated", fetch_url="gated"),
     )
-    details = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    details = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True)
+    )
 
     run = await details.start_details(frd.id, "FEAT-ACME-01")
     await details.wait_idle()

@@ -27,6 +27,7 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.schema import system_review_schema
@@ -51,7 +52,9 @@ def runner(
     service: AuthoringService, *script: Any, limits: dict[str, Limits] | None = None
 ) -> tuple[FakeEngine, DraftRunner]:
     fake = FakeEngine(list(script))
-    return fake, DraftRunner(service, load_declaration(), fake, limits=limits)
+    return fake, DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(limits=limits or {})
+    )
 
 
 @pytest.fixture(autouse=True)

@@ -25,7 +25,6 @@ from binnacle_core import Decision
 
 from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.actions.table import limits_for
-from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
@@ -60,6 +59,7 @@ from meridian.application.assistants.sessions import (
     _tool_limit_item,
     _Verb,
 )
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import SourceReads, check_evidence, evidence_changed
 from meridian.application.authoring import (
     ChecksFailed,
@@ -753,7 +753,7 @@ class _CompletenessTask(_ReviewTask):
     def on(self) -> bool:
         review = self.review
         return (
-            self.runner._completeness_pass
+            self.runner._settings.completeness_pass
             and review.scope == "full"
             and review.reviewed_type.id == "low-level-tdd"
         )
@@ -773,7 +773,7 @@ class _RatingTask(_ReviewTask):
     items stays (§3.1)."""
 
     def on(self) -> bool:
-        return self.runner._rating_pass
+        return self.runner._settings.rating_pass
 
     async def before_store(self) -> None:
         turn, review = self.turn, self.review
@@ -790,7 +790,7 @@ class _ExplainTask(_ReviewTask):
     pending = "explain"
 
     def on(self) -> bool:
-        return self.runner._explain_pass
+        return self.runner._settings.explain_pass
 
     async def after(self) -> None:
         turn, review = self.turn, self.review
@@ -813,7 +813,9 @@ class _OwnerBriefTask(_ReviewTask):
     pending = "owner_brief"
 
     def on(self) -> bool:
-        return self.runner._owner_brief_pass and self.review.reviewed_type.id in _BRIEF_TYPES
+        return (
+            self.runner._settings.owner_brief_pass and self.review.reviewed_type.id in _BRIEF_TYPES
+        )
 
     async def after(self) -> None:
         review = self.review
@@ -973,9 +975,9 @@ _REVIEW_PARTS: tuple[type[_ReviewPart], ...] = (
 class _ReviewRuns:
     """The review run and what only it reads and checks: an object that the runner holds.
 
-    `sweep` reads the decisions of Binnacle (None: none); `limits` are the limits of each verb;
-    the four switches turn the side passes of a review on. Concurrency: it keeps no state of a
-    run, so the reviews of different documents can run at the same time.
+    `sweep` reads the decisions of Binnacle (None: none); `settings` gives the limits of each verb
+    and the four switches that turn the side passes of a review on. Concurrency: it keeps no state
+    of a run, so the reviews of different documents can run at the same time.
     """
 
     def __init__(
@@ -985,23 +987,14 @@ class _ReviewRuns:
         sessions: _Sessions,
         passes: _Passes,
         sweep: DecisionSweep | None,
-        limits: Mapping[str, Limits],
-        *,
-        rating_pass: bool,
-        explain_pass: bool,
-        completeness_pass: bool,
-        owner_brief_pass: bool,
+        settings: RunnerSettings,
     ) -> None:
         self._service = service
         self._declaration = declaration
         self._sessions = sessions
         self._passes = passes
         self._sweep = sweep
-        self._limits = limits
-        self._rating_pass = rating_pass
-        self._explain_pass = explain_pass
-        self._completeness_pass = completeness_pass
-        self._owner_brief_pass = owner_brief_pass
+        self._settings = settings
 
     async def _decisions_part(self) -> str:
         """The `review_decisions_part` of a deciding document's review prompt."""
@@ -1584,7 +1577,7 @@ class _ReviewRuns:
             verified,
         )
 
-        time_cap = limits_for(self._limits, run.verb).time_cap_seconds
+        time_cap = limits_for(self._settings.limits, run.verb).time_cap_seconds
         # The review's cap starts in `_Sessions.attempts`, a little later: the rater's time is
         # not more.
         review.deadline = None if time_cap is None else asyncio.get_running_loop().time() + time_cap

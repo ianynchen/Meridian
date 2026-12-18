@@ -24,6 +24,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.passes import _explain_items
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.render import quotable_places
 from meridian.application.docmodel import load_declaration
@@ -74,7 +75,10 @@ async def review_with(
     await service.request_review(doc_id, operator())
     fake = engine(script[0](block, quote) + script[1:])
     runs = DraftRunner(
-        service, load_declaration(), fake, rating_pass=rating, explain_pass=on, limits=limits
+        service,
+        load_declaration(),
+        fake,
+        settings=RunnerSettings(rating_pass=rating, explain_pass=on, limits=limits or {}),
     )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
@@ -362,7 +366,12 @@ async def test_a_narrow_review_sends_the_whole_document(
     tdd_id, _ = await fixed(service, meridian_store)
     finding_ = {**ADVISORY, "quote": "the team runs it already"}
     fake = FakeEngine([reviewed_coherence(CHOICE_OK, finding_), explained(part(1))])
-    runs = DraftRunner(service, load_declaration(), fake, explain_pass=True, consistency_pass=False)
+    runs = DraftRunner(
+        service,
+        load_declaration(),
+        fake,
+        settings=RunnerSettings(explain_pass=True, consistency_pass=False),
+    )
     chains = RunCoordinator(runs)
     run = await chains.start_review(tdd_id)
     await chains.wait_idle()

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from uuid import uuid4
 
 from meridian.application.assistants.actions.table import limits_for
-from meridian.application.assistants.budget import Limits, ReadBudget, governed, size_for
+from meridian.application.assistants.budget import ReadBudget, governed, size_for
 from meridian.application.assistants.engine import (
     SEARCH_ONLY,
     AgentEngine,
@@ -60,6 +60,7 @@ from meridian.application.assistants.sessions import (
     add_usage,
     source_lines,
 )
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import SourceReads, check_evidence
 from meridian.application.authoring import (
     RESEARCH_SECTION,
@@ -198,16 +199,14 @@ class _ResearchRuns:
         engine: AgentEngine,
         sessions: _Sessions,
         sweep: DecisionSweep | None,
-        limits: Mapping[str, Limits],
-        read_chars: int | None,
+        settings: RunnerSettings,
     ) -> None:
         self._service = service
         self._declaration = declaration
         self._engine = engine
         self._sessions = sessions
         self._sweep = sweep
-        self._limits = limits
-        self._read_chars = read_chars
+        self._settings = settings
         self._join_verb = _built(
             lambda: _Verb(
                 research_join_system(),
@@ -288,7 +287,12 @@ class _ResearchRuns:
 
             async def prepared(subject: str) -> _Found:
                 budget = ReadBudget(
-                    size_for(self._limits, RESEARCH_VERB, "read_chars", self._read_chars)
+                    size_for(
+                        self._settings.limits,
+                        RESEARCH_VERB,
+                        "read_chars",
+                        self._settings.read_chars,
+                    )
                 )
                 own = (
                     None
@@ -381,7 +385,7 @@ class _ResearchRuns:
         if len(questions) < 2 and not (decisions and len(claims) >= 2):
             # nothing to join: no two questions, and no recorded decision and another claim
             return claims, questions, {"skipped": "no two questions and no decision to check"}
-        limits = limits_for(self._limits, RESEARCH_VERB)
+        limits = limits_for(self._settings.limits, RESEARCH_VERB)
         first = research_join_prompt(
             _json([{"number": n, **c} for n, c in enumerate(claims, 1)]),
             _json([{"number": n, **q} for n, q in enumerate(questions, 1)]),
@@ -480,7 +484,7 @@ class _ResearchRuns:
         with no claim left, the subject gets one `nothing-found` claim that says why. The
         time of the session is the time cap of the verb `research`; the tokens are added to
         `tokens`. It never raises; the session is closed."""
-        limits = limits_for(self._limits, RESEARCH_VERB)
+        limits = limits_for(self._settings.limits, RESEARCH_VERB)
         mode = _web_mode(web)
         session: AgentSession | None = None
         reason = "no turn"

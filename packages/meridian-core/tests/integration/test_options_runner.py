@@ -15,6 +15,7 @@ from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.engine import EngineCapabilities, EngineTurn
 from meridian.application.assistants.prompts import options_note
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -205,7 +206,7 @@ async def test_an_options_run_gets_no_web(service: AuthoringService, meridian_st
     doc_id = await tdd(service, meridian_store)
     await service.skip_research(doc_id, "Not what this test checks.", operator())
     fake = FakeEngine([THREE], caps=GATED)
-    runs = DraftRunner(service, load_declaration(), fake, web_lookups=True)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_options(doc_id)
     await runs.wait_idle()
     assert (fake.verbs, fake.webs) == (["options"], [None])

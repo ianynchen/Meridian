@@ -16,6 +16,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineCapabilities
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -28,7 +29,12 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
     return AppDeps(
         service=service,
         coordinator=RunCoordinator(
-            DraftRunner(service, declaration, engine, web_lookups=True, research_skip="assisted")
+            DraftRunner(
+                service,
+                declaration,
+                engine,
+                settings=RunnerSettings(web_lookups=True, research_skip="assisted"),
+            )
         ),
         declaration=declaration,
         operator=operator(),
@@ -163,7 +169,9 @@ async def test_ask_mode_detail_has_no_check(
     ask = AppDeps(
         service=deps.service,
         coordinator=RunCoordinator(
-            DraftRunner(deps.service, deps.declaration, engine, web_lookups=True)
+            DraftRunner(
+                deps.service, deps.declaration, engine, settings=RunnerSettings(web_lookups=True)
+            )
         ),
         declaration=deps.declaration,
         operator=deps.operator,
