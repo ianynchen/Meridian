@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- The Research section of the document page is readable (MERIDIAN-117): the claims are in groups
+  by subject, the status of a claim is in words, and the source is a link (a web page, or
+  the lines of a code cite on GitHub). An address that is not `http` or `https`, or that has a user part, stays
+  text. No change of the API.
 - A live test of the whole development flow on real GitHub, from the start of a wave to the merge
   (MERIDIAN-203). The live test of the verdict now waits until GitHub reports the status that
   Meridian wrote. No product change.

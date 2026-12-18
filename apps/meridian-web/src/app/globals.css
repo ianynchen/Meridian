@@ -452,6 +452,20 @@ details[open] > summary {
   border-top: 1px solid var(--line);
 }
 
+/* The subject of a group of research claims: more space above it than below it. */
+.subject {
+  margin: 1.5rem 0 0;
+  font: 600 var(--step-0) / 1.4 var(--sans);
+}
+
+details > summary + .subject {
+  margin-top: 0.75rem;
+}
+
+.subject + .block {
+  padding-top: 0.5rem;
+}
+
 details[id] {
   scroll-margin-top: 1rem;
 }

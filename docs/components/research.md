@@ -5,8 +5,9 @@ Ticket: MERIDIAN-117. Study: `docs/research/research-step.md`.
 **Status:** slices 1 to 4 are built: the section and the checks, the research run for a TDD, the
 gate and the use by the deciding runs, the review criterion, the skip modes `ask`, `rule` and
 `assisted` (§19), and the research before a PRD's first draft (§16). §11 to §19 say what was
-decided while building. Not built: the readable Research page (the owner reads the section on the
-document page), slice 5 (only if a trial shows the need) and slice 6 (the trial).
+decided while building, and the readable Research section of the document page (the claims
+by subject, the status as a label, the source as a link). Not built: slice 5 (only if a trial
+shows the need) and slice 6 (the trial).
 
 ## 1. Why
 
