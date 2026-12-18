@@ -155,6 +155,8 @@ driver and no module. The **architectural test framework is import-linter**
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
 | runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` → `actions.table` → the entries `actions.writing`, `plans`, `design`, `details`, `low_level` (independent of each other) → `actions.rounds` → `actions.content` → `actions.base` |
 | application order | in `meridian.application`: `development` → `tickets`, `assistants` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
+| queue and reads are free of AuthoringService | `authoring.queue` and `authoring.reads` do not import `authoring.service` |
+| development and tickets are free of AuthoringService | `development` and `tickets` do not import `authoring.service` directly; an AST test also refuses the name `AuthoringService` there and keeps each `Protocol` equal to the calls of its package |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 | no private name across packages | no module imports a name with a leading underscore from another layer, or from another package of `meridian.application` or `meridian.adapters` (an AST test) |
@@ -194,6 +196,25 @@ The first prompt of a review is the base prompt and then the parts of the table
 a `_ReviewPart`: it reads a `_ReviewContext` and gives its text, or None when this
 prompt does not have it. The size rule weighs all parts. A new part is one class
 and one entry in the table (MERIDIAN-214).
+
+### The parts of `authoring`
+
+`meridian.application.authoring` has three classes that work on documents (MERIDIAN-197):
+
+| Class | Has |
+|---|---|
+| `DocumentReads` (`reads.py`) | the reads of documents that more than one part needs; it writes nothing (an AST test) |
+| `WorkQueueService` (`queue.py`) | the work queue: build, view, move, set the tier |
+| `AuthoringService` (`service.py`) | the other acts on documents; it inherits from `DocumentReads` |
+
+The queue takes a `DocumentReads` and does not know `AuthoringService`. A new read
+that more than one part needs goes to `DocumentReads`.
+
+Development and tickets do not take the service's type. Each states what it needs
+in a `Protocol` of its `ports.py`: `DevelopmentDocuments` (only `raise_items`
+writes) and `TicketDocuments` (reads only). `serve` gives both the same
+`AuthoringService` object. A package that needs a new method adds it to its
+`Protocol`.
 
 ---
 

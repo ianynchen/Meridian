@@ -18,7 +18,7 @@ from test_work_queue_service import W1, W2, W3, a_plan, three
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.docmodel.placement import Placement
 from meridian.application.identity import agent, operator
 from meridian.application.ports import RepoRow, SystemRow, TicketLinkRow
@@ -153,12 +153,13 @@ def hub() -> Hub:
 
 @pytest.fixture
 async def tickets(
+    queue: WorkQueueService,
     service: AuthoringService,  # noqa: F811
     meridian_store: MeridianStore,
     systems: SystemsService,
     hub: Hub,
 ) -> AsyncIterator[TicketService]:
-    made = TicketService(meridian_store, service, systems, TRACKERS, hub, ORIGIN)
+    made = TicketService(meridian_store, service, queue, systems, TRACKERS, hub, ORIGIN)
     yield made
     await made.aclose()
 
@@ -177,6 +178,7 @@ async def shop(systems: SystemsService) -> UUID:
 
 @pytest.fixture
 async def queued(
+    queue: WorkQueueService,
     service: AuthoringService,  # noqa: F811
     meridian_store: MeridianStore,
     design: Integration,  # noqa: F811
@@ -186,7 +188,7 @@ async def queued(
     wave 1 (GitHub), W2 in wave 2 and IWO in wave 3 (Plane)."""
     await reviewed_all(service, design.plan)
     await ratify(service, meridian_store, design.plan)
-    await service.build_queue(design.tdd, operator())
+    await queue.build(design.tdd, operator())
     return design
 
 
@@ -265,12 +267,13 @@ def test_a_changed_kind_gives_the_link_text_of_the_new_system() -> None:
 
 
 async def test_a_ticket_whose_host_has_no_tracker_is_a_key_error(
+    queue: WorkQueueService,
     service: AuthoringService,  # noqa: F811
     meridian_store: MeridianStore,
     systems: SystemsService,
     hub: Hub,
 ) -> None:
-    tickets = TicketService(meridian_store, service, systems, {}, hub, ORIGIN)
+    tickets = TicketService(meridian_store, service, queue, systems, {}, hub, ORIGIN)
     row = TicketLinkRow(
         tdd_id=uuid4(), plan_id=uuid4(), work_order="WO-1", target="github.com/acme/api",
         dedupe_key="k", tracker_host="github.com", external_id="1", number="#1",
@@ -334,6 +337,7 @@ def test_a_body_with_no_goal_starts_with_its_ids() -> None:
 
 
 async def test_a_press_makes_one_ticket_for_each_wave_work_order(
+    queue: WorkQueueService,
     tickets: TicketService,
     queued: Integration,
     hub: Hub,
@@ -352,9 +356,9 @@ async def test_a_press_makes_one_ticket_for_each_wave_work_order(
 
     [w2] = [t for t in view.tickets if t.work_order == W2]
     item = (await latest(meridian_store, w2.plan_id)).structured["work-orders"][0]
-    queue = await service.queue_view(queued.tdd)
-    assert queue is not None
-    [needs] = [e.needs for e in queue.entries if e.ref == (C2, W2)]
+    stored = await queue.view(queued.tdd)
+    assert stored is not None
+    [needs] = [e.needs for e in stored.entries if e.ref == (C2, W2)]
     key = f"{queued.tdd}/{w2.plan_id}/{W2}@app.plane.so/acme/{PROJECT}"
     handle, body = hub.tickets[key]
     assert (handle.url, body.title) == (w2.url, "Serve")
@@ -450,6 +454,7 @@ async def test_a_lost_reply_is_found_on_the_next_press(
 
 
 async def test_a_removed_work_order_comments_once(
+    queue: WorkQueueService,
     tickets: TicketService,
     queued: Integration,
     hub: Hub,
@@ -458,7 +463,7 @@ async def test_a_removed_work_order_comments_once(
 ) -> None:
     url = urls(await press(tickets, queued.tdd))
     await drop(service, meridian_store, queued.api_plan, W1B)
-    await service.build_queue(queued.tdd, operator())
+    await queue.build(queued.tdd, operator())
     hub.calls.clear()
     await press(tickets, queued.tdd)
     today = datetime.now().date().isoformat()
@@ -475,6 +480,7 @@ async def test_a_removed_work_order_comments_once(
 
 
 async def test_a_changed_work_order_comments_once(
+    queue: WorkQueueService,
     tickets: TicketService,
     queued: Integration,
     hub: Hub,
@@ -484,7 +490,7 @@ async def test_a_changed_work_order_comments_once(
     url = urls(await press(tickets, queued.tdd))
     await edit(service, meridian_store, queued.api_plan, "work-orders", 0, goal="It serves all.")
     await ratify(service, meridian_store, queued.api_plan)
-    await service.build_queue(queued.tdd, operator())
+    await queue.build(queued.tdd, operator())
     hub.calls.clear()
     await press(tickets, queued.tdd)
     seq = (await meridian_store.latest_revision(queued.api_plan)).seq  # type: ignore[union-attr]
@@ -498,6 +504,7 @@ async def test_a_changed_work_order_comments_once(
 
 
 async def test_a_change_of_only_the_tier_makes_no_comment(
+    queue: WorkQueueService,
     tickets: TicketService,
     queued: Integration,
     hub: Hub,
@@ -509,7 +516,7 @@ async def test_a_change_of_only_the_tier_makes_no_comment(
     await edit(service, meridian_store, queued.api_plan, "work-orders", 0,
                tier="complex", tier_reason="Two writers.")  # fmt: skip
     await ratify(service, meridian_store, queued.api_plan)
-    await service.build_queue(queued.tdd, operator())
+    await queue.build(queued.tdd, operator())
     hub.calls.clear()
     await press(tickets, queued.tdd)
     assert hub.calls == []
@@ -519,6 +526,7 @@ async def test_a_change_of_only_the_tier_makes_no_comment(
 
 
 async def test_a_plan_back_in_draft_is_not_a_removal(
+    queue: WorkQueueService,
     tickets: TicketService,
     queued: Integration,
     hub: Hub,
@@ -529,7 +537,7 @@ async def test_a_plan_back_in_draft_is_not_a_removal(
     view = await press(tickets, queued.tdd)
     [w3] = [t for t in view.tickets if t.work_order == W3]
     await edit(service, meridian_store, w3.plan_id, "work-orders", 0, title="Serve the web")
-    await service.build_queue(queued.tdd, operator())
+    await queue.build(queued.tdd, operator())
     hub.calls.clear()
     view = await press(tickets, queued.tdd)
     assert hub.calls == []
@@ -538,7 +546,7 @@ async def test_a_plan_back_in_draft_is_not_a_removal(
     assert (row.state, row.removed_noted_at, row.url) == ("made", None, w3.url)
 
     await ratify(service, meridian_store, w3.plan_id)
-    await service.build_queue(queued.tdd, operator())
+    await queue.build(queued.tdd, operator())
     await press(tickets, queued.tdd)
     seq = (await meridian_store.latest_revision(w3.plan_id)).seq  # type: ignore[union-attr]
     assert hub.calls == [
@@ -663,20 +671,21 @@ async def test_one_run_at_a_time(
 
 
 async def test_waiting_work_orders_get_no_ticket(
+    queue: WorkQueueService,
     tickets: TicketService,
     hub: Hub,
     service: AuthoringService,  # noqa: F811
     meridian_store: MeridianStore,
     shop: UUID,
 ) -> None:
-    queue = await three(service, meridian_store)
-    assert await tickets.tickets_view(queue.tdd) is None
+    parts = await three(service, meridian_store)
+    assert await tickets.tickets_view(parts.tdd) is None
     with pytest.raises(TicketsRefused, match="^No work queue yet$"):
-        await tickets.start(queue.tdd)
+        await tickets.start(parts.tdd)
     for component in (C2, C3):  # Api has no plan: W2 waits
-        await a_plan(service, meridian_store, queue.low[component])
-    await service.build_queue(queue.tdd, operator())
-    view = await press(tickets, queue.tdd)
+        await a_plan(service, meridian_store, parts.low[component])
+    await queue.build(parts.tdd, operator())
+    view = await press(tickets, parts.tdd)
     assert [t.work_order for t in view.tickets] == [W3] and view.skipped == ()
     assert [c[1] for c in hub.of("create")] == [W3]
 

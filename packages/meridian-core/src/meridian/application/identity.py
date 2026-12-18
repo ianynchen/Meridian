@@ -52,3 +52,11 @@ def engine() -> Actor:
     can. Takes no input and cannot fail.
     """
     return Actor("engine", ENGINE_ID)
+
+
+def require_human(actor: Actor, act: str) -> None:
+    """Raise `ValueError` unless `actor` is a human with a name."""
+    if actor.kind != "human":
+        raise ValueError(f"only a human can {act}; got {actor.as_str()}")
+    if not actor.id.strip():
+        raise ValueError(f"cannot {act}: {actor.as_str()!r} names no one")

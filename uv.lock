@@ -1335,7 +1335,7 @@ wheels = [
 
 [[package]]
 name = "meridian-api"
-version = "0.3.3"
+version = "0.3.4"
 source = { editable = "apps/meridian-api" }
 dependencies = [
     { name = "fastapi" },
@@ -1358,7 +1358,7 @@ dev = [{ name = "httpx" }]
 
 [[package]]
 name = "meridian-cli"
-version = "0.9.2"
+version = "0.9.3"
 source = { editable = "apps/meridian-cli" }
 dependencies = [
     { name = "binnacle-core" },
@@ -1383,7 +1383,7 @@ requires-dist = [
 
 [[package]]
 name = "meridian-core"
-version = "0.9.3"
+version = "0.9.6"
 source = { editable = "packages/meridian-core" }
 dependencies = [
     { name = "binnacle-core" },

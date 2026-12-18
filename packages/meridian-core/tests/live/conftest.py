@@ -6,6 +6,7 @@ each time (docs/RUNBOOK.md, "Live agent tests"). Every test body runs inside
 on its own environment instead (`test_pr_verdict_live.py`).
 """
 
+import importlib.util
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -23,6 +24,15 @@ from meridian.application.assistants.tradewind_engine import TradewindEngine
 #: The cheapest model; `MERIDIAN_LIVE_MODEL` overrides it.
 DEFAULT_LIVE_MODEL = "claude-haiku-5-5"
 TIME_CAP_SECONDS = 300
+
+_spec = importlib.util.spec_from_file_location(
+    "integration_conftest", Path(__file__).resolve().parents[1] / "integration/conftest.py"
+)
+assert _spec is not None and _spec.loader is not None
+_integration = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_integration)
+#: The work queue, on the `meridian_store` of the module that asks for it.
+queue = _integration.queue
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

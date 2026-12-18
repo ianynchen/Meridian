@@ -12,7 +12,6 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from typing import get_args
 
-from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import CodingRun, Job, first_line
 from meridian.application.development.findings import (
     add_reviewer_findings,
@@ -23,6 +22,7 @@ from meridian.application.development.findings import (
 from meridian.application.development.loop import make_reviewer
 from meridian.application.development.ports import (
     CodeHost,
+    DevelopmentDocuments,
     DevelopmentStore,
     DevRunRow,
     NewEvent,
@@ -240,7 +240,7 @@ class PrReview(PrStep):
     def __init__(
         self,
         store: DevelopmentStore,
-        authoring: AuthoringService,
+        documents: DevelopmentDocuments,
         declaration: Declaration,
         run: DevRunRow,
         repo: Callable[[], Awaitable[RepoRow]],
@@ -249,7 +249,7 @@ class PrReview(PrStep):
     ) -> None:
         """`run` is `pr_review`, as `take_waiting` gave it; `host` gives the repo's code host:
         a step of the review, whose failure ends it as any other."""
-        super().__init__(store, authoring, declaration, run, repo, job)
+        super().__init__(store, documents, declaration, run, repo, job)
         self._host_of = host
 
     async def _run_step(self) -> None:
@@ -261,7 +261,7 @@ class PrReview(PrStep):
             await self._end(NewEvent("meridian", "push", tip, {"outside": True}), head_sha=tip)
             return
         coder = CodingRun(
-            self._store, self._authoring, self._declaration, run, repo, self._job,
+            self._store, self._documents, self._declaration, run, repo, self._job,
             state="pr_review",
         )  # fmt: skip
         brief = await coder.read_brief()

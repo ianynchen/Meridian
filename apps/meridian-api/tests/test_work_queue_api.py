@@ -119,7 +119,7 @@ async def test_move_and_its_refusal(
     assert (await client.get(f"/documents/{tdd_id}/queue")).json() == moved.json()
 
     # every entry carries what `refusal` says of it
-    view = await deps.service.queue_view(UUID(tdd_id))
+    view = await deps.queue.view(UUID(tdd_id))
     assert view is not None
     for e in view.entries:
         out = entries(moved.json())[e.ref[1]]
@@ -182,7 +182,7 @@ async def test_a_cycle_is_a_400_with_its_text(
     async def cycle(*_: object) -> None:
         raise QueueCycle("Cycle: Api → Store → Api. Fix it in the TDD.")
 
-    monkeypatch.setattr(deps.service, "build_queue", cycle)
+    monkeypatch.setattr(deps.queue, "build", cycle)
     refused = await client.post(f"/documents/{tdd_id}/queue")
     assert refused.status_code == 400
     assert refused.json()["detail"] == "Cycle: Api → Store → Api. Fix it in the TDD."
@@ -195,7 +195,7 @@ async def test_a_waits_on_group_names_the_work_order_in_words(
     work order marked as waiting on it."""
     tdd_id, ids = await two_plans(client, engine, deps)
     await client.post(f"/documents/{tdd_id}/queue")
-    view = await deps.service.queue_view(UUID(tdd_id))
+    view = await deps.queue.view(UUID(tdd_id))
     assert view is not None
     waiting = Waiting("waits-on", f"{C1}/{ids['w1']}")
     marked = tuple(
@@ -205,7 +205,7 @@ async def test_a_waits_on_group_names_the_work_order_in_words(
     async def read(_: UUID) -> QueueView:
         return replace(view, entries=marked)
 
-    monkeypatch.setattr(deps.service, "queue_view", read)
+    monkeypatch.setattr(deps.queue, "view", read)
     [group] = (await client.get(f"/documents/{tdd_id}/queue")).json()["waiting"]
     assert group["subject"] == f"{C1}/{ids['w1']}"
     assert group["subject_name"] == f"{ids['w1']} of the Api"
@@ -219,7 +219,7 @@ async def test_a_gap_links_the_low_level_tdd_of_its_provider_or_the_tdd(
     one. No fixture makes a gap, so the stored queue is read with two work orders marked."""
     tdd_id, ids = await two_plans(client, engine, deps)
     await client.post(f"/documents/{tdd_id}/queue")
-    view = await deps.service.queue_view(UUID(tdd_id))
+    view = await deps.queue.view(UUID(tdd_id))
     assert view is not None
     gaps = {
         ids["w2"]: Waiting("gap", "no flow builds CON-ACME-02.read_stock", C1),
@@ -233,7 +233,7 @@ async def test_a_gap_links_the_low_level_tdd_of_its_provider_or_the_tdd(
     async def read(_: UUID) -> QueueView:
         return replace(view, entries=marked)
 
-    monkeypatch.setattr(deps.service, "queue_view", read)
+    monkeypatch.setattr(deps.queue, "view", read)
     waiting = (await client.get(f"/documents/{tdd_id}/queue")).json()["waiting"]
     got = {
         g["component"]: (g["provider_name"], g["document_id"], g["work_orders"]) for g in waiting

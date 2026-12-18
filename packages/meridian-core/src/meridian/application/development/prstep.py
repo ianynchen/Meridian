@@ -7,9 +7,9 @@ from collections.abc import Awaitable, Callable
 from typing import ClassVar
 
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
-from meridian.application.authoring import AuthoringService
 from meridian.application.development.coding import Job, RunGone, first_line, hide_of
 from meridian.application.development.ports import (
+    DevelopmentDocuments,
     DevelopmentStore,
     DevRunRow,
     NewEvent,
@@ -40,7 +40,7 @@ class PrStep:
     def __init__(
         self,
         store: DevelopmentStore,
-        authoring: AuthoringService,
+        documents: DevelopmentDocuments,
         declaration: Declaration,
         run: DevRunRow,
         repo: Callable[[], Awaitable[RepoRow]],
@@ -48,7 +48,7 @@ class PrStep:
     ) -> None:
         """`run` is as `take_waiting` gave it; `repo` reads the run's repo."""
         assert run.head_sha is not None and run.pr_number is not None  # a run with a PR
-        self._store, self._authoring, self._declaration = store, authoring, declaration
+        self._store, self._documents, self._declaration = store, documents, declaration
         self._run, self._read_repo, self._job = run, repo, job
         self._head, self._number = run.head_sha, run.pr_number
         self._ws = job.workspaces
