@@ -36,4 +36,5 @@ def test_content_does_not_import_the_service() -> None:
             imported |= {f"{node.module}.{alias.name}" for alias in node.names} | {
                 node.module or ""
             }
-    assert not {n for n in imported if n.startswith("meridian.application.authoring.service")}
+    # a relative import (`from .service import x`) has the module "service"
+    assert not {n for n in imported if "service" in n.split(".")}

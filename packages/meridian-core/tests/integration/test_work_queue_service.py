@@ -156,6 +156,7 @@ async def test_a_cycle_in_old_data_refuses_and_keeps_the_queue(
     before = await queue.build(tdd_id, operator())
     assert waves(before) == {W2: None}  # it needs Api, which has no plan
 
+    # Both patches are needed: the save calls it in `content`, the gate in `service`.
     with monkeypatch.context() as pre_140:  # the save and the gate before the check existed
         pre_140.setattr(authoring_content, "check_across_components", lambda *_: [])
         pre_140.setattr(authoring_service, "check_across_components", lambda *_: [])
