@@ -111,7 +111,7 @@ def answers(**results: str) -> EngineTurn:
 
 
 async def results(service: AuthoringService, doc_id: UUID) -> dict[str, str]:
-    return {r.evidence: r.result for r in await service.latest_evidence_checks(doc_id)}
+    return {r.evidence: r.result for r in await service.evidence.latest_evidence_checks(doc_id)}
 
 
 async def test_each_cite_is_verified_once_and_read_again_when_its_place_changes(
@@ -125,7 +125,7 @@ async def test_each_cite_is_verified_once_and_read_again_when_its_place_changes(
     )
     assert on_app in listed(prompts[0]) and on_db in listed(prompts[0])
     assert await results(service, doc_id) == {on_app: "verified", on_db: "verified"}
-    rows = await service.latest_evidence_checks(doc_id)
+    rows = await service.evidence.latest_evidence_checks(doc_id)
     assert {(r.run_id, r.commit_checked, r.kind) for r in rows} == {
         (run_id, sources["app"][1], "git")
     }
@@ -181,14 +181,14 @@ async def test_a_listed_cite_needs_an_answer_and_a_finding_is_read_again(
     assert "evidence-answer" in prompts[1] and on_db in prompts[1]
     assert "evidence-answer" in prompts[2]
     [thread] = await service.threads(doc_id)
-    rows = {r.evidence: r for r in await service.latest_evidence_checks(doc_id)}
+    rows = {r.evidence: r for r in await service.evidence.latest_evidence_checks(doc_id)}
     assert (rows[on_db].result, rows[on_db].thread_id) == ("finding", thread.id)
     assert rows[on_app].result == "verified"
 
     # the finding is open: the next review does not read the cite and raises no second item
     _, prompts = await reviewed(service, doc_id, sources, turn(review()))
     assert TO_READ not in prompts[0]
-    rows = {r.evidence: r for r in await service.latest_evidence_checks(doc_id)}
+    rows = {r.evidence: r for r in await service.evidence.latest_evidence_checks(doc_id)}
     assert (rows[on_db].result, rows[on_db].thread_id) == ("finding", thread.id)
     assert [t.id for t in await service.threads(doc_id)] == [thread.id]
 
@@ -236,7 +236,7 @@ async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
     await chains.wait_idle()
 
     assert (await service.get_run(run.id)).state == "succeeded"
-    rows = await service.latest_evidence_checks(doc_id)
+    rows = await service.evidence.latest_evidence_checks(doc_id)
     assert {r.result for r in rows} == {"finding"} and len(rows) == 2
     threads = {t.id for t in await service.threads(doc_id)}
     assert {t.severity for t in await service.threads(doc_id)} == {"blocking"}
@@ -250,7 +250,7 @@ async def test_a_cite_the_code_cannot_check_is_a_finding_and_a_prd_has_no_rows(
     await chains.wait_idle()
     assert (await service.get_run(run.id)).state == "succeeded"
     assert {t.id for t in await service.threads(doc_id)} == threads
-    assert {r.thread_id for r in await service.latest_evidence_checks(doc_id)} == threads
+    assert {r.thread_id for r in await service.evidence.latest_evidence_checks(doc_id)} == threads
 
 
 async def test_one_changed_marker_sends_all_markers_of_its_block(

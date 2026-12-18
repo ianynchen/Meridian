@@ -161,6 +161,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   "Resume development".
 
 ### Changed
+- The evidence, the review of all plans and the run records are classes of their own
+  (MERIDIAN-213). `EvidenceService` (`authoring/evidence.py`) and `PlanReviewService`
+  (`authoring/plan_review.py`) have their methods; callers use `service.evidence` and
+  `service.plan_review`. `RunRecords` (`authoring/runs.py`) is a base class of `AuthoringService`,
+  so the run methods are called as before. No change of behaviour, of a route or of the database.
 - The research is its own service (MERIDIAN-212). `ResearchService` (`authoring/research.py`) has the
   research methods; callers use `service.research`. The content rules that need only the declaration
   are functions in `authoring/content.py`, and the reads of a document's parents and of a TDD's

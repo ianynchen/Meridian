@@ -133,7 +133,7 @@ async def test_a_dropped_components_draft_neither_holds_the_start_nor_is_read(
     _, runs = runner(service)
     assert await runs.system_review_refusal(design.tdd) is None
     web_plan = [c.id for c in await meridian_store.children_of(design.low[C3])]
-    sources = await service.review_sources(design.tdd)
+    sources = await service.plan_review.review_sources(design.tdd)
     assert design.low[C3] not in sources
     assert not set(web_plan) & set(sources)
     assert design.low[C2] in sources and design.plan in sources
@@ -145,7 +145,7 @@ async def test_a_failed_run_after_a_current_review_lets_the_review_start(
     """The spec ("The last run failed ... and the button on"): rule 6 does not refuse while a
     failed run is newer than the last succeeded review."""
     await reviewed_all(service, design.plan)
-    sources = await service.review_sources(design.tdd)
+    sources = await service.plan_review.review_sources(design.tdd)
     failed = await service.start_run(
         design.plan, "system-review", sources[design.plan],
         sources={"documents": {}, "dependencies": 0, "scenarios": 0},
@@ -231,7 +231,7 @@ async def test_a_good_output_stores_each_finding_on_its_home(
     assert "Unknown ids" not in read[1]
     for words in (store_cd, W1, IWO, criterion):
         assert words in read[1], words
-    sources = await service.review_sources(design.tdd)
+    sources = await service.plan_review.review_sources(design.tdd)
     assert done.sources == {
         "documents": {str(k): str(v) for k, v in sources.items()},
         "dependencies": 1,
@@ -251,7 +251,7 @@ async def test_a_good_output_stores_each_finding_on_its_home(
         m.body for m in await service.thread_messages(design.plan) if m.thread_id == own.id
     ]
     assert own_body == NOTE  # no call: the note alone
-    assert (await service.system_review_status(design.plan)).current
+    assert (await service.plan_review.system_review_status(design.plan)).current
 
 
 async def test_the_prompt_has_the_earlier_findings_with_their_reasons(
@@ -259,7 +259,7 @@ async def test_the_prompt_has_the_earlier_findings_with_their_reasons(
 ) -> None:
     store_cd, _ = await item_of(meridian_store, design.low[C2], "CD-")
     await reviewed_all(service, design.plan, [(store_cd, review_item())])
-    [earlier] = await service.system_review_threads(design.plan)
+    [earlier] = await service.plan_review.system_review_threads(design.plan)
     await service.reject_item(earlier.id, "The Api takes both forms.", operator())
     # a change, so the review is not current
     await edit(service, meridian_store, design.plan, "integration-work-orders", 0,
@@ -287,7 +287,7 @@ async def test_an_unknown_id_gets_one_repair_turn(
     assert (done.state, done.attempts) == ("succeeded", 2), done.reason
     repair = fake.sessions[0][3].prompts[1]
     assert "review-anchor-unresolved" in repair and "CD-ACME9-99" in repair
-    assert len(await service.system_review_threads(design.plan)) == 1
+    assert len(await service.plan_review.system_review_threads(design.plan)) == 1
 
 
 async def test_a_second_bad_output_fails_the_run(
@@ -302,7 +302,7 @@ async def test_a_second_bad_output_fails_the_run(
     done = await service.get_run(run.id)
     assert (done.state, done.attempts) == ("failed", 2)
     assert "no document has item CD-ACME9-98" in (done.reason or "")
-    assert await service.system_review_threads(design.plan) == []
+    assert await service.plan_review.system_review_threads(design.plan) == []
 
 
 async def test_a_run_on_a_home_document_at_the_end_is_waited_for(
@@ -325,12 +325,12 @@ async def test_a_run_on_a_home_document_at_the_end_is_waited_for(
         await asyncio.sleep(0.01)
     await asyncio.sleep(0.2)  # many polls
     assert (await service.get_run(run.id)).state == "running"
-    assert await service.system_review_threads(design.plan) == []
+    assert await service.plan_review.system_review_threads(design.plan) == []
     await service.fail_run(other[0], "Stopped.", 0, None)
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert done.state == "succeeded", done.reason
-    [stored] = await service.system_review_threads(design.plan)
+    [stored] = await service.plan_review.system_review_threads(design.plan)
     assert stored.document_id == design.low[C2]
 
 
@@ -352,7 +352,7 @@ async def test_the_wait_ends_at_the_time_cap(
     done = await service.get_run(run.id)
     assert done.state == "failed"
     assert f"is working on document {design.low[C2]}" in (done.reason or "")
-    assert await service.system_review_threads(design.plan) == []
+    assert await service.plan_review.system_review_threads(design.plan) == []
 
 
 async def test_a_home_changed_while_the_run_worked_stores_nothing(
@@ -370,7 +370,7 @@ async def test_a_home_changed_while_the_run_worked_stores_nothing(
     await runs.wait_idle()
     done = await service.get_run(run.id)
     assert (done.state, done.reason) == ("failed", CHANGED)
-    assert await service.system_review_threads(design.plan) == []
+    assert await service.plan_review.system_review_threads(design.plan) == []
 
 
 async def test_the_coordinator_starts_the_review(

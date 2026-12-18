@@ -191,7 +191,7 @@ async def test_attach_writes_a_verified_row_with_the_new_block_hash(
     assert latest is not None
     [row] = [
         r
-        for r in await service.latest_evidence_checks(doc_id)
+        for r in await service.evidence.latest_evidence_checks(doc_id)
         if r.evidence == on_db and r.revision_id == latest.id
     ]
     assert (row.result, row.block_hash, row.run_id) == ("verified", _text_hash(item), run.id)

@@ -8,8 +8,7 @@ from uuid import UUID
 import pytest
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService, BlockEdit, Coverage
-from meridian.application.authoring.service import ChecksFailed
+from meridian.application.authoring import AuthoringService, BlockEdit, ChecksFailed, Coverage
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, engine, operator
 from meridian.application.ports import ChildExists, DocumentRow

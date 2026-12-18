@@ -793,7 +793,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
 
     async def system_review_out(view: _ComponentView, integration: DocumentRow) -> SystemReviewOut:
         """The integration plan's review of all plans, its findings with their homes."""
-        status = await service.system_review_status(integration.id)
+        status = await service.plan_review.system_review_status(integration.id)
         runs = await service.runs_for(integration.id)
         running = any(r.is_a("system-review") and r.state == "running" for r in runs)
         component = {doc.id: c for c, pair in view.rows.items() for doc in pair if doc is not None}
@@ -806,7 +806,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         gating = {r.id for r in deps.declaration.ratings if r.ratification != "none"}
         open_: list[PlanFindingOut] = []
         closed: list[PlanFindingOut] = []
-        for thread in await service.system_review_threads(integration.id):
+        for thread in await service.plan_review.system_review_threads(integration.id):
             home = (await service.document_view(thread.document_id)).document
             latest = (await service.document_view(home.id)).latest_revision
             entries = [] if latest is None else StoredContent.model_validate(latest.content).structured.values()  # fmt: skip
@@ -1294,7 +1294,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 for k, (d, b) in (await service.ancestor_item_places(document_id)).items()
             },
             parent_notice=await service.parent_notice(document_id),
-            evidence_summary=_evidence_summary(await service.latest_evidence_checks(document_id)),
+            evidence_summary=_evidence_summary(
+                await service.evidence.latest_evidence_checks(document_id)
+            ),
             owner_brief=None
             if (brief := await service.owner_brief(document_id)) is None
             else OwnerBriefOut.model_validate({**brief[1], "revision_seq": brief[0]}),

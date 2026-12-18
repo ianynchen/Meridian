@@ -10,8 +10,8 @@ has an id pattern), then the declared fields, one line per item.
 from collections.abc import Collection, Mapping
 from typing import Literal
 
-from meridian.domain.authoring import StoredContent, canonical_form
-from meridian.domain.docmodel import Declaration, Field, Item
+from meridian.domain.authoring import StoredContent, canonical_form, normalize_markdown
+from meridian.domain.docmodel import Declaration, Field, Item, Normalization
 
 type Layer = Literal["authored", "normalized"]
 
@@ -56,6 +56,15 @@ def render_markdown(
                 line = _item_line(section.item, item, outline=outline)
                 parts.append(f"{_marker(item.get('block_id'))}\n{line}")
     return "\n\n".join(parts) + "\n"
+
+
+def folded(text: object, rules: Normalization) -> str:
+    """`text` normalized as a block is, with no backticks (the normalizer keeps code spans,
+    and a quote often drops them); "" for a text too long or too deep to be one block's."""
+    try:
+        return normalize_markdown(str(text or ""), rules).replace("`", "")
+    except ValueError:
+        return ""
 
 
 def quotable_texts(declaration: Declaration, stored: StoredContent) -> list[str]:

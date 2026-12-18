@@ -78,7 +78,7 @@ class _SystemReviewRuns:
         and plan, and the integration plan."""
         return {
             doc: (await self._service.document_view(doc)).document
-            for doc in await self._service.review_sources(tdd_id)
+            for doc in await self._service.plan_review.review_sources(tdd_id)
         }
 
     async def refusal(self, tdd_id: UUID) -> str | None:
@@ -102,7 +102,7 @@ class _SystemReviewRuns:
         for doc in docs.values():
             if any(r.state == "running" for r in await self._service.runs_for(doc.id)):
                 return f"A run works on the {_named(doc, docs, names)}; wait for it to finish"
-        status = await self._service.system_review_status(plan.id)
+        status = await self._service.plan_review.system_review_status(plan.id)
         if status.current and status.failed is None:  # after a failed run the button is on
             return "Nothing changed since this review"
         return None
@@ -150,7 +150,7 @@ class _SystemReviewRuns:
         plan = await self._service.integration_plan_of(tdd_id)
         assert plan is not None  # the start rule
         review, integration, ancestors, names = await self._input(tdd_id, plan)
-        sources = await self._service.review_sources(tdd_id)
+        sources = await self._service.plan_review.review_sources(tdd_id)
         docs = await self._documents(tdd_id)
         labels = {doc_id: _named(doc, docs, names) for doc_id, doc in docs.items()}
         others = []
@@ -246,7 +246,7 @@ class _SystemReviewRuns:
         document changed; the store's refusal while another run works on a home document.
         `ChecksFailed` goes back to the agent."""
         try:
-            await self._service.store_system_review(
+            await self._service.plan_review.store_system_review(
                 run.id, findings, agent(), attempts=attempt, usage=usage
             )
         except SourcesChanged:
@@ -303,10 +303,10 @@ class _SystemReviewRuns:
     async def _earlier(self, plan_id: UUID, tdd_id: UUID, labels: Mapping[UUID, str]) -> str:
         """The earlier findings of this review, open and closed, as JSON: the item id (None
         when the item is gone), its document, the note, the state and the owner's reason."""
-        threads = await self._service.system_review_threads(plan_id)
+        threads = await self._service.plan_review.system_review_threads(plan_id)
         if not threads:
             return "There is no earlier finding."
-        homes, _ = await self._service.tdd_item_homes(tdd_id)
+        homes, _ = await self._service.plan_review.tdd_item_homes(tdd_id)
         ids = {home: item for item, home in homes.items()}
         notes = {
             m.thread_id: m.body

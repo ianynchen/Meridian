@@ -60,10 +60,9 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.content import CONTROL_CHARS, review_item_findings
-from meridian.application.authoring.render import quotable_places, quotable_texts
+from meridian.application.authoring.render import folded, quotable_places, quotable_texts
 from meridian.application.authoring.service import (
     AuthoringService,
-    folded,
     listed,
     quoted,
 )

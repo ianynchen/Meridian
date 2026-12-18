@@ -155,7 +155,7 @@ driver and no module. The **architectural test framework is import-linter**
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
 | runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` → `actions.table` → the entries `actions.writing`, `plans`, `design`, `details`, `low_level` (independent of each other) → `actions.rounds` → `actions.content` → `actions.base` |
 | application order | in `meridian.application`: `development` → `tickets`, `assistants` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
-| queue and reads are free of AuthoringService | `authoring.queue` and `authoring.reads` do not import `authoring.service` |
+| the authoring parts are free of AuthoringService | `authoring.content`, `evidence`, `plan_review`, `queue`, `reads`, `research` and `runs` do not import `authoring.service` |
 | development and tickets are free of AuthoringService | `development` and `tickets` do not import `authoring.service` directly; an AST test also refuses the name `AuthoringService` there and keeps each `Protocol` equal to the calls of its package |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
@@ -207,7 +207,7 @@ and one entry in the table (MERIDIAN-214).
 ### The parts of `authoring`
 
 `meridian.application.authoring` has these parts that work on documents (MERIDIAN-197,
-MERIDIAN-212):
+MERIDIAN-212, MERIDIAN-213):
 
 | Part | Has |
 |---|---|
@@ -215,12 +215,21 @@ MERIDIAN-212):
 | `DocumentReads` (`reads.py`) | the reads of documents that more than one part needs; it writes nothing (an AST test) |
 | `WorkQueueService` (`queue.py`) | the work queue: build, view, move, set the tier |
 | `ResearchService` (`research.py`) | the research of a document: its base, its claims, and the skip of it |
-| `AuthoringService` (`service.py`) | the other acts on documents; it inherits from `DocumentReads` |
+| `EvidenceService` (`evidence.py`) | the evidence of a document: its gaps, the cites that code attaches, the evidence checks of a review run |
+| `PlanReviewService` (`plan_review.py`) | the review of all plans of a TDD: what it reads, its result, its status |
+| `RunRecords` (`runs.py`) | the run rows of the documents: start, end, usage, reads |
+| `AuthoringService` (`service.py`) | the other acts on documents; it inherits from `DocumentReads` and `RunRecords` |
 
-The queue and the research service take a `DocumentReads` and do not know
-`AuthoringService`. A new read that more than one part needs goes to `DocumentReads`.
+The queue, the research service, the evidence service, the plan-review service and the run
+records do not know `AuthoringService`; the first four take a `DocumentReads`, and `RunRecords`
+takes only the store (an import contract proves it). The core calls the constructor of each
+base class by name; one more base class needs one more call. A new read that more than one part needs
+goes to `DocumentReads`.
 The core makes the research service and gives it as `service.research`: a caller writes
-`service.research.skip_research(...)`, and `AuthoringService` has no research method.
+`service.research.skip_research(...)`, and `AuthoringService` has no research method. The
+core makes the evidence service and the plan-review service in the same way (`service.evidence`,
+`service.plan_review`). The run methods are different: `AuthoringService` inherits them from
+`RunRecords`, so `service.start_run(...)` stays as it is.
 `submit_draft` uses the function `skipped_claims` of `research.py`; its caller reads the
 item ids that it needs, so the function reads no database.
 

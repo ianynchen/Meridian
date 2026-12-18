@@ -310,3 +310,8 @@ def item_threads(
         )
         pairs.append((thread, message))
     return pairs
+
+
+def agent_finding(code: str, where: str, message: str) -> DocFinding:
+    """A finding on a part of an agent's output, named by `where` ("answered 2")."""
+    return DocFinding(code=code, section=None, item=None, field=None, message=f"{where}: {message}")

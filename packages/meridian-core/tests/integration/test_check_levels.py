@@ -8,8 +8,7 @@ import pytest
 from binnacle_core import Actor
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.authoring import AuthoringService
-from meridian.application.authoring.service import ChecksFailed, RatificationRefused
+from meridian.application.authoring import AuthoringService, ChecksFailed, RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
 from meridian.application.identity import operator

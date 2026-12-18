@@ -75,13 +75,13 @@ async def reviewed_all(
     """A succeeded review of all plans of the integration plan with `findings`; its run id."""
     tdd_id = (await service.document_view(plan_id)).document.parent_id
     assert tdd_id is not None
-    sources = await service.review_sources(tdd_id)
+    sources = await service.plan_review.review_sources(tdd_id)
     run = await service.start_run(
         plan_id, "system-review", sources[plan_id],
         sources={"documents": {str(k): str(v) for k, v in sources.items()},
                  "dependencies": 1, "scenarios": 1},
     )  # fmt: skip
-    await service.store_system_review(run.id, findings, agent(), attempts=1, usage=None)
+    await service.plan_review.store_system_review(run.id, findings, agent(), attempts=1, usage=None)
     return run.id
 
 

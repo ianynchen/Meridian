@@ -3,7 +3,7 @@ no `[evidence: …]` marker is the finding `evidence-required`, one test per row
 
 from docmodel_fixtures import _stored
 
-from meridian.application.authoring.service import OWNER_GATE_CODES
+from meridian.application.authoring.content import OWNER_GATE_CODES
 from meridian.application.docmodel import check_against_parent, check_document, load_declaration
 from meridian.application.docmodel.checks import COMPLETENESS_CODES
 from meridian.domain.docmodel import DocFinding, DocumentContent

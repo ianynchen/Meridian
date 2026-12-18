@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-core"
-version = "0.9.7"
+version = "0.9.8"
 description = "Meridian's library (ARCHITECTURE §6): domain, application, and the store/integrations adapter modules."
 requires-python = ">=3.13"
 dependencies = [
@@ -119,13 +119,16 @@ exhaustive = true
 
 # MERIDIAN-197: the work queue and the shared reads do not know `AuthoringService`.
 [[tool.importlinter.contracts]]
-name = "queue and reads are free of AuthoringService"
+name = "the authoring parts are free of AuthoringService"
 type = "forbidden"
 source_modules = [
   "meridian.application.authoring.content",
+  "meridian.application.authoring.evidence",
+  "meridian.application.authoring.plan_review",
   "meridian.application.authoring.queue",
   "meridian.application.authoring.reads",
   "meridian.application.authoring.research",
+  "meridian.application.authoring.runs",
 ]
 forbidden_modules = ["meridian.application.authoring.service"]
 
