@@ -270,7 +270,7 @@ async def test_the_evidence_rows_stay_linked_to_their_threads_when_gaps_are_adde
 
     assert run.state == "succeeded" and run.usage["complete"]["gaps"] == 1
     bodies = {m.thread_id: m.body for m in await service.thread_messages(doc_id)}
-    [row] = await service.latest_evidence_checks(doc_id)
+    [row] = await service.evidence.latest_evidence_checks(doc_id)
     assert row.result == "finding" and row.thread_id is not None
     assert bodies[row.thread_id] == f"The code did not read {cite}."
     assert len(bodies) == 3

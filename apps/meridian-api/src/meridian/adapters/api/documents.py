@@ -1294,7 +1294,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
                 for k, (d, b) in (await service.ancestor_item_places(document_id)).items()
             },
             parent_notice=await service.parent_notice(document_id),
-            evidence_summary=_evidence_summary(await service.latest_evidence_checks(document_id)),
+            evidence_summary=_evidence_summary(
+                await service.evidence.latest_evidence_checks(document_id)
+            ),
             owner_brief=None
             if (brief := await service.owner_brief(document_id)) is None
             else OwnerBriefOut.model_validate({**brief[1], "revision_seq": brief[0]}),

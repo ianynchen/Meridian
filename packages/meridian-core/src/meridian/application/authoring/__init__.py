@@ -2,6 +2,7 @@
 (spec §7)."""
 
 from meridian.application.authoring.content import ChecksFailed
+from meridian.application.authoring.evidence import EvidenceService
 from meridian.application.authoring.queue import QueueView, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads, DocumentView
 from meridian.application.authoring.render import render_markdown
@@ -44,6 +45,7 @@ __all__ = [
     "Coverage",
     "DocumentReads",
     "DocumentView",
+    "EvidenceService",
     "ProposalPending",
     "QueueView",
     "RatificationRefused",

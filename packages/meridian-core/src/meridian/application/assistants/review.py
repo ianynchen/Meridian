@@ -67,12 +67,11 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.content import item_anchor
-from meridian.application.authoring.render import quotable_places, quotable_texts
+from meridian.application.authoring.render import folded, quotable_places, quotable_texts
 from meridian.application.authoring.service import (
     CALL_MARK,
     NOT_CHECKED,
     AuthoringService,
-    folded,
     quoted,
 )
 from meridian.application.docmodel import (
@@ -734,7 +733,7 @@ class _ClaimsTask(_ReviewTask):
     async def stored(self) -> None:
         run, turn = self.review.run, self.turn
         try:  # after the run succeeded: a failed insert loses only the rows
-            await self.runner._service.insert_evidence_checks(
+            await self.runner._service.evidence.insert_evidence_checks(
                 self.rows(turn.threads[: turn.linked])
             )
         except Exception:
@@ -884,8 +883,8 @@ class _EvidencePart(_ReviewPart):
         review.markers[:] = await runner._markers(
             self._context.stored,
             None if sources is None else sources.reads,
-            await runner._service.verified_evidence(document_id),
-            await runner._service.open_evidence_findings(document_id),
+            await runner._service.evidence.verified_evidence(document_id),
+            await runner._service.evidence.open_evidence_findings(document_id),
         )
         texts = []
         if to_read := _to_read(review.markers):
@@ -1279,7 +1278,7 @@ class _ReviewRuns:
     ) -> None:
         """Attach the cites of review run `run`'s true claims in one revision, and write a
         `verified` row for each, with the hash of its block in that revision (§6)."""
-        revision = await self._service.attach_evidence(
+        revision = await self._service.evidence.attach_evidence(
             run.document_id, run.id, [(b, q, e.raw) for b, q, e in attaches]
         )
         assert revision is not None  # `attaches` is not empty
@@ -1296,7 +1295,7 @@ class _ReviewRuns:
             ]
             return at[0] if at else None
 
-        await self._service.insert_evidence_checks(
+        await self._service.evidence.insert_evidence_checks(
             [
                 EvidenceCheck(
                     id=uuid4(),
@@ -1397,7 +1396,7 @@ class _ReviewRuns:
         ]
         if review.verified:
             review.gaps.clear()
-            review.gaps.update(await self._service.evidence_gaps(run.document_id))
+            review.gaps.update(await self._service.evidence.evidence_gaps(run.document_id))
         plan_parent = (  # a plan's parent: its low-level TDD, or an integration plan's TDD
             self._declaration.document_type(view.document.doc_type).parent
             if view.document.doc_type in EXECUTOR_TYPES
