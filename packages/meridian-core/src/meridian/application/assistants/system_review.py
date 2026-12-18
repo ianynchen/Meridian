@@ -15,7 +15,7 @@ from collections.abc import Coroutine, Mapping, Sequence
 from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
-from meridian.application.assistants.budget import Limits, ReadBudget, fit, size_for
+from meridian.application.assistants.budget import ReadBudget, fit, size_for
 from meridian.application.assistants.engine import AgentSession
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
@@ -25,6 +25,7 @@ from meridian.application.assistants.prompts import (
     system_review_prompt,
 )
 from meridian.application.assistants.sessions import _built, _Sessions, _Sources, _Verb
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import SYSTEM_REVIEW_VERB, AuthoringService, SourcesChanged
 from meridian.application.authoring.render import OUTLINE_CHARS
 from meridian.application.docmodel.integration import integration_work_order_section
@@ -57,16 +58,12 @@ class _SystemReviewRuns:
         service: AuthoringService,
         declaration: Declaration,
         sessions: _Sessions,
-        limits: Mapping[str, Limits],
-        prompt_chars: int | None,
-        read_chars: int | None,
+        settings: RunnerSettings,
     ) -> None:
         self._service = service
         self._declaration = declaration
         self._sessions = sessions
-        self._limits = limits
-        self._prompt_chars = prompt_chars
-        self._read_chars = read_chars
+        self._settings = settings
         self._verb = _built(
             lambda: _Verb(
                 "",  # the first prompt holds the task and its rules
@@ -167,7 +164,14 @@ class _SystemReviewRuns:
             plan.title,
             integration,
             ancestors,
-            ReadBudget(size_for(self._limits, SYSTEM_REVIEW_VERB, "read_chars", self._read_chars)),
+            ReadBudget(
+                size_for(
+                    self._settings.limits,
+                    SYSTEM_REVIEW_VERB,
+                    "read_chars",
+                    self._settings.read_chars,
+                )
+            ),
             others,
         )
         run = await self._service.start_run(
@@ -218,7 +222,7 @@ class _SystemReviewRuns:
             return done
         findings, attempt, usage, first = held[0]
         busy: RunInProgress | None = first
-        cap = limits_for(self._limits, SYSTEM_REVIEW_VERB).time_cap_seconds
+        cap = limits_for(self._settings.limits, SYSTEM_REVIEW_VERB).time_cap_seconds
         try:
             while busy is not None:
                 if cap is not None and loop.time() - start >= cap:
@@ -280,7 +284,12 @@ class _SystemReviewRuns:
                 *((_block(d, names, False), _block(d, names, True)) for d in review.dependencies),
                 (rest, None),
             ],
-            size_for(self._limits, SYSTEM_REVIEW_VERB, "prompt_chars", self._prompt_chars),
+            size_for(
+                self._settings.limits,
+                SYSTEM_REVIEW_VERB,
+                "prompt_chars",
+                self._settings.prompt_chars,
+            ),
         )
         if not fits:  # known issue, as `fit_first`: the run goes on
             logger.warning("run %s: the first prompt is over the budget", run.id)

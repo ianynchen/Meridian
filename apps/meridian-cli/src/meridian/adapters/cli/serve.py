@@ -32,6 +32,7 @@ from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.coordinator import Close, RunCoordinator
 from meridian.application.assistants.engine import AgentEngine, EngineSettings
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.queue import WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
@@ -100,17 +101,19 @@ def build_runner(
         engine,
         config.sources,
         sweep=sweep,
-        web_lookups=config.web_lookups,
-        consistency_pass=config.consistency_pass,
-        rating_pass=config.rating_pass,
-        explain_pass=config.explain_pass,
-        completeness_pass=config.completeness_pass,
-        owner_brief_pass=config.owner_brief_pass,
-        research_skip=config.research_skip,
-        source_refs=config.source_refs,
-        prompt_chars=config.prompt_chars,
-        read_chars=config.read_chars,
-        limits=config.limits,
+        settings=RunnerSettings(
+            web_lookups=config.web_lookups,
+            consistency_pass=config.consistency_pass,
+            rating_pass=config.rating_pass,
+            explain_pass=config.explain_pass,
+            completeness_pass=config.completeness_pass,
+            owner_brief_pass=config.owner_brief_pass,
+            research_skip=config.research_skip,
+            source_refs=config.source_refs,
+            prompt_chars=config.prompt_chars,
+            read_chars=config.read_chars,
+            limits=config.limits,
+        ),
         systems_text=systems.systems_text if systems else None,
     )
     return runner, engine.aclose

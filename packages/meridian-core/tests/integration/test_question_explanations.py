@@ -14,6 +14,7 @@ from test_routing import cited
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 
@@ -30,7 +31,7 @@ async def revised(
     doc_id = await saved_prd(service)
     block = await problem_block(service, doc_id)
     fake = FakeEngine([turn(output(block)), *script])
-    runs = DraftRunner(service, load_declaration(), fake, explain_pass=on)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(explain_pass=on))
     run = await runs.start_revise(doc_id, NOTE)
     await runs.wait_idle()
     return doc_id, fake, await service.get_run(run.id)
@@ -77,7 +78,9 @@ async def test_a_refused_attempt_with_a_question_leaves_no_explain_mark(
     doc_id = await saved_prd(service)
     block = await problem_block(service, doc_id)
     fake = FakeEngine([turn(unknown_block(block)), turn(output(block, review_items=[]))])
-    runs = DraftRunner(service, load_declaration(), fake, explain_pass=True)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(explain_pass=True)
+    )
     run = await runs.start_revise(doc_id, NOTE)
     await runs.wait_idle()
 
@@ -95,7 +98,9 @@ async def test_a_question_on_an_operation_is_explained(
     ask_op = {"kind": "question", "rating": "blocking", "section": "contracts",
               "item": "CON-ACME-01.read_orders", "note": "Page size?", "class": None}  # fmt: skip
     fake = FakeEngine([turn({"suggestions": [], "review_items": [ask_op]}), explained(part(1))])
-    runs = DraftRunner(service, load_declaration(), fake, explain_pass=True)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(explain_pass=True)
+    )
     run = await runs.start_revise(tdd_id, NOTE)
     await runs.wait_idle()
 
@@ -110,7 +115,9 @@ async def designed(
 ) -> tuple[UUID, FakeEngine, Any]:
     tdd_id = await tdd_with_choice(service, store)
     fake = FakeEngine(list(script))
-    runs = DraftRunner(service, load_declaration(), fake, explain_pass=True)
+    runs = DraftRunner(
+        service, load_declaration(), fake, settings=RunnerSettings(explain_pass=True)
+    )
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     return tdd_id, fake, await service.get_run(run.id)

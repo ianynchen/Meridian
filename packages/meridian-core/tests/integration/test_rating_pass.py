@@ -20,6 +20,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.passes import _rate_items
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.docmodel import load_declaration
@@ -64,7 +65,12 @@ async def review_with(
     block, quote = await header(store, doc_id, "open-questions"), await a_quote(store, doc_id)
     await service.request_review(doc_id, operator())
     fake = engine(script[0](block, quote) + script[1:])
-    runs = DraftRunner(service, load_declaration(), fake, rating_pass=on, limits=limits)
+    runs = DraftRunner(
+        service,
+        load_declaration(),
+        fake,
+        settings=RunnerSettings(rating_pass=on, limits=limits or {}),
+    )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
     await chains.wait_idle()

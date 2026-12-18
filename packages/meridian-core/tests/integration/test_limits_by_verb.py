@@ -20,6 +20,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import BUDGET_USED, Limits, ToolLimits
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -44,7 +45,9 @@ async def review_messages(
     await service.request_review(doc_id, operator())
     fake = FakeEngine([reading("app.py", turn(REVIEW))])
     paths = {name: path for name, (path, _) in sources.items()}
-    runs = DraftRunner(service, load_declaration(), fake, paths, limits=limits)
+    runs = DraftRunner(
+        service, load_declaration(), fake, paths, settings=RunnerSettings(limits=limits)
+    )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
     await chains.wait_idle()
@@ -72,7 +75,7 @@ async def answer_reads(
     _, item_id, blocks = await answered(service, store)
     out: list[str] = []
     fake = FakeEngine([reading_items([max(blocks)], EMPTY, out)])
-    runs = DraftRunner(service, load_declaration(), fake, limits=limits)
+    runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(limits=limits))
     await runs.start_answer(item_id)
     await runs.wait_idle()
     return out
@@ -103,7 +106,9 @@ async def test_a_review_refuses_when_a_tool_that_it_needs_is_not_allowed(
     fake = FakeEngine([reading("app.py", turn(REVIEW))])
     paths = {name: path for name, (path, _) in sources.items()}
     limits = {"review": Limits(allowed_tools=frozenset({"read_items"}))}
-    runs = DraftRunner(service, load_declaration(), fake, paths, limits=limits)
+    runs = DraftRunner(
+        service, load_declaration(), fake, paths, settings=RunnerSettings(limits=limits)
+    )
     chains = RunCoordinator(runs)
     run = await chains.start_review(doc_id)
     await chains.wait_idle()
@@ -132,7 +137,10 @@ async def test_a_run_over_its_token_cap_sends_no_repair_turn(service: AuthoringS
         [turn(unknown_block(block), {"output_tokens": 50}), turn(output(block))]  # 50 > 40
     )
     runs = DraftRunner(
-        service, load_declaration(), fake, limits={"revise": Limits(output_tokens=40)}
+        service,
+        load_declaration(),
+        fake,
+        settings=RunnerSettings(limits={"revise": Limits(output_tokens=40)}),
     )
     run = await runs.start_revise(doc_id, "Say who loses orders.")
     await runs.wait_idle()
@@ -147,7 +155,10 @@ async def test_a_good_turn_that_passes_the_cap_is_kept(service: AuthoringService
     block = await problem_block(service, doc_id)
     fake = FakeEngine([turn(output(block), {"input_tokens": 900})])
     runs = DraftRunner(
-        service, load_declaration(), fake, limits={"revise": Limits(input_tokens=100)}
+        service,
+        load_declaration(),
+        fake,
+        settings=RunnerSettings(limits={"revise": Limits(input_tokens=100)}),
     )
     run = await runs.start_revise(doc_id, "Say who loses orders.")
     await runs.wait_idle()
@@ -161,7 +172,10 @@ async def test_the_token_cap_of_another_verb_does_not_stop_a_run(
     block = await problem_block(service, doc_id)
     fake = FakeEngine([turn(unknown_block(block), {"output_tokens": 50}), turn(output(block))])
     runs = DraftRunner(
-        service, load_declaration(), fake, limits={"review": Limits(output_tokens=40)}
+        service,
+        load_declaration(),
+        fake,
+        settings=RunnerSettings(limits={"review": Limits(output_tokens=40)}),
     )
     run = await runs.start_revise(doc_id, "Say who loses orders.")
     await runs.wait_idle()
