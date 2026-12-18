@@ -35,6 +35,7 @@ from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
+from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
@@ -154,9 +155,11 @@ async def first_review_prompt(
         load_declaration(),
         fake,
         {name: path for name, (path, _) in sources.items()},
-        limits={verb: Limits(max_attempts=1) for verb in ("builder", "review")},
-        web_lookups=True,
-        consistency_pass=False,
+        settings=RunnerSettings(
+            limits={verb: Limits(max_attempts=1) for verb in ("builder", "review")},
+            web_lookups=True,
+            consistency_pass=False,
+        ),
     )
     chains = RunCoordinator(runs)
     await chains.start_review(doc_id)
