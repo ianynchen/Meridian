@@ -42,12 +42,12 @@ def finding(rating: str = "blocking") -> ReviewItem:
 async def test_homes_reach_every_document_under_the_tdd(
     service: AuthoringService, meridian_store: MeridianStore, design: Integration
 ) -> None:
-    homes, twice = await service.tdd_item_homes(design.tdd)
+    homes, twice = await service.plan_review.tdd_item_homes(design.tdd)
     cd, block = await item_of(meridian_store, design.low[C2], "CD-")
     assert homes[cd] == (design.low[C2], block)
     assert homes[IWO][0] == design.plan
     assert twice == frozenset()
-    sources = await service.review_sources(design.tdd)
+    sources = await service.plan_review.review_sources(design.tdd)
     assert design.api_plan in sources and design.plan in sources and design.tdd in sources
 
 
@@ -65,7 +65,7 @@ async def test_an_id_two_documents_hold_is_in_the_second_value(
             meridian_store._q("UPDATE {s}.revision SET content = %s WHERE id = %s"),
             (Jsonb(content), revision.id),
         )
-    _, twice = await service.tdd_item_homes(design.tdd)
+    _, twice = await service.plan_review.tdd_item_homes(design.tdd)
     assert twice == {cd}
 
 
@@ -85,8 +85,11 @@ async def test_a_finding_is_stored_on_its_home(
     assert own.origin_document_id is None
     assert (await meridian_store.get_document(design.low[C2])).state == "ratified"  # type: ignore[union-attr]
     assert (await service.get_run(run_id)).state == "succeeded"
-    assert {t.id for t in await service.system_review_threads(design.plan)} == {home.id, own.id}
-    status = await service.system_review_status(design.plan)
+    assert {t.id for t in await service.plan_review.system_review_threads(design.plan)} == {
+        home.id,
+        own.id,
+    }
+    status = await service.plan_review.system_review_status(design.plan)
     assert status.last is not None and status.last.id == run_id
     assert (status.failed, status.current, status.changed) == (None, True, ())
 
@@ -95,7 +98,7 @@ async def test_nothing_is_stored_when_a_source_changed(
     service: AuthoringService, meridian_store: MeridianStore, design: Integration
 ) -> None:
     cd, _ = await item_of(meridian_store, design.low[C2], "CD-")
-    sources = await service.review_sources(design.tdd)
+    sources = await service.plan_review.review_sources(design.tdd)
     run = await service.start_run(
         design.plan, "system-review", sources[design.plan],
         sources={"documents": {str(k): str(v) for k, v in sources.items()},
@@ -103,10 +106,10 @@ async def test_nothing_is_stored_when_a_source_changed(
     )  # fmt: skip
     await edit(service, meridian_store, design.api_plan, "work-orders", 0, title="Serve")
     with pytest.raises(SourcesChanged):
-        await service.store_system_review(
+        await service.plan_review.store_system_review(
             run.id, [(cd, finding())], agent(), attempts=1, usage=None
         )
-    assert await service.system_review_threads(design.plan) == []
+    assert await service.plan_review.system_review_threads(design.plan) == []
     assert (await service.get_run(run.id)).state == "running"
 
 
@@ -119,7 +122,7 @@ async def test_the_gate_holds_the_integration_plan_until_a_current_review(
     await reviewed_all(service, design.plan, [(cd, finding())])
     reasons = (await service.gate(design.plan)).reasons
     assert NOT_REVIEWED not in reasons and STORE_LOW in reasons
-    [thread] = await service.system_review_threads(design.plan)
+    [thread] = await service.plan_review.system_review_threads(design.plan)
     with pytest.raises(ValueError) as refused:
         await service.defer_item(thread.id, "Later.", operator())
     assert str(refused.value) == (
@@ -130,7 +133,7 @@ async def test_the_gate_holds_the_integration_plan_until_a_current_review(
     await edit(service, meridian_store, design.api_plan, "work-orders", 0, title="Serve")
     reasons = (await service.gate(design.plan)).reasons
     assert CHANGED.format("Api plan") in reasons
-    status = await service.system_review_status(design.plan)
+    status = await service.plan_review.system_review_status(design.plan)
     assert (status.current, status.changed) == (False, (design.api_plan,))
 
 
@@ -145,12 +148,12 @@ async def test_a_finding_on_the_tdd_counts_once_and_a_reject_stands(
         "The TDD has 1 open item from this document"
     ]
     asked = len(await service.review_requests(design.tdd))
-    [thread] = await service.system_review_threads(design.plan)
+    [thread] = await service.plan_review.system_review_threads(design.plan)
     await service.reject_item(thread.id, "The TDD is right.", operator())
     assert len(await service.review_requests(design.tdd)) == asked  # no review request
     reasons = (await service.gate(design.plan)).reasons
     assert not [r for r in reasons if "from this document" in r or "review all plans" in r]
-    assert (await service.system_review_status(design.plan)).current
+    assert (await service.plan_review.system_review_status(design.plan)).current
 
 
 async def test_the_integration_plans_own_review_does_not_see_the_findings(
@@ -183,7 +186,7 @@ async def test_an_unknown_or_repeated_id_stores_nothing(
     cd, _ = await item_of(meridian_store, design.low[C2], "CD-")
     if twice:
         await test_an_id_two_documents_hold_is_in_the_second_value(service, meridian_store, design)
-    sources = await service.review_sources(design.tdd)
+    sources = await service.plan_review.review_sources(design.tdd)
     run = await service.start_run(
         design.plan, "system-review", sources[design.plan],
         sources={"documents": {str(k): str(v) for k, v in sources.items()},
@@ -191,9 +194,9 @@ async def test_an_unknown_or_repeated_id_stores_nothing(
     )  # fmt: skip
     item = cd if twice else "CD-ACME9-99"
     with pytest.raises(ChecksFailed) as failed:
-        await service.store_system_review(
+        await service.plan_review.store_system_review(
             run.id, [(item, finding())], agent(), attempts=1, usage=None
         )
     assert [f.code for f in failed.value.findings] == ["review-anchor-unresolved"]
-    assert await service.system_review_threads(design.plan) == []
+    assert await service.plan_review.system_review_threads(design.plan) == []
     assert (await service.get_run(run.id)).state == "running"

@@ -793,7 +793,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
 
     async def system_review_out(view: _ComponentView, integration: DocumentRow) -> SystemReviewOut:
         """The integration plan's review of all plans, its findings with their homes."""
-        status = await service.system_review_status(integration.id)
+        status = await service.plan_review.system_review_status(integration.id)
         runs = await service.runs_for(integration.id)
         running = any(r.is_a("system-review") and r.state == "running" for r in runs)
         component = {doc.id: c for c, pair in view.rows.items() for doc in pair if doc is not None}
@@ -806,7 +806,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         gating = {r.id for r in deps.declaration.ratings if r.ratification != "none"}
         open_: list[PlanFindingOut] = []
         closed: list[PlanFindingOut] = []
-        for thread in await service.system_review_threads(integration.id):
+        for thread in await service.plan_review.system_review_threads(integration.id):
             home = (await service.document_view(thread.document_id)).document
             latest = (await service.document_view(home.id)).latest_revision
             entries = [] if latest is None else StoredContent.model_validate(latest.content).structured.values()  # fmt: skip

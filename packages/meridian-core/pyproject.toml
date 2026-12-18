@@ -124,6 +124,7 @@ type = "forbidden"
 source_modules = [
   "meridian.application.authoring.content",
   "meridian.application.authoring.evidence",
+  "meridian.application.authoring.plan_review",
   "meridian.application.authoring.queue",
   "meridian.application.authoring.reads",
   "meridian.application.authoring.research",

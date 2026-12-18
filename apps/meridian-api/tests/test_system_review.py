@@ -27,7 +27,7 @@ async def review(deps: AppDeps, plan: str, *found: tuple[str, ReviewItem]) -> UU
     """A succeeded review of all plans with `found`; returns its run."""
     tdd = (await deps.service.document_view(UUID(plan))).document.parent_id
     assert tdd is not None
-    sources = await deps.service.review_sources(tdd)
+    sources = await deps.service.plan_review.review_sources(tdd)
     read = {
         "documents": {str(k): str(v) for k, v in sources.items()},
         "dependencies": 1,
@@ -36,7 +36,9 @@ async def review(deps: AppDeps, plan: str, *found: tuple[str, ReviewItem]) -> UU
     run = await deps.service.start_run(
         UUID(plan), "system-review", sources[UUID(plan)], sources=read
     )
-    await deps.service.store_system_review(run.id, list(found), agent(), attempts=1, usage=None)
+    await deps.service.plan_review.store_system_review(
+        run.id, list(found), agent(), attempts=1, usage=None
+    )
     return run.id
 
 
@@ -99,7 +101,7 @@ async def test_a_review_with_findings_is_done_then_out_of_date(
     refused = await client.post(f"/documents/{p.tdd}/system-review")
     assert (refused.status_code, refused.json()["detail"]) == (400, "Nothing changed since this review")  # fmt: skip
     # a closed finding moves to `closed` with its reason
-    thread = next(t for t in await deps.service.system_review_threads(UUID(plan)) if t.document_id == UUID(plan))  # fmt: skip
+    thread = next(t for t in await deps.service.plan_review.system_review_threads(UUID(plan)) if t.document_id == UUID(plan))  # fmt: skip
     await deps.service.reject_item(thread.id, "Not a problem.", deps.operator)
     shown = await system(client, p.tdd)
     assert [(f["item"], f["state"], f["reason"]) for f in shown["closed"]] == [(iwo, "rejected", "Not a problem.")]  # fmt: skip
@@ -118,7 +120,7 @@ async def test_a_failed_run_shows_its_reason_above_the_last_review(
     p = await project(client, engine, deps)
     plan = await written(deps, p)
     await reviewed_all(deps, plan)
-    failed = await deps.service.start_run(UUID(plan), "system-review", (await deps.service.review_sources(UUID(p.tdd)))[UUID(plan)], sources={"documents": {}, "dependencies": 0, "scenarios": 0})  # fmt: skip
+    failed = await deps.service.start_run(UUID(plan), "system-review", (await deps.service.plan_review.review_sources(UUID(p.tdd)))[UUID(plan)], sources={"documents": {}, "dependencies": 0, "scenarios": 0})  # fmt: skip
     await deps.service.fail_run(failed.id, "The agent stopped.", 1, None)
     shown = await system(client, p.tdd)
     assert (shown["state"], shown["failed_reason"], shown["reviewed_at"] is not None) == ("failed", "The agent stopped.", True)  # fmt: skip

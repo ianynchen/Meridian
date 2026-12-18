@@ -89,7 +89,7 @@ async def reviewed_all(deps: AppDeps, plan: str) -> None:
     a current one (MERIDIAN-132)."""
     tdd = (await deps.service.document_view(UUID(plan))).document.parent_id
     assert tdd is not None
-    sources = await deps.service.review_sources(tdd)
+    sources = await deps.service.plan_review.review_sources(tdd)
     read = {
         "documents": {str(k): str(v) for k, v in sources.items()},
         "dependencies": 0,
@@ -98,7 +98,7 @@ async def reviewed_all(deps: AppDeps, plan: str) -> None:
     run = await deps.service.start_run(
         UUID(plan), "system-review", sources[UUID(plan)], sources=read
     )
-    await deps.service.store_system_review(run.id, [], agent(), attempts=1, usage=None)
+    await deps.service.plan_review.store_system_review(run.id, [], agent(), attempts=1, usage=None)
 
 
 async def written(deps: AppDeps, p: Project, plan: str | None = None) -> str:

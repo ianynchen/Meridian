@@ -3,6 +3,12 @@
 
 from meridian.application.authoring.content import ChecksFailed
 from meridian.application.authoring.evidence import EvidenceService
+from meridian.application.authoring.plan_review import (
+    SYSTEM_REVIEW_VERB,
+    PlanReviewService,
+    SourcesChanged,
+    SystemReviewStatus,
+)
 from meridian.application.authoring.queue import QueueView, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads, DocumentView
 from meridian.application.authoring.render import render_markdown
@@ -18,14 +24,11 @@ from meridian.application.authoring.research import (
 from meridian.application.authoring.service import (
     CALLS_CLASS,
     FIX_VERB,
-    SYSTEM_REVIEW_VERB,
     AuthoringService,
     BlockEdit,
     Coverage,
     RatificationRefused,
-    SourcesChanged,
     SuggestionView,
-    SystemReviewStatus,
     can_defer,
     detail_sections,
     parent_covers,
@@ -46,6 +49,7 @@ __all__ = [
     "DocumentReads",
     "DocumentView",
     "EvidenceService",
+    "PlanReviewService",
     "ProposalPending",
     "QueueView",
     "RatificationRefused",

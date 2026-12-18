@@ -21,6 +21,7 @@ from meridian.application.authoring.content import (
     CONTROL_CHARS,
     OWNER_GATE_CODES,
     ChecksFailed,
+    agent_finding,
     amendment,
     ancestor_component_names,
     checks,
@@ -37,6 +38,10 @@ from meridian.application.authoring.content import (
     stored_severity,
 )
 from meridian.application.authoring.evidence import EvidenceService
+from meridian.application.authoring.plan_review import (
+    PlanReviewService,
+    from_system_review,
+)
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.render import (
     folded,
@@ -151,8 +156,6 @@ _STREAMS = {
 #: The verb of the run that fixes the blocking findings of a plan review (plan §5.5). The
 #: engine applies its suggestion (`AuthoringService.apply_fix`).
 FIX_VERB = "plan-fix"
-#: The verb of the review of all plans of a TDD, run on its integration plan (MERIDIAN-132).
-SYSTEM_REVIEW_VERB = "system-review"
 
 # The gap report every extraction raises on the features section (FR-1.14d).
 _GAP_REPORT = (
@@ -248,11 +251,6 @@ NOT_CHECKED: Final = (
 )
 
 
-class SourcesChanged(Exception):
-    """A document that the review of all plans read has a newer revision now; nothing was
-    stored (MERIDIAN-132, "The run")."""
-
-
 class RatificationRefused(Exception):
     """The ratification gate refused; nothing was recorded. `reason` says why."""
 
@@ -299,18 +297,6 @@ class ParentStatus:
     parent_id: UUID
     latest_seq: int
     ratified: bool
-
-
-@dataclass(frozen=True)
-class SystemReviewStatus:
-    """The review of all plans of an integration plan (MERIDIAN-132): `last` is the latest
-    succeeded run, `failed` a failed run newer than it, `current` whether `last` read the
-    revisions that are the latest now, `changed` the documents whose revision differs."""
-
-    last: RunRow | None
-    failed: RunRow | None
-    current: bool
-    changed: tuple[UUID, ...]
 
 
 class BlockEdit(BaseModel):
@@ -369,6 +355,7 @@ class AuthoringService(DocumentReads):
         self._declaration = declaration
         self.research = ResearchService(self, store, declaration)
         self.evidence = EvidenceService(self, store, declaration)
+        self.plan_review = PlanReviewService(self, store, declaration)
         self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
         self._system_repos: SystemRepos | None = None
         self._is_run: Callable[[str], bool] | None = None
@@ -1550,7 +1537,7 @@ class AuthoringService(DocumentReads):
         findings: list[DocFinding] = []
 
         def problem(code: str, where: str, message: str) -> None:
-            findings.append(_finding(code, where, message))
+            findings.append(agent_finding(code, where, message))
 
         def message(thread: ThreadRow, body: str) -> NewThreadMessage:
             return NewThreadMessage(uuid4(), thread.id, body, author.as_str())
@@ -1711,118 +1698,6 @@ class AuthoringService(DocumentReads):
                         found.setdefault(t.id, t)
         return list(found.values())
 
-    async def tdd_item_homes(
-        self, tdd_id: UUID
-    ) -> tuple[dict[str, tuple[UUID, UUID]], frozenset[str]]:
-        """Each item id of the latest revisions of the TDD, its low-level TDDs, their plans
-        and its integration plan, mapped to (its document id, its block id); and the ids
-        that two of these items hold (the first keeps the map). Raises `DocumentNotFound`."""
-        return _homes(await self.tdd_latest(tdd_id))
-
-    async def review_sources(self, tdd_id: UUID) -> dict[UUID, UUID]:
-        """Document id -> latest revision id of the documents `tdd_item_homes` reads: what a
-        review of all plans reads now. Raises `DocumentNotFound`."""
-        return {doc: latest.id for doc, latest in (await self.tdd_latest(tdd_id)).items()}
-
-    async def system_review_status(self, integration_plan_id: UUID) -> SystemReviewStatus:
-        """The integration plan's review of all plans (MERIDIAN-132, "The gate"): the latest
-        succeeded run, a failed run newer than it, and the documents whose latest revision is
-        not the one that run read. Raises `DocumentNotFound`."""
-        plan = await self.document(integration_plan_id)
-        runs = [r for r in await self._store.runs_for(plan.id) if r.is_a(SYSTEM_REVIEW_VERB)]
-        last = next((r for r in runs if r.state == "succeeded"), None)
-        newer = runs[: runs.index(last)] if last is not None else runs
-        failed = next((r for r in newer if r.state == "failed"), None)
-        if last is None or plan.parent_id is None:
-            return SystemReviewStatus(last, failed, False, ())
-        read = (last.sources or {}).get("documents")
-        assert isinstance(read, dict)  # a system-review run stores its sources at its start
-        changed = tuple(
-            doc
-            for doc, revision in (await self.review_sources(plan.parent_id)).items()
-            if read.get(str(doc)) != str(revision)
-        )
-        return SystemReviewStatus(last, failed, not changed, changed)
-
-    async def store_system_review(
-        self,
-        run_id: UUID,
-        findings: Sequence[tuple[str, ReviewItem]],
-        author: Actor,
-        *,
-        attempts: int,
-        usage: dict[str, object] | None,
-    ) -> list[ThreadRow]:
-        """The review of all plans' result (MERIDIAN-132, "The findings"): each finding, by
-        its item id, as a thread on the item's home document at that item, checked at the
-        item level there, with the integration plan as its origin (none on the integration
-        plan itself) and `anchor_meta` naming the review and the run; the home keeps its
-        state. The threads and the run marked succeeded land in one transaction. Raises
-        `SourcesChanged` when a document read has a newer revision, `ChecksFailed` (an id
-        that no document or two documents hold, `review-anchor-unresolved`; a failed item
-        check) -- nothing stored, the run stays running -- and `RunInProgress` while another
-        run works on a home document, `LookupError` (unknown run)."""
-        run = await self._store.get_run(run_id)
-        plan = await self.document(run.document_id)
-        assert plan.parent_id is not None  # an integration plan's parent is its TDD
-        latest = await self.tdd_latest(plan.parent_id)
-        read = (run.sources or {}).get("documents")
-        if {str(doc): str(revision.id) for doc, revision in latest.items()} != read:
-            raise SourcesChanged("A document changed while the review ran")
-        homes, twice = _homes(latest)
-        problems = [
-            _finding(
-                "review-anchor-unresolved",
-                "item",
-                f"two documents hold item {item}"
-                if item in twice
-                else f"no document has item {item}",
-            )
-            for item, _ in findings
-            if item not in homes or item in twice
-        ]
-        meta = {"raised_by": SYSTEM_REVIEW_VERB, "run": str(run_id)}
-        pairs = []
-        for item, finding in findings if not problems else ():
-            home = homes[item][0]
-            content = StoredContent.model_validate(latest[home].content)
-            section = next(s for s, entries in content.structured.items()
-                           if any(str(e.get("id")) == item for e in entries))  # fmt: skip
-            anchored = finding.model_copy(
-                update={"section": section, "item": item, "parent_item": None}
-            )
-            try:
-                [(thread, message)] = item_threads(
-                    self._declaration, home, content, [anchored], author, revision=latest[home]
-                )
-            except ChecksFailed as failed:
-                problems += failed.findings
-                continue
-            origin = None if home == plan.id else plan.id
-            pairs.append((replace(thread, origin_document_id=origin, anchor_meta=meta), message))
-        if problems:
-            raise ChecksFailed(problems)
-        return await self._store.insert_threads(
-            [t for t, _ in pairs],
-            [m for _, m in pairs],
-            run_id,
-            succeed_on=plan.id,
-            attempts=attempts,
-            usage=usage,
-        )
-
-    async def system_review_threads(self, integration_plan_id: UUID) -> list[ThreadRow]:
-        """Every item, open or closed, that a review of all plans raised on the TDD of the
-        integration plan or a document under it. Raises `DocumentNotFound`."""
-        plan = await self.document(integration_plan_id)
-        assert plan.parent_id is not None  # an integration plan's parent is its TDD
-        return [
-            t
-            for doc in await self.tdd_documents(plan.parent_id)
-            for t in await self._store.threads(doc.id)
-            if _from_system_review(t)
-        ]
-
     async def _named(self, doc: DocumentRow, names: Mapping[str, str]) -> str:
         """The document as "<component name> <type>" for a low-level TDD or a plan whose
         component has a name in `names`, else as its type's name."""
@@ -1834,7 +1709,7 @@ class AuthoringService(DocumentReads):
 
     async def _review_reasons(self, plan: DocumentRow, names: Mapping[str, str]) -> list[str]:
         """The integration plan's gate reason while its review of all plans is not current."""
-        status = await self.system_review_status(plan.id)
+        status = await self.plan_review.system_review_status(plan.id)
         if status.last is None:
             return ["The plans are not reviewed together: review all plans"]
         if status.current:
@@ -1853,7 +1728,7 @@ class AuthoringService(DocumentReads):
             t
             for home in homes
             for t in await self._store.open_threads(home)
-            if t.origin_document_id == document_id and not _from_system_review(t)
+            if t.origin_document_id == document_id and not from_system_review(t)
         ]
 
     async def _ancestor_latest(self, doc: DocumentRow) -> dict[UUID, RevisionRow]:
@@ -2648,7 +2523,7 @@ class AuthoringService(DocumentReads):
         if doc.parent_id is None:
             raise ChecksFailed(
                 [
-                    _finding(
+                    agent_finding(
                         "review-anchor-unresolved",
                         "parent_item",
                         f"a {type_name(doc.doc_type)} has no parent; give no parent_item",
@@ -2662,7 +2537,7 @@ class AuthoringService(DocumentReads):
         if missing:
             raise ChecksFailed(
                 [
-                    _finding(
+                    agent_finding(
                         "review-anchor-unresolved",
                         "parent_item",
                         f"no ancestor's latest revision has item {i.parent_item}",
@@ -3000,7 +2875,7 @@ class AuthoringService(DocumentReads):
         # from which ratings gate (the declaration's ratification effects).
         # A review of the home reads only it and the documents above it, so it would judge a
         # rejected finding of the review of all plans without the other components (MERIDIAN-132).
-        final = state == "rejected" and _from_system_review(thread)
+        final = state == "rejected" and from_system_review(thread)
         if thread.severity == "blocking" and latest is not None and not final:
             reason_ = "rejection" if state == "rejected" else "deferral"
             review = NewReviewRequest(uuid4(), thread.document_id, latest.id, reason_, thread.id)
@@ -3152,31 +3027,6 @@ def can_defer(doc_type: str, severity: str | None, *, routed: bool = False) -> b
     return not (severity == "blocking" and (routed or doc_type == "low-level-tdd"))
 
 
-def _from_system_review(thread: ThreadRow) -> bool:
-    """Whether a review of all plans raised the item (its `anchor_meta`)."""
-    meta = thread.anchor_meta
-    return isinstance(meta, dict) and meta.get("raised_by") == SYSTEM_REVIEW_VERB
-
-
-def _homes(
-    latest: Mapping[UUID, RevisionRow],
-) -> tuple[dict[str, tuple[UUID, UUID]], frozenset[str]]:
-    """Each item id of the revisions, mapped to (its document id, its block id), the first
-    holder kept; and the ids that two items hold."""
-    homes: dict[str, tuple[UUID, UUID]] = {}
-    twice: set[str] = set()
-    for doc, revision in latest.items():
-        for entries in StoredContent.model_validate(revision.content).structured.values():
-            for entry in entries:
-                if (item := entry.get("id")) is None:
-                    continue
-                if str(item) in homes:
-                    twice.add(str(item))
-                else:
-                    homes[str(item)] = (doc, UUID(str(entry["block_id"])))
-    return homes, frozenset(twice)
-
-
 def _item_at(content: StoredContent, block_id: str) -> tuple[str | None, str]:
     """(section, item id) of the structured item with block `block_id`, else (None, "")."""
     for section, entries in content.structured.items():
@@ -3287,9 +3137,11 @@ def _reply_messages(
     problems: list[DocFinding] = []
     for n, r in enumerate(replies, 1):
         if (thread := threads.get(r.item)) is None:
-            problems.append(_finding("review-target-unknown", f"reply {n}", f"no item {r.item!r}"))
+            problems.append(
+                agent_finding("review-target-unknown", f"reply {n}", f"no item {r.item!r}")
+            )
         elif (bad := _text_problem(r.body)) is not None:
-            problems.append(_finding(bad[0], f"reply {n}", f"the body {bad[1]}"))
+            problems.append(agent_finding(bad[0], f"reply {n}", f"the body {bad[1]}"))
         else:
             messages.append(NewThreadMessage(uuid4(), thread.id, r.body, author.as_str()))
     return messages, problems
@@ -3314,24 +3166,26 @@ def _answered_closes(
         where = f"answered {n}"
         thread = threads.get(a.item)
         if thread is None:
-            problems.append(_finding("review-target-unknown", where, f"no item {a.item!r}"))
+            problems.append(agent_finding("review-target-unknown", where, f"no item {a.item!r}"))
         elif thread.kind == "comment":
             problems.append(
-                _finding("review-target-illegal", where, "a comment is closed by the operator")
+                agent_finding("review-target-illegal", where, "a comment is closed by the operator")
             )
         elif thread.class_ == CALLS_CLASS:
             problems.append(
-                _finding(
+                agent_finding(
                     "review-target-illegal",
                     where,
                     "only the owner closes The agent's calls, with Accept",
                 )
             )
         elif thread.state != "open" or any(c.thread_id == thread.id for c in closes):
-            problems.append(_finding("review-target-illegal", where, f"item {a.item} is not open"))
+            problems.append(
+                agent_finding("review-target-illegal", where, f"item {a.item} is not open")
+            )
         elif not quoted(a.quote, texts, decl.normalization):
             problems.append(
-                _finding(
+                agent_finding(
                     "review-quote-missing",
                     where,
                     f"the quote {a.quote!r} does not occur in the document",
@@ -3342,11 +3196,6 @@ def _answered_closes(
                 ThreadClose(thread.id, "answered", f"Answered by: “{a.quote}”", latest.id)
             )
     return closes, problems
-
-
-def _finding(code: str, where: str, message: str) -> DocFinding:
-    """A finding on a part of an agent's output, named by `where` ("answered 2")."""
-    return DocFinding(code=code, section=None, item=None, field=None, message=f"{where}: {message}")
 
 
 def _text_problem(text: str) -> tuple[str, str] | None:
