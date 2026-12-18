@@ -125,6 +125,7 @@ source_modules = [
   "meridian.application.authoring.content",
   "meridian.application.authoring.queue",
   "meridian.application.authoring.reads",
+  "meridian.application.authoring.research",
 ]
 forbidden_modules = ["meridian.application.authoring.service"]
 

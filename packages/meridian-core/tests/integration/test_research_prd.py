@@ -125,15 +125,17 @@ async def test_the_owner_skips_the_research_of_a_new_prd(
 ) -> None:
     doc_id = await new_prd(service)
     with pytest.raises(ValueError, match="human"):
-        await service.skip_research(doc_id, "No time.", engine_actor())
-    assert await service.skip_research(doc_id, "A small internal tool.", operator()) is None
+        await service.research.skip_research(doc_id, "No time.", engine_actor())
+    assert (
+        await service.research.skip_research(doc_id, "A small internal tool.", operator()) is None
+    )
 
     # no revision: the skip is a research run, and the first draft carries it
     view = await service.document_view(doc_id)
     assert view.latest_revision is None
     [skip] = await service.runs_for(doc_id)
     assert (skip.verb, skip.state) == ("research", "succeeded")
-    assert await service.creation_skip(doc_id) == ("A small internal tool.", operator())
+    assert await service.research.creation_skip(doc_id) == ("A small internal tool.", operator())
     runs = runner(service, prd_research(**{"": [good(), good()]}))
     draft = await runs.start_prd_draft(doc_id)
     await runs.wait_idle()
@@ -180,8 +182,8 @@ async def test_the_rule_skips_every_subject_of_a_new_prd_and_the_draft_carries_i
         "existing": "No source was chosen.",
     }
     with pytest.raises(ValueError, match="a skip needs a reason"):
-        await service.skip_by_rule(doc_id, {"features": " "})
-    assert await service.skip_by_rule(doc_id, reasons) is None
+        await service.research.skip_by_rule(doc_id, {"features": " "})
+    assert await service.research.skip_by_rule(doc_id, reasons) is None
 
     # no revision: the skip is a research run by the engine, and the first draft carries it
     assert (await service.document_view(doc_id)).latest_revision is None
@@ -190,9 +192,9 @@ async def test_the_rule_skips_every_subject_of_a_new_prd_and_the_draft_carries_i
     assert (skip.usage or {})["result"] == (
         "Research skipped by the rule: features, domain, pitfalls, existing."
     )
-    assert await service.creation_skip(doc_id) == (reasons, engine_actor())
+    assert await service.research.creation_skip(doc_id) == (reasons, engine_actor())
     with pytest.raises(ValueError, match="nothing is left to skip"):
-        await service.skip_research(doc_id, "Again.", operator())
+        await service.research.skip_research(doc_id, "Again.", operator())
     runs = runner(service, prd_research())
     draft = await runs.start_prd_draft(doc_id)
     await runs.wait_idle()
@@ -329,9 +331,9 @@ async def test_with_web_access_off_and_no_source_no_research_is_possible(
     assert [r.verb for r in await service.runs_for(doc_id)] == ["research"]
     with pytest.raises(ValueError, match="^Run the research or skip it first"):
         await runs.start_prd_draft(doc_id)
-    await service.skip_research(doc_id, "No web here.", operator())
+    await service.research.skip_research(doc_id, "No web here.", operator())
     with pytest.raises(ValueError, match="nothing is left to skip"):
-        await service.skip_research(doc_id, "Again.", operator())
+        await service.research.skip_research(doc_id, "Again.", operator())
     await runs.start_prd_draft(doc_id)
     await runs.wait_idle()
 

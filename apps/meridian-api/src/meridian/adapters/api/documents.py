@@ -562,7 +562,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             actor=deps.operator,
         )
         if body.skip_research is not None:  # the owner's skip: each first draft carries it
-            await service.skip_research(doc.id, body.skip_research, deps.operator)
+            await service.research.skip_research(doc.id, body.skip_research, deps.operator)
             async with deps.coordinator.use() as runner:
                 run = await runner.start_prd_draft(doc.id)
         else:
@@ -1157,7 +1157,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         # a first draft is possible while the document holds at most its research (a PRD,
         # research.md §16); the owner's skip before any revision is a run (`creation_skip`)
         first = live is None and (stored is None or only_research(stored))
-        skipped = rev is None and await service.creation_skip(document_id) is not None
+        skipped = rev is None and await service.research.creation_skip(document_id) is not None
         # the options, or a PRD's first draft, wait for the research or the owner's skip
         # (research.md §4.5, §16); only a document whose next step is open waits
         research_wait = (
@@ -1301,7 +1301,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             # only the `assisted` mode asks the owner: an older check is no dialog (ask)
             research_check=None
             if deps.coordinator.runner.research_skip != "assisted"
-            or (check := await service.research_check(document_id)) is None
+            or (check := await service.research.research_check(document_id)) is None
             else ResearchCheckOut.model_validate(check, from_attributes=True),
             needs=await plan_needs(doc) if doc.doc_type == "plan" else None,
             integration=None
@@ -1413,7 +1413,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Skip the research of each subject that has none, with the owner's reason",
     )
     async def skip_research(document_id: UUID, body: ReasonIn) -> Response:
-        await service.skip_research(document_id, body.reason, deps.operator)
+        await service.research.skip_research(document_id, body.reason, deps.operator)
         return Response(status_code=204)
 
     @router.post(

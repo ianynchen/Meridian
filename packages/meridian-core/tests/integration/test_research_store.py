@@ -44,7 +44,7 @@ async def stored(
     latest = (await service.document_view(doc_id)).latest_revision
     assert latest is not None
     run = await service.start_run(doc_id, "research", latest.id)
-    await service.store_research(doc_id, run.id, claims, subjects)
+    await service.research.store_research(doc_id, run.id, claims, subjects)
     await service.succeed_run(run.id, doc_id, 1, {})
 
 
@@ -106,7 +106,7 @@ async def test_no_hand_changes_a_claim_and_a_claim_is_stored_only_in_its_run(
     # only the research run of the document stores a claim, and only while it runs
     (ended,) = await service.runs_for(doc_id)
     with pytest.raises(ValueError, match="is not a running research run"):
-        await service.store_research(doc_id, ended.id, [PUSH], ["libraries"])
+        await service.research.store_research(doc_id, ended.id, [PUSH], ["libraries"])
     assert await research(service, doc_id) == [claim]
 
 

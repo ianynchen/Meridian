@@ -91,7 +91,7 @@ async def test_assisted_starts_the_check_at_the_prd_and_the_tdd(
     assert started.status_code == 201, started.text
     assert started.json()["running_run"]["verb"] == "research-skip"
     await settle(deps)
-    found = await deps.service.research_check(UUID(started.json()["id"]))
+    found = await deps.service.research.research_check(UUID(started.json()["id"]))
     assert found is not None and found.state == "succeeded"
 
 
@@ -179,7 +179,7 @@ async def test_ask_mode_detail_has_no_check(
         queue=deps.queue,
     )
     tdd_id = await checked_tdd(client, engine, deps)
-    assert await deps.service.research_check(UUID(tdd_id)) is not None
+    assert await deps.service.research.research_check(UUID(tdd_id)) is not None
 
     transport = httpx.ASGITransport(app=make_app(ask))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:

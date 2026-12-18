@@ -70,7 +70,7 @@ async def options_run(
 ) -> tuple[FakeEngine, object]:
     fake = FakeEngine(list(script))
     runs = DraftRunner(service, load_declaration(), fake)
-    await service.skip_research(doc_id, "Not what this test checks.", operator())
+    await service.research.skip_research(doc_id, "Not what this test checks.", operator())
     run = await runs.start_options(doc_id)
     await runs.wait_idle()
     return fake, await service.get_run(run.id)
@@ -204,7 +204,7 @@ async def test_an_open_question_with_its_question_item_needs_no_repair(
 
 async def test_an_options_run_gets_no_web(service: AuthoringService, meridian_store: MeridianStore):
     doc_id = await tdd(service, meridian_store)
-    await service.skip_research(doc_id, "Not what this test checks.", operator())
+    await service.research.skip_research(doc_id, "Not what this test checks.", operator())
     fake = FakeEngine([THREE], caps=GATED)
     runs = DraftRunner(service, load_declaration(), fake, settings=RunnerSettings(web_lookups=True))
     await runs.start_options(doc_id)

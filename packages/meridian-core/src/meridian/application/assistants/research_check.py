@@ -138,7 +138,7 @@ class _ResearchChecks:
             view = await self._service.document_view(run.document_id)
             doc = view.document
             # a PRD before its draft has no revision: the check reads its brief
-            stored = self._service.research_base(doc, view.latest_revision)
+            stored = self._service.research.research_base(doc, view.latest_revision)
             document = render_markdown(self._declaration, doc.title, stored)
             if only_research(stored) and (doc.brief_problem or doc.brief_proposal):
                 document += "\n\n" + research_brief_part(
@@ -235,7 +235,7 @@ class _ResearchChecks:
                     assert isinstance(given, list)  # `check_verdicts` passed
                     skips = {v["subject"]: v["reason"] for v in given if v["verdict"] == "skip"}
                     try:  # the rule stores these reasons: a bad one fails here, in the repair turn
-                        await self._service.skip_reasons(document_id, skips)
+                        await self._service.research.skip_reasons(document_id, skips)
                     except ValueError as exc:
                         problems = [f"a skip reason is refused: {exc}"]
                         reason = "; ".join(problems)

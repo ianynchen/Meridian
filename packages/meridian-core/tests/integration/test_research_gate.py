@@ -51,11 +51,11 @@ async def test_the_owner_skips_the_research_with_a_reason(
     doc_id = await tdd(service, meridian_store)
     await researched(service, doc_id)
     with pytest.raises(ValueError, match="human"):
-        await service.skip_research(doc_id, "No time.", agent())
+        await service.research.skip_research(doc_id, "No time.", agent())
     with pytest.raises(ValueError, match="reason"):
-        await service.skip_research(doc_id, " ", operator())
+        await service.research.skip_research(doc_id, " ", operator())
 
-    await service.skip_research(doc_id, "The team knows this stack.", operator())
+    await service.research.skip_research(doc_id, "The team knows this stack.", operator())
 
     claims = await research(service, doc_id)
     # a subject with claims keeps them; each other subject gets one `skipped` claim
@@ -74,7 +74,7 @@ async def test_the_owner_skips_the_research_with_a_reason(
         view.latest_revision.note == "Research skipped: existing, decisions, architecture, pitfalls"
     )
     with pytest.raises(ValueError, match="^Each subject has research or a skip"):
-        await service.skip_research(doc_id, "Again.", operator())
+        await service.research.skip_research(doc_id, "Again.", operator())
 
 
 async def test_options_wait_for_each_blocking_research_question(
@@ -100,7 +100,7 @@ async def test_a_decision_cannot_rest_on_a_claim_that_states_no_fact(
 ) -> None:
     doc_id = await tdd(service, meridian_store)
     await researched(service, doc_id)
-    await service.skip_research(doc_id, "Known stack.", operator())
+    await service.research.skip_research(doc_id, "Known stack.", operator())
     cited, skipped = (await research(service, doc_id))[:2]
     view = await service.document_view(doc_id)
     assert view.latest_revision is not None
@@ -152,14 +152,14 @@ async def test_research_and_a_skip_never_touch_a_ratified_document_or_a_prd(
     with pytest.raises(ValueError, match=ratified):
         await runs.start_research(decided, [], ["libraries"])
     with pytest.raises(ValueError, match=ratified):
-        await service.skip_research(decided, "Too late.", operator())
+        await service.research.skip_research(decided, "Too late.", operator())
     frd = (await service.document_view(decided)).document.parent_id
     assert frd is not None
     prd = (await service.document_view(frd)).document.parent_id
     assert prd is not None
     # a ratified PRD takes no research either (research.md §12 item 7)
     with pytest.raises(ValueError, match=ratified):
-        await service.skip_research(prd, "No research for a PRD.", operator())
+        await service.research.skip_research(prd, "No research for a PRD.", operator())
     assert (await service.document_view(decided)).document.state == "ratified"
 
 
@@ -168,7 +168,7 @@ async def test_a_skip_reason_that_names_an_unknown_id_is_refused_clearly(
 ) -> None:
     doc_id = await tdd(service, meridian_store)
     with pytest.raises(ValueError, match="^the reason names an id of no item"):
-        await service.skip_research(doc_id, "As DD-ACME-77 says.", operator())
+        await service.research.skip_research(doc_id, "As DD-ACME-77 says.", operator())
 
 
 async def test_an_advisory_research_question_does_not_hold_the_options(

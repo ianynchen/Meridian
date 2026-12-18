@@ -5,26 +5,29 @@ from meridian.application.authoring.content import ChecksFailed
 from meridian.application.authoring.queue import QueueView, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads, DocumentView
 from meridian.application.authoring.render import render_markdown
-from meridian.application.authoring.service import (
-    CALLS_CLASS,
-    FIX_VERB,
+from meridian.application.authoring.research import (
     RESEARCH_SECTION,
     RESEARCH_SKIP_VERB,
     RESEARCH_VERB,
+    ResearchCheck,
+    ResearchService,
+    only_research,
+    research_refusal,
+)
+from meridian.application.authoring.service import (
+    CALLS_CLASS,
+    FIX_VERB,
     SYSTEM_REVIEW_VERB,
     AuthoringService,
     BlockEdit,
     Coverage,
     RatificationRefused,
-    ResearchCheck,
     SourcesChanged,
     SuggestionView,
     SystemReviewStatus,
     can_defer,
     detail_sections,
-    only_research,
     parent_covers,
-    research_refusal,
 )
 from meridian.application.ports import ProposalPending
 
@@ -45,6 +48,7 @@ __all__ = [
     "QueueView",
     "RatificationRefused",
     "ResearchCheck",
+    "ResearchService",
     "SourcesChanged",
     "SuggestionView",
     "SystemReviewStatus",

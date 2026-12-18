@@ -236,7 +236,7 @@ class _ResearchRuns:
         """Do the work of research run `run`: one session for each of `subjects`, all at the
         same time, each with its own read budget over `reads` (the chosen sources at their
         commits; None: no source). Code joins the checked claims and stores them
-        (`AuthoringService.store_research`); each question of a session for the owner becomes
+        (`ResearchService.store_research`); each question of a session for the owner becomes
         a question item on the Research section. `usage["research"]` holds the record of
         each subject and `left_out` (the subjects not asked, each with its reason); each
         subject of `skipped` gets a `skipped` claim with its reason, in the same store (in the
@@ -251,7 +251,7 @@ class _ResearchRuns:
             view = await self._service.document_view(run.document_id)
             doc = view.document
             # a PRD before its draft has no revision: the research reads its brief
-            stored = self._service.research_base(doc, view.latest_revision)
+            stored = self._service.research.research_base(doc, view.latest_revision)
             ancestors = await self._service.ancestors(doc.id)
             # the claims of the subjects that run again are replaced: a session does not see them
             others = tuple(
@@ -338,7 +338,7 @@ class _ResearchRuns:
             claims, asked, joined = await self._join(claims, asked, tokens)
             usage |= tokens
             usage["research"]["join"] = joined  # type: ignore[index]
-            await self._service.store_research(
+            await self._service.research.store_research(
                 run.document_id, run.id, claims, replaced, skipped, by_owner
             )
             usage["result"] = _result(found, left_out, kept, len(asked), joined, skipped)
