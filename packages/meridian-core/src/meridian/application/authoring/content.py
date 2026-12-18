@@ -10,7 +10,6 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Actor
 
-from meridian.application.authoring.reads import component_names
 from meridian.application.docmodel import (
     check_against_parent,
     check_document,
@@ -40,6 +39,15 @@ from meridian.domain.docmodel.content import DocFinding
 
 #: The control characters that no stored text and no reason carries: all of C0 but tab and newline.
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f]")
+
+
+def component_names(tdd: Mapping[str, Sequence[object]]) -> dict[str, str]:
+    """The TDD's component id -> name, in the TDD's order."""
+    return {
+        str(c["id"]): str(c.get("name", ""))
+        for c in tdd.get("components", ())
+        if isinstance(c, Mapping)
+    }
 
 
 #: Findings that refuse an agent's save but never the owner's own edit; the gate reads them

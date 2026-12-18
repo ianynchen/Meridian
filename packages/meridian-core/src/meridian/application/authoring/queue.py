@@ -8,7 +8,8 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.authoring.reads import DocumentReads, component_names
+from meridian.application.authoring.content import component_names
+from meridian.application.authoring.reads import DocumentReads
 from meridian.application.docmodel import work_order_section
 from meridian.application.docmodel.queue import (
     INTEGRATION,

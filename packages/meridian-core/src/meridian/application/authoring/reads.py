@@ -1,10 +1,11 @@
 """The reads of documents that more than one service needs (MERIDIAN-197). Nothing here
 writes."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
+from meridian.application.authoring.content import component_names
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.dependencies import ComponentDocs
 from meridian.application.docmodel.placement import Placement, placement
@@ -272,12 +273,3 @@ class DocumentReads:
         if doc is None:
             raise DocumentNotFound(str(document_id))
         return doc
-
-
-def component_names(tdd: Mapping[str, Sequence[object]]) -> dict[str, str]:
-    """The TDD's component id -> name, in the TDD's order."""
-    return {
-        str(c["id"]): str(c.get("name", ""))
-        for c in tdd.get("components", ())
-        if isinstance(c, Mapping)
-    }
