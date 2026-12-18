@@ -73,7 +73,7 @@ class DocumentReads:
         """The document with its derived state, latest revision, live proposal and open
         threads. Raises `DocumentNotFound`."""
         return DocumentView(
-            document=await self._document(document_id),
+            document=await self.document(document_id),
             latest_revision=await self._store.latest_revision(document_id),
             live_proposal=await self._store.live_proposal(document_id),
             open_threads=tuple(await self._store.open_threads(document_id)),
@@ -81,7 +81,7 @@ class DocumentReads:
 
     async def latest_ratification(self, document_id: UUID) -> RatificationRow | None:
         """The document's latest ratification, or None. Raises `DocumentNotFound`."""
-        await self._document(document_id)
+        await self.document(document_id)
         ratified = await self._store.ratifications(document_id)
         return ratified[-1] if ratified else None
 
@@ -141,7 +141,7 @@ class DocumentReads:
 
     async def tdd(self, tdd_id: UUID) -> DocumentRow:
         """The TDD `tdd_id`. Raises `DocumentNotFound`, `ValueError` ("not a TDD")."""
-        doc = await self._document(tdd_id)
+        doc = await self.document(tdd_id)
         if doc.doc_type != "tdd":
             raise ValueError("not a TDD")
         return doc
@@ -204,21 +204,77 @@ class DocumentReads:
         assert row is not None  # a ratification names a revision
         return StoredContent.model_validate(row.content)
 
+    async def parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
+        """The parent's latest ratification, or None (no parent, or none ratified)."""
+        if doc.parent_id is None:
+            return None
+        ratified = await self._store.ratifications(doc.parent_id)
+        return ratified[-1] if ratified else None
+
+    async def parent_of(self, doc: DocumentRow) -> StoredContent | None:
+        """What the document reads of its parent: its latest ratified revision."""
+        return await self.ratified_content(await self.parent_ratification(doc))
+
+    async def ancestors_of(self, doc: DocumentRow) -> dict[str, StoredContent]:
+        """What the document reads of its ancestors, by type id, parent first: the parent's
+        latest ratified revision, then each higher one as the ratification below pins it.
+        Stops at a document without a parent, or a pinned ratification that is missing."""
+        found: dict[str, StoredContent] = {}
+        ratification = await self.parent_ratification(doc)
+        while ratification is not None and doc.parent_id is not None:
+            doc = await self.document(doc.parent_id)
+            if (content := await self.ratified_content(ratification)) is None:
+                break
+            found[doc.doc_type] = content
+            pinned = ratification.parent_ratification_id
+            ratification = None
+            if doc.parent_id is not None and pinned is not None:
+                ratification = next(
+                    (r for r in await self._store.ratifications(doc.parent_id) if r.id == pinned),
+                    None,
+                )
+        return found
+
+    async def ancestors(self, document_id: UUID) -> dict[str, StoredContent]:
+        """The ratified ancestors the document is checked against, by type id, parent
+        first. Raises `DocumentNotFound`."""
+        return await self.ancestors_of(await self.document(document_id))
+
+    async def tdd_documents(self, tdd_id: UUID) -> list[DocumentRow]:
+        """The TDD, then each child (a low-level TDD with its plan, the integration plan),
+        oldest first: what the review of all plans reads. A low-level TDD of a component that
+        the TDD's latest ratified revision no longer has is left out, as in `queue_sources`."""
+        found = [await self.document(tdd_id)]
+        _, names = await self._tdd_components(tdd_id)
+        for child in await self._store.children_of(tdd_id):
+            if child.doc_type != "low-level-tdd" or child.component in names:
+                found += [child, *await self._store.children_of(child.id)]
+        return found
+
+    async def tdd_latest(self, tdd_id: UUID) -> dict[UUID, RevisionRow]:
+        """The latest revision of each of `tdd_documents` that has one."""
+        found: dict[UUID, RevisionRow] = {}
+        for doc in await self.tdd_documents(tdd_id):
+            if (latest := await self._store.latest_revision(doc.id)) is not None:
+                found[doc.id] = latest
+        return found
+
     async def _tdd_components(self, tdd_id: UUID) -> tuple[RatificationRow | None, dict[str, str]]:
         """The TDD's latest ratification and the component id -> name of its revision: the
         components that the work queue and the review of all plans read."""
         tdd = await self.latest_ratification(tdd_id)
         content = await self.ratified_content(tdd)
-        return tdd, _component_names({} if content is None else content.structured)
+        return tdd, component_names({} if content is None else content.structured)
 
-    async def _document(self, document_id: UUID) -> DocumentRow:
+    async def document(self, document_id: UUID) -> DocumentRow:
+        """The document `document_id`. Raises `DocumentNotFound`."""
         doc = await self._store.get_document(document_id)
         if doc is None:
             raise DocumentNotFound(str(document_id))
         return doc
 
 
-def _component_names(tdd: Mapping[str, Sequence[object]]) -> dict[str, str]:
+def component_names(tdd: Mapping[str, Sequence[object]]) -> dict[str, str]:
     """The TDD's component id -> name, in the TDD's order."""
     return {
         str(c["id"]): str(c.get("name", ""))

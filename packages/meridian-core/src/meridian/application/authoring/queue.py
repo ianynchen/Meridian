@@ -8,7 +8,7 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.authoring.reads import DocumentReads, _component_names
+from meridian.application.authoring.reads import DocumentReads, component_names
 from meridian.application.docmodel import work_order_section
 from meridian.application.docmodel.queue import (
     INTEGRATION,
@@ -80,7 +80,7 @@ class WorkQueueService:
             structured,
             parts,
             sources.status,
-            _component_names(structured),
+            component_names(structured),
             [_queue_entry(r) for r in stored.entries] if stored else [],
             integration,
             {
@@ -166,7 +166,7 @@ class WorkQueueService:
         tdd = (
             None if built["tdd"] is None else await self._reads.stored_revision(UUID(built["tdd"]))
         )
-        names = _component_names({} if tdd is None else tdd.structured)
+        names = component_names({} if tdd is None else tdd.structured)
         plans = {e.component: (e.plan_id, e.plan_revision_id) for e in row.entries}
         notices = [] if current["tdd"] == built["tdd"] else ["The TDD changed after this build."]
         for c in dict.fromkeys([*names, *built["low_level"], *plans, *now.plans]):

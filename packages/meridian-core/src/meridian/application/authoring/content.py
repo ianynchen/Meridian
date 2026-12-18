@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Actor
 
-from meridian.application.authoring.reads import _component_names
+from meridian.application.authoring.reads import component_names
 from meridian.application.docmodel import (
     check_against_parent,
     check_document,
@@ -77,7 +77,7 @@ def ancestor_component_names(ancestors: Mapping[str, StoredContent]) -> dict[str
     """The component names of the TDD in `ancestors`: the TDD's latest ratification, which
     `ratified_parts` reads too; {} without a TDD."""
     tdd = ancestors.get("tdd")
-    return {} if tdd is None else _component_names(tdd.structured)
+    return {} if tdd is None else component_names(tdd.structured)
 
 
 def save_findings(findings: list[DocFinding]) -> list[DocFinding]:
