@@ -2884,6 +2884,8 @@ export interface components {
         };
         /** SystemDetailOut */
         SystemDetailOut: {
+            /** Add Why */
+            add_why: string | null;
             /** Addable */
             addable: components["schemas"]["AddableOut"][];
             /** Members */

@@ -119,6 +119,7 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
                 AddableOut.model_validate({"module": m, "repo": r}, from_attributes=True)
                 for m, r in detail.addable
             ],
+            add_why=detail.add_why,
         )
 
     @router.put("/systems/{system_id}", summary="Change a system's name or issues link")

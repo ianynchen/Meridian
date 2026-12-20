@@ -448,6 +448,7 @@ async def test_a_system_holds_modules(
     assert [(a["module"]["id"], a["repo"]) for a in detail["addable"]] == [
         (module_id, {"id": repo_id, "name": "r"})
     ]
+    assert detail["add_why"] is None
 
     for system in (core, edge):
         added = await http.post(f"/systems/{system}/modules", json={"module_ids": [module_id]})
@@ -456,6 +457,7 @@ async def test_a_system_holds_modules(
     (member,) = detail["members"]
     assert member["module"]["id"] == module_id and member["repo"]["id"] == repo_id
     assert [s["name"] for s in member["also_in"]] == ["edge"] and detail["addable"] == []
+    assert detail["add_why"] == "Every confirmed module is in core."
     overview = {s["system"]["name"]: s for s in (await http.get("/systems")).json()}
     assert len(overview["core"]["members"]) == 1 and overview["core"]["tags"]
     held = (await http.get("/modules")).json()[0]["modules"][0]["systems"]

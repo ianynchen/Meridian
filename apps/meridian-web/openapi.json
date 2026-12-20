@@ -4993,6 +4993,17 @@
       },
       "SystemDetailOut": {
         "properties": {
+          "add_why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Add Why"
+          },
           "addable": {
             "items": {
               "$ref": "#/components/schemas/AddableOut"
@@ -5014,7 +5025,8 @@
         "required": [
           "system",
           "members",
-          "addable"
+          "addable",
+          "add_why"
         ],
         "title": "SystemDetailOut",
         "type": "object"

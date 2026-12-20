@@ -65,6 +65,7 @@ class SystemDetail:
     system: SystemRow
     members: tuple[MemberView, ...]
     addable: tuple[tuple[ModuleRow, RepoRow], ...]  # confirmed or not_found, not in this system
+    add_why: str | None  # why `addable` is empty
 
 
 class SystemsService(ReposMixin, ModulesMixin):
@@ -186,12 +187,20 @@ class SystemsService(ReposMixin, ModulesMixin):
         members = (await self._member_views([system]))[system.id]
         held = {m.module.id for m in members}
         repos = {r.id: r for r in await self._store.repos()}
-        addable = tuple(
-            (m, repos[m.repo_id])
+        usable = [
+            m
             for m in await self._store.modules(list(repos))
-            if m.state in ("confirmed", "not_found") and m.id not in held
+            if m.state in ("confirmed", "not_found")
+        ]
+        addable = tuple((m, repos[m.repo_id]) for m in usable if m.id not in held)
+        why = (
+            None
+            if addable
+            else f"Every confirmed module is in {system.name}."
+            if usable
+            else "Confirm modules in the Modules view first."
         )
-        return SystemDetail(system, members, addable)
+        return SystemDetail(system, members, addable, why)
 
     # -- inside
 

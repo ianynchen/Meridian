@@ -387,6 +387,22 @@ async def test_the_addable_modules_are_the_confirmed_ones_outside_the_system(
     detail = await service.system_detail(system.id)
     assert [m.module.id for m in detail.members] == [a.id]
     assert [(m.name, r.id) for m, r in detail.addable] == [("b", repo.id)]  # d is proposed
+    assert detail.add_why is None
+
+
+async def test_why_no_module_can_be_added(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    system = await service.create_system("Shop", None)
+    repo = await service.add_repo("git@h:o/r.git", "main", None)
+    await scanned_with(meridian_store, repo, "a")
+    detail = await service.system_detail(system.id)
+    assert detail.add_why == "Confirm modules in the Modules view first."
+    [a] = await meridian_store.modules([repo.id])
+    await service.confirm_module(a.id)
+    await service.add_modules(system.id, [a.id])
+    detail = await service.system_detail(system.id)
+    assert detail.add_why == "Every confirmed module is in Shop."
 
 
 async def test_remove_or_edit_repo_while_its_scan_is_queued_is_refused(

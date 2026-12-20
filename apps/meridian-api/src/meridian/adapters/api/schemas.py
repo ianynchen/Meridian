@@ -817,6 +817,7 @@ class SystemDetailOut(BaseModel):
     system: SystemOut
     members: list[MemberOut]
     addable: list[AddableOut]
+    add_why: str | None  # why no module can be added; None when one can
 
 
 class ModulesIn(BaseModel):

@@ -124,9 +124,8 @@ export default function SystemPage() {
       </main>
     );
 
-  const { system, members, addable } = detail;
+  const { system, members, addable, add_why } = detail;
   const off = busy || box !== null;
-  const full = addable.length === 0;
 
   return (
     <main>
@@ -136,17 +135,17 @@ export default function SystemPage() {
           {system.name}
         </h1>
         <div className="act">
-          {full && (
+          {add_why && (
             <span className="sys-meta" id="add-why">
-              Every confirmed module is in {system.name}.
+              {add_why}
             </span>
           )}
           <button
             type="button"
             className="solid"
             ref={addModules}
-            disabled={off || full}
-            aria-describedby={full ? "add-why" : undefined}
+            disabled={off || addable.length === 0}
+            aria-describedby={add_why ? "add-why" : undefined}
             onClick={(e) => open({ kind: "add" }, e.currentTarget)}
           >
             Add modules
