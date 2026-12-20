@@ -2339,7 +2339,9 @@ class MeridianStore:
                 ),
                 (repo_id,),
             )
-            changes = merge_modules([ModuleRow(**r) for r in await cur.fetchall()], modules)
+            stored = [ModuleRow(**r) for r in await cur.fetchall()]
+            changes = merge_modules(stored, modules)
+            names = {m.id: m.name for m in stored}  # a document takes its module's stored name
             await conn.execute(
                 self._q("DELETE FROM {s}.module WHERE id = ANY(%s)"), (list(changes.delete),)
             )
@@ -2362,8 +2364,9 @@ class MeridianStore:
                 )
                 module_ids[module.key] = module_id
             for module in changes.insert:
-                kind = scan_kind(module.inbound)
                 module_ids[module.key] = uuid4()
+                names[module_ids[module.key]] = module.name
+                kind = scan_kind(module.inbound)
                 await conn.execute(
                     self._q(
                         "INSERT INTO {s}.module (id, repo_id, name, key, path, kind, kind_source,"
@@ -2385,8 +2388,8 @@ class MeridianStore:
                         " markdown, position) VALUES (%s, %s, %s, %s, %s, %s, %s)"
                     ),
                     (
-                        uuid4(), repo_id, scan_id, module_ids[module.key], module.name,
-                        module.markdown, position,
+                        uuid4(), repo_id, scan_id, module_ids[module.key],
+                        names[module_ids[module.key]], module.markdown, position,
                     ),
                 )  # fmt: skip
 

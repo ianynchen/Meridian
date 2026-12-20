@@ -184,7 +184,8 @@ class ModuleChanges:
     insert: tuple[ScannedModule, ...]  # new rows, state "proposed"
     not_found: tuple[UUID, ...]  # confirmed rows that the scan did not return
     delete: tuple[UUID, ...]  # proposed rows that the scan did not return
-    # the system note of a deleted placeholder (key NULL, proposed), for the inserted rows
+    # the system note of a stored proposed row (0048's note of the repo's old system), for the
+    # inserted rows
     proposed_system_id: UUID | None = None
 
 
@@ -193,8 +194,8 @@ def merge_modules(stored: Sequence[ModuleRow], scanned: Sequence[ScannedModule])
     key; a stored row with no key (added by hand, or a repo 0048 found unscanned) matches by
     path. A matched `not_found` row comes back `confirmed`; other states stay. An unmatched row:
     `proposed` is deleted; a keyed `confirmed` one becomes `not_found`; the rest stay (a module
-    added by hand is never `not_found`). A deleted placeholder with no key (0048's module for a
-    repo with no scan) gives its system note to the inserted rows."""
+    added by hand is never `not_found`). The inserted rows take the system note of any stored
+    `proposed` row of the repo (0048 noted the repo's old system on each)."""
     by_key = {m.key: m for m in stored if m.key is not None}
     by_path = {m.path: m for m in stored if m.key is None}
     update: list[tuple[UUID, ScannedModule, ModuleState]] = []
@@ -208,11 +209,17 @@ def merge_modules(stored: Sequence[ModuleRow], scanned: Sequence[ScannedModule])
         matched.add(row.id)
         update.append((row.id, found, "confirmed" if row.state == "not_found" else row.state))
     left = [m for m in stored if m.id not in matched]
-    placeholders = [m for m in left if m.key is None and m.state == "proposed"]
     return ModuleChanges(
         tuple(update),
         tuple(insert),
         tuple(m.id for m in left if m.key is not None and m.state == "confirmed"),
         tuple(m.id for m in left if m.state == "proposed"),
-        next((m.proposed_system_id for m in placeholders if m.proposed_system_id), None),
+        next(
+            (
+                m.proposed_system_id
+                for m in stored
+                if m.state == "proposed" and m.proposed_system_id
+            ),
+            None,
+        ),
     )

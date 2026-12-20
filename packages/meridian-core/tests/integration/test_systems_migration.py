@@ -164,3 +164,65 @@ async def test_no_system_has_a_member_and_old_scans_hold_no_facts(
     assert await _count(meridian_store, "system_module") == 0
     facts = await _rows(meridian_store, "SELECT DISTINCT facts FROM {s}.repo_scan")
     assert {r["facts"] for r in facts} == {False}
+
+
+async def _old_repo(
+    store: MeridianStore, system: UUID, url: str, name: str, documents: tuple[str, ...]
+) -> UUID:
+    """A repo in the schema of 0047 with one succeeded scan and its documents."""
+    repo, scan = uuid4(), uuid4()
+    async with store._tx() as conn:
+        await conn.execute(
+            store._q(
+                "INSERT INTO {s}.system_repo (id, system_id, url, name, position)"
+                " VALUES (%s, %s, %s, %s, 0)"
+            ),
+            (repo, system, url, name),
+        )
+        await conn.execute(
+            store._q(
+                "INSERT INTO {s}.repo_scan (id, repo_id, state, commit, sextant_version,"
+                " modules) VALUES (%s, %s, 'succeeded', 'c1', '0.1', %s)"
+            ),
+            (scan, repo, len(documents)),
+        )
+        for position, document in enumerate(documents):
+            await conn.execute(
+                store._q(
+                    "INSERT INTO {s}.repo_document (id, repo_id, scan_id, name, markdown,"
+                    " position) VALUES (%s, %s, %s, %s, '# m', %s)"
+                ),
+                (uuid4(), repo, scan, document, position),
+            )
+    return repo
+
+
+async def test_the_root_document_is_the_one_named_like_the_clone_folder(
+    meridian_store: MeridianStore,
+) -> None:
+    """The old scan named the root document by the last part of the URL (the clone folder); a
+    document named like the repo is the root only when no document is named like the URL."""
+    store = meridian_store
+    await asyncio.to_thread(_run, store, "rollback")
+    shop = (await store.create_system("shop", None)).id
+    meridian = await _old_repo(
+        store, shop, "git@h:o/Meridian.git", "meridian", ("Meridian", "apps/web")
+    )
+    foo = await _old_repo(store, shop, "https://h/o/foo-svc.git/", "foo", ("foo-svc", "foo"))
+    await asyncio.to_thread(_run, store, "apply")
+    rows = await _modules(store, meridian)
+    assert {(m["name"], m["key"], m["path"]) for m in rows} == {
+        ("meridian", ".", ""),
+        ("apps/web", "apps/web", "apps/web"),
+    }
+    documents = await _rows(
+        store,
+        "SELECT d.name AS document, m.key FROM {s}.repo_document d"
+        " JOIN {s}.module m ON m.id = d.module_id WHERE d.repo_id = %s",
+        foo,
+    )
+    assert {(d["document"], d["key"]) for d in documents} == {("foo-svc", "."), ("foo", "foo")}
+    assert {(m["name"], m["key"]) for m in await _modules(store, foo)} == {
+        ("foo", "."),
+        ("foo", "foo"),
+    }

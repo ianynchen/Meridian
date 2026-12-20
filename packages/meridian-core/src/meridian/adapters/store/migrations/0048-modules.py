@@ -5,7 +5,10 @@ named part of one repo, and a system is a list of modules that a person chooses.
 repos, so a clash gets `-2`, `-3`, the first number that no repo has (the older system keeps the
 name). Each document of a repo's
 newest scan becomes a `proposed` module that notes the repo's old system; a repo with no document
-gets one proposed module with the repo's name. No system gets a member: that is a person's act.
+gets one proposed module with the repo's name. The root document (key `.`, path '') is the one
+that the old scan named like its clone folder, the last part of the URL without `.git`; with no
+such document, the one named like the repo. At most one per repo; its module takes the repo's
+name, as a new scan names it. No system gets a member: that is a person's act.
 `repo_scan.facts` is true when the scan kept module facts (no old scan did).
 
 The rollback gives each repo the first system that holds one of its modules, or the system that
@@ -48,10 +51,22 @@ steps = [
 
         INSERT INTO module (id, repo_id, name, key, path, state, proposed_system_id)
         SELECT gen_random_uuid(), d.repo_id, d.name,
-               CASE WHEN d.name = r.name THEN '.' ELSE d.name END,
-               CASE WHEN d.name = r.name THEN '' ELSE d.name END,
+               CASE WHEN d.id = root.id THEN '.' ELSE d.name END,
+               CASE WHEN d.id = root.id THEN '' ELSE d.name END,
                'proposed', r.system_id
-          FROM repo_document d JOIN system_repo r ON r.id = d.repo_id;
+          FROM repo_document d JOIN system_repo r ON r.id = d.repo_id
+          LEFT JOIN LATERAL (
+              -- the old scan's clone folder: re.split(r"[/:]", url.rstrip("/"))[-1]
+              -- .removesuffix(".git") or "repo"
+              SELECT coalesce(nullif(regexp_replace(regexp_replace(rtrim(r.url, '/'),
+                                                                   '^.*[/:]', ''),
+                                                    '[.]git$', ''), ''), 'repo') AS name
+          ) folder ON true
+          LEFT JOIN LATERAL (
+              SELECT d2.id FROM repo_document d2
+               WHERE d2.repo_id = r.id AND d2.name IN (folder.name, r.name)
+               ORDER BY d2.name = folder.name DESC LIMIT 1
+          ) root ON true;
         UPDATE repo_document d SET module_id = m.id
           FROM module m WHERE m.repo_id = d.repo_id AND m.name = d.name;
 
@@ -74,6 +89,9 @@ steps = [
                 UPDATE system_repo SET name = r.name || '-' || n WHERE id = r.id;
             END LOOP;
         END $$;
+
+        UPDATE module m SET name = r.name FROM system_repo r
+         WHERE r.id = m.repo_id AND m.key = '.';
 
         INSERT INTO module (id, repo_id, name, key, path, state, proposed_system_id)
         SELECT gen_random_uuid(), r.id, r.name, NULL, '', 'proposed', r.system_id

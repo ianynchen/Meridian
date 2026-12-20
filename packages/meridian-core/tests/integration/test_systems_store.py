@@ -477,3 +477,34 @@ async def test_a_first_scan_replaces_the_placeholder_and_keeps_its_system_note(
     assert [
         (m.key, m.state, m.proposed_system_id) for m in await meridian_store.modules([repo.id])
     ] == [("apps/api", "proposed", system.id), ("libs/core", "proposed", system.id)]
+
+
+async def test_a_first_scan_gives_the_note_of_a_migrated_keyed_root_to_the_new_root(
+    meridian_store: MeridianStore,
+) -> None:
+    system = await meridian_store.create_system("shop", None)
+    repo = await _repo(meridian_store)
+    async with meridian_store._tx() as conn:  # 0048 keyed the root document by its old name
+        await conn.execute(
+            meridian_store._q(
+                "INSERT INTO {s}.module (id, repo_id, name, key, path, state, proposed_system_id)"
+                " VALUES (%s, %s, 'Meridian', 'Meridian', 'Meridian', 'proposed', %s)"
+            ),
+            (uuid4(), repo.id, system.id),
+        )
+    await _finish(meridian_store, repo, [ScannedModule(".", "a", "", {}, "#")])
+    assert [
+        (m.key, m.state, m.proposed_system_id) for m in await meridian_store.modules([repo.id])
+    ] == [(".", "proposed", system.id)]
+
+
+async def test_a_document_takes_the_name_of_its_stored_module(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    await _finish(meridian_store, repo, [_module("apps/api")])
+    [m] = await meridian_store.modules([repo.id])
+    await _set_module(meridian_store, m.id, "name = 'orders'")
+    await _finish(meridian_store, repo, [_module("apps/api"), _module("apps/web")])
+    docs = await meridian_store.documents([repo.id])
+    assert [(d.name, d.module_id == m.id) for d in docs] == [("orders", True), ("apps/web", False)]

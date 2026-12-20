@@ -296,10 +296,29 @@ def test_an_unmatched_placeholder_is_deleted_and_its_system_note_goes_to_the_new
     assert changes.proposed_system_id == shop
 
 
-def test_with_no_placeholder_deleted_the_new_modules_get_no_system_note():
-    kept = module(key="apps/api", state="proposed", system=uuid4())
-    changes = merge_modules([kept], [scanned("libs/core")])
+def test_with_no_stored_proposed_module_with_a_note_the_new_modules_get_no_system_note():
+    rows = [module(key="apps/api", state="proposed"), module(key="libs/x", state="confirmed")]
+    changes = merge_modules(rows, [scanned("apps/api"), scanned("libs/core")])
     assert changes.proposed_system_id is None
+
+
+def test_a_migrated_keyed_root_gives_its_system_note_to_the_scanned_root():
+    # 0048 keyed the root document by its old name; the scan keys the root "."
+    shop = uuid4()
+    migrated = module(key="Meridian", state="proposed", system=shop)
+    changes = merge_modules([migrated], [scanned(".")])
+    assert changes.delete == (migrated.id,)
+    assert [s.key for s in changes.insert] == ["."]
+    assert changes.proposed_system_id == shop
+
+
+def test_a_kept_placeholder_gives_its_system_note_to_the_new_sub_modules():
+    shop = uuid4()
+    placeholder = module(key=None, path="", state="proposed", system=shop)
+    changes = merge_modules([placeholder], [scanned("."), scanned("apps/api")])
+    assert [i for i, _, _ in changes.update] == [placeholder.id]
+    assert [s.key for s in changes.insert] == ["apps/api"]
+    assert changes.proposed_system_id == shop
 
 
 def test_the_systems_text_with_repos_and_no_system() -> None:
