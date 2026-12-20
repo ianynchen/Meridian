@@ -148,13 +148,17 @@ class ModuleChanges:
     insert: tuple[ScannedModule, ...]  # new rows, state "proposed"
     not_found: tuple[UUID, ...]  # confirmed rows that the scan did not return
     delete: tuple[UUID, ...]  # proposed rows that the scan did not return
+    # the system note of a deleted placeholder (key NULL, proposed), for the inserted rows
+    proposed_system_id: UUID | None = None
 
 
 def merge_modules(stored: Sequence[ModuleRow], scanned: Sequence[ScannedModule]) -> ModuleChanges:
     """How a scan meets a repo's stored modules. A scanned module matches the stored row of its
     key; a stored row with no key (added by hand, or a repo 0048 found unscanned) matches by
-    path. A matched `not_found` row comes back `confirmed`; other states stay. An unmatched
-    keyed row: `confirmed` becomes `not_found`, `proposed` is deleted, the rest stay."""
+    path. A matched `not_found` row comes back `confirmed`; other states stay. An unmatched row:
+    `proposed` is deleted; a keyed `confirmed` one becomes `not_found`; the rest stay (a module
+    added by hand is never `not_found`). A deleted placeholder with no key (0048's module for a
+    repo with no scan) gives its system note to the inserted rows."""
     by_key = {m.key: m for m in stored if m.key is not None}
     by_path = {m.path: m for m in stored if m.key is None}
     update: list[tuple[UUID, ScannedModule, ModuleState]] = []
@@ -167,10 +171,12 @@ def merge_modules(stored: Sequence[ModuleRow], scanned: Sequence[ScannedModule])
             continue
         matched.add(row.id)
         update.append((row.id, found, "confirmed" if row.state == "not_found" else row.state))
-    left = [m for m in stored if m.id not in matched and m.key is not None]
+    left = [m for m in stored if m.id not in matched]
+    placeholders = [m for m in left if m.key is None and m.state == "proposed"]
     return ModuleChanges(
         tuple(update),
         tuple(insert),
-        tuple(m.id for m in left if m.state == "confirmed"),
+        tuple(m.id for m in left if m.key is not None and m.state == "confirmed"),
         tuple(m.id for m in left if m.state == "proposed"),
+        next((m.proposed_system_id for m in placeholders if m.proposed_system_id), None),
     )

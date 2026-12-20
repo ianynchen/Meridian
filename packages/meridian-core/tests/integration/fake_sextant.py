@@ -2,7 +2,7 @@
 each call (argv, ANTHROPIC_API_KEY, whether `.venv` is there, what a build wrote in
 `target/classes/args`) as one JSON line into the file `FAKE_SEXTANT_LOG` names.
 `FAKE_SEXTANT_MODE` picks the case: ok, one-module, monorepo, no-metadata, no-module,
-analyze-fails, path-error, no-render, enrich-fails, partial, sleep. `render` writes a
+bad-metadata, analyze-fails, path-error, no-render, enrich-fails, partial, sleep. `render` writes a
 `metadata.json` with one inbound REST endpoint, none for a `lib` or `core` folder. The error texts copy the real Sextant's (see test_systems_scan.py)."""
 
 import json
@@ -80,7 +80,9 @@ elif args[:2] == ["module", "render"]:
     (workspace() / "render").mkdir(parents=True)
     (workspace() / "render" / "architecture.md").write_text(f"# {Path(args[2]).name}\n")
     if mode != "no-metadata":
-        inbound = {} if Path(args[2]).name in ("lib", "core") else {"rest": 3}
+        inbound: dict[str, object] = {} if Path(args[2]).name in ("lib", "core") else {"rest": 3}
+        if mode == "bad-metadata":  # json.dumps writes the float inf as `Infinity`
+            inbound = {"rest": 2, "grpc": -1, "ws": "3", "mq": True, "sse": 1.5, "x": float("inf")}
         endpoints = {"endpoints": {"inbound": inbound, "outbound": {}}}
         (workspace() / "metadata.json").write_text(json.dumps(endpoints))
 elif args[:2] == ["module", "enrich"]:

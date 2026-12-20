@@ -184,12 +184,13 @@ def _modules(root: Path) -> list[tuple[str, Path, Path]]:
 
 def _inbound(results: Path) -> dict[str, int]:
     """`endpoints.inbound` of `<results>/metadata.json` (protocol → count); `{}` when the file
-    is missing or unreadable."""
+    is missing or unreadable. A value that is not a whole count of 0 or more is dropped."""
     try:
         metadata = json.loads((results / "metadata.json").read_text(encoding="utf-8"))
-        return {str(k): int(v) for k, v in metadata["endpoints"]["inbound"].items()}
+        inbound = metadata["endpoints"]["inbound"].items()
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
+    return {k: v for k, v in inbound if isinstance(k, str) and type(v) is int and v >= 0}
 
 
 async def _clone(url: str, branch: str, root: Path, deadline: float, hide: Sequence[str]) -> str:
@@ -203,7 +204,7 @@ async def _clone(url: str, branch: str, root: Path, deadline: float, hide: Seque
 
 
 async def _scan(
-    commit: str, sextant: SextantSettings, root: Path, deadline: float, line: Line
+    commit: str, sextant: SextantSettings, root: Path, deadline: float, line: Line, name: str
 ) -> ScanOutcome:
     env = _child_env()
     files = await asyncio.to_thread(check_files, root)  # before the install writes files
@@ -238,27 +239,35 @@ async def _scan(
             if enrich == {}:  # the first module that is not clean gives the reason
                 enrich = _enrich_result(code, out, err, line)
         markdown = (results / "render" / "architecture.md").read_text(encoding="utf-8")
-        name, path = (root.name, "") if key == "." else (key, key)
-        modules.append(ScannedModule(key, name, path, _inbound(results), markdown))
+        module_name, path = (name, "") if key == "." else (key, key)
+        modules.append(ScannedModule(key, module_name, path, _inbound(results), markdown))
     return ScanOutcome(commit, modules, enrich, install_error, files)
 
 
 async def scan_repo(
-    url: str, branch: str, sextant: SextantSettings, scratch_dir: Path, time_cap_seconds: float
+    url: str,
+    branch: str,
+    sextant: SextantSettings,
+    scratch_dir: Path,
+    time_cap_seconds: float,
+    repo_name: str | None = None,
 ) -> ScanOutcome:
     """Scan one repository; raises `ScanFailed` with the line the page shows (no local path in
-    it, nor in the outcome's texts) and the cloned commit."""
+    it, nor in the outcome's texts) and the cloned commit. The root module takes `repo_name`
+    (default: the URL's last part)."""
     deadline = asyncio.get_running_loop().time() + time_cap_seconds
     scratch_dir.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="scan-", dir=scratch_dir))
-    repo_name = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git") or "repo"
+    folder_name = re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git") or "repo"
     # the resolved path first: on macOS /tmp/x resolves to /private/tmp/x
     hide = (str(folder.resolve()), str(folder))
     line = partial(one_line, hide=hide)
     commit = None
     try:
-        commit = await _clone(url, branch, folder / repo_name, deadline, hide)
-        return await _scan(commit, sextant, folder / repo_name, deadline, line)
+        commit = await _clone(url, branch, folder / folder_name, deadline, hide)
+        return await _scan(
+            commit, sextant, folder / folder_name, deadline, line, repo_name or folder_name
+        )
     except TimeoutError:
         minutes = max(1, math.ceil(time_cap_seconds / 60))
         raise ScanFailed(f"The scan took longer than {minutes} min", commit) from None

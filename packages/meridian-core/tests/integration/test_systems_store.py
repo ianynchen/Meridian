@@ -437,3 +437,22 @@ async def test_a_scan_with_no_module_marks_confirmed_modules_not_found(
     ]
     assert await meridian_store.members(system.id) == [api.id]  # it stays in its system
     assert await meridian_store.documents([repo.id]) == []
+
+
+async def test_a_first_scan_replaces_the_placeholder_and_keeps_its_system_note(
+    meridian_store: MeridianStore,
+) -> None:
+    system = await meridian_store.create_system("shop", None)
+    repo = await _repo(meridian_store)
+    async with meridian_store._tx() as conn:  # 0048's module for a repo with no scan
+        await conn.execute(
+            meridian_store._q(
+                "INSERT INTO {s}.module (id, repo_id, name, key, path, state, proposed_system_id)"
+                " VALUES (%s, %s, 'a', NULL, '', 'proposed', %s)"
+            ),
+            (uuid4(), repo.id, system.id),
+        )
+    await _finish(meridian_store, repo, [_module("apps/api"), _module("libs/core")])
+    assert [
+        (m.key, m.state, m.proposed_system_id) for m in await meridian_store.modules([repo.id])
+    ] == [("apps/api", "proposed", system.id), ("libs/core", "proposed", system.id)]

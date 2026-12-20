@@ -179,10 +179,10 @@ def test_a_scan_from_before_modules_needs_a_new_scan():
     assert need_scan(ok, ok, "a" * 40, None) == Need("the last scan kept no module facts")
 
 
-def module(key, state, path=None) -> ModuleRow:
+def module(key, state, path=None, system=None) -> ModuleRow:
     path = ("" if key in (None, ".") else key) if path is None else path
     return ModuleRow(
-        uuid4(), uuid4(), key or path or "repo", key, path, None, None, None, None, state, None,
+        uuid4(), uuid4(), key or path or "repo", key, path, None, None, None, None, state, system,
         None,
     )  # fmt: skip
 
@@ -241,7 +241,8 @@ def test_a_module_added_by_hand_takes_the_scanned_module_of_its_path():
 
 def test_a_module_added_by_hand_is_never_not_found():
     by_hand = module(key=None, path="apps/web", state="confirmed")
-    assert merge_modules([by_hand], []).not_found == ()
+    changes = merge_modules([by_hand], [])
+    assert changes.not_found == () and changes.delete == ()
 
 
 def test_a_migrated_module_of_a_repo_never_scanned_takes_the_root_module():
@@ -250,3 +251,18 @@ def test_a_migrated_module_of_a_repo_never_scanned_takes_the_root_module():
     changes = merge_modules([migrated], [scanned(".")])
     assert [(i, s.key, state) for i, s, state in changes.update] == [(migrated.id, ".", "proposed")]
     assert changes.insert == () and changes.delete == ()
+
+
+def test_an_unmatched_placeholder_is_deleted_and_its_system_note_goes_to_the_new_modules():
+    shop = uuid4()
+    placeholder = module(key=None, path="", state="proposed", system=shop)
+    changes = merge_modules([placeholder], [scanned("apps/api"), scanned("libs/core")])
+    assert changes.delete == (placeholder.id,)
+    assert [s.key for s in changes.insert] == ["apps/api", "libs/core"]
+    assert changes.proposed_system_id == shop
+
+
+def test_with_no_placeholder_deleted_the_new_modules_get_no_system_note():
+    kept = module(key="apps/api", state="proposed", system=uuid4())
+    changes = merge_modules([kept], [scanned("libs/core")])
+    assert changes.proposed_system_id is None

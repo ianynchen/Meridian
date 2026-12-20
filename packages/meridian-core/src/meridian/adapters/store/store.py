@@ -2195,12 +2195,12 @@ class MeridianStore:
                 await conn.execute(
                     self._q(
                         "INSERT INTO {s}.module (id, repo_id, name, key, path, kind, kind_source,"
-                        " scan_kind, inbound, state, seen_at)"
-                        " VALUES (%s, %s, %s, %s, %s, %s, 'scan', %s, %s, 'proposed', now())"
+                        " scan_kind, inbound, state, proposed_system_id, seen_at) VALUES"
+                        " (%s, %s, %s, %s, %s, %s, 'scan', %s, %s, 'proposed', %s, now())"
                     ),
                     (
                         module_ids[module.key], repo_id, module.name, module.key, module.path,
-                        kind, kind, _json(module.inbound),
+                        kind, kind, _json(module.inbound), changes.proposed_system_id,
                     ),
                 )  # fmt: skip
             await conn.execute(

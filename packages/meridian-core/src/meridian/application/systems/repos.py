@@ -423,7 +423,12 @@ class ReposMixin:
             try:
                 await self._store.start_scan(scan.id)
                 outcome = await scan_repo(
-                    repo.url, repo.branch, sextant, self._scratch_dir, self._time_cap
+                    repo.url,
+                    repo.branch,
+                    sextant,
+                    self._scratch_dir,
+                    self._time_cap,
+                    repo_name=repo.name,
                 )
                 if self._due(repo, outcome.check_files):
                     self._proposing.add(repo.id)  # before the save: no read sees neither state

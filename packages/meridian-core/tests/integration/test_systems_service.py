@@ -155,10 +155,15 @@ async def test_start_scan_runs_repos_one_after_the_other_and_saves_documents(
         ("succeeded", b[1], "9.9.9"),
     ]
     assert rows[0] and rows[1] and rows[0].finished_at <= rows[1].started_at  # type: ignore[operator]
+    # the root module and its document take the repo's name, not the URL's last part
     assert [[d.name for d in view.documents] for view in detail.repos] == [
-        ["remote", "lib"],
-        ["remote", "lib"],
+        ["a", "lib"],
+        ["b", "lib"],
     ]
+    modules = await meridian_store.modules([view.repo.id for view in detail.repos])
+    assert sorted((m.key, m.name) for m in modules) == [
+        (".", "a"), (".", "b"), ("lib", "lib"), ("lib", "lib"),
+    ]  # fmt: skip
     assert {view.state for view in detail.repos} == {"current"}
     assert (detail.scan_button.on, detail.scan_button.why) == (False, "Every repo is current")
     repo, doc = detail.repos[0].repo, detail.repos[0].documents[1]
@@ -231,11 +236,11 @@ async def test_unexpected_error_fails_the_scan_and_the_queue_goes_on(
     real = repos_module.scan_repo
     calls: list[str] = []
 
-    async def first_breaks(url: str, *args: object):
+    async def first_breaks(url: str, *args: object, **kwargs: object):
         calls.append(url)
         if len(calls) == 1:
             raise RuntimeError("boom at https://u:p@h.test/x\nsecond line")
-        return await real(url, *args)  # type: ignore[arg-type]
+        return await real(url, *args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(repos_module, "scan_repo", first_breaks)
     await meridian_store.add_repo(bare(tmp_path, "a")[0], "main", None, "a")

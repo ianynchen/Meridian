@@ -97,6 +97,24 @@ async def test_a_results_folder_with_no_metadata_file_gives_no_inbound_endpoint(
     assert outcome.modules[0].inbound == {}
 
 
+async def test_only_whole_counts_of_zero_or_more_are_kept_from_the_metadata_file(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "bad-metadata")
+    url, _ = make_bare_repo(tmp_path)
+    outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert outcome.modules[0].inbound == {"rest": 2}
+
+
+async def test_the_root_module_takes_the_repo_name_that_is_given(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "one-module")
+    url, _ = make_bare_repo(tmp_path)  # the URL ends in remote.git
+    outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60, repo_name="orders")
+    assert [(m.key, m.name) for m in outcome.modules] == [(".", "orders")]
+
+
 async def test_analyze_gets_allow_resolve(tmp_path: Path, log: Log) -> None:
     url, _ = make_bare_repo(tmp_path)
     await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
