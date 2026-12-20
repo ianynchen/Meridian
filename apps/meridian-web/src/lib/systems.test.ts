@@ -7,7 +7,6 @@ import {
   exportName,
   linkText,
   listTags,
-  metaLine,
   pollWhile,
   proposedCheck,
   proposedName,
@@ -17,7 +16,7 @@ import {
 } from "./systems";
 
 type Repo = components["schemas"]["RepoOut"];
-type Detail = components["schemas"]["SystemDetailOut"];
+type Detail = components["schemas"]["ReposOut"];
 type Overview = components["schemas"]["SystemOverviewOut"];
 
 const repo = (r: Partial<Repo>): Repo => ({
@@ -52,12 +51,6 @@ const repo = (r: Partial<Repo>): Repo => ({
 });
 
 const detail = (repos: Repo[]): Detail => ({
-  system: {
-    id: "s",
-    name: "Acme orders",
-    issues_url: null,
-    created_at: "2026-12-07T09:00:00Z",
-  },
   repos,
   sextant_version: "0.3.0",
   scan_button: { on: true, why: null },
@@ -226,13 +219,17 @@ describe("exportName", () => {
 describe("listTags", () => {
   it("gives the API's tags in its order", () => {
     const system: Overview = {
-      ...detail([]).system,
-      repos: [],
+      system: {
+        id: "s",
+        name: "Acme orders",
+        issues_url: null,
+        created_at: "2026-12-07T09:00:00Z",
+      },
+      members: [],
       tags: [
         { kind: "you", text: "1 repo needs a scan", why: null },
         { kind: "none", text: "1 never scanned", why: null },
       ],
-      last_scan_at: null,
     };
     expect(listTags(system)).toEqual([
       { kind: "you", text: "1 repo needs a scan" },
@@ -363,53 +360,9 @@ describe("runningLine", () => {
   });
 });
 
-describe("scanTime and metaLine", () => {
-  const at = new Date(2026, 11, 6, 16, 40).toISOString();
-
+describe("scanTime", () => {
   it("gives the day, month and time", () => {
+    const at = new Date(2026, 11, 6, 16, 40).toISOString();
     expect(scanTime(at)).toBe("6 Dec, 16:40");
-  });
-
-  it("joins the repo URLs and the last scan time", () => {
-    const system: Overview = {
-      ...detail([]).system,
-      repos: [
-        {
-          id: "a",
-          name: "orders",
-          url: "https://github.com/acme/orders.git",
-          branch: "main",
-          issues_url: null,
-          check_command: null,
-          check_proposed: null,
-          has_ci: null,
-          check_confirmed_at: null,
-          last_scan: null,
-        },
-        {
-          id: "b",
-          name: "web",
-          url: "git@github.com:acme/web.git",
-          branch: "main",
-          issues_url: null,
-          check_command: null,
-          check_proposed: null,
-          has_ci: null,
-          check_confirmed_at: null,
-          last_scan: null,
-        },
-      ],
-      tags: [],
-      last_scan_at: at,
-    };
-    expect(metaLine(system)).toBe(
-      "github.com/acme/orders · git@github.com:acme/web.git · last scan 6 Dec, 16:40",
-    );
-    expect(metaLine({ ...system, last_scan_at: null })).toBe(
-      "github.com/acme/orders · git@github.com:acme/web.git",
-    );
-    expect(metaLine({ ...system, repos: [], last_scan_at: null })).toBe(
-      "No repos yet",
-    );
   });
 });

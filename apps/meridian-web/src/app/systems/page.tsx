@@ -4,18 +4,21 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { listTags, metaLine } from "@/lib/systems";
+import { listTags } from "@/lib/systems";
 import { Tag } from "../projects/parts";
 import { SystemForm } from "./SystemForm";
+import { useViewCounts, Views } from "./Views";
 
 type Overview = components["schemas"]["SystemOverviewOut"];
 
 const ABOUT =
-  "A system is the code that projects change: one or more repos, and where their issues go.";
+  "A system is a list of modules that you choose. A decision applies to a system or to a module.";
 
-/** The systems list (spec "The pages"): each system with its state tags, its repos and
- * its last scan. The API gives the tags; opening the page runs no Git and no scan. */
+// Task 9 replaces this page: it shows only each system's name, link and tags.
+/** The systems list: each system with its tags. The API gives the tags; opening the page
+ * runs no Git and no scan. */
 export default function SystemsPage() {
+  const counts = useViewCounts();
   const [list, setList] = useState<Overview[] | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -74,14 +77,11 @@ export default function SystemsPage() {
           </button>
         </div>
       </div>
+      <Views current="systems" counts={counts} />
       {error && <p role="alert">{error}</p>}
       {list === null && !error && <p className="lead">Loading…</p>}
       {list?.length === 0 && <p className="lead">No systems yet. {ABOUT}</p>}
-      {list && list.length > 0 && (
-        <p className="lead">
-          {ABOUT} Sextant scans each repo and writes its architecture documents.
-        </p>
-      )}
+      {list && list.length > 0 && <p className="lead">{ABOUT}</p>}
       {adding && (
         <SystemForm
           title="Add a system"
@@ -104,16 +104,15 @@ export default function SystemsPage() {
       {list && list.length > 0 && (
         <ul className="projects">
           {list.map((s) => (
-            <li key={s.id}>
+            <li key={s.system.id}>
               <div>
-                <Link href={`/systems/${s.id}`}>{s.name}</Link>
+                <Link href={`/systems/${s.system.id}`}>{s.system.name}</Link>
                 {listTags(s).map((t) => (
                   <Tag key={t.text} kind={t.kind}>
                     {t.text}
                   </Tag>
                 ))}
               </div>
-              <p className="sys-meta">{metaLine(s)}</p>
             </li>
           ))}
         </ul>

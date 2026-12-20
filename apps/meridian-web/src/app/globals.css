@@ -2739,3 +2739,35 @@ form.queue-box > :first-child {
     flex-direction: column;
   }
 }
+
+/* The view links of a part (Systems): the same sign as the current part in the shell bar:
+   weight and a 2px line. */
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.75rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.views a {
+  text-decoration: none;
+  color: var(--muted);
+  font-weight: 600;
+  padding-bottom: 0.2rem;
+}
+
+.views a:hover {
+  color: var(--ink);
+}
+
+.views a[aria-current="page"] {
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.views .count {
+  font-weight: 400;
+}

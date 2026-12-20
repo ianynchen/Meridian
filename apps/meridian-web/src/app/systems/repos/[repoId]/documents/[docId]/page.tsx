@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { headings } from "@/lib/markdownToc";
 import { displayUrl, exportName, scanTime } from "@/lib/systems";
-import { Markdown } from "../../../Markdown";
+import { Markdown } from "../../../../Markdown";
 
 type Doc = components["schemas"]["SystemDocumentOut"];
 
@@ -43,23 +43,20 @@ function land(slug: string) {
 /** A scanned document (spec "A document"): its scan line, a contents list of its `##` and
  * `###` headings, then its Markdown, with the Mermaid blocks drawn. */
 function DocumentView() {
-  const { id, docId } = useParams<{ id: string; docId: string }>();
-  const repoId = useSearchParams().get("repo");
+  const { repoId, docId } = useParams<{ repoId: string; docId: string }>();
   const [doc, setDoc] = useState<Doc | null>(null);
-  const [error, setError] = useState(repoId ? "" : "The link names no repo.");
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!repoId) return;
-    // one read: the document names its system and repo (no `git ls-remote` per repo)
     createApi()
-      .GET("/systems/{system_id}/repos/{repo_id}/documents/{doc_id}", {
-        params: { path: { system_id: id, repo_id: repoId, doc_id: docId } },
+      .GET("/repos/{repo_id}/documents/{doc_id}", {
+        params: { path: { repo_id: repoId, doc_id: docId } },
       })
       .then(({ data, error: apiError }) =>
         data ? setDoc(data) : setError(errorDetail(apiError)),
       )
       .catch((e: unknown) => setError(String(e)));
-  }, [id, docId, repoId]);
+  }, [docId, repoId]);
 
   const crumb = (
     <p className="crumb">
@@ -67,7 +64,7 @@ function DocumentView() {
       {doc && (
         <>
           {" / "}
-          <Link href={`/systems/${id}`}>{doc.system_name}</Link>
+          <Link href="/systems/repos">Repos</Link>
           {` / ${displayUrl(doc.repo_url)}`}
         </>
       )}

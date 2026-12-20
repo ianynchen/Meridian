@@ -1,11 +1,11 @@
 /**
- * The systems pages' words (MERIDIAN-139). The API computes every state, tag, need and
+ * The Systems pages' words (MERIDIAN-139). The API computes every state, tag, need and
  * the Scan button; this module only selects and joins what it gave.
  */
 import type { components } from "./generated/api";
 
 type Repo = components["schemas"]["RepoOut"];
-type Detail = components["schemas"]["SystemDetailOut"];
+type Detail = components["schemas"]["ReposOut"];
 type Overview = components["schemas"]["SystemOverviewOut"];
 export type Tag = components["schemas"]["TagOut"];
 
@@ -150,12 +150,4 @@ export function scanTime(iso: string): string {
   const d = new Date(iso);
   const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   return `${day}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/** The muted line of a system in the list: its repos and the last scan time. */
-export function metaLine(system: Overview): string {
-  const parts = system.repos.map((r) => displayUrl(r.url));
-  if (system.last_scan_at)
-    parts.push(`last scan ${scanTime(system.last_scan_at)}`);
-  return parts.length ? parts.join(" · ") : "No repos yet";
 }
