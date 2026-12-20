@@ -7,6 +7,7 @@ import {
   exportName,
   linkText,
   listTags,
+  modulesWaiting,
   pollWhile,
   proposedCheck,
   proposedName,
@@ -364,5 +365,19 @@ describe("scanTime", () => {
   it("gives the day, month and time", () => {
     const at = new Date(2026, 11, 6, 16, 40).toISOString();
     expect(scanTime(at)).toBe("6 Dec, 16:40");
+  });
+});
+
+describe("modulesWaiting", () => {
+  it("counts the modules whose tag waits on you, in every repo", () => {
+    const tag = (kind: "you" | "ok") => ({
+      tag: { kind, text: "t", why: null },
+    });
+    const groups = [
+      { modules: [tag("you"), tag("ok")] },
+      { modules: [tag("you")] },
+    ];
+    expect(modulesWaiting(groups)).toBe(2);
+    expect(modulesWaiting([])).toBe(0);
   });
 });

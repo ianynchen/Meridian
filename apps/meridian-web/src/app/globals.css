@@ -2120,6 +2120,14 @@ button.solid:disabled {
   margin: 1rem 0 0;
 }
 
+/* The Modules view: a module's path, a kind's reason and a tag's reason, muted under it. */
+.queue-waves :is(th, td) .sys-meta {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 /* The form in the page: the work queue's box with the Settings form rows. */
 .sys-form {
   max-width: 46rem;

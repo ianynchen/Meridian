@@ -151,3 +151,13 @@ export function scanTime(iso: string): string {
   const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
   return `${day}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+/** The modules that wait on the owner: those whose tag is a `you` tag, in every repo. */
+export function modulesWaiting(
+  groups: { modules: { tag: Pick<Tag, "kind"> }[] }[],
+): number {
+  return groups.reduce(
+    (n, g) => n + g.modules.filter((m) => m.tag.kind === "you").length,
+    0,
+  );
+}
