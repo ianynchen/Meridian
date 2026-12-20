@@ -101,6 +101,8 @@ def systems_text(
         return "No systems in Meridian yet: propose a system name and new repos"
     lines = ["Systems:"]
     lines += [f"{name}: " + (", ".join(members) or "no modules") for name, members in systems]
+    if not systems:
+        lines.append("No systems in Meridian yet: propose a system name")
     lines.append("Repos:")
     lines += [f"{name} ({url})" for name, url in repos]
     return "\n".join(lines)

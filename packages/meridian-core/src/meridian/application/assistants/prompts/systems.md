@@ -2,7 +2,7 @@
 description: The part of the first prompt of each revise run on a TDD (design, design-details, answer, the owner's revise). It gives the Systems list and how to name the system and the repo of each component.
 version: 2
 updated: 2026-12-20
-hash: f49fff569c99
+hash: 738891f3e2af
 ---
 # The Systems
 
@@ -20,4 +20,4 @@ code; for `op: add`, an existing repo or a new one (`repo_op: new`). An existing
 repo name in the Repos part of this list, with `repo_op: existing`. A new repo has a name that
 you propose (lower-case letters, digits and `-`) and that no repo has. With no
 system in the list, propose a system name, and mark each repo new. Ratify refuses a system
-or a repo that is not in the Systems list, and a new repo whose name the system has.
+or a repo that is not in the Systems list, and a new repo whose name a repo has.

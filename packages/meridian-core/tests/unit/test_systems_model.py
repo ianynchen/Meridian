@@ -300,3 +300,12 @@ def test_with_no_placeholder_deleted_the_new_modules_get_no_system_note():
     kept = module(key="apps/api", state="proposed", system=uuid4())
     changes = merge_modules([kept], [scanned("libs/core")])
     assert changes.proposed_system_id is None
+
+
+def test_the_systems_text_with_repos_and_no_system() -> None:
+    assert systems_text([], [("orders", "https://github.com/acme/orders")]) == (
+        "Systems:\n"
+        "No systems in Meridian yet: propose a system name\n"
+        "Repos:\n"
+        "orders (https://github.com/acme/orders)"
+    )
