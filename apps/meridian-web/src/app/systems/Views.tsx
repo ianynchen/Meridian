@@ -43,6 +43,18 @@ export function Views({
   );
 }
 
+/** The counts from GET /modules: it has one group for each repo, a repo with no module too. */
+export function viewCounts(
+  systems: number,
+  groups: readonly { modules: readonly unknown[] }[],
+): Counts {
+  return {
+    systems,
+    modules: groups.reduce((n, g) => n + g.modules.length, 0),
+    repos: groups.length,
+  };
+}
+
 /** The three counts of `Views`, read when the page opens and again when `again` changes
  * (a page changes it after a write); null while loading, and
  * when a read fails (the page shows its own error for its own data). */
@@ -51,14 +63,11 @@ export function useViewCounts(again = 0): Counts | null {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `again` only triggers a new read
   useEffect(() => {
     const api = createApi();
-    Promise.all([api.GET("/systems"), api.GET("/modules"), api.GET("/repos")])
-      .then(([systems, modules, repos]) => {
-        if (systems.data && modules.data && repos.data)
-          setCounts({
-            systems: systems.data.length,
-            modules: modules.data.reduce((n, g) => n + g.modules.length, 0),
-            repos: repos.data.repos.length,
-          });
+    // not GET /repos: it runs `git ls-remote` for each repo
+    Promise.all([api.GET("/systems"), api.GET("/modules")])
+      .then(([systems, modules]) => {
+        if (systems.data && modules.data)
+          setCounts(viewCounts(systems.data.length, modules.data));
       })
       .catch(() => {});
   }, [again]);

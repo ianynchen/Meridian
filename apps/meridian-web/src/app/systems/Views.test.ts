@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Views } from "./Views";
+import { Views, viewCounts } from "./Views";
 
 describe("Views", () => {
   it("marks the current view and shows each count", () => {
@@ -22,5 +22,13 @@ describe("Views", () => {
     expect(
       renderToStaticMarkup(Views({ current: "systems", counts: null })),
     ).not.toContain("count");
+  });
+});
+
+describe("viewCounts", () => {
+  it("counts the repos as the groups of the Modules view, a repo with no module too", () => {
+    expect(
+      viewCounts(3, [{ modules: [1, 2] }, { modules: [] }, { modules: [3] }]),
+    ).toEqual({ systems: 3, modules: 3, repos: 3 });
   });
 });
