@@ -620,7 +620,7 @@ class SystemStore(Protocol):
         ...
 
     async def systems_of_modules(self, module_ids: list[UUID]) -> dict[UUID, list[SystemRow]]:
-        """For each module that is in a system: its systems, by name."""
+        """For each module given: its systems by name, `[]` for none."""
         ...
 
     async def queue_scans(

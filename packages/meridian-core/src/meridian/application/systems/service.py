@@ -21,8 +21,8 @@ from meridian.application.systems.repos import (
     ScanButton,
     ScanRefused,
     Tag,
-    _one_line,
-    _plural,
+    error_line,
+    plural,
 )
 from meridian.application.systems.scan import ScanFailed, sextant_version
 from meridian.application.trackers import TrackerSettings
@@ -115,7 +115,7 @@ class SystemsService(ReposMixin):
         except ScanFailed as error:
             self._version, self._version_error = None, str(error)
         except OSError as error:  # a command that cannot run, as a PermissionError
-            self._version, self._version_error = None, _one_line(error)
+            self._version, self._version_error = None, error_line(error)
 
     # -- systems
 
@@ -180,7 +180,7 @@ class SystemsService(ReposMixin):
             tags.append(Tag("work", "scanning"))  # a queued first scan is not "current"
         else:
             if needs:
-                tags.append(Tag("you", _plural(needs, "repo needs a scan", "repos need a scan")))
+                tags.append(Tag("you", plural(needs, "repo needs a scan", "repos need a scan")))
             if never:
                 tags.append(Tag("none", f"{never} never scanned"))
         ends = [row.last.finished_at for row in rows if row.last and row.last.finished_at]

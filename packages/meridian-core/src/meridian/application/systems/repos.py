@@ -128,7 +128,7 @@ def _scrubbed(proposed: dict[str, object], hide: Sequence[str]) -> dict[str, obj
     return {key: clean(value) for key, value in proposed.items()}
 
 
-def _one_line(error: BaseException) -> str:
+def error_line(error: BaseException) -> str:
     """R4 for an error that is not a `ScanFailed`: `type: message`, one line, no userinfo."""
     text = f"{type(error).__name__}: {error}".splitlines()[0]
     return strip_userinfo(text)[:200]
@@ -150,7 +150,7 @@ def _check_view(repo: RepoRow, proposing: bool) -> CheckView:
     return CheckView("not set", Tag("you", "set the check command", why), False)
 
 
-def _plural(count: int, one: str, many: str) -> str:
+def plural(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
 
@@ -378,7 +378,7 @@ class ReposMixin:
             return ScanButton(True, None)
         unread = sum(view.state == "cannot read main" for view in views)
         if unread:
-            return ScanButton(False, f"Main cannot be read for {_plural(unread, 'repo', 'repos')}")
+            return ScanButton(False, f"Main cannot be read for {plural(unread, 'repo', 'repos')}")
         return ScanButton(False, _CURRENT)
 
     async def _running_text(self, scans: Sequence[ScanRow]) -> str:
@@ -441,7 +441,7 @@ class ReposMixin:
                 text, commit = (
                     (str(error), error.commit)
                     if isinstance(error, ScanFailed)
-                    else (_one_line(error), None)
+                    else (error_line(error), None)
                 )
                 try:
                     await self._store.fail_scan(scan.id, text, commit)
@@ -458,4 +458,4 @@ async def _head(repo: RepoRow) -> tuple[str | None, str | None]:
     except GitError as error:
         return None, str(error)
     except OSError as error:  # Git itself cannot run
-        return None, _one_line(error)
+        return None, error_line(error)
