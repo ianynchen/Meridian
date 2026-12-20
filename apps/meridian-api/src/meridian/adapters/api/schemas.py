@@ -786,6 +786,7 @@ class ModuleViewOut(BaseModel):
     tag: TagOut
     systems: list[NamedOut]
     acts: list[Literal["edit", "confirm", "ignore", "link", "retire"]]
+    proposed_system: NamedOut | None  # the system a confirm puts it into
 
 
 class RepoModulesOut(BaseModel):

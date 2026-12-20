@@ -3,7 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { modulesWaiting } from "@/lib/systems";
+import {
+  goesInto,
+  KINDS,
+  kindChoice,
+  kindSent,
+  modulesWaiting,
+} from "@/lib/systems";
 import { Ask } from "../Ask";
 import { SystemForm } from "../SystemForm";
 import { useViewCounts, Views } from "../Views";
@@ -16,11 +22,6 @@ type Box =
   | { kind: "add" }
   | { kind: "confirm" | "edit" | "retire"; view: ModuleView }
   | { kind: "link"; view: ModuleView; group: Group };
-
-const KINDS = [
-  { value: "service", label: "service" },
-  { value: "library", label: "library" },
-];
 
 /** The Modules view of Systems: the modules of each repo, with their kinds, systems and
  * states. The API gives each tag, reason and act; the page runs the act a person picks. */
@@ -137,6 +138,7 @@ export default function ModulesPage() {
 
   const waiting = modulesWaiting(groups);
   const off = busy || box !== null;
+  const noRepo = groups.length === 0;
   const empty = groups.every((g) => g.modules.length === 0);
   const targets =
     box?.kind === "link"
@@ -197,7 +199,13 @@ export default function ModulesPage() {
             )
           }
           onCancel={close}
-        />
+        >
+          {goesInto(box.view) && (
+            <div>
+              <p className="hint">{goesInto(box.view)}</p>
+            </div>
+          )}
+        </SystemForm>
       )}
       {box?.kind === "edit" && (
         <SystemForm
@@ -212,20 +220,8 @@ export default function ModulesPage() {
             {
               name: "kind",
               label: "Kind",
-              value:
-                box.view.module.kind_source === "scan" &&
-                box.view.module.scan_kind
-                  ? "scan"
-                  : (box.view.module.kind ?? ""),
-              options: box.view.module.scan_kind
-                ? [
-                    ...KINDS,
-                    {
-                      value: "scan",
-                      label: `as the scan says (${box.view.module.scan_kind})`,
-                    },
-                  ]
-                : KINDS,
+              value: kindChoice(box.view.module).selected,
+              options: kindChoice(box.view.module).options,
             },
           ]}
           submit="Save"
@@ -237,10 +233,7 @@ export default function ModulesPage() {
                 ...path(box.view),
                 body: {
                   name: v.name,
-                  kind:
-                    v.kind === "scan"
-                      ? null
-                      : (v.kind as "service" | "library"),
+                  kind: kindSent(v.kind),
                 },
               }),
             )
@@ -346,11 +339,20 @@ export default function ModulesPage() {
           type="button"
           ref={addModule}
           hidden={box?.kind === "add"}
-          disabled={off}
+          disabled={off || noRepo}
+          aria-describedby={noRepo ? "add-why" : undefined}
           onClick={(e) => open({ kind: "add" }, e.currentTarget)}
         >
           Add a module
         </button>
+        {noRepo && (
+          <>
+            {" "}
+            <span className="sys-meta" id="add-why">
+              Add a repo first.
+            </span>
+          </>
+        )}
       </p>
     </main>
   );

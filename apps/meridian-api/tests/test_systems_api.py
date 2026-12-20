@@ -363,6 +363,7 @@ async def test_the_modules_of_a_scan_are_read_and_acted_on(
     assert first["module"]["state"] == "proposed" and first["acts"] == ["edit", "confirm", "ignore"]
     assert {"scan_kind", "inbound", "kind_source", "key", "path", "repo_id"} <= set(first["module"])
     assert set(first["tag"]) == {"kind", "text", "why"} and first["systems"] == []
+    assert first["proposed_system"] is None
 
     confirmed = await http.post(f"/modules/{first['module']['id']}/confirm", json={"name": "web"})
     assert confirmed.status_code == 200, confirmed.text
@@ -389,6 +390,23 @@ async def test_the_modules_of_a_scan_are_read_and_acted_on(
     assert dup.status_code == 400
     retired = await http.post(f"/modules/{added.json()['id']}/retire")
     assert retired.status_code == 204
+
+
+async def test_a_migrated_module_names_its_noted_system(
+    http: httpx.AsyncClient, meridian_store: MeridianStore
+) -> None:
+    system = (await http.post("/systems", json={"name": "Shop"})).json()
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    async with meridian_store._tx() as conn:  # a proposed module as migration 0048 makes it
+        await conn.execute(
+            meridian_store._q(
+                "INSERT INTO {s}.module (id, repo_id, name, key, path, state, proposed_system_id)"
+                " VALUES (gen_random_uuid(), %s, 'core', 'core', 'core', 'proposed', %s)"
+            ),
+            (repo.id, system["id"]),
+        )
+    [view] = await modules_of(http)
+    assert view["proposed_system"] == {"id": system["id"], "name": "Shop"}
 
 
 async def test_only_a_module_not_found_can_be_linked(

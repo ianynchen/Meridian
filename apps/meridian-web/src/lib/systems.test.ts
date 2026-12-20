@@ -5,6 +5,9 @@ import {
   confirmLines,
   displayUrl,
   exportName,
+  goesInto,
+  kindChoice,
+  kindSent,
   linkText,
   listTags,
   modulesWaiting,
@@ -379,5 +382,57 @@ describe("modulesWaiting", () => {
     ];
     expect(modulesWaiting(groups)).toBe(2);
     expect(modulesWaiting([])).toBe(0);
+  });
+});
+
+describe("kindChoice", () => {
+  const module = (
+    kind: "service" | "library" | null,
+    kind_source: "scan" | "person" | null,
+    scan_kind: "service" | "library" | null,
+  ) => ({ kind, kind_source, scan_kind });
+  const values = (c: ReturnType<typeof kindChoice>) =>
+    c.options.map((o) => o.label);
+
+  it("selects the scan's kind when the kind is from the scan", () => {
+    const c = kindChoice(module("library", "scan", "library"));
+    expect(values(c)).toEqual([
+      "service",
+      "library",
+      "as the scan says (library)",
+    ]);
+    expect(kindSent(c.selected)).toBeNull();
+  });
+
+  it("selects the person's kind, with the scan's kind as a choice", () => {
+    const c = kindChoice(module("service", "person", "library"));
+    expect(values(c)).toEqual([
+      "service",
+      "library",
+      "as the scan says (library)",
+    ]);
+    expect(kindSent(c.selected)).toBe("service");
+  });
+
+  it("offers no scan choice when the scan gave no kind", () => {
+    const c = kindChoice(module("library", "person", null));
+    expect(values(c)).toEqual(["service", "library"]);
+    expect(kindSent(c.selected)).toBe("library");
+  });
+
+  it("keeps a kind not known yet as it is", () => {
+    const c = kindChoice(module(null, null, null));
+    expect(values(c)).toEqual(["not known yet", "service", "library"]);
+    expect(c.selected).toBe(c.options[0].value);
+    expect(kindSent(c.selected)).toBeNull();
+  });
+});
+
+describe("goesInto", () => {
+  it("names the system that a confirm puts the module into", () => {
+    expect(goesInto({ proposed_system: { id: "s", name: "Shop" } })).toBe(
+      "It goes into Shop.",
+    );
+    expect(goesInto({ proposed_system: null })).toBeNull();
   });
 });

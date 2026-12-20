@@ -38,6 +38,7 @@ class ModuleView:
     tag: Tag
     systems: tuple[SystemRow, ...]
     acts: tuple[Act, ...]
+    proposed_system: SystemRow | None = None  # the system a confirm puts it into
 
 
 @dataclass(frozen=True)
@@ -56,9 +57,10 @@ def kind_why(module: ModuleRow) -> str:
             return "from the scan: no inbound endpoint"
         count = plural(sum(inbound.values()), "inbound endpoint", "inbound endpoints")
         return f"from the scan: {count} ({', '.join(sorted(n.upper() for n in inbound))})"
+    # the page's `set by you` tag says who set it: the line says only what the scan says
     if module.scan_kind is not None and module.scan_kind != module.kind:
-        return f"set by you; the scan says {module.scan_kind}"
-    return "set by you"
+        return f"the scan says {module.scan_kind}"
+    return ""
 
 
 def module_tag(module: ModuleRow) -> Tag:
@@ -91,12 +93,20 @@ class ModulesMixin:
         last = await self._store.last_scans(ids)
         shown = [m for m in await self._store.modules(ids) if m.state in _ACTS]
         systems = await self._store.systems_of_modules([m.id for m in shown])
+        noted = {s.id: s for s in await self._store.systems()}
         return tuple(
             RepoModules(
                 repo,
                 last[repo.id][0],
                 tuple(
-                    ModuleView(m, kind_why(m), module_tag(m), tuple(systems[m.id]), module_acts(m))
+                    ModuleView(
+                        m,
+                        kind_why(m),
+                        module_tag(m),
+                        tuple(systems[m.id]),
+                        module_acts(m),
+                        noted.get(m.proposed_system_id) if m.proposed_system_id else None,
+                    )
                     for m in shown
                     if m.repo_id == repo.id
                 ),
@@ -141,21 +151,22 @@ class ModulesMixin:
             raise _taken(name) from None
 
     async def update_module(self, module_id: UUID, name: str, kind: ModuleKind | None) -> ModuleRow:
-        """`kind` None takes the kind of the scan again."""
+        """`kind` None takes the kind of the scan again; with no scan kind it keeps a kind that
+        is not known yet (a rename does not guess one)."""
         module = await self._module(module_id)
         if "edit" not in module_acts(module):
             raise ValueError("Only a proposed or confirmed module can be edited")
         name = check_module_name(name)
         if kind is not None:
             check_module_kind(kind)
-        if kind is None and module.scan_kind is None:
+        if kind is None and module.scan_kind is None and module.kind is not None:
             raise ValueError("The scan gave no kind for this module: choose one")
         try:
             return await self._store.update_module(
                 module_id,
                 name=name,
                 kind=kind or module.scan_kind,
-                kind_source="scan" if kind is None else "person",
+                kind_source="person" if kind else "scan" if module.scan_kind else None,
                 state=module.state,
                 was=module.state,
             )

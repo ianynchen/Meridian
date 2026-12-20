@@ -55,6 +55,7 @@ async def test_confirm_puts_a_migrated_module_into_its_noted_system(
     module = await migrated(meridian_store, await repo_of(meridian_store), "core", system)
     [repo_modules] = await service.modules_view()
     [view] = repo_modules.modules
+    assert view.proposed_system == system
     assert view.tag == Tag("you", "confirm the module", "From the documents of an earlier scan.")
     assert (view.kind_why, view.acts) == (
         "not known: scan the repo, or set it", ("edit", "confirm", "ignore"),
@@ -63,7 +64,7 @@ async def test_confirm_puts_a_migrated_module_into_its_noted_system(
     assert row.state == "confirmed" and row.proposed_system_id is None
     assert await meridian_store.members(system.id) == [module]
     [view] = (await service.modules_view())[0].modules
-    assert view.systems == (system,)
+    assert view.systems == (system,) and view.proposed_system is None
 
 
 async def test_confirm_with_a_deleted_noted_system_confirms_into_no_system(
@@ -72,6 +73,8 @@ async def test_confirm_with_a_deleted_noted_system_confirms_into_no_system(
     system = await service.create_system("Shop", None)
     module = await migrated(meridian_store, await repo_of(meridian_store), "core", system)
     await service.delete_system(system.id)
+    [view] = (await service.modules_view())[0].modules
+    assert view.proposed_system is None
     row = await service.confirm_module(module)
     assert (row.state, row.proposed_system_id) == ("confirmed", None)
     assert await meridian_store.systems_of_modules([module]) == {module: []}
@@ -145,18 +148,27 @@ async def test_a_kind_set_by_a_person_shows_the_scan_value(
     [module] = await scan(meridian_store, await repo_of(meridian_store), scanned("core"))
     await service.update_module(module.id, module.name, "service")  # the scan said library
     [view] = (await service.modules_view())[0].modules
-    assert (view.module.kind, view.kind_why) == ("service", "set by you; the scan says library")
+    assert (view.module.kind, view.kind_why) == ("service", "the scan says library")
     row = await service.update_module(module.id, "core-lib", None)  # back to the scan's kind
     assert (row.name, row.kind, row.kind_source) == ("core-lib", "library", "scan")
+
+
+async def test_a_rename_keeps_an_unknown_kind_unknown(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    system = await service.create_system("Shop", None)
+    module = await migrated(meridian_store, await repo_of(meridian_store), "core", system)
+    row = await service.update_module(module, "core-lib", None)
+    assert (row.name, row.kind, row.kind_source) == ("core-lib", None, None)
 
 
 async def test_the_scan_kind_cannot_be_taken_when_the_scan_gave_none(
     service: SystemsService, meridian_store: MeridianStore
 ) -> None:
-    system = await service.create_system("Shop", None)
-    module = await migrated(meridian_store, await repo_of(meridian_store), "core", system)
+    repo = await repo_of(meridian_store)
+    added = await service.add_module(repo.id, "web", "apps/web", "service")
     with pytest.raises(ValueError, match="^The scan gave no kind for this module: choose one$"):
-        await service.update_module(module, "core", None)
+        await service.update_module(added.id, "web", None)
 
 
 async def test_the_kind_line_of_a_scanned_service(
@@ -182,7 +194,7 @@ async def test_a_module_added_by_hand(
     assert (row.key, row.state, row.kind_source) == (None, "confirmed", "person")
     [view] = (await service.modules_view())[0].modules
     assert view.tag == Tag("none", "not scanned") and view.acts == ("edit", "retire")
-    assert view.kind_why == "set by you"
+    assert view.kind_why == ""
     with pytest.raises(ValueError, match="^A module at apps/meridian-web exists in shop$"):
         await service.add_module(repo.id, "Other", "apps/meridian-web", "library")
     with pytest.raises(NameTaken, match="^A module named Meridian web exists: give"):

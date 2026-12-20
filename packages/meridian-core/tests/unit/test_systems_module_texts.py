@@ -28,9 +28,10 @@ ROW = ModuleRow(
             {"inbound": {"rest": 40, "grpc": 1, "kafka": 0}},
             "from the scan: 41 inbound endpoints (GRPC, REST)",
         ),
-        ({"kind": "service", "kind_source": "person"}, "set by you; the scan says library"),
-        ({"kind_source": "person"}, "set by you"),
-        ({"kind_source": "person", "scan_kind": None}, "set by you"),
+        # the `set by you` tag says who set it: the line says only what the scan says
+        ({"kind": "service", "kind_source": "person"}, "the scan says library"),
+        ({"kind_source": "person"}, ""),
+        ({"kind_source": "person", "scan_kind": None}, ""),
         ({"kind": None, "kind_source": None}, "not known: scan the repo, or set it"),
     ],
 )

@@ -2067,6 +2067,7 @@ export interface components {
             /** Kind Why */
             kind_why: string;
             module: components["schemas"]["ModuleOut"];
+            proposed_system: components["schemas"]["NamedOut"] | null;
             /** Systems */
             systems: components["schemas"]["NamedOut"][];
             tag: components["schemas"]["TagOut"];

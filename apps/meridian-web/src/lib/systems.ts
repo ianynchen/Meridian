@@ -161,3 +161,47 @@ export function modulesWaiting(
     0,
   );
 }
+
+type Module = components["schemas"]["ModuleOut"];
+type Kind = NonNullable<Module["kind"]>;
+/** The two kinds, as the choices of a select. */
+export const KINDS: { value: string; label: string }[] = [
+  { value: "service", label: "service" },
+  { value: "library", label: "library" },
+];
+
+/** The choices of a module's Kind in its Edit form, and the one chosen at open. "as the
+ * scan says" only when the scan gave a kind; "not known yet" only when there is no kind at
+ * all, so a rename does not set one. */
+export function kindChoice(
+  module: Pick<Module, "kind" | "kind_source" | "scan_kind">,
+): { options: { value: string; label: string }[]; selected: string } {
+  const { kind, kind_source, scan_kind } = module;
+  if (kind === null && scan_kind === null)
+    return {
+      options: [{ value: "", label: "not known yet" }, ...KINDS],
+      selected: "",
+    };
+  const options = scan_kind
+    ? [...KINDS, { value: "scan", label: `as the scan says (${scan_kind})` }]
+    : KINDS;
+  return {
+    options,
+    selected: kind_source === "scan" && scan_kind ? "scan" : (kind ?? ""),
+  };
+}
+
+/** The kind that Save sends for a choice of `kindChoice`: null takes the scan's kind, or
+ * keeps a kind not known yet. */
+export function kindSent(value: string): Kind | null {
+  return value === "service" || value === "library" ? value : null;
+}
+
+/** The line of the Confirm form of a module that a confirm puts into a system, or null. */
+export function goesInto(
+  view: Pick<components["schemas"]["ModuleViewOut"], "proposed_system">,
+): string | null {
+  return view.proposed_system
+    ? `It goes into ${view.proposed_system.name}.`
+    : null;
+}

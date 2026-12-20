@@ -2610,6 +2610,16 @@
           "module": {
             "$ref": "#/components/schemas/ModuleOut"
           },
+          "proposed_system": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "systems": {
             "items": {
               "$ref": "#/components/schemas/NamedOut"
@@ -2626,7 +2636,8 @@
           "kind_why",
           "tag",
           "systems",
-          "acts"
+          "acts",
+          "proposed_system"
         ],
         "title": "ModuleViewOut",
         "type": "object"

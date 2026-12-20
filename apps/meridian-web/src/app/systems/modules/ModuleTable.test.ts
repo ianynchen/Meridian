@@ -27,6 +27,7 @@ const view = (
   tag: { kind: "ok", text: "found in the last scan", why: null },
   systems: [{ id: "s1", name: "Portolan" }],
   acts: ["edit", "retire"],
+  proposed_system: null,
   ...v,
 });
 
@@ -84,16 +85,14 @@ describe("ModuleTable", () => {
     const cells = row(
       html([
         group([
-          view(
-            { kind_source: "person", scan_kind: null },
-            { kind_why: "set by you" },
-          ),
+          view({ kind_source: "person", scan_kind: null }, { kind_why: "" }),
         ]),
       ]),
       "m1",
     );
+    // an empty reason gives no line under the kind
     expect(cells).toContain(
-      'service <span class="tag moved">set by you</span><span class="sys-meta">set by you</span>',
+      '<td data-label="Kind">service <span class="tag moved">set by you</span></td>',
     );
   });
 

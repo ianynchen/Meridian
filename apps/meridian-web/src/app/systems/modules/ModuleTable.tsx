@@ -86,7 +86,7 @@ export function ModuleTable({
                       <span className="tag moved">set by you</span>
                     </>
                   )}
-                  <span className="sys-meta">{v.kind_why}</span>
+                  {v.kind_why && <span className="sys-meta">{v.kind_why}</span>}
                 </td>
                 <td data-label="In systems">
                   {v.systems.map((s) => s.name).join(", ")}
