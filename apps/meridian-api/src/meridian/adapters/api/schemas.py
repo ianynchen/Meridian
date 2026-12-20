@@ -683,7 +683,7 @@ class RepoIn(BaseModel):
     name: str | None = None  # null: the URL's last part on add, the current name on change
     url: str
     branch: str = "main"
-    issues_url: str | None = None  # null: the system's link
+    issues_url: str | None = None  # null: no issues link
 
 
 class RepoRowOut(BaseModel):
@@ -716,16 +716,6 @@ class ScanOut(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     error: str | None
-
-
-class RepoLastScanOut(RepoRowOut):
-    last_scan: ScanOut | None
-
-
-class SystemOverviewOut(SystemOut):
-    repos: list[RepoLastScanOut]
-    tags: list[TagOut]
-    last_scan_at: datetime | None
 
 
 class SystemDocumentInfoOut(BaseModel):
@@ -762,11 +752,94 @@ class ScanButtonOut(BaseModel):
     why: str | None
 
 
-class SystemDetailOut(BaseModel):
-    system: SystemOut
+class ReposOut(BaseModel):
     repos: list[RepoOut]
     sextant_version: str | None
     scan_button: ScanButtonOut
+
+
+class ModuleOut(BaseModel):
+    id: UUID
+    repo_id: UUID
+    name: str
+    key: str | None
+    path: str
+    kind: Literal["service", "library"] | None
+    kind_source: Literal["scan", "person"] | None
+    scan_kind: Literal["service", "library"] | None
+    inbound: dict[str, int] | None
+    state: Literal["proposed", "confirmed", "not_found", "retired", "ignored"]
+
+
+class NamedOut(BaseModel):
+    id: UUID
+    name: str
+
+
+class RepoLinkOut(NamedOut):
+    url: str
+
+
+class ModuleViewOut(BaseModel):
+    module: ModuleOut
+    kind_why: str
+    tag: TagOut
+    systems: list[NamedOut]
+    acts: list[Literal["edit", "confirm", "ignore", "link", "retire"]]
+
+
+class RepoModulesOut(BaseModel):
+    repo: RepoLinkOut
+    scanned_at: datetime | None  # the last good scan
+    commit: str | None
+    modules: list[ModuleViewOut]
+
+
+class MemberOut(BaseModel):
+    module: ModuleOut
+    repo: NamedOut
+    also_in: list[NamedOut]
+
+
+class AddableOut(BaseModel):
+    module: ModuleOut
+    repo: NamedOut
+
+
+class SystemOverviewOut(BaseModel):
+    system: SystemOut
+    members: list[MemberOut]
+    tags: list[TagOut]
+
+
+class SystemDetailOut(BaseModel):
+    system: SystemOut
+    members: list[MemberOut]
+    addable: list[AddableOut]
+
+
+class ModulesIn(BaseModel):
+    module_ids: list[UUID]
+
+
+class ModuleAddIn(BaseModel):
+    repo_id: UUID
+    name: str
+    path: str
+    kind: Literal["service", "library"]
+
+
+class ModuleEditIn(BaseModel):
+    name: str
+    kind: Literal["service", "library"] | None  # null: the kind of the scan
+
+
+class ModuleConfirmIn(BaseModel):
+    name: str | None = None
+
+
+class ModuleLinkIn(BaseModel):
+    to: UUID
 
 
 class ScanQueuedOut(BaseModel):
@@ -1020,6 +1093,5 @@ class SystemDocumentOut(BaseModel):
     commit: str
     sextant_version: str
     scanned_at: datetime
-    system_name: str
     repo_url: str
     branch: str

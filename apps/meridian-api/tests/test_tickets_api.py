@@ -84,9 +84,9 @@ async def deps(
     """The conftest deps with Systems (Shop: api with GitHub issues, store with none) and the
     ticket service."""
     systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60, TRACKERS)
-    shop = await systems.create_system("Shop", None)
-    await systems.add_repo(shop.id, "git@github.com:acme/api.git", "main", "https://github.com/acme/api/issues")  # fmt: skip
-    await systems.add_repo(shop.id, "git@github.com:acme/store.git", "main", None)
+    await systems.create_system("Shop", None)
+    await systems.add_repo("git@github.com:acme/api.git", "main", "https://github.com/acme/api/issues")  # fmt: skip
+    await systems.add_repo("git@github.com:acme/store.git", "main", None)
     made: dict[str, TicketHandle] = {}
     tickets = TicketService(
         meridian_store,
@@ -180,9 +180,9 @@ async def test_no_work_order_with_a_target_is_a_400(
     assert deps.systems is not None
     found = await deps.systems.system_named("Shop")
     assert found is not None
-    shop, repos = found
+    _, repos = found
     api = next(r for r in repos if r.name == "api")
-    await deps.systems.update_repo(shop.id, api.id, api.url, api.branch, None)
+    await deps.systems.update_repo(api.id, api.url, api.branch, None)
     refused = await client.post(f"/documents/{tdd_id}/tickets")
     assert (refused.status_code, refused.json()["detail"]) == (
         400,

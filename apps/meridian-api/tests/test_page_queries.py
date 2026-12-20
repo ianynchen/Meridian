@@ -10,7 +10,6 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 import httpx
 import psycopg
@@ -64,9 +63,9 @@ PAGES = {
     ],
     "/systems": ["/systems"],
     "/systems/{system_id}": ["/systems/{system}"],
-    "/systems/{system_id}/repos/{repo_id}/documents/{doc_id}": [
-        "/systems/{system}/repos/{repo}/documents/{scanned}"
-    ],
+    "/repos": ["/repos"],
+    "/repos/{repo_id}/documents/{doc_id}": ["/repos/{repo}/documents/{scanned}"],
+    "/modules": ["/modules"],
 }
 
 type Query = tuple[str, str]
@@ -129,10 +128,10 @@ async def a_project(
         actor="agent:x", stage="pr",
     )  # fmt: skip
     system = await new_system(client)
-    repo = await store.add_repo(UUID(system), bare_repo(folder), "main", None, "r")
-    assert (await client.post(f"/systems/{system}/scan")).status_code == 202
+    repo = await store.add_repo(bare_repo(folder), "main", None, "r")
+    assert (await client.post("/repos/scan")).status_code == 202
     await scans.wait_idle()
-    [shown] = (await client.get(f"/systems/{system}")).json()["repos"]
+    shown = next(r for r in (await client.get("/repos")).json()["repos"] if r["id"] == str(repo.id))
     tdd = str(run.tdd_id)
     frd = (await detail(client, tdd))["parent_id"]
     parts = (await client.get(f"/documents/{tdd}/components")).json()["components"]
