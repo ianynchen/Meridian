@@ -158,7 +158,7 @@ def test_repo_name_accepts_and_refuses():
 
 
 def repo(name: str, url: str) -> RepoRow:
-    return RepoRow(uuid4(), uuid4(), name, url, "main", None, 0)
+    return RepoRow(uuid4(), name, url, "main", None)
 
 
 def test_systems_text_gives_one_line_for_each_system_with_its_repos() -> None:

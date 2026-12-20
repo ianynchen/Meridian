@@ -150,9 +150,7 @@ async def test_a_work_order_goes_from_the_wave_to_the_merge(
     assert found is not None
     for repo in found[1]:
         if repo.name == "api":
-            await systems.update_repo(
-                found[0].id, repo.id, f"git@github.com:{REPO}.git", base, repo.issues_url
-            )
+            await systems.update_repo(repo.id, f"git@github.com:{REPO}.git", base, repo.issues_url)
         # no check on the base, which has no test; the gate runs CHECK as the check of the plan
         await meridian_store.confirm_check(repo.id, " ", True)
 

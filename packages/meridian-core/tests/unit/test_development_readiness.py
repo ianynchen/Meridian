@@ -23,7 +23,7 @@ from meridian.application.systems.service import Tag
 
 NOW = datetime.now(UTC)
 API = RepoRow(
-    uuid4(), uuid4(), "api", "git@github.com:acme/api.git", "main", None, 0,
+    uuid4(), "api", "git@github.com:acme/api.git", "main", None,
     check_command="make check", check_confirmed_at=NOW,
 )  # fmt: skip
 

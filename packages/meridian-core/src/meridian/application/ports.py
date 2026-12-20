@@ -477,12 +477,12 @@ def items_snapshot(
 
 
 class NameTaken(ValueError):
-    """A system name, or a repo URL or name in its system, is already used."""
+    """A system name, or a repo URL or name, is already used."""
 
 
 class ScanActive(ValueError):
-    """A scan is queued or running: the store refuses a second one, and the removal of a
-    repo or system it belongs to."""
+    """A scan is queued or running: the store refuses a second one, and the removal of the
+    repo it belongs to."""
 
 
 @dataclass(frozen=True)
@@ -496,17 +496,38 @@ class SystemRow:
 @dataclass(frozen=True)
 class RepoRow:
     id: UUID
-    system_id: UUID
     name: str
     url: str
     branch: str
     issues_url: str | None
-    position: int
     # the check command (MERIDIAN-151): the owner's confirmed one, and the agent's proposal
     check_command: str | None = None
     check_proposed: dict[str, object] | None = None
     has_ci: bool | None = None
     check_confirmed_at: datetime | None = None
+
+
+ModuleKind = Literal["service", "library"]
+ModuleState = Literal["proposed", "confirmed", "not_found", "retired", "ignored"]
+
+
+@dataclass(frozen=True)
+class ModuleRow:
+    """A named part of one repo (MERIDIAN-219). `key` is the name the scan gives it (None for a
+    module added by hand); `path` is '' when the repo is the module."""
+
+    id: UUID
+    repo_id: UUID
+    name: str
+    key: str | None
+    path: str
+    kind: ModuleKind | None
+    kind_source: Literal["scan", "person"] | None
+    scan_kind: ModuleKind | None
+    inbound: dict[str, int] | None
+    state: ModuleState
+    proposed_system_id: UUID | None
+    seen_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -558,18 +579,14 @@ class SystemStore(Protocol):
         self, system_id: UUID, name: str, issues_url: str | None
     ) -> SystemRow: ...
 
-    async def delete_system(self, system_id: UUID) -> None:
-        """`ScanActive` when any of its repos has a queued or running scan."""
-        ...
+    async def delete_system(self, system_id: UUID) -> None: ...
 
     async def systems(self) -> list[SystemRow]: ...
 
     async def system(self, system_id: UUID) -> SystemRow | None: ...
 
-    async def add_repo(
-        self, system_id: UUID, url: str, branch: str, issues_url: str | None, name: str
-    ) -> RepoRow:
-        """`NameTaken` for a URL or a name already in the system."""
+    async def add_repo(self, url: str, branch: str, issues_url: str | None, name: str) -> RepoRow:
+        """`NameTaken` for a URL or a name that another repo has."""
         ...
 
     async def update_repo(
@@ -592,7 +609,19 @@ class SystemStore(Protocol):
         """`ScanActive` while the repo has a queued or running scan."""
         ...
 
-    async def repos(self, system_id: UUID) -> list[RepoRow]: ...
+    async def repos(self) -> list[RepoRow]:
+        """Every repo, by name."""
+        ...
+
+    async def repo(self, repo_id: UUID) -> RepoRow | None: ...
+
+    async def modules(self, repo_ids: list[UUID]) -> list[ModuleRow]:
+        """The modules of the repos, by repo, then name."""
+        ...
+
+    async def systems_of_modules(self, module_ids: list[UUID]) -> dict[UUID, list[SystemRow]]:
+        """For each module that is in a system: its systems, by name."""
+        ...
 
     async def queue_scans(
         self, repo_ids: list[UUID], sextant_version: str | None = None

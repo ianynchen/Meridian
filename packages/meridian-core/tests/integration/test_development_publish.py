@@ -127,8 +127,8 @@ def seed_origin(tmp_path: Path) -> Path:
 async def world(meridian_store: MeridianStore, tmp_path: Path) -> World:
     origin = await asyncio.to_thread(seed_origin, tmp_path)
     repo = RepoRow(
-        id=uuid4(), system_id=uuid4(), name="app", url=str(origin), branch="main",
-        issues_url=None, position=0,
+        id=uuid4(), name="app", url=str(origin), branch="main",
+        issues_url=None,
     )  # fmt: skip
     tdd = await make_tdd(meridian_store)
     [stored] = await meridian_store.start_development(

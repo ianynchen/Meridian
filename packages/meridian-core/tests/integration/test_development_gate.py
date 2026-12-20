@@ -102,8 +102,8 @@ def ws(tmp_path: Path) -> Workspaces:
 async def start(ws: Workspaces, origin: Path) -> DevRunRow:
     now = datetime.now(UTC)
     repo = RepoRow(
-        id=uuid4(), system_id=uuid4(), name="app", url=str(origin), branch="main",
-        issues_url=None, position=0,
+        id=uuid4(), name="app", url=str(origin), branch="main",
+        issues_url=None,
     )  # fmt: skip
     run = DevRunRow(
         id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(),

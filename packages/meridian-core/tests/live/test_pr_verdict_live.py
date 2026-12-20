@@ -156,8 +156,8 @@ class Case:
         )  # fmt: skip
         self.number = self.pr.number
         self.repo = RepoRow(
-            id=uuid4(), system_id=uuid4(), name=self.name, url=f"git@github.com:{REPO}.git",
-            branch=self.default, issues_url=None, position=0, has_ci=True,
+            id=uuid4(), name=self.name, url=f"git@github.com:{REPO}.git",
+            branch=self.default, issues_url=None, has_ci=True,
         )  # fmt: skip
         tdd = await make_tdd(self.store)
         [made] = await self.store.start_development(

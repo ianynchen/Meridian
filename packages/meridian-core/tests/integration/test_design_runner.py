@@ -1143,8 +1143,8 @@ async def test_a_run_on_a_tdd_sees_the_systems_list(
     )  # fmt: skip
     await runs.start_design(tdd_id)
     await runs.wait_idle()
-    shop = await systems.create_system("shop", None)
-    await systems.add_repo(shop.id, "git@github.com:acme/orders.git", "main", None)
+    await systems.create_system("shop", None)
+    await systems.add_repo("git@github.com:acme/orders.git", "main", None)
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert "systems.md" in await prompts_used(service, run.id)

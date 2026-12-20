@@ -54,8 +54,8 @@ def ws(tmp_path: Path) -> Workspaces:
 
 def make_repo(origin: Path) -> RepoRow:
     return RepoRow(
-        id=uuid4(), system_id=uuid4(), name="app", url=str(origin), branch="main",
-        issues_url=None, position=0,
+        id=uuid4(), name="app", url=str(origin), branch="main",
+        issues_url=None,
     )  # fmt: skip
 
 

@@ -121,10 +121,7 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
     async with AsyncExitStack() as stack:
         await prepare(config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema)
         store = MeridianStore(test_dsn, scratch_schema)
-        system = await store.create_system("core", None)
-        repo = await store.add_repo(
-            system.id, (tmp_path / "none.git").as_uri(), "main", None, "none"
-        )
+        repo = await store.add_repo((tmp_path / "none.git").as_uri(), "main", None, "none")
         await store.queue_scans([repo.id])
         await store.aclose()
     async with AsyncExitStack() as stack:
@@ -136,7 +133,7 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
         assert deps.service._system_repos == deps.systems.repo_names
         # each revise run on a TDD gets the Systems list
         assert deps.coordinator.runner._revise_runs._systems_text == deps.systems.systems_text
-        detail = await deps.systems.system_detail(system.id)
+        detail = await deps.systems.repos_view()
         assert detail.sextant_version == "9.9.9"
         last = detail.repos[0].last
         assert last is not None and (last.state, last.error) == ("failed", "Meridian restarted")
@@ -326,8 +323,7 @@ async def test_a_settings_save_gives_systems_the_new_sextant(
             test_dsn, scratch_schema, binnacle_schema, tmp_path, stack, sextant
         )
         assert deps.systems is not None
-        system = await deps.systems.create_system("core", None)
-        detail = await deps.systems.system_detail(system.id)
+        detail = await deps.systems.repos_view()
         assert detail.sextant_version == "9.9.9"
         assert deps.systems._time_cap == 900  # the next scan's cap, with no restart
 
