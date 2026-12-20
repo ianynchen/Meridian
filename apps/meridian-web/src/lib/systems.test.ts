@@ -10,6 +10,7 @@ import {
   kindSent,
   linkText,
   listTags,
+  metaLine,
   modulesWaiting,
   pollWhile,
   proposedCheck,
@@ -434,5 +435,42 @@ describe("goesInto", () => {
       "It goes into Shop.",
     );
     expect(goesInto({ proposed_system: null })).toBeNull();
+  });
+});
+
+describe("metaLine", () => {
+  const member = (name: string, repo: string) => ({
+    module: { name },
+    repo: { id: repo, name: repo },
+  });
+  const line = (members: ReturnType<typeof member>[]) =>
+    metaLine({ members } as unknown as Overview);
+
+  it("says no modules yet when the system has none", () => {
+    expect(line([])).toBe("No modules yet");
+  });
+
+  it("says one module in one repo", () => {
+    expect(line([member("Billing", "billing")])).toBe(
+      "1 module in 1 repo: Billing",
+    );
+  });
+
+  it("counts the modules and their distinct repos, names in the API's order", () => {
+    expect(
+      line([
+        member("Binnacle", "binnacle"),
+        member("Meridian API", "meridian"),
+        member("Meridian CLI", "meridian"),
+        member("Meridian core", "meridian"),
+        member("Meridian web", "meridian"),
+        member("Auth library", "shared-libs"),
+      ]),
+    ).toBe(
+      "6 modules in 3 repos: Binnacle, Meridian API, Meridian CLI, Meridian core, Meridian web, Auth library",
+    );
+    expect(line([member("API", "meridian"), member("CLI", "meridian")])).toBe(
+      "2 modules in 1 repo: API, CLI",
+    );
   });
 });

@@ -77,8 +77,9 @@ comes before speed and cost (owner, 2026-11).
   document page (sections and blocks, the owner brief, "What needs you", items
   with reply and accept, suggestions with a diff, runs, ratify), the Plans page (the dependency
   map, the work queue, the tickets, the coding runs), the work order page (the review brief, the
-  pull request, merge, note and close), the Systems pages and the Settings page. The Decisions and
-  Entities pages are not built yet.
+  pull request, merge, note and close), the Systems pages (the views Systems, Modules and Repos:
+  a system is a list of modules that the owner chooses; one system with its modules) and the
+  Settings page. The Decisions and Entities pages are not built yet.
 - packages/meridian-ui is the shared component package. It holds only a placeholder today.
 - The web tier has no application logic and no data access; each write goes through the API
   (DEC-0009, NFR-6).

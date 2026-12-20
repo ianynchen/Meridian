@@ -101,6 +101,15 @@ export function listTags(system: Overview): Pick<Tag, "kind" | "text">[] {
   return system.tags.map(({ kind, text }) => ({ kind, text }));
 }
 
+/** The muted line under a system in the list: its modules and their repos, in the API's
+ * order ("2 modules in 1 repo: Orders API, Orders worker"). */
+export function metaLine(system: Pick<Overview, "members">): string {
+  const names = system.members.map((m) => m.module.name);
+  if (names.length === 0) return "No modules yet";
+  const repos = new Set(system.members.map((m) => m.repo.id)).size;
+  return `${plural(names.length, "module", "modules")} in ${plural(repos, "repo", "repos")}: ${names.join(", ")}`;
+}
+
 /** The confirmation of a scan: the repos that need one, with their reasons, and each repo
  * that stays as it is, with its state. */
 export function confirmLines(detail: Detail): {

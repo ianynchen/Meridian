@@ -19,7 +19,7 @@ export function Ask({
   error: string;
   onAct: () => void;
   onCancel: () => void;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();

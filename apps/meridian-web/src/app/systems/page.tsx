@@ -4,21 +4,20 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { listTags } from "@/lib/systems";
+import { listTags, metaLine } from "@/lib/systems";
 import { Tag } from "../projects/parts";
 import { SystemForm } from "./SystemForm";
 import { useViewCounts, Views } from "./Views";
 
 type Overview = components["schemas"]["SystemOverviewOut"];
 
-const ABOUT =
-  "A system is a list of modules that you choose. A decision applies to a system or to a module.";
+const ABOUT = "A system is a list of modules that you choose.";
 
-// Task 9 replaces this page: it shows only each system's name, link and tags.
-/** The systems list: each system with its tags. The API gives the tags; opening the page
- * runs no Git and no scan. */
+/** The systems list: each system with its tags and a line of its modules. The API gives
+ * the tags; opening the page runs no Git and no scan. */
 export default function SystemsPage() {
-  const counts = useViewCounts();
+  const [written, setWritten] = useState(0);
+  const counts = useViewCounts(written);
   const [list, setList] = useState<Overview[] | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -53,6 +52,7 @@ export default function SystemsPage() {
       if (data) {
         close();
         read();
+        setWritten((n) => n + 1); // the view counts read again
       } else setFormError(errorDetail(apiError));
     } catch (e) {
       setFormError(String(e));
@@ -113,6 +113,7 @@ export default function SystemsPage() {
                   </Tag>
                 ))}
               </div>
+              <p className="sys-meta">{metaLine(s)}</p>
             </li>
           ))}
         </ul>

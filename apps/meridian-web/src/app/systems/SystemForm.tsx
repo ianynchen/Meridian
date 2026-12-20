@@ -43,15 +43,21 @@ export function SystemForm({
   children?: React.ReactNode;
 }) {
   const id = useId();
-  const first = useRef<
-    HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement
-  >(null);
-  useEffect(() => first.current?.focus(), []);
+  const form = useRef<HTMLFormElement>(null);
+  // the first control takes the focus: a field, or a check box in `children`
+  useEffect(
+    () =>
+      form.current
+        ?.querySelector<HTMLElement>("input, select, textarea")
+        ?.focus(),
+    [],
+  );
   const [typed, setTyped] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((f) => [f.name, f.value])),
   );
   return (
     <form
+      ref={form}
       className="settings sys-form"
       aria-labelledby={`${id}-h`}
       onInput={(e) => {
@@ -76,9 +82,8 @@ export function SystemForm({
     >
       <h3 id={`${id}-h`}>{title}</h3>
       <div className="rows">
-        {fields.map((f, i) => {
+        {fields.map((f) => {
           const control = {
-            ref: i === 0 ? first : undefined,
             id: `${id}-${f.name}`,
             name: f.name,
             defaultValue: f.value,
