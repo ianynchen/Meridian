@@ -2911,6 +2911,8 @@ export interface components {
             markdown: string;
             /** Name */
             name: string;
+            /** Repo Name */
+            repo_name: string;
             /** Repo Url */
             repo_url: string;
             /**

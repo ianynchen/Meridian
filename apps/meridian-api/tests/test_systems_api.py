@@ -245,10 +245,11 @@ async def test_scan_then_read_the_documents(
     assert document.status_code == 200, document.text
     body = document.json()
     assert set(body) == {
-        "name", "markdown", "commit", "sextant_version", "scanned_at", "repo_url", "branch",
+        "name", "markdown", "commit", "sextant_version", "scanned_at", "repo_url", "repo_name", "branch",
     }  # fmt: skip
     assert (body["name"], body["markdown"], body["sextant_version"]) == ("lib", "# lib\n", "9.9.9")
     assert (body["repo_url"], body["branch"], body["commit"]) == (url, "main", shown["main_now"])
+    assert body["repo_name"] == shown["name"]
 
     again = await http.post("/repos/scan")
     assert (again.status_code, again.json()) == (409, {"detail": "Every repo is current"})

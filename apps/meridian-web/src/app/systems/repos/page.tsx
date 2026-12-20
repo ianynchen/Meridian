@@ -28,7 +28,8 @@ const POLL_MS = 3000;
  * again every 3 s while a repo is queued or scanning, or its check command is being
  * proposed. Opening the page starts no scan. */
 export default function ReposPage() {
-  const counts = useViewCounts();
+  const [written, setWritten] = useState(0);
+  const counts = useViewCounts(written);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [readError, setReadError] = useState("");
@@ -112,8 +113,10 @@ export default function ReposPage() {
     setError("");
     try {
       const { error: apiError, response } = await call();
-      if (response.ok) after();
-      else (box ? setBoxError : setError)(errorDetail(apiError));
+      if (response.ok) {
+        after();
+        setWritten((n) => n + 1); // the view counts read again
+      } else (box ? setBoxError : setError)(errorDetail(apiError));
     } catch (e) {
       (box ? setBoxError : setError)(String(e));
     } finally {

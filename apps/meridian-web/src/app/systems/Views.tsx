@@ -43,10 +43,12 @@ export function Views({
   );
 }
 
-/** The three counts of `Views`, read once when the page opens; null while loading, and
+/** The three counts of `Views`, read when the page opens and again when `again` changes
+ * (a page changes it after a write); null while loading, and
  * when a read fails (the page shows its own error for its own data). */
-export function useViewCounts(): Counts | null {
+export function useViewCounts(again = 0): Counts | null {
   const [counts, setCounts] = useState<Counts | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `again` only triggers a new read
   useEffect(() => {
     const api = createApi();
     Promise.all([api.GET("/systems"), api.GET("/modules"), api.GET("/repos")])
@@ -59,6 +61,6 @@ export function useViewCounts(): Counts | null {
           });
       })
       .catch(() => {});
-  }, []);
+  }, [again]);
   return counts;
 }

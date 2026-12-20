@@ -5050,6 +5050,10 @@
             "title": "Name",
             "type": "string"
           },
+          "repo_name": {
+            "title": "Repo Name",
+            "type": "string"
+          },
           "repo_url": {
             "title": "Repo Url",
             "type": "string"
@@ -5071,6 +5075,7 @@
           "sextant_version",
           "scanned_at",
           "repo_url",
+          "repo_name",
           "branch"
         ],
         "title": "SystemDocumentOut",

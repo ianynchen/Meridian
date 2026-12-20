@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { headings } from "@/lib/markdownToc";
-import { displayUrl, exportName, scanTime } from "@/lib/systems";
+import { exportName, scanTime } from "@/lib/systems";
 import { Markdown } from "../../../../Markdown";
 
 type Doc = components["schemas"]["SystemDocumentOut"];
@@ -42,7 +42,7 @@ function land(slug: string) {
 
 /** A scanned document (spec "A document"): its scan line, a contents list of its `##` and
  * `###` headings, then its Markdown, with the Mermaid blocks drawn. */
-function DocumentView() {
+export default function DocumentPage() {
   const { repoId, docId } = useParams<{ repoId: string; docId: string }>();
   const [doc, setDoc] = useState<Doc | null>(null);
   const [error, setError] = useState("");
@@ -65,7 +65,7 @@ function DocumentView() {
         <>
           {" / "}
           <Link href="/systems/repos">Repos</Link>
-          {` / ${displayUrl(doc.repo_url)}`}
+          {` / ${doc.repo_name}`}
         </>
       )}
     </p>
@@ -120,13 +120,5 @@ function DocumentView() {
         <Markdown text={doc.markdown} />
       </article>
     </main>
-  );
-}
-
-export default function DocumentPage() {
-  return (
-    <Suspense>
-      <DocumentView />
-    </Suspense>
   );
 }

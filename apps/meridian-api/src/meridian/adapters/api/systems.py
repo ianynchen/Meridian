@@ -185,6 +185,7 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
             sextant_version=found.sextant_version,
             scanned_at=found.finished_at,
             repo_url=repo.url,
+            repo_name=repo.name,
             branch=repo.branch,
         )
 

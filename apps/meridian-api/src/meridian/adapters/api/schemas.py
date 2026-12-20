@@ -1094,4 +1094,5 @@ class SystemDocumentOut(BaseModel):
     sextant_version: str
     scanned_at: datetime
     repo_url: str
+    repo_name: str
     branch: str
