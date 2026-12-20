@@ -13,7 +13,7 @@ from systems_repos import denied_ssh, make_bare_repo
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
-from meridian.application.ports import NameTaken, RepoRow
+from meridian.application.ports import NameTaken, RepoRow, ScannedModule
 from meridian.application.systems import git
 from meridian.application.systems import repos as repos_module
 from meridian.application.systems.check_files import files_hash
@@ -50,7 +50,9 @@ async def scanned(store: MeridianStore, repo: RepoRow, commit: str, version: str
     """A successful scan of `repo` with one document."""
     (scan,) = await store.queue_scans([repo.id])
     await store.start_scan(scan.id)
-    await store.finish_scan(scan.id, commit, version, 1, {}, None, [("m", "# m\n")])
+    await store.finish_scan(
+        scan.id, commit, version, {}, None, [ScannedModule("m", "m", "m", {}, "# m\n")]
+    )
 
 
 def by_url(views: tuple[RepoView, ...]) -> dict[str, RepoView]:
@@ -350,8 +352,8 @@ async def test_repo_texts_and_overview_plural(
     ):
         (scan,) = await meridian_store.queue_scans([repo.id])
         await meridian_store.start_scan(scan.id)
-        docs = [("m", "# m\n")] * modules
-        await meridian_store.finish_scan(scan.id, OLD, "9.9.9", modules, enrich, install, docs)
+        found = [ScannedModule("m", "m", "m", {}, "# m\n")] * modules
+        await meridian_store.finish_scan(scan.id, OLD, "9.9.9", enrich, install, found)
     failing = [
         await service.add_repo(url, "main", None) for url in ("git@h:o/e.git", "git@h:o/f.git")
     ]

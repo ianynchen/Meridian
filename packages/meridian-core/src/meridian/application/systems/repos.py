@@ -431,10 +431,9 @@ class ReposMixin:
                     scan.id,
                     outcome.commit,
                     version,
-                    outcome.modules,
                     outcome.enrich,
                     outcome.install_error,
-                    outcome.documents,
+                    outcome.modules,
                 )
                 await self._propose_check(repo, outcome.check_files)
             except Exception as error:  # noqa: BLE001 - any error fails this scan only

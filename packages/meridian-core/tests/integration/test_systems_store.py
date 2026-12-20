@@ -9,7 +9,14 @@ from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
-from meridian.application.ports import ModuleRow, NameTaken, RepoRow, ScanActive, SystemRow
+from meridian.application.ports import (
+    ModuleRow,
+    NameTaken,
+    RepoRow,
+    ScanActive,
+    ScannedModule,
+    SystemRow,
+)
 
 
 async def _repo(store: MeridianStore, name: str = "a", url: str = "git@h:o/a.git") -> RepoRow:
@@ -19,6 +26,23 @@ async def _repo(store: MeridianStore, name: str = "a", url: str = "git@h:o/a.git
 async def _scan(store: MeridianStore, repo: RepoRow):
     (scan,) = await store.queue_scans([repo.id])
     return scan
+
+
+def _module(key: str, markdown: str = "#", inbound: dict[str, int] | None = None) -> ScannedModule:
+    return ScannedModule(key, key, key, inbound or {}, markdown)
+
+
+async def _finish(store: MeridianStore, repo: RepoRow, modules: list[ScannedModule]) -> None:
+    scan = await _scan(store, repo)
+    await store.start_scan(scan.id)
+    await store.finish_scan(scan.id, "c" * 40, "0.3.0", None, None, modules)
+
+
+async def _set_module(store: MeridianStore, module_id: object, assign: str) -> None:
+    async with store._tx() as conn:
+        await conn.execute(
+            store._q(f"UPDATE {{s}}.module SET {assign} WHERE id = %s"), (module_id,)
+        )
 
 
 async def test_system_crud_and_unique_name(meridian_store: MeridianStore) -> None:
@@ -58,7 +82,7 @@ async def test_remove_repo_cascades_scans_documents(meridian_store: MeridianStor
     repo = await _repo(meridian_store)
     scan = await _scan(meridian_store, repo)
     await meridian_store.start_scan(scan.id)
-    await meridian_store.finish_scan(scan.id, "abc", "0.1", 1, None, None, [("m", "# m")])
+    await meridian_store.finish_scan(scan.id, "abc", "0.1", None, None, [_module("m", "# m")])
     await meridian_store.remove_repo(repo.id)
     assert await meridian_store.repos() == []
     assert await meridian_store.documents([repo.id]) == []
@@ -104,12 +128,12 @@ async def test_finish_scan_replaces_documents_in_one_transaction(
     repo = await _repo(meridian_store)
     first = await _scan(meridian_store, repo)
     await meridian_store.start_scan(first.id)
-    await meridian_store.finish_scan(first.id, "c1", "0.1", 2, None, None, [("old", "x")])
+    await meridian_store.finish_scan(first.id, "c1", "0.1", None, None, [_module("old", "x")])
     second = await _scan(meridian_store, repo)
     await meridian_store.start_scan(second.id)
     enrich = {"accepted": 3, "refused": 1}
     await meridian_store.finish_scan(
-        second.id, "c2", "0.2", 2, enrich, "no deps", [("b", "# b"), ("a", "# a")]
+        second.id, "c2", "0.2", enrich, "no deps", [_module("b", "# b"), _module("a", "# a")]
     )
     docs = await meridian_store.documents([repo.id])
     assert [(d.name, d.position, d.scan_id) for d in docs] == [
@@ -128,7 +152,7 @@ async def test_failed_scan_keeps_the_last_good_documents(meridian_store: Meridia
     repo = await _repo(meridian_store)
     first = await _scan(meridian_store, repo)
     await meridian_store.start_scan(first.id)
-    await meridian_store.finish_scan(first.id, "c1", "0.1", 1, None, None, [("m", "# m")])
+    await meridian_store.finish_scan(first.id, "c1", "0.1", None, None, [_module("m", "# m")])
     (second,) = await meridian_store.queue_scans([repo.id], "0.2")
     await meridian_store.start_scan(second.id)
     await meridian_store.fail_scan(second.id, "analyze failed", "c2")
@@ -161,7 +185,7 @@ async def test_documents_lists_sizes_without_text(meridian_store: MeridianStore)
     repo = await _repo(meridian_store)
     scan = await _scan(meridian_store, repo)
     await meridian_store.start_scan(scan.id)
-    await meridian_store.finish_scan(scan.id, "c1", "0.1", 1, None, None, [("m", "é# m")])
+    await meridian_store.finish_scan(scan.id, "c1", "0.1", None, None, [_module("m", "é# m")])
     (info,) = await meridian_store.documents([repo.id])
     assert info.size == 5  # bytes, not characters
     found = await meridian_store.document(info.id)
@@ -342,3 +366,74 @@ async def test_a_repo_that_shares_its_url_since_0048_keeps_it_on_an_edit(
     assert (kept.url, kept.branch) == (repo.url, "dev")
     with pytest.raises(NameTaken):
         await meridian_store.add_repo(repo.url, "main", None, "a-3")
+
+
+async def test_finish_scan_stores_the_modules_and_their_documents(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    await _finish(meridian_store, repo, [_module("apps/api", "# api", {"rest": 2})])
+    [m] = await meridian_store.modules([repo.id])
+    assert (m.key, m.name, m.path, m.state, m.kind, m.kind_source, m.scan_kind, m.inbound) == (
+        "apps/api", "apps/api", "apps/api", "proposed", "service", "scan", "service", {"rest": 2},
+    )  # fmt: skip
+    assert m.seen_at is not None and m.proposed_system_id is None
+    [doc] = await meridian_store.documents([repo.id])
+    assert (doc.name, doc.module_id) == ("apps/api", m.id)
+    good, _ = (await meridian_store.last_scans([repo.id]))[repo.id]
+    assert good is not None and (good.facts, good.modules) == (True, 1)
+
+
+async def test_a_second_scan_keeps_a_kind_that_a_person_set(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    await _finish(meridian_store, repo, [_module("apps/api", inbound={"rest": 2})])
+    [m] = await meridian_store.modules([repo.id])
+    await _set_module(
+        meridian_store, m.id, "state = 'confirmed', kind = 'service', kind_source = 'person'"
+    )
+    await _finish(meridian_store, repo, [_module("apps/api", inbound={})])
+    [m] = await meridian_store.modules([repo.id])
+    assert (m.state, m.kind, m.kind_source, m.scan_kind, m.inbound) == (
+        "confirmed", "service", "person", "library", {},
+    )  # fmt: skip
+
+
+async def test_a_second_scan_sets_the_kind_that_the_scan_set(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    await _finish(meridian_store, repo, [_module("apps/api", inbound={"rest": 2})])
+    await _finish(meridian_store, repo, [_module("apps/api", inbound={})])
+    [m] = await meridian_store.modules([repo.id])
+    assert (m.state, m.kind, m.kind_source, m.scan_kind) == (
+        "proposed",
+        "library",
+        "scan",
+        "library",
+    )
+
+
+async def test_a_scan_with_no_module_marks_confirmed_modules_not_found(
+    meridian_store: MeridianStore,
+) -> None:
+    system = await meridian_store.create_system("shop", None)
+    repo = await _repo(meridian_store)
+    await _finish(meridian_store, repo, [_module("apps/api"), _module("apps/new")])
+    api, _new = await meridian_store.modules([repo.id])
+    await _set_module(meridian_store, api.id, "state = 'confirmed'")
+    async with meridian_store._tx() as conn:
+        await conn.execute(
+            meridian_store._q(
+                "INSERT INTO {s}.system_module (system_id, module_id) VALUES (%s, %s)"
+            ),
+            (system.id, api.id),
+        )
+    await _finish(meridian_store, repo, [])
+    # the confirmed module stays, not found; the proposed one goes
+    assert [(m.id, m.state) for m in await meridian_store.modules([repo.id])] == [
+        (api.id, "not_found")
+    ]
+    assert await meridian_store.members(system.id) == [api.id]  # it stays in its system
+    assert await meridian_store.documents([repo.id]) == []

@@ -2,15 +2,17 @@ from uuid import uuid4
 
 import pytest
 
-from meridian.application.ports import RepoRow, ScanRow
+from meridian.application.ports import ModuleRow, RepoRow, ScannedModule, ScanRow
 from meridian.application.systems.model import (
     Need,
     check_branch,
     check_issues_url,
     check_repo_name,
     check_repo_url,
+    merge_modules,
     name_from_url,
     need_scan,
+    scan_kind,
     short,
     strip_userinfo,
     systems_text,
@@ -21,11 +23,11 @@ USERINFO = "Put no user or password in the URL: use an SSH URL for a private rep
 BRANCH = "A branch name cannot start with - or hold : or a space"
 
 
-def scan(state="succeeded", commit="a" * 40, version="1.0", error=None) -> ScanRow:
+def scan(state="succeeded", commit="a" * 40, version="1.0", error=None, facts=True) -> ScanRow:
     return ScanRow(
         id=uuid4(), repo_id=uuid4(), state=state, commit=commit, sextant_version=version,
         started_at=None, finished_at=None, error=error, modules=None, enrich=None,
-        install_error=None,
+        install_error=None, facts=facts,
     )  # fmt: skip
 
 
@@ -170,3 +172,81 @@ def test_systems_text_gives_one_line_for_each_system_with_its_repos() -> None:
 
 def test_systems_text_with_no_system_asks_for_a_proposal() -> None:
     assert systems_text([]) == "No systems in Meridian yet: propose a system name and new repos"
+
+
+def test_a_scan_from_before_modules_needs_a_new_scan():
+    ok = scan(state="succeeded", commit="a" * 40, facts=False)
+    assert need_scan(ok, ok, "a" * 40, None) == Need("the last scan kept no module facts")
+
+
+def module(key, state, path=None) -> ModuleRow:
+    path = ("" if key in (None, ".") else key) if path is None else path
+    return ModuleRow(
+        uuid4(), uuid4(), key or path or "repo", key, path, None, None, None, None, state, None,
+        None,
+    )  # fmt: skip
+
+
+def scanned(key: str) -> ScannedModule:
+    return ScannedModule(key, "repo" if key == "." else key, "" if key == "." else key, {}, "#")
+
+
+def test_a_module_with_an_inbound_endpoint_is_a_service():
+    assert scan_kind({"rest": 41}) == "service"
+    assert scan_kind({"rest": 0, "grpc": 2}) == "service"
+
+
+def test_a_module_with_no_inbound_endpoint_is_a_library():
+    assert scan_kind({}) == "library"
+    assert scan_kind({"rest": 0}) == "library"
+
+
+def test_a_new_key_is_inserted_and_a_stored_key_is_updated():
+    kept = module(key="apps/api", state="confirmed")
+    changes = merge_modules([kept], [scanned("apps/api"), scanned("apps/cli")])
+    assert [(i, s.key, state) for i, s, state in changes.update] == [
+        (kept.id, "apps/api", "confirmed")
+    ]
+    assert [s.key for s in changes.insert] == ["apps/cli"]
+    assert changes.not_found == () and changes.delete == ()
+
+
+def test_a_confirmed_module_that_the_scan_did_not_return_is_not_found():
+    gone = module(key="apps/old", state="confirmed")
+    assert merge_modules([gone], []).not_found == (gone.id,)
+
+
+def test_a_proposed_module_that_the_scan_did_not_return_is_deleted():
+    gone = module(key="apps/old", state="proposed")
+    assert merge_modules([gone], []).delete == (gone.id,)
+
+
+def test_a_not_found_module_that_comes_back_is_confirmed():
+    back = module(key="apps/api", state="not_found")
+    assert merge_modules([back], [scanned("apps/api")]).update[0][2] == "confirmed"
+
+
+def test_ignored_and_retired_modules_keep_their_state():
+    rows = [module(key="a", state="ignored"), module(key="b", state="retired")]
+    changes = merge_modules(rows, [scanned("a")])
+    assert changes.update[0][2] == "ignored"
+    assert changes.not_found == () and changes.delete == ()  # the retired "b" is left alone
+
+
+def test_a_module_added_by_hand_takes_the_scanned_module_of_its_path():
+    by_hand = module(key=None, path="apps/web", state="confirmed")
+    changes = merge_modules([by_hand], [scanned("apps/web")])
+    assert changes.update[0][0] == by_hand.id and changes.insert == ()
+
+
+def test_a_module_added_by_hand_is_never_not_found():
+    by_hand = module(key=None, path="apps/web", state="confirmed")
+    assert merge_modules([by_hand], []).not_found == ()
+
+
+def test_a_migrated_module_of_a_repo_never_scanned_takes_the_root_module():
+    # 0048 gave a repo with no scan one proposed module with no key and an empty path
+    migrated = module(key=None, path="", state="proposed")
+    changes = merge_modules([migrated], [scanned(".")])
+    assert [(i, s.key, state) for i, s, state in changes.update] == [(migrated.id, ".", "proposed")]
+    assert changes.insert == () and changes.delete == ()

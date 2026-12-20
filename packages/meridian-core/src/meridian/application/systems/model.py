@@ -1,11 +1,19 @@
 """The Systems model: what Meridian knows of Sextant and the scanned repositories."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
+from uuid import UUID
 
-from meridian.application.ports import RepoRow, ScanRow
+from meridian.application.ports import (
+    ModuleKind,
+    ModuleRow,
+    ModuleState,
+    RepoRow,
+    ScannedModule,
+    ScanRow,
+)
 
 
 @dataclass(frozen=True)
@@ -119,8 +127,50 @@ def need_scan(
         return Need(f"the last scan failed: {last.error}")
     if last_ok is None:
         return None  # a first scan is queued or running
+    if not last_ok.facts:
+        return Need("the last scan kept no module facts")
     if main_now is not None and last_ok.commit is not None and main_now != last_ok.commit:
         return Need(f"main moved from {short(last_ok.commit)} to {short(main_now)}")
     if version_now is not None and last_ok.sextant_version not in (None, version_now):
         return Need(f"Sextant {last_ok.sextant_version} → {version_now}")
     return None
+
+
+def scan_kind(inbound: Mapping[str, int]) -> ModuleKind:
+    """A module with at least one inbound endpoint is a service."""
+    return "service" if any(count > 0 for count in inbound.values()) else "library"
+
+
+@dataclass(frozen=True)
+class ModuleChanges:
+    # the stored row, its facts, its new state
+    update: tuple[tuple[UUID, ScannedModule, ModuleState], ...]
+    insert: tuple[ScannedModule, ...]  # new rows, state "proposed"
+    not_found: tuple[UUID, ...]  # confirmed rows that the scan did not return
+    delete: tuple[UUID, ...]  # proposed rows that the scan did not return
+
+
+def merge_modules(stored: Sequence[ModuleRow], scanned: Sequence[ScannedModule]) -> ModuleChanges:
+    """How a scan meets a repo's stored modules. A scanned module matches the stored row of its
+    key; a stored row with no key (added by hand, or a repo 0048 found unscanned) matches by
+    path. A matched `not_found` row comes back `confirmed`; other states stay. An unmatched
+    keyed row: `confirmed` becomes `not_found`, `proposed` is deleted, the rest stay."""
+    by_key = {m.key: m for m in stored if m.key is not None}
+    by_path = {m.path: m for m in stored if m.key is None}
+    update: list[tuple[UUID, ScannedModule, ModuleState]] = []
+    insert: list[ScannedModule] = []
+    matched: set[UUID] = set()
+    for found in scanned:
+        row = by_key.get(found.key) or by_path.pop(found.path, None)
+        if row is None:
+            insert.append(found)
+            continue
+        matched.add(row.id)
+        update.append((row.id, found, "confirmed" if row.state == "not_found" else row.state))
+    left = [m for m in stored if m.id not in matched and m.key is not None]
+    return ModuleChanges(
+        tuple(update),
+        tuple(insert),
+        tuple(m.id for m in left if m.state == "confirmed"),
+        tuple(m.id for m in left if m.state == "proposed"),
+    )

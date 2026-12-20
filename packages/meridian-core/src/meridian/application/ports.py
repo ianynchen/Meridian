@@ -512,6 +512,17 @@ ModuleState = Literal["proposed", "confirmed", "not_found", "retired", "ignored"
 
 
 @dataclass(frozen=True)
+class ScannedModule:
+    """One module that a scan found, with its document."""
+
+    key: str  # the module's `dir` in Sextant's modules.json; "." for the repo root
+    name: str  # the repo name for ".", else the key
+    path: str  # "" for ".", else the key
+    inbound: dict[str, int]  # metadata.json: endpoints.inbound, protocol → count
+    markdown: str
+
+
+@dataclass(frozen=True)
 class ModuleRow:
     """A named part of one repo (MERIDIAN-219). `key` is the name the scan gives it (None for a
     module added by hand); `path` is '' when the repo is the module."""
@@ -543,6 +554,7 @@ class ScanRow:
     modules: int | None
     enrich: dict[str, object] | None
     install_error: str | None
+    facts: bool = False  # the scan kept module facts (MERIDIAN-219)
 
 
 @dataclass(frozen=True)
@@ -555,6 +567,7 @@ class DocumentInfo:
     name: str
     size: int
     position: int
+    module_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -623,6 +636,10 @@ class SystemStore(Protocol):
         """For each module given: its systems by name, `[]` for none."""
         ...
 
+    async def members(self, system_id: UUID) -> list[UUID]:
+        """The module ids of the system, by module name."""
+        ...
+
     async def queue_scans(
         self, repo_ids: list[UUID], sextant_version: str | None = None
     ) -> list[ScanRow]:
@@ -642,13 +659,13 @@ class SystemStore(Protocol):
         scan_id: UUID,
         commit: str,
         sextant_version: str,
-        modules: int,
         enrich: dict[str, object] | None,
         install_error: str | None,
-        documents: list[tuple[str, str]],
+        modules: list[ScannedModule],
     ) -> None:
-        """The scan becomes `succeeded` and the repo's documents become `documents`
-        (`(name, markdown)` pairs), in one transaction."""
+        """In one transaction: the scan becomes `succeeded` with `facts`, the repo's modules
+        meet `modules` (`merge_modules`; a kind a person set stays) and the repo's documents
+        become one for each scanned module, in order."""
         ...
 
     async def fail_active_scans(self, error: str) -> int: ...

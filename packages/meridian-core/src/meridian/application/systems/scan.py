@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+from meridian.application.ports import ScannedModule
 from meridian.application.systems.check_files import check_files
 from meridian.application.systems.git import GitError, clone
 from meridian.application.systems.model import SextantSettings, one_line
@@ -45,8 +46,7 @@ _GRADLE_WRONG = "* What went wrong:"
 @dataclass(frozen=True)
 class ScanOutcome:
     commit: str
-    modules: int
-    documents: list[tuple[str, str]]
+    modules: list[ScannedModule]
     enrich: dict[str, object] | None
     install_error: str | None
     check_files: tuple[tuple[str, str], ...] = ()  # (path, text) the check proposal reads
@@ -169,18 +169,27 @@ def _build_error(err: str, out: str) -> str | None:
     return None
 
 
-def _modules(root: Path, repo_name: str) -> list[tuple[str, Path, Path]]:
-    """(document name, module folder, results folder) of each module `analyze` analysed: the
-    rows of `<root>/.sextant/modules.json`, or the root alone when only `<root>/.sextant` is."""
+def _modules(root: Path) -> list[tuple[str, Path, Path]]:
+    """(key, module folder, results folder) of each module `analyze` analysed: the rows of
+    `<root>/.sextant/modules.json` (the key is the row's `dir`), or the root alone (key `.`)
+    when only `<root>/.sextant` is."""
     listing = root / ".sextant" / "modules.json"
     if not listing.is_file():
-        return [(repo_name, root, root / ".sextant")] if (root / ".sextant").is_dir() else []
+        return [(".", root, root / ".sextant")] if (root / ".sextant").is_dir() else []
     rows = json.loads(listing.read_text(encoding="utf-8"))["modules"]
     return [
-        (repo_name if row["dir"] == "." else row["dir"], root / row["dir"], root / row["results"])
-        for row in rows
-        if row["analyzed"]
+        (row["dir"], root / row["dir"], root / row["results"]) for row in rows if row["analyzed"]
     ]
+
+
+def _inbound(results: Path) -> dict[str, int]:
+    """`endpoints.inbound` of `<results>/metadata.json` (protocol → count); `{}` when the file
+    is missing or unreadable."""
+    try:
+        metadata = json.loads((results / "metadata.json").read_text(encoding="utf-8"))
+        return {str(k): int(v) for k, v in metadata["endpoints"]["inbound"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
 
 
 async def _clone(url: str, branch: str, root: Path, deadline: float, hide: Sequence[str]) -> str:
@@ -206,14 +215,14 @@ async def _scan(
     )
     if code != 0:
         if any(text in err for text in _NOTHING_TO_READ):
-            return ScanOutcome(commit, 0, [], None, install_error, files)
+            return ScanOutcome(commit, [], None, install_error, files)
         raise ScanFailed(line(err))
     enrich: dict[str, object] | None = None if sextant.auth is None else {}
     enrich_env = env
     if sextant.auth == "api-key" and sextant.api_key:
         enrich_env = {**env, "ANTHROPIC_API_KEY": sextant.api_key}
-    documents = []
-    for name, folder, results in _modules(root, root.name):
+    modules = []
+    for key, folder, results in _modules(root):
         place = (str(folder), "--workspace", str(results))
         code, _, err = await _run((*module, "render", *place), root, deadline, env)
         if code != 0:
@@ -228,9 +237,10 @@ async def _scan(
             )
             if enrich == {}:  # the first module that is not clean gives the reason
                 enrich = _enrich_result(code, out, err, line)
-        markdown = results / "render" / "architecture.md"
-        documents.append((name, markdown.read_text(encoding="utf-8")))
-    return ScanOutcome(commit, len(documents), documents, enrich, install_error, files)
+        markdown = (results / "render" / "architecture.md").read_text(encoding="utf-8")
+        name, path = (root.name, "") if key == "." else (key, key)
+        modules.append(ScannedModule(key, name, path, _inbound(results), markdown))
+    return ScanOutcome(commit, modules, enrich, install_error, files)
 
 
 async def scan_repo(

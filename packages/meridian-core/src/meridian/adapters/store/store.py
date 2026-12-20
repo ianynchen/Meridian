@@ -64,6 +64,7 @@ from meridian.application.ports import (
     RunInProgress,
     RunRow,
     ScanActive,
+    ScannedModule,
     ScanRow,
     StaleBase,
     StaleRevision,
@@ -80,6 +81,7 @@ from meridian.application.ports import (
     items_snapshot,
 )
 from meridian.application.request_cache import cached_read, forget_reads
+from meridian.application.systems.model import merge_modules, scan_kind
 from meridian.domain.docmodel import type_name
 
 type Conn = psycopg.AsyncConnection[DictRow]
@@ -2078,6 +2080,18 @@ class MeridianStore:
                 found[r["module_id"]].append(SystemRow(**{c: r[c] for c in _SYSTEM_FIELDS}))
             return found
 
+    @cached_read
+    async def members(self, system_id: UUID) -> list[UUID]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT m.id FROM {s}.system_module sm JOIN {s}.module m ON m.id = sm.module_id"
+                    " WHERE sm.system_id = %s ORDER BY m.name"
+                ),
+                (system_id,),
+            )
+            return [r["id"] for r in await cur.fetchall()]
+
     async def queue_scans(
         self, repo_ids: list[UUID], sextant_version: str | None = None
     ) -> list[ScanRow]:
@@ -2130,34 +2144,79 @@ class MeridianStore:
         scan_id: UUID,
         commit: str,
         sextant_version: str,
-        modules: int,
         enrich: dict[str, object] | None,
         install_error: str | None,
-        documents: list[tuple[str, str]],
+        modules: list[ScannedModule],
     ) -> None:
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.repo_scan SET state = 'succeeded', commit = %s,"
                     " sextant_version = %s, modules = %s, enrich = %s, install_error = %s,"
-                    " finished_at = now() WHERE id = %s AND state = 'running' RETURNING repo_id"
+                    " facts = true, finished_at = now()"
+                    " WHERE id = %s AND state = 'running' RETURNING repo_id"
                 ),
-                (commit, sextant_version, modules, _json(enrich), install_error, scan_id),
+                (commit, sextant_version, len(modules), _json(enrich), install_error, scan_id),
             )
             if (found := await cur.fetchone()) is None:
                 raise ValueError(f"scan {scan_id} is not running")
             repo_id = found["repo_id"]
+            cur = await conn.execute(
+                self._q(
+                    "SELECT " + _MODULE_COLS + " FROM {s}.module WHERE repo_id = %s FOR UPDATE"
+                ),
+                (repo_id,),
+            )
+            changes = merge_modules([ModuleRow(**r) for r in await cur.fetchall()], modules)
+            await conn.execute(
+                self._q("DELETE FROM {s}.module WHERE id = ANY(%s)"), (list(changes.delete),)
+            )
+            await conn.execute(
+                self._q("UPDATE {s}.module SET state = 'not_found' WHERE id = ANY(%s)"),
+                (list(changes.not_found),),
+            )
+            module_ids: dict[str, UUID] = {}  # scanned key → stored row
+            for module_id, module, state in changes.update:
+                kind = scan_kind(module.inbound)
+                await conn.execute(
+                    self._q(
+                        "UPDATE {s}.module SET key = %s, inbound = %s, scan_kind = %s,"
+                        " seen_at = now(), state = %s,"
+                        " kind = CASE WHEN kind_source = 'person' THEN kind ELSE %s END,"
+                        " kind_source = CASE WHEN kind_source = 'person' THEN 'person'"
+                        " ELSE 'scan' END WHERE id = %s"
+                    ),
+                    (module.key, _json(module.inbound), kind, state, kind, module_id),
+                )
+                module_ids[module.key] = module_id
+            for module in changes.insert:
+                kind = scan_kind(module.inbound)
+                module_ids[module.key] = uuid4()
+                await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.module (id, repo_id, name, key, path, kind, kind_source,"
+                        " scan_kind, inbound, state, seen_at)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, 'scan', %s, %s, 'proposed', now())"
+                    ),
+                    (
+                        module_ids[module.key], repo_id, module.name, module.key, module.path,
+                        kind, kind, _json(module.inbound),
+                    ),
+                )  # fmt: skip
             await conn.execute(
                 self._q("DELETE FROM {s}.repo_document WHERE repo_id = %s"), (repo_id,)
             )
-            for position, (name, markdown) in enumerate(documents):
+            for position, module in enumerate(modules):
                 await conn.execute(
                     self._q(
-                        "INSERT INTO {s}.repo_document (id, repo_id, scan_id, name, markdown,"
-                        " position) VALUES (%s, %s, %s, %s, %s, %s)"
+                        "INSERT INTO {s}.repo_document (id, repo_id, scan_id, module_id, name,"
+                        " markdown, position) VALUES (%s, %s, %s, %s, %s, %s, %s)"
                     ),
-                    (uuid4(), repo_id, scan_id, name, markdown, position),
-                )
+                    (
+                        uuid4(), repo_id, scan_id, module_ids[module.key], module.name,
+                        module.markdown, position,
+                    ),
+                )  # fmt: skip
 
     async def fail_active_scans(self, error: str) -> int:
         async with self._tx() as conn:
@@ -2217,7 +2276,7 @@ class MeridianStore:
             cur = await conn.execute(
                 self._q(
                     "SELECT d.id, d.repo_id, d.scan_id, d.name, octet_length(d.markdown) AS size,"
-                    " d.position, d.markdown, s.commit, s.sextant_version, s.finished_at"
+                    " d.position, d.module_id, d.markdown, s.commit, s.sextant_version, s.finished_at"
                     " FROM {s}.repo_document d JOIN {s}.repo_scan s ON s.id = d.scan_id"
                     " WHERE d.id = %s"
                 ),
@@ -2330,7 +2389,7 @@ _MODULE_COLS = (
 )
 _SCAN_COLS = (
     "id, repo_id, state, commit, sextant_version, started_at, finished_at, error, modules,"
-    " enrich, install_error"
+    " enrich, install_error, facts"
 )
-_DOC_FIELDS = ("id", "repo_id", "scan_id", "name", "size", "position")
-_DOC_COLS = "id, repo_id, scan_id, name, octet_length(markdown) AS size, position"
+_DOC_FIELDS = ("id", "repo_id", "scan_id", "name", "size", "position", "module_id")
+_DOC_COLS = "id, repo_id, scan_id, name, octet_length(markdown) AS size, position, module_id"
