@@ -37,7 +37,7 @@ export function Members({
             <tr key={m.id}>
               <th scope="row">
                 <Link href={`/systems/modules#module-${m.id}`}>{m.name}</Link>
-                {m.key && m.key !== m.name && (
+                {m.key && m.key !== m.name && m.key !== "." && (
                   <>
                     {" "}
                     <span className="id">{m.key}</span>

@@ -1529,6 +1529,10 @@ td.ticket > a {
     margin-top: 0.25rem;
   }
 
+  .queue-waves td[data-label]:empty {
+    display: none;
+  }
+
   .queue-waves td[data-label]::before {
     content: attr(data-label) ": ";
     color: var(--muted);

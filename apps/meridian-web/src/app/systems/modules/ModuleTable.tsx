@@ -70,13 +70,15 @@ export function ModuleTable({
               <tr key={m.id} id={`module-${m.id}`}>
                 <th scope="row">
                   {m.name}
-                  {m.key && m.key !== m.name && (
+                  {m.key && m.key !== m.name && m.key !== "." && (
                     <>
                       {" "}
                       <span className="id">{m.key}</span>
                     </>
                   )}
-                  {m.path && <span className="sys-meta">{m.path}</span>}
+                  {m.path && m.path !== m.name && (
+                    <span className="sys-meta">{m.path}</span>
+                  )}
                 </th>
                 <td data-label="Kind">
                   {m.kind}

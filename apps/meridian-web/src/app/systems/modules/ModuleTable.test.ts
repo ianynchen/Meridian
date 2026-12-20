@@ -139,4 +139,20 @@ describe("ModuleTable", () => {
     );
     expect(cells).not.toContain('class="id"');
   });
+
+  it("leaves out the key of the repo root and a path that is the name", () => {
+    const out = html([
+      group([
+        view({ id: "root", name: "binnacle", key: ".", path: "" }),
+        view({
+          id: "same",
+          name: "apps/api",
+          key: "apps/api",
+          path: "apps/api",
+        }),
+      ]),
+    ]);
+    expect(row(out, "root")).not.toContain('class="id"');
+    expect(row(out, "same")).not.toContain('sys-meta">apps/api');
+  });
 });
