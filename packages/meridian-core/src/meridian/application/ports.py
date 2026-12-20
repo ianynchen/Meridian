@@ -618,8 +618,10 @@ class SystemStore(Protocol):
         """The owner's command, with the time. `LookupError` for an unknown repo."""
         ...
 
-    async def remove_repo(self, repo_id: UUID) -> None:
-        """`ScanActive` while the repo has a queued or running scan."""
+    async def remove_repo(self, repo_id: UUID) -> list[str]:
+        """In one transaction: the names of the systems that hold a module of the repo, by name;
+        when there is none, the repo is removed. `ScanActive` while the repo has a queued or
+        running scan."""
         ...
 
     async def repos(self) -> list[RepoRow]:
@@ -639,6 +641,54 @@ class SystemStore(Protocol):
     async def members(self, system_id: UUID) -> list[UUID]:
         """The module ids of the system, by module name."""
         ...
+
+    async def module(self, module_id: UUID) -> ModuleRow | None: ...
+
+    async def insert_module(
+        self, repo_id: UUID, name: str, path: str, kind: ModuleKind
+    ) -> ModuleRow:
+        """A module added by a person: no key, `kind_source` 'person', state `confirmed`.
+        `NameTaken` for a name that a confirmed or not-found module has."""
+        ...
+
+    async def update_module(
+        self,
+        module_id: UUID,
+        *,
+        name: str,
+        kind: ModuleKind | None,
+        kind_source: Literal["scan", "person"] | None,
+        state: ModuleState,
+        was: ModuleState,
+    ) -> ModuleRow:
+        """Set the fields of a module that is in the state `was` (the state its caller read):
+        `ValueError` when it is in another state now, `LookupError` when there is none,
+        `NameTaken` as `insert_module`."""
+        ...
+
+    async def confirm_module(self, module_id: UUID, name: str | None) -> ModuleRow:
+        """In one transaction: a `proposed` module becomes `confirmed` (with `name`, None keeps
+        its name) and goes into the system it notes, if that system exists; the note is
+        cleared. `ValueError` for another state, `LookupError`, `NameTaken` with the name."""
+        ...
+
+    async def link_module(self, module_id: UUID, to_module_id: UUID) -> ModuleRow:
+        """In one transaction: a `not_found` module takes the key, path, inbound, scan kind,
+        seen time and documents of a `proposed` module of its repo, and becomes `confirmed`;
+        the proposed row is deleted. A kind a person set stays. `ValueError` for a wrong state
+        or repo, `LookupError`."""
+        ...
+
+    async def retire_module(self, module_id: UUID) -> None:
+        """In one transaction: a `confirmed` or `not_found` module becomes `retired` and leaves
+        every system. `ValueError` for another state, `LookupError`."""
+        ...
+
+    async def add_members(self, system_id: UUID, module_ids: list[UUID]) -> None:
+        """A module that is a member already stays one."""
+        ...
+
+    async def remove_member(self, system_id: UUID, module_id: UUID) -> None: ...
 
     async def queue_scans(
         self, repo_ids: list[UUID], sextant_version: str | None = None

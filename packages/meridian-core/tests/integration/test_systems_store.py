@@ -353,6 +353,25 @@ async def test_modules_and_the_systems_they_are_in(meridian_store: MeridianStore
     }  # fmt: skip
 
 
+async def test_remove_repo_gives_the_systems_that_hold_its_modules_and_keeps_it(
+    meridian_store: MeridianStore,
+) -> None:
+    shop = await meridian_store.create_system("shop", None)
+    ops = await meridian_store.create_system("ops", None)
+    repo = await _repo(meridian_store)
+    await _finish(meridian_store, repo, [_module("apps/api"), _module("apps/web")])
+    api, web = await meridian_store.modules([repo.id])
+    await meridian_store.add_members(shop.id, [api.id, web.id])
+    await meridian_store.add_members(ops.id, [web.id])
+    assert await meridian_store.remove_repo(repo.id) == ["ops", "shop"]
+    assert await meridian_store.repo(repo.id) == repo
+    await meridian_store.remove_member(shop.id, api.id)
+    await meridian_store.remove_member(shop.id, web.id)
+    await meridian_store.remove_member(ops.id, web.id)
+    assert await meridian_store.remove_repo(repo.id) == []
+    assert await meridian_store.repo(repo.id) is None
+
+
 async def test_a_repo_that_shares_its_url_since_0048_keeps_it_on_an_edit(
     meridian_store: MeridianStore,
 ) -> None:

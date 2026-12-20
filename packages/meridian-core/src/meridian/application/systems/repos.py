@@ -209,14 +209,12 @@ class ReposMixin:
     async def remove_repo(self, repo_id: UUID) -> None:
         """Refused while a module of the repo is in a system: the person removes it first."""
         await self._repo(repo_id)
-        modules = [module.id for module in await self._store.modules([repo_id])]
-        systems = await self._store.systems_of_modules(modules)
-        if names := sorted({system.name for found in systems.values() for system in found}):
-            raise ValueError(f"Remove its modules from {', '.join(names)} first")
         try:
-            await self._store.remove_repo(repo_id)
+            names = await self._store.remove_repo(repo_id)
         except ScanActive:
             raise ScanActive("Wait for the scan of this repo to end") from None
+        if names:
+            raise ValueError(f"Remove its modules from {', '.join(names)} first")
 
     async def confirm_check(self, repo_id: UUID, command: str, has_ci: bool) -> RepoRow:
         """The owner confirms the check command (one line). It stays until the owner changes

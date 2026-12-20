@@ -1,6 +1,6 @@
-"""The Systems service (MERIDIAN-139, MERIDIAN-219): systems, and the repos of `ReposMixin` with
-their checks, states, the Scan button and the scan queue. The views carry the page texts, so the
-API and the web only map them."""
+"""The Systems service (MERIDIAN-139, MERIDIAN-219): systems, the repos of `ReposMixin` with
+their checks, states, the Scan button and the scan queue, and the modules of `ModulesMixin`. The
+views carry the page texts, so the API and the web only map them."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -10,6 +10,7 @@ from uuid import UUID
 
 from meridian.application.ports import NameTaken, RepoRow, ScanRow, SystemRow, SystemStore
 from meridian.application.systems.model import SextantSettings, need_scan, systems_text
+from meridian.application.systems.modules import ModulesMixin, ModuleView, RepoModules
 from meridian.application.systems.repos import (
     CheckState,
     CheckView,
@@ -30,7 +31,9 @@ from meridian.application.trackers import TrackerSettings
 __all__ = [
     "CheckState",
     "CheckView",
+    "ModuleView",
     "Proposer",
+    "RepoModules",
     "RepoScans",
     "RepoState",
     "RepoView",
@@ -67,7 +70,7 @@ class SystemDetail:
     scan_button: ScanButton
 
 
-class SystemsService(ReposMixin):
+class SystemsService(ReposMixin, ModulesMixin):
     def __init__(
         self,
         store: SystemStore,

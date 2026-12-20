@@ -61,6 +61,25 @@ def check_repo_name(name: str) -> str:
     return name
 
 
+def check_module_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise ValueError("A module needs a name")
+    if len(name.splitlines()) != 1:
+        raise ValueError("A module name is one line")
+    if len(name) > 80:
+        raise ValueError("A module name is at most 80 characters")
+    return name
+
+
+def check_module_path(path: str) -> str:
+    """A path in the repo, '' for the repo itself: no leading `/`, no `..` part, one line."""
+    path = path.strip()
+    if path.startswith("/") or ".." in path.split("/") or len(path.splitlines()) > 1:
+        raise ValueError("A path stays inside the repo")
+    return path
+
+
 def systems_text(systems: Sequence[tuple[str, Sequence[RepoRow]]]) -> str:
     """The Systems list that a run on a TDD gets: one line for each system, its name and each
     repo as `<name> (<url>)` (MERIDIAN-144)."""
