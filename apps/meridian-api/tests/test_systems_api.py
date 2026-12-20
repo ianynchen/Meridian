@@ -45,6 +45,15 @@ def bare_repo(tmp_path: Path) -> str:
     return bare.as_uri()
 
 
+def second_commit(tmp_path: Path) -> None:
+    """Move `main` of the repo that `bare_repo` made."""
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", str(tmp_path / "work")]
+    (tmp_path / "work" / "b.txt").write_text("b")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "second"], check=True)
+    subprocess.run([*git, "push", "-q", str(tmp_path / "remote.git"), "main"], check=True)
+
+
 @pytest.fixture
 async def systems(meridian_store: MeridianStore, tmp_path: Path) -> AsyncIterator[SystemsService]:
     made = SystemsService(meridian_store, SEXTANT, tmp_path / "scratch", 60)
@@ -169,7 +178,10 @@ async def test_a_name_or_url_in_use_is_400(http: httpx.AsyncClient) -> None:
     assert (taken.status_code, taken.json()) == (400, {"detail": "A system named core exists"})
     await http.post("/repos", json={"url": "git@h:o/r.git"})
     again = await http.post("/repos", json={"url": "git@h:o/r.git"})
-    assert again.status_code == 400, again.text
+    assert (again.status_code, again.json()) == (
+        400,
+        {"detail": "The repo git@h:o/r.git is already in Systems"},
+    )
 
 
 async def test_unknown_ids_are_404(http: httpx.AsyncClient) -> None:
@@ -192,6 +204,8 @@ async def test_unknown_ids_are_404(http: httpx.AsyncClient) -> None:
     ):
         response = await http.request(method, path, json=body)
         assert response.status_code == 404, (method, path, response.text)
+        kind = "repo" if path == "/modules" else path.split("/")[1].removesuffix("s")
+        assert response.json() == {"detail": f"No {kind} {NO_ID}"}, (method, path)
 
 
 async def test_the_old_repo_routes_under_a_system_are_gone(http: httpx.AsyncClient) -> None:
@@ -206,8 +220,7 @@ async def test_the_old_repo_routes_under_a_system_are_gone(http: httpx.AsyncClie
         ("GET", f"/systems/{system}/repos/{repo}/documents/{NO_ID}"),
     ):
         response = await http.request(method, path, json={"url": "git@h:o/r.git"})
-        assert response.status_code in (404, 405), (method, path)
-        assert response.status_code == 404 or method != "POST", (method, path)
+        assert response.status_code == 404, (method, path)
 
 
 async def test_scan_then_read_the_documents(
@@ -426,11 +439,40 @@ async def test_a_system_holds_modules(
     assert [s["name"] for s in member["also_in"]] == ["edge"] and detail["addable"] == []
     overview = {s["system"]["name"]: s for s in (await http.get("/systems")).json()}
     assert len(overview["core"]["members"]) == 1 and overview["core"]["tags"]
-    assert (await http.get("/modules")).json()[0]["modules"][0]["systems"][0]["name"] in {
-        "core",
-        "edge",
-    }
+    held = (await http.get("/modules")).json()[0]["modules"][0]["systems"]
+    assert {sys["name"] for sys in held} == {"core", "edge"}
 
     gone = await http.delete(f"/systems/{core}/modules/{module_id}")
     assert gone.status_code == 204
     assert (await http.get(f"/systems/{core}")).json()["members"] == []
+
+
+async def test_a_module_not_found_is_linked_to_a_proposed_one(
+    http: httpx.AsyncClient,
+    systems: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, repo_id = await scanned(http, systems, meridian_store, tmp_path)
+    old = (await modules_of(http))[0]["module"]["id"]
+    assert (await http.post(f"/modules/{old}/confirm", json={})).status_code == 200
+
+    # main moves and the repo now holds other modules: the confirmed one is not found
+    second_commit(tmp_path)
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "monorepo")
+    assert (await http.post("/repos/scan")).status_code == 202
+    await systems.wait_idle()
+
+    shown = {m["module"]["id"]: m for m in await modules_of(http)}
+    assert shown[old]["module"]["state"] == "not_found" and "link" in shown[old]["acts"]
+    new = next(m["module"] for m in shown.values() if m["module"]["state"] == "proposed")
+    assert new["repo_id"] == repo_id
+
+    linked = await http.post(f"/modules/{old}/link", json={"to": new["id"]})
+    assert linked.status_code == 200, linked.text
+    assert (linked.json()["id"], linked.json()["key"], linked.json()["state"]) == (
+        old,
+        new["key"],
+        "confirmed",
+    )
