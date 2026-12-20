@@ -123,7 +123,7 @@ def component_repo(component: str, place: Placement, repos: Sequence[RepoRow]) -
     if repo is None:
         return f"{name} names no repo"
     row = next((r for r in repos if r.name == repo), None)
-    return row or f"The repo {repo} of {name} is not in {place.system}"
+    return row or f"The repo {repo} of {name} is not in Systems"
 
 
 def ssh_host(url: str) -> str | None:

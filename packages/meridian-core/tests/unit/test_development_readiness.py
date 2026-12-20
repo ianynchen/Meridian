@@ -120,7 +120,7 @@ def test_component_repo() -> None:
                                ("C3", "Web", "web", "new")])  # fmt: skip
     assert component_repo("C1", place, [API]) == API
     assert component_repo("C2", place, [API]) == "Store names no repo"
-    assert component_repo("C3", place, [API]) == "The repo web of Web is not in Shop"
+    assert component_repo("C3", place, [API]) == "The repo web of Web is not in Systems"
     assert component_repo("C1", Placement(None, []), [API]) == "The TDD names no system"
 
 

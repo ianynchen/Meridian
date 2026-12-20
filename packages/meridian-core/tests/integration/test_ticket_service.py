@@ -243,7 +243,9 @@ def test_each_skip_reason() -> None:
 
     assert target(system_name=None) == "the TDD names no system"
     assert target(repo=None) == "Api names no repo"
-    assert target(repo="stock", repo_op="new") == "the repo stock of Api is new and not yet in Shop"
+    assert (
+        target(repo="stock", repo_op="new") == "the repo stock of Api is new and not yet in Systems"
+    )
     assert target() == "no issues link for api"
     assert target(component="integration") == "no issues link for Shop"
     assert target(repo="web") == "no tracker for gitlab.com in meridian.toml"

@@ -91,7 +91,7 @@ export default function SystemsPage() {
               name: "issues_url",
               label: "Issues link",
               value: "",
-              hint: "Where the work orders of its repos go. A repo can have its own link.",
+              hint: "Where the work orders of its modules go. A repo can have its own link.",
             },
           ]}
           submit="Add the system"

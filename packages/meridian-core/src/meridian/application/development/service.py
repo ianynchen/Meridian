@@ -1161,9 +1161,7 @@ class DevelopmentService:
             repos = read.found[1] if read and read.found else ()
             repo = next((r for r in repos if r.id == run.repo_id), None)
             if read is None or repo is None:
-                return LoopOutcome(
-                    "failed", "The repo of the run is not in its system now.", "review"
-                )
+                return LoopOutcome("failed", "The repo of the run is not in Systems now.", "review")
             loop = ReviewLoop(
                 self._store, self._documents, self._declaration, self._tickets, self._hosts,
                 run, repo, job, link=await self._link(run), ticket=_ticket(read, run),
@@ -1258,7 +1256,7 @@ class DevelopmentService:
             repos = read.found[1] if read and read.found else ()
             repo = next((r for r in repos if r.id == run.repo_id), None)
             if repo is None:
-                return Outcome("failed", "The repo of the run is not in its system now.", None)
+                return Outcome("failed", "The repo of the run is not in Systems now.", None)
             coding = CodingRun(self._store, self._documents, self._declaration, run, repo, job)
             return await coding.drive()
         except RunGone:
@@ -1392,7 +1390,7 @@ def _find_repo(read: QueueRead | None, run: DevRunRow) -> RepoRow | None:
 
 def _repo_of(read: QueueRead | None, run: DevRunRow) -> RepoRow:
     if (repo := _find_repo(read, run)) is None:
-        raise LookupError("The repo of the run is not in its system now.")
+        raise LookupError("The repo of the run is not in Systems now.")
     return repo
 
 
