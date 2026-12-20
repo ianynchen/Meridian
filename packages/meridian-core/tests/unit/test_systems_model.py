@@ -2,11 +2,12 @@ from uuid import uuid4
 
 import pytest
 
-from meridian.application.ports import ModuleRow, RepoRow, ScannedModule, ScanRow
+from meridian.application.ports import ModuleRow, ScannedModule, ScanRow
 from meridian.application.systems.model import (
     Need,
     check_branch,
     check_issues_url,
+    check_module_path,
     check_repo_name,
     check_repo_url,
     merge_modules,
@@ -159,19 +160,52 @@ def test_repo_name_accepts_and_refuses():
             check_repo_name(bad)
 
 
-def repo(name: str, url: str) -> RepoRow:
-    return RepoRow(uuid4(), name, url, "main", None)
-
-
-def test_systems_text_gives_one_line_for_each_system_with_its_repos() -> None:
-    shop = [repo("orders", "git@github.com:acme/orders.git"), repo("web", "https://x.io/web")]
-    assert systems_text([("shop", shop), ("ops", [])]) == (
-        "shop: orders (git@github.com:acme/orders.git), web (https://x.io/web)\nops: no repos"
+def test_the_systems_text_of_a_tdd_run() -> None:
+    assert systems_text(
+        [
+            (
+                "Portolan",
+                ["Binnacle (service, repo binnacle)", "Meridian core (library, repo meridian)"],
+            ),
+            ("Shop", []),
+        ],
+        [
+            ("binnacle", "https://github.com/acme/binnacle"),
+            ("meridian", "https://github.com/acme/meridian"),
+        ],
+    ) == (
+        "Systems:\n"
+        "Portolan: Binnacle (service, repo binnacle), Meridian core (library, repo meridian)\n"
+        "Shop: no modules\n"
+        "Repos:\n"
+        "binnacle (https://github.com/acme/binnacle)\n"
+        "meridian (https://github.com/acme/meridian)"
     )
 
 
-def test_systems_text_with_no_system_asks_for_a_proposal() -> None:
-    assert systems_text([]) == "No systems in Meridian yet: propose a system name and new repos"
+def test_the_systems_text_with_nothing_registered() -> None:
+    assert systems_text([], []) == "No systems in Meridian yet: propose a system name and new repos"
+
+
+@pytest.mark.parametrize(
+    ("path", "stored"),
+    [
+        ("apps/web", "apps/web"),
+        ("./apps/web/", "apps/web"),
+        (".", ""),
+        ("./", ""),
+        ("", ""),
+        (" a/ ", "a"),
+    ],
+)
+def test_a_module_path_is_stored_in_one_form(path: str, stored: str) -> None:
+    assert check_module_path(path) == stored
+
+
+@pytest.mark.parametrize("path", ["a\\b", "C:", "c:/x", "C:\\x", "../x", "/x", "a/../b"])
+def test_a_module_path_stays_inside_the_repo(path: str) -> None:
+    with pytest.raises(ValueError, match="^A path stays inside the repo$"):
+        check_module_path(path)
 
 
 def test_a_scan_from_before_modules_needs_a_new_scan():

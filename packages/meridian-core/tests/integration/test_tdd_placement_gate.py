@@ -89,7 +89,7 @@ async def test_the_gate_checks_each_repo_against_the_system(
     await systems.add_repo("git@github.com:acme/orders.git", "main", None)
     tdd_id = await tdd(service, meridian_store, repo="web", store_repo="orders")
     unknown = (
-        "New & Changed Components: Api: no repo named web in Shop; add it to the system or mark"
+        "New & Changed Components: Api: no repo named web in Systems: add it in Systems or mark"
         " it new"
     )
     exists = "New & Changed Components: Store: orders exists in Shop; mark it existing"
@@ -111,7 +111,7 @@ async def test_a_repo_renamed_after_the_tdd_named_it_is_unknown(
     assert (await service.gate(tdd_id)).reasons == ()
     await systems.update_repo(repo.id, repo.url, "main", None, "backend")
     reason = (
-        "New & Changed Components: Api: no repo named api in Shop; add it to the system or mark"
+        "New & Changed Components: Api: no repo named api in Systems: add it in Systems or mark"
         " it new"
     )
     assert (await service.gate(tdd_id)).reasons == (reason,)

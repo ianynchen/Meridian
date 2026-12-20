@@ -15,7 +15,11 @@ from meridian.application.ports import (
     SystemRow,
     SystemStore,
 )
-from meridian.application.systems.model import check_module_name, check_module_path
+from meridian.application.systems.model import (
+    check_module_kind,
+    check_module_name,
+    check_module_path,
+)
 from meridian.application.systems.repos import Tag, plural
 
 Act = Literal["edit", "confirm", "ignore", "link", "retire"]
@@ -127,9 +131,10 @@ class ModulesMixin:
         if repo is None:
             raise LookupError(f"No repo {repo_id}")
         name, path = check_module_name(name), check_module_path(path)
+        check_module_kind(kind)
         # an ignored or retired module is not on the page, so it does not hold its path
         if any(m.path == path and m.state in _ACTS for m in await self._store.modules([repo_id])):
-            raise ValueError(f"A module at {path} exists in {repo.name}")
+            raise ValueError(f"A module at {path or 'the repo root'} exists in {repo.name}")
         try:
             return await self._store.insert_module(repo_id, name, path, kind)
         except NameTaken:
@@ -141,6 +146,8 @@ class ModulesMixin:
         if "edit" not in module_acts(module):
             raise ValueError("Only a proposed or confirmed module can be edited")
         name = check_module_name(name)
+        if kind is not None:
+            check_module_kind(kind)
         if kind is None and module.scan_kind is None:
             raise ValueError("The scan gave no kind for this module: choose one")
         try:

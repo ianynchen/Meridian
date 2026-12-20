@@ -2240,6 +2240,15 @@ class MeridianStore:
 
     async def add_members(self, system_id: UUID, module_ids: list[UUID]) -> None:
         async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.system WHERE id = %s FOR SHARE"), (system_id,)
+            )
+            if await cur.fetchone() is None:
+                raise LookupError(f"No system {system_id}")
+            for module_id in sorted(set(module_ids)):  # one lock order: no deadlock
+                module = await self._locked_module(conn, module_id)
+                if module.state not in ("confirmed", "not_found"):
+                    raise ValueError(f"Confirm {module.name} first")
             await conn.execute(
                 self._q(
                     "INSERT INTO {s}.system_module (system_id, module_id)"

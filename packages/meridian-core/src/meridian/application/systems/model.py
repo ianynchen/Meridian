@@ -10,7 +10,6 @@ from meridian.application.ports import (
     ModuleKind,
     ModuleRow,
     ModuleState,
-    RepoRow,
     ScannedModule,
     ScanRow,
 )
@@ -72,23 +71,39 @@ def check_module_name(name: str) -> str:
     return name
 
 
+def check_module_kind(kind: str | None) -> None:
+    if kind not in ("service", "library"):
+        raise ValueError("A module is a service or a library")
+
+
 def check_module_path(path: str) -> str:
-    """A path in the repo, '' for the repo itself: no leading `/`, no `..` part, one line."""
+    """A path in the repo, '' for the repo itself, in one form: no leading `./`, no trailing
+    `/`; no leading `/`, `\\`, drive prefix or `..` part, one line."""
     path = path.strip()
-    if path.startswith("/") or ".." in path.split("/") or len(path.splitlines()) > 1:
+    if (
+        path.startswith(("/", "\\"))
+        or "\\" in path
+        or re.match(r"[A-Za-z]:", path)
+        or ".." in path.split("/")
+        or len(path.splitlines()) > 1
+    ):
         raise ValueError("A path stays inside the repo")
-    return path
+    path = path.removeprefix("./").rstrip("/")
+    return "" if path == "." else path
 
 
-def systems_text(systems: Sequence[tuple[str, Sequence[RepoRow]]]) -> str:
-    """The Systems list that a run on a TDD gets: one line for each system, its name and each
-    repo as `<name> (<url>)` (MERIDIAN-144)."""
-    if not systems:
+def systems_text(
+    systems: Sequence[tuple[str, Sequence[str]]], repos: Sequence[tuple[str, str]]
+) -> str:
+    """The Systems list that a run on a TDD gets (MERIDIAN-144, MERIDIAN-219): each system with
+    its member texts, then each repo as `<name> (<url>)`."""
+    if not systems and not repos:
         return "No systems in Meridian yet: propose a system name and new repos"
-    return "\n".join(
-        f"{name}: " + (", ".join(f"{r.name} ({r.url})" for r in repos) or "no repos")
-        for name, repos in systems
-    )
+    lines = ["Systems:"]
+    lines += [f"{name}: " + (", ".join(members) or "no modules") for name, members in systems]
+    lines.append("Repos:")
+    lines += [f"{name} ({url})" for name, url in repos]
+    return "\n".join(lines)
 
 
 def check_branch(branch: str) -> str:

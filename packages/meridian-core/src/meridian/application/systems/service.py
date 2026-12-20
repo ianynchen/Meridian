@@ -2,14 +2,13 @@
 their checks, states, the Scan button and the scan queue, and the modules of `ModulesMixin`. The
 views carry the page texts, so the API and the web only map them."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
-from meridian.application.ports import NameTaken, RepoRow, ScanRow, SystemRow, SystemStore
-from meridian.application.systems.model import SextantSettings, need_scan, systems_text
+from meridian.application.ports import ModuleRow, NameTaken, RepoRow, SystemRow, SystemStore
+from meridian.application.systems.model import SextantSettings, systems_text
 from meridian.application.systems.modules import ModulesMixin, ModuleView, RepoModules
 from meridian.application.systems.repos import (
     CheckState,
@@ -31,10 +30,10 @@ from meridian.application.trackers import TrackerSettings
 __all__ = [
     "CheckState",
     "CheckView",
+    "MemberView",
     "ModuleView",
     "Proposer",
     "RepoModules",
-    "RepoScans",
     "RepoState",
     "RepoView",
     "ReposView",
@@ -48,26 +47,24 @@ __all__ = [
 
 
 @dataclass(frozen=True)
-class RepoScans:
+class MemberView:
+    module: ModuleRow
     repo: RepoRow
-    last_ok: ScanRow | None
-    last: ScanRow | None
+    also_in: tuple[SystemRow, ...]  # the other systems that hold the module
 
 
 @dataclass(frozen=True)
 class SystemOverview:
     system: SystemRow
-    repos: tuple[RepoScans, ...]
+    members: tuple[MemberView, ...]
     tags: tuple[Tag, ...]
-    last_scan_at: datetime | None
 
 
 @dataclass(frozen=True)
 class SystemDetail:
     system: SystemRow
-    repos: tuple[RepoView, ...]
-    sextant_version: str | None
-    scan_button: ScanButton
+    members: tuple[MemberView, ...]
+    addable: tuple[tuple[ModuleRow, RepoRow], ...]  # confirmed or not_found, not in this system
 
 
 class SystemsService(ReposMixin, ModulesMixin):
@@ -142,62 +139,59 @@ class SystemsService(ReposMixin, ModulesMixin):
         await self._system(system_id)
         await self._store.delete_system(system_id)
 
-    # shortcut: until the system's modules decide its repos (Task 5 of MERIDIAN-219), each
-    # lookup and page below gives a system every repo
+    # -- the modules of a system
+
+    async def add_modules(self, system_id: UUID, module_ids: Sequence[UUID]) -> None:
+        """The store checks each module's state and inserts, in one transaction."""
+        await self._store.add_members(system_id, list(module_ids))
+
+    async def remove_module(self, system_id: UUID, module_id: UUID) -> None:
+        await self._system(system_id)
+        await self._store.remove_member(system_id, module_id)
+
+    # A repo name is unique among all repos, so the lookups below ignore membership.
 
     async def system_named(self, name: str) -> tuple[SystemRow, list[RepoRow]] | None:
-        """The system with that name and its repos, or None when there is none."""
+        """The system with that name and all repos, or None when there is none."""
         for system in await self._store.systems():
             if system.name == name:
                 return system, await self._store.repos()
         return None
 
     async def repo_names(self, system_name: str) -> list[str] | None:
-        """The repo names of the system with that name, or None when there is none."""
+        """All repo names when the system with that name exists, else None."""
         found = await self.system_named(system_name)
         return None if found is None else [repo.name for repo in found[1]]
 
     async def systems_text(self) -> str:
-        """Each system with its repos, as the runs on a TDD get it (`model.systems_text`)."""
-        repos = await self._store.repos()
-        return systems_text([(system.name, repos) for system in await self._store.systems()])
+        """The systems with their members, and all repos, as the runs on a TDD get them
+        (`model.systems_text`)."""
+        systems = await self._store.systems()
+        views = await self._member_views(systems)
+        return systems_text(
+            [(s.name, [_member_text(m) for m in views[s.id]]) for s in systems],
+            [(r.name, r.url) for r in await self._store.repos()],
+        )
 
     # -- the pages
 
     async def systems_overview(self) -> list[SystemOverview]:
-        """Each system with its repos and their last scans. No Git call: a moved main is not
-        known here, so the tags come from the last scans and the Sextant version only."""
-        repos = await self._store.repos()
-        last = await self._store.last_scans([r.id for r in repos])
-        rows = tuple(RepoScans(r, *last[r.id]) for r in repos)
-        never = sum(row.last is None for row in rows)
-        needs = sum(
-            row.last is not None
-            and need_scan(row.last_ok, row.last, None, self._version) is not None
-            for row in rows
-        )
-        tags = []
-        if not rows:
-            tags.append(Tag("none", "no repos"))
-        elif any(row.last and row.last.state in ("queued", "running") for row in rows):
-            tags.append(Tag("work", "scanning"))  # a queued first scan is not "current"
-        else:
-            if needs:
-                tags.append(Tag("you", plural(needs, "repo needs a scan", "repos need a scan")))
-            if never:
-                tags.append(Tag("none", f"{never} never scanned"))
-        ends = [row.last.finished_at for row in rows if row.last and row.last.finished_at]
-        return [
-            SystemOverview(
-                system, rows, tuple(tags or [Tag("ok", "current")]), max(ends, default=None)
-            )
-            for system in await self._store.systems()
-        ]
+        """Each system with its members. No Git call: the tags come from the last scans."""
+        systems = await self._store.systems()
+        views = await self._member_views(systems)
+        return [SystemOverview(s, views[s.id], _overview_tags(views[s.id])) for s in systems]
 
     async def system_detail(self, system_id: UUID) -> SystemDetail:
         system = await self._system(system_id)
-        view = await self.repos_view()
-        return SystemDetail(system, view.repos, view.sextant_version, view.scan_button)
+        members = (await self._member_views([system]))[system.id]
+        held = {m.module.id for m in members}
+        repos = {r.id: r for r in await self._store.repos()}
+        addable = tuple(
+            (m, repos[m.repo_id])
+            for m in await self._store.modules(list(repos))
+            if m.state in ("confirmed", "not_found") and m.id not in held
+        )
+        return SystemDetail(system, members, addable)
 
     # -- inside
 
@@ -206,3 +200,38 @@ class SystemsService(ReposMixin, ModulesMixin):
         if found is None:
             raise LookupError(f"No system {system_id}")
         return found
+
+    async def _member_views(
+        self, systems: Sequence[SystemRow]
+    ) -> dict[UUID, tuple[MemberView, ...]]:
+        repos = {r.id: r for r in await self._store.repos()}
+        modules = {m.id: m for m in await self._store.modules(list(repos))}
+        held = {s.id: await self._store.members(s.id) for s in systems}
+        also = await self._store.systems_of_modules(
+            sorted({i for ids in held.values() for i in ids})
+        )
+        return {
+            sid: tuple(
+                MemberView(
+                    modules[i],
+                    repos[modules[i].repo_id],
+                    tuple(s for s in also[i] if s.id != sid),
+                )
+                for i in ids
+            )
+            for sid, ids in held.items()
+        }
+
+
+def _member_text(member: MemberView) -> str:
+    kind = member.module.kind or "kind not known"
+    return f"{member.module.name} ({kind}, repo {member.repo.name})"
+
+
+def _overview_tags(members: Sequence[MemberView]) -> tuple[Tag, ...]:
+    if not members:
+        return (Tag("none", "no modules"),)
+    lost = sum(m.module.state == "not_found" for m in members)
+    if lost:
+        return (Tag("you", plural(lost, "module", "modules") + " not found in the last scan"),)
+    return (Tag("ok", "current"),)

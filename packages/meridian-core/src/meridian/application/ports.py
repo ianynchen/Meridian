@@ -685,7 +685,9 @@ class SystemStore(Protocol):
         ...
 
     async def add_members(self, system_id: UUID, module_ids: list[UUID]) -> None:
-        """A module that is a member already stays one."""
+        """In one transaction: each module becomes a member of the system (one that is a member
+        already stays one). `ValueError("Confirm <name> first")` for a module that is not
+        `confirmed` or `not_found`; `LookupError` for an unknown system or module."""
         ...
 
     async def remove_member(self, system_id: UUID, module_id: UUID) -> None: ...

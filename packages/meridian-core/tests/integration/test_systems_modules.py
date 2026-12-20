@@ -198,6 +198,41 @@ async def test_a_path_that_leaves_the_repo_is_refused(
             await service.add_module(repo.id, "x", path, "library")
 
 
+async def test_a_path_has_one_form_for_the_duplicate_check(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    repo = await repo_of(meridian_store)
+    row = await service.add_module(repo.id, "Web", "./apps/web/", "service")
+    assert row.path == "apps/web"
+    with pytest.raises(ValueError, match="^A module at apps/web exists in shop$"):
+        await service.add_module(repo.id, "Other", "apps/web", "library")
+    root = await service.add_module(repo.id, "Root", ".", "library")
+    assert root.path == ""
+    with pytest.raises(ValueError, match="^A module at the repo root exists in shop$"):
+        await service.add_module(repo.id, "Again", "", "library")
+
+
+async def test_a_rename_to_the_name_of_a_confirmed_module_is_refused(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    repo = await repo_of(meridian_store)
+    await service.add_module(repo.id, "Web", "apps/web", "service")
+    other = await service.add_module(repo.id, "Api", "apps/api", "service")
+    with pytest.raises(NameTaken, match="^A module named Web exists: give this one another name$"):
+        await service.update_module(other.id, "Web", "service")
+
+
+async def test_a_kind_is_a_service_or_a_library(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    repo = await repo_of(meridian_store)
+    with pytest.raises(ValueError, match="^A module is a service or a library$"):
+        await service.add_module(repo.id, "Web", "apps/web", "app")  # type: ignore[arg-type]
+    row = await service.add_module(repo.id, "Web", "apps/web", "service")
+    with pytest.raises(ValueError, match="^A module is a service or a library$"):
+        await service.update_module(row.id, "Web", "app")  # type: ignore[arg-type]
+
+
 async def test_link_gives_a_renamed_module_its_new_key(
     service: SystemsService, meridian_store: MeridianStore
 ) -> None:
@@ -265,6 +300,7 @@ async def test_a_member_is_removed_from_one_system(
 ) -> None:
     system = await service.create_system("Shop", None)
     [module] = await scan(meridian_store, await repo_of(meridian_store), scanned("core"))
+    await meridian_store.confirm_module(module.id, None)
     await meridian_store.add_members(system.id, [module.id, module.id])
     await meridian_store.remove_member(system.id, module.id)
     assert await meridian_store.members(system.id) == []

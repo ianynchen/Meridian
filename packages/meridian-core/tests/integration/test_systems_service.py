@@ -13,7 +13,7 @@ from systems_repos import denied_ssh, make_bare_repo
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
-from meridian.application.ports import NameTaken, RepoRow, ScannedModule
+from meridian.application.ports import ModuleRow, NameTaken, RepoRow, ScannedModule
 from meridian.application.systems import git
 from meridian.application.systems import repos as repos_module
 from meridian.application.systems.check_files import files_hash
@@ -279,6 +279,16 @@ async def test_unreadable_version_turns_the_button_off(
     assert button.why == "Cannot read the Sextant version: no-such-sextant-command not found"
 
 
+async def confirmed(store: MeridianStore, repo: RepoRow, *keys: str) -> list[ModuleRow]:
+    """A scan of `repo` that finds one module for each key, all confirmed; the modules by name."""
+    (scan,) = await store.queue_scans([repo.id])
+    await store.start_scan(scan.id)
+    found = [ScannedModule(k, k, k, {"http": 1} if k.endswith("-svc") else {}, "#") for k in keys]
+    await store.finish_scan(scan.id, OLD, "9.9.9", None, None, found)
+    modules = await store.modules([repo.id])
+    return [await store.confirm_module(m.id, None) for m in modules]
+
+
 async def test_overview_does_not_call_git(
     service: SystemsService,
     meridian_store: MeridianStore,
@@ -288,30 +298,95 @@ async def test_overview_does_not_call_git(
         raise AssertionError("the overview must not call git")
 
     monkeypatch.setattr(repos_module, "remote_head", no_git)
-    # until the system's modules decide it (MERIDIAN-219), a system shows every repo
-    await service.create_system("core", None)
+    system = await service.create_system("core", None)
     assert [(t.kind, t.text) for t in (await service.systems_overview())[0].tags] == [
-        ("none", "no repos")
+        ("none", "no modules")
     ]
-    new = await service.add_repo("git@h:o/new.git", "main", None)
-    old = await service.add_repo("git@h:o/old.git", "main", None)
-    await scanned(meridian_store, old, OLD, version="0.2.0")  # 9.9.9 now
-    current = await service.add_repo("git@h:o/cur.git", "main", None)
-    await scanned(meridian_store, current, OLD)
+    repo = await service.add_repo("git@h:o/new.git", "main", None)
+    [module] = await confirmed(meridian_store, repo, "core")
+    await service.add_modules(system.id, [module.id])
 
     (overview,) = await service.systems_overview()
 
-    assert [(t.kind, t.text) for t in overview.tags] == [
-        ("you", "1 repo needs a scan"),
-        ("none", "1 never scanned"),
+    assert [(t.kind, t.text) for t in overview.tags] == [("ok", "current")]
+    assert [(m.module.id, m.repo.id, m.also_in) for m in overview.members] == [
+        (module.id, repo.id, ())
     ]
-    assert [r.repo.id for r in overview.repos] == [current.id, new.id, old.id]
-    assert overview.repos[2].last_ok is not None
-    assert overview.last_scan_at is not None
-    first = await service.add_repo("git@h:o/first.git", "main", None)
-    await meridian_store.queue_scans([first.id])  # its first scan: not "current"
+
+
+async def test_the_overview_counts_modules_that_the_last_scan_did_not_find(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    system = await service.create_system("core", None)
+    repo = await service.add_repo("git@h:o/r.git", "main", None)
+    a, b = await confirmed(meridian_store, repo, "a", "b")
+    await service.add_modules(system.id, [a.id, b.id])
+    await scanned_with(meridian_store, repo, "a")
     (overview,) = await service.systems_overview()
-    assert [(t.kind, t.text) for t in overview.tags] == [("work", "scanning")]
+    assert overview.tags == (Tag("you", "1 module not found in the last scan"),)
+    await scanned_with(meridian_store, repo)
+    (overview,) = await service.systems_overview()
+    assert overview.tags == (Tag("you", "2 modules not found in the last scan"),)
+
+
+async def scanned_with(store: MeridianStore, repo: RepoRow, *keys: str) -> None:
+    (scan,) = await store.queue_scans([repo.id])
+    await store.start_scan(scan.id)
+    found = [ScannedModule(k, k, k, {}, "#") for k in keys]
+    await store.finish_scan(scan.id, OLD, "9.9.9", None, None, found)
+
+
+async def test_a_module_can_be_in_two_systems(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    portolan = await service.create_system("Portolan", None)
+    shop = await service.create_system("Shop", None)
+    repo = await service.add_repo("git@h:o/r.git", "main", None)
+    [auth] = await confirmed(meridian_store, repo, "auth")
+    await service.add_modules(portolan.id, [auth.id])
+    await service.add_modules(shop.id, [auth.id])
+    await service.add_modules(shop.id, [auth.id])  # a member already: no error
+    [member] = (await service.system_detail(shop.id)).members
+    assert [s.name for s in member.also_in] == ["Portolan"]
+    assert (member.module.id, member.repo.id) == (auth.id, repo.id)
+    await service.remove_module(portolan.id, auth.id)
+    [member] = (await service.system_detail(shop.id)).members
+    assert member.also_in == ()
+
+
+async def test_a_proposed_module_cannot_join_a_system(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    system = await service.create_system("Shop", None)
+    repo = await service.add_repo("git@h:o/r.git", "main", None)
+    await scanned_with(meridian_store, repo, "apps/cli")
+    [proposed] = await meridian_store.modules([repo.id])
+    with pytest.raises(ValueError, match="^Confirm apps/cli first$"):
+        await service.add_modules(system.id, [proposed.id])
+    assert await meridian_store.members(system.id) == []
+    with pytest.raises(LookupError):
+        await service.add_modules(system.id, [uuid4()])
+    with pytest.raises(LookupError):
+        await service.add_modules(uuid4(), [proposed.id])
+    with pytest.raises(LookupError):
+        await service.remove_module(uuid4(), proposed.id)
+
+
+async def test_the_addable_modules_are_the_confirmed_ones_outside_the_system(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    system = await service.create_system("Shop", None)
+    repo = await service.add_repo("git@h:o/r.git", "main", None)
+    await scanned_with(meridian_store, repo, "a", "b", "c", "d")
+    a, b, c, _ = await meridian_store.modules([repo.id])
+    for module in (a, b, c):
+        await service.confirm_module(module.id)
+    await service.add_modules(system.id, [a.id])
+    await service.retire_module(c.id)
+    await scanned_with(meridian_store, repo, "a", "d")  # b is not found now
+    detail = await service.system_detail(system.id)
+    assert [m.module.id for m in detail.members] == [a.id]
+    assert [(m.name, r.id) for m, r in detail.addable] == [("b", repo.id)]  # d is proposed
 
 
 async def test_remove_or_edit_repo_while_its_scan_is_queued_is_refused(
@@ -364,9 +439,6 @@ async def test_repo_texts_and_overview_plural(
     ]
     for scan in await meridian_store.queue_scans([repo.id for repo in failing]):
         await meridian_store.fail_scan(scan.id, "Error: x")
-    await service.create_system("edge", None)
-    overview = {o.system.name: o for o in await service.systems_overview()}
-    assert [t.text for t in overview["edge"].tags] == ["2 repos need a scan", "1 never scanned"]
     (scan,) = await meridian_store.queue_scans([d.id])
     await meridian_store.start_scan(scan.id)
 
@@ -438,6 +510,43 @@ async def test_repo_names_default_check_change_and_list(service: SystemsService)
     assert renamed.name == "web"
     assert await service.repo_names("Acme orders") == ["orders", "web"]
     assert await service.repo_names("nope") is None
+
+
+async def test_a_tdd_names_a_repo_of_any_system(service: SystemsService) -> None:
+    shop = await service.create_system("Shop", None)
+    await service.create_system("Ops", None)
+    for name in ("meridian", "binnacle"):
+        await service.add_repo(f"git@h:o/{name}.git", "main", None)
+    assert await service.repo_names("Shop") == ["binnacle", "meridian"]
+    assert await service.repo_names("Ops") == ["binnacle", "meridian"]
+    found = await service.system_named("Shop")
+    assert found is not None
+    assert found[0] == shop and [r.name for r in found[1]] == ["binnacle", "meridian"]
+    assert await service.system_named("nope") is None
+
+
+async def test_the_systems_text_has_members_by_name_and_all_repos(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    assert await service.systems_text() == (
+        "No systems in Meridian yet: propose a system name and new repos"
+    )
+    portolan = await service.create_system("Portolan", None)
+    await service.create_system("Shop", None)
+    repo = await service.add_repo("git@h:o/meridian.git", "main", None)
+    await service.add_repo("git@h:o/binnacle.git", "main", None)
+    a, b, gone = await confirmed(meridian_store, repo, "b-svc", "a", "gone")
+    await service.update_module(a.id, "zed", None)  # a library, named last
+    await service.add_modules(portolan.id, [a.id, b.id, gone.id])
+    await service.retire_module(gone.id)
+    assert await service.systems_text() == (
+        "Systems:\n"
+        "Portolan: b-svc (service, repo meridian), zed (library, repo meridian)\n"
+        "Shop: no modules\n"
+        "Repos:\n"
+        "binnacle (git@h:o/binnacle.git)\n"
+        "meridian (git@h:o/meridian.git)"
+    )
 
 
 async def test_a_known_host_issues_link_that_does_not_parse_is_refused(

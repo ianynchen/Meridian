@@ -361,6 +361,8 @@ async def test_remove_repo_gives_the_systems_that_hold_its_modules_and_keeps_it(
     repo = await _repo(meridian_store)
     await _finish(meridian_store, repo, [_module("apps/api"), _module("apps/web")])
     api, web = await meridian_store.modules([repo.id])
+    await meridian_store.confirm_module(api.id, None)
+    await meridian_store.confirm_module(web.id, None)
     await meridian_store.add_members(shop.id, [api.id, web.id])
     await meridian_store.add_members(ops.id, [web.id])
     assert await meridian_store.remove_repo(repo.id) == ["ops", "shop"]
