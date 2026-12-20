@@ -65,6 +65,8 @@ def kind_why(module: ModuleRow) -> str:
 
 def module_tag(module: ModuleRow) -> Tag:
     if module.state == "proposed":
+        if module.key is None:  # 0048's module of a repo with no scan
+            return Tag("you", "confirm the module", "Its repo was never scanned.")
         if module.seen_at is None:  # a row of 0048
             return Tag("you", "confirm the module", "From the documents of an earlier scan.")
         seen = module.seen_at.astimezone()

@@ -44,6 +44,9 @@ def test_tag_of_each_state() -> None:
     assert module_tag(replace(ROW, seen_at=None)) == Tag(
         "you", "confirm the module", "From the documents of an earlier scan."
     )
+    assert module_tag(replace(ROW, seen_at=None, key=None)) == Tag(
+        "you", "confirm the module", "Its repo was never scanned."
+    )
     assert module_tag(replace(ROW, state="confirmed")) == Tag("ok", "found in the last scan")
     assert module_tag(replace(ROW, state="confirmed", key=None)) == Tag("none", "not scanned")
     assert module_tag(replace(ROW, state="not_found")) == Tag(
