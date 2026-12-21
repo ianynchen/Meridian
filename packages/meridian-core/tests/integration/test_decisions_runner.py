@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from binnacle_core import Binnacle
+from binnacle_core import Binnacle, NewDecision, Ref
 from test_coordinator import FakeClose
 from test_describe_runner import repo
 from test_draft_runner import FakeEngine, prompts_used
@@ -510,8 +510,11 @@ async def test_an_unoffered_module_starts_a_repair_turn_and_records_nothing(
     meridian_store: MeridianStore,
     sweep: DecisionSweep,
     systems: SystemsService,
+    store: Binnacle,
 ):
     tdd_id, scopes = await scoped(service, meridian_store, systems)
+    scope = await scopes.of(tdd_id)
+    assert scope is not None
     bad = LABELS.format(applies="Billing", relation="new")
     good = LABELS.format(applies="Api", relation="new")
     fake, runs = runner(
@@ -530,7 +533,53 @@ async def test_an_unoffered_module_starts_a_repair_turn_and_records_nothing(
         f"{CHOSEN}: APPLIES TO `Billing` is not offered; write `system` or one or more of: Api"
         in repair
     )
-    assert (await service.get_run(run.id)).attempts == 2
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    ids = [d.decision_id for d in await sweep.listing(tdd_id)]
+    assert len(ids) == 2 and len(await store.get_many(ids)) == 2  # exactly the two decisions
+    rows = await meridian_store.decision_proposals_of(ids)
+    assert {r.proposal for r in rows.values()} == {
+        ScopeProposal((), tuple(m.id for m in scope.modules))  # the good turn's, Api only
+    }
+
+
+async def test_a_relation_names_a_promoted_decision_of_the_scope(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    systems: SystemsService,
+    store: Binnacle,
+):
+    tdd_id, scopes = await scoped(service, meridian_store, systems)
+    scope = await scopes.of(tdd_id)
+    assert scope is not None and scope.modules
+    module = scope.modules[0]
+    earlier = await store.record_long_term(
+        NewDecision(
+            domain="architecture",
+            scenario="s",
+            outcome="Orders go through a queue.",
+            reasoning="r",
+            source="t",
+            refs=[Ref(role="subject", kind="module", identifier=str(module.id))],
+        ),
+        operator(),
+    )
+    extra = LABELS.format(applies="Api", relation=f"replaces {earlier.decision_id}")
+    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED, extra=extra), scopes=scopes)
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None and (await service.get_run(run.id)).state == "succeeded"
+    first = fake.sessions[0][3].prompts[0]
+    assert str(earlier.decision_id) in first and "Orders go through a queue." in first
+    assert f'"applies_to": [\n      "{module.name}"\n    ]' in first
+    rows = await meridian_store.decision_proposals_of(
+        [d.decision_id for d in await sweep.listing(tdd_id)]
+    )
+    assert len(rows) == 2
+    assert {(r.proposal.relation, r.proposal.target) for r in rows.values()} == {
+        ("replaces", earlier.decision_id)
+    }
 
 
 async def test_a_document_with_no_scope_asks_no_label_and_stores_no_proposal(

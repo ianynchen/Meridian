@@ -14,7 +14,13 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.decision_proposals import RawProposal, resolve
+from meridian.application.assistants.decision_proposals import (
+    RawProposal,
+    promoted_input,
+    resolve,
+    scope_input,
+    target_ids,
+)
 from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
@@ -163,6 +169,9 @@ def _decision_records(
                 )
             )
         first = {label: (values[label] or [""])[0] for label in _RECORD_FIELDS}
+        for label in _SCOPE_FIELDS:
+            if sum(x == label for x, _ in fields[1:]) > 1:
+                problems.append(("decisions-format", item, f"{item} has {label} twice"))
         found = [next((v for y, v in fields[1:] if y == x), None) for x in _SCOPE_FIELDS]
         raws.setdefault(item, RawProposal(*found))
         proposal = {x: next((v for y, v in fields[1:] if y == x), "") for x in _PROPOSAL_FIELDS}
@@ -452,12 +461,7 @@ class _ShortRuns:
         names = [n for n, _ in known]
         scope = await self._scopes.of(run.document_id) if self._scopes else None
         promoted = await sweep.promoted_for(scope.ids()) if scope else []
-        targets = {d.decision_id for d in promoted}
-        names_of: dict[str, str] = {}  # the name of each subject id that the scope holds
-        if scope:
-            names_of = {str(m.id): m.name for m in scope.modules}
-            if scope.system:
-                names_of[str(scope.system.id)] = scope.system.name
+        targets = target_ids(promoted)
 
         async def first_prompt() -> tuple[str, _Verb]:
             assert run.base_revision_id is not None
@@ -476,28 +480,8 @@ class _ShortRuns:
                 markdown,
                 _json(listed),
                 _json([{"domain": n, "definition": d} for n, d in known]),
-                _json(
-                    None
-                    if scope is None
-                    else {
-                        "system": scope.system.name if scope.system else None,
-                        "modules": [m.name for m in scope.modules],
-                    }
-                ),
-                _json(
-                    [
-                        {
-                            "id": str(d.decision_id),
-                            "decision": d.outcome,
-                            "applies_to": [
-                                names_of[r.identifier]
-                                for r in d.refs
-                                if r.role == "subject" and r.identifier in names_of
-                            ],
-                        }
-                        for d in promoted
-                    ]
-                ),
+                _json(scope_input(scope)),
+                _json(promoted_input(promoted, scope)),
             ), self._decisions
 
         async def submit(

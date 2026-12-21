@@ -1,9 +1,19 @@
 """The three labels of a decision record (MERIDIAN-231): APPLIES TO, RELATION and PART."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import cast
 from uuid import UUID, uuid4
 
-from meridian.application.assistants.decision_proposals import RawProposal, resolve
+from binnacle_core import Decision, Ref
+
+from meridian.application.assistants.decision_proposals import (
+    RawProposal,
+    promoted_input,
+    resolve,
+    scope_input,
+    target_ids,
+)
 from meridian.application.assistants.verbs import _decision_records
 from meridian.application.decisions.scopes import DocumentScope
 from meridian.application.ports import ModuleRow, ScopeProposal, SystemRow
@@ -83,7 +93,7 @@ def test_a_missing_or_bad_relation() -> None:
         "RELATION is missing; write `new`, `replaces <id>`, `partially replaces <id>`"
         " or `supplements <id>`"
     )
-    for bad in (None, "", "replaces", "replaces not-an-id", f"new {TARGET}", "maybe"):
+    for bad in (None, "", "replaces", f"new {TARGET}", "maybe"):
         assert problems(resolve(raw(relation=bad), SCOPE, [TARGET]), "decisions-relation") == [want]
 
 
@@ -123,3 +133,51 @@ def test_the_parse_collects_the_three_labels_of_each_record() -> None:
         "A": RawProposal("api, worker", f"partially replaces {TARGET}", "the retry rule"),
         "B": RawProposal(None, None, None),
     }
+
+
+def test_a_kind_with_an_id_that_is_no_uuid_names_it() -> None:
+    got = resolve(raw(relation="replaces DD-ACME-01"), SCOPE, [TARGET])
+    assert problems(got, "decisions-relation") == [
+        "RELATION names `DD-ACME-01`, which is not one of the promoted decisions given"
+    ]
+
+
+def test_two_spaces_in_partially_replaces_are_read() -> None:
+    got = resolve(raw(relation=f"partially  replaces {TARGET}", part="p"), SCOPE, [TARGET])
+    assert isinstance(got, ScopeProposal) and got.relation == "partially_replaces"
+
+
+def test_a_doubled_scope_label_is_a_format_problem() -> None:
+    text = (
+        "RECORD: A\nSCENARIO: s\nDECISION: d\nRATIONALE: r\nCONSEQUENCES: c\nDOMAIN: x\n"
+        "APPLIES TO: api\nAPPLIES TO: worker\nRELATION: new\nRELATION: new\nPART: p\nPART: q\n"
+    )
+    _, found, _ = _decision_records(text)
+    assert found == [
+        ("decisions-format", "A", f"A has {label} twice")
+        for label in ("APPLIES TO", "RELATION", "PART")
+    ]
+
+
+def test_the_prompt_inputs() -> None:
+    assert scope_input(None) is None
+    assert scope_input(SCOPE) == {"system": "Shop", "modules": ["api", "worker"]}
+    assert scope_input(DocumentScope(None, (API,))) == {"system": None, "modules": ["api"]}
+    outside = str(uuid4())
+    decision = SimpleNamespace(  # only the fields the function reads
+        decision_id=TARGET,
+        outcome="Use a queue.",
+        refs=[
+            Ref(role="subject", kind="module", identifier=str(WORKER.id)),
+            Ref(role="subject", kind="module", identifier=outside),
+            Ref(role="subject", kind="system", identifier=str(SYSTEM.id)),
+        ],
+    )
+    decision = cast(Decision, decision)
+    assert promoted_input([decision], SCOPE) == [
+        {"id": str(TARGET), "decision": "Use a queue.", "applies_to": ["worker", "Shop"]}
+    ]
+    assert promoted_input([decision], None) == [
+        {"id": str(TARGET), "decision": "Use a queue.", "applies_to": []}
+    ]
+    assert target_ids([decision]) == {TARGET}

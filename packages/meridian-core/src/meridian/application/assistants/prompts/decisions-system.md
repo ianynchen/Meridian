@@ -2,7 +2,7 @@
 description: The system prompt of the decisions verb. It tells what a decision record holds and how to write it.
 version: 6
 updated: 2026-12-21
-hash: 2e81a17e3195
+hash: 84f01a8e6877
 ---
 ## Your role
 
@@ -67,6 +67,7 @@ WHY NEW: <why no registered domain fits>
   when it applies to the whole system. Write module names, from the list in the scope,
   separated by `,`, when it applies to those modules. Write no name that the scope does not
   give.
+  Write `system` only when the scope names a system.
 - RELATION: how the decision relates to a promoted decision in the prompt. Write `new`
   unless a given promoted decision rules on the same question. When one does, write
   `replaces <id>` when this decision takes its place, `partially replaces <id>` when this

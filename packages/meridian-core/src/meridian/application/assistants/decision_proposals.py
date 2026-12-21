@@ -3,14 +3,18 @@ PART. `resolve` checks the raw text of a record against the document's scope and
 decisions that were offered, and gives the `ScopeProposal` or the problems. Pure functions."""
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
+
+from binnacle_core import Decision
 
 from meridian.application.decisions.scopes import DocumentScope
 from meridian.application.ports import RelationKind, ScopeProposal
 
-_RELATION = re.compile(r"(new|replaces|partially replaces|supplements)(?:\s+(\S+))?", re.IGNORECASE)
+_RELATION = re.compile(
+    r"(new|replaces|partially\s+replaces|supplements)(?:\s+(\S+))?", re.IGNORECASE
+)
 _KINDS: dict[str, RelationKind] = {
     "new": "new",
     "replaces": "replaces",
@@ -62,6 +66,35 @@ def _applies(text: str | None, scope: DocumentScope) -> ScopeProposal | str:
     return ScopeProposal(tuple(dict.fromkeys(systems)), tuple(dict.fromkeys(modules)))
 
 
+def _relation(
+    text: str | None, part: str | None, targets: Collection[UUID]
+) -> tuple[RelationKind, UUID | None] | str:
+    """The kind and target of RELATION, or the message of its problem."""
+    match = _RELATION.fullmatch(_bare(text or ""))
+    if match is None:
+        return _RELATION_MISSING
+    word, given = " ".join(match.group(1).lower().split()), match.group(2)
+    kind = _KINDS[word]
+    if (kind == "new") != (given is None):
+        return _RELATION_MISSING
+    target: UUID | None = None
+    if given is not None:
+        try:
+            target = UUID(given)
+        except ValueError:
+            target = None
+        if target is None or target not in targets:
+            return f"RELATION names `{given}`, which is not one of the promoted decisions given"
+    if kind == "partially_replaces" and not part:
+        return (
+            "RELATION `partially replaces` needs PART:"
+            " the part of the earlier decision that is replaced"
+        )
+    if kind != "partially_replaces" and part:
+        return "PART is only for `partially replaces`"
+    return kind, target
+
+
 def resolve(
     raw: RawProposal, scope: DocumentScope | None, targets: Collection[UUID]
 ) -> ScopeProposal | list[tuple[str, str]] | None:
@@ -81,40 +114,46 @@ def resolve(
     where = _applies(raw.applies, scope)
     if isinstance(where, str):
         problems.append(("decisions-applies", where))
-    kind: RelationKind = "new"
-    target: UUID | None = None
     part = raw.part.strip() if raw.part else None
-    match = _RELATION.fullmatch(_bare(raw.relation or ""))
-    word = _KINDS[" ".join(match.group(1).lower().split())] if match else None
-    given = match.group(2) if match else None
-    try:
-        target = UUID(given) if given else None
-    except ValueError:
-        word = None  # the id is no UUID: the whole value is not a form of RELATION
-    if word is None or (word == "new") != (given is None):
-        problems.append(("decisions-relation", _RELATION_MISSING))
-    elif target is not None and target not in targets:
-        problems.append(
-            (
-                "decisions-relation",
-                f"RELATION names `{target}`, which is not one of the promoted decisions given",
-            )
-        )
-    elif word == "partially_replaces" and not part:
-        problems.append(
-            (
-                "decisions-relation",
-                (
-                    "RELATION `partially replaces` needs PART:"
-                    " the part of the earlier decision that is replaced"
-                ),
-            )
-        )
-    elif word != "partially_replaces" and part:
-        problems.append(("decisions-relation", "PART is only for `partially replaces`"))
-    else:
-        assert word is not None
-        kind = word
-    if problems or isinstance(where, str):
+    how = _relation(raw.relation, part, targets)
+    if isinstance(how, str):
+        problems.append(("decisions-relation", how))
+    if problems:
         return problems
-    return ScopeProposal(where.systems, where.modules, kind, target, part)
+    assert not isinstance(where, str) and not isinstance(how, str)
+    return ScopeProposal(where.systems, where.modules, how[0], how[1], part)
+
+
+def scope_input(scope: DocumentScope | None) -> dict[str, object] | None:
+    """The `$scope` value of the decisions prompt."""
+    if scope is None:
+        return None
+    return {
+        "system": scope.system.name if scope.system else None,
+        "modules": [m.name for m in scope.modules],
+    }
+
+
+def promoted_input(promoted: Sequence[Decision], scope: DocumentScope | None) -> list[object]:
+    """The `$promoted` entries: each decision's id, outcome and the names of its subjects that
+    the document's own scope holds (other subject ids are left out)."""
+    names: dict[str, str] = {}
+    if scope is not None:
+        names = {str(m.id): m.name for m in scope.modules}
+        if scope.system:
+            names[str(scope.system.id)] = scope.system.name
+    return [
+        {
+            "id": str(d.decision_id),
+            "decision": d.outcome,
+            "applies_to": [
+                names[r.identifier] for r in d.refs if r.role == "subject" and r.identifier in names
+            ],
+        }
+        for d in promoted
+    ]
+
+
+def target_ids(promoted: Sequence[Decision]) -> set[UUID]:
+    """The ids that RELATION may name."""
+    return {d.decision_id for d in promoted}
