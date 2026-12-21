@@ -206,6 +206,19 @@ async def test_targets_of_a_document_with_no_scope_are_the_unpinned(
     assert [t.decision_id for t in await world.waiting.targets(did)] == [unpinned]
 
 
+async def test_targets_include_the_decisions_of_the_proposal_scope(
+    world: World, meridian_store: MeridianStore
+) -> None:
+    """The document's scope can resolve to less than the proposal names (its names changed
+    since the sweep): the form must still offer what the proposal relates to."""
+    prd = next(d.id for d in await meridian_store.list_documents() if d.doc_type == "prd")
+    mine = await world.long_term("mine", ("module", world.api.id))
+    await world.long_term("other", ("module", uuid4()))
+    proposal = ScopeProposal(systems=(), modules=(world.api.id,), relation="replaces", target=mine)
+    did = await world.record(1, proposal, document=prd)
+    assert [t.decision_id for t in await world.waiting.targets(did)] == [mine]
+
+
 async def test_targets_of_an_unknown_decision(world: World) -> None:
     with pytest.raises(LookupError):
         await world.waiting.targets(uuid4())

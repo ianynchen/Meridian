@@ -95,13 +95,17 @@ class WaitingDecisions:
 
     async def targets(self, decision_id: UUID) -> list[RelationTarget]:
         """The promoted decisions a relation of this decision can name: those of its document's
-        scope, and those with no system or module subject. `LookupError`: no such decision."""
+        scope and of its proposal's scope (the document's names can change after the sweep), and
+        those with no system or module subject. `LookupError`: no such decision."""
         found = await self._binnacle.get_many([decision_id])
         if not found:
             raise LookupError(f"No decision {decision_id}")
         document = _document(found[0])
         scope = None if document is None else await self._scopes.of(document)
-        promoted = await self._sweep.promoted_for(frozenset() if scope is None else scope.ids())
+        row = (await self._proposals.decision_proposals_of([decision_id])).get(decision_id)
+        proposed = () if row is None else (*row.proposal.systems, *row.proposal.modules)
+        ids = frozenset(proposed) | (frozenset() if scope is None else scope.ids())
+        promoted = await self._sweep.promoted_for(ids)
         return _relation_targets(promoted, {e.id: e for e in await self._catalog.all()})
 
 
