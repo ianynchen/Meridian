@@ -3,6 +3,7 @@ fake engine (TDD slice 4, Task 2): start rules, the repair loop over the three c
 recorded drafts, the ratified markdown in the prompt and the sources."""
 
 import json
+from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import UUID
 
@@ -20,10 +21,15 @@ from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, RatificationRefused
+from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
+from meridian.application.placement.step import PlacementStep
+from meridian.application.ports import ScopeProposal
 from meridian.application.sweep import DecisionSweep, Draft, sweep_items
+from meridian.application.systems.service import SystemsService
 
 CHOSEN, REJECTED, SETTLED = "OPT-ACME-01", "OPT-ACME-02", "DD-ACME-01"
 
@@ -58,9 +64,10 @@ def runner(
     sweep: DecisionSweep | None,
     *script: EngineTurn,
     sources: dict[str, Path] | None = None,
+    scopes: DocumentScopes | None = None,
 ) -> tuple[FakeEngine, DraftRunner]:
     fake = FakeEngine(list(script))
-    runs = DraftRunner(service, load_declaration(), fake, sources, sweep=sweep)
+    runs = DraftRunner(service, load_declaration(), fake, sources, sweep=sweep, scopes=scopes)
     RunCoordinator(runs)  # it wires the service's decisions check to the runner
     return fake, runs
 
@@ -451,3 +458,98 @@ async def test_two_records_with_one_new_name_make_one_proposal(
     assert run is not None and (await service.get_run(run.id)).state == "succeeded"
     (view,) = await DomainsService(meridian_store, store).proposals()
     assert view.row.name == "security" and len(view.decisions) == 2
+
+
+LABELS = "\nAPPLIES TO: {applies}\nRELATION: {relation}"
+
+
+@pytest.fixture
+async def systems(meridian_store: MeridianStore, tmp_path: Path) -> AsyncIterator[SystemsService]:
+    made = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
+    yield made
+    await made.aclose()
+
+
+async def scoped(
+    service: AuthoringService, meridian_store: MeridianStore, systems: SystemsService
+) -> tuple[UUID, DocumentScopes]:
+    """A ratified TDD whose system `Shop` and module `Api` are registered."""
+    tdd_id = await ratified_tdd(service, meridian_store)
+    await systems.create_system("Shop", None)
+    assert (await PlacementStep(service, systems).try_now(tdd_id)).state == "done"
+    return tdd_id, DocumentScopes(DocumentReads(meridian_store), systems)
+
+
+async def test_the_three_labels_store_the_proposal_and_the_prompt_gives_the_scope(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    systems: SystemsService,
+):
+    tdd_id, scopes = await scoped(service, meridian_store, systems)
+    extra = LABELS.format(applies="`system`, Api", relation="New")
+    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED, extra=extra), scopes=scopes)
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None and (await service.get_run(run.id)).state == "succeeded"
+    scope = await scopes.of(tdd_id)
+    assert scope is not None and scope.system is not None
+    rows = await meridian_store.decision_proposals_of(
+        [d.decision_id for d in await sweep.listing(tdd_id)]
+    )
+    assert len(rows) == 2
+    assert {r.proposal for r in rows.values()} == {
+        ScopeProposal((scope.system.id,), tuple(m.id for m in scope.modules))
+    }
+    first = fake.sessions[0][3].prompts[0]
+    assert '"system": "Shop"' in first and '"Api"' in first
+
+
+async def test_an_unoffered_module_starts_a_repair_turn_and_records_nothing(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    systems: SystemsService,
+):
+    tdd_id, scopes = await scoped(service, meridian_store, systems)
+    bad = LABELS.format(applies="Billing", relation="new")
+    good = LABELS.format(applies="Api", relation="new")
+    fake, runs = runner(
+        service,
+        sweep,
+        records(CHOSEN, SETTLED, extra=bad),
+        records(CHOSEN, SETTLED, extra=good),
+        scopes=scopes,
+    )
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None
+    repair = fake.sessions[0][3].prompts[1]
+    assert "decisions-applies" in repair
+    assert (
+        f"{CHOSEN}: APPLIES TO `Billing` is not offered; write `system` or one or more of: Api"
+        in repair
+    )
+    assert (await service.get_run(run.id)).attempts == 2
+
+
+async def test_a_document_with_no_scope_asks_no_label_and_stores_no_proposal(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    systems: SystemsService,
+):
+    tdd_id = await ratified_tdd(service, meridian_store)  # nothing registered: no scope
+    scopes = DocumentScopes(DocumentReads(meridian_store), systems)
+    assert await scopes.of(tdd_id) is None
+    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED), scopes=scopes)
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None and (await service.get_run(run.id)).state == "succeeded"
+    assert (
+        await meridian_store.decision_proposals_of(
+            [d.decision_id for d in await sweep.listing(tdd_id)]
+        )
+        == {}
+    )
+    assert "\nnull\n" in fake.sessions[0][3].prompts[0]  # the scope is `null`

@@ -8,11 +8,13 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+from dataclasses import replace
 from typing import Literal
 from uuid import UUID
 
 from binnacle_core import Actor
 
+from meridian.application.assistants.decision_proposals import RawProposal, resolve
 from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
@@ -60,6 +62,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import output_schema, revise_schema
 from meridian.application.domains.model import name_problem, registered_as
 from meridian.application.identity import agent
@@ -79,9 +82,10 @@ from meridian.domain.docmodel import (
 
 _RECORD_FIELDS = ("SCENARIO", "DECISION", "RATIONALE", "CONSEQUENCES", "DOMAIN")
 _PROPOSAL_FIELDS = ("NEW DOMAIN", "DEFINITION", "WHY NEW")
+_SCOPE_FIELDS = ("APPLIES TO", "RELATION", "PART")
 _RECORD_LABEL = re.compile(  # markdown around a label and its case are allowed
     r"^[\s>#*_-]*(RECORD|SCENARIO|DECISION|RATIONALE|ALTERNATIVE|REJECTED BECAUSE|CONSEQUENCES"
-    r"|NEW DOMAIN|DOMAIN|DEFINITION|WHY NEW)"
+    r"|NEW DOMAIN|DOMAIN|DEFINITION|WHY NEW|APPLIES TO|RELATION|PART)"
     r"[*_]*\s*:[*_]*\s*(.*)$",
     re.IGNORECASE,
 )
@@ -89,9 +93,10 @@ _RECORD_LABEL = re.compile(  # markdown around a label and its case are allowed
 
 def _decision_records(
     text: str,
-) -> tuple[list[Draft], list[tuple[str, str | None, str]]]:
+) -> tuple[list[Draft], list[tuple[str, str | None, str]], dict[str, RawProposal]]:
     """The drafts of a decisions output, one per `RECORD:` line (a record with a problem
-    too, so the run's counts see it), and its format problems as (code, item, message).
+    too, so the run's counts see it), its format problems as (code, item, message), and the
+    raw text of the labels APPLIES TO, RELATION and PART of each item (the first record's).
     A line with no label continues the field before it. Text before the first record is
     ignored; unlabelled text after an empty line or a code fence is a problem, so that it
     is never stored."""
@@ -125,8 +130,9 @@ def _decision_records(
             records[-1][-1] = (name, f"{value}\n{line}".strip())
         gap = False
     if not records:
-        return [], [("decisions-format", None, "the output has no RECORD: line")]
+        return [], [("decisions-format", None, "the output has no RECORD: line")], {}
     drafts: list[Draft] = []
+    raws: dict[str, RawProposal] = {}
     problems: list[tuple[str, str | None, str]] = []
     for fields, notes in zip(records, stray, strict=True):
         item = fields[0][1]
@@ -157,6 +163,8 @@ def _decision_records(
                 )
             )
         first = {label: (values[label] or [""])[0] for label in _RECORD_FIELDS}
+        found = [next((v for y, v in fields[1:] if y == x), None) for x in _SCOPE_FIELDS]
+        raws.setdefault(item, RawProposal(*found))
         proposal = {x: next((v for y, v in fields[1:] if y == x), "") for x in _PROPOSAL_FIELDS}
         new_domain = None
         if all(proposal.values()):
@@ -185,7 +193,7 @@ def _decision_records(
                 new_domain=new_domain,
             )
         )
-    return drafts, problems
+    return drafts, problems, raws
 
 
 #: The decisions verb's output: one text field of labelled records (decisions-system.md),
@@ -211,11 +219,13 @@ class _ShortRuns:
         declaration: Declaration,
         sessions: _Sessions,
         sweep: DecisionSweep | None,
+        scopes: DocumentScopes | None = None,
     ) -> None:
         self._service = service
         self._declaration = declaration
         self._sessions = sessions
         self._sweep = sweep
+        self._scopes = scopes  # None: no label of scope is asked
         self._draft = _built(
             lambda: _Verb(
                 _head(declaration, "prd") + prd_draft_system(),
@@ -440,6 +450,14 @@ class _ShortRuns:
         wanted = [i.item_id for i in items]
         known = await sweep.known_domains()  # one read for the whole run
         names = [n for n, _ in known]
+        scope = await self._scopes.of(run.document_id) if self._scopes else None
+        promoted = await sweep.promoted_for(scope.ids()) if scope else []
+        targets = {d.decision_id for d in promoted}
+        names_of: dict[str, str] = {}  # the name of each subject id that the scope holds
+        if scope:
+            names_of = {str(m.id): m.name for m in scope.modules}
+            if scope.system:
+                names_of[str(scope.system.id)] = scope.system.name
 
         async def first_prompt() -> tuple[str, _Verb]:
             assert run.base_revision_id is not None
@@ -458,6 +476,28 @@ class _ShortRuns:
                 markdown,
                 _json(listed),
                 _json([{"domain": n, "definition": d} for n, d in known]),
+                _json(
+                    None
+                    if scope is None
+                    else {
+                        "system": scope.system.name if scope.system else None,
+                        "modules": [m.name for m in scope.modules],
+                    }
+                ),
+                _json(
+                    [
+                        {
+                            "id": str(d.decision_id),
+                            "decision": d.outcome,
+                            "applies_to": [
+                                names_of[r.identifier]
+                                for r in d.refs
+                                if r.role == "subject" and r.identifier in names_of
+                            ],
+                        }
+                        for d in promoted
+                    ]
+                ),
             ), self._decisions
 
         async def submit(
@@ -468,7 +508,7 @@ class _ShortRuns:
         ) -> object:
             raw = output["records"]
             assert isinstance(raw, str)  # the schema's shape
-            drafts, problems = _decision_records(raw)
+            drafts, problems, raws = _decision_records(raw)
             counts = {i: sum(d.item == i for d in drafts) for i in {d.item for d in drafts}}
             for d in drafts:
                 if d.domain and d.domain not in dict(known):  # empty: a format problem
@@ -498,6 +538,12 @@ class _ShortRuns:
                 else:
                     continue
                 problems.append(("decisions-new-domain", d.item, message))
+            for k, d in enumerate(drafts):
+                got = resolve(raws.get(d.item, RawProposal(None, None, None)), scope, targets)
+                if isinstance(got, list):
+                    problems += [(c, d.item, f"{d.item}: {m}") for c, m in got]
+                else:
+                    drafts[k] = replace(d, proposal=got)
             problems += [
                 ("decisions-missing", i, f"{i} has no record") for i in wanted if i not in counts
             ]

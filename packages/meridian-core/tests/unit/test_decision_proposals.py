@@ -1,0 +1,125 @@
+"""The three labels of a decision record (MERIDIAN-231): APPLIES TO, RELATION and PART."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from meridian.application.assistants.decision_proposals import RawProposal, resolve
+from meridian.application.assistants.verbs import _decision_records
+from meridian.application.decisions.scopes import DocumentScope
+from meridian.application.ports import ModuleRow, ScopeProposal, SystemRow
+
+NOW = datetime(2026, 12, 21, tzinfo=UTC)
+SYSTEM = SystemRow(uuid4(), "Shop", None, NOW)
+
+
+def module(name: str) -> ModuleRow:
+    return ModuleRow(uuid4(), None, name, None, "", None, None, None, None, "confirmed", None, NOW)
+
+
+API, WORKER = module("api"), module("worker")
+SCOPE = DocumentScope(SYSTEM, (API, WORKER))
+TARGET = uuid4()
+OFFER = "`system` or one or more of: api, worker"
+
+
+def raw(applies: str | None = "system", relation: str | None = "new", part: str | None = None):
+    return RawProposal(applies, relation, part)
+
+
+def problems(got: object, *codes: str) -> list[str]:
+    assert isinstance(got, list) and [c for c, _ in got] == list(codes)
+    return [m for _, m in got]
+
+
+def test_system_gives_the_system_id() -> None:
+    assert resolve(raw(), SCOPE, [TARGET]) == ScopeProposal((SYSTEM.id,), ())
+
+
+def test_modules_keep_the_order_written_and_backticks_go() -> None:
+    got = resolve(raw("`worker`, `api`"), SCOPE, [])
+    assert got == ScopeProposal((), (WORKER.id, API.id))
+
+
+def test_system_and_modules_together() -> None:
+    assert resolve(raw("system, api"), SCOPE, []) == ScopeProposal((SYSTEM.id,), (API.id,))
+
+
+def test_a_missing_applies_to() -> None:
+    assert problems(resolve(raw(None), SCOPE, []), "decisions-applies") == [
+        f"APPLIES TO is missing; write {OFFER}"
+    ]
+
+
+def test_a_module_that_is_not_offered() -> None:
+    assert problems(resolve(raw("api, billing"), SCOPE, []), "decisions-applies") == [
+        f"APPLIES TO `billing` is not offered; write {OFFER}"
+    ]
+
+
+def test_a_scope_with_no_system_does_not_offer_system() -> None:
+    scope = DocumentScope(None, (API, WORKER))
+    assert problems(resolve(raw("system"), scope, []), "decisions-applies") == [
+        "APPLIES TO `system` is not offered; write one or more of: api, worker"
+    ]
+
+
+def test_relation_is_case_blind_and_ids_lose_backticks() -> None:
+    assert resolve(raw(relation="New"), SCOPE, []) == ScopeProposal((SYSTEM.id,), ())
+    got = resolve(raw(relation=f"Replaces `{TARGET}`"), SCOPE, [TARGET])
+    assert got == ScopeProposal((SYSTEM.id,), (), "replaces", TARGET)
+    got = resolve(raw(relation=f"supplements {TARGET}"), SCOPE, [TARGET])
+    assert got == ScopeProposal((SYSTEM.id,), (), "supplements", TARGET)
+
+
+def test_a_partial_replacement_has_its_part() -> None:
+    got = resolve(
+        raw(relation=f"partially replaces {TARGET}", part="the retry rule"), SCOPE, [TARGET]
+    )
+    assert got == ScopeProposal((SYSTEM.id,), (), "partially_replaces", TARGET, "the retry rule")
+
+
+def test_a_missing_or_bad_relation() -> None:
+    want = (
+        "RELATION is missing; write `new`, `replaces <id>`, `partially replaces <id>`"
+        " or `supplements <id>`"
+    )
+    for bad in (None, "", "replaces", "replaces not-an-id", f"new {TARGET}", "maybe"):
+        assert problems(resolve(raw(relation=bad), SCOPE, [TARGET]), "decisions-relation") == [want]
+
+
+def test_a_target_that_was_not_given() -> None:
+    other: UUID = uuid4()
+    assert problems(
+        resolve(raw(relation=f"replaces {other}"), SCOPE, [TARGET]), "decisions-relation"
+    ) == [f"RELATION names `{other}`, which is not one of the promoted decisions given"]
+
+
+def test_part_is_needed_for_a_partial_replacement_and_refused_otherwise() -> None:
+    partial = resolve(raw(relation=f"partially replaces {TARGET}"), SCOPE, [TARGET])
+    assert problems(partial, "decisions-relation") == [
+        "RELATION `partially replaces` needs PART: the part of the earlier decision that is replaced"
+    ]
+    for relation in ("new", f"replaces {TARGET}"):
+        got = resolve(raw(relation=relation, part="x"), SCOPE, [TARGET])
+        assert problems(got, "decisions-relation") == ["PART is only for `partially replaces`"]
+
+
+def test_a_document_with_no_scope_takes_none_of_the_labels() -> None:
+    assert resolve(raw(None, None, None), None, []) is None
+    assert problems(resolve(raw("system", None, None), None, []), "decisions-applies") == [
+        "this document has no scope; remove APPLIES TO, RELATION and PART"
+    ]
+
+
+def test_the_parse_collects_the_three_labels_of_each_record() -> None:
+    text = (
+        "RECORD: A\nSCENARIO: s\nDECISION: d\nRATIONALE: r\nCONSEQUENCES: c\nDOMAIN: x\n"
+        f"APPLIES TO: api, worker\nRELATION: partially replaces {TARGET}\nPART: the retry rule\n\n"
+        "RECORD: B\nSCENARIO: s\nDECISION: d\nRATIONALE: r\nCONSEQUENCES: c\nDOMAIN: x\n"
+    )
+    drafts, found, extra = _decision_records(text)
+    assert [d.item for d in drafts] == ["A", "B"] and found == []
+    assert extra == {
+        "A": RawProposal("api, worker", f"partially replaces {TARGET}", "the retry rule"),
+        "B": RawProposal(None, None, None),
+    }

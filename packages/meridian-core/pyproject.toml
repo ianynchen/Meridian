@@ -89,6 +89,7 @@ layers = [
   "meridian.application.assistants.runner",
   # one verb each, independent of each other
   "meridian.application.assistants.review | meridian.application.assistants.revise | meridian.application.assistants.consistency | meridian.application.assistants.verbs",
+  "meridian.application.assistants.decision_proposals",
   "meridian.application.assistants.passes",
   "meridian.application.assistants.sessions",
   "meridian.application.assistants.actions.table",

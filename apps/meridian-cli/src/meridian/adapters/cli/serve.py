@@ -37,6 +37,7 @@ from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.queue import WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
@@ -90,6 +91,7 @@ def build_runner(
     sweep: DecisionSweep,
     make_engine: MakeEngine = TradewindEngine,
     systems: SystemsService | None = None,
+    scopes: DocumentScopes | None = None,
 ) -> tuple[DraftRunner, Close]:
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
@@ -117,6 +119,7 @@ def build_runner(
             limits=config.limits,
         ),
         systems_text=systems.systems_text if systems else None,
+        scopes=scopes,
     )
     return runner, engine.aclose
 
@@ -170,9 +173,10 @@ async def prepare(
     service.on_ratified(placement.ratified)
     stack.push_async_callback(placement.aclose)  # LIFO: before Systems closes
     await store.clear_ticket_runs()  # the guard of a run that a restart interrupted
+    scopes = DocumentScopes(DocumentReads(store), systems)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
-    runner, close = build_runner(config, service, declaration, sweep, make_engine, systems)
+    runner, close = build_runner(config, service, declaration, sweep, make_engine, systems, scopes)
     coordinator = RunCoordinator(runner, close)
     # LIFO: runs finish first, then the engines close, then the store.
     stack.push_async_callback(coordinator.aclose)
@@ -193,7 +197,9 @@ async def prepare(
     )
 
     async def apply(new: MeridianConfig) -> None:
-        coordinator.swap(*build_runner(new, service, declaration, sweep, make_engine, systems))
+        coordinator.swap(
+            *build_runner(new, service, declaration, sweep, make_engine, systems, scopes)
+        )
         use_development(new)
         systems.set_time_cap(_scan_cap(new))
         systems.set_sextant(new.sextant)
