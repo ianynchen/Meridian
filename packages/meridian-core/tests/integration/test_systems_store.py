@@ -4,7 +4,7 @@ import asyncio
 from uuid import uuid4
 
 import pytest
-from psycopg.errors import CheckViolation
+from psycopg.errors import CheckViolation, ForeignKeyViolation
 from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
@@ -538,7 +538,7 @@ async def test_record_plan_is_idempotent(meridian_store: MeridianStore) -> None:
 
 async def test_record_plan_writes_all_or_nothing(meridian_store: MeridianStore) -> None:
     repo = await _repo(meridian_store)
-    with pytest.raises(Exception):  # noqa: B017 - the second module names a repo that is not there
+    with pytest.raises(ForeignKeyViolation):  # the second module names a repo that is not there
         await meridian_store.record_plan(
             RAT, DOC, "Shop", "Shop",
             [PlannedModule("A", repo.id, "a"), PlannedModule("B", uuid4(), "b")],
