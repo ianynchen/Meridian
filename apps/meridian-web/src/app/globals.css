@@ -2804,3 +2804,14 @@ form.queue-box > :first-child {
 .views .count {
   font-weight: 400;
 }
+
+/* The Domains table: its second column is the definition, so it takes the spare width. */
+@media (min-width: 48rem) {
+  .queue-waves.domains td:nth-child(2) {
+    width: auto;
+  }
+
+  .queue-waves.domains td:nth-child(3) {
+    width: 6rem;
+  }
+}

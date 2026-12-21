@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { createApi } from "../../lib/generated/client";
+import { ViewLinks } from "../ViewLinks";
 
 type View = "systems" | "modules" | "repos";
 export type Counts = { systems: number; modules: number; repos: number };
@@ -21,26 +21,7 @@ export function Views({
   current: View;
   counts: Counts | null;
 }) {
-  return (
-    <ul className="views">
-      {LINKS.map((l) => (
-        <li key={l.view}>
-          <Link
-            href={l.href}
-            aria-current={l.view === current ? "page" : undefined}
-          >
-            {l.name}
-            {counts && (
-              <>
-                {" "}
-                <span className="count">{counts[l.view]}</span>
-              </>
-            )}
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
+  return <ViewLinks links={LINKS} current={current} counts={counts} />;
 }
 
 /** The counts from GET /modules: it has one group for each repo, a repo with no module too,
