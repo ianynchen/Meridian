@@ -2815,3 +2815,59 @@ form.queue-box > :first-child {
     width: 6rem;
   }
 }
+
+/* --- The Decisions view "Waits on you" --- */
+
+/* A decision row: the list rows of Projects, with the text, two muted lines and one act. */
+.projects > li > div.dec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 1.5rem;
+  align-items: start;
+}
+
+.dec p {
+  margin: 0;
+  grid-column: 1;
+}
+
+.dec .what {
+  max-width: 52ch;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.dec .acts {
+  display: flex;
+  grid-row: 1 / span 3;
+  grid-column: 2;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.projects > li > .sys-form {
+  margin-top: 0.9rem;
+}
+
+/* The two decisions of a relation, side by side. */
+.cmp {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 1.5rem;
+  margin: 0.6rem 0 0;
+}
+
+.cmp div {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.cmp dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.cmp dd {
+  margin: 0;
+}
