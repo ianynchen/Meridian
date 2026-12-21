@@ -75,20 +75,13 @@ class PlannedMixin:
             why = "Systems entries are not made yet"
             return replace(place, components=[replace(c, why=why) for c in place.components])
         repos = {r.id: r.name for r in await self._store.repos()}
-        modules: dict[str, ModuleRow] = {}
-        found = [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
-        # a registered row wins over a proposed plan row of the same name (sorted: False first)
-        for row in sorted(
-            (r for r in found if r.state in _NAMED or (is_plan(r) and r.state == "proposed")),
-            key=lambda r: r.state not in _NAMED,
-        ):
-            modules.setdefault(row.name, row)
+        found = await self.modules_of(place, ratification_id)
         components = []
         for c in place.components:
             if c.module is None:
                 components.append(c)
                 continue
-            m = modules.get(c.module)
+            m = found.get(c.id)
             if m is None:  # the repo of the TDD is not enough: a repo is never matched by name
                 components.append(replace(c, why=f"No module named {c.module} in Systems"))
             elif m.repo_id is None:
@@ -97,6 +90,28 @@ class PlannedMixin:
             else:
                 components.append(replace(c, repo=repos[m.repo_id], repo_op="existing", why=None))
         return replace(place, components=components)
+
+    async def modules_of(
+        self, place: Placement, ratification_id: UUID | None
+    ) -> dict[str, ModuleRow]:
+        """Component id -> its module row, for each component whose module name resolves. Empty
+        while the Systems entries of the ratification are not made."""
+        if ratification_id is None or await self._store.plan_record(ratification_id) is None:
+            return {}
+        repos = [r.id for r in await self._store.repos()]
+        modules: dict[str, ModuleRow] = {}
+        found = [*await self._store.modules(repos), *await self._store.plan_rows()]
+        # a registered row wins over a proposed plan row of the same name (sorted: False first)
+        for row in sorted(
+            (r for r in found if r.state in _NAMED or (is_plan(r) and r.state == "proposed")),
+            key=lambda r: r.state not in _NAMED,
+        ):
+            modules.setdefault(row.name, row)
+        return {
+            c.id: modules[c.module]
+            for c in place.components
+            if c.module is not None and c.module in modules
+        }
 
     async def registered(self) -> Registered:
         """All system names (planned ones too), the names of the confirmed, planned and not

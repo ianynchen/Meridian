@@ -1,0 +1,55 @@
+"""The scope that a document offers to its decisions: its system and its modules."""
+
+from dataclasses import dataclass
+from uuid import UUID
+
+from meridian.application.authoring.reads import DocumentReads
+from meridian.application.docmodel.placement import Ratified
+from meridian.application.ports import ModuleRow, SystemRow
+from meridian.application.systems.service import SystemsService
+
+
+@dataclass(frozen=True)
+class DocumentScope:
+    system: SystemRow | None
+    modules: tuple[ModuleRow, ...]  # document order, no duplicate
+
+    def ids(self) -> frozenset[UUID]:
+        return frozenset(m.id for m in self.modules) | (
+            frozenset() if self.system is None else frozenset({self.system.id})
+        )
+
+
+class DocumentScopes:
+    def __init__(self, reads: DocumentReads, systems: SystemsService) -> None:
+        self._reads = reads
+        self._systems = systems
+
+    async def of(self, document_id: UUID) -> DocumentScope | None:
+        """The scope of a TDD or a low-level TDD: its system and its component modules that
+        are registered. A low-level TDD offers the module of its component and the system of
+        its parent TDD. None: the document has no scope (no system and no module resolves)."""
+        doc = await self._reads.document(document_id)
+        if doc.doc_type == "low-level-tdd" and doc.parent_id is not None:
+            design = await self._reads.ratified_design(doc.parent_id)
+            only = doc.component
+        else:
+            design = (
+                await self._reads.ratified_design(document_id) if doc.doc_type == "tdd" else None
+            )
+            only = None
+        if design is None:
+            return None
+        return await self._scope(design, only)
+
+    async def _scope(self, design: Ratified, only: str | None) -> DocumentScope | None:
+        place = design.place
+        found = await self._systems.modules_of(place, design.ratification_id)
+        modules: dict[UUID, ModuleRow] = {}
+        for component, row in found.items():
+            if only is None or component == only:
+                modules.setdefault(row.id, row)
+        system = await self._systems.system_named(place.system) if place.system else None
+        if system is None and not modules:
+            return None
+        return DocumentScope(None if system is None else system[0], tuple(modules.values()))
