@@ -92,3 +92,18 @@ async def test_0050_rolls_back_and_applies_again(meridian_store: MeridianStore) 
         assert (await cur.fetchone())["n"] == 0  # type: ignore[index]
     await asyncio.to_thread(_run, store, "apply")
     assert await store.domain_proposals() == []
+
+
+async def test_a_decision_keeps_its_first_proposal(meridian_store: MeridianStore) -> None:
+    a = uuid4()
+    first = await _add(meridian_store, "security", a)
+    await meridian_store.settle_domain_proposal(
+        first.id, state="approved", domain="security", name="security", definition="d1"
+    )
+    again = await _add(meridian_store, "privacy", a)
+    assert again.id == first.id
+    assert await meridian_store.domain_proposals("open") == []
+    second = await _add(meridian_store, "ops", uuid4())
+    kept = await _add(meridian_store, "ops", a)
+    assert (kept.id, kept.decisions) == (first.id, (a,))
+    assert (await meridian_store.domain_proposal(second.id)).decisions == second.decisions  # type: ignore[union-attr]

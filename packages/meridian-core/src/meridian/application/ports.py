@@ -629,7 +629,7 @@ class DomainProposalStore(Protocol):
         self, *, name: str, definition: str, reason: str, decision_id: UUID
     ) -> DomainProposalRow:
         """Join the open proposal with the same name (any case; its definition and reason stay),
-        or open one. A decision that is there already is not added twice."""
+        or open one. A decision that has a proposal in any state gets that proposal back; nothing is added."""
         ...
 
     async def domain_proposals(
@@ -655,6 +655,32 @@ class DomainProposalStore(Protocol):
     ) -> DomainProposalRow | None:
         """Close an open proposal. None when it is not open (or not there)."""
         ...
+
+
+@dataclass(frozen=True)
+class DomainTarget:
+    open: bool  # the decision has an open proposal
+    proposed: str | None  # the proposed name, open or settled
+    domain: str | None  # the settled result; None while open or with no proposal
+
+
+@dataclass(frozen=True)
+class NewDomain:
+    name: str
+    definition: str
+    reason: str
+
+
+class DecisionDomains(Protocol):
+    """What the sweep needs to know about domains."""
+
+    async def known(self) -> list[tuple[str, str]]:
+        """(name, definition) of each active domain, by name."""
+        ...
+
+    async def propose(self, new: NewDomain, decision_id: UUID) -> None: ...
+
+    async def targets(self, decision_ids: Sequence[UUID]) -> dict[UUID, DomainTarget]: ...
 
 
 class SystemStore(Protocol):

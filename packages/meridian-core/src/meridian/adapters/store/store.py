@@ -2673,6 +2673,17 @@ class MeridianStore:
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
+                    _DOMAIN_PROPOSAL_SELECT
+                    + " WHERE p.id = (SELECT proposal_id FROM {s}.domain_proposal_decision"
+                    " WHERE decision_id = %s) GROUP BY p.id"
+                ),
+                (decision_id,),
+            )
+            held = await cur.fetchone()
+            if held is not None:  # a decision keeps its first proposal, in any state
+                return _domain_proposal(held)
+            cur = await conn.execute(
+                self._q(
                     "INSERT INTO {s}.domain_proposal (id, name, definition, reason)"
                     " VALUES (%s, %s, %s, %s)"
                     " ON CONFLICT (lower(name)) WHERE state = 'open' DO NOTHING RETURNING id"

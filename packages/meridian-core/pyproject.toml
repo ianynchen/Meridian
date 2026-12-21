@@ -109,7 +109,7 @@ containers = ["meridian.application"]
 layers = [
   "development",
   "tickets | assistants | placement",
-  "authoring | systems",
+  "authoring | systems | domains",
   "sweep",
   "ingestion",
   "docmodel | decision_lint",
