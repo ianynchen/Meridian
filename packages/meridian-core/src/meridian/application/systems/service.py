@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from meridian.application.ports import ModuleRow, NameTaken, RepoRow, SystemRow, SystemStore
-from meridian.application.systems.model import SextantSettings, systems_text
+from meridian.application.systems.model import SextantSettings, is_plan, systems_text
 from meridian.application.systems.modules import ModulesMixin, ModuleView, RepoModules
 from meridian.application.systems.planned import PlannedMixin
 from meridian.application.systems.repos import (
@@ -165,10 +165,10 @@ class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
         """The systems with their members, and all repos, as the runs on a TDD get them
         (`model.systems_text`)."""
         systems = await self._store.systems()
-        views = await self._member_views(systems)
-        held = {m.module.id for ms in views.values() for m in ms}
         repos = {r.id: r for r in await self._store.repos()}
-        everything = [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
+        everything = await self._all_modules(repos)
+        views = await self._member_views(systems, repos, everything)
+        held = {m.module.id for ms in views.values() for m in ms}
         loose = [
             _member_text(MemberView(m, _repo_of(m, repos), ()))
             for m in everything
@@ -191,8 +191,10 @@ class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
     async def systems_overview(self) -> list[SystemOverview]:
         """Each system with its members. No Git call: the tags come from the last scans."""
         systems = await self._store.systems()
-        views = await self._member_views(systems)
-        plans = await self._store.plan_rows()
+        repos = {r.id: r for r in await self._store.repos()}
+        everything = await self._all_modules(repos)
+        views = await self._member_views(systems, repos, everything)
+        plans = [m for m in everything if is_plan(m) and m.state == "proposed"]
         return [
             SystemOverview(
                 s,
@@ -210,9 +212,11 @@ class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
 
     async def system_detail(self, system_id: UUID) -> SystemDetail:
         system = await self._system(system_id)
-        members = (await self._member_views([system]))[system.id]
-        held = {m.module.id for m in members}
         repos = {r.id: r for r in await self._store.repos()}
+        members = (await self._member_views([system], repos, await self._all_modules(repos)))[
+            system.id
+        ]
+        held = {m.module.id for m in members}
         usable = [
             m
             for m in await self._store.modules(list(repos))
@@ -238,14 +242,14 @@ class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
             raise LookupError(f"No system {system_id}")
         return found
 
+    async def _all_modules(self, repos: Mapping[UUID, RepoRow]) -> list[ModuleRow]:
+        """The modules of the repos, then the plan rows that have no repo."""
+        return [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
+
     async def _member_views(
-        self, systems: Sequence[SystemRow]
+        self, systems: Sequence[SystemRow], repos: Mapping[UUID, RepoRow], modules: list[ModuleRow]
     ) -> dict[UUID, tuple[MemberView, ...]]:
-        repos = {r.id: r for r in await self._store.repos()}
-        placed = {
-            m.id: m
-            for m in [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
-        }
+        placed = {m.id: m for m in modules}
         held = {s.id: await self._store.members(s.id) for s in systems}
         also = await self._store.systems_of_modules(
             sorted({i for ids in held.values() for i in ids})
@@ -270,14 +274,10 @@ def _repo_of(module: ModuleRow, repos: Mapping[UUID, RepoRow]) -> RepoRow | None
 
 def _member_text(member: MemberView) -> str:
     module = member.module
-    if module.state == "planned":
-        if member.repo is not None:
-            return f"{module.name} (planned, repo {member.repo.name})"
-        if module.planned_repo:
-            return f"{module.name} (planned, new repo {module.planned_repo})"
-        return f"{module.name} (planned)"
-    kind = module.kind or "kind not known"
-    return f"{module.name} ({kind}, repo {member.repo.name if member.repo else 'none'})"
+    if module.state == "planned" or member.repo is None:  # only a plan row has no repo
+        repo = f"repo {member.repo.name}" if member.repo else f"new repo {module.planned_repo}"
+        return f"{module.name} (planned, {repo})"
+    return f"{module.name} ({module.kind or 'kind not known'}, repo {member.repo.name})"
 
 
 def _overview_tags(members: Sequence[MemberView], system: SystemRow) -> tuple[Tag, ...]:

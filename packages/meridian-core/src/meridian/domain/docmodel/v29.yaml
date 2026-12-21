@@ -396,7 +396,7 @@ document_types:
         title: New & Changed Components
         part: structured
         required: true
-        guidance: "The component cut: each component added or changed, what it is responsible for, and the data it owns. `repo` is the repo where the component's code is built: for `op: change`, the repo that holds the existing code; for `op: add`, an existing repo or a new one (`repo_op: new`)."
+        guidance: "The component cut: each component added or changed, what it is responsible for, and the data it owns. `module` is the module of Systems that holds the component's code: for `op: change`, the module that holds the existing code; for `op: add`, an existing module or a new one (`module_op: new`). A new module needs `repo`: the repo where its code is built, an existing repo or a new one (`repo_op: new`)."
         holds: list
         item:
           id_pattern: "COMP-{prefix}-NN"
@@ -407,9 +407,9 @@ document_types:
             - {name: owns_data, type: text, required: false}
             - {name: existing, type: mention, required: false}
             - {name: realizes, type: ref, to: frd.functional-requirements, many: true, required: false}
-            - {name: module, type: text, required: false}  # the module of the component
+            - {name: module, type: text, required: false}  # a module of Systems
             - {name: module_op, type: tag, values: [existing, new], required: false}  # new: the module does not exist yet
-            - {name: repo, type: text, required: false}  # a repo name of the system
+            - {name: repo, type: text, required: false}  # the repo of a new module
             - {name: repo_op, type: tag, values: [existing, new], required: false}  # new: the repo does not exist yet
       - id: key-flows
         title: Key Flows

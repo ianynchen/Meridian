@@ -554,7 +554,15 @@ def test_the_systems_part_gives_the_list_verbatim_and_the_v27_rule() -> None:
     part = prompts.systems_part(listed)
     assert part.startswith("# The Systems\n") and f"\n\n{listed}\n\n" in part
     text = " ".join(part.split())
-    # MERIDIAN-229: the component names its module; a new module needs a repo
+    # MERIDIAN-229: the prompt and the declaration agree on the module, the new module and its repo
+    from meridian.application.docmodel import load_declaration
+
+    guidance = load_declaration().document_type("tdd").section("components").guidance
+    for agreed in ("`module` is the module", "module_op", "`repo_op: new`", "needs `repo`"):
+        assert agreed in guidance, agreed
+    for agreed in ("`module` is the module", "`module_op`", "`repo_op: new`", "needs `repo`"):
+        assert agreed in text, agreed
+    assert "`repo` is the repo where the component's code" not in guidance + text
     assert "`module` is the module of this list that holds the component's code" in text
     assert "A system or a module with the word `planned` has a ratified design" in text
     assert "`system` names the system that this design changes" in text

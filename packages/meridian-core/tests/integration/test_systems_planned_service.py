@@ -170,11 +170,27 @@ async def test_overview_of_a_planned_system(
     assert overview.planned_modules == ("Catalog", "Checkout")
 
 
+async def test_planned_modules_are_the_proposed_plan_rows_and_planned_members(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    await service.plan(RAT, DOC, place_two())
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    rows = {m.name: m for m in await meridian_store.plan_rows()}
+    await service.give_repo(rows["Checkout"].id, repo.id)  # a proposed plan row WITH a repo
+    await service.ignore_module(rows["Catalog"].id)
+    [overview] = await service.systems_overview()
+    assert overview.planned_modules == ("Checkout",)
+    await service.confirm_module(rows["Checkout"].id)  # now a planned member: still once
+    [overview] = await service.systems_overview()
+    assert overview.planned_modules == ("Checkout",)
+
+
 async def test_systems_text_marks_planned_and_lists_modules_in_no_system(
     service: SystemsService, meridian_store: MeridianStore
 ) -> None:
     await service.plan(RAT, DOC, place_two())
     repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    await meridian_store.insert_module(repo.id, "Lib", "lib", "library")  # confirmed, no system
     [shop] = await meridian_store.systems()
     rows = {m.name: m for m in await meridian_store.plan_rows()}
     await service.give_repo(rows["Checkout"].id, repo.id)
@@ -185,7 +201,7 @@ async def test_systems_text_marks_planned_and_lists_modules_in_no_system(
     assert await service.systems_text() == (
         "Systems:\n"
         "Shop (planned): Checkout (planned, repo shop)\n"
-        "In no system: Catalog (planned, new repo shop)\n"
+        "In no system: Lib (library, repo shop), Catalog (planned, new repo shop)\n"
         "Repos:\n"
         "shop (git@h:o/shop.git)"
     )
