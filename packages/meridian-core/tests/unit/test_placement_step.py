@@ -3,6 +3,8 @@
 import asyncio
 from uuid import UUID, uuid4
 
+import pytest
+
 from meridian.application.docmodel.placement import Placement
 from meridian.application.placement.ports import Ratified
 from meridian.application.placement.step import PlacementState, PlacementStep
@@ -94,3 +96,54 @@ async def test_two_ratified_calls_make_one_task() -> None:
     step.ratified(DOC)
     assert len(step._tasks) == 1
     await step.aclose()
+
+
+class SwitchingDesigns(FakeDesigns):
+    """A new ratification lands while the try reads its end state (the 2nd read): the new one
+    is told to the step at once, and the read still gives the old one."""
+
+    def __init__(self) -> None:
+        super().__init__([RATIFIED])
+        self.step: PlacementStep | None = None
+        self.second = uuid4()
+        self.reads = 0
+
+    async def ratified_design(self, document_id: UUID) -> Ratified | None:
+        self.reads += 1
+        found = await super().ratified_design(document_id)
+        if self.reads == 2 and self.step is not None:
+            self.found = [Ratified(DOC, self.second, PLACE)]
+            self.step.ratified(DOC)
+        return found
+
+
+async def test_a_ratification_told_during_a_try_is_planned_too() -> None:
+    planner, designs = FakePlanner(), SwitchingDesigns()
+    step = designs.step = PlacementStep(designs, planner, waits=(0,))
+    step.ratified(DOC)
+    await asyncio.gather(*step._tasks.values())
+    assert planner.done == {RAT, designs.second}
+    assert await step.state(DOC) == PlacementState("done", None, 2)
+
+
+async def test_a_later_success_clears_the_error() -> None:
+    step = PlacementStep(FakeDesigns([RATIFIED]), FakePlanner(fail_times=1), waits=(0,))
+    assert (await step.try_now(DOC)).error == "connection lost"
+    assert await step.try_now(DOC) == PlacementState("done", None, 2)
+    assert (await step.state(DOC)).error is None
+
+
+async def test_the_waits_repeat_the_last_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    real, slept = asyncio.sleep, []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        await real(0)
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    planner = FakePlanner(fail_times=3)
+    step = PlacementStep(FakeDesigns([RATIFIED]), planner, waits=(1, 2))
+    step.ratified(DOC)
+    await planner.succeeded.wait()
+    await step.aclose()
+    assert slept == [1, 2, 2]

@@ -35,6 +35,7 @@ class PlacementStep:
         self._waits = waits
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
         self._errors: dict[UUID, str] = {}
+        self._again: set[UUID] = set()  # told again while its task was alive
 
     async def start(self) -> None:
         """Each ratified design in state A gets a try."""
@@ -45,6 +46,7 @@ class PlacementStep:
     def ratified(self, document_id: UUID) -> None:
         """Schedule tries for the document until state B. Never raises."""
         if document_id in self._tasks:
+            self._again.add(document_id)
             return
         try:
             task = asyncio.create_task(self._repeat(document_id))
@@ -60,7 +62,10 @@ class PlacementStep:
             design = await self._designs.ratified_design(document_id)
             if design is not None and await self._planner.planned(design.ratification_id) is None:
                 await self._planner.plan(design.ratification_id, document_id, design.place)
-            return await self.state(document_id)
+            found = await self.state(document_id)
+            if found.state != "waiting":
+                self._errors.pop(document_id, None)
+            return found
         except Exception as error:
             logger.exception("placement of %s failed", document_id)
             self._errors[document_id] = str(error)
@@ -83,10 +88,15 @@ class PlacementStep:
 
     async def _repeat(self, document_id: UUID) -> None:
         try:
-            tries = 0
-            while (await self.try_now(document_id)).state == "waiting":
-                await asyncio.sleep(self._waits[min(tries, len(self._waits) - 1)])
-                tries += 1
+            while True:
+                tries = 0
+                while (await self.try_now(document_id)).state == "waiting":
+                    await asyncio.sleep(self._waits[min(tries, len(self._waits) - 1)])
+                    tries += 1
+                if document_id not in self._again:
+                    break
+                self._again.discard(document_id)  # a ratification came in during the round
         finally:
             self._tasks.pop(document_id, None)
             self._errors.pop(document_id, None)
+            self._again.discard(document_id)
