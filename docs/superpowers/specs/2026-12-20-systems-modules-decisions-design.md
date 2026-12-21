@@ -211,7 +211,7 @@ its scope. Its input is the trace that the TDD holds today: each component's `re
 names the functional requirements of the FRD that it realizes. The proposal is the modules of the
 components that realize what the decision is about, or the system when no single component does.
 A PRD or FRD decision has no structured link to a requirement, so the agent reads; the person
-confirms, as for each proposal.
+confirms, as for each proposal. Today a PRD or FRD yields no swept decision; MERIDIAN-233 adds that.
 
 **Which id is which.** A swept decision is a short-term record; promotion makes a long-term record
 with a new id (`PROMOTED_FROM` links them). The agent's proposals and the state "waits for a
@@ -224,8 +224,8 @@ the person can add or remove a system or module; at least one is required), Doma
 "replaces" and the other two, the form shows the two decisions side by side with what each applies
 to. "Promote" calls Binnacle's `promote_refined` (FR-4.6): the long-term decision is a new record
 with the person's scope, domain and relation; the source stays unchanged and is linked
-(`PROMOTED_FROM`). `supersedes` and `supplements` are fields of that record; a partial replacement
-is the act `partially_supersede` after it, in the same request. "Decline" is today's decline with a
+(`PROMOTED_FROM`). `supersedes`, `supplements` and `partially_supersedes` are fields of that record, and
+Binnacle executes them in the transaction of the promotion (Binnacle 0.7.0, BINNACLE-1). "Decline" is today's decline with a
 reason.
 
 **A change after promotion** ("Change what it applies to" on a decision page) is the person's own
@@ -342,13 +342,13 @@ page (its decision list shows each state and links to the queue; Promote and Dec
 
 ## Binnacle
 
-No change in Binnacle core is expected. This work uses: `record`, `record_long_term`,
+This work uses: `record`, `record_long_term`,
 `promote_refined`, `decline`, `supersede`, `partially_supersede`, `supplement`, `relevant`
 (with `subject`), `history`, `domains`, `add_domain`, `update_domain`, `discard`.
 
-To confirm in piece 3, before its plan: that `promote_refined` executes `supersedes` and
-`supplements` of the refined record against long-term decisions in the same act, and that a
-`PARTIALLY_SUPERSEDES` link can follow in the same transaction or directly after it.
+What happened in piece 3: Binnacle 0.7.0 (PR #14, BINNACLE-1) made the declared relations,
+including partial replacement, execute with the recording in `promote_refined`. Meridian pins
+that version.
 
 ## The pieces
 

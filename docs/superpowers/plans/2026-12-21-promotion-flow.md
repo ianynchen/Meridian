@@ -33,6 +33,14 @@
 
 ## Rulings of the planner (the owner approves them with the plan)
 
+### Changed while building (2026-12-21)
+
+Only a TDD and a low-level TDD yield swept decisions today; a PRD or FRD yields none. So there is
+no interim "PRD/FRD keep Promote and Decline on the document page" and no `in_queue`: every waiting
+decision is reviewed in Decisions, and the old route `POST /decisions/{id}/promote` and
+`DecisionSweep.promote` are removed. `modules_of(place)` takes only the placement. MERIDIAN-233
+must first make PRD and FRD decisions swept. The tasks below are not rewritten.
+
 1. **A document "has a scope" when it is a TDD or a low-level TDD and at least one of its system and its component modules resolves to a registered row.** Only then the run asks for `APPLIES TO` and `RELATION`. A PRD, an FRD, and a TDD where nothing resolves get neither label.
 2. **A low-level TDD offers its module and the system of its parent TDD.** The spec's table names only the module; a decision of a low-level TDD can be system-wide, and the person confirms each proposal.
 3. **The relation targets that the agent and the form can select** are the promoted (`long_term`, `current`) decisions that have a subject reference to the document's system or one of its modules, plus those with no `system` or `module` subject at all (the spec's transition rule: a decision that is not pinned goes to each run).

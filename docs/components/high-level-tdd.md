@@ -596,10 +596,12 @@ The rulings made while building:
 What was built: migration 0010 (the verb `decisions`); `meridian serve` builds a Binnacle
 client on Meridian's pool, migrates it, and adds the domain `architecture` with the operator
 actor; `application/sweep.py` (`DecisionSweep`: what to record, the record, the list,
-promote, decline); `DraftRunner.start_decisions` and `can_record_decisions`; Ratify of a TDD
+promote, decline; MERIDIAN-231 later removed `DecisionSweep.promote`: promotion is in
+`application/decisions`, see `docs/components/promotion-flow.md`); `DraftRunner.start_decisions` and `can_record_decisions`; Ratify of a TDD
 starts the decisions run (`Ratified.decisions_run_id`); the routes
-`GET/POST /documents/{id}/decisions`, `POST /decisions/{id}/promote` and
-`POST /decisions/{id}/decline`; the TDD page section "Decisions for Binnacle" and the button
+`GET/POST /documents/{id}/decisions` and `POST /decisions/{id}/decline`
+(`POST /decisions/{id}/promote` was removed in MERIDIAN-231; the route is
+`POST /decisions/{id}/promotion`); the TDD page section "Decisions for Binnacle" and the button
 "Record the decisions"; the decisions part of the TDD review prompt; and `not_checked` on the
 gate ("Not checked:"). The live test is `test_decisions_live.py`.
 
