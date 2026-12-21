@@ -44,10 +44,10 @@ The sweep stores the proposal before it records the decision in Binnacle. A stop
 between loses nothing: the next run adds the decision again. The decision is recorded in the
 nearest registered domain.
 
-While its proposal is `open`, Promote and Decline of the decision are refused (409: "Approve
-the domain ... first, in Decisions, Domains."). At Promote, when the settled domain differs
-from the recorded one, the sweep moves the decision with Binnacle's `promote_refined` into
-the settled domain. Otherwise it uses `promote`.
+While its proposal is `open`, promotion and Decline of the decision are refused (409: "Approve
+the domain ... first, in Decisions, Domains."). Promotion always makes one `promote_refined`
+call (`Promoter`, `application/decisions/promotion.py`) with the domain that the person chose
+in the form; the form starts from the settled domain (see `docs/components/promotion-flow.md`).
 
 Runs read the promoted and the provisional decisions of all domains, not one domain.
 

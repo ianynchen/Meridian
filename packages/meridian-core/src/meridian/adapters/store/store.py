@@ -32,6 +32,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.ports import (
     ChildExists,
+    DecisionProposalRow,
     DocumentInfo,
     DocumentNotFound,
     DocumentRow,
@@ -71,6 +72,7 @@ from meridian.application.ports import (
     ScanActive,
     ScannedModule,
     ScanRow,
+    ScopeProposal,
     StaleBase,
     StaleRevision,
     StaleThreads,
@@ -2779,6 +2781,47 @@ class MeridianStore:
             )
             return _domain_proposal(await _one(cur))
 
+    # -- decision proposals (MERIDIAN-231) ----------------------------------
+
+    async def put_decision_proposal(
+        self, decision_id: UUID, proposal: ScopeProposal
+    ) -> DecisionProposalRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.decision_proposal"
+                    " (decision_id, systems, modules, relation, target, part)"
+                    " VALUES (%s, %s, %s, %s, %s, %s)"
+                    " ON CONFLICT (decision_id) DO UPDATE SET systems = EXCLUDED.systems,"
+                    " modules = EXCLUDED.modules, relation = EXCLUDED.relation,"
+                    " target = EXCLUDED.target, part = EXCLUDED.part, created_at = now()"
+                    " RETURNING " + _DECISION_PROPOSAL_COLS
+                ),
+                (
+                    decision_id,
+                    list(proposal.systems),
+                    list(proposal.modules),
+                    proposal.relation,
+                    proposal.target,
+                    proposal.part,
+                ),
+            )
+            return _decision_proposal(await _one(cur))
+
+    @cached_read
+    async def decision_proposals_of(
+        self, decision_ids: Sequence[UUID]
+    ) -> dict[UUID, DecisionProposalRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT " + _DECISION_PROPOSAL_COLS + " FROM {s}.decision_proposal"
+                    " WHERE decision_id = ANY(%s)"
+                ),
+                (list(decision_ids),),
+            )
+            return {r["decision_id"]: _decision_proposal(r) for r in await cur.fetchall()}
+
 
 _TICKET_COLS = (
     "tdd_id, plan_id, work_order, target, dedupe_key, tracker_host, external_id, number, url,"
@@ -2811,3 +2854,20 @@ _DOMAIN_PROPOSAL_SELECT = (
 
 def _domain_proposal(row: Mapping[str, Any]) -> DomainProposalRow:
     return DomainProposalRow(**{**row, "decisions": tuple(row["decisions"])})
+
+
+_DECISION_PROPOSAL_COLS = "decision_id, systems, modules, relation, target, part, created_at"
+
+
+def _decision_proposal(row: Mapping[str, Any]) -> DecisionProposalRow:
+    return DecisionProposalRow(
+        decision_id=row["decision_id"],
+        proposal=ScopeProposal(
+            systems=tuple(row["systems"]),
+            modules=tuple(row["modules"]),
+            relation=row["relation"],
+            target=row["target"],
+            part=row["part"],
+        ),
+        created_at=row["created_at"],
+    )

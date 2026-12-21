@@ -16,6 +16,7 @@ from binnacle_core import Actor, BinnacleError, DecisionNotFound, ItemNotFound
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from meridian.adapters.api.decisions import domain_first
 from meridian.adapters.api.schemas import (
     Accepted,
     AcceptIn,
@@ -113,6 +114,9 @@ from meridian.application.authoring import (
     only_research,
     render_markdown,
 )
+from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.service import DevelopmentRefused, DevelopmentService
 from meridian.application.docmodel import choice_section, load_declaration
 from meridian.application.docmodel.dependencies import (
@@ -183,6 +187,9 @@ class AppDeps:
     tickets: TicketService | None = None
     development: DevelopmentService | None = None
     domains: DomainsService | None = None
+    waiting: WaitingDecisions | None = None
+    promoter: Promoter | None = None
+    catalog: ScopeCatalog | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -521,10 +528,6 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(MoveRefused)
     async def _refused(_: Request, exc: Exception) -> Response:
         return reply(400, str(exc))
-
-
-def _domain_first(e: DomainOpen) -> HTTPException:
-    return HTTPException(409, f"Approve the domain `{e}` first, in Decisions, Domains.")
 
 
 def documents_router(deps: AppDeps) -> APIRouter:
@@ -1567,19 +1570,6 @@ def documents_router(deps: AppDeps) -> APIRouter:
         return [DecisionOut(**vars(d)) for d in await deps.sweep.listing(document_id)]
 
     @router.post(
-        "/decisions/{decision_id}/promote",
-        status_code=204,
-        responses=_ERRORS,
-        summary="Promote a decision as the operator",
-    )
-    async def promote_decision(decision_id: UUID) -> Response:
-        try:
-            await _sweep().promote(decision_id, deps.operator)
-        except DomainOpen as e:
-            raise _domain_first(e) from e
-        return Response(status_code=204)
-
-    @router.post(
         "/decisions/{decision_id}/decline",
         status_code=204,
         responses=_ERRORS,
@@ -1589,7 +1579,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         try:
             await _sweep().decline(decision_id, deps.operator, body.reason)
         except DomainOpen as e:
-            raise _domain_first(e) from e
+            raise domain_first(e) from e
         return Response(status_code=204)
 
     @router.post(

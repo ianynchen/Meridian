@@ -657,6 +657,43 @@ class DomainProposalStore(Protocol):
         ...
 
 
+RelationKind = Literal["new", "replaces", "partially_replaces", "supplements"]
+
+
+@dataclass(frozen=True)
+class ScopeProposal:
+    """What the agent proposes for one swept decision."""
+
+    systems: tuple[UUID, ...]
+    modules: tuple[UUID, ...]
+    relation: RelationKind = "new"
+    target: UUID | None = None  # a long-term decision id; None only for "new"
+    part: str | None = None  # only for "partially_replaces"
+
+
+@dataclass(frozen=True)
+class DecisionProposalRow:
+    decision_id: UUID  # the short-term id
+    proposal: ScopeProposal
+    created_at: datetime
+
+
+class DecisionProposalStore(Protocol):
+    """The scope and relation proposal of a swept decision. Each write is one transaction."""
+
+    async def put_decision_proposal(
+        self, decision_id: UUID, proposal: ScopeProposal
+    ) -> DecisionProposalRow:
+        """Keep `proposal` for the decision; a proposal it had before is replaced."""
+        ...
+
+    async def decision_proposals_of(
+        self, decision_ids: Sequence[UUID]
+    ) -> dict[UUID, DecisionProposalRow]:
+        """Each decision that has a proposal, with it; others are absent."""
+        ...
+
+
 @dataclass(frozen=True)
 class DomainTarget:
     open: bool  # the decision has an open proposal

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-core"
-version = "0.12.0"
+version = "0.13.0"
 description = "Meridian's library (ARCHITECTURE §6): domain, application, and the store/integrations adapter modules."
 requires-python = ">=3.13"
 dependencies = [
@@ -89,6 +89,7 @@ layers = [
   "meridian.application.assistants.runner",
   # one verb each, independent of each other
   "meridian.application.assistants.review | meridian.application.assistants.revise | meridian.application.assistants.consistency | meridian.application.assistants.verbs",
+  "meridian.application.assistants.decision_proposals",
   "meridian.application.assistants.passes",
   "meridian.application.assistants.sessions",
   "meridian.application.assistants.actions.table",
@@ -109,6 +110,7 @@ containers = ["meridian.application"]
 layers = [
   "development",
   "tickets | assistants | placement",
+  "decisions",
   "authoring | systems | domains",
   "sweep",
   "ingestion",

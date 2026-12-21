@@ -27,8 +27,8 @@ async def domains(store: Binnacle, meridian_store: MeridianStore) -> DomainsServ
 
 
 @pytest.fixture
-def sweep(store: Binnacle, domains: DomainsService) -> DecisionSweep:
-    return DecisionSweep(store, domains)
+def sweep(store: Binnacle, domains: DomainsService, meridian_store: MeridianStore) -> DecisionSweep:
+    return DecisionSweep(store, domains, meridian_store)
 
 
 def _draft(domain: str = "architecture", new: NewDomain | None = None) -> Draft:
@@ -85,78 +85,22 @@ async def test_listing_shows_domain_and_proposal(sweep: DecisionSweep) -> None:
     assert (d.domain, d.proposed_domain, d.domain_open) == ("architecture", "security", True)
 
 
-async def test_promote_and_decline_wait_for_an_open_proposal(
-    sweep: DecisionSweep, store: Binnacle
-) -> None:
+async def test_decline_waits_for_an_open_proposal(sweep: DecisionSweep, store: Binnacle) -> None:
     await _record(sweep, _draft(new=SECURITY))
-    with pytest.raises(DomainOpen, match="security"):
-        await sweep.promote(DID, operator())
     with pytest.raises(DomainOpen) as err:
         await sweep.decline(DID, operator(), "no")
     assert str(err.value) == "security"
     assert (await store.get_many([DID]))[0].status == "current"
 
 
-async def test_promote_moves_the_decision_to_the_approved_domain(
-    sweep: DecisionSweep, store: Binnacle, domains: DomainsService
+async def test_the_listing_gives_the_domain_a_proposal_settled(
+    sweep: DecisionSweep, domains: DomainsService
 ) -> None:
     await _record(sweep, _draft(new=SECURITY))
     (view,) = await domains.proposals()
     await domains.approve(view.row.id, "security", "Data protection", operator())
     (d,) = await sweep.listing(DOC)
     assert (d.domain, d.proposed_domain, d.domain_open) == ("security", "security", False)
-    await sweep.promote(DID, operator())
-    (d,) = await sweep.listing(DOC)
-    assert d.domain == "security"
-    (copy,) = (
-        await store.relevant(domains=["security"], tier="long_term", projection="full")
-    ).items
-    assert (copy.outcome, copy.metadata["item"], copy.source) == ("out", "OPT-1", "meridian-portal")
-    assert [r.kind for r in copy.refs].count("meridian-document") == 1
-    assert (await store.get_many([DID]))[0].status == "promoted"
-    queue = await store.queue(kinds=["promote"])
-    assert all(v.item.decision_id != DID for v in queue.items)
-
-
-async def test_promote_moves_the_decision_to_another_existing_domain(
-    sweep: DecisionSweep, store: Binnacle, domains: DomainsService
-) -> None:
-    await _record(sweep, _draft(new=SECURITY))
-    (view,) = await domains.proposals()
-    await domains.use_existing(view.row.id, "business", operator())
-    await sweep.promote(DID, operator())
-    (copy,) = (
-        await store.relevant(domains=["business"], tier="long_term", projection="full")
-    ).items
-    assert copy.outcome == "out"
-    assert (await store.get_many([DID]))[0].status == "promoted"
-    queue = await store.queue(kinds=["promote"])
-    assert all(v.item.decision_id != DID for v in queue.items)
-
-
-async def test_promote_with_the_recorded_domain_is_todays_path(
-    sweep: DecisionSweep, store: Binnacle, domains: DomainsService
-) -> None:
-    await _record(sweep, _draft(new=SECURITY))
-    (view,) = await domains.proposals()
-    await domains.use_existing(view.row.id, "architecture", operator())
-    await sweep.promote(DID, operator())
-    (copy,) = (
-        await store.relevant(domains=["architecture"], tier="long_term", projection="full")
-    ).items
-    assert copy.outcome == "out"
-    assert (await store.get_many([DID]))[0].status == "promoted"
-
-
-async def test_a_decision_with_no_proposal_is_promoted_as_today(
-    sweep: DecisionSweep, store: Binnacle
-) -> None:
-    await _record(sweep, _draft("business"))
-    await sweep.promote(DID, operator())
-    (copy,) = (
-        await store.relevant(domains=["business"], tier="long_term", projection="full")
-    ).items
-    assert copy.outcome == "out"
 
 
 async def test_context_reads_all_domains(sweep: DecisionSweep, store: Binnacle) -> None:

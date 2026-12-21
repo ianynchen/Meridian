@@ -27,7 +27,7 @@ DOMAIN: business
 
 
 def test_two_records_parse_into_drafts():
-    drafts, problems = _decision_records(TWO)
+    drafts, problems, _ = _decision_records(TWO)
     assert problems == []
     assert drafts == [
         Draft(
@@ -58,13 +58,13 @@ def test_a_line_with_no_label_continues_the_field_before_it():
     text = TWO.replace(
         "CONSEQUENCES: One database to run.", "CONSEQUENCES: One database.\n- No broker."
     )
-    drafts, problems = _decision_records(text)
+    drafts, problems, _ = _decision_records(text)
     assert problems == []
     assert drafts[1].consequences == "One database.\n- No broker."
 
 
 def test_text_before_the_first_record_and_code_fences_are_ignored():
-    drafts, problems = _decision_records("Here are the records.\n```\n" + TWO + "```\n")
+    drafts, problems, _ = _decision_records("Here are the records.\n```\n" + TWO + "```\n")
     assert problems == []
     assert [d.item for d in drafts] == ["DD-ACME-01", "OPT-ACME-01"]
     assert drafts[1].consequences == "One database to run."
@@ -73,7 +73,7 @@ def test_text_before_the_first_record_and_code_fences_are_ignored():
 def test_a_missing_or_empty_field_is_a_problem():
     text = TWO.replace("RATIONALE: The shop already runs it.", "REASONING: The shop runs it.")
     text = text.replace("SCENARIO: Two services share order events.", "SCENARIO:")
-    drafts, problems = _decision_records(text)
+    drafts, problems, _ = _decision_records(text)
     assert [d.item for d in drafts] == ["DD-ACME-01", "OPT-ACME-01"]  # every record is counted
     assert problems == [
         ("decisions-format", "DD-ACME-01", "DD-ACME-01 has no SCENARIO"),
@@ -84,7 +84,7 @@ def test_a_missing_or_empty_field_is_a_problem():
 def test_an_alternative_needs_its_reason_and_a_field_comes_once():
     text = TWO.replace("REJECTED BECAUSE: It needs an on-call owner.\n", "")
     text = text.replace("DECISION: Use Postgres.", "DECISION: Use Postgres.\nDECISION: Again.")
-    _, problems = _decision_records(text)
+    _, problems, _ = _decision_records(text)
     assert problems == [
         (
             "decisions-format",
@@ -102,8 +102,9 @@ def test_no_record_and_a_record_with_no_id_are_problems():
     assert _decision_records("I cannot do this.") == (
         [],
         [("decisions-format", None, "the output has no RECORD: line")],
+        {},
     )
-    _, problems = _decision_records(TWO.replace("RECORD: OPT-ACME-01", "RECORD:"))
+    _, problems, _ = _decision_records(TWO.replace("RECORD: OPT-ACME-01", "RECORD:"))
     assert problems == [("decisions-format", None, "a RECORD: line has no item id")]
 
 
@@ -112,7 +113,7 @@ def test_markdown_around_a_label_and_label_case_are_read():
         "**RECORD:** `DD-ACME-01`\n- **Scenario:** S.\n## DECISION: D.\n*RATIONALE*: R.\n"
         "> Alternative: Other\n> Rejected because: Slower.\nconsequences: C.\n- **Domain:** architecture\n"
     )
-    drafts, problems = _decision_records(text)
+    drafts, problems, _ = _decision_records(text)
     assert problems == []
     assert drafts == [
         Draft(
@@ -129,7 +130,7 @@ def test_markdown_around_a_label_and_label_case_are_read():
 
 def test_a_line_after_record_with_no_known_label_is_a_problem():
     text = TWO.replace("SCENARIO: Two services share order events.", "SITUATION: Two services.")
-    drafts, problems = _decision_records(text)
+    drafts, problems, _ = _decision_records(text)
     assert drafts[0].item == "DD-ACME-01"  # the bad line does not join the item id
     assert problems == [
         (
@@ -143,7 +144,7 @@ def test_a_line_after_record_with_no_known_label_is_a_problem():
 
 def test_text_after_a_blank_line_or_a_fence_is_not_stored():
     for tail in ("\n\nThese are all the records.\n", "\n```\nDone.\n"):
-        drafts, problems = _decision_records(TWO.rstrip("\n") + tail)
+        drafts, problems, _ = _decision_records(TWO.rstrip("\n") + tail)
         assert drafts[1].consequences == "One database to run."
         assert problems == [
             (
@@ -158,14 +159,14 @@ def test_text_after_a_blank_line_or_a_fence_is_not_stored():
 
 
 def test_an_alternative_without_a_reason_says_how_to_fix_it():
-    _, problems = _decision_records(
+    _, problems, _ = _decision_records(
         TWO.replace("REJECTED BECAUSE: It needs an on-call owner.\n", "")
     )
     assert "or remove the ALTERNATIVE line" in problems[0][2]
 
 
 def test_a_record_carries_its_domain():
-    drafts, problems = _decision_records(TWO)
+    drafts, problems, _ = _decision_records(TWO)
     assert problems == []
     assert [(d.domain, d.new_domain) for d in drafts] == [
         ("architecture", None),
@@ -180,7 +181,7 @@ PROPOSAL = (
 
 
 def test_a_record_carries_a_proposal():
-    drafts, problems = _decision_records(
+    drafts, problems, _ = _decision_records(
         TWO.replace("DOMAIN: business\n", "DOMAIN: business\n" + PROPOSAL)
     )
     assert problems == []
@@ -193,7 +194,7 @@ def test_a_record_carries_a_proposal():
 
 def test_a_new_domain_name_is_cleaned_like_domain():
     wrapped = PROPOSAL.replace("NEW DOMAIN: security", "NEW DOMAIN: `security` ")
-    drafts, problems = _decision_records(
+    drafts, problems, _ = _decision_records(
         TWO.replace("DOMAIN: business\n", "DOMAIN: business\n" + wrapped)
     )
     assert problems == []
@@ -202,14 +203,14 @@ def test_a_new_domain_name_is_cleaned_like_domain():
 
 
 def test_a_record_with_no_domain_is_a_format_problem():
-    _, problems = _decision_records(TWO.replace("DOMAIN: business\n", ""))
+    _, problems, _ = _decision_records(TWO.replace("DOMAIN: business\n", ""))
     assert problems == [("decisions-format", "OPT-ACME-01", "OPT-ACME-01 has no DOMAIN")]
 
 
 def test_a_part_of_a_proposal_is_a_problem():
     msg = "OPT-ACME-01: a proposal needs NEW DOMAIN, DEFINITION and WHY NEW"
     for part in ("NEW DOMAIN: security\n", "DEFINITION: x\nWHY NEW: y\n", "WHY NEW: y\n"):
-        drafts, problems = _decision_records(
+        drafts, problems, _ = _decision_records(
             TWO.replace("DOMAIN: business\n", "DOMAIN: business\n" + part)
         )
         assert problems == [("decisions-new-domain", "OPT-ACME-01", msg)]

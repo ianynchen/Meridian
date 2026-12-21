@@ -7,7 +7,6 @@ const PARTS = [
   ["/projects", "Projects"],
   ["/systems", "Systems"],
   ["/decisions", "Decisions"],
-  ["/entities", "Entities"],
   ["/settings", "Settings"],
 ] as const;
 

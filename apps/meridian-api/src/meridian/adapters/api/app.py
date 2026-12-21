@@ -11,6 +11,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from meridian.adapters.api.decisions import decisions_router
 from meridian.adapters.api.development import development_router
 from meridian.adapters.api.documents import AppDeps, documents_router, install_error_handlers
 from meridian.adapters.api.domains import domains_router
@@ -102,6 +103,10 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         async def _settings_refused(_: Request, exc: SettingsRefused) -> Response:
             return JSONResponse({"detail": str(exc)}, status_code=400)
 
+        # Before the documents router: its `/decisions/{decision_id}/...` must not take these
+        app.include_router(
+            decisions_router(deps.waiting, deps.promoter, deps.catalog, deps.operator)
+        )
         app.include_router(documents_router(deps))
 
         # ScanActive is a ValueError: the handler of the nearest class wins, so it is a 409

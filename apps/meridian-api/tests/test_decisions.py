@@ -4,6 +4,7 @@ decline, the gate's `not_checked`. A real Binnacle scratch schema and the fake e
 import asyncio
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -23,10 +24,16 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, WorkQueueService
+from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep
+from meridian.application.systems.service import SystemsService
 
 CHOSEN, SETTLED = "OPT-ACME-01", "DD-ACME-01"
 NOT_CHECKED = [
@@ -63,11 +70,16 @@ async def binnacle() -> AsyncIterator[Binnacle]:
 
 
 @pytest.fixture
-def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) -> AppDeps:
+def deps(
+    meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle, tmp_path: Path
+) -> AppDeps:
     declaration = load_declaration()
     service = AuthoringService(meridian_store, declaration)
     domains = DomainsService(meridian_store, binnacle)
-    sweep = DecisionSweep(binnacle, domains)
+    sweep = DecisionSweep(binnacle, domains, meridian_store)
+    systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
+    scopes = DocumentScopes(DocumentReads(meridian_store), systems)
+    catalog = ScopeCatalog(systems)
     return AppDeps(
         service=service,
         coordinator=RunCoordinator(DraftRunner(service, declaration, engine, sweep=sweep)),
@@ -77,6 +89,9 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) 
         queue=WorkQueueService(service, meridian_store, declaration),
         sweep=sweep,
         domains=domains,
+        waiting=WaitingDecisions(binnacle, sweep, meridian_store, domains, scopes, catalog),
+        promoter=Promoter(binnacle, domains, catalog),
+        catalog=catalog,
     )
 
 
@@ -187,23 +202,18 @@ async def test_ratify_an_frd_starts_no_decisions_run(
     assert (await ratify_only(client, frd_id))["decisions_run_id"] is None
 
 
-async def test_promote_then_again_and_decline(
+async def test_decline_answers_422_204_then_409(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     tdd_id, _ = await ratified_tdd(client, engine, deps)
     await settle(deps)
-    first, second = await listing(client, tdd_id)
-    promoted = await client.post(f"/decisions/{first['decision_id']}/promote")
-    assert promoted.status_code == 204, promoted.text
-    assert {d["decision_id"]: d["status"] for d in await listing(client, tdd_id)}[
-        first["decision_id"]
-    ] == "promoted"
-    again = await client.post(f"/decisions/{first['decision_id']}/promote")
-    assert again.status_code == 409
-    assert again.json()["detail"] == "This decision has no open promotion request"
+    _, second = await listing(client, tdd_id)
     url = f"/decisions/{second['decision_id']}/decline"
     assert (await client.post(url, json={"reason": ""})).status_code == 422
     assert (await client.post(url, json={"reason": "Not yet."})).status_code == 204
+    again = await client.post(url, json={"reason": "Not yet."})
+    assert again.status_code == 409
+    assert again.json()["detail"] == "This decision has no open promotion request"
     assert {d["decision_id"]: d["status"] for d in await listing(client, tdd_id)}[
         second["decision_id"]
     ] == "declined"

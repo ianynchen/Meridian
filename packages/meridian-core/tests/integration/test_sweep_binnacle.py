@@ -13,6 +13,7 @@ from meridian.application.sweep import (
     Draft,
     NoOpenRequest,
     SweepItem,
+    copy_in,
     decision_id,
 )
 
@@ -24,7 +25,7 @@ RUN = uuid4()
 async def sweep(store: Binnacle, meridian_store: MeridianStore) -> DecisionSweep:
     await store.migrate()
     await store.add_domain("architecture", "Design decisions", operator())
-    return DecisionSweep(store, DomainsService(meridian_store, store))
+    return DecisionSweep(store, DomainsService(meridian_store, store), meridian_store)
 
 
 def _item(name: str) -> SweepItem:
@@ -65,17 +66,16 @@ async def test_record_is_idempotent(sweep: DecisionSweep, store: Binnacle) -> No
     assert await sweep.pending(DOC, ITEMS) == []
 
 
-async def test_promote_and_decline(sweep: DecisionSweep) -> None:
+async def test_decline(sweep: DecisionSweep) -> None:
     await _record(sweep)
-    await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
     await sweep.decline(decision_id(DOC, ITEMS[1]), operator(), "Not ours")
     assert {d.item: d.status for d in await sweep.listing(DOC)} == {
-        "OPT-1": "promoted",
+        "OPT-1": "waiting",
         "DD-1": "declined",
     }
 
 
-async def test_promote_files_a_missing_request(
+async def test_decline_files_a_missing_request(
     sweep: DecisionSweep, store: Binnacle, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A decision recorded but never recommended: the run stopped between the two calls."""
@@ -88,30 +88,31 @@ async def test_promote_files_a_missing_request(
     await _record(sweep)
     monkeypatch.setattr(store, "recommend", real)
     assert (await store.queue(kinds=["promote"])).items == []
-    await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
     await sweep.decline(decision_id(DOC, ITEMS[1]), operator(), "Not ours")
     assert {d.item: d.status for d in await sweep.listing(DOC)} == {
-        "OPT-1": "promoted",
+        "OPT-1": "waiting",
         "DD-1": "declined",
     }
 
 
-async def test_agent_cannot_promote(sweep: DecisionSweep) -> None:
+async def test_agent_cannot_decline(sweep: DecisionSweep) -> None:
     await _record(sweep)
     with pytest.raises(AuthorityViolation):
-        await sweep.promote(decision_id(DOC, ITEMS[0]), agent())
+        await sweep.decline(decision_id(DOC, ITEMS[0]), agent(), "no")
 
 
-async def test_promote_twice_has_no_open_request(sweep: DecisionSweep) -> None:
+async def test_decline_twice_has_no_open_request(sweep: DecisionSweep) -> None:
     await _record(sweep)
-    await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
+    await sweep.decline(decision_id(DOC, ITEMS[0]), operator(), "no")
     with pytest.raises(NoOpenRequest):
-        await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
+        await sweep.decline(decision_id(DOC, ITEMS[0]), operator(), "no")
 
 
-async def test_context(sweep: DecisionSweep) -> None:
+async def test_context(sweep: DecisionSweep, store: Binnacle) -> None:
     await _record(sweep)
-    await sweep.promote(decision_id(DOC, ITEMS[0]), operator())
+    did = decision_id(DOC, ITEMS[0])
+    source = (await store.get_many([did]))[0]
+    await store.promote_refined([did], copy_in(source, "architecture"), operator())
     promoted, provisional = await sweep.context()
     assert [d.metadata["item"] for d in promoted] == ["OPT-1"]
     assert [d.metadata["item"] for d in provisional] == ["DD-1"]

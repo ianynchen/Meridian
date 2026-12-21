@@ -52,16 +52,10 @@ export default function HomePage() {
         </li>
         <li>
           <Link href="/decisions">Decisions</Link>
-          <span>The decisions that Binnacle holds, from every project.</span>
-          <Tag kind="nb">not built yet</Tag>
-        </li>
-        <li>
-          <Link href="/entities">Entities</Link>
           <span>
-            The entities that Binnacle holds: services, components and the other
-            things that the documents name.
+            The decisions that wait for your review, and the domains they ask
+            for.
           </span>
-          <Tag kind="nb">not built yet</Tag>
         </li>
       </ul>
     </main>

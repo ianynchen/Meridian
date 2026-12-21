@@ -110,6 +110,7 @@ from meridian.application.authoring import (
     render_markdown,
     research_refusal,
 )
+from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import (
     builder_schema,
     describe_checks,
@@ -278,6 +279,7 @@ class DraftRunner:
         sweep: DecisionSweep | None = None,
         settings: RunnerSettings | None = None,
         systems_text: Callable[[], Awaitable[str]] | None = None,
+        scopes: DocumentScopes | None = None,
     ) -> None:
         self._settings = settings = RunnerSettings() if settings is None else settings
         self._sweep = sweep
@@ -303,7 +305,7 @@ class DraftRunner:
             service, declaration, self._sessions, self._passes, sweep, settings, systems_text
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
-        self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep)
+        self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep, scopes)
         self._research_runs = _ResearchRuns(
             service, declaration, engine, self._sessions, sweep, settings
         )

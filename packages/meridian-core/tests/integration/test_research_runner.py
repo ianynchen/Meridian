@@ -600,7 +600,7 @@ async def test_a_verified_claim_can_cite_a_record_that_binnacle_holds(
 ) -> None:
     await store.migrate()
     await store.add_domain("architecture", "Design decisions", operator())
-    sweep = DecisionSweep(store, DomainsService(meridian_store, store))
+    sweep = DecisionSweep(store, DomainsService(meridian_store, store), meridian_store)
     decided = await ratified_tdd(service, meridian_store)
     held = str((await record(service, sweep, decided))[0])
     doc_id = await tdd(service, meridian_store)

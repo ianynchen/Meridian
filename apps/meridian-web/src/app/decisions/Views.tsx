@@ -12,20 +12,25 @@ const LINKS: { view: View; name: string; href: string }[] = [
   { view: "domains", name: "Domains", href: "/decisions/domains" },
 ];
 
-/** The view links of the Decisions page; Domains shows the open proposals (none, or still
- * loading: no count). */
+/** The view links of the Decisions page; Waits on you shows the decisions that wait and
+ * Domains the open proposals (none, or still loading: no count). */
 export function Views({
   current,
   proposals,
+  waits,
 }: {
   current: View;
   proposals: number | null;
+  waits: number | null;
 }) {
   return (
     <ViewLinks
       links={LINKS}
       current={current}
-      counts={proposals ? { domains: proposals } : null}
+      counts={{
+        ...(waits ? { waits } : {}),
+        ...(proposals ? { domains: proposals } : {}),
+      }}
     />
   );
 }
@@ -38,6 +43,19 @@ export function useProposalCount(): number | null {
     createApi()
       .GET("/domains")
       .then(({ data }) => data && setN(proposalCount(data)))
+      .catch(() => {});
+  }, []);
+  return n;
+}
+
+/** The number of decisions that wait on a person, read when the page opens; null while
+ * loading and when the read fails. */
+export function useWaitingCount(): number | null {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    createApi()
+      .GET("/decisions/waiting")
+      .then(({ data }) => data && setN(data.length))
       .catch(() => {});
   }, []);
   return n;

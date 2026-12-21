@@ -8,7 +8,7 @@ idempotent, and no transaction spans Meridian and Binnacle.
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 from uuid import UUID, uuid5
@@ -18,7 +18,13 @@ from binnacle_core import Actor, Binnacle, Decision, NewDecision, OptionConsider
 from meridian.application.docmodel import choice_section, settle_section
 from meridian.application.identity import agent
 from meridian.application.ingestion import DEFAULT_DOMAIN, decision_uuid
-from meridian.application.ports import DecisionDomains, NewDomain
+from meridian.application.ports import (
+    DecisionDomains,
+    DecisionProposalStore,
+    DomainTarget,
+    NewDomain,
+    ScopeProposal,
+)
 from meridian.domain.docmodel import DocumentType
 
 #: Fixed forever: changing it changes every decision id and orphans the stored records.
@@ -31,6 +37,8 @@ DOCUMENT_KIND: Final = "meridian-document"
 BLOCK_KIND: Final = "meridian-block"
 _META_KEYS: Final = frozenset({"id", "block_id", "authored_by"})
 _PAGE: Final = 50
+SYSTEM_KIND: Final = "system"
+MODULE_KIND: Final = "module"
 
 
 class NoOpenRequest(Exception):
@@ -64,6 +72,7 @@ class Draft:
     consequences: str
     domain: str = DEFAULT_DOMAIN
     new_domain: NewDomain | None = None
+    proposal: ScopeProposal | None = None
 
 
 @dataclass(frozen=True)
@@ -80,6 +89,14 @@ class SweptDecision:
     domain: str
     proposed_domain: str | None
     domain_open: bool
+
+
+def domain_view(own: str, target: DomainTarget | None) -> tuple[str, str | None, bool]:
+    """(domain, proposed domain, proposal open): the domain a settled proposal gave, else the
+    decision's own."""
+    if target is None:
+        return own, None, False
+    return target.domain or own, target.proposed, target.open
 
 
 def is_deciding(doc_type: DocumentType) -> bool:
@@ -118,7 +135,7 @@ def sweep_items(doc_type: DocumentType, structured: Mapping[str, object]) -> lis
     return found
 
 
-def _copy_in(source: Decision, domain: str) -> NewDecision:
+def copy_in(source: Decision, domain: str) -> NewDecision:
     """The content of `source` as a new decision in `domain` (as Binnacle's own copy at
     promotion: no id, no links)."""
     return NewDecision(
@@ -149,9 +166,12 @@ def decision_id(document_id: UUID, item: SweepItem) -> UUID:
 class DecisionSweep:
     """Records a ratified document's decisions in Binnacle, and lists and settles them."""
 
-    def __init__(self, binnacle: Binnacle, domains: DecisionDomains) -> None:
+    def __init__(
+        self, binnacle: Binnacle, domains: DecisionDomains, proposals: DecisionProposalStore
+    ) -> None:
         self._binnacle = binnacle
         self._domains = domains
+        self._proposals = proposals
 
     async def known_domains(self) -> list[tuple[str, str]]:
         """(name, definition) of each active domain."""
@@ -200,6 +220,8 @@ class DecisionSweep:
             # Before Binnacle: a stop in between loses nothing, and the next run adds it again.
             if draft.new_domain is not None:
                 await self._domains.propose(draft.new_domain, did)
+            if draft.proposal is not None:  # a rerun after a stop replaces the first
+                await self._proposals.put_decision_proposal(did, draft.proposal)
             await self._binnacle.record(
                 NewDecision(
                     decision_id=did,
@@ -246,7 +268,7 @@ class DecisionSweep:
             )
             targets = await self._domains.targets([d.decision_id for d in page.items])
             for d in page.items:
-                t = targets.get(d.decision_id)
+                domain, proposed, is_open = domain_view(d.domain, targets.get(d.decision_id))
                 out.append(
                     SweptDecision(
                         decision_id=d.decision_id,
@@ -254,9 +276,9 @@ class DecisionSweep:
                         outcome=d.outcome,
                         scenario=d.scenario,
                         status=shown[d.status],
-                        domain=t.domain if t and t.domain else d.domain,
-                        proposed_domain=t.proposed if t else None,
-                        domain_open=t.open if t else False,
+                        domain=domain,
+                        proposed_domain=proposed,
+                        domain_open=is_open,
                     )
                 )
             cursor = page.next_cursor
@@ -298,20 +320,31 @@ class DecisionSweep:
             raise DomainOpen(target.proposed)
         return target.domain
 
-    async def promote(self, decision_id: UUID, actor: Actor) -> None:
-        """Binnacle refuses a non-human `actor` (`AuthorityViolation`). A decision whose
-        proposal settled on another domain is promoted into that domain."""
-        domain = await self._settled_domain(decision_id)
-        item_id = await self._request(decision_id)
-        found = await self._binnacle.get_many([decision_id])
-        if domain is None or not found or found[0].domain == domain:
-            await self._binnacle.promote(item_id, actor)
-        else:
-            await self._binnacle.promote_refined([decision_id], _copy_in(found[0], domain), actor)
-
     async def decline(self, decision_id: UUID, actor: Actor, reason: str) -> None:
         await self._settled_domain(decision_id)
         await self._binnacle.decline(await self._request(decision_id), actor, reason=reason)
+
+    async def promoted_for(self, scope_ids: Collection[UUID]) -> list[Decision]:
+        """The promoted decisions a relation can name: those with a system or module subject
+        in `scope_ids`, and those with no system or module subject. All pages, newest first."""
+        wanted = {str(i) for i in scope_ids}
+        out: list[Decision] = []
+        cursor: str | None = None
+        while True:
+            page = await self._binnacle.relevant(
+                tier="long_term", status=("current",), projection="full", limit=_PAGE, after=cursor
+            )
+            for d in page.items:
+                subjects = [
+                    r.identifier
+                    for r in d.refs
+                    if r.role == "subject" and r.kind in (SYSTEM_KIND, MODULE_KIND)
+                ]
+                if not subjects or wanted.intersection(subjects):
+                    out.append(d)
+            cursor = page.next_cursor
+            if cursor is None:
+                return out
 
     async def context(self) -> tuple[list[Decision], list[Decision]]:
         """The promoted and the provisional decisions of all domains, newest 50 each."""

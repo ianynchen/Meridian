@@ -596,10 +596,12 @@ The rulings made while building:
 What was built: migration 0010 (the verb `decisions`); `meridian serve` builds a Binnacle
 client on Meridian's pool, migrates it, and adds the domain `architecture` with the operator
 actor; `application/sweep.py` (`DecisionSweep`: what to record, the record, the list,
-promote, decline); `DraftRunner.start_decisions` and `can_record_decisions`; Ratify of a TDD
+promote, decline; MERIDIAN-231 later removed `DecisionSweep.promote`: promotion is in
+`application/decisions`, see `docs/components/promotion-flow.md`); `DraftRunner.start_decisions` and `can_record_decisions`; Ratify of a TDD
 starts the decisions run (`Ratified.decisions_run_id`); the routes
-`GET/POST /documents/{id}/decisions`, `POST /decisions/{id}/promote` and
-`POST /decisions/{id}/decline`; the TDD page section "Decisions for Binnacle" and the button
+`GET/POST /documents/{id}/decisions` and `POST /decisions/{id}/decline`
+(`POST /decisions/{id}/promote` was removed in MERIDIAN-231; the route is
+`POST /decisions/{id}/promotion`); the TDD page section "Decisions for Binnacle" and the button
 "Record the decisions"; the decisions part of the TDD review prompt; and `not_checked` on the
 gate ("Not checked:"). The live test is `test_decisions_live.py`.
 
@@ -619,6 +621,8 @@ The rulings made while planning:
 - **Decline needs a reason**, as every reject in Meridian. Cost if wrong: none.
 - **Promote takes the record as drafted.** Binnacle's `promote_refined` (edit, then promote)
   is not in slice 4 (build to learn). Cost if wrong: a later "Edit and promote" button.
+  (Superseded by MERIDIAN-231: promotion uses `promote_refined` with the person's scope,
+  domain and relation; see `docs/components/promotion-flow.md`.)
 
 The rulings made while building:
 
@@ -637,10 +641,11 @@ Recorded, not designed for (low probability):
 - A changed item makes a new record, and the old short-term record stays.
 - Records have no subject refs yet, so the review reads the newest 50 of the domain, not the
   ones about this design.
-- Promote takes the draft as written.
+- Promote takes the draft as written. (Superseded by MERIDIAN-231, see
+  `docs/components/promotion-flow.md`.)
 - A decision can be left with no promotion request: `record` succeeds, then `recommend`
-  fails (a restart between them). Later runs skip the item; Promote and Decline then file
-  the request themselves.
+  fails (a restart between them). Later runs skip the item; the decision is not listed in
+  "Waits on you" (it has no promotion request).
 - The page shows an empty decisions list when the list request fails. It shows no error.
 - A Binnacle error makes the document request of a TDD fail, because
   `can_record_decisions` asks Binnacle: a refusal is a 409, an unknown decision or item a

@@ -4,7 +4,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- The document page no longer has Promote or Decline for a decision; it lists the decisions
+  and links to Decisions, "Waits on you".
+
+### Removed
+- Breaking change, API 0.7.0: the route `POST /decisions/{id}/promote` (use
+  `POST /decisions/{id}/promotion`).
+- Core 0.13.0: `DecisionSweep.promote`.
+- Web 0.13.0: the Entities page.
+
 ### Added
+- The promotion flow (MERIDIAN-231). A swept decision of a TDD or a low-level TDD is promoted in
+  Decisions, "Waits on you", with one form: what it applies to (systems and modules), the domain,
+  and the relation to an earlier decision (`new`, `replaces`, `partially_replaces`,
+  `supplements`). The decisions run proposes the scope and the relation (labels `APPLIES TO`,
+  `RELATION`, `PART`; checks `decisions-applies`, `decisions-relation`); a document with no
+  scope gets none of them. Promotion is one Binnacle `promote_refined` call; the relation
+  executes in the same transaction (Binnacle 0.7.0, BINNACLE-1). The document page links to
+  Decisions. Prompts: decisions system prompt v6 and decisions prompt v3. Migration
+  `0051-decision-proposals`. Core 0.13.0: the package `application/decisions`. API 0.7.0:
+  `GET /decisions/waiting`, `GET /decisions/scopes`, `GET /decisions/{id}/targets` and
+  `POST /decisions/{id}/promotion`. CLI 0.9.7. Web 0.13.0. Limit: a PRD or FRD yields no swept
+  decision yet (MERIDIAN-233).
 - Decision domains (MERIDIAN-220). The decisions run gives each decision a registered Binnacle
   domain (`DOMAIN`), and can propose a new one (`NEW DOMAIN`, `DEFINITION`, `WHY NEW`); the check
   refuses a domain that is not registered, a new name that exists already or has a bad form, and

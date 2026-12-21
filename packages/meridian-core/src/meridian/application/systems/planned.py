@@ -74,40 +74,60 @@ class PlannedMixin:
         if ratification_id is None or await self._store.plan_record(ratification_id) is None:
             why = "Systems entries are not made yet"
             return replace(place, components=[replace(c, why=why) for c in place.components])
-        repos = {r.id: r.name for r in await self._store.repos()}
-        modules: dict[str, ModuleRow] = {}
-        found = [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
-        # a registered row wins over a proposed plan row of the same name (sorted: False first)
-        for row in sorted(
-            (r for r in found if r.state in _NAMED or (is_plan(r) and r.state == "proposed")),
-            key=lambda r: r.state not in _NAMED,
-        ):
-            modules.setdefault(row.name, row)
+        repos = await self._store.repos()
+        names = {r.id: r.name for r in repos}
+        found = await self._resolved(place, repos)
         components = []
         for c in place.components:
             if c.module is None:
                 components.append(c)
                 continue
-            m = modules.get(c.module)
+            m = found.get(c.id)
             if m is None:  # the repo of the TDD is not enough: a repo is never matched by name
                 components.append(replace(c, why=f"No module named {c.module} in Systems"))
             elif m.repo_id is None:
                 why = f"Give the repo of the module {m.name} in Systems"
                 components.append(replace(c, why=why))
             else:
-                components.append(replace(c, repo=repos[m.repo_id], repo_op="existing", why=None))
+                components.append(replace(c, repo=names[m.repo_id], repo_op="existing", why=None))
         return replace(place, components=components)
+
+    async def modules_of(self, place: Placement) -> dict[str, ModuleRow]:
+        """Component id -> its module row, for each component whose module name resolves: the
+        registered rows by name, and the proposed plan rows. It does not need the Systems entries
+        to be made; `with_repos` checks that."""
+        return await self._resolved(place, await self._store.repos())
+
+    async def _resolved(self, place: Placement, repos: Sequence[RepoRow]) -> dict[str, ModuleRow]:
+        modules: dict[str, ModuleRow] = {}
+        found = [*await self._store.modules([r.id for r in repos]), *await self._store.plan_rows()]
+        # a registered row wins over a proposed plan row of the same name (sorted: False first)
+        for row in sorted(
+            (r for r in found if r.state in _NAMED or (is_plan(r) and r.state == "proposed")),
+            key=lambda r: r.state not in _NAMED,
+        ):
+            modules.setdefault(row.name, row)
+        return {
+            c.id: modules[c.module]
+            for c in place.components
+            if c.module is not None and c.module in modules
+        }
+
+    async def registered_rows(self) -> tuple[list[SystemRow], list[ModuleRow]]:
+        """All systems, planned ones too, by name; the confirmed, planned and not found modules
+        (with or without a repo), by name."""
+        repos = await self._store.repos()
+        found = [*await self._store.modules([r.id for r in repos]), *await self._store.plan_rows()]
+        return await self._store.systems(), sorted(
+            (m for m in found if m.state in _NAMED), key=lambda m: m.name
+        )
 
     async def registered(self) -> Registered:
         """All system names (planned ones too), the names of the confirmed, planned and not
         found modules (with or without a repo), and all repo names."""
-        repos = await self._store.repos()
-        modules = [
-            *await self._store.modules([r.id for r in repos]),
-            *await self._store.plan_rows(),
-        ]
+        systems, modules = await self.registered_rows()
         return Registered(
-            systems=frozenset(s.name for s in await self._store.systems()),
-            modules=frozenset(m.name for m in modules if m.state in _NAMED),
-            repos=frozenset(r.name for r in repos),
+            systems=frozenset(s.name for s in systems),
+            modules=frozenset(m.name for m in modules),
+            repos=frozenset(r.name for r in await self._store.repos()),
         )
