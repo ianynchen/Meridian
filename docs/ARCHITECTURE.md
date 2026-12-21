@@ -154,7 +154,8 @@ driver and no module. The **architectural test framework is import-linter**
 | domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
 | runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` → `actions.table` → the entries `actions.writing`, `plans`, `design`, `details`, `low_level` (independent of each other) → `actions.rounds` → `actions.content` → `actions.base` |
-| application order | in `meridian.application`: `development` → `tickets`, `assistants` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
+| application order | in `meridian.application`: `development` → `tickets`, `assistants`, `placement` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
+| placement knows two ports only | `application/placement` (the placement step, MERIDIAN-229) is a state machine over two writes: the ratification (authoring) and the planned entries (Systems). State A: ratified, Systems has no record. State B: Systems has the record. It repeats the second write until state B and stores no state. It knows authoring and Systems only through `RatifiedDesigns` and `Planner` (`placement/ports.py`); `meridian serve` connects them |
 | the authoring parts are free of AuthoringService | `authoring.content`, `evidence`, `plan_review`, `queue`, `reads`, `research` and `runs` do not import `authoring.service` |
 | development and tickets are free of AuthoringService | `development` and `tickets` do not import `authoring.service` directly; an AST test also refuses the name `AuthoringService` there and keeps each `Protocol` equal to the calls of its package |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
@@ -456,6 +457,16 @@ local path.
 - `repo_document`: the Markdown documents of the repo's newest successful scan, one row for
   each module. A successful scan replaces them in the transaction that writes its
   `succeeded` row, so a failed scan keeps the documents of the last good one.
+- Planned systems and modules (migration `0049-planned`, MERIDIAN-229). `system.state` is
+  `confirmed` or `planned`: a ratified TDD plans a new system, and a person confirms it
+  (`POST /systems/{id}/confirm`); no system gets a member without a person's act. A module can
+  have the state `planned` and no repo (`repo_id` is NULL). It keeps `planned_by` (the
+  ratification) and `planned_repo` (the repo name that the TDD gave). A person gives its repo
+  (`PUT /modules/{id}/repo`); a scan joins it with scanned code only in a repo that is one
+  module. `plan_record` has one row for each ratification that Systems has planned.
+  `application/systems/planned.py` owns this: which system and modules a placement plans
+  (`plan_changes`), the write of the entries and the record in one transaction, Confirm,
+  Give the repo, and the repo of each component of a TDD (`with_repos`).
 
 ---
 

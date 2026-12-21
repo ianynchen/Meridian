@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Planned systems and modules (MERIDIAN-229). A TDD names the system of its design (`system`,
+  `system_op`: `existing` or `new`) and, for each component, its module (`module`, `module_op`).
+  This is declaration v29; a document keeps the version that it was written with. Ratify refuses
+  an `existing` name that Systems does not have. A new name becomes a planned system or a planned
+  module at ratification. A planned system waits for the person's confirm; a planned module has no
+  repo until the person gives it one, and a repo name is never matched silently. A scan joins a
+  planned module with its code only in a repo that is one module; in another repo the person links
+  them. The placement step makes the planned entries after the ratification: state A (ratified,
+  Systems has no record) repeats until state B (Systems has the record), and the page of the TDD
+  has a line about it, with "Try now" after a failure. Tickets and coding runs wait for state B.
+  Migration `0049-planned`. API 0.5.0: `POST /systems/{id}/confirm`, `PUT /modules/{id}/repo`,
+  `GET /documents/{id}/placement` and `POST /documents/{id}/placement/try`. Core 0.11.0, CLI
+  0.9.5, web 0.11.0. A TDD of v27 or v28 stays valid and its work orders start as before.
 - Modules (MERIDIAN-219). A module is a part of one repo. It is a service when other deployed
   software can call it (the scan counts its inbound endpoints), and a library when not. The scan
   proposes modules; a person confirms, edits, adds by hand, links or retires them. "Not a module" is
@@ -12,7 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - The Systems part has three views: Systems (each system and its modules), Modules (the modules of
   each repo, with their kinds, systems and states) and Repos (each repo, its check command and the
   Scan button). The page of one system lists its modules; "Add modules" adds confirmed modules.
-  Limit: the planned systems and modules from a ratified TDD are not built (MERIDIAN-229).
+  The planned systems and modules from a ratified TDD are built in MERIDIAN-229.
 - The Research section of the document page is readable (MERIDIAN-117): the claims are in groups
   by subject, the status of a claim is in words, and the source is a link (a web page, or
   the lines of a code cite on GitHub). An address that is not `http` or `https`, or that has a user part, stays
