@@ -3,6 +3,7 @@
 `reasoning_extraction`, 11 of 15 runs against 0 of 15 for one text field)."""
 
 from meridian.application.assistants.verbs import _decision_records
+from meridian.application.ports import NewDomain
 from meridian.application.sweep import Draft
 
 TWO = """RECORD: DD-ACME-01
@@ -14,12 +15,14 @@ REJECTED BECAUSE: It needs an on-call owner.
 ALTERNATIVE: Direct calls
 REJECTED BECAUSE: A slow consumer blocks the producer.
 CONSEQUENCES: Delivery is at least once.
+DOMAIN: architecture
 
 RECORD: OPT-ACME-01
 SCENARIO: A shop stores orders.
 DECISION: Use Postgres.
 RATIONALE: The shop already runs it.
 CONSEQUENCES: One database to run.
+DOMAIN: business
 """
 
 
@@ -37,6 +40,7 @@ def test_two_records_parse_into_drafts():
                 ("Direct calls", "A slow consumer blocks the producer."),
             ),
             consequences="Delivery is at least once.",
+            domain="architecture",
         ),
         Draft(
             item="OPT-ACME-01",
@@ -45,6 +49,7 @@ def test_two_records_parse_into_drafts():
             reasoning="The shop already runs it.",
             options_considered=(),
             consequences="One database to run.",
+            domain="business",
         ),
     ]
 
@@ -105,7 +110,7 @@ def test_no_record_and_a_record_with_no_id_are_problems():
 def test_markdown_around_a_label_and_label_case_are_read():
     text = (
         "**RECORD:** `DD-ACME-01`\n- **Scenario:** S.\n## DECISION: D.\n*RATIONALE*: R.\n"
-        "> Alternative: Other\n> Rejected because: Slower.\nconsequences: C.\n"
+        "> Alternative: Other\n> Rejected because: Slower.\nconsequences: C.\n- **Domain:** architecture\n"
     )
     drafts, problems = _decision_records(text)
     assert problems == []
@@ -117,6 +122,7 @@ def test_markdown_around_a_label_and_label_case_are_read():
             reasoning="R.",
             options_considered=(("Other", "Slower."),),
             consequences="C.",
+            domain="architecture",
         )
     ]
 
@@ -156,3 +162,55 @@ def test_an_alternative_without_a_reason_says_how_to_fix_it():
         TWO.replace("REJECTED BECAUSE: It needs an on-call owner.\n", "")
     )
     assert "or remove the ALTERNATIVE line" in problems[0][2]
+
+
+def test_a_record_carries_its_domain():
+    drafts, problems = _decision_records(TWO)
+    assert problems == []
+    assert [(d.domain, d.new_domain) for d in drafts] == [
+        ("architecture", None),
+        ("business", None),
+    ]
+
+
+PROPOSAL = (
+    "NEW DOMAIN: security\nDEFINITION: Who may do what. Not the layout of code.\n"
+    "WHY NEW: No domain covers access rules.\n"
+)
+
+
+def test_a_record_carries_a_proposal():
+    drafts, problems = _decision_records(
+        TWO.replace("DOMAIN: business\n", "DOMAIN: business\n" + PROPOSAL)
+    )
+    assert problems == []
+    assert drafts[0].new_domain is None
+    assert drafts[1].domain == "business"  # DOMAIN stays the nearest registered domain
+    assert drafts[1].new_domain == NewDomain(
+        "security", "Who may do what. Not the layout of code.", "No domain covers access rules."
+    )
+
+
+def test_a_new_domain_name_is_cleaned_like_domain():
+    wrapped = PROPOSAL.replace("NEW DOMAIN: security", "NEW DOMAIN: `security` ")
+    drafts, problems = _decision_records(
+        TWO.replace("DOMAIN: business\n", "DOMAIN: business\n" + wrapped)
+    )
+    assert problems == []
+    assert drafts[1].new_domain is not None
+    assert drafts[1].new_domain.name == "security"
+
+
+def test_a_record_with_no_domain_is_a_format_problem():
+    _, problems = _decision_records(TWO.replace("DOMAIN: business\n", ""))
+    assert problems == [("decisions-format", "OPT-ACME-01", "OPT-ACME-01 has no DOMAIN")]
+
+
+def test_a_part_of_a_proposal_is_a_problem():
+    msg = "OPT-ACME-01: a proposal needs NEW DOMAIN, DEFINITION and WHY NEW"
+    for part in ("NEW DOMAIN: security\n", "DEFINITION: x\nWHY NEW: y\n", "WHY NEW: y\n"):
+        drafts, problems = _decision_records(
+            TWO.replace("DOMAIN: business\n", "DOMAIN: business\n" + part)
+        )
+        assert problems == [("decisions-new-domain", "OPT-ACME-01", msg)]
+        assert drafts[1].new_domain is None

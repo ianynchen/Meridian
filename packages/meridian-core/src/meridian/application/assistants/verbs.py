@@ -61,9 +61,11 @@ from meridian.application.authoring import (
 )
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import output_schema, revise_schema
+from meridian.application.domains.model import name_problem, registered_as
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
+    NewDomain,
     RunRow,
     SuggestionRow,
     ThreadMessageRow,
@@ -75,9 +77,11 @@ from meridian.domain.docmodel import (
     DocFinding,
 )
 
-_RECORD_FIELDS = ("SCENARIO", "DECISION", "RATIONALE", "CONSEQUENCES")
+_RECORD_FIELDS = ("SCENARIO", "DECISION", "RATIONALE", "CONSEQUENCES", "DOMAIN")
+_PROPOSAL_FIELDS = ("NEW DOMAIN", "DEFINITION", "WHY NEW")
 _RECORD_LABEL = re.compile(  # markdown around a label and its case are allowed
-    r"^[\s>#*_-]*(RECORD|SCENARIO|DECISION|RATIONALE|ALTERNATIVE|REJECTED BECAUSE|CONSEQUENCES)"
+    r"^[\s>#*_-]*(RECORD|SCENARIO|DECISION|RATIONALE|ALTERNATIVE|REJECTED BECAUSE|CONSEQUENCES"
+    r"|NEW DOMAIN|DOMAIN|DEFINITION|WHY NEW)"
     r"[*_]*\s*:[*_]*\s*(.*)$",
     re.IGNORECASE,
 )
@@ -153,6 +157,22 @@ def _decision_records(
                 )
             )
         first = {label: (values[label] or [""])[0] for label in _RECORD_FIELDS}
+        proposal = {x: next((v for y, v in fields[1:] if y == x), "") for x in _PROPOSAL_FIELDS}
+        new_domain = None
+        if all(proposal.values()):
+            new_domain = NewDomain(
+                proposal["NEW DOMAIN"].strip("`").strip(),
+                proposal["DEFINITION"],
+                proposal["WHY NEW"],
+            )
+        elif any(proposal.values()):
+            problems.append(
+                (
+                    "decisions-new-domain",
+                    item,
+                    f"{item}: a proposal needs NEW DOMAIN, DEFINITION and WHY NEW",
+                )
+            )
         drafts.append(
             Draft(
                 item=item,
@@ -161,6 +181,8 @@ def _decision_records(
                 reasoning=first["RATIONALE"],  # the record keeps its name `reasoning`
                 options_considered=options,
                 consequences=first["CONSEQUENCES"],
+                domain=first["DOMAIN"].strip("`").strip(),
+                new_domain=new_domain,
             )
         )
     return drafts, problems
@@ -416,6 +438,8 @@ class _ShortRuns:
         assert self._sweep is not None
         sweep = self._sweep
         wanted = [i.item_id for i in items]
+        known = await sweep.known_domains()  # one read for the whole run
+        names = [n for n, _ in known]
 
         async def first_prompt() -> tuple[str, _Verb]:
             assert run.base_revision_id is not None
@@ -430,7 +454,11 @@ class _ShortRuns:
                 }
                 for i in items
             ]
-            return decisions_prompt(markdown, _json(listed)), self._decisions
+            return decisions_prompt(
+                markdown,
+                _json(listed),
+                _json([{"domain": n, "definition": d} for n, d in known]),
+            ), self._decisions
 
         async def submit(
             output: Mapping[str, object],
@@ -442,6 +470,34 @@ class _ShortRuns:
             assert isinstance(raw, str)  # the schema's shape
             drafts, problems = _decision_records(raw)
             counts = {i: sum(d.item == i for d in drafts) for i in {d.item for d in drafts}}
+            for d in drafts:
+                if d.domain and d.domain not in dict(known):  # empty: a format problem
+                    problems.append(
+                        (
+                            "decisions-domain",
+                            d.item,
+                            (
+                                f"{d.item}: DOMAIN `{d.domain}` is not a registered domain;"
+                                f" use one of: {', '.join(n for n, _ in known)}"
+                            ),
+                        )
+                    )
+                if d.new_domain is None:
+                    continue
+                name = d.new_domain.name
+                if (same := registered_as(name, names)) is not None:
+                    message = (
+                        f"{d.item}: the domain `{same}` exists already;"
+                        " write it in DOMAIN and remove NEW DOMAIN"
+                    )
+                elif name_problem(name, ()) == "bad":
+                    message = (
+                        f"{d.item}: NEW DOMAIN `{name}` must have lowercase letters,"
+                        " digits and hyphens only"
+                    )
+                else:
+                    continue
+                problems.append(("decisions-new-domain", d.item, message))
             problems += [
                 ("decisions-missing", i, f"{i} has no record") for i in wanted if i not in counts
             ]

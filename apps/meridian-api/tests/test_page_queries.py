@@ -29,6 +29,7 @@ from test_tickets_api import deps, gate  # noqa: F401
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.development.ports import NewFinding
+from meridian.application.domains.service import DomainsService
 from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
@@ -36,8 +37,8 @@ from meridian.application.systems.service import SystemsService
 C4 = "COMP-ACME-04"
 MORE = (("C2", "Store"), ("C3", "Web"), ("C4", "Mobile"))
 
-#: These pages read nothing from Meridian's schema: the decisions page reads Binnacle's only.
-NO_QUERY = {"/health", "/settings", "/documents/{document_id}/decisions"}
+#: These pages read nothing from Meridian's schema.
+NO_QUERY = {"/health", "/settings"}
 
 #: The route of each page -> its URLs on the project of `a_project`.
 PAGES = {
@@ -68,6 +69,7 @@ PAGES = {
     "/repos": ["/repos"],
     "/repos/{repo_id}/documents/{doc_id}": ["/repos/{repo}/documents/{scanned}"],
     "/modules": ["/modules"],
+    "/domains": ["/domains"],
 }
 
 type Query = tuple[str, str]
@@ -95,13 +97,16 @@ def app_deps(
     dev_deps: AppDeps,  # noqa: F811
     systems: SystemsService,  # noqa: F811
     binnacle: Binnacle,  # noqa: F811
+    meridian_store: MeridianStore,
 ) -> AppDeps:
     """Every service of the API, so each page shows its data."""
+    domains = DomainsService(meridian_store, binnacle)
     return replace(
         dev_deps,
         systems=systems,
         settings=FakePort(),
-        sweep=DecisionSweep(binnacle),
+        sweep=DecisionSweep(binnacle, domains),
+        domains=domains,
         placement=PlacementStep(dev_deps.service, systems),
     )
 

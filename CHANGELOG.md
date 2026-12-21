@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Decision domains (MERIDIAN-220). The decisions run gives each decision a registered Binnacle
+  domain (`DOMAIN`), and can propose a new one (`NEW DOMAIN`, `DEFINITION`, `WHY NEW`); the check
+  refuses a domain that is not registered, a new name that exists already or has a bad form, and
+  a proposal that lacks a line. A proposal is `open` until a person approves it as a new domain
+  (`approved`) or uses an existing domain (`replaced`). Until then the decision stays in the
+  nearest registered domain. Promote and Decline are refused (409) while the proposal is open; at
+  Promote the decision moves to the settled domain when it differs from the recorded one. Runs read
+  the decisions of all domains. A new page, Decisions, Domains, lists the domains and the open
+  proposals, and a person can change a definition. A domain name is permanent. Limit: adding a
+  domain by hand and deactivating a domain are not built. Decisions system prompt v5 (the first prompt, `decisions.md`, is version 2); migration
+  `0050-domain-proposals`. API 0.6.0: `GET /domains`, `POST /domains/proposals/{id}/approve`,
+  `POST /domains/proposals/{id}/use-existing` and `PUT /domains/{name}`. Core 0.12.0, CLI 0.9.6,
+  web 0.12.0.
 - Planned systems and modules (MERIDIAN-229). A TDD names the system of its design (`system`,
   `system_op`: `existing` or `new`) and, for each component, its module (`module`, `module_op`).
   This is declaration v29; a document keeps the version that it was written with. Ratify refuses

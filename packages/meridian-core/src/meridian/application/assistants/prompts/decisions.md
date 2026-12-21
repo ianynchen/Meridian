@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a decisions run. It gives the ratified document and the items to record.
-version: 1
-updated: 2026-11-17
-hash: c6e30db17bb2
+version: 2
+updated: 2026-12-21
+hash: 97a0563dda15
 ---
 # The ratified document
 
@@ -17,6 +17,13 @@ Each item is one decision of the document. `fields` are the item's fields.
 
 $items
 
+# The domains
+
+Each decision gets one domain. These are the registered domains, each with its definition.
+
+$domains
+
 # What to do
 
-Write one decision record for each item above.
+Write one decision record for each item above. Give each record the domain whose
+definition fits.

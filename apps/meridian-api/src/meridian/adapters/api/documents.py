@@ -142,6 +142,7 @@ from meridian.application.docmodel.queue import (
     refusal,
 )
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
+from meridian.application.domains.service import DomainsService
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import (
     DocumentRow,
@@ -153,7 +154,7 @@ from meridian.application.ports import (
     SuggestionOutOfDate,
     ThreadRow,
 )
-from meridian.application.sweep import DecisionSweep, NoOpenRequest
+from meridian.application.sweep import DecisionSweep, DomainOpen, NoOpenRequest
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
 from meridian.domain.authoring import StoredContent
@@ -181,6 +182,7 @@ class AppDeps:
     placement: PlacementStep | None = None
     tickets: TicketService | None = None
     development: DevelopmentService | None = None
+    domains: DomainsService | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -519,6 +521,10 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(MoveRefused)
     async def _refused(_: Request, exc: Exception) -> Response:
         return reply(400, str(exc))
+
+
+def _domain_first(e: DomainOpen) -> HTTPException:
+    return HTTPException(409, f"Approve the domain `{e}` first, in Decisions, Domains.")
 
 
 def documents_router(deps: AppDeps) -> APIRouter:
@@ -1567,7 +1573,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Promote a decision as the operator",
     )
     async def promote_decision(decision_id: UUID) -> Response:
-        await _sweep().promote(decision_id, deps.operator)
+        try:
+            await _sweep().promote(decision_id, deps.operator)
+        except DomainOpen as e:
+            raise _domain_first(e) from e
         return Response(status_code=204)
 
     @router.post(
@@ -1577,7 +1586,10 @@ def documents_router(deps: AppDeps) -> APIRouter:
         summary="Decline a decision with a reason",
     )
     async def decline_decision(decision_id: UUID, body: DeclineIn) -> Response:
-        await _sweep().decline(decision_id, deps.operator, body.reason)
+        try:
+            await _sweep().decline(decision_id, deps.operator, body.reason)
+        except DomainOpen as e:
+            raise _domain_first(e) from e
         return Response(status_code=204)
 
     @router.post(

@@ -39,6 +39,7 @@ from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import load_declaration
+from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.placement.step import PlacementStep
@@ -155,7 +156,8 @@ async def prepare(
     service = AuthoringService(store, declaration)
     failed = await service.fail_running_runs(RESTART_REASON)
     logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
-    sweep = DecisionSweep(binnacle)
+    domains = DomainsService(store, binnacle)
+    sweep = DecisionSweep(binnacle, domains)
     failed = await store.fail_active_scans(RESTART_REASON)
     logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
     systems = SystemsService(
@@ -210,6 +212,7 @@ async def prepare(
         placement=placement,
         tickets=tickets,
         development=development,
+        domains=domains,
     )
 
 

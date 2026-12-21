@@ -52,6 +52,7 @@ import {
   waitingOnYou,
 } from "@/lib/whatNeedsYou";
 import { ProjectCrumb, useProject } from "../ProjectCrumb";
+import { DecisionActs } from "./DecisionActs";
 import { FlowDiagram } from "./FlowDiagram";
 import {
   type Act,
@@ -1914,58 +1915,33 @@ export default function DocumentPage() {
               return (
                 <li key={d.decision_id}>
                   {d.item}: {d.outcome} ({d.status})
+                  {d.domain && <span className="sys-meta"> · {d.domain}</span>}
                   {d.status === "waiting" && (
-                    <div>
-                      <button
-                        type="button"
-                        disabled={blocked}
-                        title={blockedWhy}
-                        onClick={() =>
-                          void act(() =>
-                            api.POST("/decisions/{decision_id}/promote", path),
-                          )
-                        }
-                      >
-                        Promote
-                      </button>
-                      <label>
-                        Reason for declining
-                        <input
-                          value={why}
-                          onChange={(e) =>
-                            setRejectWhy({
-                              ...rejectWhy,
-                              [d.decision_id]: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        disabled={blocked || why.trim() === ""}
-                        title={
-                          why.trim() === ""
-                            ? "Write a reason first."
-                            : undefined
-                        }
-                        onClick={() =>
-                          void act(
-                            () =>
-                              api.POST("/decisions/{decision_id}/decline", {
-                                ...path,
-                                body: { reason: why },
-                              }),
-                            () =>
-                              setRejectWhy({
-                                ...rejectWhy,
-                                [d.decision_id]: "",
-                              }),
-                          )
-                        }
-                      >
-                        Decline
-                      </button>
-                    </div>
+                    <DecisionActs
+                      decision={d}
+                      why={why}
+                      blocked={blocked}
+                      blockedWhy={blockedWhy}
+                      onWhy={(text) =>
+                        setRejectWhy({ ...rejectWhy, [d.decision_id]: text })
+                      }
+                      onPromote={() =>
+                        void act(() =>
+                          api.POST("/decisions/{decision_id}/promote", path),
+                        )
+                      }
+                      onDecline={() =>
+                        void act(
+                          () =>
+                            api.POST("/decisions/{decision_id}/decline", {
+                              ...path,
+                              body: { reason: why },
+                            }),
+                          () =>
+                            setRejectWhy({ ...rejectWhy, [d.decision_id]: "" }),
+                        )
+                      }
+                    />
                   )}
                 </li>
               );
