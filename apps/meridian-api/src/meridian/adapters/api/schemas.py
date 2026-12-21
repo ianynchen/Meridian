@@ -662,6 +662,9 @@ class DecisionOut(BaseModel):
     outcome: str
     scenario: str
     status: str  # waiting | promoted | declined
+    domain: str
+    proposed_domain: str | None  # the name an open or settled proposal gives the decision
+    domain_open: bool  # a proposal waits: promote and decline answer 409
 
 
 # -- systems (MERIDIAN-139): the service's views, mapped; the texts come from the service
@@ -1133,3 +1136,45 @@ class SystemDocumentOut(BaseModel):
     repo_url: str
     repo_name: str
     branch: str
+
+
+# -- decision domains (MERIDIAN-220)
+
+
+class DomainOut(BaseModel):
+    name: str
+    definition: str
+    active: bool
+    decisions: int
+
+
+class ProposedForOut(BaseModel):
+    decision_id: UUID
+    outcome: str
+    document: str
+
+
+class ProposalOut(BaseModel):
+    id: UUID
+    name: str
+    definition: str
+    reason: str
+    decisions: list[ProposedForOut]
+
+
+class DomainsOut(BaseModel):
+    domains: list[DomainOut]
+    proposals: list[ProposalOut]  # the open ones
+
+
+class ApproveIn(BaseModel):
+    name: str
+    definition: str
+
+
+class UseExistingIn(BaseModel):
+    domain: str
+
+
+class RedefineIn(BaseModel):
+    definition: str

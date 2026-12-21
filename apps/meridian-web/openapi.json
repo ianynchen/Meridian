@@ -130,6 +130,24 @@
         "title": "AgainIn",
         "type": "object"
       },
+      "ApproveIn": {
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "definition"
+        ],
+        "title": "ApproveIn",
+        "type": "object"
+      },
       "BlockEditIn": {
         "properties": {
           "base_seq": {
@@ -797,6 +815,14 @@
             "title": "Decision Id",
             "type": "string"
           },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_open": {
+            "title": "Domain Open",
+            "type": "boolean"
+          },
           "item": {
             "title": "Item",
             "type": "string"
@@ -804,6 +830,17 @@
           "outcome": {
             "title": "Outcome",
             "type": "string"
+          },
+          "proposed_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Domain"
           },
           "scenario": {
             "title": "Scenario",
@@ -819,7 +856,10 @@
           "item",
           "outcome",
           "scenario",
-          "status"
+          "status",
+          "domain",
+          "proposed_domain",
+          "domain_open"
         ],
         "title": "DecisionOut",
         "type": "object"
@@ -1577,6 +1617,58 @@
           "running_run"
         ],
         "title": "DocumentSummary",
+        "type": "object"
+      },
+      "DomainOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "decisions": {
+            "title": "Decisions",
+            "type": "integer"
+          },
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "definition",
+          "active",
+          "decisions"
+        ],
+        "title": "DomainOut",
+        "type": "object"
+      },
+      "DomainsOut": {
+        "properties": {
+          "domains": {
+            "items": {
+              "$ref": "#/components/schemas/DomainOut"
+            },
+            "title": "Domains",
+            "type": "array"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalOut"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "domains",
+          "proposals"
+        ],
+        "title": "DomainsOut",
         "type": "object"
       },
       "ErrorOut": {
@@ -3386,6 +3478,67 @@
         "title": "ProofOut",
         "type": "object"
       },
+      "ProposalOut": {
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/ProposedForOut"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "definition",
+          "reason",
+          "decisions"
+        ],
+        "title": "ProposalOut",
+        "type": "object"
+      },
+      "ProposedForOut": {
+        "properties": {
+          "decision_id": {
+            "format": "uuid",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id",
+          "outcome",
+          "document"
+        ],
+        "title": "ProposedForOut",
+        "type": "object"
+      },
       "QueueEntryOut": {
         "properties": {
           "component": {
@@ -3685,6 +3838,19 @@
           "many"
         ],
         "title": "RecordFieldOut",
+        "type": "object"
+      },
+      "RedefineIn": {
+        "properties": {
+          "definition": {
+            "title": "Definition",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "title": "RedefineIn",
         "type": "object"
       },
       "RejectIn": {
@@ -5570,6 +5736,19 @@
           "tier"
         ],
         "title": "TierIn",
+        "type": "object"
+      },
+      "UseExistingIn": {
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ],
+        "title": "UseExistingIn",
         "type": "object"
       },
       "ValidationError": {
@@ -10262,6 +10441,315 @@
           }
         },
         "summary": "Make the tickets that are not made yet"
+      }
+    },
+    "/domains": {
+      "get": {
+        "operationId": "list_domains_domains_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "The decision domains and the open proposals for new ones",
+        "tags": [
+          "domains"
+        ]
+      }
+    },
+    "/domains/proposals/{proposal_id}/approve": {
+      "post": {
+        "operationId": "approve_domains_proposals__proposal_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Approve a proposal as a new domain",
+        "tags": [
+          "domains"
+        ]
+      }
+    },
+    "/domains/proposals/{proposal_id}/use-existing": {
+      "post": {
+        "operationId": "use_existing_domains_proposals__proposal_id__use_existing_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseExistingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Settle a proposal with a domain that exists",
+        "tags": [
+          "domains"
+        ]
+      }
+    },
+    "/domains/{name}": {
+      "put": {
+        "operationId": "redefine_domains__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedefineIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Change a domain's definition",
+        "tags": [
+          "domains"
+        ]
       }
     },
     "/health": {

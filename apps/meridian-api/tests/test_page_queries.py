@@ -69,6 +69,7 @@ PAGES = {
     "/repos": ["/repos"],
     "/repos/{repo_id}/documents/{doc_id}": ["/repos/{repo}/documents/{scanned}"],
     "/modules": ["/modules"],
+    "/domains": ["/domains"],
 }
 
 type Query = tuple[str, str]
@@ -99,11 +100,13 @@ def app_deps(
     meridian_store: MeridianStore,
 ) -> AppDeps:
     """Every service of the API, so each page shows its data."""
+    domains = DomainsService(meridian_store, binnacle)
     return replace(
         dev_deps,
         systems=systems,
         settings=FakePort(),
-        sweep=DecisionSweep(binnacle, DomainsService(meridian_store, binnacle)),
+        sweep=DecisionSweep(binnacle, domains),
+        domains=domains,
         placement=PlacementStep(dev_deps.service, systems),
     )
 

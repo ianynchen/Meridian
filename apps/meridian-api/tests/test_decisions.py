@@ -66,7 +66,8 @@ async def binnacle() -> AsyncIterator[Binnacle]:
 def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) -> AppDeps:
     declaration = load_declaration()
     service = AuthoringService(meridian_store, declaration)
-    sweep = DecisionSweep(binnacle, DomainsService(meridian_store, binnacle))
+    domains = DomainsService(meridian_store, binnacle)
+    sweep = DecisionSweep(binnacle, domains)
     return AppDeps(
         service=service,
         coordinator=RunCoordinator(DraftRunner(service, declaration, engine, sweep=sweep)),
@@ -75,6 +76,7 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) 
         portal_origin=PORTAL,
         queue=WorkQueueService(service, meridian_store, declaration),
         sweep=sweep,
+        domains=domains,
     )
 
 
@@ -165,6 +167,9 @@ async def test_ratify_starts_the_run_and_the_list_shows_two_waiting(
         (SETTLED, "waiting"),
         (CHOSEN, "waiting"),
     ]
+    assert {(d["domain"], d["proposed_domain"], d["domain_open"]) for d in shown} == {
+        ("architecture", None, False)
+    }
     tdd = await detail(client, tdd_id)
     assert tdd["can_record_decisions"] is False
     assert tdd["gate"]["not_checked"] == NOT_CHECKED

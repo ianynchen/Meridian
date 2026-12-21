@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from meridian.adapters.api.development import development_router
 from meridian.adapters.api.documents import AppDeps, documents_router, install_error_handlers
+from meridian.adapters.api.domains import domains_router
 from meridian.adapters.api.settings import (
     SettingsConflict,
     SettingsRefused,
@@ -112,6 +113,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
             return JSONResponse({"detail": str(exc)}, status_code=409)
 
         app.include_router(settings_router(deps.settings))
+        app.include_router(domains_router(deps.domains, deps.operator))
         app.include_router(systems_router(deps.systems, deps.service))
         app.include_router(tickets_router(deps.tickets))
         app.include_router(development_router(deps.development, deps.operator))
