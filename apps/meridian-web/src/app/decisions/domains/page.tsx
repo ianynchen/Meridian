@@ -10,7 +10,7 @@ import {
 } from "@/lib/domains";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { useWaitingCount, Views } from "../Views";
+import { useAllCount, useWaitingCount, Views } from "../Views";
 import { ApproveForm } from "./ApproveForm";
 import { DefinitionForm } from "./DefinitionForm";
 import { DomainTable } from "./DomainTable";
@@ -39,6 +39,7 @@ export default function DomainsPage() {
   const refocus = useRef(false);
   const head = useRef<HTMLHeadingElement>(null);
   const waits = useWaitingCount();
+  const all = useAllCount();
 
   useEffect(() => {
     createApi()
@@ -97,7 +98,7 @@ export default function DomainsPage() {
         <div className="head">
           <h1>Decisions</h1>
         </div>
-        <Views current="domains" proposals={null} waits={waits} />
+        <Views current="domains" proposals={null} waits={waits} all={all} />
         {readError ? (
           <p role="alert">{readError}</p>
         ) : (
@@ -114,7 +115,12 @@ export default function DomainsPage() {
           Decisions
         </h1>
       </div>
-      <Views current="domains" proposals={proposalCount(data)} waits={waits} />
+      <Views
+        current="domains"
+        proposals={proposalCount(data)}
+        waits={waits}
+        all={all}
+      />
 
       <section>
         <h2>Proposed</h2>
