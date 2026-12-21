@@ -236,3 +236,13 @@ class ScopeChanger:
 - "Code that does not obey it" (piece 5). A cite that follows "replaced by" (where a document shows a cite).
 - A change of the domain or of the text of a promoted decision.
 - Links from the document page or from "Waits on you" to the page of one decision.
+
+## Changed while building (2026-12-21)
+
+- Ruling 5 named Binnacle's `predecessors` / `successors`, which are recursive chains. The Relations
+  table shows DIRECT relations only: "Replaces" and "Replaced by" come from the `SUPERSEDES` links of
+  the decision. Example: A is replaced by B, B is replaced by C: the page of C says "Replaces B" only.
+- The page view is split into `Decision.tsx` (the read-only view) and `[id]/page.tsx` (the calls and
+  the form state).
+- A failed read of the scopes shows "The systems and modules could not be read. Reload the page."
+  beside the button.
