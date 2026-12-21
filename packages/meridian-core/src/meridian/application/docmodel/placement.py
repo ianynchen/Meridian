@@ -188,7 +188,7 @@ def check_systems(
         if other.repo is not None and other.repo != c.repo:
             findings.append(
                 _finding("module-repo-differs", parts, c.id, _REPO,
-                         f"{c.name}: the new module {c.module} has the repo {c.repo} in"
+                         f"{c.name}: the new module {c.module} has the repo {other.repo} in"
                          f" {other.name}: use one repo")
             )  # fmt: skip
     return findings

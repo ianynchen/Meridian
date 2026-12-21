@@ -252,7 +252,7 @@ def test_module_repo_differs() -> None:
     )
     findings = check_systems(D, content, REG)
     assert messages(findings) == [
-        ("module-repo-differs", "Store: the new module fresh has the repo web in Api: use one repo")
+        ("module-repo-differs", "Store: the new module fresh has the repo api in Api: use one repo")
     ]
     assert (findings[0].item, findings[0].field) == ("COMP-X-02", "repo")
 
