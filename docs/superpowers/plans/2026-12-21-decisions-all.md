@@ -210,7 +210,7 @@ class ScopeChanger:
 **Files:** create `src/app/decisions/[id]/page.tsx`, `src/app/decisions/Relations.tsx`, `src/app/decisions/ScopeForm.tsx`, `src/app/decisions/AppliesTo.tsx` (+ tests); modify `PromotionForm.tsx` (use `AppliesTo`), `WaitingRow.tsx` is not changed.
 
 **Interfaces:**
-- `AppliesTo({ scopes, selected, onToggle, onFirst })`: the checkbox group that `PromotionForm.tsx` has today, moved with no change of behaviour (its tests stay green).
+- `AppliesTo({ scopes, unconfirmed, selected, onToggle, onFirst })`: the checkbox group that `PromotionForm.tsx` has today (the selectable rows, the disabled rows of unconfirmed modules and their hint, MERIDIAN-236), moved with no change of behaviour (its tests stay green). `ScopeForm` passes no unconfirmed entries.
 - The page, top to bottom (mockup 5): view links (no current view); the outcome as the head with the state tag; rows "Applies to" (names; none → "not pinned"), "Domain", "Promoted <date>" (in force or replaced) ; the button "Change what it applies to" (only `in_force`); "Context" (scenario), "Decision" (outcome), "Reasoning", "Options not chosen" (only when there are options), "From" (a link to `/documents/<id>` with the title and the item; absent with no document); the table "Relations" (columns "Relation", "Decision" as a link, "Applies to", "State"; a part under the relation name; no relations → the table is absent).
 - Relation names shown: "Replaces", "Replaced by", "Replaces in part", "Replaced in part by", "Supplements", "Supplemented by".
 - `ScopeForm`: head "Change what it applies to"; the `AppliesTo` field checked with the current scope; hint "Meridian records a new decision with the same text. It replaces this one."; buttons "Change" and "Cancel"; "Change" is disabled while nothing is selected or the set is the same as now; a refusal shows the server's text; success → `router.push("/decisions/<new id>")`. Focus goes to the first checkbox on open and back to the button on Cancel.
@@ -224,7 +224,7 @@ class ScopeChanger:
 
 ### Task 6: Docs and versions
 
-**Files:** `docs/components/promotion-flow.md` (or a new `docs/components/decisions-pages.md` if that page is only about promotion: the three routes, the rulings 1–10, the one call), `docs/RUNBOOK.md` (how to change a scope), the spec (the "Not drawn" paragraph: the "All" view and the form are now built as this plan says), CHANGELOGs and versions: core 0.13.0 → 0.14.0, API 0.7.0 → 0.8.0, CLI 0.9.7 → 0.9.8, web 0.13.0 → 0.14.0; `uv lock`.
+**Files:** `docs/components/promotion-flow.md` (or a new `docs/components/decisions-pages.md` if that page is only about promotion: the three routes, the rulings 1–10, the one call), `docs/RUNBOOK.md` (how to change a scope), the spec (the "Not drawn" paragraph: the "All" view and the form are now built as this plan says), CHANGELOGs and versions: core 0.13.1 → 0.14.0, API 0.7.1 → 0.8.0, CLI 0.9.7 → 0.9.8, web 0.13.1 → 0.14.0; `uv lock`.
 
 - [ ] **Step 1: Write the docs; search `docs/` for "All" view / "Change what it applies to" lines that say "not built".**
 - [ ] **Step 2: `uv lock --check`, the OpenAPI freshness test, the prompt-hash test.**
