@@ -60,14 +60,19 @@ export function problem(s: FormState, targets: Target[] | null): string | null {
   return null;
 }
 
+/** The checked ids split by kind, as the requests of a promotion and of a change of scope
+ * carry them. */
+export const splitByKind = (ids: string[], scopes: ScopeEntry[]) => {
+  const kind = (k: ScopeEntry["kind"]) =>
+    ids.filter((id) => scopes.find((x) => x.id === id)?.kind === k);
+  return { systems: kind("system"), modules: kind("module") };
+};
+
 /** The request: the checked ids split by kind; a target and a part only where the relation
  * has them. */
 export function body(s: FormState, scopes: ScopeEntry[]): PromotionIn {
-  const kind = (k: ScopeEntry["kind"]) =>
-    s.applies.filter((id) => scopes.find((x) => x.id === id)?.kind === k);
   return {
-    systems: kind("system"),
-    modules: kind("module"),
+    ...splitByKind(s.applies, scopes),
     domain: s.domain,
     relation: s.relation,
     target: s.relation === "new" ? null : s.target,

@@ -1,0 +1,90 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import type { components } from "@/lib/generated/api";
+import { shortDay } from "../../lib/systems";
+import { Relations, stateTag } from "./Relations";
+
+type D = components["schemas"]["DecisionPageOut"];
+
+/** One decision, read-only: its head, facts, text and relations. `children` is the open
+ * form, placed under the facts; `onChange` gets the button that opens it. */
+export function Decision({
+  d,
+  formOpen,
+  onChange,
+  children,
+}: {
+  d: D;
+  formOpen: boolean;
+  onChange: (from: HTMLElement) => void;
+  children: ReactNode;
+}) {
+  const promoted = d.state === "promoted" || d.state === "replaced";
+  return (
+    <>
+      <div className="head">
+        <h1>{d.outcome}</h1>
+        <div className="act">
+          <span className={stateTag(d.state)}>{d.state}</span>
+        </div>
+      </div>
+      <div className="facts">
+        <span>
+          <strong>Applies to</strong>{" "}
+          {d.applies.length
+            ? d.applies.map((a) => a.name).join(", ")
+            : "not pinned"}
+        </span>
+        <span>
+          <strong>Domain</strong> {d.domain}
+        </span>
+        {promoted && <span>Promoted {shortDay(d.recorded_at)}</span>}
+        {d.in_force && (
+          <span>
+            <button
+              type="button"
+              className="small"
+              disabled={formOpen}
+              onClick={(e) => onChange(e.currentTarget)}
+            >
+              Change what it applies to
+            </button>
+          </span>
+        )}
+      </div>
+      {children}
+      <dl className="fields">
+        <div>
+          <dt>Context</dt>
+          <dd>{d.scenario}</dd>
+        </div>
+        <div>
+          <dt>Decision</dt>
+          <dd>{d.outcome}</dd>
+        </div>
+        <div>
+          <dt>Reasoning</dt>
+          <dd>{d.reasoning}</dd>
+        </div>
+        {d.options.length > 0 && (
+          <div>
+            <dt>Options not chosen</dt>
+            <dd>
+              {d.options.map((o) => `${o.option}: ${o.why_not}`).join("\n")}
+            </dd>
+          </div>
+        )}
+        {d.document_id && (
+          <div>
+            <dt>From</dt>
+            <dd>
+              <Link href={`/documents/${d.document_id}`}>{d.document}</Link>{" "}
+              <span className="sys-meta">{d.item}</span>
+            </dd>
+          </div>
+        )}
+      </dl>
+      <Relations relations={d.relations} />
+    </>
+  );
+}

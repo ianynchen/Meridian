@@ -21,7 +21,7 @@ export function Views({
   waits,
   all,
 }: {
-  current: View;
+  current: View | null;
   proposals: number | null;
   waits: number | null;
   all: number | null;
@@ -29,7 +29,7 @@ export function Views({
   return (
     <ViewLinks
       links={LINKS}
-      current={current}
+      current={current ?? ""}
       counts={{
         ...(waits ? { waits } : {}),
         ...(all ? { all } : {}),

@@ -39,3 +39,13 @@ describe("decisions Views", () => {
     ).not.toContain("count");
   });
 });
+
+describe("decisions Views with no current view", () => {
+  it("marks no link as current", () => {
+    const html = renderToStaticMarkup(
+      Views({ current: null, proposals: 0, waits: 1, all: 2 }),
+    );
+    expect(html).not.toContain("aria-current");
+    expect(html).toContain('href="/decisions/all"');
+  });
+});

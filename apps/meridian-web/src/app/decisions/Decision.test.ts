@@ -1,0 +1,73 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { components } from "@/lib/generated/api";
+import { Decision } from "./Decision";
+
+type D = components["schemas"]["DecisionPageOut"];
+const d: D = {
+  decision_id: "d1",
+  outcome: "Retry 3 times",
+  scenario: "A call fails.",
+  reasoning: "One rule.",
+  options: [{ option: "No retry", why_not: "The user sees it." }],
+  consequences: null,
+  domain: "web",
+  state: "promoted",
+  in_force: true,
+  recorded_at: "2026-12-19T10:00:00Z",
+  applies: [{ id: "s", kind: "system", name: "api", confirmed: true }],
+  document_id: "doc1",
+  document: "Research",
+  item: "DD-04",
+  relations: [],
+};
+const html = (over: Partial<D> = {}, formOpen = false) =>
+  renderToStaticMarkup(
+    Decision({
+      d: { ...d, ...over },
+      formOpen,
+      onChange: () => {},
+      children: null,
+    }),
+  );
+
+describe("Decision", () => {
+  it("shows the head, the facts and the text", () => {
+    const out = html();
+    expect(out).toContain("Retry 3 times");
+    expect(out).toContain('class="tag ok">promoted<');
+    expect(out).toContain("api");
+    expect(out).toContain("web");
+    expect(out).toContain("Promoted 19 Dec");
+    for (const t of ["Context", "Decision", "Reasoning", "Options not chosen"])
+      expect(out).toContain(`>${t}</dt>`);
+    expect(out).toContain("A call fails.");
+    expect(out).toContain("No retry");
+    expect(out).toContain("The user sees it.");
+    expect(out).toContain(">Change what it applies to<");
+  });
+  it("links the document in From", () => {
+    const out = html();
+    expect(out).toContain('<a href="/documents/doc1">Research</a>');
+    expect(out).toContain("DD-04");
+  });
+  it("shows no From without a document", () =>
+    expect(html({ document_id: null })).not.toContain(">From</dt>"));
+  it("shows no button when the decision is not in force", () => {
+    const out = html({ in_force: false, state: "replaced" });
+    expect(out).not.toContain("Change what it applies to");
+    expect(out).toContain("Promoted 19 Dec");
+    expect(out).toContain('class="tag none">replaced<');
+  });
+  it("says not pinned", () =>
+    expect(html({ applies: [] })).toContain("not pinned"));
+  it("shows no options row without options", () =>
+    expect(html({ options: [] })).not.toContain("Options not chosen"));
+  it("disables the button while the form is open", () =>
+    expect(html({}, true)).toMatch(/<button[^>]*disabled=""[^>]*>Change what/));
+  it("shows a waiting decision as waiting, with no promoted date", () => {
+    const out = html({ in_force: false, state: "waiting" });
+    expect(out).toContain(">waiting<");
+    expect(out).not.toContain("Promoted 19 Dec");
+  });
+});

@@ -222,6 +222,9 @@ describe("PromotionForm", () => {
         return node.reduce((n, c) => n + refs(c, first), 0);
       if (!isValidElement(node)) return 0;
       const p = node.props as { children?: ReactNode };
+      // a part component (AppliesTo) holds some of the controls: read its output
+      if (typeof node.type === "function")
+        return refs((node.type as (props: unknown) => ReactNode)(p), first);
       return (
         ((node as { ref?: unknown }).ref === first ? 1 : 0) +
         refs(p.children, first)
