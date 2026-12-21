@@ -11,11 +11,14 @@ type D = components["schemas"]["DecisionPageOut"];
 export function Decision({
   d,
   formOpen,
+  ready,
   onChange,
   children,
 }: {
   d: D;
   formOpen: boolean;
+  /** The scopes are read: the button may open the form. */
+  ready: boolean;
   onChange: (from: HTMLElement) => void;
   children: ReactNode;
 }) {
@@ -44,7 +47,7 @@ export function Decision({
             <button
               type="button"
               className="small"
-              disabled={formOpen}
+              disabled={formOpen || !ready}
               onClick={(e) => onChange(e.currentTarget)}
             >
               Change what it applies to
@@ -70,7 +73,9 @@ export function Decision({
           <div>
             <dt>Options not chosen</dt>
             <dd>
-              {d.options.map((o) => `${o.option}: ${o.why_not}`).join("\n")}
+              {d.options.map((o) => (
+                <p key={o.option}>{`${o.option}: ${o.why_not}`}</p>
+              ))}
             </dd>
           </div>
         )}

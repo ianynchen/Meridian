@@ -21,11 +21,12 @@ const d: D = {
   item: "DD-04",
   relations: [],
 };
-const html = (over: Partial<D> = {}, formOpen = false) =>
+const html = (over: Partial<D> = {}, formOpen = false, ready = true) =>
   renderToStaticMarkup(
     Decision({
       d: { ...d, ...over },
       formOpen,
+      ready,
       onChange: () => {},
       children: null,
     }),
@@ -65,6 +66,20 @@ describe("Decision", () => {
     expect(html({ options: [] })).not.toContain("Options not chosen"));
   it("disables the button while the form is open", () =>
     expect(html({}, true)).toMatch(/<button[^>]*disabled=""[^>]*>Change what/));
+  it("disables the button until the scopes are read", () =>
+    expect(html({}, false, false)).toMatch(
+      /<button[^>]*disabled=""[^>]*>Change what/,
+    ));
+  it("shows each option in its own element", () => {
+    const out = html({
+      options: [
+        { option: "A", why_not: "a" },
+        { option: "B", why_not: "b" },
+      ],
+    });
+    expect(out).toContain("<p>A: a</p>");
+    expect(out).toContain("<p>B: b</p>");
+  });
   it("shows a waiting decision as waiting, with no promoted date", () => {
     const out = html({ in_force: false, state: "waiting" });
     expect(out).toContain(">waiting<");

@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { scopeBody } from "../../../lib/scopeChange";
+import { scopeBody, selectable } from "../../../lib/scopeChange";
 import { Decision } from "../Decision";
 import { ScopeForm } from "../ScopeForm";
 import {
@@ -28,7 +28,7 @@ export default function DecisionPage() {
   const all = useAllCount();
   const [d, setD] = useState<D | null>(null);
   const [readError, setReadError] = useState("");
-  const [scopes, setScopes] = useState<Scope[]>([]);
+  const [scopes, setScopes] = useState<Scope[] | null>(null);
   const [selected, setSelected] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -37,13 +37,16 @@ export default function DecisionPage() {
   const refocus = useRef(false);
 
   useEffect(() => {
+    let live = true;
     setD(null);
     setSelected(null);
+    setReadError("");
     createApi()
       .GET("/decisions/{decision_id}", {
         params: { path: { decision_id: id } },
       })
       .then(({ data, error: e, response }) => {
+        if (!live) return;
         if (data) setD(data);
         else
           setReadError(
@@ -52,8 +55,28 @@ export default function DecisionPage() {
               : errorDetail(e),
           );
       })
-      .catch((e: unknown) => setReadError(String(e)));
+      .catch((e: unknown) => live && setReadError(String(e)));
+    return () => {
+      live = false;
+    };
   }, [id]);
+
+  // The selectable systems and modules are read when the page opens, so the form has its
+  // checkboxes (and the focus its target) from the first open.
+  useEffect(() => {
+    let live = true;
+    createApi()
+      .GET("/decisions/scopes")
+      .then(({ data, error: e }) => {
+        if (!live) return;
+        if (data) setScopes(data);
+        else setReadError(errorDetail(e));
+      })
+      .catch((e: unknown) => live && setReadError(String(e)));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const open = selected !== null;
   // The first checkbox takes the focus when the form opens; the button, when it closes.
@@ -66,17 +89,10 @@ export default function DecisionPage() {
   }, [open]);
 
   function openForm(from: HTMLElement) {
-    if (!d) return;
+    if (!d || !scopes) return;
     opener.current = from;
     setError("");
-    setSelected(d.applies.map((a) => a.id));
-    createApi()
-      .GET("/decisions/scopes")
-      .then(({ data, error: e }) => {
-        if (data) setScopes(data);
-        else setError(errorDetail(e));
-      })
-      .catch((e: unknown) => setError(String(e)));
+    setSelected(selectable(d.applies, scopes));
   }
 
   function close() {
@@ -86,7 +102,7 @@ export default function DecisionPage() {
   }
 
   async function change() {
-    if (!selected) return;
+    if (!selected || !scopes) return;
     setBusy(true);
     setError("");
     try {
@@ -97,24 +113,29 @@ export default function DecisionPage() {
           body: scopeBody(selected, scopes),
         },
       );
-      if (data) router.push(`/decisions/${data.decision_id}`);
-      else setError(errorDetail(e));
+      // On success `busy` stays on until the route changes: no second click.
+      if (data) return router.push(`/decisions/${data.decision_id}`);
+      setError(errorDetail(e));
     } catch (e) {
       setError(String(e));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   return (
     <main>
       <Views current={null} proposals={proposals} waits={waits} all={all} />
       {d ? (
-        <Decision d={d} formOpen={open} onChange={openForm}>
-          {selected && (
+        <Decision
+          d={d}
+          formOpen={open}
+          ready={scopes !== null}
+          onChange={openForm}
+        >
+          {selected && scopes && (
             <ScopeForm
               scopes={scopes}
-              current={d.applies.map((a) => a.id)}
+              current={selectable(d.applies, scopes)}
               selected={selected}
               busy={busy}
               error={error}

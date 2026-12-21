@@ -51,33 +51,51 @@ describe("ScopeForm", () => {
     expect(
       html({ error: "A selected system or module is not registered." }),
     ).toContain('role="alert">A selected system or module is not registered.'));
-  it("gives one ref to the first checkbox", () => {
-    const refs: unknown[] = [];
-    const el = ScopeForm({
-      scopes,
-      current: ["s1"],
-      selected: ["s1"],
-      busy: false,
-      error: "",
-      onToggle: () => {},
-      onFirst: (e: HTMLElement | null) => refs.push(e),
-      onChange: () => {},
-      onCancel: () => {},
-    });
-    const seen: unknown[] = [];
+  it("gives the ref of the first checkbox to onFirst, once", () => {
+    const onFirst = () => {};
+    const found: unknown[] = [];
     const walk = (n: unknown): void => {
+      if (Array.isArray(n)) {
+        n.forEach(walk);
+        return;
+      }
       if (!n || typeof n !== "object") return;
       const x = n as {
         ref?: unknown;
-        props?: { children?: unknown };
         type?: unknown;
+        props?: { children?: unknown };
       };
-      if (x.ref) seen.push(x.ref);
+      if (x.ref) found.push(x.ref);
       if (typeof x.type === "function")
         walk((x.type as (p: unknown) => unknown)(x.props));
-      else [x.props?.children].flat(9).forEach(walk);
+      else walk(x.props?.children);
     };
-    walk(el);
-    expect(seen.length).toBe(1);
+    walk(
+      ScopeForm({
+        scopes,
+        current: ["s1"],
+        selected: ["s1"],
+        busy: false,
+        error: "",
+        onToggle: () => {},
+        onFirst,
+        onChange: () => {},
+        onCancel: () => {},
+      }),
+    );
+    expect(found).toEqual([onFirst]);
+  });
+  it("disables Change and Cancel while the request runs", () => {
+    const out = html({ selected: ["s1", "m1"], busy: true });
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Change</);
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Cancel</);
+    expect(html({ selected: ["s1", "m1"] })).not.toMatch(
+      /<button[^>]*disabled=""[^>]*>Cancel</,
+    );
+  });
+  it("shows no unconfirmed rows or hint", () => {
+    const out = html();
+    expect(out).not.toContain("Proposed, but not confirmed");
+    expect(out).not.toMatch(/type="checkbox"[^>]*disabled/);
   });
 });

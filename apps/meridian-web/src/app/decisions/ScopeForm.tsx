@@ -68,7 +68,7 @@ export function ScopeForm({
         >
           Change
         </button>{" "}
-        <button type="button" onClick={onCancel}>
+        <button type="button" disabled={busy} onClick={onCancel}>
           Cancel
         </button>
       </div>

@@ -23,3 +23,11 @@ export function scopeProblem(
 /** The request: the selected ids split by kind. */
 export const scopeBody = (selected: string[], scopes: ScopeEntry[]): ScopeIn =>
   splitByKind(selected, scopes);
+
+/** The ids of a decision's entries that a person can select now; an entry that has no row
+ * any more (a removed module) is left out, so the form compares what it can show. */
+export const selectable = (
+  applies: { id: string }[],
+  scopes: ScopeEntry[],
+): string[] =>
+  applies.map((a) => a.id).filter((id) => scopes.some((s) => s.id === id));
