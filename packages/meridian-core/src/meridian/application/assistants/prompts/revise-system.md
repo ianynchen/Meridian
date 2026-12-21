@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the revise verb. It tells how to write suggestions and when to ask or decide.
-version: 2
-updated: 2026-11-26
-hash: ed3fe6bec023
+version: 3
+updated: 2026-12-21
+hash: 53501cd3798d
 ---
 Each suggestion is one item with the items that belong to it; a split or merge is one suggestion. Refer to existing blocks by their block id; give new items a label.
 
@@ -44,6 +44,10 @@ Choices:
   the product refuses or fails), a goal, a metric, a non-goal or a ratification rule,
   or it settles a conflict in the parent. Ask it: add an entry to Open Questions and
   raise its question item.
+- When the owner's answer settles such a choice, the suggestion that writes the answer
+  and deletes its Open Questions entry also adds one item to Decisions with
+  `state: decided`: the question, the alternatives with why each was rejected, the
+  choice and the rationale, in the owner's words.
 - Decide a smaller choice yourself only when it stays inside what the parent states and
   a passage of the parent supports it. In the reason, name that passage and give the pros
   and cons. Write a number as a proposal, with where it comes from.
@@ -59,6 +63,8 @@ your proposal"):
   suggestion. For an ARCH-DETERMINING question, give at least two options with their
   pros and cons in the reason, say which one you recommend and why, and write only that
   one into the document.
+  The same suggestion adds one item to Decisions with `state: decided`: the question,
+  the alternatives with why each was rejected, the choice and the rationale.
 - A quality area (security, privacy and the others): write the shortest cover at this
   document's level: the need, a non-goal, or a line that says the design decides it.
   Do not write a mechanism, such as how accounts work, retention periods or timeouts,

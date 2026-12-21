@@ -114,7 +114,10 @@ async def test_a_review_raises_replies_closes_and_completes_every_request(
     }
     (prompt,) = session.prompts
     assert f"<!-- mdid:{header} -->" in prompt
-    open_requests = json.loads(prompt.split("# The open review requests")[1].split("\n\n", 2)[2])
+    # A PRD under v30 decides, so its review prompt has the decisions part after the list.
+    open_requests, _ = json.JSONDecoder().raw_decode(
+        prompt.split("# The open review requests")[1].split("\n\n", 2)[2]
+    )
     assert open_requests == [
         {"reason": "rejection", "item": rejected},
         {"reason": "deferral", "item": deferred},
