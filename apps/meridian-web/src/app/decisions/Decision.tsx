@@ -12,6 +12,7 @@ export function Decision({
   d,
   formOpen,
   ready,
+  scopesError,
   onChange,
   children,
 }: {
@@ -19,6 +20,8 @@ export function Decision({
   formOpen: boolean;
   /** The scopes are read: the button may open the form. */
   ready: boolean;
+  /** The read of the scopes failed: the button stays off, and the page says why. */
+  scopesError: boolean;
   onChange: (from: HTMLElement) => void;
   children: ReactNode;
 }) {
@@ -52,6 +55,12 @@ export function Decision({
             >
               Change what it applies to
             </button>
+            {scopesError && (
+              <span role="alert">
+                {" "}
+                The systems and modules could not be read. Reload the page.
+              </span>
+            )}
           </span>
         )}
       </div>

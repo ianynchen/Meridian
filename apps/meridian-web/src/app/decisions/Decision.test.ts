@@ -21,12 +21,18 @@ const d: D = {
   item: "DD-04",
   relations: [],
 };
-const html = (over: Partial<D> = {}, formOpen = false, ready = true) =>
+const html = (
+  over: Partial<D> = {},
+  formOpen = false,
+  ready = true,
+  scopesError = false,
+) =>
   renderToStaticMarkup(
     Decision({
       d: { ...d, ...over },
       formOpen,
       ready,
+      scopesError,
       onChange: () => {},
       children: null,
     }),
@@ -70,6 +76,11 @@ describe("Decision", () => {
     expect(html({}, false, false)).toMatch(
       /<button[^>]*disabled=""[^>]*>Change what/,
     ));
+  it("says why the button is off when the scopes could not be read", () => {
+    const text = "The systems and modules could not be read. Reload the page.";
+    expect(html({}, false, false, true)).toContain(`role="alert"> ${text}`);
+    expect(html()).not.toContain("could not be read");
+  });
   it("shows each option in its own element", () => {
     const out = html({
       options: [

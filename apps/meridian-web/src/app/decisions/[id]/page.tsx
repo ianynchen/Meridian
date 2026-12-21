@@ -29,6 +29,7 @@ export default function DecisionPage() {
   const [d, setD] = useState<D | null>(null);
   const [readError, setReadError] = useState("");
   const [scopes, setScopes] = useState<Scope[] | null>(null);
+  const [scopesError, setScopesError] = useState(false);
   const [selected, setSelected] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -40,6 +41,8 @@ export default function DecisionPage() {
     let live = true;
     setD(null);
     setSelected(null);
+    setBusy(false);
+    setError("");
     setReadError("");
     createApi()
       .GET("/decisions/{decision_id}", {
@@ -67,12 +70,12 @@ export default function DecisionPage() {
     let live = true;
     createApi()
       .GET("/decisions/scopes")
-      .then(({ data, error: e }) => {
+      .then(({ data }) => {
         if (!live) return;
         if (data) setScopes(data);
-        else setReadError(errorDetail(e));
+        else setScopesError(true);
       })
-      .catch((e: unknown) => live && setReadError(String(e)));
+      .catch(() => live && setScopesError(true));
     return () => {
       live = false;
     };
@@ -130,6 +133,7 @@ export default function DecisionPage() {
           d={d}
           formOpen={open}
           ready={scopes !== null}
+          scopesError={scopesError}
           onChange={openForm}
         >
           {selected && scopes && (
