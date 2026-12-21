@@ -6,7 +6,7 @@ from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
-from binnacle_core import Binnacle, InvalidTransition
+from binnacle_core import AuthorityViolation, Binnacle, InvalidTransition
 from test_decisions_waiting import World, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
@@ -105,12 +105,15 @@ async def test_a_target_that_is_superseded_is_refused_and_nothing_is_stored(worl
     target = await world.long_term("Old")
     await world.store.supersede(await world.long_term("Newer"), target, operator())
     did = await world.record(1, None)
+    before = sorted(d.decision_id for d in await world.sweep.promoted_for(frozenset()))
     with pytest.raises(InvalidTransition):
         await promoter(world).promote(
             did, both(world, relation="replaces", target=target), operator()
         )
     assert await status(world, did) == "current"
     assert [w.decision_id for w in await world.waiting.listing()] == [did]
+    after = sorted(d.decision_id for d in await world.sweep.promoted_for(frozenset()))
+    assert after == before  # no new long-term decision
 
 
 @pytest.mark.parametrize(
@@ -183,6 +186,33 @@ async def test_an_unknown_decision(world: World) -> None:
 
 async def test_an_agent_cannot_promote(world: World) -> None:
     did = await world.record(1, None)
-    with pytest.raises(Exception, match="(?i)human|authority"):
+    with pytest.raises(AuthorityViolation):
         await promoter(world).promote(did, both(world), agent())
     assert await status(world, did) == "current"
+
+
+async def test_the_part_is_stripped_before_it_goes_to_binnacle(world: World) -> None:
+    target = await world.long_term("Old")
+    did = await world.record(1, None)
+    await promoter(world).promote(
+        did,
+        both(world, relation="partially_replaces", target=target, part=" the cache "),
+        operator(),
+    )
+    replacers = (await world.store.history(target)).partial_replacers
+    assert [r.part for r in replacers] == ["the cache"]  # type: ignore[attr-defined]
+
+
+async def test_a_bad_promotion_wins_over_an_open_domain_proposal(world: World) -> None:
+    did = await world.record(1, None, new_domain=NewDomain("billing", "Money", "why"))
+    with pytest.raises(BadPromotion):
+        await promoter(world).promote(
+            did, Promotion(systems=(), modules=(), domain="architecture"), operator()
+        )
+
+
+async def test_an_open_domain_proposal_wins_over_an_unknown_decision(world: World) -> None:
+    ghost = uuid4()
+    await DomainsService(world.meridian, world.store).propose(NewDomain("billing", "M", "w"), ghost)
+    with pytest.raises(DomainOpen):
+        await promoter(world).promote(ghost, both(world), operator())

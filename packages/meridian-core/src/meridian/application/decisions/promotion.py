@@ -1,5 +1,6 @@
 """The promotion of a waiting decision: scope, domain and relation in one Binnacle call."""
 
+from dataclasses import replace
 from uuid import UUID
 
 from binnacle_core import Actor, Binnacle, DeclaredPartialReplacement, Ref
@@ -19,6 +20,8 @@ class Promoter:
     async def promote(self, decision_id: UUID, promotion: Promotion, actor: Actor) -> UUID:
         """The id of the long-term decision. One `promote_refined` call; Binnacle's refusals
         (`InvalidTransition`, `AuthorityViolation`, ...) pass through."""
+        part = None if promotion.part is None else promotion.part.strip()
+        promotion = replace(promotion, part=part)
         await self._check(promotion)
         target = (await self._domains.targets([decision_id])).get(decision_id)
         if target is not None and target.open:
@@ -62,7 +65,7 @@ class Promoter:
             raise BadPromotion("Name the decision that this one replaces or supplements.")
         if p.relation == "new" and p.target is not None:
             raise BadPromotion("A new decision has no target.")
-        if p.relation == "partially_replaces" and not (p.part and p.part.strip()):
+        if p.relation == "partially_replaces" and not p.part:
             raise BadPromotion("Name the part that this decision replaces.")
         if p.relation != "partially_replaces" and p.part is not None:
             raise BadPromotion("Only a partial replacement has a part.")

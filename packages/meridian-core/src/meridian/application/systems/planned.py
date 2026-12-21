@@ -125,13 +125,9 @@ class PlannedMixin:
     async def registered(self) -> Registered:
         """All system names (planned ones too), the names of the confirmed, planned and not
         found modules (with or without a repo), and all repo names."""
-        repos = await self._store.repos()
-        modules = [
-            *await self._store.modules([r.id for r in repos]),
-            *await self._store.plan_rows(),
-        ]
+        systems, modules = await self.registered_rows()
         return Registered(
-            systems=frozenset(s.name for s in await self._store.systems()),
-            modules=frozenset(m.name for m in modules if m.state in _NAMED),
-            repos=frozenset(r.name for r in repos),
+            systems=frozenset(s.name for s in systems),
+            modules=frozenset(m.name for m in modules),
+            repos=frozenset(r.name for r in await self._store.repos()),
         )

@@ -61,20 +61,22 @@ class WaitingDecisions:
         """Each open `promote` item whose decision came from a document, oldest request first."""
         queued = await self._queued()
         found = {d.decision_id: d for d in await self._binnacle.get_many(queued)}
-        ordered = [d for i in queued if (d := found.get(i)) and _document(d)]
-        ids = [d.decision_id for d in ordered]
+        ordered = [
+            (d, document)
+            for i in queued
+            if (d := found.get(i)) and (document := _document(d)) is not None
+        ]
+        ids = [d.decision_id for d, _ in ordered]
         rows = await self._proposals.decision_proposals_of(ids)
         domains = await self._domains.targets(ids)
         views = {r.proposal for r in rows.values()}
-        proposed = await self._catalog.entries(i for p in views for i in (*p.systems, *p.modules))
+        catalog = {e.id: e for e in await self._catalog.all()}
         named = await self._binnacle.get_many([p.target for p in views if p.target is not None])
-        targets = {t.decision_id: t for t in await self._relation_targets(named)}
+        targets = {t.decision_id: t for t in _relation_targets(named, catalog)}
         out: list[WaitingDecision] = []
-        for d in ordered:
+        for d, document in ordered:
             domain, proposed_domain, is_open = domain_view(d.domain, domains.get(d.decision_id))
             row = rows.get(d.decision_id)
-            document = _document(d)
-            assert document is not None
             out.append(
                 WaitingDecision(
                     decision_id=d.decision_id,
@@ -86,7 +88,7 @@ class WaitingDecisions:
                     domain=domain,
                     proposed_domain=proposed_domain,
                     domain_open=is_open,
-                    proposal=None if row is None else _view(row.proposal, proposed, targets),
+                    proposal=None if row is None else _view(row.proposal, catalog, targets),
                 )
             )
         return out
@@ -100,24 +102,24 @@ class WaitingDecisions:
         document = _document(found[0])
         scope = None if document is None else await self._scopes.of(document)
         promoted = await self._sweep.promoted_for(frozenset() if scope is None else scope.ids())
-        return await self._relation_targets(promoted)
+        return _relation_targets(promoted, {e.id: e for e in await self._catalog.all()})
 
-    async def _relation_targets(self, decisions: Sequence[Decision]) -> list[RelationTarget]:
-        entries = await self._catalog.entries(
-            UUID(r.identifier) for d in decisions for r in _subjects(d)
+
+def _relation_targets(
+    decisions: Sequence[Decision], entries: dict[UUID, ScopeEntry]
+) -> list[RelationTarget]:
+    return [
+        RelationTarget(
+            decision_id=d.decision_id,
+            outcome=d.outcome,
+            scenario=d.scenario,
+            domain=d.domain,
+            applies=tuple(
+                e for r in _subjects(d) if (e := entries.get(UUID(r.identifier))) is not None
+            ),
         )
-        return [
-            RelationTarget(
-                decision_id=d.decision_id,
-                outcome=d.outcome,
-                scenario=d.scenario,
-                domain=d.domain,
-                applies=tuple(
-                    e for r in _subjects(d) if (e := entries.get(UUID(r.identifier))) is not None
-                ),
-            )
-            for d in decisions
-        ]
+        for d in decisions
+    ]
 
 
 def _subjects(d: Decision) -> list[Ref]:

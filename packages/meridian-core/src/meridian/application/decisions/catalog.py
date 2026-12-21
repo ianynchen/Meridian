@@ -22,4 +22,6 @@ class ScopeCatalog:
     async def entries(self, ids: Iterable[UUID]) -> dict[UUID, ScopeEntry]:
         """The entry of each id; an id with no row is absent."""
         wanted = set(ids)
+        if not wanted:
+            return {}
         return {e.id: e for e in await self.all() if e.id in wanted}
