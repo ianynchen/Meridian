@@ -93,7 +93,7 @@ def test_check_systems_against_the_repo_names_of_the_system() -> None:
     )
     findings = check_systems(D, content, ["api", "orders"])
     assert messages(findings) == [
-        ("repo-unknown", "Store: no repo named store in Shop; add it to the system or mark it new"),
+        ("repo-unknown", "Store: no repo named store in Systems: add it in Systems or mark it new"),
         ("repo-exists", "Web: orders exists in Shop; mark it existing"),
     ]
     assert [(f.section, f.item) for f in findings] == [

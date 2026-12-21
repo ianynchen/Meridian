@@ -89,7 +89,7 @@ async def test_a_red_test_on_main_stops_the_run_and_a_repaired_one_lets_it_start
     found = await systems.system_named("Shop")
     assert found is not None
     for repo in found[1]:
-        await systems.confirm_check(found[0].id, repo.id, CHECK, False)
+        await systems.confirm_check(repo.id, CHECK, False)
     for name in ("api", "store", "web"):
         push(
             remotes / f"{name}.git", 1000

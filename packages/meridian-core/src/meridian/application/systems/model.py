@@ -1,11 +1,18 @@
 """The Systems model: what Meridian knows of Sextant and the scanned repositories."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
+from uuid import UUID
 
-from meridian.application.ports import RepoRow, ScanRow
+from meridian.application.ports import (
+    ModuleKind,
+    ModuleRow,
+    ModuleState,
+    ScannedModule,
+    ScanRow,
+)
 
 
 @dataclass(frozen=True)
@@ -53,15 +60,52 @@ def check_repo_name(name: str) -> str:
     return name
 
 
-def systems_text(systems: Sequence[tuple[str, Sequence[RepoRow]]]) -> str:
-    """The Systems list that a run on a TDD gets: one line for each system, its name and each
-    repo as `<name> (<url>)` (MERIDIAN-144)."""
-    if not systems:
+def check_module_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise ValueError("A module needs a name")
+    if len(name.splitlines()) != 1:
+        raise ValueError("A module name is one line")
+    if len(name) > 80:
+        raise ValueError("A module name is at most 80 characters")
+    return name
+
+
+def check_module_kind(kind: str | None) -> None:
+    if kind not in ("service", "library"):
+        raise ValueError("A module is a service or a library")
+
+
+def check_module_path(path: str) -> str:
+    """A path in the repo, '' for the repo itself, in one form: no leading `./`, no trailing
+    `/`; no leading `/`, `\\`, drive prefix or `..` part, one line."""
+    path = path.strip()
+    if (
+        path.startswith(("/", "\\"))
+        or "\\" in path
+        or re.match(r"[A-Za-z]:", path)
+        or ".." in path.split("/")
+        or len(path.splitlines()) > 1
+    ):
+        raise ValueError("A path stays inside the repo")
+    path = path.removeprefix("./").rstrip("/")
+    return "" if path == "." else path
+
+
+def systems_text(
+    systems: Sequence[tuple[str, Sequence[str]]], repos: Sequence[tuple[str, str]]
+) -> str:
+    """The Systems list that a run on a TDD gets (MERIDIAN-144, MERIDIAN-219): each system with
+    its member texts, then each repo as `<name> (<url>)`."""
+    if not systems and not repos:
         return "No systems in Meridian yet: propose a system name and new repos"
-    return "\n".join(
-        f"{name}: " + (", ".join(f"{r.name} ({r.url})" for r in repos) or "no repos")
-        for name, repos in systems
-    )
+    lines = ["Systems:"]
+    lines += [f"{name}: " + (", ".join(members) or "no modules") for name, members in systems]
+    if not systems:
+        lines.append("No systems in Meridian yet: propose a system name")
+    lines.append("Repos:")
+    lines += [f"{name} ({url})" for name, url in repos]
+    return "\n".join(lines)
 
 
 def check_branch(branch: str) -> str:
@@ -119,8 +163,63 @@ def need_scan(
         return Need(f"the last scan failed: {last.error}")
     if last_ok is None:
         return None  # a first scan is queued or running
+    if not last_ok.facts:
+        return Need("the last scan kept no module facts")
     if main_now is not None and last_ok.commit is not None and main_now != last_ok.commit:
         return Need(f"main moved from {short(last_ok.commit)} to {short(main_now)}")
     if version_now is not None and last_ok.sextant_version not in (None, version_now):
         return Need(f"Sextant {last_ok.sextant_version} → {version_now}")
     return None
+
+
+def scan_kind(inbound: Mapping[str, int]) -> ModuleKind:
+    """A module with at least one inbound endpoint is a service."""
+    return "service" if any(count > 0 for count in inbound.values()) else "library"
+
+
+@dataclass(frozen=True)
+class ModuleChanges:
+    # the stored row, its facts, its new state
+    update: tuple[tuple[UUID, ScannedModule, ModuleState], ...]
+    insert: tuple[ScannedModule, ...]  # new rows, state "proposed"
+    not_found: tuple[UUID, ...]  # confirmed rows that the scan did not return
+    delete: tuple[UUID, ...]  # proposed rows that the scan did not return
+    # the system note of a stored proposed row (0048's note of the repo's old system), for the
+    # inserted rows
+    proposed_system_id: UUID | None = None
+
+
+def merge_modules(stored: Sequence[ModuleRow], scanned: Sequence[ScannedModule]) -> ModuleChanges:
+    """How a scan meets a repo's stored modules. A scanned module matches the stored row of its
+    key; a stored row with no key (added by hand, or a repo 0048 found unscanned) matches by
+    path. A matched `not_found` row comes back `confirmed`; other states stay. An unmatched row:
+    `proposed` is deleted; a keyed `confirmed` one becomes `not_found`; the rest stay (a module
+    added by hand is never `not_found`). The inserted rows take the system note of any stored
+    `proposed` row of the repo (0048 noted the repo's old system on each)."""
+    by_key = {m.key: m for m in stored if m.key is not None}
+    by_path = {m.path: m for m in stored if m.key is None}
+    update: list[tuple[UUID, ScannedModule, ModuleState]] = []
+    insert: list[ScannedModule] = []
+    matched: set[UUID] = set()
+    for found in scanned:
+        row = by_key.get(found.key) or by_path.pop(found.path, None)
+        if row is None:
+            insert.append(found)
+            continue
+        matched.add(row.id)
+        update.append((row.id, found, "confirmed" if row.state == "not_found" else row.state))
+    left = [m for m in stored if m.id not in matched]
+    return ModuleChanges(
+        tuple(update),
+        tuple(insert),
+        tuple(m.id for m in left if m.key is not None and m.state == "confirmed"),
+        tuple(m.id for m in left if m.state == "proposed"),
+        next(
+            (
+                m.proposed_system_id
+                for m in stored
+                if m.state == "proposed" and m.proposed_system_id
+            ),
+            None,
+        ),
+    )

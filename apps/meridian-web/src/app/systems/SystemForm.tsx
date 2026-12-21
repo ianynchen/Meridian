@@ -13,12 +13,14 @@ export type Field = {
   code?: boolean;
   /** A check box, with its label after it: "on" when it is ticked, else empty. */
   check?: boolean;
+  /** A select of these choices; `value` is the one chosen at open. */
+  options?: { value: string; label: string }[];
   /** The value an empty field takes, from the values typed so far; shown as its placeholder. */
   proposed?: (values: Record<string, string>) => string;
 };
 
-/** A form in the page, in the Settings form rows: a system's name and issues link, or a
- * repo's URL, name, branch and issues link, or its check command. The fields go back as
+/** A form in the page, in the Settings form rows: a system's name and issues link, a
+ * repo's URL, name, branch and issues link, its check command, or a module's fields. The fields go back as
  * text, as typed; an empty field with a proposed value goes back as that value. `children`
  * are read-only rows after the fields. */
 export function SystemForm({
@@ -41,13 +43,21 @@ export function SystemForm({
   children?: React.ReactNode;
 }) {
   const id = useId();
-  const first = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  useEffect(() => first.current?.focus(), []);
+  const form = useRef<HTMLFormElement>(null);
+  // the first control takes the focus: a field, or a check box in `children`
+  useEffect(
+    () =>
+      form.current
+        ?.querySelector<HTMLElement>("input, select, textarea")
+        ?.focus(),
+    [],
+  );
   const [typed, setTyped] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.map((f) => [f.name, f.value])),
   );
   return (
     <form
+      ref={form}
       className="settings sys-form"
       aria-labelledby={`${id}-h`}
       onInput={(e) => {
@@ -72,9 +82,8 @@ export function SystemForm({
     >
       <h3 id={`${id}-h`}>{title}</h3>
       <div className="rows">
-        {fields.map((f, i) => {
+        {fields.map((f) => {
           const control = {
-            ref: i === 0 ? first : undefined,
             id: `${id}-${f.name}`,
             name: f.name,
             defaultValue: f.value,
@@ -97,7 +106,15 @@ export function SystemForm({
               <label className="row-label" htmlFor={`${id}-${f.name}`}>
                 {f.label}
               </label>
-              {f.code ? (
+              {f.options ? (
+                <select {...control}>
+                  {f.options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              ) : f.code ? (
                 <textarea
                   {...control}
                   rows={3}

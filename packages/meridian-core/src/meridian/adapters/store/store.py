@@ -39,6 +39,9 @@ from meridian.application.ports import (
     EvidenceCheck,
     Json,
     LiveProposal,
+    ModuleKind,
+    ModuleRow,
+    ModuleState,
     NameTaken,
     NewDocument,
     NewProposal,
@@ -63,6 +66,7 @@ from meridian.application.ports import (
     RunInProgress,
     RunRow,
     ScanActive,
+    ScannedModule,
     ScanRow,
     StaleBase,
     StaleRevision,
@@ -79,6 +83,7 @@ from meridian.application.ports import (
     items_snapshot,
 )
 from meridian.application.request_cache import cached_read, forget_reads
+from meridian.application.systems.model import merge_modules, scan_kind
 from meridian.domain.docmodel import type_name
 
 type Conn = psycopg.AsyncConnection[DictRow]
@@ -170,7 +175,7 @@ def _due_fix(run: str) -> str:
         f"({run}.state = 'pr_open' AND {run}.pr_number IS NOT NULL"
         f" AND {run}.verdict = 'has_issues' AND {run}.verdict_sha = {run}.head_sha"
         f" AND ({run}.asked OR {run}.rounds_post < {CAP} AND {_due_finding(run)}"
-        f" OR NOT {_due_finding(run)} AND EXISTS (SELECT 1 FROM {{s}}.system_repo"
+        f" OR NOT {_due_finding(run)} AND EXISTS (SELECT 1 FROM {{s}}.repo"
         f" WHERE id = {run}.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
         f" FROM {{s}}.dev_event WHERE run_id = {run}.id AND sha = {run}.head_sha AND (kind = 'gate'"
         " OR kind = 'failed' AND detail->>'round' IS NULL"
@@ -1926,15 +1931,6 @@ class MeridianStore:
 
     async def delete_system(self, system_id: UUID) -> None:
         async with self._tx() as conn:
-            cur = await conn.execute(
-                self._q(
-                    "SELECT 1 FROM {s}.repo_scan JOIN {s}.system_repo r ON r.id = repo_id"
-                    " WHERE r.system_id = %s AND state IN ('queued', 'running') LIMIT 1"
-                ),
-                (system_id,),
-            )
-            if await cur.fetchone() is not None:
-                raise ScanActive(str(system_id))
             await conn.execute(self._q("DELETE FROM {s}.system WHERE id = %s"), (system_id,))
 
     @cached_read
@@ -1955,32 +1951,43 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else SystemRow(**found)
 
-    async def add_repo(
-        self, system_id: UUID, url: str, branch: str, issues_url: str | None, name: str
-    ) -> RepoRow:
+    async def _url_taken(self, conn: Conn, url: str, own: UUID | None = None) -> None:
+        """`NameTaken` when another repo has `url` and the repo `own` does not have it already:
+        no index holds a URL unique, since the migration of 0048 can keep two rows of one URL."""
+        cur = await conn.execute(
+            self._q(
+                "SELECT 1 FROM {s}.repo WHERE url = %s AND id IS DISTINCT FROM %s"
+                " AND NOT EXISTS (SELECT 1 FROM {s}.repo WHERE id = %s AND url = %s)"
+            ),
+            (url, own, own, url),
+        )
+        if await cur.fetchone() is not None:
+            raise NameTaken(url)
+
+    async def add_repo(self, url: str, branch: str, issues_url: str | None, name: str) -> RepoRow:
         async with self._tx() as conn:
+            await self._url_taken(conn, url)
             try:
                 cur = await conn.execute(
                     self._q(
-                        "INSERT INTO {s}.system_repo (id, system_id, url, branch, issues_url,"
-                        " name, position) SELECT %s, %s, %s, %s, %s, %s,"
-                        " coalesce(max(position) + 1, 0)"
-                        " FROM {s}.system_repo WHERE system_id = %s RETURNING " + _REPO_COLS
+                        "INSERT INTO {s}.repo (id, url, branch, issues_url, name)"
+                        " VALUES (%s, %s, %s, %s, %s) RETURNING " + _REPO_COLS
                     ),
-                    (uuid4(), system_id, url, branch, issues_url, name, system_id),
+                    (uuid4(), url, branch, issues_url, name),
                 )
             except psycopg.errors.UniqueViolation as exc:
-                raise NameTaken(url) from exc
+                raise NameTaken(name) from exc
             return RepoRow(**await _one(cur))
 
     async def update_repo(
         self, repo_id: UUID, url: str, branch: str, issues_url: str | None, name: str
     ) -> RepoRow:
         async with self._tx() as conn:
+            await self._url_taken(conn, url, repo_id)
             try:
                 cur = await conn.execute(
                     self._q(
-                        "UPDATE {s}.system_repo SET url = %s, branch = %s, issues_url = %s, name = %s,"
+                        "UPDATE {s}.repo SET url = %s, branch = %s, issues_url = %s, name = %s,"
                         # the check fields belong to the old URL: the right side sees the old row
                         " check_command = CASE WHEN url = %s THEN check_command END,"
                         " check_proposed = CASE WHEN url = %s THEN check_proposed END,"
@@ -1991,7 +1998,7 @@ class MeridianStore:
                     (url, branch, issues_url, name, url, url, url, url, repo_id),
                 )
             except psycopg.errors.UniqueViolation as exc:
-                raise NameTaken(url) from exc
+                raise NameTaken(name) from exc
             if (found := await cur.fetchone()) is None:
                 raise LookupError(f"no repo {repo_id}")
             return RepoRow(**found)
@@ -1999,9 +2006,7 @@ class MeridianStore:
     async def propose_check(self, repo_id: UUID, url: str, proposed: dict[str, object]) -> None:
         async with self._tx() as conn:
             await conn.execute(
-                self._q(
-                    "UPDATE {s}.system_repo SET check_proposed = %s WHERE id = %s AND url = %s"
-                ),
+                self._q("UPDATE {s}.repo SET check_proposed = %s WHERE id = %s AND url = %s"),
                 (_json(proposed), repo_id, url),
             )
 
@@ -2009,7 +2014,7 @@ class MeridianStore:
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
-                    "UPDATE {s}.system_repo SET check_command = %s, has_ci = %s,"
+                    "UPDATE {s}.repo SET check_command = %s, has_ci = %s,"
                     " check_confirmed_at = now() WHERE id = %s RETURNING " + _REPO_COLS
                 ),
                 (command, has_ci, repo_id),
@@ -2018,8 +2023,19 @@ class MeridianStore:
                 raise LookupError(f"no repo {repo_id}")
             return RepoRow(**found)
 
-    async def remove_repo(self, repo_id: UUID) -> None:
+    async def remove_repo(self, repo_id: UUID) -> list[str]:
         async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT DISTINCT s.name FROM {s}.system_module sm"
+                    " JOIN {s}.module m ON m.id = sm.module_id"
+                    " JOIN {s}.system s ON s.id = sm.system_id"
+                    " WHERE m.repo_id = %s ORDER BY s.name"
+                ),
+                (repo_id,),
+            )
+            if names := [r["name"] for r in await cur.fetchall()]:
+                return names
             cur = await conn.execute(
                 self._q(
                     "SELECT 1 FROM {s}.repo_scan WHERE repo_id = %s"
@@ -2029,19 +2045,224 @@ class MeridianStore:
             )
             if await cur.fetchone() is not None:
                 raise ScanActive(str(repo_id))
-            await conn.execute(self._q("DELETE FROM {s}.system_repo WHERE id = %s"), (repo_id,))
+            await conn.execute(self._q("DELETE FROM {s}.repo WHERE id = %s"), (repo_id,))
+            return []
 
     @cached_read
-    async def repos(self, system_id: UUID) -> list[RepoRow]:
+    async def repos(self) -> list[RepoRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q("SELECT " + _REPO_COLS + " FROM {s}.repo ORDER BY name")
+            )
+            return [RepoRow(**r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def repo(self, repo_id: UUID) -> RepoRow | None:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q("SELECT " + _REPO_COLS + " FROM {s}.repo WHERE id = %s"), (repo_id,)
+            )
+            found = await cur.fetchone()
+            return None if found is None else RepoRow(**found)
+
+    @cached_read
+    async def modules(self, repo_ids: list[UUID]) -> list[ModuleRow]:
         async with self._read() as conn:
             cur = await conn.execute(
                 self._q(
-                    "SELECT " + _REPO_COLS + " FROM {s}.system_repo WHERE system_id = %s"
-                    " ORDER BY position"
+                    "SELECT " + _MODULE_COLS + " FROM {s}.module"
+                    " WHERE repo_id = ANY(%s) ORDER BY repo_id, name"
+                ),
+                (repo_ids,),
+            )
+            return [ModuleRow(**r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def systems_of_modules(self, module_ids: list[UUID]) -> dict[UUID, list[SystemRow]]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT m.module_id, "
+                    + ", ".join(f"s.{c}" for c in _SYSTEM_FIELDS)
+                    + " FROM {s}.system_module m JOIN {s}.system s ON s.id = m.system_id"
+                    " WHERE m.module_id = ANY(%s) ORDER BY s.name"
+                ),
+                (module_ids,),
+            )
+            found: dict[UUID, list[SystemRow]] = {m: [] for m in module_ids}
+            for r in await cur.fetchall():
+                found[r["module_id"]].append(SystemRow(**{c: r[c] for c in _SYSTEM_FIELDS}))
+            return found
+
+    @cached_read
+    async def members(self, system_id: UUID) -> list[UUID]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT m.id FROM {s}.system_module sm JOIN {s}.module m ON m.id = sm.module_id"
+                    " WHERE sm.system_id = %s ORDER BY m.name"
                 ),
                 (system_id,),
             )
-            return [RepoRow(**r) for r in await cur.fetchall()]
+            return [r["id"] for r in await cur.fetchall()]
+
+    @cached_read
+    async def module(self, module_id: UUID) -> ModuleRow | None:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q("SELECT " + _MODULE_COLS + " FROM {s}.module WHERE id = %s"), (module_id,)
+            )
+            found = await cur.fetchone()
+            return None if found is None else ModuleRow(**found)
+
+    async def _locked_module(self, conn: Conn, module_id: UUID) -> ModuleRow:
+        """The module, locked until the transaction ends: two acts on it run one at a time."""
+        cur = await conn.execute(
+            self._q("SELECT " + _MODULE_COLS + " FROM {s}.module WHERE id = %s FOR UPDATE"),
+            (module_id,),
+        )
+        if (found := await cur.fetchone()) is None:
+            raise LookupError(f"No module {module_id}")
+        return ModuleRow(**found)
+
+    async def _set_module(
+        self, conn: Conn, module_id: UUID, assign: str, params: tuple[object, ...], name: str
+    ) -> ModuleRow:
+        try:
+            cur = await conn.execute(
+                self._q(
+                    f"UPDATE {{s}}.module SET {assign} WHERE id = %s RETURNING " + _MODULE_COLS
+                ),
+                (*params, module_id),
+            )
+        except psycopg.errors.UniqueViolation as exc:
+            raise NameTaken(name) from exc
+        return ModuleRow(**await _one(cur))
+
+    async def insert_module(
+        self, repo_id: UUID, name: str, path: str, kind: ModuleKind
+    ) -> ModuleRow:
+        async with self._tx() as conn:
+            try:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.module (id, repo_id, name, path, kind, kind_source, state)"
+                        " VALUES (%s, %s, %s, %s, %s, 'person', 'confirmed') RETURNING "
+                        + _MODULE_COLS
+                    ),
+                    (uuid4(), repo_id, name, path, kind),
+                )
+            except psycopg.errors.UniqueViolation as exc:
+                raise NameTaken(name) from exc
+            return ModuleRow(**await _one(cur))
+
+    async def update_module(
+        self,
+        module_id: UUID,
+        *,
+        name: str,
+        kind: ModuleKind | None,
+        kind_source: Literal["scan", "person"] | None,
+        state: ModuleState,
+        was: ModuleState,
+    ) -> ModuleRow:
+        async with self._tx() as conn:
+            if (await self._locked_module(conn, module_id)).state != was:
+                raise ValueError("The module changed meanwhile: read the page again")
+            return await self._set_module(
+                conn,
+                module_id,
+                "name = %s, kind = %s, kind_source = %s, state = %s",
+                (name, kind, kind_source, state),
+                name,
+            )
+
+    async def confirm_module(self, module_id: UUID, name: str | None) -> ModuleRow:
+        async with self._tx() as conn:
+            module = await self._locked_module(conn, module_id)
+            if module.state != "proposed":
+                raise ValueError("Only a proposed module can be confirmed")
+            row = await self._set_module(
+                conn,
+                module_id,
+                "name = %s, state = 'confirmed', proposed_system_id = NULL",
+                (name or module.name,),
+                name or module.name,
+            )
+            if module.proposed_system_id is not None:  # a deleted system set it to NULL
+                await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.system_module (system_id, module_id) VALUES (%s, %s)"
+                        " ON CONFLICT DO NOTHING"
+                    ),
+                    (module.proposed_system_id, module_id),
+                )
+            return row
+
+    async def link_module(self, module_id: UUID, to_module_id: UUID) -> ModuleRow:
+        async with self._tx() as conn:
+            module = await self._locked_module(conn, module_id)
+            found = await self._locked_module(conn, to_module_id)
+            if module.state != "not_found":
+                raise ValueError("Only a module not found in the last scan can be linked")
+            if found.state != "proposed" or found.repo_id != module.repo_id:
+                raise ValueError("Link it to a proposed module of the same repo")
+            await conn.execute(
+                self._q("UPDATE {s}.repo_document SET module_id = %s WHERE module_id = %s"),
+                (module_id, to_module_id),
+            )
+            # first: the key is unique in the repo
+            await conn.execute(self._q("DELETE FROM {s}.module WHERE id = %s"), (to_module_id,))
+            return await self._set_module(
+                conn,
+                module_id,
+                "key = %s, path = %s, inbound = %s, scan_kind = %s, seen_at = %s,"
+                " state = 'confirmed',"
+                " kind = CASE WHEN kind_source = 'person' THEN kind ELSE %s END,"
+                " kind_source = CASE WHEN kind_source = 'person' THEN 'person' ELSE 'scan' END",
+                (
+                    found.key, found.path, _json(found.inbound), found.scan_kind, found.seen_at,
+                    found.scan_kind,
+                ),
+                module.name,
+            )  # fmt: skip
+
+    async def retire_module(self, module_id: UUID) -> None:
+        async with self._tx() as conn:
+            if (await self._locked_module(conn, module_id)).state not in ("confirmed", "not_found"):
+                raise ValueError("Only a confirmed or not found module can be retired")
+            await conn.execute(
+                self._q("UPDATE {s}.module SET state = 'retired' WHERE id = %s"), (module_id,)
+            )
+            await conn.execute(
+                self._q("DELETE FROM {s}.system_module WHERE module_id = %s"), (module_id,)
+            )
+
+    async def add_members(self, system_id: UUID, module_ids: list[UUID]) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.system WHERE id = %s FOR SHARE"), (system_id,)
+            )
+            if await cur.fetchone() is None:
+                raise LookupError(f"No system {system_id}")
+            for module_id in sorted(set(module_ids)):  # one lock order: no deadlock
+                module = await self._locked_module(conn, module_id)
+                if module.state not in ("confirmed", "not_found"):
+                    raise ValueError(f"Confirm {module.name} first")
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.system_module (system_id, module_id)"
+                    " SELECT %s, unnest(%s::uuid[]) ON CONFLICT DO NOTHING"
+                ),
+                (system_id, module_ids),
+            )
+
+    async def remove_member(self, system_id: UUID, module_id: UUID) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q("DELETE FROM {s}.system_module WHERE system_id = %s AND module_id = %s"),
+                (system_id, module_id),
+            )
 
     async def queue_scans(
         self, repo_ids: list[UUID], sextant_version: str | None = None
@@ -2095,34 +2316,82 @@ class MeridianStore:
         scan_id: UUID,
         commit: str,
         sextant_version: str,
-        modules: int,
         enrich: dict[str, object] | None,
         install_error: str | None,
-        documents: list[tuple[str, str]],
+        modules: list[ScannedModule],
     ) -> None:
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
                     "UPDATE {s}.repo_scan SET state = 'succeeded', commit = %s,"
                     " sextant_version = %s, modules = %s, enrich = %s, install_error = %s,"
-                    " finished_at = now() WHERE id = %s AND state = 'running' RETURNING repo_id"
+                    " facts = true, finished_at = now()"
+                    " WHERE id = %s AND state = 'running' RETURNING repo_id"
                 ),
-                (commit, sextant_version, modules, _json(enrich), install_error, scan_id),
+                (commit, sextant_version, len(modules), _json(enrich), install_error, scan_id),
             )
             if (found := await cur.fetchone()) is None:
                 raise ValueError(f"scan {scan_id} is not running")
             repo_id = found["repo_id"]
+            cur = await conn.execute(
+                self._q(
+                    "SELECT " + _MODULE_COLS + " FROM {s}.module WHERE repo_id = %s FOR UPDATE"
+                ),
+                (repo_id,),
+            )
+            stored = [ModuleRow(**r) for r in await cur.fetchall()]
+            changes = merge_modules(stored, modules)
+            names = {m.id: m.name for m in stored}  # a document takes its module's stored name
+            await conn.execute(
+                self._q("DELETE FROM {s}.module WHERE id = ANY(%s)"), (list(changes.delete),)
+            )
+            await conn.execute(
+                self._q("UPDATE {s}.module SET state = 'not_found' WHERE id = ANY(%s)"),
+                (list(changes.not_found),),
+            )
+            module_ids: dict[str, UUID] = {}  # scanned key → stored row
+            for module_id, module, state in changes.update:
+                kind = scan_kind(module.inbound)
+                await conn.execute(
+                    self._q(
+                        "UPDATE {s}.module SET key = %s, inbound = %s, scan_kind = %s,"
+                        " seen_at = now(), state = %s,"
+                        " kind = CASE WHEN kind_source = 'person' THEN kind ELSE %s END,"
+                        " kind_source = CASE WHEN kind_source = 'person' THEN 'person'"
+                        " ELSE 'scan' END WHERE id = %s"
+                    ),
+                    (module.key, _json(module.inbound), kind, state, kind, module_id),
+                )
+                module_ids[module.key] = module_id
+            for module in changes.insert:
+                module_ids[module.key] = uuid4()
+                names[module_ids[module.key]] = module.name
+                kind = scan_kind(module.inbound)
+                await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.module (id, repo_id, name, key, path, kind, kind_source,"
+                        " scan_kind, inbound, state, proposed_system_id, seen_at) VALUES"
+                        " (%s, %s, %s, %s, %s, %s, 'scan', %s, %s, 'proposed', %s, now())"
+                    ),
+                    (
+                        module_ids[module.key], repo_id, module.name, module.key, module.path,
+                        kind, kind, _json(module.inbound), changes.proposed_system_id,
+                    ),
+                )  # fmt: skip
             await conn.execute(
                 self._q("DELETE FROM {s}.repo_document WHERE repo_id = %s"), (repo_id,)
             )
-            for position, (name, markdown) in enumerate(documents):
+            for position, module in enumerate(modules):
                 await conn.execute(
                     self._q(
-                        "INSERT INTO {s}.repo_document (id, repo_id, scan_id, name, markdown,"
-                        " position) VALUES (%s, %s, %s, %s, %s, %s)"
+                        "INSERT INTO {s}.repo_document (id, repo_id, scan_id, module_id, name,"
+                        " markdown, position) VALUES (%s, %s, %s, %s, %s, %s, %s)"
                     ),
-                    (uuid4(), repo_id, scan_id, name, markdown, position),
-                )
+                    (
+                        uuid4(), repo_id, scan_id, module_ids[module.key],
+                        names[module_ids[module.key]], module.markdown, position,
+                    ),
+                )  # fmt: skip
 
     async def fail_active_scans(self, error: str) -> int:
         async with self._tx() as conn:
@@ -2182,7 +2451,7 @@ class MeridianStore:
             cur = await conn.execute(
                 self._q(
                     "SELECT d.id, d.repo_id, d.scan_id, d.name, octet_length(d.markdown) AS size,"
-                    " d.position, d.markdown, s.commit, s.sextant_version, s.finished_at"
+                    " d.position, d.module_id, d.markdown, s.commit, s.sextant_version, s.finished_at"
                     " FROM {s}.repo_document d JOIN {s}.repo_scan s ON s.id = d.scan_id"
                     " WHERE d.id = %s"
                 ),
@@ -2284,14 +2553,18 @@ _TICKET_COLS = (
     "tdd_id, plan_id, work_order, target, dedupe_key, tracker_host, external_id, number, url,"
     " state, error, plan_revision_id, made_at, removed_noted_at, blocked_by_done, left_open"
 )
-_SYSTEM_COLS = "id, name, issues_url, created_at"
+_SYSTEM_FIELDS = ("id", "name", "issues_url", "created_at")
+_SYSTEM_COLS = ", ".join(_SYSTEM_FIELDS)
 _REPO_COLS = (
-    "id, system_id, name, url, branch, issues_url, position,"
-    " check_command, check_proposed, has_ci, check_confirmed_at"
+    "id, name, url, branch, issues_url, check_command, check_proposed, has_ci, check_confirmed_at"
+)
+_MODULE_COLS = (
+    "id, repo_id, name, key, path, kind, kind_source, scan_kind, inbound, state,"
+    " proposed_system_id, seen_at"
 )
 _SCAN_COLS = (
     "id, repo_id, state, commit, sextant_version, started_at, finished_at, error, modules,"
-    " enrich, install_error"
+    " enrich, install_error, facts"
 )
-_DOC_FIELDS = ("id", "repo_id", "scan_id", "name", "size", "position")
-_DOC_COLS = "id, repo_id, scan_id, name, octet_length(markdown) AS size, position"
+_DOC_FIELDS = ("id", "repo_id", "scan_id", "name", "size", "position", "module_id")
+_DOC_COLS = "id, repo_id, scan_id, name, octet_length(markdown) AS size, position, module_id"

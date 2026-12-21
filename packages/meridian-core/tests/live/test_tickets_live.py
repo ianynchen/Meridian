@@ -159,7 +159,7 @@ async def shop(systems: SystemsService, setup: Setup) -> UUID:
     shop = await systems.create_system("Shop", setup.links["PLANE"])
     for name, link in (("api", "GITHUB_API"), ("store", None), ("web", "GITHUB_WEB")):
         await systems.add_repo(
-            shop.id, f"git@github.com:acme/{name}.git", "main", setup.links[link] if link else None
+            f"git@github.com:acme/{name}.git", "main", setup.links[link] if link else None
         )
     return shop.id
 
@@ -244,10 +244,8 @@ async def test_make_tickets_against_real_trackers(
             # of W1 and W1B: GitHub's native blocked-by call runs. IWO (Plane) waits for the
             # new W2 across trackers: a text link.
             for name in ("web", "store"):
-                repo = next(r for r in await meridian_store.repos(shop) if r.name == name)
-                await systems.update_repo(
-                    shop, repo.id, repo.url, repo.branch, setup.links["GITHUB_API"]
-                )
+                repo = next(r for r in await meridian_store.repos() if r.name == name)
+                await systems.update_repo(repo.id, repo.url, repo.branch, setup.links["GITHUB_API"])
             old = {W3: url[W3], W2: url[W2]}
             moved = await press(tickets, queued.tdd)
             new = {t.work_order: t for t in moved.tickets if t.work_order in old}

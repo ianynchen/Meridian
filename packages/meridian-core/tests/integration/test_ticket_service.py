@@ -170,7 +170,7 @@ async def shop(systems: SystemsService) -> UUID:
     shop = await systems.create_system("Shop", PLANE)
     for name, issues in (("api", True), ("store", False), ("web", True)):
         await systems.add_repo(
-            shop.id, f"git@github.com:acme/{name}.git", "main",
+            f"git@github.com:acme/{name}.git", "main",
             f"https://github.com/acme/{name}/issues" if issues else None,
         )  # fmt: skip
     return shop.id
@@ -226,8 +226,8 @@ async def drop(service: AuthoringService, store: MeridianStore, plan_id: UUID, w
 def test_each_skip_reason() -> None:
     system = SystemRow(uuid4(), "Shop", None, datetime.now(UTC))
     repos = [
-        RepoRow(uuid4(), system.id, "api", "git@github.com:acme/api.git", "main", None, 0),
-        RepoRow(uuid4(), system.id, "web", "git@x:web.git", "main", "https://gitlab.com/a/web", 1),
+        RepoRow(uuid4(), "api", "git@github.com:acme/api.git", "main", None),
+        RepoRow(uuid4(), "web", "git@x:web.git", "main", "https://gitlab.com/a/web"),
     ]
 
     def target(
@@ -243,7 +243,9 @@ def test_each_skip_reason() -> None:
 
     assert target(system_name=None) == "the TDD names no system"
     assert target(repo=None) == "Api names no repo"
-    assert target(repo="stock", repo_op="new") == "the repo stock of Api is new and not yet in Shop"
+    assert (
+        target(repo="stock", repo_op="new") == "the repo stock of Api is new and not yet in Systems"
+    )
     assert target() == "no issues link for api"
     assert target(component="integration") == "no issues link for Shop"
     assert target(repo="web") == "no tracker for gitlab.com in meridian.toml"
@@ -581,9 +583,9 @@ async def test_a_moved_work_order(
     old = urls(await press(tickets, queued.tdd))[W3]
     assert old is not None
     hub.status[old] = status
-    web = next(r for r in await meridian_store.repos(shop) if r.name == "web")
+    web = next(r for r in await meridian_store.repos() if r.name == "web")
     await systems.update_repo(
-        shop, web.id, web.url, web.branch, "https://github.com/acme/shop-web/issues"
+        web.id, web.url, web.branch, "https://github.com/acme/shop-web/issues"
     )
     hub.calls.clear()
     view = await press(tickets, queued.tdd)
@@ -611,9 +613,9 @@ async def test_a_work_order_moved_back_gets_a_new_ticket(
 ) -> None:
     """A to B to A: the old ticket at A was closed, so A gets a new one; B's ticket moves."""
     first = urls(await press(tickets, queued.tdd))[W3]
-    web = next(r for r in await meridian_store.repos(shop) if r.name == "web")
+    web = next(r for r in await meridian_store.repos() if r.name == "web")
     for issues in ("https://github.com/acme/shop-web/issues", web.issues_url):
-        await systems.update_repo(shop, web.id, web.url, web.branch, issues)
+        await systems.update_repo(web.id, web.url, web.branch, issues)
         hub.calls.clear()
         view = await press(tickets, queued.tdd)
     [w3] = [t for t in view.tickets if t.work_order == W3]

@@ -140,7 +140,7 @@ async def ready(
     found = await app.systems.system_named("Shop")
     assert found is not None
     for repo in found[1]:
-        await app.systems.confirm_check(found[0].id, repo.id, "make check", False)
+        await app.systems.confirm_check(repo.id, "make check", False)
     return tdd_id, ids
 
 

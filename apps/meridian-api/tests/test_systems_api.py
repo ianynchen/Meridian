@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -44,6 +45,15 @@ def bare_repo(tmp_path: Path) -> str:
     return bare.as_uri()
 
 
+def second_commit(tmp_path: Path) -> None:
+    """Move `main` of the repo that `bare_repo` made."""
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", str(tmp_path / "work")]
+    (tmp_path / "work" / "b.txt").write_text("b")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "second"], check=True)
+    subprocess.run([*git, "push", "-q", str(tmp_path / "remote.git"), "main"], check=True)
+
+
 @pytest.fixture
 async def systems(meridian_store: MeridianStore, tmp_path: Path) -> AsyncIterator[SystemsService]:
     made = SystemsService(meridian_store, SEXTANT, tmp_path / "scratch", 60)
@@ -67,7 +77,27 @@ async def new_system(http: httpx.AsyncClient, name: str = "core") -> str:
     return response.json()["id"]
 
 
-async def test_systems_and_repos_round_trip(http: httpx.AsyncClient) -> None:
+async def scanned(
+    http: httpx.AsyncClient,
+    systems: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+) -> tuple[str, str]:
+    """The URL and the id of a repo that a scan has read (file:// skips the API check)."""
+    url = bare_repo(tmp_path)
+    repo = await meridian_store.add_repo(url, "main", None, "r")
+    started = await http.post("/repos/scan")
+    assert (started.status_code, started.json()) == (202, {"queued": [url]}), started.text
+    await systems.wait_idle()
+    return url, str(repo.id)
+
+
+async def modules_of(http: httpx.AsyncClient) -> list[dict[str, Any]]:
+    (shown,) = (await http.get("/modules")).json()
+    return shown["modules"]
+
+
+async def test_systems_round_trip(http: httpx.AsyncClient) -> None:
     created = await http.post(
         "/systems", json={"name": " core ", "issues_url": "https://github.com/o/r/issues"}
     )
@@ -75,9 +105,20 @@ async def test_systems_and_repos_round_trip(http: httpx.AsyncClient) -> None:
     system = created.json()
     assert (system["name"], system["issues_url"]) == ("core", "https://github.com/o/r/issues")
 
-    repo = await http.post(
-        f"/systems/{system['id']}/repos", json={"url": "git@h:o/r.git", "branch": ""}
-    )
+    listed = (await http.get("/systems")).json()
+    assert [(s["system"]["name"], s["members"], s["tags"][0]["text"]) for s in listed] == [
+        ("core", [], "no modules")
+    ]
+    assert (await http.get(f"/systems/{system['id']}")).json()["members"] == []
+
+    renamed = await http.put(f"/systems/{system['id']}", json={"name": "edge", "issues_url": None})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "edge"
+    assert (await http.delete(f"/systems/{system['id']}")).status_code == 204
+    assert (await http.get("/systems")).json() == []
+
+
+async def test_repos_round_trip(http: httpx.AsyncClient) -> None:
+    repo = await http.post("/repos", json={"url": "git@h:o/r.git", "branch": ""})
     assert repo.status_code == 201, repo.text
     assert (repo.json()["url"], repo.json()["branch"], repo.json()["issues_url"]) == (
         "git@h:o/r.git",
@@ -85,36 +126,25 @@ async def test_systems_and_repos_round_trip(http: httpx.AsyncClient) -> None:
         None,
     )
     moved = await http.put(
-        f"/systems/{system['id']}/repos/{repo.json()['id']}",
+        f"/repos/{repo.json()['id']}",
         json={"url": "git@h:o/r.git", "branch": "dev", "issues_url": None},
     )
     assert moved.status_code == 200 and moved.json()["branch"] == "dev"
     assert (repo.json()["name"], moved.json()["name"]) == ("r", "r")  # the URL's last part
     named = await http.put(
-        f"/systems/{system['id']}/repos/{repo.json()['id']}",
-        json={"url": "git@h:o/r.git", "name": "orders"},
+        f"/repos/{repo.json()['id']}", json={"url": "git@h:o/r.git", "name": "orders"}
     )
     assert named.status_code == 200 and named.json()["name"] == "orders"
-    taken = await http.post(
-        f"/systems/{system['id']}/repos", json={"url": "git@h:o/q.git", "name": "orders"}
-    )
-    assert taken.status_code == 400, taken.text
 
-    listed = (await http.get("/systems")).json()
-    assert [(s["name"], [r["url"] for r in s["repos"]]) for s in listed] == [
-        ("core", ["git@h:o/r.git"])
-    ]
-    assert listed[0]["tags"] == [{"kind": "none", "text": "1 never scanned", "why": None}]
-    assert listed[0]["repos"][0]["last_scan"] is None
-    assert listed[0]["repos"][0]["name"] == "orders"
+    listed = (await http.get("/repos")).json()
+    assert [r["url"] for r in listed["repos"]] == ["git@h:o/r.git"]
+    assert listed["repos"][0]["name"] == "orders"
+    assert set(listed["repos"][0]["tag"]) == {"kind", "text", "why"}  # an unreachable host
+    assert listed["repos"][0]["last_ok"] is None and "system" not in listed["repos"][0]
+    assert (listed["sextant_version"], set(listed["scan_button"])) == ("9.9.9", {"on", "why"})
 
-    renamed = await http.put(f"/systems/{system['id']}", json={"name": "edge", "issues_url": None})
-    assert renamed.status_code == 200 and renamed.json()["name"] == "edge"
-
-    gone = await http.delete(f"/systems/{system['id']}/repos/{repo.json()['id']}")
-    assert gone.status_code == 204
-    assert (await http.delete(f"/systems/{system['id']}")).status_code == 204
-    assert (await http.get("/systems")).json() == []
+    assert (await http.delete(f"/repos/{repo.json()['id']}")).status_code == 204
+    assert (await http.get("/repos")).json()["repos"] == []
 
 
 @pytest.mark.parametrize(
@@ -138,41 +168,59 @@ async def test_systems_and_repos_round_trip(http: httpx.AsyncClient) -> None:
 async def test_a_bad_repo_is_400_with_its_text(
     http: httpx.AsyncClient, body: dict[str, str], detail: str
 ) -> None:
-    system = await new_system(http)
-    response = await http.post(f"/systems/{system}/repos", json=body)
+    response = await http.post("/repos", json=body)
     assert (response.status_code, response.json()) == (400, {"detail": detail})
 
 
 async def test_a_name_or_url_in_use_is_400(http: httpx.AsyncClient) -> None:
-    system = await new_system(http)
+    await new_system(http)
     taken = await http.post("/systems", json={"name": "core"})
     assert (taken.status_code, taken.json()) == (400, {"detail": "A system named core exists"})
-    await http.post(f"/systems/{system}/repos", json={"url": "git@h:o/r.git"})
-    again = await http.post(f"/systems/{system}/repos", json={"url": "git@h:o/r.git"})
+    await http.post("/repos", json={"url": "git@h:o/r.git"})
+    again = await http.post("/repos", json={"url": "git@h:o/r.git"})
     assert (again.status_code, again.json()) == (
         400,
-        {"detail": "The repo git@h:o/r.git is already in this system"},
+        {"detail": "The repo git@h:o/r.git is already in Systems"},
     )
 
 
 async def test_unknown_ids_are_404(http: httpx.AsyncClient) -> None:
-    no_system = {"detail": f"No system {NO_ID}"}
     for method, path, body in (
         ("GET", f"/systems/{NO_ID}", None),
         ("PUT", f"/systems/{NO_ID}", {"name": "x"}),
         ("DELETE", f"/systems/{NO_ID}", None),
-        ("POST", f"/systems/{NO_ID}/repos", {"url": "git@h:o/r.git"}),
-        ("POST", f"/systems/{NO_ID}/scan", None),
+        ("POST", f"/systems/{NO_ID}/modules", {"module_ids": []}),
+        ("DELETE", f"/systems/{NO_ID}/modules/{NO_ID}", None),
+        ("PUT", f"/repos/{NO_ID}", {"url": "git@h:o/r.git"}),
+        ("DELETE", f"/repos/{NO_ID}", None),
+        ("PUT", f"/repos/{NO_ID}/check", {"command": "make", "has_ci": False}),
+        ("GET", f"/repos/{NO_ID}/documents/{NO_ID}", None),
+        ("PUT", f"/modules/{NO_ID}", {"name": "x", "kind": None}),
+        ("POST", f"/modules/{NO_ID}/confirm", {}),
+        ("POST", f"/modules/{NO_ID}/ignore", None),
+        ("POST", f"/modules/{NO_ID}/retire", None),
+        ("POST", f"/modules/{NO_ID}/link", {"to": NO_ID}),
+        ("POST", "/modules", {"repo_id": NO_ID, "name": "x", "path": "", "kind": "service"}),
     ):
         response = await http.request(method, path, json=body)
-        assert (response.status_code, response.json()) == (404, no_system)
+        assert response.status_code == 404, (method, path, response.text)
+        kind = "repo" if path == "/modules" else path.split("/")[1].removesuffix("s")
+        assert response.json() == {"detail": f"No {kind} {NO_ID}"}, (method, path)
+
+
+async def test_the_old_repo_routes_under_a_system_are_gone(http: httpx.AsyncClient) -> None:
     system = await new_system(http)
-    for method, body in (("PUT", {"url": "git@h:o/r.git"}), ("DELETE", None)):
-        response = await http.request(method, f"/systems/{system}/repos/{NO_ID}", json=body)
-        assert (response.status_code, response.json()) == (404, {"detail": f"No repo {NO_ID}"})
-    repo = (await http.post(f"/systems/{system}/repos", json={"url": "git@h:o/r.git"})).json()
-    document = await http.get(f"/systems/{system}/repos/{repo['id']}/documents/{NO_ID}")
-    assert (document.status_code, document.json()) == (404, {"detail": f"No document {NO_ID}"})
+    repo = (await http.post("/repos", json={"url": "git@h:o/r.git"})).json()["id"]
+    for method, path in (
+        ("POST", f"/systems/{system}/repos"),
+        ("PUT", f"/systems/{system}/repos/{repo}"),
+        ("PUT", f"/systems/{system}/repos/{repo}/check"),
+        ("DELETE", f"/systems/{system}/repos/{repo}"),
+        ("POST", f"/systems/{system}/scan"),
+        ("GET", f"/systems/{system}/repos/{repo}/documents/{NO_ID}"),
+    ):
+        response = await http.request(method, path, json={"url": "git@h:o/r.git"})
+        assert response.status_code == 404, (method, path)
 
 
 async def test_scan_then_read_the_documents(
@@ -181,47 +229,33 @@ async def test_scan_then_read_the_documents(
     meridian_store: MeridianStore,
     tmp_path: Path,
 ) -> None:
-    system = await new_system(http)
-    url = bare_repo(tmp_path)
-    repo = await meridian_store.add_repo(
-        system, url, "main", None, "r"
-    )  # file:// skips the API check
+    url, repo_id = await scanned(http, systems, meridian_store, tmp_path)
 
-    started = await http.post(f"/systems/{system}/scan")
-    assert (started.status_code, started.json()) == (202, {"queued": [url]})
-    await systems.wait_idle()
-
-    detail = (await http.get(f"/systems/{system}")).json()
-    assert detail["sextant_version"] == "9.9.9"
-    assert detail["scan_button"] == {"on": False, "why": "Every repo is current"}
-    (shown,) = detail["repos"]
+    listed = (await http.get("/repos")).json()
+    assert listed["sextant_version"] == "9.9.9"
+    assert listed["scan_button"] == {"on": False, "why": "Every repo is current"}
+    (shown,) = listed["repos"]
     assert (shown["url"], shown["state"], shown["tag"]["kind"]) == (url, "current", "ok")
     assert shown["main_now"] == shown["last_ok"]["commit"]
-    assert [(d["name"], d["size"]) for d in shown["documents"]] == [("remote", 9), ("lib", 6)]
+    assert [(d["name"], d["size"]) for d in shown["documents"]] == [("r", 9), ("lib", 6)]
     assert "markdown" not in shown["documents"][0]
 
     doc_id = shown["documents"][1]["id"]
-    document = await http.get(f"/systems/{system}/repos/{repo.id}/documents/{doc_id}")
+    document = await http.get(f"/repos/{repo_id}/documents/{doc_id}")
     assert document.status_code == 200, document.text
     body = document.json()
     assert set(body) == {
-        "name", "markdown", "commit", "sextant_version", "scanned_at",
-        "system_name", "repo_url", "branch",
+        "name", "markdown", "commit", "sextant_version", "scanned_at", "repo_url", "repo_name", "branch",
     }  # fmt: skip
     assert (body["name"], body["markdown"], body["sextant_version"]) == ("lib", "# lib\n", "9.9.9")
-    # the page's crumb and scan line need no second read of the system (no ls-remote)
-    assert (body["system_name"], body["repo_url"], body["branch"]) == ("core", url, "main")
-    assert body["commit"] == shown["main_now"]
-    no_system = await http.get(f"/systems/{NO_ID}/repos/{repo.id}/documents/{doc_id}")
-    assert (no_system.status_code, no_system.json()) == (404, {"detail": f"No system {NO_ID}"})
-    no_repo = await http.get(f"/systems/{system}/repos/{NO_ID}/documents/{doc_id}")
-    assert (no_repo.status_code, no_repo.json()) == (404, {"detail": f"No repo {NO_ID}"})
+    assert (body["repo_url"], body["branch"], body["commit"]) == (url, "main", shown["main_now"])
+    assert body["repo_name"] == shown["name"]
 
-    again = await http.post(f"/systems/{system}/scan")
+    again = await http.post("/repos/scan")
     assert (again.status_code, again.json()) == (409, {"detail": "Every repo is current"})
 
-    other = await meridian_store.add_repo(system, "git@h:o/other.git", "main", None, "other")
-    elsewhere = await http.get(f"/systems/{system}/repos/{other.id}/documents/{doc_id}")
+    other = await meridian_store.add_repo("git@h:o/other.git", "main", None, "other")
+    elsewhere = await http.get(f"/repos/{other.id}/documents/{doc_id}")
     assert (elsewhere.status_code, elsewhere.json()) == (404, {"detail": f"No document {doc_id}"})
 
 
@@ -232,21 +266,15 @@ async def test_a_second_scan_and_a_remove_while_scanning_are_409(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "sleep")
-    system = await new_system(http)
-    repo = await meridian_store.add_repo(system, bare_repo(tmp_path), "main", None, "r")
-    assert (await http.post(f"/systems/{system}/scan")).status_code == 202
+    repo = await meridian_store.add_repo(bare_repo(tmp_path), "main", None, "r")
+    assert (await http.post("/repos/scan")).status_code == 202
 
-    again = await http.post(f"/systems/{system}/scan")
-    assert (again.status_code, again.json()) == (409, {"detail": "A scan of core is running"})
-    remove = await http.delete(f"/systems/{system}/repos/{repo.id}")
+    again = await http.post("/repos/scan")
+    assert again.status_code == 409, again.text
+    remove = await http.delete(f"/repos/{repo.id}")
     assert (remove.status_code, remove.json()) == (
         409,
         {"detail": "Wait for the scan of this repo to end"},
-    )
-    delete = await http.delete(f"/systems/{system}")
-    assert (delete.status_code, delete.json()) == (
-        409,
-        {"detail": "Wait for the scan of this system to end"},
     )
 
 
@@ -254,7 +282,9 @@ async def test_without_the_service_every_route_is_503(client: httpx.AsyncClient)
     for method, path, body in (
         ("GET", "/systems", None),
         ("POST", "/systems", {"name": "x"}),
-        ("GET", f"/systems/{NO_ID}/repos/{NO_ID}/documents/{NO_ID}", None),
+        ("GET", "/repos", None),
+        ("GET", "/modules", None),
+        ("GET", f"/repos/{NO_ID}/documents/{NO_ID}", None),
     ):
         response = await client.request(method, path, json=body)
         assert (response.status_code, response.json()) == (
@@ -287,9 +317,8 @@ async def test_a_known_host_issues_link_that_does_not_parse_is_400(
         bad = {"name": "core", "issues_url": "https://github.com/acme"}
         response = await client.post("/systems", json=bad)
         assert (response.status_code, response.json()) == (400, {"detail": text})
-        system = await new_system(client)
         response = await client.post(
-            f"/systems/{system}/repos",
+            "/repos",
             json={"url": "git@h:o/r.git", "issues_url": "https://github.com/acme/x/pulls"},
         )
         assert (response.status_code, response.json()) == (400, {"detail": text})
@@ -297,42 +326,174 @@ async def test_a_known_host_issues_link_that_does_not_parse_is_400(
 
 
 async def test_confirm_the_check_command(http: httpx.AsyncClient) -> None:
-    system = await new_system(http)
-    repo = (
-        await http.post(f"/systems/{system}/repos", json={"url": "git@h:o/r.git", "branch": "main"})
-    ).json()
+    repo = (await http.post("/repos", json={"url": "git@h:o/r.git", "branch": "main"})).json()
     assert repo["check_command"] is None and repo["has_ci"] is None
 
     done = await http.put(
-        f"/systems/{system}/repos/{repo['id']}/check",
-        json={"command": "make test", "has_ci": True},
+        f"/repos/{repo['id']}/check", json={"command": "make test", "has_ci": True}
     )
     assert done.status_code == 200, done.text
     assert (done.json()["check_command"], done.json()["has_ci"]) == ("make test", True)
     assert done.json()["check_confirmed_at"] is not None
 
-    detail = (await http.get(f"/systems/{system}")).json()["repos"][0]
-    assert detail["check_command"] == "make test"
-    assert detail["check"] == {
+    shown = (await http.get("/repos")).json()["repos"][0]
+    assert shown["check_command"] == "make test"
+    assert shown["check"] == {
         "state": "confirmed",
         "tag": {"kind": "ok", "text": "check command confirmed", "why": None},
         "other": False,
         "proposing": False,
     }
-
-
-async def test_a_bad_check_command_is_400_and_a_repo_of_another_system_is_404(
-    http: httpx.AsyncClient,
-) -> None:
-    system, other = await new_system(http), await new_system(http, "edge")
-    repo = (
-        await http.post(f"/systems/{system}/repos", json={"url": "git@h:o/r.git", "branch": "main"})
-    ).json()
-    body = {"command": "", "has_ci": False}
-    empty = await http.put(f"/systems/{system}/repos/{repo['id']}/check", json=body)
+    empty = await http.put(f"/repos/{repo['id']}/check", json={"command": "", "has_ci": False})
     assert empty.status_code == 400
     assert empty.json()["detail"] == "Give the check command in one line"
-    elsewhere = await http.put(
-        f"/systems/{other}/repos/{repo['id']}/check", json={"command": "make", "has_ci": False}
+
+
+async def test_the_modules_of_a_scan_are_read_and_acted_on(
+    http: httpx.AsyncClient,
+    systems: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+) -> None:
+    url, repo_id = await scanned(http, systems, meridian_store, tmp_path)
+    (shown,) = (await http.get("/modules")).json()
+    assert shown["repo"] == {"id": repo_id, "name": "r", "url": url}
+    assert shown["commit"] and shown["scanned_at"]
+    first, second = shown["modules"]
+    assert first["module"]["state"] == "proposed" and first["acts"] == ["edit", "confirm", "ignore"]
+    assert {"scan_kind", "inbound", "kind_source", "key", "path", "repo_id"} <= set(first["module"])
+    assert set(first["tag"]) == {"kind", "text", "why"} and first["systems"] == []
+    assert first["proposed_system"] is None
+
+    confirmed = await http.post(f"/modules/{first['module']['id']}/confirm", json={"name": "web"})
+    assert confirmed.status_code == 200, confirmed.text
+    assert (confirmed.json()["name"], confirmed.json()["state"]) == ("web", "confirmed")
+    edited = await http.put(
+        f"/modules/{first['module']['id']}", json={"name": "web", "kind": "library"}
     )
-    assert elsewhere.status_code == 404
+    assert (edited.status_code, edited.json()["kind"]) == (200, "library")
+    assert (edited.json()["kind_source"]) == "person"
+    bad_kind = await http.put(f"/modules/{first['module']['id']}", json={"name": "w", "kind": "x"})
+    assert bad_kind.status_code == 422
+
+    ignored = await http.post(f"/modules/{second['module']['id']}/ignore")
+    assert ignored.status_code == 204
+    assert [m["module"]["id"] for m in await modules_of(http)] == [first["module"]["id"]]
+
+    added = await http.post(
+        "/modules", json={"repo_id": repo_id, "name": "tool", "path": "tools", "kind": "library"}
+    )
+    assert (added.status_code, added.json()["path"]) == (201, "tools")
+    dup = await http.post(
+        "/modules", json={"repo_id": repo_id, "name": "t2", "path": "tools", "kind": "library"}
+    )
+    assert dup.status_code == 400
+    retired = await http.post(f"/modules/{added.json()['id']}/retire")
+    assert retired.status_code == 204
+
+
+async def test_a_migrated_module_names_its_noted_system(
+    http: httpx.AsyncClient, meridian_store: MeridianStore
+) -> None:
+    system = (await http.post("/systems", json={"name": "Shop"})).json()
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    async with meridian_store._tx() as conn:  # a proposed module as migration 0048 makes it
+        await conn.execute(
+            meridian_store._q(
+                "INSERT INTO {s}.module (id, repo_id, name, key, path, state, proposed_system_id)"
+                " VALUES (gen_random_uuid(), %s, 'core', 'core', 'core', 'proposed', %s)"
+            ),
+            (repo.id, system["id"]),
+        )
+    [view] = await modules_of(http)
+    assert view["proposed_system"] == {"id": system["id"], "name": "Shop"}
+
+
+async def test_only_a_module_not_found_can_be_linked(
+    http: httpx.AsyncClient,
+    systems: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+) -> None:
+    _, repo_id = await scanned(http, systems, meridian_store, tmp_path)
+    first, _ = await modules_of(http)
+    by_hand = await http.post(
+        "/modules", json={"repo_id": repo_id, "name": "old", "path": "old", "kind": "service"}
+    )
+    assert by_hand.status_code == 201
+    linked = await http.post(
+        f"/modules/{by_hand.json()['id']}/link", json={"to": first["module"]["id"]}
+    )
+    assert (linked.status_code, linked.json()) == (
+        400,
+        {"detail": "Only a module not found in the last scan can be linked"},
+    )
+
+
+async def test_a_system_holds_modules(
+    http: httpx.AsyncClient,
+    systems: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+) -> None:
+    _, repo_id = await scanned(http, systems, meridian_store, tmp_path)
+    first, _ = await modules_of(http)
+    module_id = first["module"]["id"]
+    confirmed = await http.post(f"/modules/{module_id}/confirm", json={})
+    assert confirmed.status_code == 200, confirmed.text
+    core, edge = await new_system(http), await new_system(http, "edge")
+
+    detail = (await http.get(f"/systems/{core}")).json()
+    assert detail["members"] == []
+    assert [(a["module"]["id"], a["repo"]) for a in detail["addable"]] == [
+        (module_id, {"id": repo_id, "name": "r"})
+    ]
+    assert detail["add_why"] is None
+
+    for system in (core, edge):
+        added = await http.post(f"/systems/{system}/modules", json={"module_ids": [module_id]})
+        assert added.status_code == 204, added.text
+    detail = (await http.get(f"/systems/{core}")).json()
+    (member,) = detail["members"]
+    assert member["module"]["id"] == module_id and member["repo"]["id"] == repo_id
+    assert [s["name"] for s in member["also_in"]] == ["edge"] and detail["addable"] == []
+    assert detail["add_why"] == "Every confirmed module is in core."
+    overview = {s["system"]["name"]: s for s in (await http.get("/systems")).json()}
+    assert len(overview["core"]["members"]) == 1 and overview["core"]["tags"]
+    held = (await http.get("/modules")).json()[0]["modules"][0]["systems"]
+    assert {sys["name"] for sys in held} == {"core", "edge"}
+
+    gone = await http.delete(f"/systems/{core}/modules/{module_id}")
+    assert gone.status_code == 204
+    assert (await http.get(f"/systems/{core}")).json()["members"] == []
+
+
+async def test_a_module_not_found_is_linked_to_a_proposed_one(
+    http: httpx.AsyncClient,
+    systems: SystemsService,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, repo_id = await scanned(http, systems, meridian_store, tmp_path)
+    old = (await modules_of(http))[0]["module"]["id"]
+    assert (await http.post(f"/modules/{old}/confirm", json={})).status_code == 200
+
+    # main moves and the repo now holds other modules: the confirmed one is not found
+    second_commit(tmp_path)
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "monorepo")
+    assert (await http.post("/repos/scan")).status_code == 202
+    await systems.wait_idle()
+
+    shown = {m["module"]["id"]: m for m in await modules_of(http)}
+    assert shown[old]["module"]["state"] == "not_found" and "link" in shown[old]["acts"]
+    new = next(m["module"] for m in shown.values() if m["module"]["state"] == "proposed")
+    assert new["repo_id"] == repo_id
+
+    linked = await http.post(f"/modules/{old}/link", json={"to": new["id"]})
+    assert linked.status_code == 200, linked.text
+    assert (linked.json()["id"], linked.json()["key"], linked.json()["state"]) == (
+        old,
+        new["key"],
+        "confirmed",
+    )

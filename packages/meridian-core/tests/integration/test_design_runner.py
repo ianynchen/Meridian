@@ -1144,7 +1144,9 @@ async def test_a_run_on_a_tdd_sees_the_systems_list(
     await runs.start_design(tdd_id)
     await runs.wait_idle()
     shop = await systems.create_system("shop", None)
-    await systems.add_repo(shop.id, "git@github.com:acme/orders.git", "main", None)
+    repo = await systems.add_repo("git@github.com:acme/orders.git", "main", None)
+    module = await systems.add_module(repo.id, "Orders", "", "service")
+    await systems.add_modules(shop.id, [module.id])
     run = await runs.start_design(tdd_id)
     await runs.wait_idle()
     assert "systems.md" in await prompts_used(service, run.id)
@@ -1152,7 +1154,10 @@ async def test_a_run_on_a_tdd_sees_the_systems_list(
     await runs.wait_idle()
     none, listed, frd = (session.prompts[0] for *_, session in fake.sessions)
     assert "\n\nNo systems in Meridian yet: propose a system name and new repos\n" in none
-    assert "\n\nshop: orders (git@github.com:acme/orders.git)\n" in listed
+    assert (
+        "\n\nSystems:\nshop: Orders (service, repo orders)\n"
+        "Repos:\norders (git@github.com:acme/orders.git)\n"
+    ) in listed
     assert "# The Systems" not in frd  # only a type that names its system gets the part
 
 

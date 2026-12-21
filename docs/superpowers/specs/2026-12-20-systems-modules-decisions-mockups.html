@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian: systems, decisions and domains (mockups)</title>
+<link rel="stylesheet" href="../../../apps/meridian-web/src/app/globals.css">
+<style>
+/* Mockup frame only: not part of the portal. */
+.mock-label { max-width: 72rem; margin: 3rem auto 0.5rem; padding: 0 clamp(1rem, 4vw, 3rem); font: 600 0.875rem/1.4 ui-monospace, Menlo, monospace; color: var(--muted); }
+.screen { border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); }
+.screen main { padding-bottom: 3rem; }
+
+/* NEW in the portal: the view links of a part (Systems, Decisions). The same sign as the
+   current part in the shell bar: weight and a 2px line. */
+.views { display: flex; flex-wrap: wrap; gap: 0.25rem 1.75rem; margin: 0.9rem 0 0; padding: 0; list-style: none; font-size: var(--step--1); }
+.views a { text-decoration: none; color: var(--muted); font-weight: 600; padding-bottom: 0.2rem; }
+.views a:hover { color: var(--ink); }
+.views a[aria-current="page"] { color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
+.views .count { font-weight: 400; }
+
+/* NEW: a decision row. The list rows of Projects, with a line of proposals and one act. */
+.projects > li > div.dec { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 1.5rem; align-items: start; }
+.dec p { margin: 0; grid-column: 1; }
+.dec .what { font-size: 1.05rem; font-weight: 650; max-width: 52ch; }
+.dec .what a { color: var(--ink); text-decoration: none; font-size: inherit; }
+.dec .what a:hover { color: var(--accent-strong); text-decoration: underline; }
+.dec .acts { grid-row: 1 / span 3; grid-column: 2; display: flex; gap: 0.4rem; margin: 0; }
+.projects > li > .sys-form { margin-top: 0.9rem; }
+.group-h { margin: 2.25rem 0 0.25rem; font-size: var(--step-0); font-weight: 600; border: 0; padding: 0; }
+.group-h span { font-weight: 400; color: var(--muted); }
+.opts { display: grid; gap: 0.2rem; justify-items: start; }
+.opts label { display: flex; gap: 0.45rem; align-items: baseline; margin: 0; color: var(--ink); font-weight: 400; font-size: var(--step-0); }
+.opts .sys-meta { margin: 0; }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.5rem; margin: 0.6rem 0 0; }
+.cmp div { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+.cmp dt { font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
+.cmp dd { margin: 0; }
+.finding { border-top: 1px solid var(--line); padding: 1rem 0; }
+.finding h3 { margin: 0 0 0.25rem; font-size: var(--step-0); }
+.finding > p { margin: 0.35rem 0; max-width: 52ch; }
+.finding > p.acts { max-width: none; display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+.sys-form textarea { font: inherit; width: 100%; max-width: 52ch; }
+td .sys-meta, th .sys-meta { display: block; margin: 0; font-weight: 400; }
+.facts + .fields { margin-top: 1.5rem; }
+</style>
+</head>
+<body>
+
+<!-- ================================================================== 1 -->
+<p class="mock-label" data-s="1">1 · Systems › Systems (the list)</p>
+<div class="screen" data-s="1">
+<header class="shell"><nav aria-label="Main"><a class="brand" href="#">Meridian</a><a href="#">Projects</a><a href="#" aria-current="page">Systems</a><a href="#">Decisions</a><a href="#">Settings</a></nav></header>
+<main>
+  <div class="head"><h1>Systems</h1><div class="act"><button type="button" class="solid">Add a system</button></div></div>
+  <ul class="views">
+    <li><a href="#" aria-current="page">Systems <span class="count">2</span></a></li>
+    <li><a href="#">Modules <span class="count">9</span></a></li>
+    <li><a href="#">Repos <span class="count">4</span></a></li>
+  </ul>
+  <p class="lead">A system is a list of modules that you choose. A decision applies to a system or to a module.</p>
+  <ul class="projects">
+    <li>
+      <div><a href="#">Portolan</a><span class="tag ok">current</span><span class="tag you">1 module not found in the last scan</span></div>
+      <p class="sys-meta">6 modules in 3 repos: Binnacle, Meridian API, Meridian CLI, Meridian core, Meridian web, Auth library · 31 decisions</p>
+    </li>
+    <li>
+      <div><a href="#">Shop</a><span class="tag none">planned</span><span class="tag you">confirm the planned system</span></div>
+      <p class="sys-meta">From the TDD <a href="#">Shop checkout</a>, ratified 19 Dec. 2 planned modules: Checkout, Catalog. Uses Auth library · 4 decisions wait for it</p>
+    </li>
+  </ul>
+</main>
+</div>
+
+<!-- ================================================================== 2 -->
+<p class="mock-label" data-s="2">2 · Systems › Modules (the physical level: each repo and its modules)</p>
+<div class="screen" data-s="2">
+<header class="shell"><nav aria-label="Main"><a class="brand" href="#">Meridian</a><a href="#">Projects</a><a href="#" aria-current="page">Systems</a><a href="#">Decisions</a><a href="#">Settings</a></nav></header>
+<main>
+  <div class="head"><h1>Systems</h1><div class="act"><span class="tag you">3 modules wait on you</span></div></div>
+  <ul class="views">
+    <li><a href="#">Systems <span class="count">2</span></a></li>
+    <li><a href="#" aria-current="page">Modules <span class="count">9</span></a></li>
+    <li><a href="#">Repos <span class="count">4</span></a></li>
+  </ul>
+  <p class="lead">A module is a part of one repo. It is a service when other deployed software can call it, and a library when not. The scan finds modules; you confirm them.</p>
+
+  <table class="queue-waves">
+    <thead><tr><th>Module</th><th>Kind</th><th>In systems</th><th>State</th><th></th></tr></thead>
+    <tbody>
+      <tr class="wave"><th colspan="5">meridian <span>github.com/ianynchen/Meridian · scanned 19 Dec, 16:40 at <code>dc73384</code></span></th></tr>
+      <tr>
+        <th>Meridian API <span class="id">meridian-api</span><span class="sys-meta">apps/meridian-api</span></th>
+        <td>service<span class="sys-meta">from the scan: 41 inbound endpoints (REST)</span></td>
+        <td>Portolan</td>
+        <td><span class="tag ok">found in the last scan</span></td>
+        <td><button class="small">Edit</button></td>
+      </tr>
+      <tr>
+        <th>Meridian core <span class="id">meridian-core</span><span class="sys-meta">packages/meridian-core</span></th>
+        <td>library<span class="sys-meta">from the scan: no inbound endpoint</span></td>
+        <td>Portolan</td>
+        <td><span class="tag ok">found in the last scan</span></td>
+        <td><button class="small">Edit</button></td>
+      </tr>
+      <tr>
+        <th>Meridian web <span class="id">meridian-web</span><span class="sys-meta">apps/meridian-web</span></th>
+        <td>service <span class="tag moved">set by you</span><span class="sys-meta">Sextant does not read TypeScript</span></td>
+        <td>Portolan</td>
+        <td><span class="tag none">not scanned</span></td>
+        <td><button class="small">Edit</button></td>
+      </tr>
+      <tr>
+        <th>meridian-cli<span class="sys-meta">apps/meridian-cli</span></th>
+        <td>library<span class="sys-meta">from the scan: no inbound endpoint</span></td>
+        <td></td>
+        <td><span class="tag you">confirm the module</span><span class="sys-meta">The scan found it on 19 Dec.</span></td>
+        <td><button class="small">Confirm</button><button class="small">Not a module</button></td>
+      </tr>
+      <tr class="wave"><th colspan="5">binnacle <span>github.com/ianynchen/binnacle · scanned 18 Dec, 09:12 at <code>6ed1762</code></span></th></tr>
+      <tr>
+        <th>Binnacle <span class="id">binnacle-router</span></th>
+        <td>service<span class="sys-meta">from the scan: 23 inbound endpoints (REST)</span></td>
+        <td>Portolan</td>
+        <td><span class="tag ok">found in the last scan</span></td>
+        <td><button class="small">Edit</button></td>
+      </tr>
+      <tr>
+        <th>Binnacle UI <span class="id">binnacle-ui</span></th>
+        <td>library<span class="sys-meta">from the scan of 2 Dec</span></td>
+        <td>Portolan</td>
+        <td><span class="tag you">not found in the last scan</span><span class="sys-meta">7 decisions apply to it. Link it to a module, or retire it.</span></td>
+        <td><button class="small">Link</button><button class="small">Retire</button></td>
+      </tr>
+      <tr class="wave"><th colspan="5">No repo yet <span>planned by a design</span></th></tr>
+      <tr>
+        <th>Checkout</th>
+        <td>service<span class="sys-meta">as the TDD says</span></td>
+        <td>Shop <span class="sys-meta">planned</span></td>
+        <td><span class="tag you">confirm the planned module</span><span class="sys-meta">From the TDD <a href="#">Shop checkout</a>.</span></td>
+        <td><button class="small">Confirm</button><button class="small">Change</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <p><button type="button">Add a module</button></p>
+</main>
+</div>
+
+<!-- ================================================================== 3 -->
+<p class="mock-label" data-s="3">3 · Systems › Portolan (one system: the list of its modules)</p>
+<div class="screen" data-s="3">
+<header class="shell"><nav aria-label="Main"><a class="brand" href="#">Meridian</a><a href="#">Projects</a><a href="#" aria-current="page">Systems</a><a href="#">Decisions</a><a href="#">Settings</a></nav></header>
+<main>
+  <p class="crumb"><a href="#">Systems</a></p>
+  <div class="head"><h1>Portolan</h1><div class="act"><button type="button" class="solid">Add modules</button></div></div>
+  <div class="facts">
+    <span><strong>Issues</strong> <a href="#">plane.so/…/PORTO</a></span>
+    <span><strong>Decisions</strong> <a href="#">31 for this system</a>, <a href="#">58 with its modules</a></span>
+    <span><button class="small">Edit</button><button class="small">Delete</button></span>
+  </div>
+
+  <form class="settings sys-form">
+    <h3>Add modules to Portolan</h3>
+    <div class="rows">
+      <div>
+        <span class="row-label">Modules</span>
+        <div><div class="opts">
+          <label><input type="checkbox" checked> Logging library <span class="id">shared-libs</span></label>
+          <label><input type="checkbox"> Meridian CLI <span class="id">meridian</span></label></div>
+          <p class="hint">Only confirmed modules that are not in Portolan. A module can be in more than one system.</p>
+        </div>
+      </div>
+    </div>
+    <p class="sys-meta">The 31 decisions of Portolan then apply to Logging library too.</p>
+    <div class="acts"><button type="submit">Add 1 module</button> <button type="button">Cancel</button></div>
+  </form>
+
+  <section>
+    <h2>Modules</h2>
+    <table>
+      <thead><tr><th>Module</th><th>Kind</th><th>Repo</th><th>Also in</th><th>Decisions</th><th></th></tr></thead>
+      <tbody>
+        <tr><th><a href="#">Binnacle</a> <span class="id">binnacle-router</span></th><td>service</td><td>binnacle</td><td></td><td><a href="#">9</a></td><td><button class="small">Remove</button></td></tr>
+        <tr><th><a href="#">Meridian API</a> <span class="id">meridian-api</span></th><td>service</td><td>meridian</td><td></td><td><a href="#">6</a></td><td><button class="small">Remove</button></td></tr>
+        <tr><th><a href="#">Meridian core</a> <span class="id">meridian-core</span></th><td>library</td><td>meridian</td><td></td><td><a href="#">11</a></td><td><button class="small">Remove</button></td></tr>
+        <tr><th><a href="#">Meridian web</a> <span class="id">meridian-web</span></th><td>service</td><td>meridian</td><td></td><td><a href="#">1</a></td><td><button class="small">Remove</button></td></tr>
+        <tr><th><a href="#">Auth library</a> <span class="id">auth</span></th><td>library</td><td>shared-libs</td><td>Shop <span class="sys-meta">planned</span></td><td><a href="#">0</a></td><td><button class="small">Remove</button></td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</div>
+
+<!-- ================================================================== 4 -->
+<p class="mock-label" data-s="4">4 · Decisions › Waits on you (the promotion queue, one form open)</p>
+<div class="screen" data-s="4">
+<header class="shell"><nav aria-label="Main"><a class="brand" href="#">Meridian</a><a href="#">Projects</a><a href="#">Systems</a><a href="#" aria-current="page">Decisions</a><a href="#">Settings</a></nav></header>
+<main>
+  <div class="head"><h1>Decisions</h1><div class="act"><span class="tag you">7 wait on you</span></div></div>
+  <ul class="views">
+    <li><a href="#" aria-current="page">Waits on you <span class="count">7</span></a></li>
+    <li><a href="#">All <span class="count">143</span></a></li>
+    <li><a href="#">Not pinned <span class="count">41</span></a></li>
+    <li><a href="#">Domains <span class="count">5</span></a></li>
+  </ul>
+  <p class="lead">Each decision that an agent recorded from a ratified document. You confirm what it applies to, its domain and its relation, and promote it.</p>
+
+  <ul class="projects">
+    <li>
+      <div class="dec">
+        <p class="what"><a href="#">All remote calls retry 3 times with backoff</a></p>
+        <p class="sys-meta">From the TDD <a href="#">Research for Meridian</a>, ratified 18 Dec</p>
+        <p class="sys-meta">Proposed: applies to Portolan · domain software · replaces 1 decision</p>
+      </div>
+      <form class="settings sys-form">
+        <h3>Promote this decision</h3>
+        <div class="rows">
+          <div>
+            <span class="row-label">Applies to</span>
+            <div><div class="opts">
+              <label><input type="checkbox" checked> Portolan <span class="sys-meta">system · 6 modules</span></label>
+              <label><input type="checkbox"> Binnacle <span class="sys-meta">service</span></label>
+              <label><input type="checkbox"> Meridian API <span class="sys-meta">service</span></label></div>
+              <p><select aria-label="Add a system or a module"><option>Add a system or a module…</option><option>Shop (planned system)</option><option>Meridian core (library)</option></select></p>
+              <p class="hint">The agent proposed Portolan: the TDD names it, and the decision is not about one component. A decision must apply to at least one system or module.</p>
+            </div>
+          </div>
+          <div>
+            <label class="row-label" for="dom">Domain</label>
+            <div>
+              <select id="dom"><option>software</option><option>architecture</option><option>business</option><option>security</option><option>operations</option></select>
+              <p class="hint">software: how the code is built and behaves; not which parts the system has (architecture).</p>
+            </div>
+          </div>
+          <div>
+            <span class="row-label">Relation</span>
+            <div><div class="opts">
+              <label><input type="radio" name="rel"> A new decision</label>
+              <label><input type="radio" name="rel" checked> Replaces <a href="#">Binnacle retries a failed store call 3 times</a></label>
+              <label><input type="radio" name="rel"> Partially replaces it</label>
+              <label><input type="radio" name="rel"> Supplements it</label>
+              </div><p class="hint">The old decision stays in force until you promote this one.</p>
+              <dl class="cmp">
+                <div><dt>This decision</dt><dd>All remote calls retry 3 times with exponential backoff and jitter.</dd><dd class="sys-meta">applies to Portolan</dd></div>
+                <div><dt>The decision that it replaces</dt><dd>Binnacle retries a failed store call 3 times.</dd><dd class="sys-meta">applies to Binnacle · promoted 2 Nov</dd></div>
+              </dl>
+            </div>
+          </div>
+        </div>
+        <div class="acts"><button type="submit">Promote</button> <button type="button">Decline</button> <button type="button">Cancel</button></div>
+      </form>
+    </li>
+    <li>
+      <div class="dec">
+        <p class="what"><a href="#">The research section is one fold on the document page</a></p>
+        <p class="sys-meta">From the low-level TDD <a href="#">Meridian web</a>, ratified 18 Dec</p>
+        <p class="sys-meta">Proposed: applies to Meridian web · domain software · a new decision</p>
+        <div class="acts"><button type="button">Review</button></div>
+      </div>
+    </li>
+    <li>
+      <div class="dec">
+        <p class="what"><a href="#">Data retention: audit records are kept for 7 years</a></p>
+        <p class="sys-meta">From the FRD <a href="#">Audit trail</a>, ratified 17 Dec</p>
+        <p class="sys-meta">Proposed: applies to Binnacle · a new domain <strong>compliance</strong> <span class="tag you">approve the domain first</span></p>
+        <div class="acts"><button type="button" disabled>Review</button></div>
+      </div>
+    </li>
+  </ul>
+
+  <h2>Waits for a design</h2>
+  <p class="lead">A decision of a PRD or FRD gets what it applies to when its TDD is ratified. You can do nothing with these yet.</p>
+  <ul class="projects">
+    <li>
+      <div class="dec">
+        <p class="what"><a href="#">Refunds are possible for 30 days after delivery</a></p>
+        <p class="sys-meta">From the PRD <a href="#">Shop checkout</a>, ratified 12 Dec · domain business</p>
+        <p class="sys-meta"><span class="tag none">waits for a design</span> The TDD of this project is a draft.</p>
+      </div>
+    </li>
+  </ul>
+</main>
+</div>
+
+<!-- ================================================================== 5 -->
+<p class="mock-label" data-s="5">5 · Decisions › one decision</p>
+<div class="screen" data-s="5">
+<header class="shell"><nav aria-label="Main"><a class="brand" href="#">Meridian</a><a href="#">Projects</a><a href="#">Systems</a><a href="#" aria-current="page">Decisions</a><a href="#">Settings</a></nav></header>
+<main>
+  <p class="crumb"><a href="#">Decisions</a></p>
+  <div class="head"><h1>All remote calls retry 3 times with backoff</h1><div class="act"><span class="tag ok">promoted</span></div></div>
+  <div class="facts">
+    <span><strong>Applies to</strong> <a href="#">Portolan</a></span>
+    <span><strong>Domain</strong> <a href="#">software</a></span>
+    <span><strong>Promoted</strong> 19 Dec by you</span>
+    <span><button class="small">Change what it applies to</button></span>
+  </div>
+
+  <dl class="fields">
+    <div><dt>Context</dt><dd>A call from one service to another can fail for a short time. Each service handled this in its own way.</dd></div>
+    <div><dt>Decision</dt><dd>All remote calls retry 3 times with exponential backoff and jitter.</dd></div>
+    <div><dt>Reasoning</dt><dd>One rule for each service makes a failure easy to predict. Jitter prevents a wave of retries after an outage.</dd></div>
+    <div><dt>Options not chosen</dt><dd>No retry: a short failure reaches the user. Retry without a limit: a long outage fills the queue.</dd></div>
+    <div><dt>From</dt><dd>The TDD <a href="#">Research for Meridian</a>, block <a href="#">Design decisions</a> <span class="id">DD-RES-04</span></dd></div>
+  </dl>
+
+  <section>
+    <h2>Relations</h2>
+    <table>
+      <thead><tr><th>Relation</th><th>Decision</th><th>Applies to</th><th>State</th></tr></thead>
+      <tbody>
+        <tr><th>Replaces</th><td><a href="#">Binnacle retries a failed store call 3 times</a></td><td>Binnacle</td><td><span class="tag none">replaced on 19 Dec</span></td></tr>
+        <tr><th>Supplemented by</th><td><a href="#">A call inside a database transaction does not retry</a></td><td>Meridian core</td><td><span class="tag ok">promoted</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Code that does not obey it</h2>
+    <p class="lead">A review found the difference and you deferred it. A later review of the same module does not report it again.</p>
+    <table>
+      <thead><tr><th>Module</th><th>Where</th><th>Your reason</th><th>Deferred</th><th></th></tr></thead>
+      <tbody>
+        <tr><th><a href="#">Meridian CLI</a></th><td><code>store.py:88</code><span class="sys-meta">found in the review of <a href="#">Show research on the page</a> <span class="id">WO-WEB-03</span></span></td><td>The CLI calls the store one time at start. A retry there hides a wrong DSN.</td><td>19 Dec</td><td><button class="small">Close</button></td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</div>
+
+<!-- ================================================================== 6 -->
+<p class="mock-label" data-s="6">6 · Decisions › Not pinned (the one-time pass over the decisions that exist today)</p>
+<div class="screen" data-s="6">
+<header class="shell"><nav aria-label="Main"><a class="brand" href="#">Meridian</a><a href="#">Projects</a><a href="#">Systems</a><a href="#" aria-current="page">Decisions</a><a href="#">Settings</a></nav></header>
+<main>
+  <div class="head"><h1>Decisions</h1><div class="act"><span class="tag you">41 not pinned</span></div></div>
+  <ul class="views">
+    <li><a href="#">Waits on you <span class="count">7</span></a></li>
+    <li><a href="#">All <span class="count">143</span></a></li>
+    <li><a href="#" aria-current="page">Not pinned <span class="count">41</span></a></li>
+    <li><a href="#">Domains <span class="count">5</span></a></li>
+  </ul>
+  <p class="lead">These decisions were promoted before a decision had to say what it applies to. Each still goes to every agent run. When you approve a row, a copy with what it applies to replaces the old decision.</p>
+
+  <h2 class="group-h">Proposed: applies to Portolan <span>12 decisions</span></h2>
+  <ul class="projects">
+    <li><div class="dec">
+      <p class="what"><a href="#">Binnacle is the one store of the fleet</a> <span class="id">meridian:DEC-0016</span></p>
+      <p class="sys-meta">Proposed: domain architecture. "The decision names every product of the fleet."</p>
+      <div class="acts"><button class="small">Approve</button><button class="small">Change</button><button class="small">Skip</button></div>
+    </div></li>
+    <li><div class="dec">
+      <p class="what"><a href="#">No transaction spans Meridian and Binnacle</a> <span class="id">meridian:DEC-0004</span></p>
+      <p class="sys-meta">Proposed: domain architecture. "It is a rule between two services, so it applies to the system."</p>
+      <div class="acts"><button class="small">Approve</button><button class="small">Change</button><button class="small">Skip</button></div>
+    </div></li>
+  </ul>
+
+  <h2 class="group-h">Proposed: applies to Binnacle <span>9 decisions</span></h2>
+  <ul class="projects">
+    <li><div class="dec">
+      <p class="what"><a href="#">A recorded decision never changes</a> <span class="id">binnacle:ADR-0002</span></p>
+      <p class="sys-meta">Proposed: domain architecture. Its front matter said <code>component:binnacle-core</code>.</p>
+      <div class="acts"><button class="small">Approve</button><button class="small">Change</button><button class="small">Skip</button></div>
+    </div></li>
+  </ul>
+
+  <h2 class="group-h">No proposal <span>3 decisions</span></h2>
+  <ul class="projects">
+    <li><div class="dec">
+      <p class="what"><a href="#">Use the cheaper model for mechanical work</a></p>
+      <p class="sys-meta">The agent found no module or system that this is about. Choose one, or discard the decision.</p>
+      <div class="acts"><button class="small">Choose</button><button class="small">Discard</button></div>
+    </div></li>
+  </ul>
+</main>
+</div>
+
+<!-- ================================================================== 7 -->
+<p class="mock-label" data-s="7">7 · Decisions › Domains</p>
+<div class="screen" data-s="7">
+<header class="shell"><nav aria-label="Main"><a class="brand" href="#">Meridian</a><a href="#">Projects</a><a href="#">Systems</a><a href="#" aria-current="page">Decisions</a><a href="#">Settings</a></nav></header>
+<main>
+  <div class="head"><h1>Decisions</h1><div class="act"><span class="tag you">1 domain waits on you</span></div></div>
+  <ul class="views">
+    <li><a href="#">Waits on you <span class="count">7</span></a></li>
+    <li><a href="#">All <span class="count">143</span></a></li>
+    <li><a href="#">Not pinned <span class="count">41</span></a></li>
+    <li><a href="#" aria-current="page">Domains <span class="count">5</span></a></li>
+  </ul>
+  <p class="lead">A domain says what a decision is about. An agent chooses one from this list, by its definition. It proposes a new one only when none fits.</p>
+
+  <h2>Proposed by an agent</h2>
+  <form class="settings sys-form">
+    <h3>A new domain: compliance</h3>
+    <div class="rows">
+      <div><label class="row-label" for="dn">Name</label><div><input id="dn" class="wide" value="compliance"><p class="hint">A name is permanent. Binnacle cannot rename or merge a domain.</p></div></div>
+      <div><label class="row-label" for="dd">Definition</label><div><textarea id="dd" rows="3">What a law or a contract obliges the product to do or to keep; not a choice of the business (business).</textarea><p class="hint">Say what belongs and what does not. An agent reads this to classify a decision.</p></div></div>
+      <div><span class="row-label">Why not an existing one</span><div><p>"Audit records are kept for 7 years" is a legal duty. In <strong>business</strong> it reads as a product choice that a later PRD can change.</p><p class="sys-meta">Proposed for 1 decision: <a href="#">Data retention: audit records are kept for 7 years</a></p></div></div>
+    </div>
+    <div class="acts"><button type="submit">Approve the domain</button> <button type="button">Use an existing domain</button></div>
+  </form>
+
+  <h2>Domains</h2>
+  <table>
+    <thead><tr><th>Domain</th><th>Definition</th><th>Decisions</th><th></th></tr></thead>
+    <tbody>
+      <tr><th>architecture</th><td>Which parts a system has, what each is responsible for, and the contracts between them.</td><td><a href="#">64</a></td><td><button class="small">Edit the definition</button></td></tr>
+      <tr><th>software</th><td>How the code is built and behaves; not which parts the system has (architecture).</td><td><a href="#">38</a></td><td><button class="small">Edit the definition</button></td></tr>
+      <tr><th>business</th><td>Rules of the product that a customer or the business sets; not how the software implements them.</td><td><a href="#">27</a></td><td><button class="small">Edit the definition</button></td></tr>
+      <tr><th>security</th><td>Who can do what, and how secrets and personal data are protected.</td><td><a href="#">9</a></td><td><button class="small">Edit the definition</button></td></tr>
+      <tr><th>operations</th><td>How the system is deployed, observed and recovered.</td><td><a href="#">5</a></td><td><button class="small">Edit the definition</button></td></tr>
+    </tbody>
+  </table>
+</main>
+</div>
+
+<!-- ================================================================== 8 -->
+<p class="mock-label" data-s="8">8 · A work order › the code review (a change that does not obey a decision)</p>
+<div class="screen" data-s="8">
+<header class="shell"><nav aria-label="Main"><a class="brand" href="#">Meridian</a><a href="#" aria-current="page">Projects</a><a href="#">Systems</a><a href="#">Decisions</a><a href="#">Settings</a></nav></header>
+<main>
+  <p class="crumb"><a href="#">Projects</a> / <a href="#">Research for Meridian</a> / <a href="#">Plans</a></p>
+  <div class="head"><h1>Show research on the page <span class="id">WO-WEB-03</span></h1><div class="act"><span class="tag you">1 decision waits on you</span></div></div>
+  <div class="facts"><span><strong>Module</strong> <a href="#">Meridian CLI</a></span><span><strong>Checked against</strong> 14 decisions: 3 of Meridian CLI, 11 of Portolan</span></div>
+
+  <section>
+    <h2>Decisions</h2>
+    <p class="lead">The review read the change against each decision that applies to this module. 4 decisions are about code that the change touches: 3 are obeyed, 1 is not.</p>
+
+    <div class="finding">
+      <h3>The change does not obey a decision</h3>
+      <p><a href="#">All remote calls retry 3 times with backoff</a> <span class="sys-meta">applies to Portolan · software</span></p>
+      <p><code>store.py:88</code> calls the store one time and stops on the first failure.</p>
+      <form class="settings sys-form">
+        <h3>Defer with a reason</h3>
+        <div class="rows">
+          <div><label class="row-label" for="why">Reason</label><div><textarea id="why" rows="3">The CLI calls the store one time at start. A retry there hides a wrong DSN.</textarea><p class="hint">The code stays as it is. The decision page shows this, and a later review of Meridian CLI does not report it again, until you close it.</p></div></div>
+        </div>
+        <div class="acts"><button type="submit">Defer</button> <button type="button">Cancel</button></div>
+      </form>
+      <p class="acts"><button type="button">Send back to the coding run</button> <button type="button">Change the decision</button> <button type="button" disabled>Defer with a reason</button></p>
+    </div>
+
+    <table>
+      <thead><tr><th>Decision</th><th>Applies to</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><th><a href="#">The CLI prints no secret</a></th><td>Meridian CLI</td><td><span class="tag ok">obeyed</span></td></tr>
+        <tr><th><a href="#">The core package has no import from the adapters</a></th><td>Portolan</td><td><span class="tag ok">obeyed</span></td></tr>
+        <tr><th><a href="#">Each command exits with a code that is not zero on failure</a></th><td>Meridian CLI</td><td><span class="tag ok">obeyed</span></td></tr>
+      </tbody>
+    </table>
+    <p class="sys-meta">10 more decisions apply to this module. The change does not touch what they are about.</p>
+  </section>
+</main>
+</div>
+
+<script>
+const only=new URLSearchParams(location.search).get("s");
+if(only)document.querySelectorAll("[data-s]").forEach(e=>{if(e.dataset.s!==only)e.hidden=true});
+</script>
+</body>
+</html>

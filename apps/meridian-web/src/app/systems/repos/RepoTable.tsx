@@ -15,17 +15,15 @@ type Repo = components["schemas"]["RepoOut"];
 
 const short = (commit: string) => commit.slice(0, 7);
 
-/** The repos of a system: each with its documents, its check command, main now, its last
+/** The registered repos: each with its documents, its check command, main now, its last
  * good scan and its state. On a phone each repo goes down as a block, each value after its label. */
 export function RepoTable({
-  systemId,
   repos,
   busy,
   onEdit,
   onRemove,
   onCheck,
 }: {
-  systemId: string;
   repos: Repo[];
   busy: boolean;
   onEdit: (repo: Repo, from: HTMLElement) => void;
@@ -69,16 +67,14 @@ export function RepoTable({
                   {r.issues_url ? (
                     <a href={r.issues_url}>{linkText(r.issues_url)}</a>
                   ) : (
-                    "the system's"
+                    "none"
                   )}
                 </span>
                 {r.documents.length > 0 && (
                   <ul className="docs">
                     {r.documents.map((d) => (
                       <li key={d.id}>
-                        <Link
-                          href={`/systems/${systemId}/documents/${d.id}?repo=${r.id}`}
-                        >
+                        <Link href={`/systems/repos/${r.id}/documents/${d.id}`}>
                           {d.name}
                         </Link>
                       </li>

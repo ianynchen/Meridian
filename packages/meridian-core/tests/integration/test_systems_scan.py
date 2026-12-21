@@ -13,7 +13,12 @@ import pytest
 from systems_repos import make_bare_repo
 
 from meridian.application.systems.model import SextantSettings
-from meridian.application.systems.scan import ScanFailed, scan_repo, sextant_version
+from meridian.application.systems.scan import (
+    ScanFailed,
+    ScanOutcome,
+    scan_repo,
+    sextant_version,
+)
 
 FAKE = Path(__file__).with_name("fake_sextant.py")
 SEXTANT = SextantSettings(
@@ -39,14 +44,18 @@ def scratch_left(tmp_path: Path) -> list[Path]:
     return list((tmp_path / "scratch").iterdir())
 
 
+def documents(outcome: ScanOutcome) -> list[tuple[str, str]]:
+    return [(m.name, m.markdown) for m in outcome.modules]
+
+
 async def test_scan_saves_documents_after_enrich_and_deletes_the_folder(
     tmp_path: Path, log: Log
 ) -> None:
     url, commit = make_bare_repo(tmp_path)
     outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
     assert outcome.commit == commit
-    assert outcome.modules == 2  # the skipped `docs` module gives no document
-    assert outcome.documents == [
+    # the skipped `docs` module gives no module and no document
+    assert [(m.name, m.markdown) for m in outcome.modules] == [
         ("remote", "# remote\n\nAI: described\n"),  # the root is named by the URL's last part
         ("lib", "# lib\n\nAI: described\n"),
     ]
@@ -54,6 +63,56 @@ async def test_scan_saves_documents_after_enrich_and_deletes_the_folder(
     assert outcome.install_error is None
     assert steps(log()) == ["analyze", "render", "enrich", "render", "enrich"]
     assert scratch_left(tmp_path) == []
+
+
+async def test_a_repo_of_one_module_gives_the_root_module_with_its_endpoints(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "one-module")
+    url, _ = make_bare_repo(tmp_path)
+    outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert [(m.key, m.name, m.path, m.inbound) for m in outcome.modules] == [
+        (".", "remote", "", {"rest": 3}),  # the repo is one module
+    ]
+
+
+async def test_a_monorepo_gives_each_module_with_its_key_path_and_endpoints(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "monorepo")
+    url, _ = make_bare_repo(tmp_path)
+    outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert [(m.key, m.name, m.path, m.inbound) for m in outcome.modules] == [
+        ("apps/api", "apps/api", "apps/api", {"rest": 3}),
+        ("libs/core", "libs/core", "libs/core", {}),
+    ]
+
+
+async def test_a_results_folder_with_no_metadata_file_gives_no_inbound_endpoint(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "no-metadata")
+    url, _ = make_bare_repo(tmp_path)
+    outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert outcome.modules[0].inbound == {}
+
+
+async def test_only_whole_counts_of_zero_or_more_are_kept_from_the_metadata_file(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "bad-metadata")
+    url, _ = make_bare_repo(tmp_path)
+    outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
+    assert outcome.modules[0].inbound == {"rest": 2}
+
+
+async def test_the_root_module_takes_the_repo_name_that_is_given(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SEXTANT_MODE", "one-module")
+    url, _ = make_bare_repo(tmp_path)  # the URL ends in remote.git
+    outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60, repo_name="orders")
+    assert [(m.key, m.name) for m in outcome.modules] == [(".", "orders")]
 
 
 async def test_analyze_gets_allow_resolve(tmp_path: Path, log: Log) -> None:
@@ -80,7 +139,7 @@ async def test_no_auth_skips_enrich(tmp_path: Path, log: Log) -> None:
     sextant = replace(SEXTANT, auth=None, model=None, api_key=None)
     outcome = await scan_repo(url, "main", sextant, tmp_path / "scratch", 60)
     assert outcome.enrich is None
-    assert outcome.documents == [("remote", "# remote\n"), ("lib", "# lib\n")]
+    assert documents(outcome) == [("remote", "# remote\n"), ("lib", "# lib\n")]
     assert steps(log()) == ["analyze", "render", "render"]
 
 
@@ -90,7 +149,7 @@ async def test_enrich_failure_keeps_the_render_document(
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "enrich-fails")
     url, _ = make_bare_repo(tmp_path)
     outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
-    assert outcome.documents == [("remote", "# remote\n"), ("lib", "# lib\n")]
+    assert documents(outcome) == [("remote", "# remote\n"), ("lib", "# lib\n")]
     assert outcome.enrich == {"error": "the agent gave no answer"}
 
 
@@ -101,7 +160,7 @@ async def test_partial_enrich_keeps_the_document_and_its_reason(
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "partial")
     url, _ = make_bare_repo(tmp_path)
     outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
-    assert outcome.documents[0] == ("remote", "# remote\n\nAI: described\n")
+    assert documents(outcome)[0] == ("remote", "# remote\n\nAI: described\n")
     assert outcome.enrich == {"error": "max turns reached", "refused": 2}
 
 
@@ -112,7 +171,7 @@ async def test_no_module_is_a_success_with_no_documents(
     monkeypatch.setenv("FAKE_SEXTANT_MODE", "no-module")
     url, commit = make_bare_repo(tmp_path)
     outcome = await scan_repo(url, "main", SEXTANT, tmp_path / "scratch", 60)
-    assert (outcome.commit, outcome.modules, outcome.documents) == (commit, 0, [])
+    assert (outcome.commit, outcome.modules) == (commit, [])
     assert outcome.enrich is None
     assert steps(log()) == ["analyze"]
 
@@ -159,7 +218,7 @@ async def test_install_failure_is_kept_and_the_scan_goes_on(
     assert outcome.install_error is not None
     # uv's `error:` line, its prefix removed (it names no package)
     assert outcome.install_error == "No solution found when resolving dependencies"
-    assert len(outcome.documents) == 2
+    assert len(outcome.modules) == 2
     assert steps(log())[0] == "analyze"
 
 

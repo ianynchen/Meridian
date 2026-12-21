@@ -381,7 +381,7 @@ async def ready(
     found = await systems.system_named("Shop")
     assert found is not None
     for repo in found[1]:
-        await systems.confirm_check(found[0].id, repo.id, "make check", False)
+        await systems.confirm_check(repo.id, "make check", False)
     return queued
 
 
@@ -568,7 +568,7 @@ async def test_the_start_reasons_through_the_service(
     found = await systems.system_named("Shop")
     assert found is not None
     for repo in found[1]:
-        await systems.confirm_check(found[0].id, repo.id, "make check", False)
+        await systems.confirm_check(repo.id, "make check", False)
     view = await view_of(dev, queued.tdd)
     assert view.start.why == f"Make the tickets first: {W1} has no ticket"
     with pytest.raises(DevelopmentRefused, match=f"^Make the tickets first: {W1} has no ticket$"):
@@ -2666,7 +2666,7 @@ async def with_ci(systems: SystemsService) -> None:  # noqa: F811
     found = await systems.system_named("Shop")
     assert found is not None
     [api] = [r for r in found[1] if r.name == "api"]
-    await systems.confirm_check(found[0].id, api.id, "make check", True)
+    await systems.confirm_check(api.id, "make check", True)
 
 
 def ci_at(host: Host, run: DevRunRow, conclusion: str) -> None:

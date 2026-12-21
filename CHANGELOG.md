@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Modules (MERIDIAN-219). A module is a part of one repo. It is a service when other deployed
+  software can call it (the scan counts its inbound endpoints), and a library when not. The scan
+  proposes modules; a person confirms, edits, adds by hand, links or retires them. "Not a module" is
+  remembered: the next scan does not propose that module again.
+- The Systems part has three views: Systems (each system and its modules), Modules (the modules of
+  each repo, with their kinds, systems and states) and Repos (each repo, its check command and the
+  Scan button). The page of one system lists its modules; "Add modules" adds confirmed modules.
+  Limit: the planned systems and modules from a ratified TDD are not built (MERIDIAN-229).
 - The Research section of the document page is readable (MERIDIAN-117): the claims are in groups
   by subject, the status of a claim is in words, and the source is a link (a web page, or
   the lines of a code cite on GitHub). An address that is not `http` or `https`, or that has a user part, stays
@@ -165,6 +173,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   "Resume development".
 
 ### Changed
+- A repo is independent of systems, and a system is a list of modules (MERIDIAN-219). A module can
+  be in more than one system. The Scan button moved to the Repos view; it scans each repo that needs
+  a scan. Migration `0048-modules`: each old module becomes a proposed module with a note of its old
+  system, and no system has a member until a person confirms the module; a repo name that two
+  systems used gets `-2` (the older system keeps the name). Each repo needs one new scan for the
+  module facts. API 0.4.0: the repo routes are under `/repos` and the module routes under
+  `/modules`; the routes under `/systems/{id}/repos` are removed. The Systems text of a TDD run lists
+  the systems with their modules, then all repos.
 - The evidence, the review of all plans and the run records are classes of their own
   (MERIDIAN-213). `EvidenceService` (`authoring/evidence.py`) and `PlanReviewService`
   (`authoring/plan_review.py`) have their methods; callers use `service.evidence` and

@@ -477,12 +477,12 @@ def items_snapshot(
 
 
 class NameTaken(ValueError):
-    """A system name, or a repo URL or name in its system, is already used."""
+    """A system name, or a repo URL or name, is already used."""
 
 
 class ScanActive(ValueError):
-    """A scan is queued or running: the store refuses a second one, and the removal of a
-    repo or system it belongs to."""
+    """A scan is queued or running: the store refuses a second one, and the removal of the
+    repo it belongs to."""
 
 
 @dataclass(frozen=True)
@@ -496,17 +496,49 @@ class SystemRow:
 @dataclass(frozen=True)
 class RepoRow:
     id: UUID
-    system_id: UUID
     name: str
     url: str
     branch: str
     issues_url: str | None
-    position: int
     # the check command (MERIDIAN-151): the owner's confirmed one, and the agent's proposal
     check_command: str | None = None
     check_proposed: dict[str, object] | None = None
     has_ci: bool | None = None
     check_confirmed_at: datetime | None = None
+
+
+ModuleKind = Literal["service", "library"]
+ModuleState = Literal["proposed", "confirmed", "not_found", "retired", "ignored"]
+
+
+@dataclass(frozen=True)
+class ScannedModule:
+    """One module that a scan found, with its document."""
+
+    key: str  # the module's `dir` in Sextant's modules.json; "." for the repo root
+    name: str  # the repo name for ".", else the key
+    path: str  # "" for ".", else the key
+    inbound: dict[str, int]  # metadata.json: endpoints.inbound, protocol → count
+    markdown: str
+
+
+@dataclass(frozen=True)
+class ModuleRow:
+    """A named part of one repo (MERIDIAN-219). `key` is the name the scan gives it (None for a
+    module added by hand); `path` is '' when the repo is the module."""
+
+    id: UUID
+    repo_id: UUID
+    name: str
+    key: str | None
+    path: str
+    kind: ModuleKind | None
+    kind_source: Literal["scan", "person"] | None
+    scan_kind: ModuleKind | None
+    inbound: dict[str, int] | None
+    state: ModuleState
+    proposed_system_id: UUID | None
+    seen_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -522,6 +554,7 @@ class ScanRow:
     modules: int | None
     enrich: dict[str, object] | None
     install_error: str | None
+    facts: bool = False  # the scan kept module facts (MERIDIAN-219)
 
 
 @dataclass(frozen=True)
@@ -534,6 +567,7 @@ class DocumentInfo:
     name: str
     size: int
     position: int
+    module_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -558,18 +592,14 @@ class SystemStore(Protocol):
         self, system_id: UUID, name: str, issues_url: str | None
     ) -> SystemRow: ...
 
-    async def delete_system(self, system_id: UUID) -> None:
-        """`ScanActive` when any of its repos has a queued or running scan."""
-        ...
+    async def delete_system(self, system_id: UUID) -> None: ...
 
     async def systems(self) -> list[SystemRow]: ...
 
     async def system(self, system_id: UUID) -> SystemRow | None: ...
 
-    async def add_repo(
-        self, system_id: UUID, url: str, branch: str, issues_url: str | None, name: str
-    ) -> RepoRow:
-        """`NameTaken` for a URL or a name already in the system."""
+    async def add_repo(self, url: str, branch: str, issues_url: str | None, name: str) -> RepoRow:
+        """`NameTaken` for a URL or a name that another repo has."""
         ...
 
     async def update_repo(
@@ -588,11 +618,79 @@ class SystemStore(Protocol):
         """The owner's command, with the time. `LookupError` for an unknown repo."""
         ...
 
-    async def remove_repo(self, repo_id: UUID) -> None:
-        """`ScanActive` while the repo has a queued or running scan."""
+    async def remove_repo(self, repo_id: UUID) -> list[str]:
+        """In one transaction: the names of the systems that hold a module of the repo, by name;
+        when there is none, the repo is removed. `ScanActive` while the repo has a queued or
+        running scan."""
         ...
 
-    async def repos(self, system_id: UUID) -> list[RepoRow]: ...
+    async def repos(self) -> list[RepoRow]:
+        """Every repo, by name."""
+        ...
+
+    async def repo(self, repo_id: UUID) -> RepoRow | None: ...
+
+    async def modules(self, repo_ids: list[UUID]) -> list[ModuleRow]:
+        """The modules of the repos, by repo, then name."""
+        ...
+
+    async def systems_of_modules(self, module_ids: list[UUID]) -> dict[UUID, list[SystemRow]]:
+        """For each module given: its systems by name, `[]` for none."""
+        ...
+
+    async def members(self, system_id: UUID) -> list[UUID]:
+        """The module ids of the system, by module name."""
+        ...
+
+    async def module(self, module_id: UUID) -> ModuleRow | None: ...
+
+    async def insert_module(
+        self, repo_id: UUID, name: str, path: str, kind: ModuleKind
+    ) -> ModuleRow:
+        """A module added by a person: no key, `kind_source` 'person', state `confirmed`.
+        `NameTaken` for a name that a confirmed or not-found module has."""
+        ...
+
+    async def update_module(
+        self,
+        module_id: UUID,
+        *,
+        name: str,
+        kind: ModuleKind | None,
+        kind_source: Literal["scan", "person"] | None,
+        state: ModuleState,
+        was: ModuleState,
+    ) -> ModuleRow:
+        """Set the fields of a module that is in the state `was` (the state its caller read):
+        `ValueError` when it is in another state now, `LookupError` when there is none,
+        `NameTaken` as `insert_module`."""
+        ...
+
+    async def confirm_module(self, module_id: UUID, name: str | None) -> ModuleRow:
+        """In one transaction: a `proposed` module becomes `confirmed` (with `name`, None keeps
+        its name) and goes into the system it notes, if that system exists; the note is
+        cleared. `ValueError` for another state, `LookupError`, `NameTaken` with the name."""
+        ...
+
+    async def link_module(self, module_id: UUID, to_module_id: UUID) -> ModuleRow:
+        """In one transaction: a `not_found` module takes the key, path, inbound, scan kind,
+        seen time and documents of a `proposed` module of its repo, and becomes `confirmed`;
+        the proposed row is deleted. A kind a person set stays. `ValueError` for a wrong state
+        or repo, `LookupError`."""
+        ...
+
+    async def retire_module(self, module_id: UUID) -> None:
+        """In one transaction: a `confirmed` or `not_found` module becomes `retired` and leaves
+        every system. `ValueError` for another state, `LookupError`."""
+        ...
+
+    async def add_members(self, system_id: UUID, module_ids: list[UUID]) -> None:
+        """In one transaction: each module becomes a member of the system (one that is a member
+        already stays one). `ValueError("Confirm <name> first")` for a module that is not
+        `confirmed` or `not_found`; `LookupError` for an unknown system or module."""
+        ...
+
+    async def remove_member(self, system_id: UUID, module_id: UUID) -> None: ...
 
     async def queue_scans(
         self, repo_ids: list[UUID], sextant_version: str | None = None
@@ -613,13 +711,13 @@ class SystemStore(Protocol):
         scan_id: UUID,
         commit: str,
         sextant_version: str,
-        modules: int,
         enrich: dict[str, object] | None,
         install_error: str | None,
-        documents: list[tuple[str, str]],
+        modules: list[ScannedModule],
     ) -> None:
-        """The scan becomes `succeeded` and the repo's documents become `documents`
-        (`(name, markdown)` pairs), in one transaction."""
+        """In one transaction: the scan becomes `succeeded` with `facts`, the repo's modules
+        meet `modules` (`merge_modules`; a kind a person set stays) and the repo's documents
+        become one for each scanned module, in order."""
         ...
 
     async def fail_active_scans(self, error: str) -> int: ...

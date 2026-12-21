@@ -2,9 +2,9 @@
 
 import type { components } from "@/lib/generated/api";
 import { confirmLines } from "@/lib/systems";
-import { Ask } from "./Ask";
+import { Ask } from "../Ask";
 
-type Detail = components["schemas"]["SystemDetailOut"];
+type Detail = components["schemas"]["ReposOut"];
 
 /** A reason with each short commit in the monospace face (a reason names a commit once). */
 function WithCommits({ text }: { text: string }) {

@@ -1529,6 +1529,10 @@ td.ticket > a {
     margin-top: 0.25rem;
   }
 
+  .queue-waves td[data-label]:empty {
+    display: none;
+  }
+
   .queue-waves td[data-label]::before {
     content: attr(data-label) ": ";
     color: var(--muted);
@@ -2120,6 +2124,14 @@ button.solid:disabled {
   margin: 1rem 0 0;
 }
 
+/* The Modules view: a module's path, a kind's reason and a tag's reason, muted under it. */
+.queue-waves :is(th, td) .sys-meta {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 /* The form in the page: the work queue's box with the Settings form rows. */
 .sys-form {
   max-width: 46rem;
@@ -2196,6 +2208,27 @@ button.solid:disabled {
 .sys-form .acts,
 .queue-box .acts {
   margin-top: 0.75rem;
+}
+
+/* The check boxes of "Add modules": one under the other, each with its repo after it. */
+.sys-form fieldset.opts {
+  display: grid;
+  gap: 0.2rem;
+  justify-items: start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sys-form fieldset.opts > label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 400;
+  font-size: var(--step-0);
 }
 
 /* One line of facts under the head: the issues link, then Edit and Delete. */
@@ -2738,4 +2771,36 @@ form.queue-box > :first-child {
   .wo-facts {
     flex-direction: column;
   }
+}
+
+/* The view links of a part (Systems): the same sign as the current part in the shell bar:
+   weight and a 2px line. */
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.75rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+}
+
+.views a {
+  text-decoration: none;
+  color: var(--muted);
+  font-weight: 600;
+  padding-bottom: 0.2rem;
+}
+
+.views a:hover {
+  color: var(--ink);
+}
+
+.views a[aria-current="page"] {
+  color: var(--ink);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.views .count {
+  font-weight: 400;
 }

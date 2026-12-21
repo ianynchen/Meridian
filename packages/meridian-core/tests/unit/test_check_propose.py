@@ -15,12 +15,10 @@ from meridian.application.ports import RepoRow
 
 REPO = RepoRow(
     id=None,  # type: ignore[arg-type]
-    system_id=None,  # type: ignore[arg-type]
     name="shop",
     url="https://user:secret@github.com/acme/shop",
     branch="main",
     issues_url=None,
-    position=0,
 )
 FILES = [
     ("Makefile", "test:\n\tpytest $(ARGS) $$HOME ${x}\n"),

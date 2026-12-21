@@ -120,8 +120,8 @@ def check_systems(
             findings.append(
                 DocFinding(
                     code="repo-unknown", section=parts.id, item=item_id, field=_REPO,
-                    message=f"{name}: no repo named {repo} in {found.system}; add it to the"
-                    " system or mark it new",
+                    message=f"{name}: no repo named {repo} in Systems: add it in Systems or"
+                    " mark it new",
                 )
             )  # fmt: skip
         elif repo_op == _NEW and repo in repos:

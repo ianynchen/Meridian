@@ -71,7 +71,7 @@ async def checked(
     found = await systems.system_named("Shop")
     assert found is not None
     for repo in found[1]:
-        await systems.confirm_check(found[0].id, repo.id, "sh check.sh", False)
+        await systems.confirm_check(repo.id, "sh check.sh", False)
     return ready
 
 

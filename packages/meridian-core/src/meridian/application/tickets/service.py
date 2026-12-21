@@ -127,7 +127,7 @@ def ticket_target(
             return f"{name} names no repo"
         row = next((r for r in repos if r.name == repo), None)
         if row is None and repo_op == _NEW:
-            return f"the repo {repo} of {name} is new and not yet in {place.system}"
+            return f"the repo {repo} of {name} is new and not yet in Systems"
         url, where = (row.issues_url if row else None) or system_url, repo
     if url is None:
         return f"no issues link for {where}"

@@ -5,9 +5,13 @@ import {
   confirmLines,
   displayUrl,
   exportName,
+  goesInto,
+  kindChoice,
+  kindSent,
   linkText,
   listTags,
   metaLine,
+  modulesWaiting,
   pollWhile,
   proposedCheck,
   proposedName,
@@ -17,7 +21,7 @@ import {
 } from "./systems";
 
 type Repo = components["schemas"]["RepoOut"];
-type Detail = components["schemas"]["SystemDetailOut"];
+type Detail = components["schemas"]["ReposOut"];
 type Overview = components["schemas"]["SystemOverviewOut"];
 
 const repo = (r: Partial<Repo>): Repo => ({
@@ -52,12 +56,6 @@ const repo = (r: Partial<Repo>): Repo => ({
 });
 
 const detail = (repos: Repo[]): Detail => ({
-  system: {
-    id: "s",
-    name: "Acme orders",
-    issues_url: null,
-    created_at: "2026-12-07T09:00:00Z",
-  },
   repos,
   sextant_version: "0.3.0",
   scan_button: { on: true, why: null },
@@ -226,13 +224,17 @@ describe("exportName", () => {
 describe("listTags", () => {
   it("gives the API's tags in its order", () => {
     const system: Overview = {
-      ...detail([]).system,
-      repos: [],
+      system: {
+        id: "s",
+        name: "Acme orders",
+        issues_url: null,
+        created_at: "2026-12-07T09:00:00Z",
+      },
+      members: [],
       tags: [
         { kind: "you", text: "1 repo needs a scan", why: null },
         { kind: "none", text: "1 never scanned", why: null },
       ],
-      last_scan_at: null,
     };
     expect(listTags(system)).toEqual([
       { kind: "you", text: "1 repo needs a scan" },
@@ -363,53 +365,112 @@ describe("runningLine", () => {
   });
 });
 
-describe("scanTime and metaLine", () => {
-  const at = new Date(2026, 11, 6, 16, 40).toISOString();
-
+describe("scanTime", () => {
   it("gives the day, month and time", () => {
+    const at = new Date(2026, 11, 6, 16, 40).toISOString();
     expect(scanTime(at)).toBe("6 Dec, 16:40");
   });
+});
 
-  it("joins the repo URLs and the last scan time", () => {
-    const system: Overview = {
-      ...detail([]).system,
-      repos: [
-        {
-          id: "a",
-          name: "orders",
-          url: "https://github.com/acme/orders.git",
-          branch: "main",
-          issues_url: null,
-          check_command: null,
-          check_proposed: null,
-          has_ci: null,
-          check_confirmed_at: null,
-          last_scan: null,
-        },
-        {
-          id: "b",
-          name: "web",
-          url: "git@github.com:acme/web.git",
-          branch: "main",
-          issues_url: null,
-          check_command: null,
-          check_proposed: null,
-          has_ci: null,
-          check_confirmed_at: null,
-          last_scan: null,
-        },
-      ],
-      tags: [],
-      last_scan_at: at,
-    };
-    expect(metaLine(system)).toBe(
-      "github.com/acme/orders · git@github.com:acme/web.git · last scan 6 Dec, 16:40",
+describe("modulesWaiting", () => {
+  it("counts the modules whose tag waits on you, in every repo", () => {
+    const tag = (kind: "you" | "ok") => ({
+      tag: { kind, text: "t", why: null },
+    });
+    const groups = [
+      { modules: [tag("you"), tag("ok")] },
+      { modules: [tag("you")] },
+    ];
+    expect(modulesWaiting(groups)).toBe(2);
+    expect(modulesWaiting([])).toBe(0);
+  });
+});
+
+describe("kindChoice", () => {
+  const module = (
+    kind: "service" | "library" | null,
+    kind_source: "scan" | "person" | null,
+    scan_kind: "service" | "library" | null,
+  ) => ({ kind, kind_source, scan_kind });
+  const values = (c: ReturnType<typeof kindChoice>) =>
+    c.options.map((o) => o.label);
+
+  it("selects the scan's kind when the kind is from the scan", () => {
+    const c = kindChoice(module("library", "scan", "library"));
+    expect(values(c)).toEqual([
+      "service",
+      "library",
+      "as the scan says (library)",
+    ]);
+    expect(kindSent(c.selected)).toBeNull();
+  });
+
+  it("selects the person's kind, with the scan's kind as a choice", () => {
+    const c = kindChoice(module("service", "person", "library"));
+    expect(values(c)).toEqual([
+      "service",
+      "library",
+      "as the scan says (library)",
+    ]);
+    expect(kindSent(c.selected)).toBe("service");
+  });
+
+  it("offers no scan choice when the scan gave no kind", () => {
+    const c = kindChoice(module("library", "person", null));
+    expect(values(c)).toEqual(["service", "library"]);
+    expect(kindSent(c.selected)).toBe("library");
+  });
+
+  it("keeps a kind not known yet as it is", () => {
+    const c = kindChoice(module(null, null, null));
+    expect(values(c)).toEqual(["not known yet", "service", "library"]);
+    expect(c.selected).toBe(c.options[0].value);
+    expect(kindSent(c.selected)).toBeNull();
+  });
+});
+
+describe("goesInto", () => {
+  it("names the system that a confirm puts the module into", () => {
+    expect(goesInto({ proposed_system: { id: "s", name: "Shop" } })).toBe(
+      "It goes into Shop.",
     );
-    expect(metaLine({ ...system, last_scan_at: null })).toBe(
-      "github.com/acme/orders · git@github.com:acme/web.git",
+    expect(goesInto({ proposed_system: null })).toBeNull();
+  });
+});
+
+describe("metaLine", () => {
+  const member = (name: string, repo: string) => ({
+    module: { name },
+    repo: { id: repo, name: repo },
+  });
+  const line = (members: ReturnType<typeof member>[]) =>
+    metaLine({ members } as unknown as Overview);
+
+  it("says no modules yet when the system has none", () => {
+    expect(line([])).toBe("No modules yet");
+  });
+
+  it("says one module in one repo", () => {
+    expect(line([member("Billing", "billing")])).toBe(
+      "1 module in 1 repo: Billing",
     );
-    expect(metaLine({ ...system, repos: [], last_scan_at: null })).toBe(
-      "No repos yet",
+  });
+
+  it("counts the modules and their distinct repos, names in the API's order", () => {
+    expect(
+      line([
+        member("Binnacle", "binnacle"),
+        member("Meridian API", "meridian"),
+        member("Meridian CLI", "meridian"),
+        member("Meridian core", "meridian"),
+        member("Meridian web", "meridian"),
+        member("Auth library", "shared-libs"),
+      ]),
+    ).toBe(
+      "6 modules in 3 repos: Binnacle, Meridian API, Meridian CLI, Meridian core, Meridian web, Auth library",
+    );
+    expect(line([member("API", "meridian"), member("CLI", "meridian")])).toBe(
+      "2 modules in 1 repo: API, CLI",
     );
   });
 });

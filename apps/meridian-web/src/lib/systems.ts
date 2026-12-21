@@ -1,11 +1,11 @@
 /**
- * The systems pages' words (MERIDIAN-139). The API computes every state, tag, need and
+ * The Systems pages' words (MERIDIAN-139). The API computes every state, tag, need and
  * the Scan button; this module only selects and joins what it gave.
  */
 import type { components } from "./generated/api";
 
 type Repo = components["schemas"]["RepoOut"];
-type Detail = components["schemas"]["SystemDetailOut"];
+type Detail = components["schemas"]["ReposOut"];
 type Overview = components["schemas"]["SystemOverviewOut"];
 export type Tag = components["schemas"]["TagOut"];
 
@@ -101,6 +101,15 @@ export function listTags(system: Overview): Pick<Tag, "kind" | "text">[] {
   return system.tags.map(({ kind, text }) => ({ kind, text }));
 }
 
+/** The muted line under a system in the list: its modules and their repos, in the API's
+ * order ("2 modules in 1 repo: Orders API, Orders worker"). */
+export function metaLine(system: Pick<Overview, "members">): string {
+  const names = system.members.map((m) => m.module.name);
+  if (names.length === 0) return "No modules yet";
+  const repos = new Set(system.members.map((m) => m.repo.id)).size;
+  return `${plural(names.length, "module", "modules")} in ${plural(repos, "repo", "repos")}: ${names.join(", ")}`;
+}
+
 /** The confirmation of a scan: the repos that need one, with their reasons, and each repo
  * that stays as it is, with its state. */
 export function confirmLines(detail: Detail): {
@@ -152,10 +161,56 @@ export function scanTime(iso: string): string {
   return `${day}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** The muted line of a system in the list: its repos and the last scan time. */
-export function metaLine(system: Overview): string {
-  const parts = system.repos.map((r) => displayUrl(r.url));
-  if (system.last_scan_at)
-    parts.push(`last scan ${scanTime(system.last_scan_at)}`);
-  return parts.length ? parts.join(" · ") : "No repos yet";
+/** The modules that wait on the owner: those whose tag is a `you` tag, in every repo. */
+export function modulesWaiting(
+  groups: { modules: { tag: Pick<Tag, "kind"> }[] }[],
+): number {
+  return groups.reduce(
+    (n, g) => n + g.modules.filter((m) => m.tag.kind === "you").length,
+    0,
+  );
+}
+
+type Module = components["schemas"]["ModuleOut"];
+type Kind = NonNullable<Module["kind"]>;
+/** The two kinds, as the choices of a select. */
+export const KINDS: { value: string; label: string }[] = [
+  { value: "service", label: "service" },
+  { value: "library", label: "library" },
+];
+
+/** The choices of a module's Kind in its Edit form, and the one chosen at open. "as the
+ * scan says" only when the scan gave a kind; "not known yet" only when there is no kind at
+ * all, so a rename does not set one. */
+export function kindChoice(
+  module: Pick<Module, "kind" | "kind_source" | "scan_kind">,
+): { options: { value: string; label: string }[]; selected: string } {
+  const { kind, kind_source, scan_kind } = module;
+  if (kind === null && scan_kind === null)
+    return {
+      options: [{ value: "", label: "not known yet" }, ...KINDS],
+      selected: "",
+    };
+  const options = scan_kind
+    ? [...KINDS, { value: "scan", label: `as the scan says (${scan_kind})` }]
+    : KINDS;
+  return {
+    options,
+    selected: kind_source === "scan" && scan_kind ? "scan" : (kind ?? ""),
+  };
+}
+
+/** The kind that Save sends for a choice of `kindChoice`: null takes the scan's kind, or
+ * keeps a kind not known yet. */
+export function kindSent(value: string): Kind | null {
+  return value === "service" || value === "library" ? value : null;
+}
+
+/** The line of the Confirm form of a module that a confirm puts into a system, or null. */
+export function goesInto(
+  view: Pick<components["schemas"]["ModuleViewOut"], "proposed_system">,
+): string | null {
+  return view.proposed_system
+    ? `It goes into ${view.proposed_system.name}.`
+    : null;
 }

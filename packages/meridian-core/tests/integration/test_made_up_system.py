@@ -98,7 +98,7 @@ async def shop(systems: SystemsService) -> UUID:
     """Shop, as `queued` needs it: its issues in Desk, and no repo with its own issues link."""
     shop = await systems.create_system("Shop", LINK)
     for name in ("api", "store", "web"):
-        await systems.add_repo(shop.id, f"git@{HOST}:acme/{name}.git", "main", None)
+        await systems.add_repo(f"git@{HOST}:acme/{name}.git", "main", None)
     return shop.id
 
 
@@ -139,7 +139,7 @@ async def test_a_wrong_link_gets_the_help_text_of_the_made_up_system(
     systems: SystemsService, shop: UUID
 ) -> None:
     with pytest.raises(ValueError) as error:
-        await systems.add_repo(shop, f"git@{HOST}:acme/new.git", "main", f"https://{HOST}/x")
+        await systems.add_repo(f"git@{HOST}:acme/new.git", "main", f"https://{HOST}/x")
     assert str(error.value) == (
         "A Desk link looks like https://desk.example/<team>/<group>/<list>/board"
     )

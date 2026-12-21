@@ -46,9 +46,9 @@ export default function HomePage() {
         <li>
           <Link href="/systems">Systems</Link>
           <span>
-            Each system with its issue tracker and its call graph from Sextant.
+            Each system is a list of modules. Sextant scans each repo and finds
+            its modules.
           </span>
-          <Tag kind="nb">not built yet</Tag>
         </li>
         <li>
           <Link href="/decisions">Decisions</Link>

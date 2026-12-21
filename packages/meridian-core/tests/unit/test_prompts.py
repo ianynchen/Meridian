@@ -552,7 +552,7 @@ def test_the_systems_part_gives_the_list_verbatim_and_the_v27_rule() -> None:
     # MERIDIAN-144: the TDD names its system and each component's repo from the Systems list
     from meridian.application.docmodel import load_declaration
 
-    listed = "shop: orders (git@github.com:acme/orders.git), web (https://x.io/web)\nops: no repos"
+    listed = "Systems:\nshop: Api (service, repo orders)\nOps: no modules\nRepos:\norders (git@github.com:acme/orders.git)"
     part = prompts.systems_part(listed)
     assert part.startswith("# The Systems\n") and f"\n\n{listed}\n\n" in part
     guidance = load_declaration().document_type("tdd").section("components").guidance

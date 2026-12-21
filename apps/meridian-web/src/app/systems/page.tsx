@@ -7,15 +7,17 @@ import { createApi, errorDetail } from "@/lib/generated/client";
 import { listTags, metaLine } from "@/lib/systems";
 import { Tag } from "../projects/parts";
 import { SystemForm } from "./SystemForm";
+import { useViewCounts, Views } from "./Views";
 
 type Overview = components["schemas"]["SystemOverviewOut"];
 
-const ABOUT =
-  "A system is the code that projects change: one or more repos, and where their issues go.";
+const ABOUT = "A system is a list of modules that you choose.";
 
-/** The systems list (spec "The pages"): each system with its state tags, its repos and
- * its last scan. The API gives the tags; opening the page runs no Git and no scan. */
+/** The systems list: each system with its tags and a line of its modules. The API gives
+ * the tags; opening the page runs no Git and no scan. */
 export default function SystemsPage() {
+  const [written, setWritten] = useState(0);
+  const counts = useViewCounts(written);
   const [list, setList] = useState<Overview[] | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -50,6 +52,7 @@ export default function SystemsPage() {
       if (data) {
         close();
         read();
+        setWritten((n) => n + 1); // the view counts read again
       } else setFormError(errorDetail(apiError));
     } catch (e) {
       setFormError(String(e));
@@ -74,14 +77,11 @@ export default function SystemsPage() {
           </button>
         </div>
       </div>
+      <Views current="systems" counts={counts} />
       {error && <p role="alert">{error}</p>}
       {list === null && !error && <p className="lead">Loading…</p>}
       {list?.length === 0 && <p className="lead">No systems yet. {ABOUT}</p>}
-      {list && list.length > 0 && (
-        <p className="lead">
-          {ABOUT} Sextant scans each repo and writes its architecture documents.
-        </p>
-      )}
+      {list && list.length > 0 && <p className="lead">{ABOUT}</p>}
       {adding && (
         <SystemForm
           title="Add a system"
@@ -91,7 +91,7 @@ export default function SystemsPage() {
               name: "issues_url",
               label: "Issues link",
               value: "",
-              hint: "Where the work orders of its repos go. A repo can have its own link.",
+              hint: "Where the work orders of its modules go. A repo can have its own link.",
             },
           ]}
           submit="Add the system"
@@ -104,9 +104,9 @@ export default function SystemsPage() {
       {list && list.length > 0 && (
         <ul className="projects">
           {list.map((s) => (
-            <li key={s.id}>
+            <li key={s.system.id}>
               <div>
-                <Link href={`/systems/${s.id}`}>{s.name}</Link>
+                <Link href={`/systems/${s.system.id}`}>{s.system.name}</Link>
                 {listTags(s).map((t) => (
                   <Tag key={t.text} kind={t.kind}>
                     {t.text}

@@ -558,8 +558,7 @@ async def pr_open(
 
 
 async def no_ci_repo(store: MeridianStore, has_ci: bool | None = False, name: str = "a") -> UUID:
-    system = await store.create_system(f"Shop {name}", None)
-    repo = await store.add_repo(system.id, f"git@github.com:acme/{name}.git", "main", None, name)
+    repo = await store.add_repo(f"git@github.com:acme/{name}.git", "main", None, name)
     if has_ci is not None:
         await store.confirm_check(repo.id, "make check", has_ci)
     return repo.id

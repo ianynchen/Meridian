@@ -1,8 +1,9 @@
 """A stand-in for the `sextant` command in the scan tests: it writes known Markdown and logs
 each call (argv, ANTHROPIC_API_KEY, whether `.venv` is there, what a build wrote in
 `target/classes/args`) as one JSON line into the file `FAKE_SEXTANT_LOG` names.
-`FAKE_SEXTANT_MODE` picks the case: ok, no-module, analyze-fails, path-error, no-render,
-enrich-fails, partial, sleep. The error texts copy the real Sextant's (see test_systems_scan.py)."""
+`FAKE_SEXTANT_MODE` picks the case: ok, one-module, monorepo, no-metadata, no-module,
+bad-metadata, analyze-fails, path-error, no-render, enrich-fails, partial, sleep. `render` writes a
+`metadata.json` with one inbound REST endpoint, none for a `lib` or `core` folder. The error texts copy the real Sextant's (see test_systems_scan.py)."""
 
 import json
 import os
@@ -64,14 +65,26 @@ elif args[:2] == ["module", "analyze"]:
         {"dir": "docs", "module_id": "com.x:docs", "analyzed": False, "results": "docs/.sextant"},
         {"dir": "lib", "module_id": "com.x:lib", "analyzed": True, "results": "lib/.sextant"},
     ]
+    if mode == "monorepo":
+        rows = [
+            {"dir": d, "module_id": d, "analyzed": True, "results": f"{d}/.sextant"}
+            for d in ("apps/api", "libs/core")
+        ]
     (root / ".sextant").mkdir()
-    (root / ".sextant" / "modules.json").write_text(json.dumps({"modules": rows}))
+    if mode != "one-module":  # the repo is one module: no modules.json
+        (root / ".sextant" / "modules.json").write_text(json.dumps({"modules": rows}))
 elif args[:2] == ["module", "render"]:
     log()
     if mode == "no-render":  # exits 0 with no document: reading it fails in Meridian
         sys.exit(0)
     (workspace() / "render").mkdir(parents=True)
     (workspace() / "render" / "architecture.md").write_text(f"# {Path(args[2]).name}\n")
+    if mode != "no-metadata":
+        inbound: dict[str, object] = {} if Path(args[2]).name in ("lib", "core") else {"rest": 3}
+        if mode == "bad-metadata":  # json.dumps writes the float inf as `Infinity`
+            inbound = {"rest": 2, "grpc": -1, "ws": "3", "mq": True, "sse": 1.5, "x": float("inf")}
+        endpoints = {"endpoints": {"inbound": inbound, "outbound": {}}}
+        (workspace() / "metadata.json").write_text(json.dumps(endpoints))
 elif args[:2] == ["module", "enrich"]:
     log()
     if mode == "enrich-fails":

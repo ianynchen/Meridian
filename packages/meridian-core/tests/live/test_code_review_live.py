@@ -139,7 +139,7 @@ async def test_a_real_review_loop_fixes_a_weakened_check_and_opens_the_pr(
     found = await systems.system_named("Shop")
     assert found is not None
     for repo in found[1]:
-        await systems.confirm_check(found[0].id, repo.id, CHECK, False)
+        await systems.confirm_check(repo.id, CHECK, False)
     for name in ("api", "store", "web"):  # the check is green on the base: no test is exit 5
         remote = remotes / f"{name}.git"
         (remote / "tests").mkdir()
