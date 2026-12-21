@@ -864,6 +864,115 @@
         "title": "DecisionOut",
         "type": "object"
       },
+      "DecisionPageOut": {
+        "properties": {
+          "applies": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntryOut"
+            },
+            "title": "Applies",
+            "type": "array"
+          },
+          "consequences": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consequences"
+          },
+          "decision_id": {
+            "format": "uuid",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "document": {
+            "title": "Document",
+            "type": "string"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "in_force": {
+            "title": "In Force",
+            "type": "boolean"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionOut"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reasoning": {
+            "title": "Reasoning",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/RelationOut"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id",
+          "outcome",
+          "scenario",
+          "reasoning",
+          "options",
+          "consequences",
+          "domain",
+          "state",
+          "in_force",
+          "recorded_at",
+          "applies",
+          "document_id",
+          "document",
+          "item",
+          "relations"
+        ],
+        "title": "DecisionPageOut",
+        "type": "object"
+      },
       "DeclineIn": {
         "properties": {
           "reason": {
@@ -3091,6 +3200,24 @@
         "title": "NoteIn",
         "type": "object"
       },
+      "OptionOut": {
+        "properties": {
+          "option": {
+            "title": "Option",
+            "type": "string"
+          },
+          "why_not": {
+            "title": "Why Not",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option",
+          "why_not"
+        ],
+        "title": "OptionOut",
+        "type": "object"
+      },
       "OwnerBriefOut": {
         "description": "The owner brief of a reviewed revision (owner-brief \u00a73.3, \u00a73.5): a reading aid, not\npart of the document.",
         "properties": {
@@ -3423,6 +3550,44 @@
           "decision_id"
         ],
         "title": "PromotedOut",
+        "type": "object"
+      },
+      "PromotedRowOut": {
+        "properties": {
+          "applies": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntryOut"
+            },
+            "title": "Applies",
+            "type": "array"
+          },
+          "decision_id": {
+            "format": "uuid",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id",
+          "outcome",
+          "domain",
+          "applies",
+          "recorded_at"
+        ],
+        "title": "PromotedRowOut",
         "type": "object"
       },
       "PromotionIn": {
@@ -4011,6 +4176,63 @@
           "reason"
         ],
         "title": "RejectItemIn",
+        "type": "object"
+      },
+      "RelationOut": {
+        "properties": {
+          "applies": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntryOut"
+            },
+            "title": "Applies",
+            "type": "array"
+          },
+          "decision_id": {
+            "format": "uuid",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "name": {
+            "enum": [
+              "replaces",
+              "replaced_by",
+              "replaces_in_part",
+              "replaced_in_part_by",
+              "supplements",
+              "supplemented_by"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "decision_id",
+          "outcome",
+          "applies",
+          "state",
+          "part"
+        ],
+        "title": "RelationOut",
         "type": "object"
       },
       "RelationTargetOut": {
@@ -4995,6 +5217,30 @@
           "confirmed"
         ],
         "title": "ScopeEntryOut",
+        "type": "object"
+      },
+      "ScopeIn": {
+        "properties": {
+          "modules": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "systems": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Systems",
+            "type": "array"
+          }
+        },
+        "title": "ScopeIn",
         "type": "object"
       },
       "SectionOut": {
@@ -6882,6 +7128,71 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/decisions/all": {
+      "get": {
+        "operationId": "list_promoted_decisions_all_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PromotedRowOut"
+                  },
+                  "title": "Response List Promoted Decisions All Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "The promoted decisions in force, newest first",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
     "/decisions/scopes": {
       "get": {
         "operationId": "list_scopes_decisions_scopes_get",
@@ -7007,6 +7318,79 @@
           }
         },
         "summary": "The decisions that wait for a person",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
+    "/decisions/{decision_id}": {
+      "get": {
+        "operationId": "decision_page_decisions__decision_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Decision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "One decision, its relations and its scope",
         "tags": [
           "decisions"
         ]
@@ -7163,6 +7547,89 @@
           }
         },
         "summary": "Promote a decision with its scope, domain and relation",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
+    "/decisions/{decision_id}/scope": {
+      "post": {
+        "operationId": "change_scope_decisions__decision_id__scope_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Decision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScopeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Change what a promoted decision applies to (it is replaced by a new one)",
         "tags": [
           "decisions"
         ]

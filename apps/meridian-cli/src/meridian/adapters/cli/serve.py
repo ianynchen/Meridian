@@ -38,7 +38,10 @@ from meridian.application.authoring.queue import WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.service import DevelopmentService
@@ -226,6 +229,9 @@ async def prepare(
         waiting=WaitingDecisions(binnacle, sweep, store, domains, scopes, catalog),
         promoter=Promoter(binnacle, domains, catalog),
         catalog=catalog,
+        promoted=PromotedDecisions(binnacle, catalog),
+        pages=DecisionPages(binnacle, catalog),
+        rescope=ScopeChanger(binnacle, catalog),
     )
 
 

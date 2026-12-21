@@ -12,9 +12,11 @@ from test_decisions_waiting import World, planned_web, world  # noqa: F401 (fixt
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
+from meridian.application.authoring import AuthoringService
 from meridian.application.decisions.model import BadPromotion, NotInForce
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.identity import operator
+from meridian.application.systems.service import SystemsService
 
 
 def changer(world: World, binnacle: object | None = None) -> ScopeChanger:
@@ -82,14 +84,50 @@ async def test_the_same_scope_is_refused(world: World) -> None:
     assert [r.decision_id for r in (await world.store.history(old_id)).successors] == []
 
 
-@pytest.mark.parametrize("sys_ids,mod_ids", [((), ()), ((uuid4(),), ()), ((), (uuid4(),))])
+@pytest.mark.parametrize(
+    "sys_ids,mod_ids,text",
+    [
+        ((), (), "Select at least one system or module."),
+        ((uuid4(),), (), "A selected system or module is not registered."),
+        ((), (uuid4(),), "A selected system or module is not registered."),
+    ],
+)
 async def test_nothing_or_an_unregistered_id_is_refused(
-    world: World, sys_ids: tuple[UUID, ...], mod_ids: tuple[UUID, ...]
+    world: World, sys_ids: tuple[UUID, ...], mod_ids: tuple[UUID, ...], text: str
 ) -> None:
     old_id = await evidenced(world)
-    with pytest.raises(BadPromotion):
+    with pytest.raises(BadPromotion, match=text):
         await changer(world).change(old_id, sys_ids, mod_ids, operator())
     assert (await got(world, old_id)).status == "current"
+
+
+async def test_an_unconfirmed_module_is_refused(
+    world: World, systems: SystemsService, service: AuthoringService
+) -> None:
+    web = await planned_web(world, systems, service)
+    old_id = await evidenced(world)
+    with pytest.raises(BadPromotion, match="Confirm Web in Systems first."):
+        await changer(world).change(old_id, (), (web.id,), operator())
+    assert (await got(world, old_id)).status == "current"
+
+
+async def test_the_same_two_entries_in_another_order_are_the_same_scope(world: World) -> None:
+    made = await world.store.record_long_term(
+        NewDecision(
+            domain="architecture",
+            scenario="s",
+            outcome="o",
+            reasoning="r",
+            source="t",
+            refs=[
+                Ref(role="subject", kind="module", identifier=str(world.api.id)),
+                Ref(role="subject", kind="system", identifier=str(world.shop.id)),
+            ],
+        ),
+        operator(),
+    )
+    with pytest.raises(BadPromotion, match="The decision applies to this now."):
+        await changer(world).change(made.decision_id, (world.shop.id,), (world.api.id,), operator())
 
 
 async def test_a_replaced_decision_is_refused(world: World) -> None:
