@@ -27,8 +27,8 @@ async def domains(store: Binnacle, meridian_store: MeridianStore) -> DomainsServ
 
 
 @pytest.fixture
-def sweep(store: Binnacle, domains: DomainsService) -> DecisionSweep:
-    return DecisionSweep(store, domains)
+def sweep(store: Binnacle, domains: DomainsService, meridian_store: MeridianStore) -> DecisionSweep:
+    return DecisionSweep(store, domains, meridian_store)
 
 
 def _draft(domain: str = "architecture", new: NewDomain | None = None) -> Draft:

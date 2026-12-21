@@ -30,7 +30,7 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
 async def sweep(store: Binnacle, meridian_store: MeridianStore) -> DecisionSweep:
     await store.migrate()
     await store.add_domain("architecture", "Design decisions", operator())
-    return DecisionSweep(store, DomainsService(meridian_store, store))
+    return DecisionSweep(store, DomainsService(meridian_store, store), meridian_store)
 
 
 async def review_prompt(

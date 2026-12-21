@@ -61,7 +61,7 @@ async def test_a_real_decisions_run_records_a_waiting_decision_for_each_item(
     async with asyncio.timeout(DECISIONS_TIME_CAP_SECONDS):
         declaration = load_declaration()
         service = AuthoringService(live_store, declaration)
-        sweep = DecisionSweep(binnacle, DomainsService(live_store, binnacle))
+        sweep = DecisionSweep(binnacle, DomainsService(live_store, binnacle), live_store)
         runner = DraftRunner(service, declaration, engine, sweep=sweep)
         tdd = await service.start_child(await ratified_frd(service, live_store), operator())
         await add(service, live_store, tdd.id, "solution-options",

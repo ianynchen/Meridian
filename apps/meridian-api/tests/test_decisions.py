@@ -67,7 +67,7 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) 
     declaration = load_declaration()
     service = AuthoringService(meridian_store, declaration)
     domains = DomainsService(meridian_store, binnacle)
-    sweep = DecisionSweep(binnacle, domains)
+    sweep = DecisionSweep(binnacle, domains, meridian_store)
     return AppDeps(
         service=service,
         coordinator=RunCoordinator(DraftRunner(service, declaration, engine, sweep=sweep)),

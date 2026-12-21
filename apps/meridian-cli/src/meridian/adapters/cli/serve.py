@@ -157,7 +157,7 @@ async def prepare(
     failed = await service.fail_running_runs(RESTART_REASON)
     logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
     domains = DomainsService(store, binnacle)
-    sweep = DecisionSweep(binnacle, domains)
+    sweep = DecisionSweep(binnacle, domains, store)
     failed = await store.fail_active_scans(RESTART_REASON)
     logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
     systems = SystemsService(

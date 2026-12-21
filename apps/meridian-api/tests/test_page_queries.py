@@ -105,7 +105,7 @@ def app_deps(
         dev_deps,
         systems=systems,
         settings=FakePort(),
-        sweep=DecisionSweep(binnacle, domains),
+        sweep=DecisionSweep(binnacle, domains, meridian_store),
         domains=domains,
         placement=PlacementStep(dev_deps.service, systems),
     )
