@@ -189,13 +189,31 @@ class ModuleChanges:
     proposed_system_id: UUID | None = None
 
 
+def is_plan(module: ModuleRow) -> bool:
+    """A module that a ratified TDD planned: `planned_by` set, no scan key."""
+    return module.planned_by is not None and module.key is None
+
+
 def merge_modules(stored: Sequence[ModuleRow], scanned: Sequence[ScannedModule]) -> ModuleChanges:
     """How a scan meets a repo's stored modules. A scanned module matches the stored row of its
     key; a stored row with no key (added by hand, or a repo 0048 found unscanned) matches by
     path. A matched `not_found` row comes back `confirmed`; other states stay. An unmatched row:
     `proposed` is deleted; a keyed `confirmed` one becomes `not_found`; the rest stay (a module
     added by hand is never `not_found`). The inserted rows take the system note of any stored
-    `proposed` row of the repo (0048 noted the repo's old system on each)."""
+    `proposed` row of the repo (0048 noted the repo's old system on each).
+
+    A plan row is left out of the merge, except in one case: the repo's stored rows are exactly
+    that one row, in the state `planned`, and the scan returns exactly one module with the path
+    '': the row takes the scan's facts and becomes `confirmed`. Otherwise a person uses Link."""
+    if (
+        len(stored) == 1
+        and is_plan(stored[0])
+        and stored[0].state == "planned"
+        and len(scanned) == 1
+        and scanned[0].path == ""
+    ):
+        return ModuleChanges(((stored[0].id, scanned[0], "confirmed"),), (), (), ())
+    stored = [m for m in stored if not is_plan(m)]
     by_key = {m.key: m for m in stored if m.key is not None}
     by_path = {m.path: m for m in stored if m.key is None}
     update: list[tuple[UUID, ScannedModule, ModuleState]] = []

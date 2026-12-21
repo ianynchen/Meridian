@@ -12,6 +12,7 @@ from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.ports import (
     ModuleRow,
     NameTaken,
+    PlannedModule,
     RepoRow,
     ScanActive,
     ScannedModule,
@@ -508,3 +509,133 @@ async def test_a_document_takes_the_name_of_its_stored_module(
     await _finish(meridian_store, repo, [_module("apps/api"), _module("apps/web")])
     docs = await meridian_store.documents([repo.id])
     assert [(d.name, d.module_id == m.id) for d in docs] == [("orders", True), ("apps/web", False)]
+
+
+# -- planned systems and modules (0049, MERIDIAN-229) -------------------------
+
+RAT, OTHER, DOC = uuid4(), uuid4(), uuid4()
+
+
+async def _plan(store: MeridianStore, *names: str, rat=RAT, repo_id=None) -> int:
+    return await store.record_plan(
+        rat, DOC, "Shop", "Shop", [PlannedModule(n, repo_id, f"{n}-repo") for n in names]
+    )
+
+
+async def test_record_plan_is_idempotent(meridian_store: MeridianStore) -> None:
+    assert await _plan(meridian_store, "Checkout") == 2
+    assert await _plan(meridian_store, "Checkout") == 2
+    [shop] = await meridian_store.systems()
+    assert (shop.name, shop.state, shop.planned_by) == ("Shop", "planned", DOC)
+    [checkout] = await meridian_store.plan_rows()
+    assert (checkout.name, checkout.state, checkout.key, checkout.path, checkout.kind) == (
+        "Checkout", "proposed", None, "", None
+    )  # fmt: skip
+    assert (checkout.proposed_system_id, checkout.planned_by) == (shop.id, DOC)
+    assert await meridian_store.plan_record(RAT) == 2
+    assert await meridian_store.plan_record(OTHER) is None
+
+
+async def test_record_plan_writes_all_or_nothing(meridian_store: MeridianStore) -> None:
+    repo = await _repo(meridian_store)
+    with pytest.raises(Exception):  # noqa: B017 - the second module names a repo that is not there
+        await meridian_store.record_plan(
+            RAT, DOC, "Shop", "Shop",
+            [PlannedModule("A", repo.id, "a"), PlannedModule("B", uuid4(), "b")],
+        )  # fmt: skip
+    assert await meridian_store.systems() == []
+    assert await meridian_store.modules([repo.id]) == []
+    assert await meridian_store.plan_record(RAT) is None
+
+
+async def test_record_plan_skips_a_taken_name_and_a_known_system(
+    meridian_store: MeridianStore,
+) -> None:
+    await meridian_store.create_system("Shop", None)
+    repo = await _repo(meridian_store)
+    await _set_module(
+        meridian_store,
+        (await meridian_store.insert_module(repo.id, "Held", "x", "library")).id,
+        "state = 'confirmed'",
+    )
+    assert await _plan(meridian_store, "Held", "New") == 1
+    assert [m.name for m in await meridian_store.plan_rows()] == ["New"]
+    assert [s.state for s in await meridian_store.systems()] == ["confirmed"]
+
+
+async def test_confirm_makes_a_plan_row_planned_and_a_member(
+    meridian_store: MeridianStore,
+) -> None:
+    await _plan(meridian_store, "Checkout")
+    [shop] = await meridian_store.systems()
+    [checkout] = await meridian_store.plan_rows()
+    row = await meridian_store.confirm_module(checkout.id, None)
+    assert row.state == "planned"
+    assert await meridian_store.members(shop.id) == [checkout.id]
+    assert (await meridian_store.confirm_system(shop.id)).state == "confirmed"
+
+
+async def test_a_planned_module_takes_the_scanned_module(meridian_store: MeridianStore) -> None:
+    await _plan(meridian_store, "Checkout")
+    [checkout] = await meridian_store.plan_rows()
+    await meridian_store.confirm_module(checkout.id, None)
+    repo = await _repo(meridian_store)
+    await meridian_store.set_module_repo(checkout.id, repo.id)
+    await _finish(meridian_store, repo, [_module("apps/api"), _module("apps/web")])
+    scanned_row = next(m for m in await meridian_store.modules([repo.id]) if m.key == "apps/web")
+    row = await meridian_store.link_module(checkout.id, scanned_row.id)
+    assert (row.key, row.path, row.state, row.name) == (
+        "apps/web",
+        "apps/web",
+        "confirmed",
+        "Checkout",
+    )
+    assert row.scan_kind == "library" and row.seen_at is not None
+
+
+async def test_a_module_with_no_repo_cannot_be_linked(meridian_store: MeridianStore) -> None:
+    await _plan(meridian_store, "A", "B")
+    a, b = await meridian_store.plan_rows()
+    await meridian_store.confirm_module(a.id, None)
+    with pytest.raises(ValueError):
+        await meridian_store.link_module(a.id, b.id)
+
+
+async def test_set_module_repo(meridian_store: MeridianStore) -> None:
+    repo = await _repo(meridian_store)
+    await _plan(meridian_store, "Checkout")
+    [plan] = await meridian_store.plan_rows()
+    assert (await meridian_store.set_module_repo(plan.id, repo.id)).repo_id == repo.id
+    assert await meridian_store.plan_rows() == []
+    refused = "Only a planned module with no repo can get a repo"
+    with pytest.raises(ValueError, match=refused):
+        await meridian_store.set_module_repo(plan.id, repo.id)  # it has a repo now
+    held = await meridian_store.insert_module(repo.id, "Held", "x", "library")
+    with pytest.raises(ValueError, match=refused):
+        await meridian_store.set_module_repo(held.id, repo.id)
+
+
+async def test_a_planned_name_is_unique(meridian_store: MeridianStore) -> None:
+    await _plan(meridian_store, "Checkout")
+    [first] = await meridian_store.plan_rows()
+    await meridian_store.confirm_module(first.id, None)
+    await meridian_store.record_plan(OTHER, DOC, None, None, [PlannedModule("Other", None, "o")])
+    [second] = [m for m in await meridian_store.plan_rows() if m.name == "Other"]
+    with pytest.raises(NameTaken):
+        await meridian_store.confirm_module(second.id, "Checkout")
+
+
+async def test_a_scan_joins_the_one_planned_module_of_a_one_module_repo(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    await _plan(meridian_store, "Checkout", repo_id=repo.id)
+    [plan] = await meridian_store.modules([repo.id])
+    await meridian_store.confirm_module(plan.id, None)
+    await _finish(meridian_store, repo, [ScannedModule(".", "a", "", {"rest": 1}, "#")])
+    [row] = await meridian_store.modules([repo.id])
+    assert (row.id, row.name, row.key, row.state, row.kind) == (
+        plan.id, "Checkout", ".", "confirmed", "service"
+    )  # fmt: skip
+    [doc] = await meridian_store.documents([repo.id])
+    assert (doc.name, doc.module_id) == ("Checkout", plan.id)

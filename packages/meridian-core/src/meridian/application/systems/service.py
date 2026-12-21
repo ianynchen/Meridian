@@ -192,7 +192,9 @@ class SystemsService(ReposMixin, ModulesMixin):
             for m in await self._store.modules(list(repos))
             if m.state in ("confirmed", "not_found")
         ]
-        addable = tuple((m, repos[m.repo_id]) for m in usable if m.id not in held)
+        addable = tuple(
+            (m, repos[m.repo_id]) for m in usable if m.id not in held and m.repo_id is not None
+        )
         why = (
             None
             if addable
@@ -214,19 +216,21 @@ class SystemsService(ReposMixin, ModulesMixin):
         self, systems: Sequence[SystemRow]
     ) -> dict[UUID, tuple[MemberView, ...]]:
         repos = {r.id: r for r in await self._store.repos()}
-        modules = {m.id: m for m in await self._store.modules(list(repos))}
+        # a planned module with no repo is not listed yet (a later task shows it)
+        placed = {
+            m.id: (m, repos[m.repo_id])
+            for m in await self._store.modules(list(repos))
+            if m.repo_id is not None
+        }
         held = {s.id: await self._store.members(s.id) for s in systems}
         also = await self._store.systems_of_modules(
             sorted({i for ids in held.values() for i in ids})
         )
         return {
             sid: tuple(
-                MemberView(
-                    modules[i],
-                    repos[modules[i].repo_id],
-                    tuple(s for s in also[i] if s.id != sid),
-                )
+                MemberView(*placed[i], tuple(s for s in also[i] if s.id != sid))
                 for i in ids
+                if i in placed
             )
             for sid, ids in held.items()
         }

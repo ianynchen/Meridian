@@ -3,10 +3,12 @@ proposed module that notes the old system, and no system gets a member."""
 
 import asyncio
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from psycopg.errors import UniqueViolation
 from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
@@ -25,9 +27,11 @@ class Before:
     documents: int
 
 
-def _run(store: MeridianStore, action: str) -> None:
+def _run(store: MeridianStore, action: str, *ids: str) -> None:
+    """0048 and the migrations after it (0049), or the migrations named."""
     backend = get_backend(_yoyo_uri(store._dsn, store.schema_name))
-    last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0048-modules")
+    wanted = ids or ("0048-modules", "0049-planned")
+    last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id in wanted)
     with backend.lock():
         if action == "rollback":
             backend.rollback_migrations(backend.to_rollback(last))
@@ -45,14 +49,24 @@ async def _count(store: MeridianStore, table: str) -> int:
     return (await _rows(store, f"SELECT count(*) AS n FROM {{s}}.{table}"))[0]["n"]
 
 
+async def _system(store: MeridianStore, name: str) -> SimpleNamespace:
+    """A system by SQL: `create_system` reads columns that 0049 adds."""
+    system = uuid4()
+    async with store._tx() as conn:
+        await conn.execute(
+            store._q("INSERT INTO {s}.system (id, name) VALUES (%s, %s)"), (system, name)
+        )
+    return SimpleNamespace(id=system)
+
+
 @pytest.fixture
 async def before(meridian_store: MeridianStore) -> Before:
     """System A with repo "api" (2 documents from a succeeded scan), system B with repo "api"
     and no scan, in the schema of 0047; then 0048 runs."""
     store = meridian_store
     await asyncio.to_thread(_run, store, "rollback")
-    a = await store.create_system("A", None)
-    b = await store.create_system("B", None)
+    a = await _system(store, "A")
+    b = await _system(store, "B")
     repo_a, repo_b, scan = uuid4(), uuid4(), uuid4()
     async with store._tx() as conn:
         for repo, system, url in (
@@ -141,8 +155,8 @@ async def test_a_new_name_skips_a_name_that_a_repo_has(meridian_store: MeridianS
     number."""
     store = meridian_store
     await asyncio.to_thread(_run, store, "rollback")
-    a = await store.create_system("A", None)
-    b = await store.create_system("B", None)
+    a = await _system(store, "A")
+    b = await _system(store, "B")
     rows = [(a.id, "orders", 0), (a.id, "orders-2", 1), (b.id, "orders", 0), (b.id, "orders-2", 1)]
     async with store._tx() as conn:
         for system, name, position in rows:
@@ -204,7 +218,7 @@ async def test_the_root_document_is_the_one_named_like_the_clone_folder(
     document named like the repo is the root only when no document is named like the URL."""
     store = meridian_store
     await asyncio.to_thread(_run, store, "rollback")
-    shop = (await store.create_system("shop", None)).id
+    shop = (await _system(store, "shop")).id
     meridian = await _old_repo(
         store, shop, "git@h:o/Meridian.git", "meridian", ("Meridian", "apps/web")
     )
@@ -226,3 +240,58 @@ async def test_the_root_document_is_the_one_named_like_the_clone_folder(
         ("foo", "."),
         ("foo", "foo"),
     }
+
+
+async def test_0049_and_its_rollback(meridian_store: MeridianStore) -> None:
+    """0049 (MERIDIAN-229): planned systems, modules with no repo, `plan_record`; the rollback
+    deletes the modules with no repo and turns `planned` into `confirmed`."""
+    store = meridian_store
+    repo = (await store.add_repo("git@h:o/a.git", "main", None, "a")).id
+    system, plan, held, rat = uuid4(), uuid4(), uuid4(), uuid4()
+    async with store._tx() as conn:
+        await conn.execute(
+            store._q("INSERT INTO {s}.system (id, name, state) VALUES (%s, 'Shop', 'planned')"),
+            (system,),
+        )
+        for module, repo_id, name, state in (
+            (plan, None, "Plan", "proposed"), (held, repo, "Held", "planned"),
+        ):  # fmt: skip
+            await conn.execute(
+                store._q(
+                    "INSERT INTO {s}.module (id, repo_id, name, path, state, planned_by,"
+                    " planned_repo) VALUES (%s, %s, %s, '', %s, %s, 'r')"
+                ),
+                (module, repo_id, name, state, rat),
+            )
+        await conn.execute(
+            store._q(
+                "INSERT INTO {s}.plan_record (ratification_id, document_id, entries)"
+                " VALUES (%s, %s, 2)"
+            ),
+            (rat, rat),
+        )
+    async with store._tx() as conn:  # a planned name is unique like a confirmed one
+        with pytest.raises(UniqueViolation):
+            await conn.execute(
+                store._q(
+                    "INSERT INTO {s}.module (id, repo_id, name, path, state)"
+                    " VALUES (%s, %s, 'Held', '', 'confirmed')"
+                ),
+                (uuid4(), repo),
+            )
+    await asyncio.to_thread(_run, store, "rollback", "0049-planned")
+    rows = await _rows(store, "SELECT id, state FROM {s}.module")
+    assert [(r["id"], r["state"]) for r in rows] == [(held, "confirmed")]
+    columns = await _rows(
+        store,
+        "SELECT table_name, column_name FROM information_schema.columns"
+        " WHERE table_schema = %s AND table_name IN ('system', 'module', 'plan_record')",
+        store.schema_name,
+    )
+    names = {(c["table_name"], c["column_name"]) for c in columns}
+    assert {("system", "state"), ("module", "planned_by"), ("module", "planned_repo")}.isdisjoint(
+        names
+    ) and not any(t == "plan_record" for t, _ in names)
+    await asyncio.to_thread(_run, store, "apply", "0049-planned")
+    assert await _count(store, "plan_record") == 0
+    assert [r["state"] for r in await _rows(store, "SELECT state FROM {s}.system")] == ["confirmed"]
