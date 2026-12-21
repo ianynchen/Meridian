@@ -1,8 +1,11 @@
 """What the review of waiting decisions shows and takes (MERIDIAN-231)."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
+
+from binnacle_core import Decision
 
 from meridian.application.ports import RelationKind
 
@@ -58,3 +61,60 @@ class Promotion:
 
 class BadPromotion(ValueError):
     """The person's choice cannot be promoted; `str(e)` says why."""
+
+
+RelationName = Literal[
+    "replaces",
+    "replaced_by",
+    "replaces_in_part",
+    "replaced_in_part_by",
+    "supplements",
+    "supplemented_by",
+]
+
+
+def state_of(d: Decision) -> str:
+    """The word a person sees for the status of a decision."""
+    if d.tier == "long_term":
+        return {"current": "promoted", "superseded": "replaced"}.get(d.status, d.status)
+    return {"current": "waiting", "promoted": "promoted", "not_promoted": "declined"}.get(
+        d.status, d.status
+    )
+
+
+@dataclass(frozen=True)
+class PromotedRow:
+    decision_id: UUID
+    outcome: str
+    domain: str
+    applies: tuple[ScopeEntry, ...]
+    recorded_at: datetime
+
+
+@dataclass(frozen=True)
+class Relation:
+    name: RelationName
+    decision_id: UUID
+    outcome: str
+    applies: tuple[ScopeEntry, ...]
+    state: str
+    part: str | None
+
+
+@dataclass(frozen=True)
+class DecisionPage:
+    decision_id: UUID
+    outcome: str
+    scenario: str
+    reasoning: str
+    options: tuple[tuple[str, str], ...]  # (option, why not)
+    consequences: str | None
+    domain: str
+    state: str
+    in_force: bool  # long-term and current
+    recorded_at: datetime
+    applies: tuple[ScopeEntry, ...]
+    document_id: UUID | None
+    document: str  # its title, "" when none
+    item: str  # "" when none
+    relations: tuple[Relation, ...]
