@@ -18,7 +18,7 @@ from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import agent, operator
 from meridian.application.ports import ModuleRow, NewDomain, ScopeProposal, SystemRow
-from meridian.application.sweep import DecisionSweep, Draft, SweepItem, decision_id
+from meridian.application.sweep import DecisionSweep, Draft, SweepItem, copy_in, decision_id
 from meridian.application.systems.service import SystemsService
 
 RUN = uuid4()
@@ -171,7 +171,8 @@ async def test_a_promoted_or_declined_decision_is_absent(world: World) -> None:
     kept = await world.record(1, None)
     promoted = await world.record(2, None)
     declined = await world.record(3, None)
-    await world.sweep.promote(promoted, operator())
+    source = (await world.store.get_many([promoted]))[0]
+    await world.store.promote_refined([promoted], copy_in(source, "architecture"), operator())
     await world.sweep.decline(declined, operator(), "no")
     assert [w.decision_id for w in await world.waiting.listing()] == [kept]
 

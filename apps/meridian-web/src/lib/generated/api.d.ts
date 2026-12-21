@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/decisions/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The registered systems and modules */
+        get: operations["list_scopes_decisions_scopes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/decisions/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The decisions that wait for a person */
+        get: operations["list_waiting_decisions_waiting_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/decisions/{decision_id}/decline": {
         parameters: {
             query?: never;
@@ -21,7 +55,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/decisions/{decision_id}/promote": {
+    "/decisions/{decision_id}/promotion": {
         parameters: {
             query?: never;
             header?: never;
@@ -30,8 +64,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Promote a decision as the operator */
-        post: operations["promote_decision_decisions__decision_id__promote_post"];
+        /** Promote a decision with its scope, domain and relation */
+        post: operations["promote_decisions__decision_id__promotion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/decisions/{decision_id}/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The promoted decisions a relation of this decision can name */
+        get: operations["targets_decisions__decision_id__targets_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2476,6 +2527,39 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** PromotedOut */
+        PromotedOut: {
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+        };
+        /** PromotionIn */
+        PromotionIn: {
+            /** Domain */
+            domain: string;
+            /**
+             * Modules
+             * @default []
+             */
+            modules: string[];
+            /** Part */
+            part?: string | null;
+            /**
+             * Relation
+             * @default new
+             * @enum {string}
+             */
+            relation: "new" | "replaces" | "partially_replaces" | "supplements";
+            /**
+             * Systems
+             * @default []
+             */
+            systems: string[];
+            /** Target */
+            target?: string | null;
+        };
         /** ProofFileOut */
         ProofFileOut: {
             /** Path */
@@ -2516,6 +2600,19 @@ export interface components {
             name: string;
             /** Reason */
             reason: string;
+        };
+        /** ProposalViewOut */
+        ProposalViewOut: {
+            /** Applies */
+            applies: components["schemas"]["ScopeEntryOut"][];
+            /** Part */
+            part: string | null;
+            /**
+             * Relation
+             * @enum {string}
+             */
+            relation: "new" | "replaces" | "partially_replaces" | "supplements";
+            target: components["schemas"]["RelationTargetOut"] | null;
         };
         /** ProposedForOut */
         ProposedForOut: {
@@ -2652,6 +2749,22 @@ export interface components {
             fix_in_child: boolean;
             /** Reason */
             reason: string;
+        };
+        /** RelationTargetOut */
+        RelationTargetOut: {
+            /** Applies */
+            applies: components["schemas"]["ScopeEntryOut"][];
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Domain */
+            domain: string;
+            /** Outcome */
+            outcome: string;
+            /** Scenario */
+            scenario: string;
         };
         /** ReplyIn */
         ReplyIn: {
@@ -2930,6 +3043,21 @@ export interface components {
         ScanQueuedOut: {
             /** Queued */
             queued: string[];
+        };
+        /** ScopeEntryOut */
+        ScopeEntryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "system" | "module";
+            /** Name */
+            name: string;
         };
         /** SectionOut */
         SectionOut: {
@@ -3343,6 +3471,34 @@ export interface components {
             /** Work Orders */
             work_orders: string[];
         };
+        /** WaitingOut */
+        WaitingOut: {
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Document */
+            document: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Domain */
+            domain: string;
+            /** Domain Open */
+            domain_open: boolean;
+            /** Item */
+            item: string;
+            /** Outcome */
+            outcome: string;
+            proposal: components["schemas"]["ProposalViewOut"] | null;
+            /** Proposed Domain */
+            proposed_domain: string | null;
+            /** Scenario */
+            scenario: string;
+        };
         /**
          * WaitsOut
          * @description The waits of an integration work order on one component.
@@ -3557,6 +3713,118 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_scopes_decisions_scopes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeEntryOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    list_waiting_decisions_waiting_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     decline_decision_decisions__decision_id__decline_post: {
         parameters: {
             query?: never;
@@ -3617,7 +3885,7 @@ export interface operations {
             };
         };
     };
-    promote_decision_decisions__decision_id__promote_post: {
+    promote_decisions__decision_id__promotion_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -3626,22 +3894,19 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Bad Request */
-            400: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorOut"];
+                    "application/json": components["schemas"]["PromotedOut"];
                 };
             };
             /** @description Not Found */
@@ -3662,13 +3927,80 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    targets_decisions__decision_id__targets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationTargetOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
         };

@@ -37,7 +37,10 @@ from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.queue import WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
@@ -174,6 +177,7 @@ async def prepare(
     stack.push_async_callback(placement.aclose)  # LIFO: before Systems closes
     await store.clear_ticket_runs()  # the guard of a run that a restart interrupted
     scopes = DocumentScopes(DocumentReads(store), systems)
+    catalog = ScopeCatalog(systems)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
     runner, close = build_runner(config, service, declaration, sweep, make_engine, systems, scopes)
@@ -219,6 +223,9 @@ async def prepare(
         tickets=tickets,
         development=development,
         domains=domains,
+        waiting=WaitingDecisions(binnacle, sweep, store, domains, scopes, catalog),
+        promoter=Promoter(binnacle, domains, catalog),
+        catalog=catalog,
     )
 
 

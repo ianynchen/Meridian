@@ -28,10 +28,15 @@ from test_tickets_api import deps, gate  # noqa: F401
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
+from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.ports import NewFinding
 from meridian.application.domains.service import DomainsService
 from meridian.application.placement.step import PlacementStep
-from meridian.application.sweep import DecisionSweep
+from meridian.application.sweep import DecisionSweep, Draft, SweepItem, decision_id
 from meridian.application.systems.service import SystemsService
 
 C4 = "COMP-ACME-04"
@@ -70,6 +75,9 @@ PAGES = {
     "/repos/{repo_id}/documents/{doc_id}": ["/repos/{repo}/documents/{scanned}"],
     "/modules": ["/modules"],
     "/domains": ["/domains"],
+    "/decisions/waiting": ["/decisions/waiting"],
+    "/decisions/scopes": ["/decisions/scopes"],
+    "/decisions/{decision_id}/targets": ["/decisions/{decision}/targets"],
 }
 
 type Query = tuple[str, str]
@@ -101,12 +109,18 @@ def app_deps(
 ) -> AppDeps:
     """Every service of the API, so each page shows its data."""
     domains = DomainsService(meridian_store, binnacle)
+    sweep = DecisionSweep(binnacle, domains, meridian_store)
+    scopes = DocumentScopes(DocumentReads(meridian_store), systems)
+    catalog = ScopeCatalog(systems)
     return replace(
         dev_deps,
         systems=systems,
         settings=FakePort(),
-        sweep=DecisionSweep(binnacle, domains, meridian_store),
+        sweep=sweep,
         domains=domains,
+        waiting=WaitingDecisions(binnacle, sweep, meridian_store, domains, scopes, catalog),
+        promoter=Promoter(binnacle, domains, catalog),
+        catalog=catalog,
         placement=PlacementStep(dev_deps.service, systems),
     )
 
@@ -146,6 +160,15 @@ async def a_project(
     await scans.wait_idle()
     shown = next(r for r in (await client.get("/repos")).json()["repos"] if r["id"] == str(repo.id))
     tdd = str(run.tdd_id)
+    item = SweepItem("OPT-1", "blk-1", {"name": "OPT-1"}, ())
+    assert app.sweep is not None  # one decision that waits, in the TDD
+    await app.sweep.record(
+        document_id=run.tdd_id,
+        title="T",
+        run_id=run.id,
+        items=[item],
+        drafts=[Draft("OPT-1", "s", "o", "r", (), "c", "architecture")],
+    )
     frd = (await detail(client, tdd))["parent_id"]
     parts = (await client.get(f"/documents/{tdd}/components")).json()["components"]
     return {
@@ -157,6 +180,7 @@ async def a_project(
         "plan1": parts[0]["plan_id"],
         "plan2": parts[1]["plan_id"],
         "work_order": run.work_order,
+        "decision": str(decision_id(run.tdd_id, item)),
         "system": system,
         "repo": str(repo.id),
         "scanned": shown["documents"][0]["id"],

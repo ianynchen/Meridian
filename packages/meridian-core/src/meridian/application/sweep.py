@@ -320,17 +320,6 @@ class DecisionSweep:
             raise DomainOpen(target.proposed)
         return target.domain
 
-    async def promote(self, decision_id: UUID, actor: Actor) -> None:
-        """Binnacle refuses a non-human `actor` (`AuthorityViolation`). A decision whose
-        proposal settled on another domain is promoted into that domain."""
-        domain = await self._settled_domain(decision_id)
-        item_id = await self._request(decision_id)
-        found = await self._binnacle.get_many([decision_id])
-        if domain is None or not found or found[0].domain == domain:
-            await self._binnacle.promote(item_id, actor)
-        else:
-            await self._binnacle.promote_refined([decision_id], copy_in(found[0], domain), actor)
-
     async def decline(self, decision_id: UUID, actor: Actor, reason: str) -> None:
         await self._settled_domain(decision_id)
         await self._binnacle.decline(await self._request(decision_id), actor, reason=reason)

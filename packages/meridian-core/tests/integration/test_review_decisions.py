@@ -18,7 +18,7 @@ from meridian.application.authoring.service import NOT_CHECKED
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
-from meridian.application.sweep import DecisionSweep, Draft, decision_id, sweep_items
+from meridian.application.sweep import DecisionSweep, Draft, copy_in, decision_id, sweep_items
 
 
 @pytest.fixture
@@ -88,11 +88,12 @@ async def test_an_frd_and_a_prd_gate_have_no_not_checked(
 
 
 async def test_the_tdd_review_lists_promoted_and_provisional_decisions(
-    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep, store: Binnacle
 ):
     tdd_id = await ratified_tdd(service, meridian_store)
     first, second = await record(service, sweep, tdd_id)
-    await sweep.promote(first, operator())
+    source = (await store.get_many([first]))[0]
+    await store.promote_refined([first], copy_in(source, "architecture"), operator())
     prompt = await review_prompt(service, sweep, tdd_id)
     promoted, provisional = prompt.split("Promoted decisions (standing):\n")[1].split(
         "\n\nProvisional decisions (recorded, not promoted yet):\n"

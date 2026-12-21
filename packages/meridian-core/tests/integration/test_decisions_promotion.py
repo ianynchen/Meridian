@@ -218,3 +218,10 @@ async def test_an_open_domain_proposal_wins_over_an_unknown_decision(world: Worl
     await DomainsService(world.meridian, world.store).propose(NewDomain("billing", "M", "w"), ghost)
     with pytest.raises(DomainOpen):
         await promoter(world).promote(ghost, both(world), operator())
+
+
+async def test_a_second_promotion_is_refused(world: World) -> None:
+    did = await world.record(1, None)
+    await promoter(world).promote(did, both(world), operator())
+    with pytest.raises(InvalidTransition):
+        await promoter(world).promote(did, both(world), operator())

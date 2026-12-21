@@ -1921,14 +1921,8 @@ export default function DocumentPage() {
                       decision={d}
                       why={why}
                       blocked={blocked}
-                      blockedWhy={blockedWhy}
                       onWhy={(text) =>
                         setRejectWhy({ ...rejectWhy, [d.decision_id]: text })
-                      }
-                      onPromote={() =>
-                        void act(() =>
-                          api.POST("/decisions/{decision_id}/promote", path),
-                        )
                       }
                       onDecline={() =>
                         void act(

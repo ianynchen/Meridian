@@ -113,6 +113,9 @@ from meridian.application.authoring import (
     only_research,
     render_markdown,
 )
+from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.service import DevelopmentRefused, DevelopmentService
 from meridian.application.docmodel import choice_section, load_declaration
 from meridian.application.docmodel.dependencies import (
@@ -183,6 +186,9 @@ class AppDeps:
     tickets: TicketService | None = None
     development: DevelopmentService | None = None
     domains: DomainsService | None = None
+    waiting: WaitingDecisions | None = None
+    promoter: Promoter | None = None
+    catalog: ScopeCatalog | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -1565,19 +1571,6 @@ def documents_router(deps: AppDeps) -> APIRouter:
         if deps.sweep is None:
             return []
         return [DecisionOut(**vars(d)) for d in await deps.sweep.listing(document_id)]
-
-    @router.post(
-        "/decisions/{decision_id}/promote",
-        status_code=204,
-        responses=_ERRORS,
-        summary="Promote a decision as the operator",
-    )
-    async def promote_decision(decision_id: UUID) -> Response:
-        try:
-            await _sweep().promote(decision_id, deps.operator)
-        except DomainOpen as e:
-            raise _domain_first(e) from e
-        return Response(status_code=204)
 
     @router.post(
         "/decisions/{decision_id}/decline",

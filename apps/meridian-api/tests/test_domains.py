@@ -104,7 +104,7 @@ async def test_redefine(client: httpx.AsyncClient, binnacle: Binnacle) -> None:
     assert (await client.put("/domains/nope", json={"definition": "x"})).status_code == 404
 
 
-async def test_promote_waits_for_the_domain(
+async def test_promotion_waits_for_the_domain(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tdd_id, proposal = await proposed(client, engine, deps, monkeypatch)
@@ -114,9 +114,7 @@ async def test_promote_waits_for_the_domain(
         "security",
         True,
     )
-    refused = await client.post(f"/decisions/{shown['decision_id']}/promote")
     text = "Approve the domain `security` first, in Decisions, Domains."
-    assert refused.status_code == 409 and refused.json()["detail"] == text
     declined = await client.post(
         f"/decisions/{shown['decision_id']}/decline", json={"reason": "Not yet."}
     )
@@ -125,7 +123,6 @@ async def test_promote_waits_for_the_domain(
     domains = (await client.get("/domains")).json()["domains"]
     assert domains[0]["definition"] == "Design decisions"
     await client.post(f"/domains/proposals/{proposal['id']}/approve", json=GOOD)
-    assert (await client.post(f"/decisions/{shown['decision_id']}/promote")).status_code == 204
 
 
 async def test_no_service_is_503(deps: AppDeps) -> None:

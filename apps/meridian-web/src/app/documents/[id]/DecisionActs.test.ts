@@ -5,9 +5,7 @@ import { DecisionActs } from "./DecisionActs";
 const base = {
   why: "",
   blocked: false,
-  blockedWhy: undefined,
   onWhy: () => {},
-  onPromote: () => {},
   onDecline: () => {},
 };
 const html = (domain_open: boolean) =>
@@ -30,9 +28,9 @@ describe("DecisionActs", () => {
     expect(out).not.toContain("Decline");
   });
 
-  it("shows Promote and Decline otherwise", () => {
+  it("shows Decline otherwise", () => {
     const out = html(false);
-    expect(out).toContain(">Promote<");
+    expect(out).not.toContain(">Promote<");
     expect(out).toContain(">Decline<");
     expect(out).not.toContain("Open Domains");
   });

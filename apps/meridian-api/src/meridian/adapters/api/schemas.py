@@ -8,8 +8,9 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, Field, ValidationInfo
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo
 
+from meridian.application.ports import RelationKind
 from meridian.application.systems.service import RepoState
 
 
@@ -665,6 +666,60 @@ class DecisionOut(BaseModel):
     domain: str
     proposed_domain: str | None  # the name an open or settled proposal gives the decision
     domain_open: bool  # a proposal waits: promote and decline answer 409
+
+
+# -- the decisions that wait and their promotion (MERIDIAN-231): the fields of the core's views
+
+
+class ScopeEntryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    kind: Literal["system", "module"]
+    name: str
+
+
+class RelationTargetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    decision_id: UUID
+    outcome: str
+    scenario: str
+    domain: str
+    applies: list[ScopeEntryOut]
+
+
+class ProposalViewOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    applies: list[ScopeEntryOut]
+    relation: RelationKind
+    target: RelationTargetOut | None
+    part: str | None
+
+
+class WaitingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    decision_id: UUID
+    item: str
+    outcome: str
+    scenario: str
+    document_id: UUID
+    document: str  # its title
+    domain: str
+    proposed_domain: str | None
+    domain_open: bool  # a proposal waits: the promotion answers 409
+    proposal: ProposalViewOut | None
+
+
+class PromotionIn(BaseModel):
+    systems: list[UUID] = []
+    modules: list[UUID] = []
+    domain: str
+    relation: RelationKind = "new"
+    target: UUID | None = None
+    part: str | None = None
+
+
+class PromotedOut(BaseModel):
+    decision_id: UUID  # the long-term decision
 
 
 # -- systems (MERIDIAN-139): the service's views, mapped; the texts come from the service
