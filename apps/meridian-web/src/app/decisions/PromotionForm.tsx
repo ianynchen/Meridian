@@ -122,14 +122,19 @@ export function PromotionForm({
                   ))}
                   {unconfirmed.map((s) => (
                     <label key={s.id}>
-                      <input type="checkbox" disabled checked={false} />{" "}
+                      <input
+                        type="checkbox"
+                        disabled
+                        checked={false}
+                        aria-describedby={`${id}-unconfirmed`}
+                      />{" "}
                       {s.name} <span className="sys-meta">{s.kind}</span>
                     </label>
                   ))}
                 </fieldset>
               )}
               {unconfirmed.length > 0 && (
-                <p className="hint">
+                <p className="hint" id={`${id}-unconfirmed`}>
                   Proposed, but not confirmed yet. Confirm it in{" "}
                   <Link href="/systems/modules">Systems, Modules</Link>; then
                   select it here.
