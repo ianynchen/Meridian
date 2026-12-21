@@ -39,6 +39,15 @@ const html = (
   );
 
 describe("Decision", () => {
+  it("shows no Promoted fact for a short-term promoted record", () => {
+    expect(html({ in_force: false, state: "promoted" })).not.toContain(
+      "Promoted ",
+    );
+    expect(html({ in_force: false, state: "replaced" })).toContain(
+      "Promoted 19 Dec",
+    );
+  });
+
   it("shows the head, the facts and the text", () => {
     const out = html();
     expect(out).toContain("Retry 3 times");

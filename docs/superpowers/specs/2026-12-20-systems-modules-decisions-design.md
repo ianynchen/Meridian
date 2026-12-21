@@ -305,11 +305,11 @@ by you" uses the `moved` tag; adding a module to a system states the consequence
 ("The 31 decisions of Portolan then apply to Logging library too."); the code review lists only
 the decisions that the change touches, the others are one muted line with their count.
 
-Not drawn: the Repos view (today's repos table, moved), the "All" view (a table of decisions with
-filters for domain, system and module) and the form "Change what it applies to" (the promotion form
-without Decline); both are built as `docs/superpowers/plans/2026-12-21-decisions-all.md` says
-(MERIDIAN-232), the narrow-window forms (tables stack below 48rem, as today), and the document
-page (its decision list shows each state and links to the queue; Promote and Decline leave it).
+Not drawn: the Repos view (today's repos table, moved), the narrow-window forms (tables stack below
+48rem, as today), and the document page (its decision list shows each state and links to the queue;
+Promote and Decline leave it). Also not drawn, and built in MERIDIAN-232 as
+`docs/superpowers/plans/2026-12-21-decisions-all.md` says: the "All" view (a table of decisions with
+filters for domain, system and module) and the form "Change what it applies to" (one field, "Applies to").
 
 ## Approaches considered
 

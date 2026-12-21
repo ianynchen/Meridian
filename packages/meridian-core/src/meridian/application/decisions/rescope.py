@@ -7,11 +7,8 @@ from binnacle_core import Actor, Binnacle, Ref
 
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import BadPromotion, NotInForce
+from meridian.application.decisions.refs import is_subject
 from meridian.application.sweep import MODULE_KIND, SYSTEM_KIND, copy_in
-
-
-def is_subject(r: Ref) -> bool:
-    return r.role == "subject" and r.kind in (SYSTEM_KIND, MODULE_KIND)
 
 
 class ScopeChanger:

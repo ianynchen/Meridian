@@ -11,7 +11,7 @@ from test_decisions_queue import scope  # noqa: F401 -- the fixture
 
 from meridian.application.identity import operator
 
-SHOP_ONLY = "Only a promoted decision in force can change what it applies to."
+NOT_IN_FORCE = "Only a promoted decision in force can change what it applies to."
 
 
 async def promoted(
@@ -77,4 +77,4 @@ async def test_the_refusals(
     assert first.status_code == 200
     again = await client.post(f"/decisions/{did}/scope", json={"modules": [scope["module"]]})
     assert again.status_code == 409
-    assert again.json()["detail"] == SHOP_ONLY
+    assert again.json()["detail"] == NOT_IN_FORCE

@@ -33,10 +33,12 @@ Three things, all in the portal page group `/decisions`:
 7. "Code that does not obey it" is not here (the code review, piece 5).
 8. The form has one field, "Applies to". Domain and relation do not change here. Refusals: nothing
    selected, "Select at least one system or module."; an id that is not registered, "A selected system
-   or module is not registered."; the same set as now, "The decision applies to this now."; a decision
+   or module is not registered."; the same set as now, "The decision applies to this now."; a module that is not confirmed, "Confirm <name> in Systems first." (the form cannot send it; a direct API call can); a decision
    that is not long-term `current`, 409 "Only a promoted decision in force can change what it applies to."
-9. The new record is the content of the old one with the old refs minus its `system`/`module` subject
-   refs, plus the new subject refs, and `supersedes=[old id]`. Nothing else is copied.
+9. The new record has the content of the old one (`copy_in`: the text, the options, the consequences,
+   the dates, the source and the metadata, which holds the document title and the item), the old refs
+   without its `system`/`module` subject refs, the new subject refs, and `supersedes=[old id]`. No link
+   of the old decision and no id is copied; a reader follows "Replaced by" / "Replaces".
 10. After the change the browser opens the page of the new decision.
 
 ## 3. The parts

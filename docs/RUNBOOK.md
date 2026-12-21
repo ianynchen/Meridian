@@ -1077,7 +1077,8 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   (`POST /decisions/{id}/scope`). This makes a NEW decision (one `record_long_term` call with
   `supersedes=[old id]`) and the old one is "replaced"; the browser opens the new page. Refusals:
   422 "Select at least one system or module." / "A selected system or module is not registered." /
-  "The decision applies to this now."; 409 "Only a promoted decision in force can change what it
+  "The decision applies to this now."; "Confirm <name> in Systems first." for a module that is not
+  confirmed (the form cannot send it; a direct API call can); 409 "Only a promoted decision in force can change what it
   applies to." If the scopes cannot be read, the page shows "The systems and modules could not be
   read. Reload the page." beside the button.
 - **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted

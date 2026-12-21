@@ -25,7 +25,7 @@ export function Decision({
   onChange: (from: HTMLElement) => void;
   children: ReactNode;
 }) {
-  const promoted = d.state === "promoted" || d.state === "replaced";
+  const promoted = d.in_force || d.state === "replaced";
   return (
     <>
       <div className="head">
