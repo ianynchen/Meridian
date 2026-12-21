@@ -75,11 +75,14 @@ class PlannedMixin:
             why = "Systems entries are not made yet"
             return replace(place, components=[replace(c, why=why) for c in place.components])
         repos = {r.id: r.name for r in await self._store.repos()}
-        modules = {
-            m.name: m
-            for m in [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
-            if m.state in _NAMED or is_plan(m)
-        }
+        modules: dict[str, ModuleRow] = {}
+        found = [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
+        # a registered row wins over a proposed plan row of the same name (sorted: False first)
+        for row in sorted(
+            (r for r in found if r.state in _NAMED or is_plan(r)),
+            key=lambda r: r.state not in _NAMED,
+        ):
+            modules.setdefault(row.name, row)
         components = []
         for c in place.components:
             m = modules.get(c.module) if c.module is not None else None
@@ -87,7 +90,7 @@ class PlannedMixin:
                 components.append(c)
             elif m.repo_id is None:
                 why = f"Give the repo of the module {m.name} in Systems"
-                components.append(replace(c, repo=None, repo_op=None, why=why))
+                components.append(replace(c, why=why))
             else:
                 components.append(replace(c, repo=repos[m.repo_id], repo_op="existing", why=None))
         return replace(place, components=components)
