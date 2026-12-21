@@ -62,6 +62,7 @@ import {
   WaitingFold,
 } from "./ItemParts";
 import { OwnerBrief } from "./OwnerBrief";
+import { PlacementLine } from "./PlacementLine";
 import { PlanNeeds, WorkOrderNeeds } from "./PlanNeeds";
 import { claimShown } from "./ResearchClaim";
 import { ResearchDialog } from "./ResearchDialog";
@@ -963,6 +964,7 @@ export default function DocumentPage() {
       />
       <h1>{detail.document.title}</h1>
       <p>State: {detail.state}</p>
+      {detail.state === "ratified" && <PlacementLine documentId={id} />}
       {detail.revision && (
         <p>
           Go to:{" "}

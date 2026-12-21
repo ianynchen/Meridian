@@ -43,15 +43,16 @@ export function Views({
   );
 }
 
-/** The counts from GET /modules: it has one group for each repo, a repo with no module too. */
+/** The counts from GET /modules: it has one group for each repo, a repo with no module too,
+ * and one with no repo for the planned modules. */
 export function viewCounts(
   systems: number,
-  groups: readonly { modules: readonly unknown[] }[],
+  groups: readonly { repo: unknown; modules: readonly unknown[] }[],
 ): Counts {
   return {
     systems,
     modules: groups.reduce((n, g) => n + g.modules.length, 0),
-    repos: groups.length,
+    repos: groups.filter((g) => g.repo).length, // not the group with no repo
   };
 }
 

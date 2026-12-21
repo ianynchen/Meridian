@@ -51,6 +51,37 @@ const row = (out: string, id: string) =>
   out.split(`<tr id="module-${id}">`)[1].split("</tr>")[0];
 
 describe("ModuleTable", () => {
+  it("heads the group with no repo as planned by a design, with no URL", () => {
+    const plan = view(
+      {
+        id: "p1",
+        repo_id: null,
+        key: "",
+        path: "",
+        state: "planned",
+        planned_repo: "shop",
+        planned_by: { id: "d1", title: "Shop checkout" },
+      },
+      {
+        acts: ["give_repo", "edit"],
+        tag: { kind: "you", text: "confirm the planned module", why: "x" },
+      },
+    );
+    const out = html([
+      group([plan], { repo: null, scanned_at: null, commit: null }),
+    ]);
+    expect(out).toContain(
+      '<tr class="wave"><th colSpan="5" scope="colgroup">No repo yet <span>planned by a design</span></th></tr>',
+    );
+    const cells = row(out, "p1");
+    expect(cells).toContain("shop (new)");
+    expect(cells).toContain(
+      '<span class="sys-meta">From the TDD <a href="/documents/d1">Shop checkout</a>.</span>',
+    );
+    expect(cells).not.toContain(">x<");
+    expect(cells).toContain("Give the repo");
+  });
+
   it("heads each repo with its URL and its last scan", () => {
     const out = html([
       group([view({})]),

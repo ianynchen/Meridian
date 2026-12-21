@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { components } from "@/lib/generated/api";
 // relative: the tests run without the `@/` alias
 import { displayUrl, scanTime } from "../../../lib/systems";
@@ -46,21 +47,27 @@ export function ModuleTable({
         <tbody key={g.repo?.id ?? "no-repo"}>
           <tr className="wave">
             <th colSpan={5} scope="colgroup">
-              {g.repo?.name}{" "}
+              {g.repo ? g.repo.name : "No repo yet"}{" "}
               <span>
-                {displayUrl(g.repo?.url ?? "")} ·{" "}
-                {g.scanned_at ? (
+                {g.repo ? (
                   <>
-                    scanned {scanTime(g.scanned_at)}
-                    {g.commit && (
+                    {displayUrl(g.repo.url)} ·{" "}
+                    {g.scanned_at ? (
                       <>
-                        {" "}
-                        at <code>{g.commit.slice(0, 7)}</code>
+                        scanned {scanTime(g.scanned_at)}
+                        {g.commit && (
+                          <>
+                            {" "}
+                            at <code>{g.commit.slice(0, 7)}</code>
+                          </>
+                        )}
                       </>
+                    ) : (
+                      "never scanned"
                     )}
                   </>
                 ) : (
-                  "never scanned"
+                  "planned by a design"
                 )}
               </span>
             </th>
@@ -80,6 +87,9 @@ export function ModuleTable({
                   {m.path && m.path !== m.name && (
                     <span className="sys-meta">{m.path}</span>
                   )}
+                  {m.planned_repo && !m.repo_id && (
+                    <span className="sys-meta">{m.planned_repo} (new)</span>
+                  )}
                 </th>
                 <td data-label="Kind">
                   {m.kind}
@@ -96,7 +106,17 @@ export function ModuleTable({
                 </td>
                 <td data-label="State">
                   <span className={`tag ${v.tag.kind}`}>{v.tag.text}</span>
-                  {v.tag.why && <span className="sys-meta">{v.tag.why}</span>}
+                  {m.planned_by ? (
+                    <span className="sys-meta">
+                      From the TDD{" "}
+                      <Link href={`/documents/${m.planned_by.id}`}>
+                        {m.planned_by.title}
+                      </Link>
+                      .
+                    </span>
+                  ) : (
+                    v.tag.why && <span className="sys-meta">{v.tag.why}</span>
+                  )}
                 </td>
                 <td className="moves">
                   {v.acts.map((a) => (

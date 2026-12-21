@@ -156,11 +156,51 @@ export function runningLine(detail: Detail): string | null {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** "6 Dec", in the local time (as the API writes a day). */
+export function shortDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
+}
+
 /** "6 Dec, 16:40", in the local time. */
 export function scanTime(iso: string): string {
   const d = new Date(iso);
-  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return `${day}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${shortDay(iso)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The planned modules of a planned system ("2 planned modules: a, b."); empty for none. */
+export function plannedLine(names: string[]): string {
+  if (names.length === 0) return "";
+  return `${plural(names.length, "planned module", "planned modules")}: ${names.join(", ")}.`;
+}
+
+/** The line on a TDD's page about its planned entries; empty when there is none to show. */
+export function placementLine(
+  p: components["schemas"]["PlacementOut"],
+): string {
+  if (p.state === "waiting")
+    return p.error
+      ? `Systems: Meridian could not add the planned entries (${p.error}). It tries again.`
+      : "Systems: Meridian adds the planned system and modules…";
+  if (p.state === "done" && p.entries > 0)
+    return `Systems: ${p.entries} planned ${p.entries === 1 ? "entry waits" : "entries wait"} in Systems`;
+  return "";
+}
+
+/** The repos as the choices of the Give the repo list: the repo that has the planned name first. */
+export function repoChoices(
+  repos: { id: string; name: string }[],
+  plannedRepo: string | null | undefined,
+): { value: string; label: string }[] {
+  const named = repos.filter((r) => r.name === plannedRepo);
+  return [...named, ...repos.filter((r) => r.name !== plannedRepo)].map(
+    (r) => ({
+      value: r.id,
+      label: r.name,
+    }),
+  );
 }
 
 /** The modules that wait on the owner: those whose tag is a `you` tag, in every repo. */

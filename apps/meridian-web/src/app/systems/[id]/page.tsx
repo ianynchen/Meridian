@@ -133,6 +133,12 @@ export default function SystemPage() {
       <div className="head">
         <h1 ref={heading} tabIndex={-1}>
           {system.name}
+          {system.state === "planned" && (
+            <>
+              {" "}
+              <span className="sys-meta">planned</span>
+            </>
+          )}
         </h1>
         <div className="act">
           {add_why && (

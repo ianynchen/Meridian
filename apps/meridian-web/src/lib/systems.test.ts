@@ -12,11 +12,15 @@ import {
   listTags,
   metaLine,
   modulesWaiting,
+  placementLine,
+  plannedLine,
   pollWhile,
   proposedCheck,
   proposedName,
+  repoChoices,
   runningLine,
   scanTime,
+  shortDay,
   stateTag,
 } from "./systems";
 
@@ -474,5 +478,63 @@ describe("metaLine", () => {
     expect(line([member("API", "meridian"), member("CLI", "meridian")])).toBe(
       "2 modules in 1 repo: API, CLI",
     );
+  });
+});
+
+describe("plannedLine", () => {
+  it("is empty for none, and names one or more planned modules", () => {
+    expect(plannedLine([])).toBe("");
+    expect(plannedLine(["a"])).toBe("1 planned module: a.");
+    expect(plannedLine(["a", "b"])).toBe("2 planned modules: a, b.");
+  });
+});
+
+describe("placementLine", () => {
+  const p = (
+    state: "none" | "waiting" | "done",
+    error: string | null,
+    entries: number,
+  ) => placementLine({ state, error, entries });
+
+  it("says what Meridian does while it waits, and what failed", () => {
+    expect(p("waiting", null, 0)).toBe(
+      "Systems: Meridian adds the planned system and modules…",
+    );
+    expect(p("waiting", "no database", 0)).toBe(
+      "Systems: Meridian could not add the planned entries (no database). It tries again.",
+    );
+  });
+
+  it("counts the planned entries that wait; no line for none", () => {
+    expect(p("done", null, 3)).toBe(
+      "Systems: 3 planned entries wait in Systems",
+    );
+    expect(p("done", null, 1)).toBe(
+      "Systems: 1 planned entry waits in Systems",
+    );
+    expect(p("done", null, 0)).toBe("");
+    expect(p("none", null, 0)).toBe("");
+  });
+});
+
+describe("shortDay", () => {
+  it("is the day and the month, as the API writes them", () => {
+    expect(shortDay(new Date(2026, 11, 19, 16, 40).toISOString())).toBe(
+      "19 Dec",
+    );
+  });
+});
+
+describe("repoChoices", () => {
+  const r = (name: string) => ({ id: name, name });
+  it("puts the repo with the planned name first", () => {
+    expect(
+      repoChoices([r("a"), r("shop"), r("b")], "shop").map((o) => o.value),
+    ).toEqual(["shop", "a", "b"]);
+    expect(repoChoices([r("a"), r("b")], "shop").map((o) => o.value)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(repoChoices([r("a")], null).map((o) => o.label)).toEqual(["a"]);
   });
 });
