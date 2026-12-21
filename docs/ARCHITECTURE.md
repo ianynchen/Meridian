@@ -154,8 +154,9 @@ driver and no module. The **architectural test framework is import-linter**
 | domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
 | runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` → `actions.table` → the entries `actions.writing`, `plans`, `design`, `details`, `low_level` (independent of each other) → `actions.rounds` → `actions.content` → `actions.base` |
-| application order | in `meridian.application`: `development` → `tickets`, `assistants`, `placement` → `authoring`, `systems` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
+| application order | in `meridian.application`: `development` → `tickets`, `assistants`, `placement` → `authoring`, `systems`, `domains` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
 | placement knows two ports only | `application/placement` (the placement step, MERIDIAN-229) is a state machine over two writes: the ratification (authoring) and the planned entries (Systems). State A: ratified, Systems has no record. State B: Systems has the record. It repeats the second write until state B. It stores no state: the two ports give it (it keeps only the last error of a failed try in memory). It knows authoring and Systems only through `RatifiedDesigns` and `Planner` (`placement/ports.py`); `meridian serve` connects them |
+| domains is the only writer of the domain registry | `application/domains` (MERIDIAN-220) holds the proposals for new decision domains and writes Binnacle's domain registry (`add_domain`, `update_domain`); no other code of the portal writes it, and only a human `Actor` does. `DomainsService` knows Binnacle only through `DomainBinnacle` (`domains/ports.py`) and the store through `DomainProposalStore`. `sweep` is below it and reaches it only through the Protocol `DecisionDomains` (`application/ports.py`: `known`, `propose`, `targets`); `meridian serve` connects them |
 | the authoring parts are free of AuthoringService | `authoring.content`, `evidence`, `plan_review`, `queue`, `reads`, `research` and `runs` do not import `authoring.service` |
 | development and tickets are free of AuthoringService | `development` and `tickets` do not import `authoring.service` directly; an AST test also refuses the name `AuthoringService` there and keeps each `Protocol` equal to the calls of its package |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
@@ -469,6 +470,12 @@ local path.
   `application/systems/planned.py` owns this: which system and modules a placement plans
   (`plan_changes`), the write of the entries and the record in one transaction, Confirm,
   Give the repo, and the repo of each component of a TDD (`with_repos`).
+- Domain proposals (migration `0050-domain-proposals`, MERIDIAN-220). `domain_proposal` holds
+  a proposal for a new decision domain (`name`, `definition`, `reason`, `state` `open`,
+  `approved` or `replaced`, `domain`, the times). Only one open proposal has a name (case-blind).
+  `domain_proposal_decision` joins a proposal to the Binnacle decisions that asked for it; no
+  foreign key reaches Binnacle. `application/domains` owns the rules (see
+  `docs/components/domains.md`); the domain itself lives in Binnacle's registry, not here.
 
 ---
 
