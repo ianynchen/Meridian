@@ -120,9 +120,13 @@ export function PromotionForm({
             </div>
           </div>
           <div>
-            <label className="row-label" htmlFor={`${id}-domain`}>
-              Domain
-            </label>
+            {w.domain_open ? (
+              <span className="row-label">Domain</span>
+            ) : (
+              <label className="row-label" htmlFor={`${id}-domain`}>
+                Domain
+              </label>
+            )}
             {w.domain_open ? (
               <p>
                 Waits for the domain <code>{w.proposed_domain}</code>.{" "}
@@ -149,10 +153,15 @@ export function PromotionForm({
             </span>
             <div>
               <fieldset className="opts" aria-labelledby={`${id}-relation`}>
-                {RELATIONS.map((r) => (
+                {RELATIONS.map((r, i) => (
                   <label key={r.value}>
                     <input
                       type="radio"
+                      ref={
+                        i === 0 && scopes.length === 0 && w.domain_open
+                          ? onFirst
+                          : undefined
+                      }
                       name={`${id}-relation`}
                       checked={state.relation === r.value}
                       onChange={() => set({ relation: r.value })}
@@ -243,37 +252,39 @@ export function PromotionForm({
           </button>
         </div>
       </form>
-      <form
-        className="settings sys-form"
-        aria-label="Decline this decision"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!busy && reason.trim() !== "") onDecline();
-        }}
-      >
-        <div className="rows">
-          <div>
-            <label className="row-label" htmlFor={`${id}-reason`}>
-              Reason for declining
-            </label>
-            <input
-              id={`${id}-reason`}
-              className="wide"
-              value={reason}
-              onChange={(e) => onReason(e.target.value)}
-            />
+      {!w.domain_open && (
+        <form
+          className="settings sys-form"
+          aria-label="Decline this decision"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy && reason.trim() !== "") onDecline();
+          }}
+        >
+          <div className="rows">
+            <div>
+              <label className="row-label" htmlFor={`${id}-reason`}>
+                Reason for declining
+              </label>
+              <input
+                id={`${id}-reason`}
+                className="wide"
+                value={reason}
+                onChange={(e) => onReason(e.target.value)}
+              />
+            </div>
           </div>
-        </div>
-        <div className="acts">
-          <button
-            type="submit"
-            disabled={busy || reason.trim() === ""}
-            title={reason.trim() === "" ? "Write a reason first." : undefined}
-          >
-            Decline<span className="sr-only"> {w.outcome}</span>
-          </button>
-        </div>
-      </form>
+          <div className="acts">
+            <button
+              type="submit"
+              disabled={busy || reason.trim() === ""}
+              title={reason.trim() === "" ? "Write a reason first." : undefined}
+            >
+              Decline<span className="sr-only"> {w.outcome}</span>
+            </button>
+          </div>
+        </form>
+      )}
     </>
   );
 }

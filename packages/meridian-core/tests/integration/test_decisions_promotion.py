@@ -16,7 +16,7 @@ from meridian.application.decisions.promotion import Promoter
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import agent, operator
 from meridian.application.ports import NewDomain, ScopeProposal
-from meridian.application.sweep import DomainOpen
+from meridian.application.sweep import DOCUMENT_KIND, DomainOpen
 
 _READS = {"get_many", "history", "queue", "relevant"}
 
@@ -56,6 +56,10 @@ async def test_new_promotes_with_the_subject_references_and_all_evidence(world: 
     made = (await world.store.get_many([got]))[0]
     assert made.status == "current" and made.tier == "long_term"
     assert all(r in made.refs for r in source.refs)  # all evidence of the source
+    assert made.source == source.source
+    assert made.metadata["item"] == source.metadata["item"]
+    docs = [r for r in made.refs if r.kind == DOCUMENT_KIND]
+    assert len(docs) == 1 and docs == [r for r in source.refs if r.kind == DOCUMENT_KIND]
     subjects = {(r.kind, r.identifier) for r in made.refs if r.role == "subject"}
     assert subjects == {("system", str(world.shop.id)), ("module", str(world.api.id))}
     assert await status(world, did) == "promoted"

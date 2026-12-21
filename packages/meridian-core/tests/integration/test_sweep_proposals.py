@@ -98,3 +98,28 @@ async def test_promoted_for(sweep: DecisionSweep, store: Binnacle) -> None:
     )
     got: list[UUID] = [d.decision_id for d in await sweep.promoted_for({mod_a, sys_s})]
     assert sorted(got) == sorted([first, second, fourth])
+
+
+async def test_promoted_for_reads_every_page_newest_first(
+    sweep: DecisionSweep, store: Binnacle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("meridian.application.sweep._PAGE", 2)
+    mine, other = uuid4(), uuid4()
+    made: list[UUID] = []
+    for n in range(5):
+        subjects = [("module", other)] * (n % 2) + [("module", mine)]  # n=1,3: inside and outside
+        refs = [Ref(role="subject", kind=k, identifier=str(i)) for k, i in subjects]
+        d = await store.record_long_term(
+            NewDecision(
+                domain="architecture",
+                scenario="s",
+                outcome=f"d{n}",
+                reasoning="r",
+                source="t",
+                refs=refs,
+            ),
+            operator(),
+        )
+        made.append(d.decision_id)
+    got = [d.decision_id for d in await sweep.promoted_for({mine})]
+    assert got == made[::-1]

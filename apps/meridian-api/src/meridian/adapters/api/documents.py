@@ -16,6 +16,7 @@ from binnacle_core import Actor, BinnacleError, DecisionNotFound, ItemNotFound
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from meridian.adapters.api.decisions import domain_first
 from meridian.adapters.api.schemas import (
     Accepted,
     AcceptIn,
@@ -527,10 +528,6 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(MoveRefused)
     async def _refused(_: Request, exc: Exception) -> Response:
         return reply(400, str(exc))
-
-
-def _domain_first(e: DomainOpen) -> HTTPException:
-    return HTTPException(409, f"Approve the domain `{e}` first, in Decisions, Domains.")
 
 
 def documents_router(deps: AppDeps) -> APIRouter:
@@ -1582,7 +1579,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         try:
             await _sweep().decline(decision_id, deps.operator, body.reason)
         except DomainOpen as e:
-            raise _domain_first(e) from e
+            raise domain_first(e) from e
         return Response(status_code=204)
 
     @router.post(

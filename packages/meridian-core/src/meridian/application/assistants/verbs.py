@@ -14,13 +14,12 @@ from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.decision_proposals import (
-    RawProposal,
+from meridian.application.assistants.decision_inputs import (
     promoted_input,
-    resolve,
     scope_input,
     target_ids,
 )
+from meridian.application.assistants.decision_proposals import RawProposal, resolve
 from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,

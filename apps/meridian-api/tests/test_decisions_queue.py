@@ -184,6 +184,19 @@ async def test_an_open_domain_proposal_is_409_and_an_approved_one_lands_in_its_d
     assert made.domain == "security"
 
 
+async def test_unknown_domain_is_422_and_unknown_decision_is_404(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, scope: dict[str, str]
+) -> None:
+    tdd_id, _ = await ratified_tdd(client, engine, deps)
+    await settle(deps)
+    first = (await waiting(client, tdd_id))[0]
+    url = f"/decisions/{first['decision_id']}/promotion"
+    unknown = await client.post(url, json=promotion(scope, domain="no-such-domain"))
+    assert unknown.status_code == 422, unknown.text
+    missing = await client.post(f"/decisions/{uuid4()}/promotion", json=promotion(scope))
+    assert missing.status_code == 404, missing.text
+
+
 async def test_the_old_promote_route_is_gone(client: httpx.AsyncClient) -> None:
     gone = await client.post(f"/decisions/{uuid4()}/promote")
     assert gone.status_code in (404, 405)

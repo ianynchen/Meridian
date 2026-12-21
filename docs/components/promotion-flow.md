@@ -33,7 +33,7 @@ migration `0051`) with the decision. A document with no scope gets none of the l
 - `DocumentScopes`: the system and the modules that a document offers to its decisions.
 - `ScopeCatalog`: the registered systems and modules, by id.
 - `WaitingDecisions`: the decisions that wait, each with its proposal, domain and open domain
-  proposal; and the promoted decisions that a relation can name.
+  proposal; and the promoted decisions that a relation can name (the rule is in section 4, `/targets`).
 - `Promoter`: checks the form, then one `promote_refined` call. Scope is a `subject` ref
   (`system` or `module`, the identifier is the Meridian id). `replaces`, `supplements` and
   `partially_replaces` are fields of the refined record; Binnacle 0.7.0 executes them in the
@@ -43,7 +43,7 @@ migration `0051`) with the decision. A document with no scope gets none of the l
 
 - `GET /decisions/waiting`: the decisions that wait.
 - `GET /decisions/scopes`: the registered systems and modules.
-- `GET /decisions/{id}/targets`: the promoted decisions that a relation of this decision can name.
+- `GET /decisions/{id}/targets`: the decisions that a relation of this decision can name: the promoted (`long_term`, `current`) decisions with a system or module subject in the document's scope or in the scope that the stored proposal of this decision names, plus those with no system or module subject.
 - `POST /decisions/{id}/promotion`: body `systems`, `modules`, `domain`, `relation`, `target`,
   `part`. 409 while the domain proposal of the decision is open; 422 for a bad form (no scope,
   an unregistered system or module, a relation without a target, a partial replacement without

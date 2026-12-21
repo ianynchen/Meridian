@@ -30,6 +30,10 @@ _ERRORS: dict[int | str, dict[str, Any]] = {
 }
 
 
+def domain_first(e: DomainOpen) -> HTTPException:
+    return HTTPException(409, f"Approve the domain `{e}` first, in Decisions, Domains.")
+
+
 def decisions_router(
     waiting: WaitingDecisions | None,
     promoter: Promoter | None,
@@ -77,9 +81,7 @@ def decisions_router(
         try:
             made = await need(promoter).promote(decision_id, promotion, operator)
         except DomainOpen as e:
-            raise HTTPException(
-                409, f"Approve the domain `{e}` first, in Decisions, Domains."
-            ) from e
+            raise domain_first(e) from e
         except (BadPromotion, UnknownDomain) as e:
             raise HTTPException(422, str(e)) from e
         return PromotedOut(decision_id=made)

@@ -1083,7 +1083,7 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   "This decision has no open promotion request"; "Binnacle is absent".
 - **Recorded, not designed for (low probability):**
   - `record` succeeds, then `recommend` fails (a restart between them). Later runs skip
-    the item, so Promote and Decline give 409.
+    the item, and the decision is not listed in "Waits on you" (it has no promotion request).
   - The page shows an empty decisions list when the list request fails. It shows no error.
   - A Binnacle error makes the document request of a TDD fail (500), because
     `can_record_decisions` asks Binnacle.

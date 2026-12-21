@@ -1,19 +1,9 @@
 """The three labels of a decision record (MERIDIAN-231): APPLIES TO, RELATION and PART."""
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
-from typing import cast
 from uuid import UUID, uuid4
 
-from binnacle_core import Decision, Ref
-
-from meridian.application.assistants.decision_proposals import (
-    RawProposal,
-    promoted_input,
-    resolve,
-    scope_input,
-    target_ids,
-)
+from meridian.application.assistants.decision_proposals import RawProposal, resolve
 from meridian.application.assistants.verbs import _decision_records
 from meridian.application.decisions.scopes import DocumentScope
 from meridian.application.ports import ModuleRow, ScopeProposal, SystemRow
@@ -157,27 +147,3 @@ def test_a_doubled_scope_label_is_a_format_problem() -> None:
         ("decisions-format", "A", f"A has {label} twice")
         for label in ("APPLIES TO", "RELATION", "PART")
     ]
-
-
-def test_the_prompt_inputs() -> None:
-    assert scope_input(None) is None
-    assert scope_input(SCOPE) == {"system": "Shop", "modules": ["api", "worker"]}
-    assert scope_input(DocumentScope(None, (API,))) == {"system": None, "modules": ["api"]}
-    outside = str(uuid4())
-    decision = SimpleNamespace(  # only the fields the function reads
-        decision_id=TARGET,
-        outcome="Use a queue.",
-        refs=[
-            Ref(role="subject", kind="module", identifier=str(WORKER.id)),
-            Ref(role="subject", kind="module", identifier=outside),
-            Ref(role="subject", kind="system", identifier=str(SYSTEM.id)),
-        ],
-    )
-    decision = cast(Decision, decision)
-    assert promoted_input([decision], SCOPE) == [
-        {"id": str(TARGET), "decision": "Use a queue.", "applies_to": ["worker", "Shop"]}
-    ]
-    assert promoted_input([decision], None) == [
-        {"id": str(TARGET), "decision": "Use a queue.", "applies_to": []}
-    ]
-    assert target_ids([decision]) == {TARGET}

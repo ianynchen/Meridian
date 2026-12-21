@@ -644,8 +644,8 @@ Recorded, not designed for (low probability):
 - Promote takes the draft as written. (Superseded by MERIDIAN-231, see
   `docs/components/promotion-flow.md`.)
 - A decision can be left with no promotion request: `record` succeeds, then `recommend`
-  fails (a restart between them). Later runs skip the item; Promote and Decline then file
-  the request themselves.
+  fails (a restart between them). Later runs skip the item; the decision is not listed in
+  "Waits on you" (it has no promotion request).
 - The page shows an empty decisions list when the list request fails. It shows no error.
 - A Binnacle error makes the document request of a TDD fail, because
   `can_record_decisions` asks Binnacle: a refusal is a 409, an unknown decision or item a

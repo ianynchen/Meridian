@@ -665,7 +665,9 @@ class DecisionOut(BaseModel):
     status: str  # waiting | promoted | declined
     domain: str
     proposed_domain: str | None  # the name an open or settled proposal gives the decision
-    domain_open: bool  # a proposal waits: promote and decline answer 409
+    domain_open: (
+        bool  # a proposal waits: decline answers 409, and so does the promotion (WaitingOut)
+    )
 
 
 # -- the decisions that wait and their promotion (MERIDIAN-231): the fields of the core's views

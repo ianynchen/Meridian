@@ -202,14 +202,12 @@ async def test_ratify_an_frd_starts_no_decisions_run(
     assert (await ratify_only(client, frd_id))["decisions_run_id"] is None
 
 
-async def test_the_old_promote_route_is_gone_and_decline_stays(
+async def test_decline_answers_422_204_then_409(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
     tdd_id, _ = await ratified_tdd(client, engine, deps)
     await settle(deps)
-    first, second = await listing(client, tdd_id)
-    gone = await client.post(f"/decisions/{first['decision_id']}/promote")
-    assert gone.status_code in (404, 405)
+    _, second = await listing(client, tdd_id)
     url = f"/decisions/{second['decision_id']}/decline"
     assert (await client.post(url, json={"reason": ""})).status_code == 422
     assert (await client.post(url, json={"reason": "Not yet."})).status_code == 204

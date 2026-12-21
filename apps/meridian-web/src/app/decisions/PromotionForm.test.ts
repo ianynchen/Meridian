@@ -1,3 +1,4 @@
+import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { components } from "@/lib/generated/api";
@@ -150,5 +151,51 @@ describe("PromotionForm", () => {
     });
     expect(out).toContain("Name the part that is replaced.");
     expect(out).toContain("The decision that it replaces in part");
+  });
+
+  it("offers no Decline while the domain is open: the server answers 409", () => {
+    const out = html({
+      w: { ...w, domain_open: true, proposed_domain: "compliance" },
+    });
+    expect(out).not.toContain("Decline");
+    expect(out).not.toContain("Reason for declining");
+    expect(html()).toContain("Decline");
+  });
+
+  it("gives the focus to a control when there is no scope and the domain is open", () => {
+    const refs = (node: ReactNode, first: unknown): number => {
+      if (Array.isArray(node))
+        return node.reduce((n, c) => n + refs(c, first), 0);
+      if (!isValidElement(node)) return 0;
+      const p = node.props as { children?: ReactNode };
+      return (
+        ((node as { ref?: unknown }).ref === first ? 1 : 0) +
+        refs(p.children, first)
+      );
+    };
+    const first = () => {};
+    const open = { ...w, domain_open: true, proposed_domain: "compliance" };
+    const tree = (over: Record<string, unknown>) =>
+      PromotionForm({
+        w,
+        domains: [],
+        scopes: [],
+        targets: [],
+        targetsError: "",
+        onFirst: first,
+        state,
+        reason: "",
+        busy: false,
+        error: "",
+        onChange: () => {},
+        onReason: () => {},
+        onPromote: () => {},
+        onDecline: () => {},
+        onCancel: () => {},
+        ...over,
+      });
+    expect(refs(tree({ w: open }), first)).toBe(1);
+    expect(refs(tree({ w: open, scopes: [api] }), first)).toBe(1);
+    expect(refs(tree({}), first)).toBe(1);
   });
 });

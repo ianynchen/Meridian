@@ -50,6 +50,7 @@ must first make PRD and FRD decisions swept. The tasks below are not rewritten.
 7. **In the form, the person selects the relation target from the list of ruling 3.** A wider search is the "All" view (MERIDIAN-232).
 8. **The Entities page is removed** (page, the bar entry, the home entry). The spec says so in "The pieces".
 9. **The spec is corrected in this PR:** a partial replacement is a field of the promoted record (`partially_supersedes`), not an act after it; the "Binnacle" section names 0.7.0.
+10. **A relation target** (ruling 3, changed in 993c6b68) is a promoted decision with a system or module subject in the document's scope OR in the scope that the stored proposal of the decision names, or one with no system or module subject.
 
 ## Review Focus
 
