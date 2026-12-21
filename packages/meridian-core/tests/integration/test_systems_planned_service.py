@@ -202,6 +202,11 @@ async def test_overview_of_a_planned_system(
     [overview] = await service.systems_overview()
     assert overview.tags[0] == Tag("you", "confirm the planned system")
     assert overview.planned_modules == ("Catalog", "Checkout")
+    for row in await meridian_store.plan_rows():
+        await service.confirm_module(row.id)
+    [overview] = await service.systems_overview()
+    # its members have no code yet: no scan can be "current"
+    assert overview.tags == (Tag("you", "confirm the planned system"),)
 
 
 async def test_planned_modules_are_the_proposed_plan_rows_and_planned_members(

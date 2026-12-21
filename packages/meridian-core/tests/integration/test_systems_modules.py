@@ -303,7 +303,9 @@ async def test_retire_takes_the_module_out_of_every_system(
     assert await meridian_store.members(system.id) == []
     assert await meridian_store.members(other.id) == []
     assert [v for r in await service.modules_view() for v in r.modules] == []
-    with pytest.raises(ValueError, match="^Only a confirmed or not found module can be retired$"):
+    with pytest.raises(
+        ValueError, match="^Only a confirmed, planned or not found module can be retired$"
+    ):
         await service.retire_module(module.id)
 
 

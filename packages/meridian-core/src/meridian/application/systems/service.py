@@ -290,4 +290,6 @@ def _overview_tags(members: Sequence[MemberView], system: SystemRow) -> tuple[Ta
             *first,
             Tag("you", plural(lost, "module", "modules") + " not found in the last scan"),
         )
+    if all(m.module.state == "planned" for m in members):  # no code yet: nothing to be current
+        return first
     return (*first, Tag("ok", "current"))
