@@ -21,6 +21,7 @@ from meridian.application.ingestion import DEFAULT_DOMAIN, decision_uuid
 from meridian.application.ports import (
     DecisionDomains,
     DecisionProposalStore,
+    DomainTarget,
     NewDomain,
     ScopeProposal,
 )
@@ -88,6 +89,14 @@ class SweptDecision:
     domain: str
     proposed_domain: str | None
     domain_open: bool
+
+
+def domain_view(own: str, target: DomainTarget | None) -> tuple[str, str | None, bool]:
+    """(domain, proposed domain, proposal open): the domain a settled proposal gave, else the
+    decision's own."""
+    if target is None:
+        return own, None, False
+    return target.domain or own, target.proposed, target.open
 
 
 def is_deciding(doc_type: DocumentType) -> bool:
@@ -259,7 +268,7 @@ class DecisionSweep:
             )
             targets = await self._domains.targets([d.decision_id for d in page.items])
             for d in page.items:
-                t = targets.get(d.decision_id)
+                domain, proposed, is_open = domain_view(d.domain, targets.get(d.decision_id))
                 out.append(
                     SweptDecision(
                         decision_id=d.decision_id,
@@ -267,9 +276,9 @@ class DecisionSweep:
                         outcome=d.outcome,
                         scenario=d.scenario,
                         status=shown[d.status],
-                        domain=t.domain if t and t.domain else d.domain,
-                        proposed_domain=t.proposed if t else None,
-                        domain_open=t.open if t else False,
+                        domain=domain,
+                        proposed_domain=proposed,
+                        domain_open=is_open,
                     )
                 )
             cursor = page.next_cursor

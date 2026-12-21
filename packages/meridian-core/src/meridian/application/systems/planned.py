@@ -113,6 +113,15 @@ class PlannedMixin:
             if c.module is not None and c.module in modules
         }
 
+    async def registered_rows(self) -> tuple[list[SystemRow], list[ModuleRow]]:
+        """All systems, planned ones too, by name; the confirmed, planned and not found modules
+        (with or without a repo), by name."""
+        repos = await self._store.repos()
+        found = [*await self._store.modules([r.id for r in repos]), *await self._store.plan_rows()]
+        return await self._store.systems(), sorted(
+            (m for m in found if m.state in _NAMED), key=lambda m: m.name
+        )
+
     async def registered(self) -> Registered:
         """All system names (planned ones too), the names of the confirmed, planned and not
         found modules (with or without a repo), and all repo names."""
