@@ -21,6 +21,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.docmodel.placement import Component, Placement
 from meridian.application.identity import agent, operator
+from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import RepoRow, SystemRow, TicketLinkRow
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.ports import (
@@ -183,11 +184,13 @@ async def queued(
     meridian_store: MeridianStore,
     design: Integration,  # noqa: F811
     shop: UUID,
+    systems: SystemsService,
 ) -> Integration:
-    """`design` with the integration plan ratified and the queue built: W1, W1B and W3 in
-    wave 1 (GitHub), W2 in wave 2 and IWO in wave 3 (Plane)."""
+    """`design` with the integration plan ratified, the entries in Systems made (state B) and
+    the queue built: W1, W1B and W3 in wave 1 (GitHub), W2 in wave 2 and IWO in wave 3 (Plane)."""
     await reviewed_all(service, design.plan)
     await ratify(service, meridian_store, design.plan)
+    assert (await PlacementStep(service, systems).try_now(design.tdd)).state == "done"
     await queue.build(design.tdd, operator())
     return design
 
@@ -681,8 +684,10 @@ async def test_waiting_work_orders_get_no_ticket(
     service: AuthoringService,  # noqa: F811
     meridian_store: MeridianStore,
     shop: UUID,
+    systems: SystemsService,
 ) -> None:
     parts = await three(service, meridian_store)
+    await PlacementStep(service, systems).try_now(parts.tdd)  # state B
     assert await tickets.tickets_view(parts.tdd) is None
     with pytest.raises(TicketsRefused, match="^No work queue yet$"):
         await tickets.start(parts.tdd)

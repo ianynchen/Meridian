@@ -11,6 +11,8 @@ from meridian.adapters.integrations.ticket_systems import (
     code_hosts,
     tracker_factory,
 )
+from meridian.application.docmodel.placement import Component, Placement
+from meridian.application.tickets.service import ticket_target
 from meridian.application.trackers import IssuesTarget, TrackerSettings
 
 GITHUB, PLANE = TICKET_SYSTEMS["github"], TICKET_SYSTEMS["plane"]
@@ -58,3 +60,19 @@ async def test_only_a_host_with_pull_requests_gets_its_own_pull_request_adapter(
         "github.com": (GitHubPulls, "t-github.com", "https://github.com"),
         "ghe.example": (GitHubPulls, "t-ghe.example", "https://ghe.example"),
     }
+
+
+def _placed(why: str) -> Placement:
+    return Placement(
+        "Shop", "new", [Component("C1", "Cart", "Checkout", "new", "shop", "new", why)], True
+    )
+
+
+def test_no_ticket_before_the_entries_are_made() -> None:
+    place = _placed("Systems entries are not made yet")
+    assert ticket_target("C1", place, None, TRACKERS) == "Systems entries are not made yet"
+
+
+def test_no_ticket_for_a_planned_module_with_no_repo() -> None:
+    why = "Give the repo of the module Checkout in Systems"
+    assert ticket_target("C1", _placed(why), None, TRACKERS) == why

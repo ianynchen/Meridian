@@ -127,6 +127,12 @@ def test_component_repo() -> None:
     )
 
 
+def test_component_repo_gives_why_first() -> None:
+    why = "Give the repo of the module Checkout in Systems"
+    place = Placement("Shop", "new", [Component("C1", "Cart", "Checkout", "new", "shop", "new", why)], True)  # fmt: skip
+    assert component_repo("C1", place, [API]) == why
+
+
 @pytest.mark.parametrize(
     ("url", "host"),
     [

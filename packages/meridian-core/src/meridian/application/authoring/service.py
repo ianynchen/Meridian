@@ -65,7 +65,7 @@ from meridian.application.docmodel.dependencies import (
     check_across_components,
 )
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
-from meridian.application.docmodel.placement import check_systems
+from meridian.application.docmodel.placement import check_systems, has_placement
 from meridian.application.identity import agent, engine, require_human
 from meridian.application.ports import (
     ChildExists,
@@ -356,11 +356,23 @@ class AuthoringService(DocumentReads, RunRecords):
         self.plan_review = PlanReviewService(self, store, declaration)
         self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
         self._registry: Registry | None = None
+        self._ratified_tell: Callable[[UUID], None] | None = None
 
     def use_systems(self, lookup: Registry) -> None:
         """Set at wiring: `lookup()` is the names in Systems; the Ratify gate checks a TDD's
         system, modules and repos against them."""
         self._registry = lookup
+
+    def on_ratified(self, tell: Callable[[UUID], None]) -> None:
+        """Set at wiring: `tell(document_id)` after each stored ratification of a type that has
+        a placement (the placement step makes the planned entries)."""
+        self._ratified_tell = tell
+
+    def _tell_ratified(self, doc: DocumentRow) -> None:
+        if self._ratified_tell is not None and has_placement(
+            self._declaration.document_type(doc.doc_type)
+        ):
+            self._ratified_tell(doc.id)
 
     def on_decisions_pending(self, check: Callable[[UUID], Awaitable[bool]]) -> None:
         """Set at wiring: `check(document_id)` is whether the decision sweep has items left."""
@@ -810,6 +822,7 @@ class AuthoringService(DocumentReads, RunRecords):
                 NewReviewRequest(uuid4(), doc.id, revision.id, "save")
             )
             return False
+        self._tell_ratified(doc)
         for child in await self._store.children_of(doc.id):
             if child.id != skip:
                 await self._check_child(child)
@@ -2034,6 +2047,7 @@ class AuthoringService(DocumentReads, RunRecords):
                 "the threads changed, or a review was requested, while ratifying; review"
                 " them and ratify again"
             ) from exc
+        self._tell_ratified(doc)
         for child in children:
             if child.doc_type == "low-level-tdd" and await self._settled(child):
                 continue

@@ -15,6 +15,7 @@ repo only of a new module. A declaration without them (v26 and before) gets none
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from uuid import UUID
 
 from meridian.application.docmodel.work_orders import with_ids
 from meridian.application.ports import Registered
@@ -56,6 +57,16 @@ class Placement:
     def why_of(self, component: str) -> str | None:
         """Why `component` has no repo now (None: no reason is recorded)."""
         return next((c.why for c in self.components if c.id == component), None)
+
+
+@dataclass(frozen=True)
+class Ratified:
+    """A ratified placement: the document, its latest ratification, and the placement of the
+    revision that it covers."""
+
+    document_id: UUID
+    ratification_id: UUID
+    place: Placement
 
 
 def _section(doc_type: DocumentType, *fields: str) -> Section | None:

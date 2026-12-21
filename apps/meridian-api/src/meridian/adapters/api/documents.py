@@ -141,6 +141,7 @@ from meridian.application.docmodel.queue import (
     refusal,
 )
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
+from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import (
     DocumentRow,
     EvidenceCheck,
@@ -176,6 +177,7 @@ class AppDeps:
     sweep: DecisionSweep | None = None
     settings: SettingsPort | None = None
     systems: SystemsService | None = None
+    placement: PlacementStep | None = None
     tickets: TicketService | None = None
     development: DevelopmentService | None = None
 

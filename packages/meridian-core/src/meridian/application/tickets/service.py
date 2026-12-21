@@ -115,6 +115,8 @@ def ticket_target(
 ) -> IssuesTarget | str:
     """Where the tickets of `component`'s work orders go, or why they get none: the repo's
     issues link, else the system's; an integration work order: the system's."""
+    if component != INTEGRATION and (why := place.why_of(component)) is not None:
+        return why
     if place.system is None:
         return "the TDD names no system"
     system, repos = found if found is not None else (None, ())
@@ -372,7 +374,12 @@ class TicketService:
         queue = await self._queue.view(tdd_id)
         if queue is None:
             return None
-        place = await self._documents.ratified_placement(tdd_id)
+        design = await self._documents.ratified_design(tdd_id)
+        place = (
+            Placement(None, None, [], False)
+            if design is None
+            else await self._systems.with_repos(design.place, design.ratification_id)
+        )
         found = await self._systems.system_named(place.system) if place.system else None
         orders = [
             QueueOrder(

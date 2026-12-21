@@ -117,6 +117,8 @@ def no_code_host(host: str) -> str:
 
 def component_repo(component: str, place: Placement, repos: Sequence[RepoRow]) -> RepoRow | str:
     """The repo of `component` in the TDD's system, or why it has none."""
+    if (why := place.why_of(component)) is not None:
+        return why
     if place.system is None:
         return "The TDD names no system"
     name, repo, _ = place.repo_of(component)
