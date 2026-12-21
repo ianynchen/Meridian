@@ -112,7 +112,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
             return JSONResponse({"detail": str(exc)}, status_code=409)
 
         app.include_router(settings_router(deps.settings))
-        app.include_router(systems_router(deps.systems))
+        app.include_router(systems_router(deps.systems, deps.service))
         app.include_router(tickets_router(deps.tickets))
         app.include_router(development_router(deps.development, deps.operator))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))

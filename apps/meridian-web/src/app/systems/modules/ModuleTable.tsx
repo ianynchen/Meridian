@@ -9,6 +9,7 @@ export type ModuleView = components["schemas"]["ModuleViewOut"];
 export type Act = ModuleView["acts"][number];
 
 const ACT_TEXT: Record<Act, string> = {
+  give_repo: "Give the repo",
   edit: "Edit",
   confirm: "Confirm",
   ignore: "Not a module",
@@ -42,12 +43,12 @@ export function ModuleTable({
         </tr>
       </thead>
       {groups.map((g) => (
-        <tbody key={g.repo.id}>
+        <tbody key={g.repo?.id ?? "no-repo"}>
           <tr className="wave">
             <th colSpan={5} scope="colgroup">
-              {g.repo.name}{" "}
+              {g.repo?.name}{" "}
               <span>
-                {displayUrl(g.repo.url)} ·{" "}
+                {displayUrl(g.repo?.url ?? "")} ·{" "}
                 {g.scanned_at ? (
                   <>
                     scanned {scanTime(g.scanned_at)}

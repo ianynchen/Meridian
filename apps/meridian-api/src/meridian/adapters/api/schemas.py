@@ -5,10 +5,10 @@ which the portal's TypeScript types are generated (ARCHITECTURE §6).
 """
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field, ValidationInfo
 
 from meridian.application.systems.service import RepoState
 
@@ -672,11 +672,29 @@ class SystemIn(BaseModel):
     issues_url: str | None = None
 
 
+class DocRef(BaseModel):
+    id: UUID
+    title: str
+
+
+def _doc_ref(value: object, info: ValidationInfo) -> object:
+    """A document id becomes its `DocRef` from the validation context (`{"docs": {id: DocRef}}`);
+    an id that is not there (the document does not exist) becomes None."""
+    if isinstance(value, UUID):
+        return ((info.context or {}).get("docs") or {}).get(value)
+    return value
+
+
+PlannedBy = Annotated[DocRef | None, BeforeValidator(_doc_ref)]
+
+
 class SystemOut(BaseModel):
     id: UUID
     name: str
     issues_url: str | None
     created_at: datetime
+    state: Literal["confirmed", "planned"] = "confirmed"
+    planned_by: PlannedBy = None  # the document that planned it
 
 
 class RepoIn(BaseModel):
@@ -769,6 +787,8 @@ class ModuleOut(BaseModel):
     scan_kind: Literal["service", "library"] | None
     inbound: dict[str, int] | None
     state: Literal["proposed", "confirmed", "not_found", "retired", "ignored", "planned"]
+    planned_repo: str | None = None  # the repo that a TDD names for a plan row
+    planned_by: PlannedBy = None
 
 
 class NamedOut(BaseModel):
@@ -843,6 +863,16 @@ class ModuleConfirmIn(BaseModel):
 
 class ModuleLinkIn(BaseModel):
     to: UUID
+
+
+class ModuleRepoIn(BaseModel):
+    repo_id: UUID
+
+
+class PlacementOut(BaseModel):
+    state: Literal["none", "waiting", "done"]  # none: not ratified, or no placement in the type
+    error: str | None  # the last failed try, in state waiting
+    entries: int  # planned entries made, in state done
 
 
 class ScanQueuedOut(BaseModel):

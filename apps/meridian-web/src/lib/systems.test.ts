@@ -229,8 +229,10 @@ describe("listTags", () => {
         name: "Acme orders",
         issues_url: null,
         created_at: "2026-12-07T09:00:00Z",
+        state: "confirmed",
       },
       members: [],
+      planned_modules: [],
       tags: [
         { kind: "you", text: "1 repo needs a scan", why: null },
         { kind: "none", text: "1 never scanned", why: null },

@@ -120,8 +120,9 @@ export default function ModulesPage() {
       act(() => createApi().POST("/modules/{module_id}/ignore", path(view)));
       return;
     }
+    if (a === "give_repo") return; // the page for it comes with the web task
     if (a !== "link") return open({ kind: a, view }, from);
-    const group = groups?.find((g) => g.repo.id === view.module.repo_id);
+    const group = groups?.find((g) => g.repo?.id === view.module.repo_id);
     if (group) open({ kind: a, view, group }, from);
   }
 
@@ -260,7 +261,7 @@ export default function ModulesPage() {
           onCancel={close}
         >
           {targets.length === 0 ? (
-            <p>The last scan proposes no module in {box.group.repo.name}.</p>
+            <p>The last scan proposes no module in {box.group.repo?.name}.</p>
           ) : (
             <p>
               <label className="row-label" htmlFor="link-to">
@@ -300,11 +301,10 @@ export default function ModulesPage() {
             {
               name: "repo_id",
               label: "Repo",
-              value: groups[0]?.repo.id ?? "",
-              options: groups.map((g) => ({
-                value: g.repo.id,
-                label: g.repo.name,
-              })),
+              value: groups[0]?.repo?.id ?? "",
+              options: groups.flatMap((g) =>
+                g.repo ? [{ value: g.repo.id, label: g.repo.name }] : [],
+              ),
             },
             { name: "name", label: "Name", value: "", required: true },
             {

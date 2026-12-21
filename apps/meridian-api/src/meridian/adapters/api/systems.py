@@ -6,6 +6,7 @@ through the app's handlers (`ScanActive`, `ScanRefused` → 409; `ValueError` �
 `LookupError` → 404).
 """
 
+import dataclasses
 from typing import Any
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from meridian.adapters.api.schemas import (
     AddableOut,
     CheckIn,
     CheckOut,
+    DocRef,
     ErrorOut,
     MemberOut,
     ModuleAddIn,
@@ -22,6 +24,7 @@ from meridian.adapters.api.schemas import (
     ModuleEditIn,
     ModuleLinkIn,
     ModuleOut,
+    ModuleRepoIn,
     ModulesIn,
     RepoIn,
     RepoModulesOut,
@@ -39,7 +42,8 @@ from meridian.adapters.api.schemas import (
     SystemOverviewOut,
     TagOut,
 )
-from meridian.application.ports import ScanRow
+from meridian.application.authoring import AuthoringService
+from meridian.application.ports import DocumentNotFound, ScanRow
 from meridian.application.systems.modules import RepoModules
 from meridian.application.systems.service import RepoView, SystemsService
 
@@ -87,7 +91,24 @@ def _row(row: object) -> RepoRowOut:
     return RepoRowOut.model_validate(row, from_attributes=True)
 
 
-def systems_router(systems: SystemsService | None) -> APIRouter:
+def _planned_by(view: object) -> set[UUID]:
+    """The `planned_by` ids that a view holds (its rows are nested in dataclasses and lists)."""
+    if dataclasses.is_dataclass(view) and not isinstance(view, type):
+        found: set[UUID] = set()
+        for field in dataclasses.fields(view):
+            value = getattr(view, field.name)
+            if field.name == "planned_by":
+                if value is not None:
+                    found.add(value)
+            else:
+                found |= _planned_by(value)
+        return found
+    if isinstance(view, list | tuple):
+        return set().union(*map(_planned_by, view))
+    return set()
+
+
+def systems_router(systems: SystemsService | None, authoring: AuthoringService) -> APIRouter:
     router = APIRouter(tags=["systems"], responses=_ERRORS)
 
     def need() -> SystemsService:
@@ -95,28 +116,52 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
             raise HTTPException(503, "Systems are not set up")
         return systems
 
+    async def refs(*views: object) -> dict[str, Any]:
+        """The validation context that gives each `planned_by` its title. One read for each
+        different document; a document that does not exist has no entry."""
+        docs: dict[UUID, DocRef] = {}
+        for doc_id in set().union(*map(_planned_by, views)):
+            try:
+                docs[doc_id] = DocRef(id=doc_id, title=(await authoring.document(doc_id)).title)
+            except DocumentNotFound:
+                pass
+        return {"docs": docs}
+
+    async def system_out(row: object) -> SystemOut:
+        return SystemOut.model_validate(row, from_attributes=True, context=await refs(row))
+
+    async def module_out(row: object) -> ModuleOut:
+        return ModuleOut.model_validate(row, from_attributes=True, context=await refs(row))
+
     # -- systems and their members
 
     @router.get("/systems", summary="The systems, each with its modules")
     async def list_systems() -> list[SystemOverviewOut]:
+        views = await need().systems_overview()
+        context = await refs(views)
         return [
-            SystemOverviewOut.model_validate(view, from_attributes=True)
-            for view in await need().systems_overview()
+            SystemOverviewOut.model_validate(view, from_attributes=True, context=context)
+            for view in views
         ]
 
     @router.post("/systems", status_code=201, summary="Add a system")
     async def create_system(body: SystemIn) -> SystemOut:
-        row = await need().create_system(body.name, body.issues_url)
-        return SystemOut.model_validate(row, from_attributes=True)
+        return await system_out(await need().create_system(body.name, body.issues_url))
 
     @router.get("/systems/{system_id}", summary="A system: its modules, and the ones to add")
     async def get_system(system_id: UUID) -> SystemDetailOut:
         detail = await need().system_detail(system_id)
+        context = await refs(detail)
         return SystemDetailOut(
-            system=SystemOut.model_validate(detail.system, from_attributes=True),
-            members=[MemberOut.model_validate(m, from_attributes=True) for m in detail.members],
+            system=SystemOut.model_validate(detail.system, from_attributes=True, context=context),
+            members=[
+                MemberOut.model_validate(m, from_attributes=True, context=context)
+                for m in detail.members
+            ],
             addable=[
-                AddableOut.model_validate({"module": m, "repo": r}, from_attributes=True)
+                AddableOut.model_validate(
+                    {"module": m, "repo": r}, from_attributes=True, context=context
+                )
                 for m, r in detail.addable
             ],
             add_why=detail.add_why,
@@ -124,8 +169,11 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
 
     @router.put("/systems/{system_id}", summary="Change a system's name or issues link")
     async def update_system(system_id: UUID, body: SystemIn) -> SystemOut:
-        row = await need().update_system(system_id, body.name, body.issues_url)
-        return SystemOut.model_validate(row, from_attributes=True)
+        return await system_out(await need().update_system(system_id, body.name, body.issues_url))
+
+    @router.post("/systems/{system_id}/confirm", summary="Confirm a planned system")
+    async def confirm_system(system_id: UUID) -> SystemOut:
+        return await system_out(await need().confirm_system(system_id))
 
     @router.delete("/systems/{system_id}", status_code=204, summary="Delete a system")
     async def delete_system(system_id: UUID) -> None:
@@ -194,25 +242,30 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
 
     @router.get("/modules", summary="The modules of each repo")
     async def list_modules() -> list[RepoModulesOut]:
+        views = await need().modules_view()
+        context = await refs(views)
         return [
-            RepoModulesOut.model_validate(_repo_modules(v), from_attributes=True)
-            for v in await need().modules_view()
+            RepoModulesOut.model_validate(_repo_modules(v), from_attributes=True, context=context)
+            for v in views
         ]
 
     @router.post("/modules", status_code=201, summary="Add a module by hand")
     async def add_module(body: ModuleAddIn) -> ModuleOut:
-        row = await need().add_module(body.repo_id, body.name, body.path, body.kind)
-        return ModuleOut.model_validate(row, from_attributes=True)
+        return await module_out(
+            await need().add_module(body.repo_id, body.name, body.path, body.kind)
+        )
 
     @router.put("/modules/{module_id}", summary="Change a module's name or kind")
     async def update_module(module_id: UUID, body: ModuleEditIn) -> ModuleOut:
-        row = await need().update_module(module_id, body.name, body.kind)
-        return ModuleOut.model_validate(row, from_attributes=True)
+        return await module_out(await need().update_module(module_id, body.name, body.kind))
+
+    @router.put("/modules/{module_id}/repo", summary="Give a planned module its repo")
+    async def give_repo(module_id: UUID, body: ModuleRepoIn) -> ModuleOut:
+        return await module_out(await need().give_repo(module_id, body.repo_id))
 
     @router.post("/modules/{module_id}/confirm", summary="Confirm a proposed module")
     async def confirm_module(module_id: UUID, body: ModuleConfirmIn) -> ModuleOut:
-        row = await need().confirm_module(module_id, body.name)
-        return ModuleOut.model_validate(row, from_attributes=True)
+        return await module_out(await need().confirm_module(module_id, body.name))
 
     @router.post("/modules/{module_id}/ignore", status_code=204, summary="Ignore a module")
     async def ignore_module(module_id: UUID) -> None:
@@ -224,7 +277,6 @@ def systems_router(systems: SystemsService | None) -> APIRouter:
 
     @router.post("/modules/{module_id}/link", summary="Link a module not found to a proposed one")
     async def link_module(module_id: UUID, body: ModuleLinkIn) -> ModuleOut:
-        row = await need().link_module(module_id, body.to)
-        return ModuleOut.model_validate(row, from_attributes=True)
+        return await module_out(await need().link_module(module_id, body.to))
 
     return router

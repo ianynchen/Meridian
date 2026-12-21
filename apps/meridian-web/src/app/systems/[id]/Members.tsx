@@ -45,7 +45,7 @@ export function Members({
                 )}
               </th>
               <td data-label="Kind">{m.kind ?? "not known"}</td>
-              <td data-label="Repo">{mb.repo.name}</td>
+              <td data-label="Repo">{mb.repo?.name}</td>
               <td data-label="Also in">
                 {mb.also_in.map((s) => s.name).join(", ")}
               </td>

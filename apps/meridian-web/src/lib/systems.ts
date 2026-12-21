@@ -106,7 +106,9 @@ export function listTags(system: Overview): Pick<Tag, "kind" | "text">[] {
 export function metaLine(system: Pick<Overview, "members">): string {
   const names = system.members.map((m) => m.module.name);
   if (names.length === 0) return "No modules yet";
-  const repos = new Set(system.members.map((m) => m.repo.id)).size;
+  const repos = new Set(
+    system.members.flatMap((m) => (m.repo ? [m.repo.id] : [])),
+  ).size;
   return `${plural(names.length, "module", "modules")} in ${plural(repos, "repo", "repos")}: ${names.join(", ")}`;
 }
 
