@@ -29,6 +29,7 @@ from test_tickets_api import deps, gate  # noqa: F401
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.development.ports import NewFinding
+from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
 
@@ -53,6 +54,7 @@ PAGES = {
         "/documents/{plan2}",
     ],
     "/documents/{document_id}/components": ["/documents/{tdd}/components"],
+    "/documents/{document_id}/placement": ["/documents/{tdd}/placement"],
     "/documents/{document_id}/queue": ["/documents/{tdd}/queue"],
     "/documents/{document_id}/queue/preview": ["/documents/{tdd}/queue/preview"],
     "/documents/{document_id}/decisions": ["/documents/{tdd}/decisions"],
@@ -95,7 +97,13 @@ def app_deps(
     binnacle: Binnacle,  # noqa: F811
 ) -> AppDeps:
     """Every service of the API, so each page shows its data."""
-    return replace(dev_deps, systems=systems, settings=FakePort(), sweep=DecisionSweep(binnacle))
+    return replace(
+        dev_deps,
+        systems=systems,
+        settings=FakePort(),
+        sweep=DecisionSweep(binnacle),
+        placement=PlacementStep(dev_deps.service, systems),
+    )
 
 
 @pytest.fixture

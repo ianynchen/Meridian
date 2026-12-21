@@ -3,14 +3,14 @@ reason for it."""
 
 from meridian.application.docmodel import load_declaration
 
-D = load_declaration()
+D = load_declaration(28)
 GUIDANCE = (
     " `tier` says how much the coding agent must still work out (`small`, `standard` or"
     " `complex`), and `tier_reason` says in one sentence what decides it."
 )
 
 
-def test_v28_is_the_default() -> None:
+def test_v28_is_v28() -> None:
     assert D.version == 28
 
 

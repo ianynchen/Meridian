@@ -25,6 +25,7 @@ from test_slice2 import detail
 from meridian.adapters.api import AppDeps
 from meridian.application.authoring import QueueView
 from meridian.application.docmodel.queue import QueueCycle, Waiting, refusal
+from meridian.application.placement.step import PlacementStep
 
 
 async def two_plans(
@@ -51,6 +52,8 @@ async def two_plans(
         await reviewed(deps, plan2)
         await ratify_only(client, plan2)
     w1, w1b = (i["id"] for i in (await structured(deps, plan1))["work-orders"])
+    if deps.systems is not None:  # state B: the entries of the TDD are made in Systems
+        await PlacementStep(deps.service, deps.systems).try_now(UUID(tdd_id))
     return tdd_id, {"low1": low1, "plan1": plan1, "plan2": plan2, "w1": w1, "w1b": w1b, "w2": w2}
 
 

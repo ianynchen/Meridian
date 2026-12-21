@@ -1,14 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import type { components } from "@/lib/generated/api";
 // relative: the tests run without the `@/` alias
 import { displayUrl, scanTime } from "../../../lib/systems";
+import { SystemNames } from "../SystemNames";
 
 type Group = components["schemas"]["RepoModulesOut"];
 export type ModuleView = components["schemas"]["ModuleViewOut"];
 export type Act = ModuleView["acts"][number];
 
 const ACT_TEXT: Record<Act, string> = {
+  give_repo: "Give the repo",
   edit: "Edit",
   confirm: "Confirm",
   ignore: "Not a module",
@@ -42,24 +45,30 @@ export function ModuleTable({
         </tr>
       </thead>
       {groups.map((g) => (
-        <tbody key={g.repo.id}>
+        <tbody key={g.repo?.id ?? "no-repo"}>
           <tr className="wave">
             <th colSpan={5} scope="colgroup">
-              {g.repo.name}{" "}
+              {g.repo ? g.repo.name : "No repo yet"}{" "}
               <span>
-                {displayUrl(g.repo.url)} ·{" "}
-                {g.scanned_at ? (
+                {g.repo ? (
                   <>
-                    scanned {scanTime(g.scanned_at)}
-                    {g.commit && (
+                    {displayUrl(g.repo.url)} ·{" "}
+                    {g.scanned_at ? (
                       <>
-                        {" "}
-                        at <code>{g.commit.slice(0, 7)}</code>
+                        scanned {scanTime(g.scanned_at)}
+                        {g.commit && (
+                          <>
+                            {" "}
+                            at <code>{g.commit.slice(0, 7)}</code>
+                          </>
+                        )}
                       </>
+                    ) : (
+                      "never scanned"
                     )}
                   </>
                 ) : (
-                  "never scanned"
+                  "planned by a design"
                 )}
               </span>
             </th>
@@ -79,6 +88,9 @@ export function ModuleTable({
                   {m.path && m.path !== m.name && (
                     <span className="sys-meta">{m.path}</span>
                   )}
+                  {m.planned_repo && !m.repo_id && (
+                    <span className="sys-meta">{m.planned_repo} (new)</span>
+                  )}
                 </th>
                 <td data-label="Kind">
                   {m.kind}
@@ -91,11 +103,30 @@ export function ModuleTable({
                   {v.kind_why && <span className="sys-meta">{v.kind_why}</span>}
                 </td>
                 <td data-label="In systems">
-                  {v.systems.map((s) => s.name).join(", ")}
+                  <SystemNames
+                    systems={
+                      // a plan row is in no system yet: the planned system it came with
+                      v.systems.length === 0 &&
+                      m.planned_by &&
+                      v.proposed_system
+                        ? [v.proposed_system]
+                        : v.systems
+                    }
+                  />
                 </td>
                 <td data-label="State">
                   <span className={`tag ${v.tag.kind}`}>{v.tag.text}</span>
-                  {v.tag.why && <span className="sys-meta">{v.tag.why}</span>}
+                  {m.planned_by ? (
+                    <span className="sys-meta">
+                      From the TDD{" "}
+                      <Link href={`/documents/${m.planned_by.id}`}>
+                        {m.planned_by.title}
+                      </Link>
+                      .
+                    </span>
+                  ) : (
+                    v.tag.why && <span className="sys-meta">{v.tag.why}</span>
+                  )}
                 </td>
                 <td className="moves">
                   {v.acts.map((a) => (

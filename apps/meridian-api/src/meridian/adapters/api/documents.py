@@ -53,6 +53,7 @@ from meridian.adapters.api.schemas import (
     NotReadyOut,
     OwnerBriefOut,
     PassageOut,
+    PlacementOut,
     PlanFindingOut,
     PlanNeedsOut,
     ProblemOut,
@@ -141,6 +142,7 @@ from meridian.application.docmodel.queue import (
     refusal,
 )
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
+from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import (
     DocumentRow,
     EvidenceCheck,
@@ -176,6 +178,7 @@ class AppDeps:
     sweep: DecisionSweep | None = None
     settings: SettingsPort | None = None
     systems: SystemsService | None = None
+    placement: PlacementStep | None = None
     tickets: TicketService | None = None
     development: DevelopmentService | None = None
 
@@ -1020,6 +1023,30 @@ def documents_router(deps: AppDeps) -> APIRouter:
             notices=list(view.notices),
             notes=list(view.notes),
         )
+
+    async def placed(document_id: UUID, *, try_now: bool) -> PlacementOut:
+        if deps.placement is None:
+            raise HTTPException(503, "Placement is not set up")
+        await service.document(document_id)  # 404 for a document that does not exist
+        step = deps.placement
+        found = await (step.try_now(document_id) if try_now else step.state(document_id))
+        return PlacementOut(state=found.state, error=found.error, entries=found.entries)
+
+    @router.get(
+        "/documents/{document_id}/placement",
+        responses=_ERRORS,
+        summary="Whether the planned entries of a ratified TDD are made in Systems",
+    )
+    async def get_placement(document_id: UUID) -> PlacementOut:
+        return await placed(document_id, try_now=False)
+
+    @router.post(
+        "/documents/{document_id}/placement/try",
+        responses=_ERRORS,
+        summary="Try to make the planned entries of a TDD in Systems now",
+    )
+    async def try_placement(document_id: UUID) -> PlacementOut:
+        return await placed(document_id, try_now=True)
 
     @router.get(
         "/documents/{document_id}/queue",

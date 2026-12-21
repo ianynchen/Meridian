@@ -41,6 +41,7 @@ from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
+from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
@@ -162,7 +163,10 @@ async def prepare(
     )
     await systems.refresh_version()
     stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
-    service.use_systems(systems.repo_names)
+    service.use_systems(systems.registered)
+    placement = PlacementStep(service, systems)
+    service.on_ratified(placement.ratified)
+    stack.push_async_callback(placement.aclose)  # LIFO: before Systems closes
     await store.clear_ticket_runs()  # the guard of a run that a restart interrupted
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
@@ -203,6 +207,7 @@ async def prepare(
         sweep=sweep,
         settings=SettingsFile(config_path, apply) if config_path else None,
         systems=systems,
+        placement=placement,
         tickets=tickets,
         development=development,
     )
@@ -339,6 +344,8 @@ async def _serve(
         if server is None:
             server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
         stopper = server
+        if deps.placement is not None:
+            await deps.placement.start()  # each ratified TDD in state A gets a try
         if deps.development is not None:
             await deps.development.start()  # only serve starts the runs
 

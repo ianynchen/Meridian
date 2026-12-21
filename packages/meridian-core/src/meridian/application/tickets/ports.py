@@ -32,7 +32,7 @@ from typing import Final, Literal, Protocol
 from uuid import UUID
 
 from meridian.application.authoring import DocumentView
-from meridian.application.docmodel.placement import Placement
+from meridian.application.docmodel.placement import Ratified
 from meridian.application.ports import RevisionRow
 from meridian.domain.authoring import StoredContent
 
@@ -101,8 +101,9 @@ class TicketDocuments(Protocol):
         """The revision of the document's latest ratification, or None."""
         ...
 
-    async def ratified_placement(self, tdd_id: UUID) -> Placement:
-        """The system and components of the TDD's latest ratified revision."""
+    async def ratified_design(self, tdd_id: UUID) -> Ratified | None:
+        """The TDD at its latest ratification, with the placement of that revision; None
+        before one."""
         ...
 
 

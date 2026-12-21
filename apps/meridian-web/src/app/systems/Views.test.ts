@@ -28,7 +28,20 @@ describe("Views", () => {
 describe("viewCounts", () => {
   it("counts the repos as the groups of the Modules view, a repo with no module too", () => {
     expect(
-      viewCounts(3, [{ modules: [1, 2] }, { modules: [] }, { modules: [3] }]),
+      viewCounts(3, [
+        { repo: {}, modules: [1, 2] },
+        { repo: {}, modules: [] },
+        { repo: {}, modules: [3] },
+      ]),
     ).toEqual({ systems: 3, modules: 3, repos: 3 });
+  });
+
+  it("leaves the group with no repo out of the repo count", () => {
+    expect(
+      viewCounts(1, [
+        { repo: { id: "r" }, modules: [1] },
+        { repo: null, modules: [2, 3] },
+      ]),
+    ).toEqual({ systems: 1, modules: 3, repos: 1 });
   });
 });

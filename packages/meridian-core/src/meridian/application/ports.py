@@ -491,6 +491,8 @@ class SystemRow:
     name: str
     issues_url: str | None
     created_at: datetime
+    state: Literal["confirmed", "planned"] = "confirmed"
+    planned_by: UUID | None = None  # the id of the TDD document that planned it
 
 
 @dataclass(frozen=True)
@@ -508,7 +510,7 @@ class RepoRow:
 
 
 ModuleKind = Literal["service", "library"]
-ModuleState = Literal["proposed", "confirmed", "not_found", "retired", "ignored"]
+ModuleState = Literal["proposed", "confirmed", "not_found", "retired", "ignored", "planned"]
 
 
 @dataclass(frozen=True)
@@ -523,12 +525,22 @@ class ScannedModule:
 
 
 @dataclass(frozen=True)
+class PlannedModule:
+    """One module that a ratified TDD plans (MERIDIAN-229)."""
+
+    name: str
+    repo_id: UUID | None
+    planned_repo: str
+
+
+@dataclass(frozen=True)
 class ModuleRow:
     """A named part of one repo (MERIDIAN-219). `key` is the name the scan gives it (None for a
-    module added by hand); `path` is '' when the repo is the module."""
+    module added by hand); `path` is '' when the repo is the module. A module that a TDD planned
+    has `planned_by` set, may have no repo, and names the repo it plans in `planned_repo`."""
 
     id: UUID
-    repo_id: UUID
+    repo_id: UUID | None
     name: str
     key: str | None
     path: str
@@ -539,6 +551,8 @@ class ModuleRow:
     state: ModuleState
     proposed_system_id: UUID | None
     seen_at: datetime | None
+    planned_by: UUID | None = None
+    planned_repo: str | None = None
 
 
 @dataclass(frozen=True)
@@ -579,8 +593,17 @@ class DocumentText:
     finished_at: datetime
 
 
-#: The repo names of the system with that name, or None when there is none.
-SystemRepos = Callable[[str], Awaitable[list[str] | None]]
+@dataclass(frozen=True)
+class Registered:
+    """The names that a design can refer to."""
+
+    systems: frozenset[str]
+    modules: frozenset[str]  # confirmed, planned and not found
+    repos: frozenset[str]
+
+
+#: The names in Systems that a design can refer to.
+Registry = Callable[[], Awaitable[Registered]]
 
 
 class SystemStore(Protocol):
@@ -667,16 +690,50 @@ class SystemStore(Protocol):
         ...
 
     async def confirm_module(self, module_id: UUID, name: str | None) -> ModuleRow:
-        """In one transaction: a `proposed` module becomes `confirmed` (with `name`, None keeps
-        its name) and goes into the system it notes, if that system exists; the note is
-        cleared. `ValueError` for another state, `LookupError`, `NameTaken` with the name."""
+        """In one transaction: a `proposed` module becomes `confirmed` (`planned` for a plan
+        row; with `name`, None keeps its name) and goes into the system it notes, if that
+        system exists; the note is cleared. `ValueError` for another state, `LookupError`,
+        `NameTaken` with the name."""
         ...
 
     async def link_module(self, module_id: UUID, to_module_id: UUID) -> ModuleRow:
-        """In one transaction: a `not_found` module takes the key, path, inbound, scan kind,
-        seen time and documents of a `proposed` module of its repo, and becomes `confirmed`;
-        the proposed row is deleted. A kind a person set stays. `ValueError` for a wrong state
-        or repo, `LookupError`."""
+        """In one transaction: a `not_found` or `planned` module takes the key, path, inbound,
+        scan kind, seen time and documents of a `proposed` module of its repo, and becomes
+        `confirmed`; the proposed row is deleted. A kind a person set stays. `ValueError` for a
+        wrong state or repo (a module with no repo cannot be linked), `LookupError`."""
+        ...
+
+    async def record_plan(
+        self,
+        ratification_id: UUID,
+        planned_by: UUID,
+        new_system: str | None,
+        system_name: str | None,
+        modules: Sequence[PlannedModule],
+    ) -> int:
+        """In one transaction: when `plan_record` has the ratification, nothing and the stored
+        count. Else the system `new_system` (state `planned`; not made when a system has the
+        name), each module (state `proposed`, no key, path '', noting the system named
+        `system_name`; skipped when a row has its name and is `confirmed`, `not_found` or
+        `planned`, or has `planned_by` set), then the `plan_record` row with the number of
+        rows made."""
+        ...
+
+    async def plan_record(self, ratification_id: UUID) -> int | None:
+        """The number of rows that the ratification made; None when Systems has no record."""
+        ...
+
+    async def confirm_system(self, system_id: UUID) -> SystemRow:
+        """A `planned` system becomes `confirmed`. `LookupError`."""
+        ...
+
+    async def set_module_repo(self, module_id: UUID, repo_id: UUID) -> ModuleRow:
+        """A plan row with no repo gets the repo. `ValueError("Only a planned module with no
+        repo can get a repo")` for another row; `LookupError`."""
+        ...
+
+    async def plan_rows(self) -> list[ModuleRow]:
+        """The modules with no repo, by name."""
         ...
 
     async def retire_module(self, module_id: UUID) -> None:

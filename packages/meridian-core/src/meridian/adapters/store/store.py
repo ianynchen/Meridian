@@ -51,6 +51,7 @@ from meridian.application.ports import (
     NewSuggestion,
     NewThread,
     NewThreadMessage,
+    PlannedModule,
     ProposalNotLive,
     ProposalPending,
     ProposalRow,
@@ -83,7 +84,7 @@ from meridian.application.ports import (
     items_snapshot,
 )
 from meridian.application.request_cache import cached_read, forget_reads
-from meridian.application.systems.model import merge_modules, scan_kind
+from meridian.application.systems.model import is_plan, merge_modules, scan_kind
 from meridian.domain.docmodel import type_name
 
 type Conn = psycopg.AsyncConnection[DictRow]
@@ -2185,8 +2186,8 @@ class MeridianStore:
             row = await self._set_module(
                 conn,
                 module_id,
-                "name = %s, state = 'confirmed', proposed_system_id = NULL",
-                (name or module.name,),
+                "name = %s, state = %s, proposed_system_id = NULL",
+                (name or module.name, "planned" if is_plan(module) else "confirmed"),
                 name or module.name,
             )
             if module.proposed_system_id is not None:  # a deleted system set it to NULL
@@ -2203,9 +2204,14 @@ class MeridianStore:
         async with self._tx() as conn:
             module = await self._locked_module(conn, module_id)
             found = await self._locked_module(conn, to_module_id)
-            if module.state != "not_found":
+            if module.state not in ("not_found", "planned"):
                 raise ValueError("Only a module not found in the last scan can be linked")
-            if found.state != "proposed" or found.repo_id != module.repo_id:
+            if (
+                found.state != "proposed"
+                or module.repo_id is None
+                or found.repo_id != module.repo_id
+                or is_plan(found)
+            ):
                 raise ValueError("Link it to a proposed module of the same repo")
             await conn.execute(
                 self._q("UPDATE {s}.repo_document SET module_id = %s WHERE module_id = %s"),
@@ -2227,10 +2233,119 @@ class MeridianStore:
                 module.name,
             )  # fmt: skip
 
+    async def record_plan(
+        self,
+        ratification_id: UUID,
+        planned_by: UUID,
+        new_system: str | None,
+        system_name: str | None,
+        modules: Sequence[PlannedModule],
+    ) -> int:
+        async with self._tx() as conn:
+            # the first writer holds the row until it commits: a second call waits, then reads it
+            cur = await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.plan_record (ratification_id, document_id, entries)"
+                    " VALUES (%s, %s, 0) ON CONFLICT DO NOTHING RETURNING 1"
+                ),
+                (ratification_id, planned_by),
+            )
+            if await cur.fetchone() is None:
+                cur = await conn.execute(
+                    self._q("SELECT entries FROM {s}.plan_record WHERE ratification_id = %s"),
+                    (ratification_id,),
+                )
+                return int((await _one(cur))["entries"])
+            made = 0
+            if new_system is not None:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.system (id, name, state, planned_by)"
+                        " VALUES (%s, %s, 'planned', %s) ON CONFLICT (name) DO NOTHING"
+                    ),
+                    (uuid4(), new_system, planned_by),
+                )
+                made += cur.rowcount
+            note: UUID | None = None
+            if system_name is not None:
+                cur = await conn.execute(
+                    self._q("SELECT id FROM {s}.system WHERE name = %s"), (system_name,)
+                )
+                if (found := await cur.fetchone()) is not None:
+                    note = found["id"]
+            for planned in modules:
+                cur = await conn.execute(
+                    self._q(
+                        "INSERT INTO {s}.module (id, repo_id, name, key, path, state,"
+                        " proposed_system_id, planned_by, planned_repo)"
+                        " SELECT %s, %s, %s, NULL, '', 'proposed', %s, %s, %s WHERE NOT EXISTS"
+                        " (SELECT 1 FROM {s}.module WHERE name = %s AND"
+                        " (state IN ('confirmed', 'not_found', 'planned') OR planned_by IS NOT NULL))"
+                    ),
+                    (
+                        uuid4(), planned.repo_id, planned.name, note, planned_by,
+                        planned.planned_repo, planned.name,
+                    ),
+                )  # fmt: skip
+                made += cur.rowcount
+            await conn.execute(
+                self._q("UPDATE {s}.plan_record SET entries = %s WHERE ratification_id = %s"),
+                (made, ratification_id),
+            )
+            return made
+
+    @cached_read
+    async def plan_record(self, ratification_id: UUID) -> int | None:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q("SELECT entries FROM {s}.plan_record WHERE ratification_id = %s"),
+                (ratification_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else found["entries"]
+
+    async def confirm_system(self, system_id: UUID) -> SystemRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.system SET state = 'confirmed' WHERE id = %s RETURNING "
+                    + _SYSTEM_COLS
+                ),
+                (system_id,),
+            )
+            if (found := await cur.fetchone()) is None:
+                raise LookupError(f"No system {system_id}")
+            return SystemRow(**found)
+
+    async def set_module_repo(self, module_id: UUID, repo_id: UUID) -> ModuleRow:
+        async with self._tx() as conn:
+            module = await self._locked_module(conn, module_id)
+            if module.repo_id is not None or not is_plan(module):
+                raise ValueError("Only a planned module with no repo can get a repo")
+            try:
+                return await self._set_module(
+                    conn, module_id, "repo_id = %s", (repo_id,), module.name
+                )
+            except psycopg.errors.ForeignKeyViolation as exc:
+                raise LookupError(f"No repo {repo_id}") from exc
+
+    @cached_read
+    async def plan_rows(self) -> list[ModuleRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT "
+                    + _MODULE_COLS
+                    + " FROM {s}.module WHERE repo_id IS NULL ORDER BY name"
+                )
+            )
+            return [ModuleRow(**r) for r in await cur.fetchall()]
+
     async def retire_module(self, module_id: UUID) -> None:
         async with self._tx() as conn:
-            if (await self._locked_module(conn, module_id)).state not in ("confirmed", "not_found"):
-                raise ValueError("Only a confirmed or not found module can be retired")
+            state = (await self._locked_module(conn, module_id)).state
+            if state not in ("confirmed", "planned", "not_found"):
+                raise ValueError("Only a confirmed, planned or not found module can be retired")
             await conn.execute(
                 self._q("UPDATE {s}.module SET state = 'retired' WHERE id = %s"), (module_id,)
             )
@@ -2553,14 +2668,14 @@ _TICKET_COLS = (
     "tdd_id, plan_id, work_order, target, dedupe_key, tracker_host, external_id, number, url,"
     " state, error, plan_revision_id, made_at, removed_noted_at, blocked_by_done, left_open"
 )
-_SYSTEM_FIELDS = ("id", "name", "issues_url", "created_at")
+_SYSTEM_FIELDS = ("id", "name", "issues_url", "created_at", "state", "planned_by")
 _SYSTEM_COLS = ", ".join(_SYSTEM_FIELDS)
 _REPO_COLS = (
     "id, name, url, branch, issues_url, check_command, check_proposed, has_ci, check_confirmed_at"
 )
 _MODULE_COLS = (
     "id, repo_id, name, key, path, kind, kind_source, scan_kind, inbound, state,"
-    " proposed_system_id, seen_at"
+    " proposed_system_id, seen_at, planned_by, planned_repo"
 )
 _SCAN_COLS = (
     "id, repo_id, state, commit, sextant_version, started_at, finished_at, error, modules,"

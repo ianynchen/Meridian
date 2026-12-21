@@ -54,7 +54,7 @@ follows under its own heading.
 ## Parent TDD link
 
 <!-- mdid:<hex-11> -->
-- tdd: <id-2>; component: COMP-ACME-03; repo: web
+- tdd: <id-2>; component: COMP-ACME-03; module: Web; repo: web
 
 <!-- mdid:<hex-12> -->
 ## Design Summary
@@ -143,13 +143,13 @@ follows under its own heading.
 ## New & Changed Components
 
 <!-- mdid:<hex-39> -->
-- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; repo: api
+- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; module: Api; module_op: new; repo: api
 
 <!-- mdid:<hex-40> -->
-- id: COMP-ACME-02; name: Store; op: add; responsibility: Does.; repo: store
+- id: COMP-ACME-02; name: Store; op: add; responsibility: Does.; module: Store; module_op: new; repo: store
 
 <!-- mdid:<hex-41> -->
-- id: COMP-ACME-03; name: Web; op: add; responsibility: Does.; repo: web
+- id: COMP-ACME-03; name: Web; op: add; responsibility: Does.; module: Web; module_op: new; repo: web
 
 <!-- mdid:<hex-42> -->
 ## Key Flows

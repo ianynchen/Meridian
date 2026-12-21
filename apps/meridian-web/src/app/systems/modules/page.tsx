@@ -4,15 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import {
-  goesInto,
+  giveRepo,
   KINDS,
   kindChoice,
   kindSent,
   modulesWaiting,
 } from "@/lib/systems";
 import { Ask } from "../Ask";
+import { GoesInto } from "../GoesInto";
 import { SystemForm } from "../SystemForm";
 import { useViewCounts, Views } from "../Views";
+import { GiveRepoForm } from "./GiveRepoForm";
 import { type Act, ModuleTable, type ModuleView } from "./ModuleTable";
 
 type Group = components["schemas"]["RepoModulesOut"];
@@ -20,6 +22,11 @@ type Group = components["schemas"]["RepoModulesOut"];
 /** What is open in the page: one box at a time; while it is open, every opener is off. */
 type Box =
   | { kind: "add" }
+  | {
+      kind: "give_repo";
+      view: ModuleView;
+      repos: { id: string; name: string }[];
+    }
   | { kind: "confirm" | "edit" | "retire"; view: ModuleView }
   | { kind: "link"; view: ModuleView; group: Group };
 
@@ -120,8 +127,23 @@ export default function ModulesPage() {
       act(() => createApi().POST("/modules/{module_id}/ignore", path(view)));
       return;
     }
+    if (a === "give_repo") {
+      // the list of repos is read when the form opens (GET /repos runs Git: not on each view);
+      // the openers are off while it runs
+      setError("");
+      setBusy(true);
+      createApi()
+        .GET("/repos")
+        .then(({ data, error: apiError }) => {
+          if (data) open({ kind: a, view, repos: data.repos }, from);
+          else setError(errorDetail(apiError));
+        })
+        .catch((e: unknown) => setError(String(e)))
+        .finally(() => setBusy(false));
+      return;
+    }
     if (a !== "link") return open({ kind: a, view }, from);
-    const group = groups?.find((g) => g.repo.id === view.module.repo_id);
+    const group = groups?.find((g) => g.repo?.id === view.module.repo_id);
     if (group) open({ kind: a, view, group }, from);
   }
 
@@ -200,12 +222,21 @@ export default function ModulesPage() {
           }
           onCancel={close}
         >
-          {goesInto(box.view) && (
-            <div>
-              <p className="hint">{goesInto(box.view)}</p>
-            </div>
-          )}
+          <GoesInto system={box.view.proposed_system} />
         </SystemForm>
+      )}
+      {box?.kind === "give_repo" && (
+        <GiveRepoForm
+          name={box.view.module.name}
+          plannedRepo={box.view.module.planned_repo}
+          repos={box.repos}
+          busy={busy}
+          error={boxError}
+          onSubmit={(v) =>
+            act(() => giveRepo(createApi(), box.view.module.id, v.repo_id))
+          }
+          onCancel={close}
+        />
       )}
       {box?.kind === "edit" && (
         <SystemForm
@@ -260,7 +291,7 @@ export default function ModulesPage() {
           onCancel={close}
         >
           {targets.length === 0 ? (
-            <p>The last scan proposes no module in {box.group.repo.name}.</p>
+            <p>The last scan proposes no module in {box.group.repo?.name}.</p>
           ) : (
             <p>
               <label className="row-label" htmlFor="link-to">
@@ -300,11 +331,10 @@ export default function ModulesPage() {
             {
               name: "repo_id",
               label: "Repo",
-              value: groups[0]?.repo.id ?? "",
-              options: groups.map((g) => ({
-                value: g.repo.id,
-                label: g.repo.name,
-              })),
+              value: groups[0]?.repo?.id ?? "",
+              options: groups.flatMap((g) =>
+                g.repo ? [{ value: g.repo.id, label: g.repo.name }] : [],
+              ),
             },
             { name: "name", label: "Name", value: "", required: true },
             {

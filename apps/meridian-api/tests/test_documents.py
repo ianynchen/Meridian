@@ -1,7 +1,9 @@
 """The slice-1 REST surface: documents, the suggestion decision, runs (journey §1, §5)."""
 
 import asyncio
+import dataclasses
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -13,6 +15,7 @@ from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.api.openapi_dump import dump
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.identity import operator
+from meridian.application.placement.step import PlacementState
 from meridian.application.ports import EvidenceCheck, ProposalPending
 
 NEW = {
@@ -237,6 +240,8 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/integration-plan",
         "/documents/{document_id}/system-review",
         "/documents/{document_id}/components",
+        "/documents/{document_id}/placement",
+        "/documents/{document_id}/placement/try",
         "/documents/{document_id}/queue",
         "/documents/{document_id}/queue/preview",
         "/documents/{document_id}/queue/move",
@@ -261,6 +266,7 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/blocks/{block_id}/comments",
         "/systems",
         "/systems/{system_id}",
+        "/systems/{system_id}/confirm",
         "/systems/{system_id}/modules",
         "/systems/{system_id}/modules/{module_id}",
         "/repos",
@@ -274,6 +280,7 @@ def test_the_paths(deps: AppDeps) -> None:
         "/modules/{module_id}/ignore",
         "/modules/{module_id}/retire",
         "/modules/{module_id}/link",
+        "/modules/{module_id}/repo",
         "/documents/{document_id}/tickets",
         "/documents/{document_id}/development",
         "/documents/{document_id}/development/start",
@@ -466,3 +473,34 @@ async def test_review_full_writes_a_full_request(
     assert await review({"full": True}) == "full"  # the owner asked for it
     reasons = [r.reason for r in await deps.service.review_requests(document_id)]
     assert reasons.count("full") == 1
+
+
+@dataclass
+class FakePlacement:
+    waiting: bool = True
+
+    async def state(self, document_id: UUID) -> PlacementState:
+        if self.waiting:
+            return PlacementState("waiting", "Systems is down", 0)
+        return PlacementState("done", None, 2)
+
+    async def try_now(self, document_id: UUID) -> PlacementState:
+        self.waiting = False
+        return await self.state(document_id)
+
+
+async def test_the_placement_state_of_a_document(deps: AppDeps) -> None:
+    app = make_app(dataclasses.replace(deps, placement=FakePlacement()))  # type: ignore[arg-type]
+    doc = await deps.service.create_document(doc_type="prd", actor=deps.operator, **NEW)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        got = await http.get(f"/documents/{doc.id}/placement")
+        assert (got.status_code, got.json()) == (
+            200,
+            {"state": "waiting", "error": "Systems is down", "entries": 0},
+        )
+        tried = await http.post(f"/documents/{doc.id}/placement/try")
+        assert tried.json() == {"state": "done", "error": None, "entries": 2}
+        missing = uuid4()
+        assert (await http.get(f"/documents/{missing}/placement")).status_code == 404
+        assert (await http.post(f"/documents/{missing}/placement/try")).status_code == 404

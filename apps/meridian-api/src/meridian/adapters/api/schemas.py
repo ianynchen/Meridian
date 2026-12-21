@@ -5,10 +5,10 @@ which the portal's TypeScript types are generated (ARCHITECTURE §6).
 """
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field, ValidationInfo
 
 from meridian.application.systems.service import RepoState
 
@@ -672,11 +672,29 @@ class SystemIn(BaseModel):
     issues_url: str | None = None
 
 
+class DocRef(BaseModel):
+    id: UUID
+    title: str
+
+
+def _doc_ref(value: object, info: ValidationInfo) -> object:
+    """A document id becomes its `DocRef` from the validation context (`{"docs": {id: DocRef}}`);
+    an id that is not there (the document does not exist) becomes None."""
+    if isinstance(value, UUID):
+        return ((info.context or {}).get("docs") or {}).get(value)
+    return value
+
+
+PlannedBy = Annotated[DocRef | None, BeforeValidator(_doc_ref)]
+
+
 class SystemOut(BaseModel):
     id: UUID
     name: str
     issues_url: str | None
     created_at: datetime
+    state: Literal["confirmed", "planned"] = "confirmed"
+    planned_by: PlannedBy = None  # the document that planned it
 
 
 class RepoIn(BaseModel):
@@ -760,7 +778,7 @@ class ReposOut(BaseModel):
 
 class ModuleOut(BaseModel):
     id: UUID
-    repo_id: UUID
+    repo_id: UUID | None  # None: a planned module with no repo
     name: str
     key: str | None
     path: str
@@ -768,12 +786,18 @@ class ModuleOut(BaseModel):
     kind_source: Literal["scan", "person"] | None
     scan_kind: Literal["service", "library"] | None
     inbound: dict[str, int] | None
-    state: Literal["proposed", "confirmed", "not_found", "retired", "ignored"]
+    state: Literal["proposed", "confirmed", "not_found", "retired", "ignored", "planned"]
+    planned_repo: str | None = None  # the repo that a TDD names for a plan row
+    planned_by: PlannedBy = None
 
 
 class NamedOut(BaseModel):
     id: UUID
     name: str
+
+
+class SystemRefOut(NamedOut):
+    state: Literal["confirmed", "planned"]
 
 
 class RepoLinkOut(NamedOut):
@@ -784,13 +808,13 @@ class ModuleViewOut(BaseModel):
     module: ModuleOut
     kind_why: str
     tag: TagOut
-    systems: list[NamedOut]
-    acts: list[Literal["edit", "confirm", "ignore", "link", "retire"]]
-    proposed_system: NamedOut | None  # the system a confirm puts it into
+    systems: list[SystemRefOut]
+    acts: list[Literal["give_repo", "edit", "confirm", "ignore", "link", "retire"]]
+    proposed_system: SystemRefOut | None  # the system a confirm puts it into
 
 
 class RepoModulesOut(BaseModel):
-    repo: RepoLinkOut
+    repo: RepoLinkOut | None
     scanned_at: datetime | None  # the last good scan
     commit: str | None
     modules: list[ModuleViewOut]
@@ -798,8 +822,8 @@ class RepoModulesOut(BaseModel):
 
 class MemberOut(BaseModel):
     module: ModuleOut
-    repo: NamedOut
-    also_in: list[NamedOut]
+    repo: NamedOut | None
+    also_in: list[SystemRefOut]
 
 
 class AddableOut(BaseModel):
@@ -811,6 +835,7 @@ class SystemOverviewOut(BaseModel):
     system: SystemOut
     members: list[MemberOut]
     tags: list[TagOut]
+    planned_modules: list[str] = []
 
 
 class SystemDetailOut(BaseModel):
@@ -842,6 +867,16 @@ class ModuleConfirmIn(BaseModel):
 
 class ModuleLinkIn(BaseModel):
     to: UUID
+
+
+class ModuleRepoIn(BaseModel):
+    repo_id: UUID
+
+
+class PlacementOut(BaseModel):
+    state: Literal["none", "waiting", "done"]  # none: not ratified, or no placement in the type
+    error: str | None  # the last failed try, in state waiting
+    entries: int  # planned entries made, in state done
 
 
 class ScanQueuedOut(BaseModel):

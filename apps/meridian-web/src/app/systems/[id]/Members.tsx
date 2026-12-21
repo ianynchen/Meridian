@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { components } from "@/lib/generated/api";
+import { SystemNames } from "../SystemNames";
 
 export type Member = components["schemas"]["MemberOut"];
 
@@ -45,9 +46,14 @@ export function Members({
                 )}
               </th>
               <td data-label="Kind">{m.kind ?? "not known"}</td>
-              <td data-label="Repo">{mb.repo.name}</td>
+              <td data-label="Repo">
+                {mb.repo?.name ??
+                  (m.planned_repo && (
+                    <span className="sys-meta">{m.planned_repo} (new)</span>
+                  ))}
+              </td>
               <td data-label="Also in">
-                {mb.also_in.map((s) => s.name).join(", ")}
+                <SystemNames systems={mb.also_in} />
               </td>
               <td className="moves">
                 <button

@@ -43,16 +43,30 @@ describe("Members", () => {
         {},
         {
           also_in: [
-            { id: "s2", name: "Shop" },
-            { id: "s3", name: "Billing" },
+            { id: "s2", name: "Shop", state: "planned" },
+            { id: "s3", name: "Billing", state: "confirmed" },
           ],
         },
       ),
     ]);
     expect(out).toContain('<td data-label="Kind">service</td>');
     expect(out).toContain('<td data-label="Repo">meridian</td>');
-    expect(out).toContain('<td data-label="Also in">Shop, Billing</td>');
+    expect(out).toContain(
+      '<td data-label="Also in">Shop <span class="sys-meta">planned</span>, Billing</td>',
+    );
     expect(out).not.toContain('class="tag');
+  });
+
+  it("shows the planned repo of a planned member that has no repo", () => {
+    const out = html([
+      member(
+        { state: "planned", repo_id: null, planned_repo: "shop" },
+        { repo: null },
+      ),
+    ]);
+    expect(out).toContain(
+      '<td data-label="Repo"><span class="sys-meta">shop (new)</span></td>',
+    );
   });
 
   it("says not known for a module with no kind", () => {

@@ -8,6 +8,7 @@ import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -16,6 +17,7 @@ from conftest import PORTAL
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
+from meridian.application.ports import PlannedModule
 from meridian.application.systems.model import SextantSettings
 from meridian.application.systems.service import SystemsService
 from meridian.application.trackers import TrackerSettings
@@ -406,7 +408,11 @@ async def test_a_migrated_module_names_its_noted_system(
             (repo.id, system["id"]),
         )
     [view] = await modules_of(http)
-    assert view["proposed_system"] == {"id": system["id"], "name": "Shop"}
+    assert view["proposed_system"] == {
+        "id": system["id"],
+        "name": "Shop",
+        "state": "confirmed",
+    }
 
 
 async def test_only_a_module_not_found_can_be_linked(
@@ -497,3 +503,114 @@ async def test_a_module_not_found_is_linked_to_a_proposed_one(
         new["key"],
         "confirmed",
     )
+
+
+NEW_DOC = {
+    "title": "Shop design",
+    "prefix": "ACME",
+    "brief_problem": "Customers cannot find late orders.",
+    "brief_proposal": "Show every order's state.",
+}
+
+
+async def planned(deps: AppDeps, store: MeridianStore) -> tuple[UUID, str, str]:
+    """A document, the planned system Shop and the plan row Checkout it made: the document id,
+    the system id and the module id."""
+    doc = await deps.service.create_document(doc_type="prd", actor=deps.operator, **NEW_DOC)
+    plan = [PlannedModule("Checkout", None, "shop")]
+    await store.record_plan(uuid4(), doc.id, "Shop", "Shop", plan)
+    [system] = await store.systems()
+    [row] = await store.plan_rows()
+    return doc.id, str(system.id), str(row.id)
+
+
+async def test_a_planned_system_and_its_confirm(
+    http: httpx.AsyncClient, deps: AppDeps, meridian_store: MeridianStore
+) -> None:
+    doc_id, system_id, _ = await planned(deps, meridian_store)
+    (overview,) = (await http.get("/systems")).json()
+    assert (overview["system"]["state"], overview["planned_modules"]) == ("planned", ["Checkout"])
+    assert overview["system"]["planned_by"] == {"id": str(doc_id), "title": "Shop design"}
+    confirmed = await http.post(f"/systems/{system_id}/confirm")
+    assert (confirmed.status_code, confirmed.json()["state"]) == (200, "confirmed"), confirmed.text
+    assert confirmed.json()["planned_by"]["title"] == "Shop design"
+    assert (await http.post(f"/systems/{NO_ID}/confirm")).status_code == 404
+
+
+async def test_confirm_of_a_confirmed_system_is_400(http: httpx.AsyncClient) -> None:
+    system_id = await new_system(http)
+    refused = await http.post(f"/systems/{system_id}/confirm")
+    assert (refused.status_code, refused.json()) == (
+        400,
+        {"detail": "Only a planned system can be confirmed"},
+    )
+
+
+async def test_modules_has_a_group_with_no_repo(
+    http: httpx.AsyncClient, deps: AppDeps, meridian_store: MeridianStore
+) -> None:
+    await planned(deps, meridian_store)
+    (group,) = (await http.get("/modules")).json()
+    assert group["repo"] is None
+    (view,) = group["modules"]
+    assert view["module"]["repo_id"] is None and view["module"]["state"] == "proposed"
+    assert view["module"]["planned_by"]["title"] == "Shop design"
+    assert view["module"]["planned_repo"] == "shop"
+    assert "give_repo" in view["acts"]
+
+
+async def test_a_system_reference_has_the_state_of_the_system(
+    http: httpx.AsyncClient, deps: AppDeps, meridian_store: MeridianStore
+) -> None:
+    _, system_id, _ = await planned(deps, meridian_store)
+    (group,) = (await http.get("/modules")).json()
+    (view,) = group["modules"]
+    assert view["proposed_system"] == {"id": system_id, "name": "Shop", "state": "planned"}
+    assert group["repo"] is None
+
+
+async def test_a_planned_by_with_no_document_is_null(
+    http: httpx.AsyncClient, meridian_store: MeridianStore
+) -> None:
+    plan = [PlannedModule("C", None, "s")]
+    await meridian_store.record_plan(uuid4(), uuid4(), "Shop", "Shop", plan)
+    (overview,) = (await http.get("/systems")).json()
+    assert overview["system"]["planned_by"] is None
+
+
+async def test_give_the_repo_of_a_planned_module(
+    http: httpx.AsyncClient, deps: AppDeps, meridian_store: MeridianStore
+) -> None:
+    _, _, module_id = await planned(deps, meridian_store)
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    body = {"repo_id": str(repo.id)}
+    given = await http.put(f"/modules/{module_id}/repo", json=body)
+    assert (given.status_code, given.json()["repo_id"]) == (200, str(repo.id)), given.text
+    assert given.json()["planned_by"]["title"] == "Shop design"
+    again = await http.put(f"/modules/{module_id}/repo", json=body)
+    assert (again.status_code, again.json()) == (
+        400,
+        {"detail": "Only a planned module with no repo can get a repo"},
+    )
+    assert (await http.put(f"/modules/{NO_ID}/repo", json=body)).status_code == 404
+
+
+async def test_link_a_planned_module(
+    http: httpx.AsyncClient,
+    systems: SystemsService,
+    deps: AppDeps,
+    meridian_store: MeridianStore,
+    tmp_path: Path,
+) -> None:
+    _, _, module_id = await planned(deps, meridian_store)
+    confirmed = await http.post(f"/modules/{module_id}/confirm", json={})
+    assert confirmed.json()["state"] == "planned", confirmed.text
+    _, repo_id = await scanned(http, systems, meridian_store, tmp_path)
+    await http.put(f"/modules/{module_id}/repo", json={"repo_id": repo_id})
+    found = next(m for m in await modules_of(http) if m["module"]["key"] == "lib")
+    linked = await http.post(f"/modules/{module_id}/link", json={"to": found["module"]["id"]})
+    assert (linked.status_code, linked.json()["state"], linked.json()["key"]) == (
+        200,
+        "confirmed",
+        "lib",
+    ), linked.text

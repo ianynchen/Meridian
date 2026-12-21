@@ -213,11 +213,11 @@ def test_a_scan_from_before_modules_needs_a_new_scan():
     assert need_scan(ok, ok, "a" * 40, None) == Need("the last scan kept no module facts")
 
 
-def module(key, state, path=None, system=None) -> ModuleRow:
+def module(key, state, path=None, system=None, planned_by=None, repo_id=None) -> ModuleRow:
     path = ("" if key in (None, ".") else key) if path is None else path
     return ModuleRow(
-        uuid4(), uuid4(), key or path or "repo", key, path, None, None, None, None, state, system,
-        None,
+        uuid4(), repo_id or uuid4(), key or path or "repo", key, path, None, None, None, None,
+        state, system, None, planned_by, "shop" if planned_by else None,
     )  # fmt: skip
 
 
@@ -327,4 +327,54 @@ def test_the_systems_text_with_repos_and_no_system() -> None:
         "No systems in Meridian yet: propose a system name\n"
         "Repos:\n"
         "orders (https://github.com/acme/orders)"
+    )
+
+
+DOC = uuid4()
+
+
+def test_a_scan_joins_the_one_planned_module_of_a_one_module_repo():
+    plan = module(key=None, path="", state="planned", planned_by=DOC)
+    changes = merge_modules([plan], [scanned(".")])
+    assert changes.update == ((plan.id, scanned("."), "confirmed"),)
+    assert changes.insert == ()
+
+
+def test_a_scan_does_not_join_when_the_repo_has_two_modules():
+    plan = module(key=None, path="", state="planned", planned_by=DOC)
+    other = module(key="apps/web", state="confirmed")
+    changes = merge_modules([plan, other], [scanned("."), scanned("apps/web")])
+    assert changes.insert == (scanned("."),)
+    assert [u[0] for u in changes.update] == [other.id]
+
+
+def test_a_scan_does_not_join_when_it_returns_two_modules():
+    plan = module(key=None, path="", state="planned", planned_by=DOC)
+    changes = merge_modules([plan], [scanned("."), scanned("apps/web")])
+    assert changes.insert == (scanned("."), scanned("apps/web")) and changes.update == ()
+
+
+def test_a_scan_leaves_a_plan_row_alone():
+    sys_id = uuid4()
+    plan = module(key=None, path="", state="proposed", planned_by=DOC, system=sys_id)
+    changes = merge_modules([plan], [scanned(".")])
+    assert changes.insert == (scanned("."),)
+    assert changes.update == () and changes.delete == () and changes.proposed_system_id is None
+
+
+def test_systems_text_marks_planned_and_lists_modules_in_no_system() -> None:
+    assert systems_text(
+        [
+            ("Portolan", ["Binnacle (service, repo binnacle)"]),
+            ("Shop (planned)", ["Checkout (planned, new repo shop)", "Cart (planned, repo cart)"]),
+        ],
+        [("binnacle", "https://github.com/acme/binnacle")],
+        ["Orphan (library, repo binnacle)", "Later (planned, new repo later)"],
+    ) == (
+        "Systems:\n"
+        "Portolan: Binnacle (service, repo binnacle)\n"
+        "Shop (planned): Checkout (planned, new repo shop), Cart (planned, repo cart)\n"
+        "In no system: Orphan (library, repo binnacle), Later (planned, new repo later)\n"
+        "Repos:\n"
+        "binnacle (https://github.com/acme/binnacle)"
     )

@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { listTags, metaLine } from "@/lib/systems";
-import { Tag } from "../projects/parts";
+import { confirmSystem } from "@/lib/systems";
 import { SystemForm } from "./SystemForm";
+import { SystemItem } from "./SystemItem";
 import { useViewCounts, Views } from "./Views";
 
 type Overview = components["schemas"]["SystemOverviewOut"];
@@ -61,6 +60,22 @@ export default function SystemsPage() {
     }
   }
 
+  async function onConfirm(id: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: apiError } = await confirmSystem(createApi(), id);
+      if (data) {
+        read();
+        setWritten((n) => n + 1); // the view counts read again
+      } else setError(errorDetail(apiError));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main>
       <div className="head">
@@ -104,17 +119,12 @@ export default function SystemsPage() {
       {list && list.length > 0 && (
         <ul className="projects">
           {list.map((s) => (
-            <li key={s.system.id}>
-              <div>
-                <Link href={`/systems/${s.system.id}`}>{s.system.name}</Link>
-                {listTags(s).map((t) => (
-                  <Tag key={t.text} kind={t.kind}>
-                    {t.text}
-                  </Tag>
-                ))}
-              </div>
-              <p className="sys-meta">{metaLine(s)}</p>
-            </li>
+            <SystemItem
+              key={s.system.id}
+              s={s}
+              busy={busy}
+              onConfirm={() => onConfirm(s.system.id)}
+            />
           ))}
         </ul>
       )}

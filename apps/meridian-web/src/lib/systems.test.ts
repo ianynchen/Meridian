@@ -1,22 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "./generated/api";
 import {
   checkLine,
   confirmLines,
+  confirmSystem,
   displayUrl,
   exportName,
-  goesInto,
+  giveRepo,
   kindChoice,
   kindSent,
   linkText,
   listTags,
   metaLine,
   modulesWaiting,
+  placementLine,
+  placementPolls,
+  plannedLine,
   pollWhile,
   proposedCheck,
   proposedName,
+  repoChoices,
   runningLine,
   scanTime,
+  shortDay,
   stateTag,
 } from "./systems";
 
@@ -229,8 +235,10 @@ describe("listTags", () => {
         name: "Acme orders",
         issues_url: null,
         created_at: "2026-12-07T09:00:00Z",
+        state: "confirmed",
       },
       members: [],
+      planned_modules: [],
       tags: [
         { kind: "you", text: "1 repo needs a scan", why: null },
         { kind: "none", text: "1 never scanned", why: null },
@@ -429,15 +437,6 @@ describe("kindChoice", () => {
   });
 });
 
-describe("goesInto", () => {
-  it("names the system that a confirm puts the module into", () => {
-    expect(goesInto({ proposed_system: { id: "s", name: "Shop" } })).toBe(
-      "It goes into Shop.",
-    );
-    expect(goesInto({ proposed_system: null })).toBeNull();
-  });
-});
-
 describe("metaLine", () => {
   const member = (name: string, repo: string) => ({
     module: { name },
@@ -471,6 +470,111 @@ describe("metaLine", () => {
     );
     expect(line([member("API", "meridian"), member("CLI", "meridian")])).toBe(
       "2 modules in 1 repo: API, CLI",
+    );
+  });
+});
+
+describe("plannedLine", () => {
+  it("is empty for none, and names one or more planned modules", () => {
+    expect(plannedLine([])).toBe("");
+    expect(plannedLine(["a"])).toBe("1 planned module: a.");
+    expect(plannedLine(["a", "b"])).toBe("2 planned modules: a, b.");
+  });
+});
+
+describe("placementLine", () => {
+  const p = (
+    state: "none" | "waiting" | "done",
+    error: string | null,
+    entries: number,
+  ) => placementLine({ state, error, entries });
+
+  it("says what Meridian does while it waits, and what failed", () => {
+    expect(p("waiting", null, 0)).toBe(
+      "Systems: Meridian adds the planned system and modules…",
+    );
+    expect(p("waiting", "no database", 0)).toBe(
+      "Systems: Meridian could not add the planned entries (no database). It tries again.",
+    );
+  });
+
+  it("counts the planned entries that wait; no line for none", () => {
+    expect(p("done", null, 3)).toBe(
+      "Systems: Meridian made 3 planned entries in Systems",
+    );
+    expect(p("done", null, 1)).toBe(
+      "Systems: Meridian made 1 planned entry in Systems",
+    );
+    expect(p("done", null, 0)).toBe("");
+    expect(p("none", null, 0)).toBe("");
+  });
+});
+
+describe("shortDay", () => {
+  it("is the day and the month, as the API writes them", () => {
+    expect(shortDay(new Date(2026, 11, 19, 16, 40).toISOString())).toBe(
+      "19 Dec",
+    );
+  });
+});
+
+describe("repoChoices", () => {
+  const r = (name: string) => ({ id: name, name });
+  it("puts the repo with the planned name first", () => {
+    expect(
+      repoChoices([r("a"), r("shop"), r("b")], "shop").map((o) => o.value),
+    ).toEqual(["shop", "a", "b"]);
+    expect(repoChoices([r("a"), r("b")], "shop").map((o) => o.value)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(repoChoices([r("a")], null).map((o) => o.label)).toEqual(["a"]);
+  });
+});
+
+describe("the requests of the planned entries", () => {
+  const fake = () => {
+    const call = vi.fn(async (..._a: unknown[]) => ({
+      data: {},
+      response: { ok: true },
+    }));
+    return {
+      call,
+      api: { POST: call, PUT: call } as unknown as Parameters<
+        typeof confirmSystem
+      >[0],
+    };
+  };
+
+  it("confirmSystem posts to the confirm of the system", async () => {
+    const { api, call } = fake();
+    await confirmSystem(api, "s1");
+    expect(call).toHaveBeenCalledWith("/systems/{system_id}/confirm", {
+      params: { path: { system_id: "s1" } },
+    });
+  });
+
+  it("giveRepo puts the repo id to the repo of the module", async () => {
+    const { api, call } = fake();
+    await giveRepo(api, "m1", "r1");
+    expect(call).toHaveBeenCalledWith("/modules/{module_id}/repo", {
+      params: { path: { module_id: "m1" } },
+      body: { repo_id: "r1" },
+    });
+  });
+});
+
+describe("placementPolls", () => {
+  it("polls while the state is not known and while it is waiting", () => {
+    expect(placementPolls(null)).toBe(true);
+    expect(placementPolls({ state: "waiting", error: null, entries: 0 })).toBe(
+      true,
+    );
+    expect(placementPolls({ state: "done", error: null, entries: 1 })).toBe(
+      false,
+    );
+    expect(placementPolls({ state: "none", error: null, entries: 0 })).toBe(
+      false,
     );
   });
 });

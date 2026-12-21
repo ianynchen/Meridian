@@ -8,8 +8,9 @@ from pathlib import Path
 from uuid import UUID
 
 from meridian.application.ports import ModuleRow, NameTaken, RepoRow, SystemRow, SystemStore
-from meridian.application.systems.model import SextantSettings, systems_text
+from meridian.application.systems.model import SextantSettings, is_plan, systems_text
 from meridian.application.systems.modules import ModulesMixin, ModuleView, RepoModules
+from meridian.application.systems.planned import PlannedMixin
 from meridian.application.systems.repos import (
     CheckState,
     CheckView,
@@ -49,7 +50,7 @@ __all__ = [
 @dataclass(frozen=True)
 class MemberView:
     module: ModuleRow
-    repo: RepoRow
+    repo: RepoRow | None  # None: a planned module with no repo yet
     also_in: tuple[SystemRow, ...]  # the other systems that hold the module
 
 
@@ -58,6 +59,7 @@ class SystemOverview:
     system: SystemRow
     members: tuple[MemberView, ...]
     tags: tuple[Tag, ...]
+    planned_modules: tuple[str, ...] = ()  # plan rows noted for the system, planned members
 
 
 @dataclass(frozen=True)
@@ -68,7 +70,7 @@ class SystemDetail:
     add_why: str | None  # why `addable` is empty
 
 
-class SystemsService(ReposMixin, ModulesMixin):
+class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
     def __init__(
         self,
         store: SystemStore,
@@ -159,19 +161,29 @@ class SystemsService(ReposMixin, ModulesMixin):
                 return system, await self._store.repos()
         return None
 
-    async def repo_names(self, system_name: str) -> list[str] | None:
-        """All repo names when the system with that name exists, else None."""
-        found = await self.system_named(system_name)
-        return None if found is None else [repo.name for repo in found[1]]
-
     async def systems_text(self) -> str:
         """The systems with their members, and all repos, as the runs on a TDD get them
         (`model.systems_text`)."""
         systems = await self._store.systems()
-        views = await self._member_views(systems)
+        repos = {r.id: r for r in await self._store.repos()}
+        everything = await self._all_modules(repos)
+        views = await self._member_views(systems, repos, everything)
+        held = {m.module.id for ms in views.values() for m in ms}
+        loose = [
+            _member_text(MemberView(m, _repo_of(m, repos), ()))
+            for m in everything
+            if m.state in ("confirmed", "planned", "not_found") and m.id not in held
+        ]
         return systems_text(
-            [(s.name, [_member_text(m) for m in views[s.id]]) for s in systems],
-            [(r.name, r.url) for r in await self._store.repos()],
+            [
+                (
+                    f"{s.name} (planned)" if s.state == "planned" else s.name,
+                    [_member_text(m) for m in views[s.id]],
+                )
+                for s in systems
+            ],
+            [(r.name, r.url) for r in repos.values()],
+            loose,
         )
 
     # -- the pages
@@ -179,20 +191,40 @@ class SystemsService(ReposMixin, ModulesMixin):
     async def systems_overview(self) -> list[SystemOverview]:
         """Each system with its members. No Git call: the tags come from the last scans."""
         systems = await self._store.systems()
-        views = await self._member_views(systems)
-        return [SystemOverview(s, views[s.id], _overview_tags(views[s.id])) for s in systems]
+        repos = {r.id: r for r in await self._store.repos()}
+        everything = await self._all_modules(repos)
+        views = await self._member_views(systems, repos, everything)
+        plans = [m for m in everything if is_plan(m) and m.state == "proposed"]
+        return [
+            SystemOverview(
+                s,
+                views[s.id],
+                _overview_tags(views[s.id], s),
+                tuple(
+                    sorted(
+                        {m.name for m in plans if m.proposed_system_id == s.id}
+                        | {m.module.name for m in views[s.id] if m.module.state == "planned"}
+                    )
+                ),
+            )
+            for s in systems
+        ]
 
     async def system_detail(self, system_id: UUID) -> SystemDetail:
         system = await self._system(system_id)
-        members = (await self._member_views([system]))[system.id]
-        held = {m.module.id for m in members}
         repos = {r.id: r for r in await self._store.repos()}
+        members = (await self._member_views([system], repos, await self._all_modules(repos)))[
+            system.id
+        ]
+        held = {m.module.id for m in members}
         usable = [
             m
             for m in await self._store.modules(list(repos))
             if m.state in ("confirmed", "not_found")
         ]
-        addable = tuple((m, repos[m.repo_id]) for m in usable if m.id not in held)
+        addable = tuple(
+            (m, repos[m.repo_id]) for m in usable if m.id not in held and m.repo_id is not None
+        )
         why = (
             None
             if addable
@@ -210,11 +242,14 @@ class SystemsService(ReposMixin, ModulesMixin):
             raise LookupError(f"No system {system_id}")
         return found
 
+    async def _all_modules(self, repos: Mapping[UUID, RepoRow]) -> list[ModuleRow]:
+        """The modules of the repos, then the plan rows that have no repo."""
+        return [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
+
     async def _member_views(
-        self, systems: Sequence[SystemRow]
+        self, systems: Sequence[SystemRow], repos: Mapping[UUID, RepoRow], modules: list[ModuleRow]
     ) -> dict[UUID, tuple[MemberView, ...]]:
-        repos = {r.id: r for r in await self._store.repos()}
-        modules = {m.id: m for m in await self._store.modules(list(repos))}
+        placed = {m.id: m for m in modules}
         held = {s.id: await self._store.members(s.id) for s in systems}
         also = await self._store.systems_of_modules(
             sorted({i for ids in held.values() for i in ids})
@@ -222,25 +257,39 @@ class SystemsService(ReposMixin, ModulesMixin):
         return {
             sid: tuple(
                 MemberView(
-                    modules[i],
-                    repos[modules[i].repo_id],
+                    placed[i],
+                    _repo_of(placed[i], repos),
                     tuple(s for s in also[i] if s.id != sid),
                 )
                 for i in ids
+                if i in placed
             )
             for sid, ids in held.items()
         }
 
 
+def _repo_of(module: ModuleRow, repos: Mapping[UUID, RepoRow]) -> RepoRow | None:
+    return repos.get(module.repo_id) if module.repo_id else None
+
+
 def _member_text(member: MemberView) -> str:
-    kind = member.module.kind or "kind not known"
-    return f"{member.module.name} ({kind}, repo {member.repo.name})"
+    module = member.module
+    if module.state == "planned" or member.repo is None:  # only a plan row has no repo
+        repo = f"repo {member.repo.name}" if member.repo else f"new repo {module.planned_repo}"
+        return f"{module.name} (planned, {repo})"
+    return f"{module.name} ({module.kind or 'kind not known'}, repo {member.repo.name})"
 
 
-def _overview_tags(members: Sequence[MemberView]) -> tuple[Tag, ...]:
+def _overview_tags(members: Sequence[MemberView], system: SystemRow) -> tuple[Tag, ...]:
+    first = (Tag("you", "confirm the planned system"),) if system.state == "planned" else ()
     if not members:
-        return (Tag("none", "no modules"),)
+        return (*first, Tag("none", "no modules"))
     lost = sum(m.module.state == "not_found" for m in members)
     if lost:
-        return (Tag("you", plural(lost, "module", "modules") + " not found in the last scan"),)
-    return (Tag("ok", "current"),)
+        return (
+            *first,
+            Tag("you", plural(lost, "module", "modules") + " not found in the last scan"),
+        )
+    if all(m.module.state == "planned" for m in members):  # no code yet: nothing to be current
+        return first
+    return (*first, Tag("ok", "current"))

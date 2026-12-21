@@ -482,6 +482,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the planned entries of a ratified TDD are made in Systems */
+        get: operations["get_placement_documents__document_id__placement_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/placement/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try to make the planned entries of a TDD in Systems now */
+        post: operations["try_placement_documents__document_id__placement_try_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/plan": {
         parameters: {
             query?: never;
@@ -986,6 +1020,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/modules/{module_id}/repo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give a planned module its repo */
+        put: operations["give_repo_modules__module_id__repo_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/modules/{module_id}/retire": {
         parameters: {
             query?: never;
@@ -1174,6 +1225,23 @@ export interface paths {
         post?: never;
         /** Delete a system */
         delete: operations["delete_system_systems__system_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/systems/{system_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a planned system */
+        post: operations["confirm_system_systems__system_id__confirm_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1557,6 +1625,16 @@ export interface components {
             wave: number | null;
             /** Work Order */
             work_order: string;
+        };
+        /** DocRef */
+        DocRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** DocRefOut */
         DocRefOut: {
@@ -1975,9 +2053,9 @@ export interface components {
         /** MemberOut */
         MemberOut: {
             /** Also In */
-            also_in: components["schemas"]["NamedOut"][];
+            also_in: components["schemas"]["SystemRefOut"][];
             module: components["schemas"]["ModuleOut"];
-            repo: components["schemas"]["NamedOut"];
+            repo: components["schemas"]["NamedOut"] | null;
         };
         /** MergeIn */
         MergeIn: {
@@ -2047,29 +2125,37 @@ export interface components {
             name: string;
             /** Path */
             path: string;
-            /**
-             * Repo Id
-             * Format: uuid
-             */
-            repo_id: string;
+            planned_by?: components["schemas"]["DocRef"] | null;
+            /** Planned Repo */
+            planned_repo?: string | null;
+            /** Repo Id */
+            repo_id: string | null;
             /** Scan Kind */
             scan_kind: ("service" | "library") | null;
             /**
              * State
              * @enum {string}
              */
-            state: "proposed" | "confirmed" | "not_found" | "retired" | "ignored";
+            state: "proposed" | "confirmed" | "not_found" | "retired" | "ignored" | "planned";
+        };
+        /** ModuleRepoIn */
+        ModuleRepoIn: {
+            /**
+             * Repo Id
+             * Format: uuid
+             */
+            repo_id: string;
         };
         /** ModuleViewOut */
         ModuleViewOut: {
             /** Acts */
-            acts: ("edit" | "confirm" | "ignore" | "link" | "retire")[];
+            acts: ("give_repo" | "edit" | "confirm" | "ignore" | "link" | "retire")[];
             /** Kind Why */
             kind_why: string;
             module: components["schemas"]["ModuleOut"];
-            proposed_system: components["schemas"]["NamedOut"] | null;
+            proposed_system: components["schemas"]["SystemRefOut"] | null;
             /** Systems */
-            systems: components["schemas"]["NamedOut"][];
+            systems: components["schemas"]["SystemRefOut"][];
             tag: components["schemas"]["TagOut"];
         };
         /** ModulesIn */
@@ -2211,6 +2297,18 @@ export interface components {
             section: string;
             /** Text */
             text: string;
+        };
+        /** PlacementOut */
+        PlacementOut: {
+            /** Entries */
+            entries: number;
+            /** Error */
+            error: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "none" | "waiting" | "done";
         };
         /**
          * PlanFindingOut
@@ -2460,7 +2558,7 @@ export interface components {
             commit: string | null;
             /** Modules */
             modules: components["schemas"]["ModuleViewOut"][];
-            repo: components["schemas"]["RepoLinkOut"];
+            repo: components["schemas"]["RepoLinkOut"] | null;
             /** Scanned At */
             scanned_at: string | null;
         };
@@ -2949,14 +3047,41 @@ export interface components {
             issues_url: string | null;
             /** Name */
             name: string;
+            planned_by?: components["schemas"]["DocRef"] | null;
+            /**
+             * State
+             * @default confirmed
+             * @enum {string}
+             */
+            state: "confirmed" | "planned";
         };
         /** SystemOverviewOut */
         SystemOverviewOut: {
             /** Members */
             members: components["schemas"]["MemberOut"][];
+            /**
+             * Planned Modules
+             * @default []
+             */
+            planned_modules: string[];
             system: components["schemas"]["SystemOut"];
             /** Tags */
             tags: components["schemas"]["TagOut"][];
+        };
+        /** SystemRefOut */
+        SystemRefOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "confirmed" | "planned";
         };
         /**
          * SystemReviewOut
@@ -5107,6 +5232,122 @@ export interface operations {
             };
         };
     };
+    get_placement_documents__document_id__placement_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacementOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    try_placement_documents__document_id__placement_try_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacementOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     plan_documents__document_id__plan_post: {
         parameters: {
             query?: never;
@@ -7054,6 +7295,77 @@ export interface operations {
             };
         };
     };
+    give_repo_modules__module_id__repo_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                module_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModuleRepoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModuleOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     retire_module_modules__module_id__retire_post: {
         parameters: {
             query?: never;
@@ -8080,6 +8392,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    confirm_system_systems__system_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                system_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemOut"];
+                };
             };
             /** @description Bad Request */
             400: {

@@ -17,7 +17,7 @@ from meridian.application.development.readiness import (
     tag,
     to_start,
 )
-from meridian.application.docmodel.placement import Placement
+from meridian.application.docmodel.placement import Component, Placement
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import Tag
 
@@ -116,12 +116,21 @@ def test_lowest_wave_skips_complete_ones() -> None:
 
 
 def test_component_repo() -> None:
-    place = Placement("Shop", [("C1", "Api", "api", None), ("C2", "Store", None, None),
-                               ("C3", "Web", "web", "new")])  # fmt: skip
+    place = Placement("Shop", None, [Component("C1", "Api", None, None, "api", None),
+                                     Component("C2", "Store", None, None, None, None),
+                                     Component("C3", "Web", None, None, "web", "new")], False)  # fmt: skip
     assert component_repo("C1", place, [API]) == API
     assert component_repo("C2", place, [API]) == "Store names no repo"
     assert component_repo("C3", place, [API]) == "The repo web of Web is not in Systems"
-    assert component_repo("C1", Placement(None, []), [API]) == "The TDD names no system"
+    assert (
+        component_repo("C1", Placement(None, None, [], False), [API]) == "The TDD names no system"
+    )
+
+
+def test_component_repo_gives_why_first() -> None:
+    why = "Give the repo of the module Checkout in Systems"
+    place = Placement("Shop", "new", [Component("C1", "Cart", "Checkout", "new", "shop", "new", why)], True)  # fmt: skip
+    assert component_repo("C1", place, [API]) == why
 
 
 @pytest.mark.parametrize(
@@ -225,3 +234,9 @@ def test_a_checking_tag_shows_its_first_reason() -> None:
     assert tag(run("pr_open", verdict="checking", verdict_reasons=reasons)) == Tag(
         "work", "checking", "The PR review has not run yet"
     )
+
+
+def test_component_repo_gives_the_no_module_text() -> None:
+    why = "No module named Checkout in Systems"
+    place = Placement("Shop", "new", [Component("C1", "Cart", "Checkout", "new", "shop", "new", why)], True)  # fmt: skip
+    assert component_repo("C1", place, [API]) == why

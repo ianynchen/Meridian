@@ -1,6 +1,7 @@
 """The reads of documents that more than one service needs (MERIDIAN-197). Nothing here
 writes."""
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
@@ -8,7 +9,7 @@ from uuid import UUID
 from meridian.application.authoring.content import component_names
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.dependencies import ComponentDocs
-from meridian.application.docmodel.placement import Placement, placement
+from meridian.application.docmodel.placement import Ratified, has_placement, placement
 from meridian.application.docmodel.queue import Status
 from meridian.application.ports import (
     DocumentNotFound,
@@ -21,6 +22,8 @@ from meridian.application.ports import (
     ThreadRow,
 )
 from meridian.domain.authoring import StoredContent
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -96,18 +99,33 @@ class DocumentReads:
             else await self._store.get_revision(ratification.revision_id)
         )
 
-    async def ratified_placement(self, tdd_id: UUID) -> Placement:
-        """The system and components of the TDD's latest ratified revision (none before one)."""
-        ratification = await self.latest_ratification(tdd_id)
-        row = (
-            None
-            if ratification is None
-            else await self._store.get_revision(ratification.revision_id)
-        )
-        if row is None:
-            return Placement(None, [])
+    async def ratified_design(self, document_id: UUID) -> Ratified | None:
+        """The document at its latest ratification, with the placement of the revision that it
+        covers; None when it has no ratification, or its type has no placement under the
+        declaration of that revision. Raises `DocumentNotFound`."""
+        return await self._ratified(await self.document(document_id))
+
+    async def ratified_designs(self) -> list[Ratified]:
+        """`ratified_design` of each document that has one."""
+        found = []
+        for doc in await self._store.list_documents():
+            try:
+                found.append(await self._ratified(doc))
+            except Exception:  # one document that does not parse must not hide the others
+                logger.exception("the ratified design of %s was not read", doc.id)
+        return [r for r in found if r is not None]
+
+    async def _ratified(self, doc: DocumentRow) -> Ratified | None:
+        ratified = await self._store.ratifications(doc.id)
+        if not ratified:
+            return None
+        row = await self._store.get_revision(ratified[-1].revision_id)
+        assert row is not None  # a ratification names a revision
+        declaration = load_declaration(row.declaration_version)
+        if not has_placement(declaration.document_type(doc.doc_type)):
+            return None
         content = StoredContent.model_validate(row.content).as_document_content()
-        return placement(load_declaration(row.declaration_version), content)
+        return Ratified(doc.id, ratified[-1].id, placement(declaration, content))
 
     async def stored_revision(self, revision_id: UUID) -> StoredContent:
         """The content of revision `revision_id`. Raises `LookupError` for an unknown one."""

@@ -62,6 +62,7 @@ def test_levels_are_disjoint():
         "flow-error-unhandled",
         "flow-implements-unknown",
         "system-missing",
+        "module-missing",
         "repo-missing",
     }
     assert not COMPLETENESS_CODES & ITEM_CODES

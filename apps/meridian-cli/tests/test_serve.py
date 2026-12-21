@@ -35,6 +35,7 @@ from meridian.application.development.service import (
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
+from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
 from meridian.application.tickets.service import TicketService
@@ -130,7 +131,11 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
         )
         assert deps.systems is not None
         # the Ratify gate checks a TDD's system and repos against the Systems list
-        assert deps.service._system_repos == deps.systems.repo_names
+        assert deps.service._registry == deps.systems.registered
+        # a ratified TDD is told to the placement step, which plans in Systems
+        assert deps.placement is not None
+        assert deps.service._ratified_tell == deps.placement.ratified
+        assert deps.placement._designs is deps.service and deps.placement._planner is deps.systems
         # each revise run on a TDD gets the Systems list
         assert deps.coordinator.runner._revise_runs._systems_text == deps.systems.systems_text
         detail = await deps.systems.repos_view()
@@ -179,6 +184,8 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     monkeypatch.setattr(MeridianStore, "aclose", recorder("store"))
     monkeypatch.setattr(TicketService, "aclose", recorder("tickets"))
     monkeypatch.setattr(DevelopmentService, "aclose", recorder("development"))
+    monkeypatch.setattr(PlacementStep, "aclose", recorder("placement"))
+    monkeypatch.setattr(PlacementStep, "start", recorder("placement-start"))
     monkeypatch.setattr(httpx.AsyncClient, "aclose", recorder("client"))
     started = asyncio.Event()
     config = MeridianConfig(
@@ -203,8 +210,10 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     await asyncio.wait_for(task, 20)
     # the coding runs stop first, then their engine and the pull requests' client close; the
     # ticket runs end before the trackers' client closes, and both before the store
+    # the placement step starts first of the serve, and closes before Systems and the store
     assert calls == [
-        "development", "engine", "client", "runs", "engine", "tickets", "client", "store",
+        "placement-start", "development", "engine", "client", "runs", "engine", "tickets",
+        "client", "placement", "store",
     ]  # fmt: skip
 
 

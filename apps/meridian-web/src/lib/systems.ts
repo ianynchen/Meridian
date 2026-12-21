@@ -3,6 +3,7 @@
  * the Scan button; this module only selects and joins what it gave.
  */
 import type { components } from "./generated/api";
+import type { createApi } from "./generated/client";
 
 type Repo = components["schemas"]["RepoOut"];
 type Detail = components["schemas"]["ReposOut"];
@@ -106,7 +107,9 @@ export function listTags(system: Overview): Pick<Tag, "kind" | "text">[] {
 export function metaLine(system: Pick<Overview, "members">): string {
   const names = system.members.map((m) => m.module.name);
   if (names.length === 0) return "No modules yet";
-  const repos = new Set(system.members.map((m) => m.repo.id)).size;
+  const repos = new Set(
+    system.members.flatMap((m) => (m.repo ? [m.repo.id] : [])),
+  ).size;
   return `${plural(names.length, "module", "modules")} in ${plural(repos, "repo", "repos")}: ${names.join(", ")}`;
 }
 
@@ -154,11 +157,51 @@ export function runningLine(detail: Detail): string | null {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** "6 Dec", in the local time (as the API writes a day). */
+export function shortDay(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
+}
+
 /** "6 Dec, 16:40", in the local time. */
 export function scanTime(iso: string): string {
   const d = new Date(iso);
-  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return `${day}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${shortDay(iso)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** The planned modules of a planned system ("2 planned modules: a, b."); empty for none. */
+export function plannedLine(names: string[]): string {
+  if (names.length === 0) return "";
+  return `${plural(names.length, "planned module", "planned modules")}: ${names.join(", ")}.`;
+}
+
+/** The line on a TDD's page about its planned entries; empty when there is none to show. */
+export function placementLine(
+  p: components["schemas"]["PlacementOut"],
+): string {
+  if (p.state === "waiting")
+    return p.error
+      ? `Systems: Meridian could not add the planned entries (${p.error}). It tries again.`
+      : "Systems: Meridian adds the planned system and modules…";
+  if (p.state === "done" && p.entries > 0)
+    return `Systems: Meridian made ${p.entries} planned ${p.entries === 1 ? "entry" : "entries"} in Systems`;
+  return "";
+}
+
+/** The repos as the choices of the Give the repo list: the repo that has the planned name first. */
+export function repoChoices(
+  repos: { id: string; name: string }[],
+  plannedRepo: string | null | undefined,
+): { value: string; label: string }[] {
+  const named = repos.filter((r) => r.name === plannedRepo);
+  return [...named, ...repos.filter((r) => r.name !== plannedRepo)].map(
+    (r) => ({
+      value: r.id,
+      label: r.name,
+    }),
+  );
 }
 
 /** The modules that wait on the owner: those whose tag is a `you` tag, in every repo. */
@@ -206,11 +249,27 @@ export function kindSent(value: string): Kind | null {
   return value === "service" || value === "library" ? value : null;
 }
 
-/** The line of the Confirm form of a module that a confirm puts into a system, or null. */
-export function goesInto(
-  view: Pick<components["schemas"]["ModuleViewOut"], "proposed_system">,
-): string | null {
-  return view.proposed_system
-    ? `It goes into ${view.proposed_system.name}.`
-    : null;
+type Api = ReturnType<typeof createApi>;
+
+/** `POST /systems/{id}/confirm`: the person's act that confirms a planned system. */
+export function confirmSystem(api: Api, id: string) {
+  return api.POST("/systems/{system_id}/confirm", {
+    params: { path: { system_id: id } },
+  });
+}
+
+/** `PUT /modules/{id}/repo`: the person's act that gives a planned module its repo. */
+export function giveRepo(api: Api, moduleId: string, repoId: string) {
+  return api.PUT("/modules/{module_id}/repo", {
+    params: { path: { module_id: moduleId } },
+    body: { repo_id: repoId },
+  });
+}
+
+/** True while the page must read the placement again: it is not known yet (the first read
+ * failed or runs) or the state is `waiting`. */
+export function placementPolls(
+  p: components["schemas"]["PlacementOut"] | null,
+): boolean {
+  return p === null || p.state === "waiting";
 }
