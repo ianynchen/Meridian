@@ -5,13 +5,14 @@
 from uuid import UUID, uuid4
 
 import pytest
-from binnacle_core import DeclaredPartialReplacement, NewDecision
+from binnacle_core import DeclaredPartialReplacement, NewDecision, OptionConsidered
 from test_decisions_promotion import both, promoter
 from test_decisions_waiting import World, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
 from meridian.application.decisions import promoted
+from meridian.application.decisions.model import DecisionPage
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.identity import operator
@@ -95,7 +96,7 @@ async def test_page_relations(world: World) -> None:
         operator(),
     )
 
-    def view(page):  # type: ignore[no-untyped-def]
+    def view(page: DecisionPage) -> list[tuple[str, UUID, str | None]]:
         return [(r.name, r.decision_id, r.part) for r in page.relations]
 
     p = pages(world)
@@ -107,6 +108,8 @@ async def test_page_relations(world: World) -> None:
     pa = await p.of(a)
     assert view(pa) == [("replaced_by", b, None)]
     assert pa.state == "replaced" and not pa.in_force
+    rep = (await p.of(b)).relations[0]
+    assert (rep.state, rep.outcome) == ("replaced", "A")
     assert view(await p.of(c.decision_id)) == [("supplements", b, None)]
     assert view(await p.of(d.decision_id)) == [("replaces_in_part", b, "the cache")]
 
@@ -130,3 +133,57 @@ async def test_a_subject_with_no_row_is_left_out(world: World) -> None:
 async def test_no_document_gives_no_from(world: World) -> None:
     page = await pages(world).of(await world.long_term("X"))
     assert page.document_id is None and page.document == "" and page.item == ""
+
+
+async def test_relations_are_direct_only(world: World) -> None:
+    a = await world.long_term("A")
+    b = await record(world, "B", supersedes=[a])
+    c = await record(world, "C", supersedes=[b])
+    p = pages(world)
+
+    def view(page: DecisionPage) -> list[tuple[str, UUID]]:
+        return [(r.name, r.decision_id) for r in page.relations]
+
+    assert view(await p.of(c)) == [("replaces", b)]
+    assert view(await p.of(a)) == [("replaced_by", b)]
+    assert view(await p.of(b)) == [("replaces", a), ("replaced_by", c)]
+
+
+async def test_outgoing_rows_are_in_the_order_of_the_ruling(world: World) -> None:
+    a = await world.long_term("A")
+    b = await world.long_term("B")
+    e = await world.store.record_long_term(
+        NewDecision(
+            domain="architecture",
+            scenario="s",
+            outcome="E",
+            reasoning="r",
+            source="t",
+            supplements=[a],
+            partially_supersedes=[DeclaredPartialReplacement(target=b, part="x")],
+        ),
+        operator(),
+    )
+    page = await pages(world).of(e.decision_id)
+    assert [(r.name, r.decision_id) for r in page.relations] == [
+        ("replaces_in_part", b),
+        ("supplements", a),
+    ]
+
+
+async def test_page_has_options_consequences_and_date(world: World) -> None:
+    made = await world.store.record_long_term(
+        NewDecision(
+            domain="architecture",
+            scenario="s",
+            outcome="O",
+            reasoning="r",
+            source="t",
+            options_considered=[OptionConsidered(option="opt", why_rejected="slow")],
+            consequences="cons",
+        ),
+        operator(),
+    )
+    page = await pages(world).of(made.decision_id)
+    assert page.options == (("opt", "slow"),) and page.consequences == "cons"
+    assert page.recorded_at == made.recorded_at

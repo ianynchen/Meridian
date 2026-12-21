@@ -21,13 +21,18 @@ class DecisionPages:
         except DecisionNotFound as e:
             raise LookupError(f"No decision {decision_id}") from e
         d = h.decision
-        out_ids = d.supplements
+        me = d.decision_id
+        # Direct relations only: `predecessors` and `successors` are recursive chains.
+        replaces = [k.to_id for k in h.links if k.from_id == me and k.kind == "SUPERSEDES"]
+        replaced_by = [k.from_id for k in h.links if k.to_id == me and k.kind == "SUPERSEDES"]
         out_part = {
-            k.to_id: k.part
-            for k in h.links
-            if k.from_id == d.decision_id and k.kind == "PARTIALLY_SUPERSEDES"
+            k.to_id: k.part for k in h.links if k.from_id == me and k.kind == "PARTIALLY_SUPERSEDES"
         }
-        named = {t.decision_id: t for t in await self._binnacle.get_many([*out_ids, *out_part])}
+        out_ids = d.supplements
+        named = {
+            t.decision_id: t
+            for t in await self._binnacle.get_many([*replaces, *replaced_by, *out_part, *out_ids])
+        }
         entries = {e.id: e for e in await self._catalog.all()}
 
         def rel(name: RelationName, t: Decision, part: str | None = None) -> Relation:
@@ -36,8 +41,8 @@ class DecisionPages:
             )
 
         relations = (
-            *(rel("replaces", t) for t in h.predecessors),
-            *(rel("replaced_by", t) for t in h.successors),
+            *(rel("replaces", named[i]) for i in replaces if i in named),
+            *(rel("replaced_by", named[i]) for i in replaced_by if i in named),
             *(rel("replaces_in_part", named[i], p) for i, p in out_part.items() if i in named),
             *(rel("replaced_in_part_by", r.decision, r.part) for r in h.partial_replacers),
             *(rel("supplements", named[i]) for i in out_ids if i in named),
