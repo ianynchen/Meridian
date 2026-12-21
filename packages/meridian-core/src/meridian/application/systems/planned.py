@@ -1,13 +1,96 @@
 """The names that a design can refer to (MERIDIAN-229): the Ratify gate checks a TDD against
 them."""
 
-from meridian.application.ports import Registered, SystemStore
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from uuid import UUID
+
+from meridian.application.docmodel.placement import Placement
+from meridian.application.ports import (
+    ModuleRow,
+    PlannedModule,
+    Registered,
+    RepoRow,
+    SystemRow,
+    SystemStore,
+)
+from meridian.application.systems.model import is_plan
 
 _NAMED = ("confirmed", "planned", "not_found")  # the states of a module that holds its name
 
 
+@dataclass(frozen=True)
+class PlanChanges:
+    new_system: str | None  # a system to make, state planned
+    modules: tuple[PlannedModule, ...]
+
+
+def plan_changes(place: Placement, repos: Sequence[RepoRow]) -> PlanChanges:
+    """The system and the modules that a placement plans. The repo of a module is a stored repo
+    only when the TDD names it as existing; a new repo name is never matched."""
+    if not place.modules_form:
+        return PlanChanges(None, ())
+    by_name = {r.name: r.id for r in repos}
+    planned: dict[str, PlannedModule] = {}
+    for c in place.components:
+        if c.module is None or c.module_op != "new" or c.repo is None or c.module in planned:
+            continue
+        repo_id = None if c.repo_op == "new" else by_name.get(c.repo)
+        planned[c.module] = PlannedModule(c.module, repo_id, c.repo)
+    new = place.system if place.system_op == "new" else None
+    return PlanChanges(new, tuple(planned.values()))
+
+
 class PlannedMixin:
     _store: SystemStore
+
+    async def plan(self, ratification_id: UUID, document_id: UUID, place: Placement) -> int:
+        """Make the planned system and modules of a ratified TDD; the entries made."""
+        changes = plan_changes(place, await self._store.repos())
+        return await self._store.record_plan(
+            ratification_id, document_id, changes.new_system, place.system, changes.modules
+        )
+
+    async def planned(self, ratification_id: UUID) -> int | None:
+        """The entries made for the ratification; None: not planned yet."""
+        return await self._store.plan_record(ratification_id)
+
+    async def confirm_system(self, system_id: UUID) -> SystemRow:
+        system = await self._store.system(system_id)
+        if system is None:
+            raise LookupError(f"No system {system_id}")
+        if system.state != "planned":
+            raise ValueError("Only a planned system can be confirmed")
+        return await self._store.confirm_system(system_id)
+
+    async def give_repo(self, module_id: UUID, repo_id: UUID) -> ModuleRow:
+        return await self._store.set_module_repo(module_id, repo_id)
+
+    async def with_repos(self, place: Placement, ratification_id: UUID | None) -> Placement:
+        """`place` with the repo of each component whose module is in Systems, or why it has
+        none. The old form is returned as it is."""
+        if not place.modules_form:
+            return place
+        if ratification_id is None or await self._store.plan_record(ratification_id) is None:
+            why = "Systems entries are not made yet"
+            return replace(place, components=[replace(c, why=why) for c in place.components])
+        repos = {r.id: r.name for r in await self._store.repos()}
+        modules = {
+            m.name: m
+            for m in [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
+            if m.state in _NAMED or is_plan(m)
+        }
+        components = []
+        for c in place.components:
+            m = modules.get(c.module) if c.module is not None else None
+            if m is None:
+                components.append(c)
+            elif m.repo_id is None:
+                why = f"Give the repo of the module {m.name} in Systems"
+                components.append(replace(c, repo=None, repo_op=None, why=why))
+            else:
+                components.append(replace(c, repo=repos[m.repo_id], repo_op="existing", why=None))
+        return replace(place, components=components)
 
     async def registered(self) -> Registered:
         """All system names (planned ones too), the names of the confirmed, planned and not
