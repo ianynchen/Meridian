@@ -1069,6 +1069,18 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   item that Binnacle already has is not sent again. An item that you change gets a new
   record. The old record stays. When nothing is left, the API answers 409 "Nothing left to
   record".
+- **See promoted decisions and change what one applies to (MERIDIAN-232).** Decisions, "All" lists
+  the decisions in force (`GET /decisions/all`), newest first, with filters for domain, system and
+  module. A row opens the page of the decision (`GET /decisions/{id}`): its text, its scope and its
+  relations (direct ones only). To change its scope: on a promoted decision in force, select the
+  systems and modules in "Applies to" and press the button
+  (`POST /decisions/{id}/scope`). This makes a NEW decision (one `record_long_term` call with
+  `supersedes=[old id]`) and the old one is "replaced"; the browser opens the new page. Refusals:
+  422 "Select at least one system or module." / "A selected system or module is not registered." /
+  "The decision applies to this now."; "Confirm <name> in Systems first." for a module that is not
+  confirmed (the form cannot send it; a direct API call can); 409 "Only a promoted decision in force can change what it
+  applies to." If the scopes cannot be read, the page shows "The systems and modules could not be
+  read. Reload the page." beside the button.
 - **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted
   decisions and the provisional decisions (the newest 50 of each, in the domain
   `architecture`). A contradiction of a promoted decision is a finding of class

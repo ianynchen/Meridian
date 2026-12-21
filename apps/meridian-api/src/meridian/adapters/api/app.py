@@ -105,7 +105,15 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
 
         # Before the documents router: its `/decisions/{decision_id}/...` must not take these
         app.include_router(
-            decisions_router(deps.waiting, deps.promoter, deps.catalog, deps.operator)
+            decisions_router(
+                deps.waiting,
+                deps.promoter,
+                deps.catalog,
+                deps.operator,
+                deps.promoted,
+                deps.pages,
+                deps.rescope,
+            )
         )
         app.include_router(documents_router(deps))
 

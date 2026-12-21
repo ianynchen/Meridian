@@ -30,6 +30,8 @@ from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.decisions.waiting import WaitingDecisions
@@ -77,6 +79,8 @@ PAGES = {
     "/domains": ["/domains"],
     "/decisions/waiting": ["/decisions/waiting"],
     "/decisions/scopes": ["/decisions/scopes"],
+    "/decisions/all": ["/decisions/all"],
+    "/decisions/{decision_id}": ["/decisions/{decision}"],
     "/decisions/{decision_id}/targets": ["/decisions/{decision}/targets"],
 }
 
@@ -121,6 +125,8 @@ def app_deps(
         waiting=WaitingDecisions(binnacle, sweep, meridian_store, domains, scopes, catalog),
         promoter=Promoter(binnacle, domains, catalog),
         catalog=catalog,
+        promoted=PromotedDecisions(binnacle, catalog),
+        pages=DecisionPages(binnacle, catalog),
         placement=PlacementStep(dev_deps.service, systems),
     )
 

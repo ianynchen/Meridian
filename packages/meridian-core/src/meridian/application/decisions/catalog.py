@@ -1,9 +1,9 @@
 """The registered systems and modules, by id (MERIDIAN-231, MERIDIAN-236)."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from uuid import UUID
 
-from meridian.application.decisions.model import ScopeEntry
+from meridian.application.decisions.model import BadPromotion, ScopeEntry
 from meridian.application.systems.service import SystemsService
 
 
@@ -35,3 +35,17 @@ class ScopeCatalog:
         if not wanted:
             return {}
         return {e.id: e for e in await self.with_unconfirmed() if e.id in wanted}
+
+    async def require(self, systems: Sequence[UUID], modules: Sequence[UUID]) -> None:
+        """BadPromotion: nothing selected, or an id that is not a registered system / module."""
+        if not systems and not modules:
+            raise BadPromotion("Select at least one system or module.")
+        known = await self.entries([*systems, *modules])
+        if any(i not in known or known[i].kind != "system" for i in systems) or any(
+            i not in known or known[i].kind != "module" for i in modules
+        ):
+            raise BadPromotion("A selected system or module is not registered.")
+        if unconfirmed := next(
+            (known[i] for i in (*systems, *modules) if not known[i].confirmed), None
+        ):
+            raise BadPromotion(f"Confirm {unconfirmed.name} in Systems first.")

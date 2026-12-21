@@ -68,5 +68,6 @@ a link to Systems, Modules. `Promoter` refuses it: "Confirm <name> in Systems fi
 
 ## 5. Not built
 
-The "All" and "Not pinned" views, the page of one decision and "Change what it applies to"
-(MERIDIAN-232, 234); PRD and FRD decisions that wait for a design (MERIDIAN-233).
+"Not pinned" (MERIDIAN-234); PRD and FRD decisions that wait for a design (MERIDIAN-233). The "All"
+view, the page of one decision and "Change what it applies to" are built: see
+`docs/components/decisions-pages.md`.

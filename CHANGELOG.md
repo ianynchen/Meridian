@@ -21,6 +21,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The "All" view, the page of one decision and "Change what it applies to" (MERIDIAN-232).
+  Decisions, "All" lists the promoted decisions in force with filters for domain, system and
+  module. The page of one decision shows its text, scope and relations (direct ones only). A
+  promoted decision in force can change its systems and modules; this makes a new decision that
+  replaces the old one. Core 0.14.0; API 0.8.0: `GET /decisions/all`, `GET /decisions/{id}`,
+  `POST /decisions/{id}/scope`; CLI 0.9.8; Web 0.14.0.
 - The promotion flow (MERIDIAN-231). A swept decision of a TDD or a low-level TDD is promoted in
   Decisions, "Waits on you", with one form: what it applies to (systems and modules), the domain,
   and the relation to an earlier decision (`new`, `replaces`, `partially_replaces`,

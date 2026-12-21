@@ -1,0 +1,104 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import type { components } from "@/lib/generated/api";
+import { shortDay } from "../../lib/systems";
+import { Relations, stateTag } from "./Relations";
+
+type D = components["schemas"]["DecisionPageOut"];
+
+/** One decision, read-only: its head, facts, text and relations. `children` is the open
+ * form, placed under the facts; `onChange` gets the button that opens it. */
+export function Decision({
+  d,
+  formOpen,
+  ready,
+  scopesError,
+  onChange,
+  children,
+}: {
+  d: D;
+  formOpen: boolean;
+  /** The scopes are read: the button may open the form. */
+  ready: boolean;
+  /** The read of the scopes failed: the button stays off, and the page says why. */
+  scopesError: boolean;
+  onChange: (from: HTMLElement) => void;
+  children: ReactNode;
+}) {
+  const promoted = d.in_force || d.state === "replaced";
+  return (
+    <>
+      <div className="head">
+        <h1>{d.outcome}</h1>
+        <div className="act">
+          <span className={stateTag(d.state)}>{d.state}</span>
+        </div>
+      </div>
+      <div className="facts">
+        <span>
+          <strong>Applies to</strong>{" "}
+          {d.applies.length
+            ? d.applies.map((a) => a.name).join(", ")
+            : "not pinned"}
+        </span>
+        <span>
+          <strong>Domain</strong> {d.domain}
+        </span>
+        {promoted && <span>Promoted {shortDay(d.recorded_at)}</span>}
+        {d.in_force && (
+          <span>
+            <button
+              type="button"
+              className="small"
+              disabled={formOpen || !ready}
+              onClick={(e) => onChange(e.currentTarget)}
+            >
+              Change what it applies to
+            </button>
+            {scopesError && (
+              <span role="alert">
+                {" "}
+                The systems and modules could not be read. Reload the page.
+              </span>
+            )}
+          </span>
+        )}
+      </div>
+      {children}
+      <dl className="fields">
+        <div>
+          <dt>Context</dt>
+          <dd>{d.scenario}</dd>
+        </div>
+        <div>
+          <dt>Decision</dt>
+          <dd>{d.outcome}</dd>
+        </div>
+        <div>
+          <dt>Reasoning</dt>
+          <dd>{d.reasoning}</dd>
+        </div>
+        {d.options.length > 0 && (
+          <div>
+            <dt>Options not chosen</dt>
+            <dd>
+              {d.options.map((o) => (
+                <p key={o.option}>{`${o.option}: ${o.why_not}`}</p>
+              ))}
+            </dd>
+          </div>
+        )}
+        {d.document_id && (
+          <div>
+            <dt>From</dt>
+            <dd>
+              <Link href={`/documents/${d.document_id}`}>{d.document}</Link>{" "}
+              <span className="sys-meta">{d.item}</span>
+            </dd>
+          </div>
+        )}
+      </dl>
+      <Relations relations={d.relations} />
+    </>
+  );
+}

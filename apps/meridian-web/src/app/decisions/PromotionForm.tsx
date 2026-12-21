@@ -7,6 +7,7 @@ import {
   problem,
   type RelationKind,
 } from "../../lib/promotion";
+import { AppliesTo } from "./AppliesTo";
 
 type Waiting = components["schemas"]["WaitingOut"];
 type Scope = components["schemas"]["ScopeEntryOut"];
@@ -90,58 +91,20 @@ export function PromotionForm({
       >
         <h3 id={`${id}-h`}>Promote this decision</h3>
         <div className="rows">
-          <div>
-            <span className="row-label" id={`${id}-applies`}>
-              Applies to
-            </span>
-            <div>
-              {scopes.length === 0 && (
-                <p className="sys-meta">
-                  No systems or modules yet. Add one in{" "}
-                  <Link href="/systems">Systems</Link>.
-                </p>
-              )}
-              {(scopes.length > 0 || unconfirmed.length > 0) && (
-                <fieldset className="opts" aria-labelledby={`${id}-applies`}>
-                  {scopes.map((s, i) => (
-                    <label key={s.id}>
-                      <input
-                        type="checkbox"
-                        ref={i === 0 ? onFirst : undefined}
-                        checked={state.applies.includes(s.id)}
-                        onChange={(e) =>
-                          set({
-                            applies: e.target.checked
-                              ? [...state.applies, s.id]
-                              : state.applies.filter((x) => x !== s.id),
-                          })
-                        }
-                      />{" "}
-                      {s.name} <span className="sys-meta">{s.kind}</span>
-                    </label>
-                  ))}
-                  {unconfirmed.map((s) => (
-                    <label key={s.id}>
-                      <input
-                        type="checkbox"
-                        disabled
-                        checked={false}
-                        aria-describedby={`${id}-unconfirmed`}
-                      />{" "}
-                      {s.name} <span className="sys-meta">{s.kind}</span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-              {unconfirmed.length > 0 && (
-                <p className="hint" id={`${id}-unconfirmed`}>
-                  Proposed, but not confirmed yet. Confirm it in{" "}
-                  <Link href="/systems/modules">Systems, Modules</Link>; then
-                  select it here.
-                </p>
-              )}
-            </div>
-          </div>
+          <AppliesTo
+            id={id}
+            scopes={scopes}
+            unconfirmed={unconfirmed}
+            selected={state.applies}
+            onToggle={(sid, on) =>
+              set({
+                applies: on
+                  ? [...state.applies, sid]
+                  : state.applies.filter((x) => x !== sid),
+              })
+            }
+            onFirst={onFirst}
+          />
           <div>
             {w.domain_open ? (
               <span className="row-label">Domain</span>

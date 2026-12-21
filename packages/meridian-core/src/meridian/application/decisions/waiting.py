@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from binnacle_core import Binnacle, Decision, Ref
+from binnacle_core import Binnacle, Decision
 
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import (
@@ -12,21 +12,12 @@ from meridian.application.decisions.model import (
     ScopeEntry,
     WaitingDecision,
 )
+from meridian.application.decisions.refs import applies_of, document_of
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.ports import DecisionDomains, DecisionProposalStore, ScopeProposal
-from meridian.application.sweep import (
-    DOCUMENT_KIND,
-    MODULE_KIND,
-    SYSTEM_KIND,
-    DecisionSweep,
-    domain_view,
-)
+from meridian.application.sweep import DecisionSweep, domain_view
 
 _PAGE = 50
-
-
-def _document(d: Decision) -> UUID | None:
-    return next((UUID(r.identifier) for r in d.refs if r.kind == DOCUMENT_KIND), None)
 
 
 class WaitingDecisions:
@@ -64,7 +55,7 @@ class WaitingDecisions:
         ordered = [
             (d, document)
             for i in queued
-            if (d := found.get(i)) and (document := _document(d)) is not None
+            if (d := found.get(i)) and (document := document_of(d)) is not None
         ]
         ids = [d.decision_id for d, _ in ordered]
         rows = await self._proposals.decision_proposals_of(ids)
@@ -100,7 +91,7 @@ class WaitingDecisions:
         found = await self._binnacle.get_many([decision_id])
         if not found:
             raise LookupError(f"No decision {decision_id}")
-        document = _document(found[0])
+        document = document_of(found[0])
         scope = None if document is None else await self._scopes.of(document)
         row = (await self._proposals.decision_proposals_of([decision_id])).get(decision_id)
         proposed = () if row is None else (*row.proposal.systems, *row.proposal.modules)
@@ -118,16 +109,10 @@ def _relation_targets(
             outcome=d.outcome,
             scenario=d.scenario,
             domain=d.domain,
-            applies=tuple(
-                e for r in _subjects(d) if (e := entries.get(UUID(r.identifier))) is not None
-            ),
+            applies=applies_of(d, entries),
         )
         for d in decisions
     ]
-
-
-def _subjects(d: Decision) -> list[Ref]:
-    return [r for r in d.refs if r.role == "subject" and r.kind in (SYSTEM_KIND, MODULE_KIND)]
 
 
 def _view(

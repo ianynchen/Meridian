@@ -5,30 +5,34 @@ import { proposalCount } from "../../lib/domains";
 import { createApi } from "../../lib/generated/client";
 import { ViewLinks } from "../ViewLinks";
 
-type View = "waits" | "domains";
+type View = "waits" | "all" | "domains";
 
 const LINKS: { view: View; name: string; href: string }[] = [
   { view: "waits", name: "Waits on you", href: "/decisions" },
+  { view: "all", name: "All", href: "/decisions/all" },
   { view: "domains", name: "Domains", href: "/decisions/domains" },
 ];
 
-/** The view links of the Decisions page; Waits on you shows the decisions that wait and
- * Domains the open proposals (none, or still loading: no count). */
+/** The view links of the Decisions page; Waits on you shows the decisions that wait, All
+ * the promoted ones and Domains the open proposals (none, or still loading: no count). */
 export function Views({
   current,
   proposals,
   waits,
+  all,
 }: {
-  current: View;
+  current: View | null;
   proposals: number | null;
   waits: number | null;
+  all: number | null;
 }) {
   return (
     <ViewLinks
       links={LINKS}
-      current={current}
+      current={current ?? ""}
       counts={{
         ...(waits ? { waits } : {}),
+        ...(all ? { all } : {}),
         ...(proposals ? { domains: proposals } : {}),
       }}
     />
@@ -55,6 +59,19 @@ export function useWaitingCount(): number | null {
   useEffect(() => {
     createApi()
       .GET("/decisions/waiting")
+      .then(({ data }) => data && setN(data.length))
+      .catch(() => {});
+  }, []);
+  return n;
+}
+
+/** The number of decisions in force, read when the page opens; null while loading and
+ * when the read fails. */
+export function useAllCount(): number | null {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    createApi()
+      .GET("/decisions/all")
       .then(({ data }) => data && setN(data.length))
       .catch(() => {});
   }, []);

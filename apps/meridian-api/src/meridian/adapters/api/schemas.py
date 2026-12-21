@@ -725,6 +725,64 @@ class PromotedOut(BaseModel):
     decision_id: UUID  # the long-term decision
 
 
+# -- the promoted decisions, the page of one decision, the change of scope (MERIDIAN-232)
+
+
+class PromotedRowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    decision_id: UUID
+    outcome: str
+    domain: str
+    applies: list[ScopeEntryOut]
+    recorded_at: datetime
+
+
+class RelationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    name: Literal[
+        "replaces",
+        "replaced_by",
+        "replaces_in_part",
+        "replaced_in_part_by",
+        "supplements",
+        "supplemented_by",
+    ]
+    decision_id: UUID
+    outcome: str
+    applies: list[ScopeEntryOut]
+    state: str
+    part: str | None
+
+
+class OptionOut(BaseModel):
+    option: str
+    why_not: str
+
+
+class DecisionPageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    decision_id: UUID
+    outcome: str
+    scenario: str
+    reasoning: str
+    options: list[OptionOut]
+    consequences: str | None
+    domain: str
+    state: str
+    in_force: bool  # long-term and current: "Change what it applies to" shows
+    recorded_at: datetime
+    applies: list[ScopeEntryOut]
+    document_id: UUID | None
+    document: str  # its title, "" when none
+    item: str  # "" when none
+    relations: list[RelationOut]
+
+
+class ScopeIn(BaseModel):
+    systems: list[UUID] = []
+    modules: list[UUID] = []
+
+
 # -- systems (MERIDIAN-139): the service's views, mapped; the texts come from the service
 
 

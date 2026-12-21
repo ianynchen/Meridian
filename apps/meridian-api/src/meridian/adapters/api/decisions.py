@@ -12,16 +12,23 @@ from binnacle_core import Actor, UnknownDomain
 from fastapi import APIRouter, HTTPException
 
 from meridian.adapters.api.schemas import (
+    DecisionPageOut,
     ErrorOut,
+    OptionOut,
     PromotedOut,
+    PromotedRowOut,
     PromotionIn,
     RelationTargetOut,
     ScopeEntryOut,
+    ScopeIn,
     WaitingOut,
 )
 from meridian.application.decisions.catalog import ScopeCatalog
-from meridian.application.decisions.model import BadPromotion, Promotion
+from meridian.application.decisions.model import BadPromotion, NotInForce, Promotion
+from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.sweep import DomainOpen
 
@@ -39,6 +46,9 @@ def decisions_router(
     promoter: Promoter | None,
     catalog: ScopeCatalog | None,
     operator: Actor,
+    promoted: PromotedDecisions | None,
+    pages: DecisionPages | None,
+    rescope: ScopeChanger | None,
 ) -> APIRouter:
     router = APIRouter(tags=["decisions"], responses=_ERRORS)
 
@@ -55,6 +65,35 @@ def decisions_router(
     @router.get("/decisions/scopes", summary="The registered systems and modules")
     async def list_scopes() -> list[ScopeEntryOut]:
         return [ScopeEntryOut.model_validate(e) for e in await need(catalog).all()]
+
+    @router.get("/decisions/all", summary="The promoted decisions in force, newest first")
+    async def list_promoted() -> list[PromotedRowOut]:
+        return [PromotedRowOut.model_validate(r) for r in await need(promoted).listing()]
+
+    @router.get("/decisions/{decision_id}", summary="One decision, its relations and its scope")
+    async def decision_page(decision_id: UUID) -> DecisionPageOut:
+        page = await need(pages).of(decision_id)  # LookupError: the global handler, 404
+        return DecisionPageOut.model_validate(
+            {
+                **vars(page),
+                "options": [OptionOut(option=o, why_not=w) for o, w in page.options],
+            }
+        )
+
+    @router.post(
+        "/decisions/{decision_id}/scope",
+        summary="Change what a promoted decision applies to (it is replaced by a new one)",
+    )
+    async def change_scope(decision_id: UUID, body: ScopeIn) -> PromotedOut:
+        try:
+            made = await need(rescope).change(decision_id, body.systems, body.modules, operator)
+        except NotInForce as e:
+            raise HTTPException(
+                409, "Only a promoted decision in force can change what it applies to."
+            ) from e
+        except BadPromotion as e:
+            raise HTTPException(422, str(e)) from e
+        return PromotedOut(decision_id=made)
 
     @router.get(
         "/decisions/{decision_id}/targets",

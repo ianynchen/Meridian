@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/decisions/all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The promoted decisions in force, newest first */
+        get: operations["list_promoted_decisions_all_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/decisions/scopes": {
         parameters: {
             query?: never;
@@ -30,6 +47,23 @@ export interface paths {
         };
         /** The decisions that wait for a person */
         get: operations["list_waiting_decisions_waiting_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/decisions/{decision_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One decision, its relations and its scope */
+        get: operations["decision_page_decisions__decision_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -66,6 +100,23 @@ export interface paths {
         put?: never;
         /** Promote a decision with its scope, domain and relation */
         post: operations["promote_decisions__decision_id__promotion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/decisions/{decision_id}/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change what a promoted decision applies to (it is replaced by a new one) */
+        post: operations["change_scope_decisions__decision_id__scope_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1695,6 +1746,45 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** DecisionPageOut */
+        DecisionPageOut: {
+            /** Applies */
+            applies: components["schemas"]["ScopeEntryOut"][];
+            /** Consequences */
+            consequences: string | null;
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Document */
+            document: string;
+            /** Document Id */
+            document_id: string | null;
+            /** Domain */
+            domain: string;
+            /** In Force */
+            in_force: boolean;
+            /** Item */
+            item: string;
+            /** Options */
+            options: components["schemas"]["OptionOut"][];
+            /** Outcome */
+            outcome: string;
+            /** Reasoning */
+            reasoning: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Relations */
+            relations: components["schemas"]["RelationOut"][];
+            /** Scenario */
+            scenario: string;
+            /** State */
+            state: string;
+        };
         /** DeclineIn */
         DeclineIn: {
             /** Reason */
@@ -2417,6 +2507,13 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** OptionOut */
+        OptionOut: {
+            /** Option */
+            option: string;
+            /** Why Not */
+            why_not: string;
+        };
         /**
          * OwnerBriefOut
          * @description The owner brief of a reviewed revision (owner-brief §3.3, §3.5): a reading aid, not
@@ -2534,6 +2631,25 @@ export interface components {
              * Format: uuid
              */
             decision_id: string;
+        };
+        /** PromotedRowOut */
+        PromotedRowOut: {
+            /** Applies */
+            applies: components["schemas"]["ScopeEntryOut"][];
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Domain */
+            domain: string;
+            /** Outcome */
+            outcome: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
         };
         /** PromotionIn */
         PromotionIn: {
@@ -2749,6 +2865,27 @@ export interface components {
             fix_in_child: boolean;
             /** Reason */
             reason: string;
+        };
+        /** RelationOut */
+        RelationOut: {
+            /** Applies */
+            applies: components["schemas"]["ScopeEntryOut"][];
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "replaces" | "replaced_by" | "replaces_in_part" | "replaced_in_part_by" | "supplements" | "supplemented_by";
+            /** Outcome */
+            outcome: string;
+            /** Part */
+            part: string | null;
+            /** State */
+            state: string;
         };
         /** RelationTargetOut */
         RelationTargetOut: {
@@ -3060,6 +3197,19 @@ export interface components {
             kind: "system" | "module";
             /** Name */
             name: string;
+        };
+        /** ScopeIn */
+        ScopeIn: {
+            /**
+             * Modules
+             * @default []
+             */
+            modules: string[];
+            /**
+             * Systems
+             * @default []
+             */
+            systems: string[];
         };
         /** SectionOut */
         SectionOut: {
@@ -3715,6 +3865,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_promoted_decisions_all_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotedRowOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     list_scopes_decisions_scopes_get: {
         parameters: {
             query?: never;
@@ -3827,6 +4033,64 @@ export interface operations {
             };
         };
     };
+    decision_page_decisions__decision_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionPageOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     decline_decision_decisions__decision_id__decline_post: {
         parameters: {
             query?: never;
@@ -3899,6 +4163,68 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PromotionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    change_scope_decisions__decision_id__scope_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeIn"];
             };
         };
         responses: {
