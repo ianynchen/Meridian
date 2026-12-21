@@ -191,6 +191,16 @@ def test_a_record_carries_a_proposal():
     )
 
 
+def test_a_new_domain_name_is_cleaned_like_domain():
+    wrapped = PROPOSAL.replace("NEW DOMAIN: security", "NEW DOMAIN: `security` ")
+    drafts, problems = _decision_records(
+        TWO.replace("DOMAIN: business\n", "DOMAIN: business\n" + wrapped)
+    )
+    assert problems == []
+    assert drafts[1].new_domain is not None
+    assert drafts[1].new_domain.name == "security"
+
+
 def test_a_record_with_no_domain_is_a_format_problem():
     _, problems = _decision_records(TWO.replace("DOMAIN: business\n", ""))
     assert problems == [("decisions-format", "OPT-ACME-01", "OPT-ACME-01 has no DOMAIN")]

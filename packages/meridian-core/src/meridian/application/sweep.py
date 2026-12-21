@@ -69,7 +69,8 @@ class Draft:
 @dataclass(frozen=True)
 class SweptDecision:
     """One recorded decision as the document's list shows it.
-    `status` is `waiting`, `promoted` or `declined`."""
+    `status` is `waiting`, `promoted` or `declined`.
+    `domain` is the domain its settled proposal gave, else its own domain in Binnacle."""
 
     decision_id: UUID
     item: str
@@ -253,7 +254,7 @@ class DecisionSweep:
                         outcome=d.outcome,
                         scenario=d.scenario,
                         status=shown[d.status],
-                        domain=d.domain,
+                        domain=t.domain if t and t.domain else d.domain,
                         proposed_domain=t.proposed if t else None,
                         domain_open=t.open if t else False,
                     )

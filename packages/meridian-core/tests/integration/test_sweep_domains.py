@@ -104,13 +104,31 @@ async def test_promote_moves_the_decision_to_the_approved_domain(
     (view,) = await domains.proposals()
     await domains.approve(view.row.id, "security", "Data protection", operator())
     (d,) = await sweep.listing(DOC)
-    assert (d.domain, d.proposed_domain, d.domain_open) == ("architecture", "security", False)
+    assert (d.domain, d.proposed_domain, d.domain_open) == ("security", "security", False)
     await sweep.promote(DID, operator())
+    (d,) = await sweep.listing(DOC)
+    assert d.domain == "security"
     (copy,) = (
         await store.relevant(domains=["security"], tier="long_term", projection="full")
     ).items
     assert (copy.outcome, copy.metadata["item"], copy.source) == ("out", "OPT-1", "meridian-portal")
     assert [r.kind for r in copy.refs].count("meridian-document") == 1
+    assert (await store.get_many([DID]))[0].status == "promoted"
+    queue = await store.queue(kinds=["promote"])
+    assert all(v.item.decision_id != DID for v in queue.items)
+
+
+async def test_promote_moves_the_decision_to_another_existing_domain(
+    sweep: DecisionSweep, store: Binnacle, domains: DomainsService
+) -> None:
+    await _record(sweep, _draft(new=SECURITY))
+    (view,) = await domains.proposals()
+    await domains.use_existing(view.row.id, "business", operator())
+    await sweep.promote(DID, operator())
+    (copy,) = (
+        await store.relevant(domains=["business"], tier="long_term", projection="full")
+    ).items
+    assert copy.outcome == "out"
     assert (await store.get_many([DID]))[0].status == "promoted"
     queue = await store.queue(kinds=["promote"])
     assert all(v.item.decision_id != DID for v in queue.items)

@@ -1,13 +1,26 @@
 """What the domains service shows and refuses."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 from uuid import UUID
 
 from meridian.application.ports import DomainProposalRow
 
 NAME: Final = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+
+
+def registered_as(name: str, registered: Iterable[str]) -> str | None:
+    """The registered name that equals `name` with letter case ignored."""
+    return next((r for r in registered if r.lower() == name.lower()), None)
+
+
+def name_problem(name: str, registered: Iterable[str]) -> Literal["bad", "taken"] | None:
+    """Why `name` cannot be a new domain: it does not match NAME, or it is registered."""
+    if NAME.fullmatch(name) is None:
+        return "bad"
+    return "taken" if registered_as(name, registered) else None
 
 
 @dataclass(frozen=True)

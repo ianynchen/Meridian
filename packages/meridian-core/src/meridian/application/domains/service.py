@@ -7,12 +7,12 @@ from uuid import UUID
 from binnacle_core import Actor, DomainSummary
 
 from meridian.application.domains.model import (
-    NAME,
     BadName,
     NotOpen,
     ProposalView,
     ProposedFor,
     UnknownDomainName,
+    name_problem,
 )
 from meridian.application.domains.ports import DomainBinnacle
 from meridian.application.ports import (
@@ -70,12 +70,12 @@ class DomainsService:
         self, proposal_id: UUID, name: str, definition: str, actor: Actor
     ) -> DomainProposalRow:
         await self._open(proposal_id)
-        if NAME.fullmatch(name) is None:
+        if name_problem(name, ()) == "bad":
             raise BadName
         if not definition.strip():
             raise ValueError("Give a definition")
         # add_domain is an upsert: refuse a registered name (any case, active or not) first
-        if name.lower() in {d.name.lower() for d in await self._binnacle.domains()}:
+        if name_problem(name, [d.name for d in await self._binnacle.domains()]) == "taken":
             raise NameTaken(
                 f'A domain named {name} exists already. Choose "Use an existing domain".'
             )

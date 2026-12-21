@@ -14,7 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   Promote the decision moves to the settled domain when it differs from the recorded one. Runs read
   the decisions of all domains. A new page, Decisions, Domains, lists the domains and the open
   proposals, and a person can change a definition. A domain name is permanent. Limit: adding a
-  domain by hand and deactivating a domain are not built. Decisions prompt v5; migration
+  domain by hand and deactivating a domain are not built. Decisions system prompt v5 (the first prompt, `decisions.md`, is version 2); migration
   `0050-domain-proposals`. API 0.6.0: `GET /domains`, `POST /domains/proposals/{id}/approve`,
   `POST /domains/proposals/{id}/use-existing` and `PUT /domains/{name}`. Core 0.12.0, CLI 0.9.6,
   web 0.12.0.

@@ -6,8 +6,11 @@ Plan: `docs/superpowers/plans/2026-12-21-domains.md` (MERIDIAN-220).
 
 A domain is a name and a definition in Binnacle's domain registry. Each decision that
 Meridian records has one domain. The name is permanent. Its form is `^[a-z][a-z0-9-]{0,39}$`.
-A person can change the definition (`PUT /domains/{name}`). Only a human `Actor` writes the
-registry, and only `DomainsService` (`application/domains/service.py`) writes it.
+A person can change the definition (`PUT /domains/{name}`). `DomainsService` (`application/domains/service.py`) is the only writer for a person's acts in
+the portal: the add at approval and the change of a definition, and only with a human `Actor`.
+Two other places add a domain: `ingestion/run.py` adds the domain of each ingested decision
+file, and `meridian serve` (`adapters/cli/serve.py`) adds the default domain `architecture` at
+start-up.
 
 ## 2. What the decisions run does
 
@@ -17,7 +20,8 @@ each decision:
 - `DOMAIN`: one registered domain name. The check refuses a name that is not registered.
 - `NEW DOMAIN`, `DEFINITION`, `WHY NEW`: a proposal, only when no registered domain fits.
   The three lines go together: the check refuses one or two of them. It refuses a new name
-  that is registered already (any case), and a name that does not match the form above.
+  that is an ACTIVE registered domain already (any case; a name that is registered but not
+  active passes the check and is refused later, at approval, with 409), and a name that does not match the form above.
 
 A refused record goes back to the model as a problem to fix. When the proposal is correct, the
 run still writes the nearest registered domain in `DOMAIN`.
@@ -55,8 +59,9 @@ Runs read the promoted and the provisional decisions of all domains, not one dom
 - `PUT /domains/{name}`: body `definition`.
 
 Each write returns the same body as `GET /domains`. A proposal that is not open or a name that
-exists: 409. A bad name, an unknown domain or an empty definition: 422. No such proposal or
-domain: 404. The page is `/decisions/domains`.
+exists: 409. A bad name or an empty definition: 422. `use-existing` with a domain that is not
+registered or not active: 422. An unknown proposal id: 404. `PUT /domains/{name}` with a name
+that is not registered: 404. The page is `/decisions/domains`.
 
 ## 6. Not built
 

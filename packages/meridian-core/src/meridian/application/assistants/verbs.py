@@ -61,7 +61,7 @@ from meridian.application.authoring import (
 )
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.docmodel import output_schema, revise_schema
-from meridian.application.domains.model import NAME
+from meridian.application.domains.model import name_problem, registered_as
 from meridian.application.identity import agent
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
@@ -161,7 +161,9 @@ def _decision_records(
         new_domain = None
         if all(proposal.values()):
             new_domain = NewDomain(
-                proposal["NEW DOMAIN"], proposal["DEFINITION"], proposal["WHY NEW"]
+                proposal["NEW DOMAIN"].strip("`").strip(),
+                proposal["DEFINITION"],
+                proposal["WHY NEW"],
             )
         elif any(proposal.values()):
             problems.append(
@@ -437,7 +439,7 @@ class _ShortRuns:
         sweep = self._sweep
         wanted = [i.item_id for i in items]
         known = await sweep.known_domains()  # one read for the whole run
-        names = {n.lower(): n for n, _ in known}
+        names = [n for n, _ in known]
 
         async def first_prompt() -> tuple[str, _Verb]:
             assert run.base_revision_id is not None
@@ -483,12 +485,12 @@ class _ShortRuns:
                 if d.new_domain is None:
                     continue
                 name = d.new_domain.name
-                if name.lower() in names:
+                if (same := registered_as(name, names)) is not None:
                     message = (
-                        f"{d.item}: the domain `{names[name.lower()]}` exists already;"
+                        f"{d.item}: the domain `{same}` exists already;"
                         " write it in DOMAIN and remove NEW DOMAIN"
                     )
-                elif not NAME.match(name):
+                elif name_problem(name, ()) == "bad":
                     message = (
                         f"{d.item}: NEW DOMAIN `{name}` must have lowercase letters,"
                         " digits and hyphens only"
