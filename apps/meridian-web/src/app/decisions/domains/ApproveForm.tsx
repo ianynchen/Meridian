@@ -21,7 +21,13 @@ export function ApproveForm({
     <SystemForm
       title={`Approve ${p.name}`}
       fields={[
-        { name: "name", label: "Name", value: p.name, required: true },
+        {
+          name: "name",
+          label: "Name",
+          value: p.name,
+          required: true,
+          hint: "A name is permanent. You cannot rename or merge it later.",
+        },
         {
           name: "definition",
           label: "Definition",
@@ -34,12 +40,6 @@ export function ApproveForm({
       error={error}
       onSubmit={onSubmit}
       onCancel={onCancel}
-    >
-      <div>
-        <p className="hint">
-          A name is permanent. You cannot rename or merge it later.
-        </p>
-      </div>
-    </SystemForm>
+    />
   );
 }
