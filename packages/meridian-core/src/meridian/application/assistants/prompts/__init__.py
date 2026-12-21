@@ -418,10 +418,12 @@ def extract_prompt(prd_markdown_with_markers: str) -> str:
     return Template(_text("extract.md")).substitute(prd=prd_markdown_with_markers)
 
 
-def decisions_prompt(markdown: str, items_json: str) -> str:
-    """The decisions run's first prompt: the ratified document with its block markers and
-    the items to record as JSON, each verbatim."""
-    return Template(_text("decisions.md")).substitute(document=markdown, items=items_json)
+def decisions_prompt(markdown: str, items_json: str, domains_json: str) -> str:
+    """The decisions run's first prompt: the ratified document with its block markers, the
+    items to record and the registered domains with their definitions as JSON, each verbatim."""
+    return Template(_text("decisions.md")).substitute(
+        document=markdown, items=items_json, domains=domains_json
+    )
 
 
 def decisions_retry_prompt(reason: str) -> str:

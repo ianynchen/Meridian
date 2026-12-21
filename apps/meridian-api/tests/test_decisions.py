@@ -82,7 +82,7 @@ def draft(item: str) -> str:
     """One record in the output format of decisions-system.md."""
     return (
         f"RECORD: {item}\nSCENARIO: Scenario of {item}.\nDECISION: Decision {item}.\n"
-        "RATIONALE: Because.\nALTERNATIVE: Other\nREJECTED BECAUSE: Slower.\nCONSEQUENCES: Some."
+        "RATIONALE: Because.\nALTERNATIVE: Other\nREJECTED BECAUSE: Slower.\nCONSEQUENCES: Some.\nDOMAIN: architecture"
     )
 
 

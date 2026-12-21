@@ -40,16 +40,17 @@ async def sweep(store: Binnacle, meridian_store: MeridianStore) -> DecisionSweep
     return DecisionSweep(store, DomainsService(meridian_store, store))
 
 
-def draft(item: str) -> str:
+def draft(item: str, domain: str = "architecture", extra: str = "") -> str:
     """One record in the output format of decisions-system.md."""
     return (
         f"RECORD: {item}\nSCENARIO: Scenario of {item}.\nDECISION: Decision {item}.\n"
-        "RATIONALE: Because.\nALTERNATIVE: Other\nREJECTED BECAUSE: Slower.\nCONSEQUENCES: Some."
+        "RATIONALE: Because.\nALTERNATIVE: Other\nREJECTED BECAUSE: Slower.\nCONSEQUENCES: Some.\n"
+        f"DOMAIN: {domain}" + extra
     )
 
 
-def records(*items: str) -> EngineTurn:
-    return turn({"records": "\n\n".join(draft(i) for i in items)})
+def records(*items: str, domain: str = "architecture", extra: str = "") -> EngineTurn:
+    return turn({"records": "\n\n".join(draft(i, domain, extra) for i in items)})
 
 
 def runner(
@@ -372,3 +373,81 @@ async def test_a_turn_that_loses_its_session_gets_a_new_session(
     assert first.prompts[0] in second.prompts[0]  # the full input again
     log = (done.usage or {})["attempt_log"]
     assert log == [{"attempt": 1, "outcome": "no-output", "reason": "API Error: refused"}]
+
+
+async def test_an_unregistered_domain_starts_a_repair_turn(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    fake, runs = runner(
+        service, sweep, records(CHOSEN, SETTLED, domain="nope"), records(CHOSEN, SETTLED)
+    )
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 2)
+    repair = fake.sessions[0][3].prompts[1]
+    assert "decisions-domain" in repair
+    assert f"{CHOSEN}: DOMAIN `nope` is not a registered domain; use one of: architecture" in repair
+
+
+async def test_the_first_prompt_lists_the_domains(
+    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    fake, runs = runner(service, sweep, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert '"definition": "Design decisions"' in fake.sessions[0][3].prompts[0]
+
+
+PROPOSE = "\nNEW DOMAIN: {name}\nDEFINITION: Who may do what.\nWHY NEW: Nothing fits."
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("Architecture", "decisions-new-domain"),
+        (
+            "Security_1",
+            "NEW DOMAIN `Security_1` must have lowercase letters, digits and hyphens only",
+        ),
+    ],
+)
+async def test_a_bad_proposal_starts_a_repair_turn(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    name: str,
+    message: str,
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    bad = records(CHOSEN, SETTLED, extra=PROPOSE.format(name=name))
+    fake, runs = runner(service, sweep, bad, records(CHOSEN, SETTLED))
+    await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    repair = fake.sessions[0][3].prompts[1]
+    assert message in repair
+    if name == "Architecture":
+        assert (
+            f"{CHOSEN}: the domain `architecture` exists already; write it in DOMAIN and remove NEW DOMAIN"
+            in repair
+        )
+
+
+async def test_two_records_with_one_new_name_make_one_proposal(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    store: Binnacle,
+):
+    tdd_id = await ratified_tdd(service, meridian_store)
+    _, runs = runner(
+        service, sweep, records(CHOSEN, SETTLED, extra=PROPOSE.format(name="security"))
+    )
+    run = await runs.start_decisions(tdd_id)
+    await runs.wait_idle()
+    assert run is not None and (await service.get_run(run.id)).state == "succeeded"
+    (view,) = await DomainsService(meridian_store, store).proposals()
+    assert view.row.name == "security" and len(view.decisions) == 2
