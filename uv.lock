@@ -140,8 +140,8 @@ wheels = [
 
 [[package]]
 name = "binnacle-core"
-version = "0.6.0"
-source = { git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754#c26cefc7f04357de1034f498a96276ee724b5754" }
+version = "0.7.0"
+source = { git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=9d8b07f9ca78aae4dbec4f4167485d8914af3993#9d8b07f9ca78aae4dbec4f4167485d8914af3993" }
 dependencies = [
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary", "pool"] },
@@ -1372,7 +1372,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
+    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=9d8b07f9ca78aae4dbec4f4167485d8914af3993" },
     { name = "httpx" },
     { name = "meridian-api", editable = "apps/meridian-api" },
     { name = "meridian-core", editable = "packages/meridian-core" },
@@ -1404,7 +1404,7 @@ embeddings = [
 
 [package.metadata]
 requires-dist = [
-    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=c26cefc7f04357de1034f498a96276ee724b5754" },
+    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=9d8b07f9ca78aae4dbec4f4167485d8914af3993" },
     { name = "httpx" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -2804,7 +2804,7 @@ wheels = [
 
 [[package]]
 name = "tradewind"
-version = "0.19.2"
+version = "0.19.2.dev2+g49295134c"
 source = { git = "https://github.com/ianynchen/Tradewind.git?tag=v0.19.2#49295134c6af56ac9a892631b200d46fae9d437a" }
 dependencies = [
     { name = "anyio" },
