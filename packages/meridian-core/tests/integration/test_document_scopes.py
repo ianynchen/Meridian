@@ -13,6 +13,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.docmodel.placement import Component, Placement
 from meridian.application.placement.step import PlacementStep
 from meridian.application.systems.service import SystemsService
 
@@ -80,3 +81,24 @@ async def test_one_module_that_resolves_is_the_scope(
     got = await scopes.of(design.tdd)
     assert got is not None and got.system is None
     assert [m.name for m in got.modules] == ["Store"]
+
+
+async def test_confirmed_modules_resolve_with_no_plan_record(
+    design: Design, scopes: DocumentScopes, meridian_store: MeridianStore
+) -> None:
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    await meridian_store.insert_module(repo.id, "Store", "st", "library")  # confirmed
+    got = await scopes.of(design.tdd)
+    assert got is not None and got.system is None
+    assert [m.name for m in got.modules] == ["Store"]
+
+
+async def test_a_plan_record_and_no_matching_name_gives_no_scope(
+    design: Design, scopes: DocumentScopes, systems: SystemsService, meridian_store: MeridianStore
+) -> None:
+    ratified = await DocumentReads(meridian_store).ratified_design(design.tdd)
+    assert ratified is not None
+    other = Placement("Other", "new", [Component("C9", "X", "Nowhere", "new", "r", "new")], True)
+    await systems.plan(ratified.ratification_id, design.tdd, other)
+    assert await systems.planned(ratified.ratification_id) is not None
+    assert await scopes.of(design.tdd) is None

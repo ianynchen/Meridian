@@ -74,8 +74,9 @@ class PlannedMixin:
         if ratification_id is None or await self._store.plan_record(ratification_id) is None:
             why = "Systems entries are not made yet"
             return replace(place, components=[replace(c, why=why) for c in place.components])
-        repos = {r.id: r.name for r in await self._store.repos()}
-        found = await self.modules_of(place, ratification_id)
+        repos = await self._store.repos()
+        names = {r.id: r.name for r in repos}
+        found = await self._resolved(place, repos)
         components = []
         for c in place.components:
             if c.module is None:
@@ -88,19 +89,20 @@ class PlannedMixin:
                 why = f"Give the repo of the module {m.name} in Systems"
                 components.append(replace(c, why=why))
             else:
-                components.append(replace(c, repo=repos[m.repo_id], repo_op="existing", why=None))
+                components.append(replace(c, repo=names[m.repo_id], repo_op="existing", why=None))
         return replace(place, components=components)
 
     async def modules_of(
         self, place: Placement, ratification_id: UUID | None
     ) -> dict[str, ModuleRow]:
-        """Component id -> its module row, for each component whose module name resolves. Empty
-        while the Systems entries of the ratification are not made."""
-        if ratification_id is None or await self._store.plan_record(ratification_id) is None:
-            return {}
-        repos = [r.id for r in await self._store.repos()]
+        """Component id -> its module row, for each component whose module name resolves: the
+        registered rows by name, and the proposed plan rows. It does not need the Systems entries
+        to be made; `with_repos` checks that."""
+        return await self._resolved(place, await self._store.repos())
+
+    async def _resolved(self, place: Placement, repos: Sequence[RepoRow]) -> dict[str, ModuleRow]:
         modules: dict[str, ModuleRow] = {}
-        found = [*await self._store.modules(repos), *await self._store.plan_rows()]
+        found = [*await self._store.modules([r.id for r in repos]), *await self._store.plan_rows()]
         # a registered row wins over a proposed plan row of the same name (sorted: False first)
         for row in sorted(
             (r for r in found if r.state in _NAMED or (is_plan(r) and r.state == "proposed")),
