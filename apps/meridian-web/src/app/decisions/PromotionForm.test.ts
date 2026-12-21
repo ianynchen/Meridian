@@ -6,8 +6,29 @@ import type { FormState } from "@/lib/promotion";
 import { PromotionForm } from "./PromotionForm";
 
 type W = components["schemas"]["WaitingOut"];
-const api = { id: "s1", kind: "system" as const, name: "api" };
-const worker = { id: "m1", kind: "module" as const, name: "worker" };
+type Entry = NonNullable<W["proposal"]>["applies"][number];
+const api: Entry = {
+  id: "s1",
+  kind: "system",
+  name: "api",
+  confirmed: true,
+};
+const worker: Entry = {
+  id: "m1",
+  kind: "module",
+  name: "worker",
+  confirmed: true,
+};
+const store: Entry = {
+  id: "m2",
+  kind: "module",
+  name: "Store",
+  confirmed: false,
+};
+const waits = (applies: Entry[]): W => ({
+  ...w,
+  proposal: { applies, relation: "new", part: null, target: null },
+});
 const target = {
   decision_id: "t1",
   outcome: "Old rule",
@@ -67,6 +88,39 @@ describe("PromotionForm", () => {
     for (const t of ["New", "Replaces", "Partially replaces", "Supplements"])
       expect(out).toContain(t);
     expect(out).toContain('<option value="web" selected="">');
+  });
+
+  it("shows an unconfirmed module as a disabled checkbox with one hint and a link", () => {
+    const out = html({ w: waits([api, store]) });
+    expect(out).toMatch(
+      /<input[^>]*type="checkbox"[^>]*disabled=""[^>]*\/> ?Store/,
+    );
+    expect(out).not.toMatch(/checked=""[^>]*disabled/);
+    expect(out).not.toMatch(/disabled=""[^>]*checked=""/);
+    expect(out).toContain("Proposed, but not confirmed yet. Confirm it in ");
+    expect(out).toContain('<a href="/systems/modules">Systems, Modules</a>');
+    expect(out).toContain("; then select it here.");
+    expect(out.split("Proposed, but not confirmed yet").length).toBe(2);
+    const two = html({
+      w: waits([api, store, { ...store, id: "m3", name: "Web" }]),
+    });
+    expect(two.split("Proposed, but not confirmed yet").length).toBe(2);
+  });
+
+  it("shows no hint when every entry is confirmed", () => {
+    const out = html({ w: waits([api, worker]) });
+    expect(out).not.toContain("Proposed, but not confirmed yet");
+    expect(out).not.toMatch(/type="checkbox"[^>]*disabled/);
+  });
+
+  it("names the waiting module in the side-by-side text", () => {
+    const out = html({
+      w: waits([api, store]),
+      state: { ...state, relation: "replaces", target: "t1" },
+    });
+    expect(out).toContain(
+      "applies to api, Store (waits for confirmation in Systems)",
+    );
   });
 
   it("shows the two decisions side by side only for a relation that names one", () => {
@@ -197,5 +251,7 @@ describe("PromotionForm", () => {
     expect(refs(tree({ w: open }), first)).toBe(1);
     expect(refs(tree({ w: open, scopes: [api] }), first)).toBe(1);
     expect(refs(tree({}), first)).toBe(1);
+    expect(refs(tree({ w: waits([store]) }), first)).toBe(1);
+    expect(refs(tree({ w: waits([store]), scopes: [api] }), first)).toBe(1);
   });
 });

@@ -4966,6 +4966,10 @@
       },
       "ScopeEntryOut": {
         "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4987,7 +4991,8 @@
         "required": [
           "id",
           "kind",
-          "name"
+          "name",
+          "confirmed"
         ],
         "title": "ScopeEntryOut",
         "type": "object"
@@ -6873,7 +6878,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.7.0"
+    "version": "0.7.1"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -24,8 +24,8 @@ describe("WaitingRow", () => {
     const out = html(
       w({
         applies: [
-          { id: "s1", kind: "system", name: "api" },
-          { id: "m1", kind: "module", name: "worker" },
+          { id: "s1", kind: "system", name: "api", confirmed: true },
+          { id: "m1", kind: "module", name: "worker", confirmed: true },
         ],
         relation: "new",
         part: null,
@@ -41,7 +41,7 @@ describe("WaitingRow", () => {
   it("names the target of a relation", () => {
     const out = html(
       w({
-        applies: [{ id: "s1", kind: "system", name: "api" }],
+        applies: [{ id: "s1", kind: "system", name: "api", confirmed: true }],
         relation: "replaces",
         part: null,
         target: {

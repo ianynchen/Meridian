@@ -7,16 +7,18 @@ from uuid import UUID, uuid4
 
 import pytest
 from binnacle_core import AuthorityViolation, Binnacle, InvalidTransition
-from test_decisions_waiting import World, world  # noqa: F401 (fixture)
+from test_decisions_waiting import World, planned_web, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
+from meridian.application.authoring import AuthoringService
 from meridian.application.decisions.model import BadPromotion, Promotion
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import agent, operator
 from meridian.application.ports import NewDomain, ScopeProposal
 from meridian.application.sweep import DOCUMENT_KIND, DomainOpen
+from meridian.application.systems.service import SystemsService
 
 _READS = {"get_many", "history", "queue", "relevant"}
 
@@ -229,3 +231,16 @@ async def test_a_second_promotion_is_refused(world: World) -> None:
     await promoter(world).promote(did, both(world), operator())
     with pytest.raises(InvalidTransition):
         await promoter(world).promote(did, both(world), operator())
+
+
+async def test_an_unconfirmed_module_is_refused_by_name_and_nothing_is_promoted(
+    world: World, systems: SystemsService, service: AuthoringService
+) -> None:
+    web = await planned_web(world, systems, service)
+    did = await world.record(1, ScopeProposal(systems=(), modules=(web.id,)))
+    with pytest.raises(BadPromotion, match=r"^Confirm Web in Systems first\.$"):
+        await promoter(world).promote(
+            did, Promotion(systems=(), modules=(web.id,), domain="architecture"), operator()
+        )
+    assert await status(world, did) == "current"
+    assert [w.decision_id for w in await world.waiting.listing()] == [did]

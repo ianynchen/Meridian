@@ -11,12 +11,14 @@ from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import Design, design, service  # noqa: F401 (fixtures)
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.authoring import AuthoringService
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import WaitingDecision
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import agent, operator
+from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import ModuleRow, NewDomain, ScopeProposal, SystemRow
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, copy_in, decision_id
 from meridian.application.systems.service import SystemsService
@@ -222,3 +224,29 @@ async def test_targets_include_the_decisions_of_the_proposal_scope(
 async def test_targets_of_an_unknown_decision(world: World) -> None:
     with pytest.raises(LookupError):
         await world.waiting.targets(uuid4())
+
+
+async def planned_web(
+    world: World, systems: SystemsService, service: AuthoringService
+) -> ModuleRow:
+    """The TDD plans module Web (Api and Store are registered): it is `proposed`."""
+    await PlacementStep(service, systems).try_now(world.design.tdd)
+    web = next(m for m in await world.meridian.plan_rows() if m.name == "Web")
+    assert web.state == "proposed"
+    return web
+
+
+async def test_a_proposed_module_is_listed_as_unconfirmed_until_it_is_confirmed(
+    world: World, systems: SystemsService, service: AuthoringService
+) -> None:
+    web = await planned_web(world, systems, service)
+    did = await world.record(1, ScopeProposal(systems=(), modules=(world.api.id, web.id)))
+    p = (await one(world, did)).proposal
+    assert p is not None
+    assert [(e.name, e.confirmed) for e in p.applies] == [("Api", True), ("Web", False)]
+    assert web.id not in {e.id for e in await world.catalog.all()}
+    await systems.confirm_module(web.id)
+    p = (await one(world, did)).proposal
+    assert p is not None
+    assert [(e.name, e.confirmed) for e in p.applies] == [("Api", True), ("Web", True)]
+    assert web.id in {e.id for e in await world.catalog.all()}

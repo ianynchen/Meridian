@@ -8,6 +8,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - The document page no longer has Promote or Decline for a decision; it lists the decisions
   and links to Decisions, "Waits on you".
 
+### Fixed
+- A module that an agent proposed and no person has confirmed (MERIDIAN-236) shows on a waiting
+  decision as `<name> (waits for confirmation in Systems)`, with a disabled checkbox and a link to
+  Systems, Modules in the promotion form. Promotion refuses it: "Confirm <name> in Systems
+  first." Core 0.13.1; API 0.7.1: `ScopeEntryOut.confirmed`; Web 0.13.1.
+
 ### Removed
 - Breaking change, API 0.7.0: the route `POST /decisions/{id}/promote` (use
   `POST /decisions/{id}/promotion`).

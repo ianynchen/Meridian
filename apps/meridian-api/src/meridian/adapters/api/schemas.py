@@ -678,6 +678,7 @@ class ScopeEntryOut(BaseModel):
     id: UUID
     kind: Literal["system", "module"]
     name: str
+    confirmed: bool
 
 
 class RelationTargetOut(BaseModel):

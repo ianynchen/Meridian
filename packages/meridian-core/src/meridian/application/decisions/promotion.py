@@ -61,6 +61,10 @@ class Promoter:
             i not in known or known[i].kind != "module" for i in p.modules
         ):
             raise BadPromotion("A selected system or module is not registered.")
+        if unconfirmed := next(
+            (known[i] for i in (*p.systems, *p.modules) if not known[i].confirmed), None
+        ):
+            raise BadPromotion(f"Confirm {unconfirmed.name} in Systems first.")
         if p.relation != "new" and p.target is None:
             raise BadPromotion("Name the decision that this one replaces or supplements.")
         if p.relation == "new" and p.target is not None:

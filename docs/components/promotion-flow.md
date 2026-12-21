@@ -39,6 +39,14 @@ migration `0051`) with the decision. A document with no scope gets none of the l
   `partially_replaces` are fields of the refined record; Binnacle 0.7.0 executes them in the
   same transaction. The portal passes the operator, a human `Actor`; the `Promoter` does not check the kind, and Binnacle refuses a non-human actor (`AuthorityViolation`, 409).
 
+An unconfirmed module (MERIDIAN-236). A TDD plans a module as a plan row in state `proposed`; it
+is `planned` when a person confirms it in Systems. The decisions agent can propose it, and the
+stored proposal keeps its id. `ScopeCatalog.with_unconfirmed()` adds such modules (a registered
+module of the same name wins) to `all()` as `ScopeEntry(..., confirmed=False)`; `all()` and the
+`/decisions/scopes` list hold registered entries only. The waiting row shows `<name> (waits for
+confirmation in Systems)`. The form shows a disabled, unchecked checkbox for it and one hint with
+a link to Systems, Modules. `Promoter` refuses it: "Confirm <name> in Systems first." (422).
+
 ## 4. Routes
 
 - `GET /decisions/waiting`: the decisions that wait.
