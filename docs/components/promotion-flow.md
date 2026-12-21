@@ -37,7 +37,7 @@ migration `0051`) with the decision. A document with no scope gets none of the l
 - `Promoter`: checks the form, then one `promote_refined` call. Scope is a `subject` ref
   (`system` or `module`, the identifier is the Meridian id). `replaces`, `supplements` and
   `partially_replaces` are fields of the refined record; Binnacle 0.7.0 executes them in the
-  same transaction. Only a human `Actor` promotes.
+  same transaction. The portal passes the operator, a human `Actor`; the `Promoter` does not check the kind, and Binnacle refuses a non-human actor (`AuthorityViolation`, 409).
 
 ## 4. Routes
 
@@ -48,7 +48,15 @@ migration `0051`) with the decision. A document with no scope gets none of the l
   `part`. 409 while the domain proposal of the decision is open; 422 for a bad form (no scope,
   an unregistered system or module, a relation without a target, a partial replacement without
   a part) or an unknown domain.
-- `POST /decisions/{id}/decline` is unchanged.
+- Other refusals, from the code: a decision that Binnacle does not have gives 404 "No decision
+  <id>" (the `Promoter` reads it first). A decision that is already promoted, or is not a
+  short-term decision, gives 409 "Invalid transition from <status> via promote_refined: source
+  is not eligible for promotion" (Binnacle's `InvalidTransition`; the handler in `documents.py`
+  maps a `BinnacleError` to 409). A decision with no open promotion request can still be
+  promoted: `promote_refined` does not read the request. An unknown domain gives 422.
+- `POST /decisions/{id}/decline` is unchanged: 409 for an open domain proposal, and 409 "This
+  decision has no open promotion request" when there is no open request and the decision is not
+  waiting (already promoted or declined, or unknown).
 
 ## 5. Not built
 

@@ -1048,11 +1048,22 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   `architecture`. Each record has three evidence refs: the run, the TDD, and the block.
   Meridian then recommends each record for promotion.
 - **Decisions for Binnacle.** The TDD page lists each record: the item, the outcome, and
-  the status. The status is `waiting`, `promoted` or `declined`.
-  - Press **Promote** on a `waiting` decision. You promote it as the operator. Promote
-    takes the record as the agent wrote it.
-  - Press **Decline** and write a reason. The reason is required.
+  the status. The status is `waiting`, `promoted` or `declined`. The page has a link to
+  Decisions, "Waits on you". It has no Promote or Decline button.
+  - In Decisions, "Waits on you", check **Applies to**, **Domain** and **Relation** (the
+    agent proposes them), then press **Promote**. You promote it as the operator.
+  - Or write a reason and press **Decline**. The reason is required.
   - An agent can never promote: Binnacle refuses a promote that a non-human actor makes.
+  - Refusals of Promote (`POST /decisions/{id}/promotion`): 409 "Approve the domain `X`
+    first, in Decisions, Domains." while the domain proposal of the decision is open; 422
+    with a text for a bad form (for example "Select at least one system or module.") or an
+    unknown domain; 404 "No decision <id>" when Binnacle has no such decision; 409 "Invalid
+    transition from <status> via promote_refined: source is not eligible for promotion" for
+    a decision that is already promoted or is not a short-term decision. A decision that has
+    no open promotion request can still be promoted: Promote does not need the request.
+  - Refusals of Decline: the same 409 for an open domain proposal; 409 "This decision has no
+    open promotion request" for a decision that is already promoted or declined, or that
+    does not exist.
 - **Record the decisions.** The button **Record the decisions** starts the run again. It
   shows when the TDD is ratified, no run works, and an item is not yet in Binnacle. An
   item that Binnacle already has is not sent again. An item that you change gets a new

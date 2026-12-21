@@ -621,6 +621,8 @@ The rulings made while planning:
 - **Decline needs a reason**, as every reject in Meridian. Cost if wrong: none.
 - **Promote takes the record as drafted.** Binnacle's `promote_refined` (edit, then promote)
   is not in slice 4 (build to learn). Cost if wrong: a later "Edit and promote" button.
+  (Superseded by MERIDIAN-231: promotion uses `promote_refined` with the person's scope,
+  domain and relation; see `docs/components/promotion-flow.md`.)
 
 The rulings made while building:
 
@@ -639,7 +641,8 @@ Recorded, not designed for (low probability):
 - A changed item makes a new record, and the old short-term record stays.
 - Records have no subject refs yet, so the review reads the newest 50 of the domain, not the
   ones about this design.
-- Promote takes the draft as written.
+- Promote takes the draft as written. (Superseded by MERIDIAN-231, see
+  `docs/components/promotion-flow.md`.)
 - A decision can be left with no promotion request: `record` succeeds, then `recommend`
   fails (a restart between them). Later runs skip the item; Promote and Decline then file
   the request themselves.

@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- The document page no longer has Promote or Decline for a decision; it lists the decisions
+  and links to Decisions, "Waits on you".
+
 ### Removed
 - Breaking change, API 0.7.0: the route `POST /decisions/{id}/promote` (use
   `POST /decisions/{id}/promotion`).
