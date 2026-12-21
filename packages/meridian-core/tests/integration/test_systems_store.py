@@ -615,6 +615,33 @@ async def test_set_module_repo(meridian_store: MeridianStore) -> None:
         await meridian_store.set_module_repo(held.id, repo.id)
 
 
+async def test_a_planned_module_is_retired_and_leaves_its_system(
+    meridian_store: MeridianStore,
+) -> None:
+    repo = await _repo(meridian_store)
+    await meridian_store.record_plan(
+        RAT, DOC, "Shop", "Shop",
+        [PlannedModule("A", repo.id, "a"), PlannedModule("B", None, "b")],
+    )  # fmt: skip
+    [shop] = await meridian_store.systems()
+    rows = [*await meridian_store.modules([repo.id]), *await meridian_store.plan_rows()]
+    for row in rows:
+        await meridian_store.confirm_module(row.id, None)
+    assert len(await meridian_store.members(shop.id)) == 2
+    for row in rows:
+        await meridian_store.retire_module(row.id)
+    assert await meridian_store.members(shop.id) == []
+
+
+async def test_a_second_ratification_of_the_same_document_plans_nothing(
+    meridian_store: MeridianStore,
+) -> None:
+    assert await _plan(meridian_store, "Checkout") == 2
+    assert await _plan(meridian_store, "Checkout", rat=OTHER) == 0
+    assert [s.name for s in await meridian_store.systems()] == ["Shop"]
+    assert [m.name for m in await meridian_store.plan_rows()] == ["Checkout"]
+
+
 async def test_a_planned_name_is_unique(meridian_store: MeridianStore) -> None:
     await _plan(meridian_store, "Checkout")
     [first] = await meridian_store.plan_rows()

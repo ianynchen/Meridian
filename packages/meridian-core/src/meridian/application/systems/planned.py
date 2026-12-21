@@ -79,15 +79,18 @@ class PlannedMixin:
         found = [*await self._store.modules(list(repos)), *await self._store.plan_rows()]
         # a registered row wins over a proposed plan row of the same name (sorted: False first)
         for row in sorted(
-            (r for r in found if r.state in _NAMED or is_plan(r)),
+            (r for r in found if r.state in _NAMED or (is_plan(r) and r.state == "proposed")),
             key=lambda r: r.state not in _NAMED,
         ):
             modules.setdefault(row.name, row)
         components = []
         for c in place.components:
-            m = modules.get(c.module) if c.module is not None else None
-            if m is None:
+            if c.module is None:
                 components.append(c)
+                continue
+            m = modules.get(c.module)
+            if m is None:  # the repo of the TDD is not enough: a repo is never matched by name
+                components.append(replace(c, why=f"No module named {c.module} in Systems"))
             elif m.repo_id is None:
                 why = f"Give the repo of the module {m.name} in Systems"
                 components.append(replace(c, why=why))

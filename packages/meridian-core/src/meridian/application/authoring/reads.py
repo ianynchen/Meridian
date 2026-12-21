@@ -1,6 +1,7 @@
 """The reads of documents that more than one service needs (MERIDIAN-197). Nothing here
 writes."""
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
@@ -21,6 +22,8 @@ from meridian.application.ports import (
     ThreadRow,
 )
 from meridian.domain.authoring import StoredContent
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -104,7 +107,12 @@ class DocumentReads:
 
     async def ratified_designs(self) -> list[Ratified]:
         """`ratified_design` of each document that has one."""
-        found = [await self._ratified(doc) for doc in await self._store.list_documents()]
+        found = []
+        for doc in await self._store.list_documents():
+            try:
+                found.append(await self._ratified(doc))
+            except Exception:  # one document that does not parse must not hide the others
+                logger.exception("the ratified design of %s was not read", doc.id)
         return [r for r in found if r is not None]
 
     async def _ratified(self, doc: DocumentRow) -> Ratified | None:

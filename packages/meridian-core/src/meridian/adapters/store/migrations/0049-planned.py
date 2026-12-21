@@ -1,7 +1,7 @@
 """Planned systems and modules (MERIDIAN-229): a ratified TDD plans a system and modules that no
 repo holds yet. A system has the state `planned` (until a person confirms it); a module may have
-no repo (`repo_id` NULL), notes the ratification that planned it (`planned_by`) and the repo it
-plans (`planned_repo`). `plan_record` says which ratifications Systems has recorded.
+no repo (`repo_id` NULL), notes the TDD document that planned it (`planned_by`, a document id)
+and the repo it plans (`planned_repo`). `plan_record` says which ratifications Systems has recorded.
 
 The rollback deletes the modules with no repo; a `planned` module (which has a repo) becomes
 `confirmed`.

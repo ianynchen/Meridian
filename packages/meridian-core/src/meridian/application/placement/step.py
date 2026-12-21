@@ -38,10 +38,18 @@ class PlacementStep:
         self._again: set[UUID] = set()  # told again while its task was alive
 
     async def start(self) -> None:
-        """Each ratified design in state A gets a try."""
-        for design in await self._designs.ratified_designs():
-            if await self._planner.planned(design.ratification_id) is None:
-                self.ratified(design.document_id)
+        """Each ratified design in state A gets a try. Never raises: it runs at start-up."""
+        try:
+            designs = await self._designs.ratified_designs()
+        except Exception:
+            logger.exception("the ratified designs were not listed")
+            return
+        for design in designs:
+            try:
+                if await self._planner.planned(design.ratification_id) is None:
+                    self.ratified(design.document_id)
+            except Exception:
+                logger.exception("placement of %s was not started", design.document_id)
 
     def ratified(self, document_id: UUID) -> None:
         """Schedule tries for the document until state B. Never raises."""

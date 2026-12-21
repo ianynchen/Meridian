@@ -2343,7 +2343,8 @@ class MeridianStore:
 
     async def retire_module(self, module_id: UUID) -> None:
         async with self._tx() as conn:
-            if (await self._locked_module(conn, module_id)).state not in ("confirmed", "not_found"):
+            state = (await self._locked_module(conn, module_id)).state
+            if state not in ("confirmed", "planned", "not_found"):
                 raise ValueError("Only a confirmed or not found module can be retired")
             await conn.execute(
                 self._q("UPDATE {s}.module SET state = 'retired' WHERE id = %s"), (module_id,)

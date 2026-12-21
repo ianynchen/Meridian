@@ -147,3 +147,34 @@ async def test_the_waits_repeat_the_last_value(monkeypatch: pytest.MonkeyPatch) 
     await planner.succeeded.wait()
     await step.aclose()
     assert slept == [1, 2, 2]
+
+
+class BadPlanner(FakePlanner):
+    """`planned` raises for one ratification (a document that does not parse)."""
+
+    def __init__(self, bad: UUID) -> None:
+        super().__init__()
+        self.bad = bad
+
+    async def planned(self, ratification_id: UUID) -> int | None:
+        if ratification_id == self.bad:
+            raise ValueError("does not parse")
+        return await super().planned(ratification_id)
+
+
+async def test_start_never_raises_and_the_other_documents_get_their_try() -> None:
+    other = Ratified(uuid4(), uuid4(), PLACE)
+    planner = BadPlanner(RAT)
+    step = PlacementStep(FakeDesigns([RATIFIED, other]), planner, waits=(0, 0))
+    await step.start()
+    await planner.succeeded.wait()
+    await step.aclose()
+    assert planner.done == {other.ratification_id}
+
+
+async def test_start_never_raises_when_the_listing_fails() -> None:
+    class Broken(FakeDesigns):
+        async def ratified_designs(self) -> list[Ratified]:
+            raise ConnectionError("down")
+
+    await PlacementStep(Broken([]), FakePlanner(), waits=(0,)).start()

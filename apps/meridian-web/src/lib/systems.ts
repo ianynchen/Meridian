@@ -186,7 +186,7 @@ export function placementLine(
       ? `Systems: Meridian could not add the planned entries (${p.error}). It tries again.`
       : "Systems: Meridian adds the planned system and modules…";
   if (p.state === "done" && p.entries > 0)
-    return `Systems: ${p.entries} planned ${p.entries === 1 ? "entry waits" : "entries wait"} in Systems`;
+    return `Systems: Meridian made ${p.entries} planned ${p.entries === 1 ? "entry" : "entries"} in Systems`;
   return "";
 }
 

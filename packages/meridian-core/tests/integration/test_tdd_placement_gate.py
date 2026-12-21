@@ -2,10 +2,10 @@
 systems service (docs/superpowers/specs/2026-12-07-tickets-design.md, Part 1, "Checks")."""
 
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
-from test_frd import latest, reviewed
+from test_frd import latest, prd, reviewed
 from test_low_level_state import edit
 from test_tdd_ratify import add, chain, complete_tdd, ratify
 
@@ -13,6 +13,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, RatificationRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
+from meridian.application.ports import PlannedModule, Registered
 from meridian.application.systems.service import SystemsService
 
 SYSTEM = "Design Summary: Name the system that this design changes"
@@ -148,3 +149,35 @@ async def test_ratify_refuses_an_unknown_module(
     )
     assert (await service.gate(tdd_id)).reasons == (reason,)
     assert await refused(service, meridian_store, tdd_id) == reason
+
+
+async def test_a_new_revision_of_a_planned_system_is_refused_as_new(
+    service: AuthoringService, meridian_store: MeridianStore, systems: SystemsService
+) -> None:
+    service.use_systems(systems.registered)
+    await systems.add_repo("git@github.com:acme/api.git", "main", None)
+    tdd_id = await tdd(service, meridian_store, system="Shop", system_op="new")
+    await ratify(service, meridian_store, tdd_id)
+    await meridian_store.record_plan(
+        uuid4(), tdd_id, "Shop", "Shop", [PlannedModule("Api", None, "api")]
+    )  # the entries of the first ratification
+    await edit(service, meridian_store, tdd_id, "components", 0, responsibility="Serves.")
+    await reviewed(service, tdd_id)
+    reason = "Design Summary: Shop exists in Systems: mark it existing"
+    assert reason in (await service.gate(tdd_id)).reasons
+    assert await refused(service, meridian_store, tdd_id) == reason
+
+
+async def test_the_gate_of_a_prd_does_not_read_the_registry(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    calls = []
+
+    async def lookup() -> Registered:
+        calls.append(1)
+        return Registered(frozenset(), frozenset(), frozenset())
+
+    service.use_systems(lookup)
+    prd_id = await prd(service, ratify=False)
+    await service.gate(prd_id)
+    assert calls == []

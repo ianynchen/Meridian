@@ -172,7 +172,7 @@ class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
         loose = [
             _member_text(MemberView(m, _repo_of(m, repos), ()))
             for m in everything
-            if m.state in ("confirmed", "planned") and m.id not in held
+            if m.state in ("confirmed", "planned", "not_found") and m.id not in held
         ]
         return systems_text(
             [

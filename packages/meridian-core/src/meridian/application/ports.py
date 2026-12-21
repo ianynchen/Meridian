@@ -492,7 +492,7 @@ class SystemRow:
     issues_url: str | None
     created_at: datetime
     state: Literal["confirmed", "planned"] = "confirmed"
-    planned_by: UUID | None = None  # the ratification that planned it
+    planned_by: UUID | None = None  # the id of the TDD document that planned it
 
 
 @dataclass(frozen=True)

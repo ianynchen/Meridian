@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import type { components } from "@/lib/generated/api";
-import { displayUrl, scanTime } from "../../../lib/systems";
 // relative: the tests run without the `@/` alias
+import { displayUrl, scanTime } from "../../../lib/systems";
 import { SystemNames } from "../SystemNames";
 
 type Group = components["schemas"]["RepoModulesOut"];

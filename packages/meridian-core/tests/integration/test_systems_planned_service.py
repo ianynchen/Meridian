@@ -68,7 +68,7 @@ async def test_with_repos_gives_the_repo_or_the_act(
     lib_c, checkout, other = out.components[1], out.components[0], out.components[2]
     assert (lib_c.repo, lib_c.repo_op, lib_c.why) == ("shop", "existing", None)
     assert checkout.why == "Give the repo of the module Checkout in Systems"
-    assert other == place().components[2]
+    assert other.why == "No module named Nowhere in Systems"
     [plan] = await meridian_store.plan_rows()
     with pytest.raises(LookupError):
         await service.give_repo(plan.id, uuid4())
@@ -119,7 +119,41 @@ async def test_a_scanned_proposed_module_does_not_count(
     [seen] = [m for m in await meridian_store.modules([repo.id]) if m.name == "Nowhere"]
     assert seen.state == "proposed"
     out = await service.with_repos(place(), RAT)
-    assert out.components[2] == place().components[2]
+    assert out.components[2].why == "No module named Nowhere in Systems"
+    assert out.components[2].repo is None  # no repo of the TDD's own goes on
+
+
+async def test_a_module_that_is_gone_from_the_names_has_no_repo(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    gone = "No module named Checkout in Systems"
+    await service.plan(RAT, DOC, place())
+    [row] = await meridian_store.plan_rows()
+    await service.ignore_module(row.id)  # an ignored plan row
+    assert (await service.with_repos(place(), RAT)).components[0].why == gone
+
+
+async def test_a_retired_planned_module_is_not_a_name(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    await service.plan(RAT, DOC, place())
+    [row] = await meridian_store.plan_rows()
+    await service.confirm_module(row.id)
+    await service.retire_module(row.id)
+    got = (await service.with_repos(place(), RAT)).components[0]
+    assert (got.why, got.repo, got.repo_op) == (
+        "No module named Checkout in Systems", "shop", "new"
+    )  # fmt: skip
+
+
+async def test_a_module_renamed_at_confirm_is_not_the_name_of_the_tdd(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    await service.plan(RAT, DOC, place())
+    [row] = await meridian_store.plan_rows()
+    await service.confirm_module(row.id, "Cart")
+    out = await service.with_repos(place(), RAT)
+    assert out.components[0].why == "No module named Checkout in Systems"
 
 
 async def test_the_old_form_plans_nothing(service: SystemsService) -> None:
@@ -202,6 +236,26 @@ async def test_systems_text_marks_planned_and_lists_modules_in_no_system(
         "Systems:\n"
         "Shop (planned): Checkout (planned, repo shop)\n"
         "In no system: Lib (library, repo shop), Catalog (planned, new repo shop)\n"
+        "Repos:\n"
+        "shop (git@h:o/shop.git)"
+    )
+
+
+async def test_systems_text_lists_a_not_found_module_in_no_system(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    await meridian_store.create_system("Shop", None)
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    lost = await meridian_store.insert_module(repo.id, "Lost", "lost", "library")
+    async with meridian_store._tx() as conn:
+        await conn.execute(
+            meridian_store._q("UPDATE {s}.module SET state = 'not_found' WHERE id = %s"),
+            (lost.id,),
+        )
+    assert await service.systems_text() == (
+        "Systems:\n"
+        "Shop: no modules\n"
+        "In no system: Lost (library, repo shop)\n"
         "Repos:\n"
         "shop (git@h:o/shop.git)"
     )

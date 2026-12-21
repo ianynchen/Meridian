@@ -46,7 +46,12 @@ export function Members({
                 )}
               </th>
               <td data-label="Kind">{m.kind ?? "not known"}</td>
-              <td data-label="Repo">{mb.repo?.name}</td>
+              <td data-label="Repo">
+                {mb.repo?.name ??
+                  (m.planned_repo && (
+                    <span className="sys-meta">{m.planned_repo} (new)</span>
+                  ))}
+              </td>
               <td data-label="Also in">
                 <SystemNames systems={mb.also_in} />
               </td>

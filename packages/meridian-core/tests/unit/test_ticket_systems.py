@@ -76,3 +76,8 @@ def test_no_ticket_before_the_entries_are_made() -> None:
 def test_no_ticket_for_a_planned_module_with_no_repo() -> None:
     why = "Give the repo of the module Checkout in Systems"
     assert ticket_target("C1", _placed(why), None, TRACKERS) == why
+
+
+def test_no_ticket_for_a_module_that_is_not_in_systems() -> None:
+    why = "No module named Checkout in Systems"
+    assert ticket_target("C1", _placed(why), None, TRACKERS) == why

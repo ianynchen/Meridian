@@ -1917,6 +1917,7 @@ class AuthoringService(DocumentReads, RunRecords):
             placed = (
                 check_systems(decl, content, await self._registry())
                 if self._registry is not None
+                and has_placement(decl.document_type(stored.document_type))
                 else []
             )
             # Every finding against the parent gates: a save may keep a known failure (journey §7).

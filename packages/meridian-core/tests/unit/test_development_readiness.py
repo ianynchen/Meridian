@@ -234,3 +234,9 @@ def test_a_checking_tag_shows_its_first_reason() -> None:
     assert tag(run("pr_open", verdict="checking", verdict_reasons=reasons)) == Tag(
         "work", "checking", "The PR review has not run yet"
     )
+
+
+def test_component_repo_gives_the_no_module_text() -> None:
+    why = "No module named Checkout in Systems"
+    place = Placement("Shop", "new", [Component("C1", "Cart", "Checkout", "new", "shop", "new", why)], True)  # fmt: skip
+    assert component_repo("C1", place, [API]) == why

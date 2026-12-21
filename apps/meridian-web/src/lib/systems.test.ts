@@ -500,10 +500,10 @@ describe("placementLine", () => {
 
   it("counts the planned entries that wait; no line for none", () => {
     expect(p("done", null, 3)).toBe(
-      "Systems: 3 planned entries wait in Systems",
+      "Systems: Meridian made 3 planned entries in Systems",
     );
     expect(p("done", null, 1)).toBe(
-      "Systems: 1 planned entry waits in Systems",
+      "Systems: Meridian made 1 planned entry in Systems",
     );
     expect(p("done", null, 0)).toBe("");
     expect(p("none", null, 0)).toBe("");

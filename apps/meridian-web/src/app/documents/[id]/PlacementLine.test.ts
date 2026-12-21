@@ -31,7 +31,7 @@ describe("PlacementView", () => {
 
   it("links to Systems when entries wait", () => {
     expect(html("done", null, 2)).toBe(
-      '<p><span role="status">Systems: 2 planned entries wait in Systems</span> <a href="/systems">Open Systems</a></p>',
+      '<p><span role="status">Systems: Meridian made 2 planned entries in Systems</span> <a href="/systems">Open Systems</a></p>',
     );
   });
 });
