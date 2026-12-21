@@ -1910,33 +1910,11 @@ export default function DocumentPage() {
           <h2>Decisions for Binnacle</h2>
           <ul>
             {decisions.map((d) => {
-              const why = rejectWhy[d.decision_id] ?? "";
-              const path = { params: { path: { decision_id: d.decision_id } } };
               return (
                 <li key={d.decision_id}>
                   {d.item}: {d.outcome} ({d.status})
                   {d.domain && <span className="sys-meta"> · {d.domain}</span>}
-                  {d.status === "waiting" && (
-                    <DecisionActs
-                      decision={d}
-                      why={why}
-                      blocked={blocked}
-                      onWhy={(text) =>
-                        setRejectWhy({ ...rejectWhy, [d.decision_id]: text })
-                      }
-                      onDecline={() =>
-                        void act(
-                          () =>
-                            api.POST("/decisions/{decision_id}/decline", {
-                              ...path,
-                              body: { reason: why },
-                            }),
-                          () =>
-                            setRejectWhy({ ...rejectWhy, [d.decision_id]: "" }),
-                        )
-                      }
-                    />
-                  )}
+                  {d.status === "waiting" && <DecisionActs decision={d} />}
                 </li>
               );
             })}

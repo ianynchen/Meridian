@@ -3,20 +3,13 @@ import type { components } from "@/lib/generated/api";
 
 type Decision = components["schemas"]["DecisionOut"];
 
-/** The acts of a waiting decision: Decline (the promotion is its own page), or, while its domain is a
- * proposal that nobody has answered, the line that says so and the way to the answer. */
+/** What a waiting decision shows on the document page: no act. The decision is reviewed (promoted or
+ * declined) on the Decisions page, so this is a link to it, or, while its domain is a proposal that
+ * nobody has answered, the line that says so and the link to Domains. */
 export function DecisionActs({
   decision,
-  why,
-  blocked,
-  onWhy,
-  onDecline,
 }: {
   decision: Pick<Decision, "domain_open" | "proposed_domain">;
-  why: string;
-  blocked: boolean;
-  onWhy: (text: string) => void;
-  onDecline: () => void;
 }) {
   if (decision.domain_open)
     return (
@@ -26,19 +19,8 @@ export function DecisionActs({
       </p>
     );
   return (
-    <div>
-      <label>
-        Reason for declining
-        <input value={why} onChange={(e) => onWhy(e.target.value)} />
-      </label>
-      <button
-        type="button"
-        disabled={blocked || why.trim() === ""}
-        title={why.trim() === "" ? "Write a reason first." : undefined}
-        onClick={onDecline}
-      >
-        Decline
-      </button>
-    </div>
+    <p>
+      <Link href="/decisions">Review in Decisions</Link>
+    </p>
   );
 }

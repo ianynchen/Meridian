@@ -20,5 +20,5 @@ and server actions that fetch data directly are the framework's idiom and are
 exactly what rule 2 forbids. Server-side rendering is permitted; server-side
 data access is not.
 
-The pages: projects (with the plans, the work queue and each work order), documents, systems and
-settings. The Decisions and Entities pages are not built yet: each one says what it will show.
+The pages: projects (with the plans, the work queue and each work order), documents, systems, decisions and
+settings. The Decisions page lists the decisions that wait for a review, and the domains.
