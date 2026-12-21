@@ -796,6 +796,10 @@ class NamedOut(BaseModel):
     name: str
 
 
+class SystemRefOut(NamedOut):
+    state: Literal["confirmed", "planned"]
+
+
 class RepoLinkOut(NamedOut):
     url: str
 
@@ -804,9 +808,9 @@ class ModuleViewOut(BaseModel):
     module: ModuleOut
     kind_why: str
     tag: TagOut
-    systems: list[NamedOut]
+    systems: list[SystemRefOut]
     acts: list[Literal["give_repo", "edit", "confirm", "ignore", "link", "retire"]]
-    proposed_system: NamedOut | None  # the system a confirm puts it into
+    proposed_system: SystemRefOut | None  # the system a confirm puts it into
 
 
 class RepoModulesOut(BaseModel):
@@ -819,7 +823,7 @@ class RepoModulesOut(BaseModel):
 class MemberOut(BaseModel):
     module: ModuleOut
     repo: NamedOut | None
-    also_in: list[NamedOut]
+    also_in: list[SystemRefOut]
 
 
 class AddableOut(BaseModel):

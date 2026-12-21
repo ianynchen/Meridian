@@ -24,11 +24,14 @@ describe("PlacementView", () => {
   it("shows the Try now button only when the placement failed", () => {
     expect(html("waiting", null, 0)).not.toContain("<button");
     expect(html("waiting", "boom", 0)).toContain(">Try now</button>");
+    expect(html("waiting", "boom", 0)).toContain(
+      '<span role="status">Systems: Meridian could not add the planned entries (boom). It tries again.</span> <button',
+    );
   });
 
   it("links to Systems when entries wait", () => {
     expect(html("done", null, 2)).toBe(
-      '<p role="status">Systems: 2 planned entries wait in Systems <a href="/systems">Open Systems</a></p>',
+      '<p><span role="status">Systems: 2 planned entries wait in Systems</span> <a href="/systems">Open Systems</a></p>',
     );
   });
 });

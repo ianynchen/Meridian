@@ -1,20 +1,20 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import {
-  goesInto,
+  giveRepo,
   KINDS,
   kindChoice,
   kindSent,
   modulesWaiting,
-  repoChoices,
 } from "@/lib/systems";
 import { Ask } from "../Ask";
+import { GoesInto } from "../GoesInto";
 import { SystemForm } from "../SystemForm";
 import { useViewCounts, Views } from "../Views";
+import { GiveRepoForm } from "./GiveRepoForm";
 import { type Act, ModuleTable, type ModuleView } from "./ModuleTable";
 
 type Group = components["schemas"]["RepoModulesOut"];
@@ -128,15 +128,18 @@ export default function ModulesPage() {
       return;
     }
     if (a === "give_repo") {
-      // the list of repos is read when the form opens (GET /repos runs Git: not on each view)
+      // the list of repos is read when the form opens (GET /repos runs Git: not on each view);
+      // the openers are off while it runs
       setError("");
+      setBusy(true);
       createApi()
         .GET("/repos")
         .then(({ data, error: apiError }) => {
           if (data) open({ kind: a, view, repos: data.repos }, from);
           else setError(errorDetail(apiError));
         })
-        .catch((e: unknown) => setError(String(e)));
+        .catch((e: unknown) => setError(String(e)))
+        .finally(() => setBusy(false));
       return;
     }
     if (a !== "link") return open({ kind: a, view }, from);
@@ -219,46 +222,21 @@ export default function ModulesPage() {
           }
           onCancel={close}
         >
-          {goesInto(box.view) && (
-            <div>
-              <p className="hint">{goesInto(box.view)}</p>
-            </div>
-          )}
+          <GoesInto system={box.view.proposed_system} />
         </SystemForm>
       )}
       {box?.kind === "give_repo" && (
-        <SystemForm
-          title={`Give ${box.view.module.name} its repo`}
-          fields={[
-            {
-              name: "repo_id",
-              label: "Repo",
-              value:
-                repoChoices(box.repos, box.view.module.planned_repo)[0]
-                  ?.value ?? "",
-              options: repoChoices(box.repos, box.view.module.planned_repo),
-            },
-          ]}
-          submit="Give the repo"
-          busy={busy || box.repos.length === 0}
+        <GiveRepoForm
+          name={box.view.module.name}
+          plannedRepo={box.view.module.planned_repo}
+          repos={box.repos}
+          busy={busy}
           error={boxError}
           onSubmit={(v) =>
-            act(() =>
-              createApi().PUT("/modules/{module_id}/repo", {
-                ...path(box.view),
-                body: { repo_id: v.repo_id },
-              }),
-            )
+            act(() => giveRepo(createApi(), box.view.module.id, v.repo_id))
           }
           onCancel={close}
-        >
-          <div>
-            <p className="hint">
-              No repo for it yet? Add it in the{" "}
-              <Link href="/systems/repos">Repos view</Link>, then come back.
-            </p>
-          </div>
-        </SystemForm>
+        />
       )}
       {box?.kind === "edit" && (
         <SystemForm

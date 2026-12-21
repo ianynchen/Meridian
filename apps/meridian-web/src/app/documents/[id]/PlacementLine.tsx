@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "../../../lib/generated/client";
-import { placementLine } from "../../../lib/systems";
+import { placementLine, placementPolls } from "../../../lib/systems";
 
 type Placement = components["schemas"]["PlacementOut"];
 
@@ -24,8 +24,8 @@ export function PlacementView({
   const text = placementLine(placement);
   if (!text) return null;
   return (
-    <p role="status">
-      {text}
+    <p>
+      <span role="status">{text}</span>
       {placement.state === "waiting" && placement.error && (
         <>
           {" "}
@@ -50,33 +50,49 @@ export function PlacementView({
 }
 
 /** The state of the planned entries of a ratified TDD; read again each 5 seconds while it
- * is `waiting`. */
+ * is not known yet (a read failed) or is `waiting`. */
 export function PlacementLine({ documentId }: { documentId: string }) {
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  const load = useCallback(async () => {
-    try {
-      const { data } = await createApi().GET(
-        "/documents/{document_id}/placement",
-        { params: { path: { document_id: documentId } } },
-      );
-      if (data) setPlacement(data);
-    } catch {
-      // the line is extra; the next read tries again
-    }
-  }, [documentId]);
-  useEffect(() => void load(), [load]);
-
-  const waiting = placement?.state === "waiting";
+  // a read that began before a newer Try now reply must not replace it
+  const version = useRef(0);
+  const trying = useRef(false);
+  const mounted = useRef(true);
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(timer);
-  }, [waiting, load]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const polls = placementPolls(placement);
+  useEffect(() => {
+    if (!polls) return;
+    let cancelled = false;
+    async function read() {
+      const seen = version.current;
+      try {
+        const { data } = await createApi().GET(
+          "/documents/{document_id}/placement",
+          { params: { path: { document_id: documentId } } },
+        );
+        if (data && !cancelled && seen === version.current) setPlacement(data);
+      } catch {
+        // the line is extra; the next read tries again
+      }
+    }
+    void read();
+    const timer = setInterval(() => void read(), POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [polls, documentId]);
 
   async function tryNow() {
+    if (trying.current) return;
+    trying.current = true;
     setBusy(true);
     setError("");
     try {
@@ -84,12 +100,16 @@ export function PlacementLine({ documentId }: { documentId: string }) {
         "/documents/{document_id}/placement/try",
         { params: { path: { document_id: documentId } } },
       );
-      if (data) setPlacement(data);
-      else setError(errorDetail(apiError));
+      if (!mounted.current) return;
+      if (data) {
+        version.current += 1;
+        setPlacement(data);
+      } else setError(errorDetail(apiError));
     } catch (e) {
-      setError(String(e));
+      if (mounted.current) setError(String(e));
     } finally {
-      setBusy(false);
+      trying.current = false;
+      if (mounted.current) setBusy(false);
     }
   }
 

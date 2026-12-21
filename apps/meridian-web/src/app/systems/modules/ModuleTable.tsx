@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import type { components } from "@/lib/generated/api";
-// relative: the tests run without the `@/` alias
 import { displayUrl, scanTime } from "../../../lib/systems";
+// relative: the tests run without the `@/` alias
+import { SystemNames } from "../SystemNames";
 
 type Group = components["schemas"]["RepoModulesOut"];
 export type ModuleView = components["schemas"]["ModuleViewOut"];
@@ -102,7 +103,16 @@ export function ModuleTable({
                   {v.kind_why && <span className="sys-meta">{v.kind_why}</span>}
                 </td>
                 <td data-label="In systems">
-                  {v.systems.map((s) => s.name).join(", ")}
+                  <SystemNames
+                    systems={
+                      // a plan row is in no system yet: the planned system it came with
+                      v.systems.length === 0 &&
+                      m.planned_by &&
+                      v.proposed_system
+                        ? [v.proposed_system]
+                        : v.systems
+                    }
+                  />
                 </td>
                 <td data-label="State">
                   <span className={`tag ${v.tag.kind}`}>{v.tag.text}</span>

@@ -408,7 +408,11 @@ async def test_a_migrated_module_names_its_noted_system(
             (repo.id, system["id"]),
         )
     [view] = await modules_of(http)
-    assert view["proposed_system"] == {"id": system["id"], "name": "Shop"}
+    assert view["proposed_system"] == {
+        "id": system["id"],
+        "name": "Shop",
+        "state": "confirmed",
+    }
 
 
 async def test_only_a_module_not_found_can_be_linked(
@@ -553,6 +557,16 @@ async def test_modules_has_a_group_with_no_repo(
     assert view["module"]["planned_by"]["title"] == "Shop design"
     assert view["module"]["planned_repo"] == "shop"
     assert "give_repo" in view["acts"]
+
+
+async def test_a_system_reference_has_the_state_of_the_system(
+    http: httpx.AsyncClient, deps: AppDeps, meridian_store: MeridianStore
+) -> None:
+    _, system_id, _ = await planned(deps, meridian_store)
+    (group,) = (await http.get("/modules")).json()
+    (view,) = group["modules"]
+    assert view["proposed_system"] == {"id": system_id, "name": "Shop", "state": "planned"}
+    assert group["repo"] is None
 
 
 async def test_a_planned_by_with_no_document_is_null(

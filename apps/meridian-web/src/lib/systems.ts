@@ -3,6 +3,7 @@
  * the Scan button; this module only selects and joins what it gave.
  */
 import type { components } from "./generated/api";
+import type { createApi } from "./generated/client";
 
 type Repo = components["schemas"]["RepoOut"];
 type Detail = components["schemas"]["ReposOut"];
@@ -248,11 +249,27 @@ export function kindSent(value: string): Kind | null {
   return value === "service" || value === "library" ? value : null;
 }
 
-/** The line of the Confirm form of a module that a confirm puts into a system, or null. */
-export function goesInto(
-  view: Pick<components["schemas"]["ModuleViewOut"], "proposed_system">,
-): string | null {
-  return view.proposed_system
-    ? `It goes into ${view.proposed_system.name}.`
-    : null;
+type Api = ReturnType<typeof createApi>;
+
+/** `POST /systems/{id}/confirm`: the person's act that confirms a planned system. */
+export function confirmSystem(api: Api, id: string) {
+  return api.POST("/systems/{system_id}/confirm", {
+    params: { path: { system_id: id } },
+  });
+}
+
+/** `PUT /modules/{id}/repo`: the person's act that gives a planned module its repo. */
+export function giveRepo(api: Api, moduleId: string, repoId: string) {
+  return api.PUT("/modules/{module_id}/repo", {
+    params: { path: { module_id: moduleId } },
+    body: { repo_id: repoId },
+  });
+}
+
+/** True while the page must read the placement again: it is not known yet (the first read
+ * failed or runs) or the state is `waiting`. */
+export function placementPolls(
+  p: components["schemas"]["PlacementOut"] | null,
+): boolean {
+  return p === null || p.state === "waiting";
 }

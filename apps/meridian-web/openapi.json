@@ -2358,7 +2358,7 @@
         "properties": {
           "also_in": {
             "items": {
-              "$ref": "#/components/schemas/NamedOut"
+              "$ref": "#/components/schemas/SystemRefOut"
             },
             "title": "Also In",
             "type": "array"
@@ -2683,7 +2683,7 @@
           "proposed_system": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/NamedOut"
+                "$ref": "#/components/schemas/SystemRefOut"
               },
               {
                 "type": "null"
@@ -2692,7 +2692,7 @@
           },
           "systems": {
             "items": {
-              "$ref": "#/components/schemas/NamedOut"
+              "$ref": "#/components/schemas/SystemRefOut"
             },
             "title": "Systems",
             "type": "array"
@@ -5330,6 +5330,34 @@
           "tags"
         ],
         "title": "SystemOverviewOut",
+        "type": "object"
+      },
+      "SystemRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "confirmed",
+              "planned"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state"
+        ],
+        "title": "SystemRefOut",
         "type": "object"
       },
       "SystemReviewOut": {

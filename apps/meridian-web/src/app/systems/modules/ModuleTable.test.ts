@@ -25,7 +25,7 @@ const view = (
   },
   kind_why: "from the scan: 41 inbound endpoints (REST)",
   tag: { kind: "ok", text: "found in the last scan", why: null },
-  systems: [{ id: "s1", name: "Portolan" }],
+  systems: [{ id: "s1", name: "Portolan", state: "confirmed" }],
   acts: ["edit", "retire"],
   proposed_system: null,
   ...v,
@@ -80,6 +80,25 @@ describe("ModuleTable", () => {
     );
     expect(cells).not.toContain(">x<");
     expect(cells).toContain("Give the repo");
+  });
+
+  it("shows planned after the name of a planned system, in the In systems cell", () => {
+    const plan = view(
+      {
+        id: "p2",
+        repo_id: null,
+        state: "planned",
+        planned_by: { id: "d1", title: "T" },
+      },
+      {
+        systems: [],
+        proposed_system: { id: "s2", name: "Shop", state: "planned" },
+      },
+    );
+    const out = html([group([plan], { repo: null })]);
+    expect(row(out, "p2")).toContain(
+      '<td data-label="In systems">Shop <span class="sys-meta">planned</span></td>',
+    );
   });
 
   it("heads each repo with its URL and its last scan", () => {

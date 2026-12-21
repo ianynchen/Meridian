@@ -35,7 +35,9 @@ describe("SystemItem", () => {
     expect(out).toContain(
       'From the TDD <a href="/documents/d1">Shop checkout</a>, ratified 19 Dec. 2 planned modules: Checkout, Catalog.',
     );
-    expect(out).toContain("Confirm");
+    expect(out).toContain(
+      '<button type="button" class="small">Confirm<span class="sr-only"> Shop</span></button>',
+    );
   });
 
   it("shows a confirmed system as before, with no Confirm button", () => {

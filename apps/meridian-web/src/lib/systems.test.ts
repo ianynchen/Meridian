@@ -1,11 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "./generated/api";
 import {
   checkLine,
   confirmLines,
+  confirmSystem,
   displayUrl,
   exportName,
-  goesInto,
+  giveRepo,
   kindChoice,
   kindSent,
   linkText,
@@ -13,6 +14,7 @@ import {
   metaLine,
   modulesWaiting,
   placementLine,
+  placementPolls,
   plannedLine,
   pollWhile,
   proposedCheck,
@@ -435,15 +437,6 @@ describe("kindChoice", () => {
   });
 });
 
-describe("goesInto", () => {
-  it("names the system that a confirm puts the module into", () => {
-    expect(goesInto({ proposed_system: { id: "s", name: "Shop" } })).toBe(
-      "It goes into Shop.",
-    );
-    expect(goesInto({ proposed_system: null })).toBeNull();
-  });
-});
-
 describe("metaLine", () => {
   const member = (name: string, repo: string) => ({
     module: { name },
@@ -536,5 +529,52 @@ describe("repoChoices", () => {
       "b",
     ]);
     expect(repoChoices([r("a")], null).map((o) => o.label)).toEqual(["a"]);
+  });
+});
+
+describe("the requests of the planned entries", () => {
+  const fake = () => {
+    const call = vi.fn(async (..._a: unknown[]) => ({
+      data: {},
+      response: { ok: true },
+    }));
+    return {
+      call,
+      api: { POST: call, PUT: call } as unknown as Parameters<
+        typeof confirmSystem
+      >[0],
+    };
+  };
+
+  it("confirmSystem posts to the confirm of the system", async () => {
+    const { api, call } = fake();
+    await confirmSystem(api, "s1");
+    expect(call).toHaveBeenCalledWith("/systems/{system_id}/confirm", {
+      params: { path: { system_id: "s1" } },
+    });
+  });
+
+  it("giveRepo puts the repo id to the repo of the module", async () => {
+    const { api, call } = fake();
+    await giveRepo(api, "m1", "r1");
+    expect(call).toHaveBeenCalledWith("/modules/{module_id}/repo", {
+      params: { path: { module_id: "m1" } },
+      body: { repo_id: "r1" },
+    });
+  });
+});
+
+describe("placementPolls", () => {
+  it("polls while the state is not known and while it is waiting", () => {
+    expect(placementPolls(null)).toBe(true);
+    expect(placementPolls({ state: "waiting", error: null, entries: 0 })).toBe(
+      true,
+    );
+    expect(placementPolls({ state: "done", error: null, entries: 1 })).toBe(
+      false,
+    );
+    expect(placementPolls({ state: "none", error: null, entries: 0 })).toBe(
+      false,
+    );
   });
 });

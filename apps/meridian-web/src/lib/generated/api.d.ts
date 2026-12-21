@@ -2053,7 +2053,7 @@ export interface components {
         /** MemberOut */
         MemberOut: {
             /** Also In */
-            also_in: components["schemas"]["NamedOut"][];
+            also_in: components["schemas"]["SystemRefOut"][];
             module: components["schemas"]["ModuleOut"];
             repo: components["schemas"]["NamedOut"] | null;
         };
@@ -2153,9 +2153,9 @@ export interface components {
             /** Kind Why */
             kind_why: string;
             module: components["schemas"]["ModuleOut"];
-            proposed_system: components["schemas"]["NamedOut"] | null;
+            proposed_system: components["schemas"]["SystemRefOut"] | null;
             /** Systems */
-            systems: components["schemas"]["NamedOut"][];
+            systems: components["schemas"]["SystemRefOut"][];
             tag: components["schemas"]["TagOut"];
         };
         /** ModulesIn */
@@ -3067,6 +3067,21 @@ export interface components {
             system: components["schemas"]["SystemOut"];
             /** Tags */
             tags: components["schemas"]["TagOut"][];
+        };
+        /** SystemRefOut */
+        SystemRefOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "confirmed" | "planned";
         };
         /**
          * SystemReviewOut

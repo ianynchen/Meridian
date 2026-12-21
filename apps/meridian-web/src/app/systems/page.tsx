@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
+import { confirmSystem } from "@/lib/systems";
 import { SystemForm } from "./SystemForm";
 import { SystemItem } from "./SystemItem";
 import { useViewCounts, Views } from "./Views";
@@ -63,13 +64,10 @@ export default function SystemsPage() {
     setBusy(true);
     setError("");
     try {
-      const { response, error: apiError } = await createApi().POST(
-        "/systems/{system_id}/confirm",
-        { params: { path: { system_id: id } } },
-      );
-      if (response.ok) {
+      const { data, error: apiError } = await confirmSystem(createApi(), id);
+      if (data) {
         read();
-        setWritten((n) => n + 1);
+        setWritten((n) => n + 1); // the view counts read again
       } else setError(errorDetail(apiError));
     } catch (e) {
       setError(String(e));
