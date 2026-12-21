@@ -33,6 +33,7 @@ from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
+from meridian.application.domains.service import DomainsService
 from meridian.application.identity import engine as engine_actor
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep
@@ -599,7 +600,7 @@ async def test_a_verified_claim_can_cite_a_record_that_binnacle_holds(
 ) -> None:
     await store.migrate()
     await store.add_domain("architecture", "Design decisions", operator())
-    sweep = DecisionSweep(store)
+    sweep = DecisionSweep(store, DomainsService(meridian_store, store))
     decided = await ratified_tdd(service, meridian_store)
     held = str((await record(service, sweep, decided))[0])
     doc_id = await tdd(service, meridian_store)

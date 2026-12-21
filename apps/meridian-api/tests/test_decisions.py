@@ -24,6 +24,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.docmodel import load_declaration
+from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep
 
@@ -65,7 +66,7 @@ async def binnacle() -> AsyncIterator[Binnacle]:
 def deps(meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle) -> AppDeps:
     declaration = load_declaration()
     service = AuthoringService(meridian_store, declaration)
-    sweep = DecisionSweep(binnacle)
+    sweep = DecisionSweep(binnacle, DomainsService(meridian_store, binnacle))
     return AppDeps(
         service=service,
         coordinator=RunCoordinator(DraftRunner(service, declaration, engine, sweep=sweep)),

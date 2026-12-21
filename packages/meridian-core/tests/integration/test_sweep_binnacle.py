@@ -5,6 +5,8 @@ from uuid import uuid4
 import pytest
 from binnacle_core import AuthorityViolation, Binnacle
 
+from meridian.adapters.store import MeridianStore
+from meridian.application.domains.service import DomainsService
 from meridian.application.identity import agent, operator
 from meridian.application.sweep import (
     DecisionSweep,
@@ -19,10 +21,10 @@ RUN = uuid4()
 
 
 @pytest.fixture
-async def sweep(store: Binnacle) -> DecisionSweep:
+async def sweep(store: Binnacle, meridian_store: MeridianStore) -> DecisionSweep:
     await store.migrate()
     await store.add_domain("architecture", "Design decisions", operator())
-    return DecisionSweep(store)
+    return DecisionSweep(store, DomainsService(meridian_store, store))
 
 
 def _item(name: str) -> SweepItem:

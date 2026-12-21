@@ -21,6 +21,7 @@ from meridian.application.assistants.prompts import ste_system
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, RatificationRefused
 from meridian.application.docmodel import load_declaration
+from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep, Draft, sweep_items
 
@@ -33,10 +34,10 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
 
 
 @pytest.fixture
-async def sweep(store: Binnacle) -> DecisionSweep:
+async def sweep(store: Binnacle, meridian_store: MeridianStore) -> DecisionSweep:
     await store.migrate()
     await store.add_domain("architecture", "Design decisions", operator())
-    return DecisionSweep(store)
+    return DecisionSweep(store, DomainsService(meridian_store, store))
 
 
 def draft(item: str) -> str:
