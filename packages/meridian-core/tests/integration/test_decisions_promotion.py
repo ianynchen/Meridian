@@ -105,14 +105,16 @@ async def test_a_target_that_is_superseded_is_refused_and_nothing_is_stored(worl
     target = await world.long_term("Old")
     await world.store.supersede(await world.long_term("Newer"), target, operator())
     did = await world.record(1, None)
-    before = sorted(d.decision_id for d in await world.sweep.promoted_for(frozenset()))
+    # The scope of the promotion: a copy left behind would carry these subjects.
+    scope = frozenset({world.shop.id, world.api.id})
+    before = sorted(d.decision_id for d in await world.sweep.promoted_for(scope))
     with pytest.raises(InvalidTransition):
         await promoter(world).promote(
             did, both(world, relation="replaces", target=target), operator()
         )
     assert await status(world, did) == "current"
     assert [w.decision_id for w in await world.waiting.listing()] == [did]
-    after = sorted(d.decision_id for d in await world.sweep.promoted_for(frozenset()))
+    after = sorted(d.decision_id for d in await world.sweep.promoted_for(scope))
     assert after == before  # no new long-term decision
 
 
