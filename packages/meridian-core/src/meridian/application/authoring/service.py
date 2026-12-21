@@ -65,7 +65,7 @@ from meridian.application.docmodel.dependencies import (
     check_across_components,
 )
 from meridian.application.docmodel.integration import INTEGRATION_CODES, check_integration
-from meridian.application.docmodel.placement import check_systems, placement
+from meridian.application.docmodel.placement import check_systems
 from meridian.application.identity import agent, engine, require_human
 from meridian.application.ports import (
     ChildExists,
@@ -84,6 +84,7 @@ from meridian.application.ports import (
     ProposalPending,
     ProposalRow,
     RatificationRow,
+    Registry,
     ReviewRequestRow,
     RevisionRow,
     StaleBase,
@@ -92,7 +93,6 @@ from meridian.application.ports import (
     SuggestionOutOfDate,
     SuggestionRow,
     SuggestionWaiting,
-    SystemRepos,
     ThreadClose,
     ThreadMessageRow,
     ThreadNotFound,
@@ -355,12 +355,12 @@ class AuthoringService(DocumentReads, RunRecords):
         self.evidence = EvidenceService(self, store, declaration)
         self.plan_review = PlanReviewService(self, store, declaration)
         self._decisions_left: Callable[[UUID], Awaitable[bool]] | None = None
-        self._system_repos: SystemRepos | None = None
+        self._registry: Registry | None = None
 
-    def use_systems(self, lookup: SystemRepos) -> None:
-        """Set at wiring: `lookup(name)` is the repo names of the system with that name, or
-        None; the Ratify gate checks a TDD's system and repos against it."""
-        self._system_repos = lookup
+    def use_systems(self, lookup: Registry) -> None:
+        """Set at wiring: `lookup()` is the names in Systems; the Ratify gate checks a TDD's
+        system, modules and repos against them."""
+        self._registry = lookup
 
     def on_decisions_pending(self, check: Callable[[UUID], Awaitable[bool]]) -> None:
         """Set at wiring: `check(document_id)` is whether the decision sweep has items left."""
@@ -1901,10 +1901,9 @@ class AuthoringService(DocumentReads, RunRecords):
             reasons += _rests_on_no_fact(decl, stored, ancestors)
             content = stored.as_document_content()
             parts = await self.parts_for(document_id)
-            system = placement(decl, content).system
             placed = (
-                check_systems(decl, content, await self._system_repos(system))
-                if system is not None and self._system_repos is not None
+                check_systems(decl, content, await self._registry())
+                if self._registry is not None
                 else []
             )
             # Every finding against the parent gates: a save may keep a known failure (journey §7).

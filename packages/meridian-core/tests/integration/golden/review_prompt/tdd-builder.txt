@@ -22,7 +22,7 @@ Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id
 ## Parent TDD link
 
 <!-- mdid:<hex-3> -->
-- tdd: <id-1>; component: COMP-ACME-01; repo: api
+- tdd: <id-1>; component: COMP-ACME-01; module: Api; repo: api
 
 <!-- mdid:<hex-4> -->
 ## Design Summary
@@ -105,10 +105,10 @@ follows under its own heading.
 ## New & Changed Components
 
 <!-- mdid:<hex-28> -->
-- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; repo: api
+- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; module: Api; module_op: new; repo: api
 
 <!-- mdid:<hex-29> -->
-- id: COMP-ACME-02; name: Store; op: add; responsibility: Keeps.; repo: store
+- id: COMP-ACME-02; name: Store; op: add; responsibility: Keeps.; module: Store; module_op: new; repo: store
 
 <!-- mdid:<hex-30> -->
 ## Key Flows

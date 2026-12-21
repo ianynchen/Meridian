@@ -10,6 +10,7 @@ from uuid import UUID
 from meridian.application.ports import ModuleRow, NameTaken, RepoRow, SystemRow, SystemStore
 from meridian.application.systems.model import SextantSettings, systems_text
 from meridian.application.systems.modules import ModulesMixin, ModuleView, RepoModules
+from meridian.application.systems.planned import PlannedMixin
 from meridian.application.systems.repos import (
     CheckState,
     CheckView,
@@ -68,7 +69,7 @@ class SystemDetail:
     add_why: str | None  # why `addable` is empty
 
 
-class SystemsService(ReposMixin, ModulesMixin):
+class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
     def __init__(
         self,
         store: SystemStore,
@@ -158,11 +159,6 @@ class SystemsService(ReposMixin, ModulesMixin):
             if system.name == name:
                 return system, await self._store.repos()
         return None
-
-    async def repo_names(self, system_name: str) -> list[str] | None:
-        """All repo names when the system with that name exists, else None."""
-        found = await self.system_named(system_name)
-        return None if found is None else [repo.name for repo in found[1]]
 
     async def systems_text(self) -> str:
         """The systems with their members, and all repos, as the runs on a TDD get them

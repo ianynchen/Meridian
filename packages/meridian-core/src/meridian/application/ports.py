@@ -593,8 +593,17 @@ class DocumentText:
     finished_at: datetime
 
 
-#: The repo names of the system with that name, or None when there is none.
-SystemRepos = Callable[[str], Awaitable[list[str] | None]]
+@dataclass(frozen=True)
+class Registered:
+    """The names that a design can refer to."""
+
+    systems: frozenset[str]
+    modules: frozenset[str]  # confirmed, planned and not found
+    repos: frozenset[str]
+
+
+#: The names in Systems that a design can refer to.
+Registry = Callable[[], Awaitable[Registered]]
 
 
 class SystemStore(Protocol):

@@ -39,7 +39,8 @@ async def tdd(service: AuthoringService, store: MeridianStore, **placed: str | N
     if store_repo is not None:
         await add(service, store, tdd_id, "components",
                   {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps.",
-                   "repo": store_repo, "repo_op": "new"})  # fmt: skip
+                   "module": "Store", "module_op": "new", "repo": store_repo,
+                   "repo_op": "new"})  # fmt: skip
     await reviewed(service, tdd_id)
     return tdd_id
 
@@ -51,12 +52,12 @@ async def refused(service: AuthoringService, store: MeridianStore, tdd_id: UUID)
     return refusal.value.reason
 
 
-async def test_a_v27_tdd_with_no_system_and_no_repo_saves_and_ratify_names_them(
+async def test_a_tdd_with_no_system_and_no_repo_saves_and_ratify_names_them(
     service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
     tdd_id = await tdd(service, meridian_store, system=None, repo=None)  # each save passed
     row = await meridian_store.latest_revision(tdd_id)
-    assert row is not None and row.declaration_version == 28
+    assert row is not None and row.declaration_version == 29
     reasons = (await service.gate(tdd_id)).reasons
     assert SYSTEM in reasons
     assert "New & Changed Components: Name the repo of Api" in reasons
@@ -67,24 +68,28 @@ async def test_a_v26_tdd_is_not_refused_for_its_system_or_repos(
     meridian_store: MeridianStore,
 ) -> None:
     v26 = AuthoringService(meridian_store, load_declaration(26))
-    tdd_id = await tdd(v26, meridian_store, system=None, repo=None)
+    tdd_id = await tdd(v26, meridian_store, system=None, module=None, repo=None)
     assert (await v26.gate(tdd_id)).reasons == ()
 
 
 async def test_with_no_systems_the_gate_names_the_system(
     service: AuthoringService, meridian_store: MeridianStore, systems: SystemsService
 ) -> None:
-    service.use_systems(systems.repo_names)
+    service.use_systems(systems.registered)
     tdd_id = await tdd(service, meridian_store)
-    reason = "Design Summary: No system named Shop in Systems"
-    assert (await service.gate(tdd_id)).reasons == (reason,)
+    reason = "Design Summary: No system named Shop in Systems: add it in Systems, or mark it new"
+    repo = (
+        "New & Changed Components: Api: no repo named api in Systems: add it in Systems or mark"
+        " it new"
+    )
+    assert (await service.gate(tdd_id)).reasons == (reason, repo)
     assert await refused(service, meridian_store, tdd_id) == reason
 
 
 async def test_the_gate_checks_each_repo_against_the_system(
     service: AuthoringService, meridian_store: MeridianStore, systems: SystemsService
 ) -> None:
-    service.use_systems(systems.repo_names)
+    service.use_systems(systems.registered)
     await systems.create_system("Shop", None)
     await systems.add_repo("git@github.com:acme/orders.git", "main", None)
     tdd_id = await tdd(service, meridian_store, repo="web", store_repo="orders")
@@ -92,7 +97,9 @@ async def test_the_gate_checks_each_repo_against_the_system(
         "New & Changed Components: Api: no repo named web in Systems: add it in Systems or mark"
         " it new"
     )
-    exists = "New & Changed Components: Store: orders exists in Shop; mark it existing"
+    exists = (
+        "New & Changed Components: Store: a repo named orders exists in Systems: mark it existing"
+    )
     assert (await service.gate(tdd_id)).reasons == (unknown, exists)
     await edit(service, meridian_store, tdd_id, "components", 0, repo="orders")
     await edit(service, meridian_store, tdd_id, "components", 1, repo="stock")
@@ -104,7 +111,7 @@ async def test_the_gate_checks_each_repo_against_the_system(
 async def test_a_repo_renamed_after_the_tdd_named_it_is_unknown(
     service: AuthoringService, meridian_store: MeridianStore, systems: SystemsService
 ) -> None:
-    service.use_systems(systems.repo_names)
+    service.use_systems(systems.registered)
     await systems.create_system("Shop", None)
     repo = await systems.add_repo("git@github.com:acme/api.git", "main", None)
     tdd_id = await tdd(service, meridian_store)
@@ -117,3 +124,27 @@ async def test_a_repo_renamed_after_the_tdd_named_it_is_unknown(
     assert (await service.gate(tdd_id)).reasons == (reason,)
     assert await refused(service, meridian_store, tdd_id) == reason
     assert (await latest(meridian_store, tdd_id)).structured["components"][0]["repo"] == "api"
+
+
+async def test_ratify_accepts_a_new_system_and_a_new_module(
+    service: AuthoringService, meridian_store: MeridianStore, systems: SystemsService
+) -> None:
+    service.use_systems(systems.registered)
+    await systems.add_repo("git@github.com:acme/api.git", "main", None)
+    tdd_id = await tdd(service, meridian_store, system="Fresh", system_op="new")
+    assert (await service.gate(tdd_id)).reasons == ()
+    await ratify(service, meridian_store, tdd_id)
+
+
+async def test_ratify_refuses_an_unknown_module(
+    service: AuthoringService, meridian_store: MeridianStore, systems: SystemsService
+) -> None:
+    service.use_systems(systems.registered)
+    await systems.create_system("Shop", None)
+    tdd_id = await tdd(service, meridian_store, module="Ghost", module_op="existing")
+    reason = (
+        "New & Changed Components: Api: no module named Ghost in Systems: confirm it in Systems,"
+        " or mark it new"
+    )
+    assert (await service.gate(tdd_id)).reasons == (reason,)
+    assert await refused(service, meridian_store, tdd_id) == reason

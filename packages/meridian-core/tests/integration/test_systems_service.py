@@ -13,7 +13,13 @@ from systems_repos import denied_ssh, make_bare_repo
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
-from meridian.application.ports import ModuleRow, NameTaken, RepoRow, ScannedModule
+from meridian.application.ports import (
+    ModuleRow,
+    NameTaken,
+    PlannedModule,
+    RepoRow,
+    ScannedModule,
+)
 from meridian.application.systems import git
 from meridian.application.systems import repos as repos_module
 from meridian.application.systems.check_files import files_hash
@@ -508,7 +514,7 @@ async def test_git_that_cannot_run_is_a_read_error(
     )
 
 
-async def test_repo_names_default_check_change_and_list(service: SystemsService) -> None:
+async def test_repo_default_check_and_change(service: SystemsService) -> None:
     await service.create_system("Acme orders", None)
     repo = await service.add_repo("git@github.com:acme/orders.git", "main", None)
     assert repo.name == "orders"
@@ -524,8 +530,6 @@ async def test_repo_names_default_check_change_and_list(service: SystemsService)
     assert kept.name == "front"
     renamed = await service.update_repo(other.id, other.url, "main", None, "web")
     assert renamed.name == "web"
-    assert await service.repo_names("Acme orders") == ["orders", "web"]
-    assert await service.repo_names("nope") is None
 
 
 async def test_a_tdd_names_a_repo_of_any_system(service: SystemsService) -> None:
@@ -533,8 +537,7 @@ async def test_a_tdd_names_a_repo_of_any_system(service: SystemsService) -> None
     await service.create_system("Ops", None)
     for name in ("meridian", "binnacle"):
         await service.add_repo(f"git@h:o/{name}.git", "main", None)
-    assert await service.repo_names("Shop") == ["binnacle", "meridian"]
-    assert await service.repo_names("Ops") == ["binnacle", "meridian"]
+    assert (await service.registered()).repos == {"binnacle", "meridian"}
     found = await service.system_named("Shop")
     assert found is not None
     assert found[0] == shop and [r.name for r in found[1]] == ["binnacle", "meridian"]
@@ -1060,3 +1063,22 @@ async def test_a_system_is_deleted_while_a_scan_runs(
     await service.delete_system(system.id)  # a scan belongs to a repo, not to a system
     assert await meridian_store.system(system.id) is None
     assert await meridian_store.repo(repo.id) == repo
+
+
+async def test_registered_holds_the_names_a_design_can_name(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    repo = await service.add_repo("git@github.com:acme/orders.git", "main", None)
+    held = await meridian_store.insert_module(repo.id, "Held", "x", "library")  # confirmed
+    await meridian_store.insert_module(repo.id, "Gone", "y", "library")
+    await meridian_store.record_plan(
+        uuid4(), uuid4(), "Fresh", None,
+        [PlannedModule("Checkout", None, "r"), PlannedModule("Idea", None, "r")],
+    )  # fmt: skip
+    [checkout] = [m for m in await meridian_store.plan_rows() if m.name == "Checkout"]
+    await meridian_store.confirm_module(checkout.id, None)  # planned; "Idea" stays proposed
+    await service.create_system("Shop", None)
+    registered = await service.registered()
+    assert registered.systems == {"Fresh", "Shop"}
+    assert registered.modules == {held.name, "Gone", "Checkout"}
+    assert registered.repos == {"orders"}

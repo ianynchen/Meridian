@@ -19,7 +19,7 @@ from test_work_queue_service import W1, W2, W3, a_plan, three
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService, WorkQueueService
-from meridian.application.docmodel.placement import Placement
+from meridian.application.docmodel.placement import Component, Placement
 from meridian.application.identity import agent, operator
 from meridian.application.ports import RepoRow, SystemRow, TicketLinkRow
 from meridian.application.systems.service import SystemsService
@@ -237,7 +237,9 @@ def test_each_skip_reason() -> None:
         repo_op: str | None = None,
         issues: str | None = None,
     ) -> IssuesTarget | str:
-        place = Placement(system_name, [(C1, "Api", repo, repo_op)])
+        place = Placement(
+            system_name, None, [Component(C1, "Api", None, None, repo, repo_op)], False
+        )
         found = (SystemRow(system.id, "Shop", issues, system.created_at), repos)
         return ticket_target(component, place, found, TRACKERS)
 
@@ -262,7 +264,7 @@ def test_each_skip_reason() -> None:
 def test_a_changed_kind_gives_the_link_text_of_the_new_system() -> None:
     system = SystemRow(uuid4(), "Shop", "https://github.com/acme/api/issues", datetime.now(UTC))
     now = {"github.com": replace(TRACKERS["github.com"], system=TICKET_SYSTEMS["plane"])}
-    place = Placement("Shop", [(C1, "Api", "api", None)])
+    place = Placement("Shop", None, [Component(C1, "Api", None, None, "api", None)], False)
     assert ticket_target("integration", place, (system, []), now) == (
         "A Plane issues link looks like https://github.com/<workspace>/projects/<id>/issues"
     )

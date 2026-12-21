@@ -36,7 +36,7 @@ async def ratified_tdd(
     await complete_tdd(service, store, tdd_id)
     await add(service, store, tdd_id, "components",
               {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps.",
-               "repo": "store", **({"realizes": list(store_realizes)} if store_realizes else {})})  # fmt: skip
+               "module": "Store", "module_op": "new", "repo": "store", **({"realizes": list(store_realizes)} if store_realizes else {})})  # fmt: skip
     await ratify(service, store, tdd_id)
     return frd_id, tdd_id
 
@@ -66,11 +66,13 @@ async def test_the_parent_link_holds_the_components_repo(
     await complete_tdd(service, meridian_store, tdd_id)
     await add(service, meridian_store, tdd_id, "components",
               {"label": "C2", "name": "Store", "op": "add", "responsibility": "Keeps.",
-               "repo": "orders", "repo_op": "new"})  # fmt: skip
+               "module": "Store", "module_op": "new", "repo": "orders",
+               "repo_op": "new"})  # fmt: skip
     await ratify(service, meridian_store, tdd_id)
     with_repo = await service.start_child(tdd_id, operator(), C2)
     [link] = (await latest(meridian_store, with_repo.id)).structured["parent-tdd-link"]
     assert (link["tdd"], link["component"], link["repo"]) == (str(tdd_id), C2, "orders")
+    assert link["module"] == "Store"
 
 
 async def test_a_v26_component_gives_the_parent_link_no_repo(
@@ -80,7 +82,7 @@ async def test_a_v26_component_gives_the_parent_link_no_repo(
     parent link gets no repo, and never the TDD's id (the field is not the `tdd` field)."""
     v26 = AuthoringService(meridian_store, load_declaration(26))
     *_, tdd_id = await chain(v26, meridian_store)
-    await complete_tdd(v26, meridian_store, tdd_id, system=None, repo=None)
+    await complete_tdd(v26, meridian_store, tdd_id, system=None, module=None, repo=None)
     await ratify(v26, meridian_store, tdd_id)
     without_repo = await service.start_child(tdd_id, operator(), C1)
     [link] = (await latest(meridian_store, without_repo.id)).structured["parent-tdd-link"]

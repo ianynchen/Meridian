@@ -17,7 +17,7 @@ from meridian.application.development.readiness import (
     tag,
     to_start,
 )
-from meridian.application.docmodel.placement import Placement
+from meridian.application.docmodel.placement import Component, Placement
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import Tag
 
@@ -116,12 +116,15 @@ def test_lowest_wave_skips_complete_ones() -> None:
 
 
 def test_component_repo() -> None:
-    place = Placement("Shop", [("C1", "Api", "api", None), ("C2", "Store", None, None),
-                               ("C3", "Web", "web", "new")])  # fmt: skip
+    place = Placement("Shop", None, [Component("C1", "Api", None, None, "api", None),
+                                     Component("C2", "Store", None, None, None, None),
+                                     Component("C3", "Web", None, None, "web", "new")], False)  # fmt: skip
     assert component_repo("C1", place, [API]) == API
     assert component_repo("C2", place, [API]) == "Store names no repo"
     assert component_repo("C3", place, [API]) == "The repo web of Web is not in Systems"
-    assert component_repo("C1", Placement(None, []), [API]) == "The TDD names no system"
+    assert (
+        component_repo("C1", Placement(None, None, [], False), [API]) == "The TDD names no system"
+    )
 
 
 @pytest.mark.parametrize(

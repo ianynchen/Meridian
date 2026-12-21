@@ -84,13 +84,13 @@ follows under its own heading.
 ## New & Changed Components
 
 <!-- mdid:<hex-21> -->
-- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; repo: api
+- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; module: Api; module_op: new; repo: api
 
 <!-- mdid:<hex-22> -->
-- id: COMP-ACME-02; name: Store; op: add; responsibility: Does.; repo: store
+- id: COMP-ACME-02; name: Store; op: add; responsibility: Does.; module: Store; module_op: new; repo: store
 
 <!-- mdid:<hex-23> -->
-- id: COMP-ACME-03; name: Web; op: add; responsibility: Does.; repo: web
+- id: COMP-ACME-03; name: Web; op: add; responsibility: Does.; module: Web; module_op: new; repo: web
 
 <!-- mdid:<hex-24> -->
 ## Key Flows

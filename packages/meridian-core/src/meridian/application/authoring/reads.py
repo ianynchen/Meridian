@@ -105,7 +105,7 @@ class DocumentReads:
             else await self._store.get_revision(ratification.revision_id)
         )
         if row is None:
-            return Placement(None, [])
+            return Placement(None, None, [], False)
         content = StoredContent.model_validate(row.content).as_document_content()
         return placement(load_declaration(row.declaration_version), content)
 

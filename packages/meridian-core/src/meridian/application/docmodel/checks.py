@@ -61,6 +61,7 @@ COMPLETENESS_CODES: frozenset[str] = frozenset(
         "flow-error-unhandled",
         "flow-implements-unknown",
         "system-missing",
+        "module-missing",
         "repo-missing",
     }
 )

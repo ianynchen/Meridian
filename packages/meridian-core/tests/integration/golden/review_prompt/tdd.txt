@@ -49,7 +49,7 @@ Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id
 ## New & Changed Components
 
 <!-- mdid:<hex-12> -->
-- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; repo: api
+- id: COMP-ACME-01; name: Api; op: add; responsibility: Serves.; module: Api; module_op: new; repo: api
 
 <!-- mdid:<hex-13> -->
 ## Key Flows

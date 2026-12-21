@@ -130,7 +130,7 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
         )
         assert deps.systems is not None
         # the Ratify gate checks a TDD's system and repos against the Systems list
-        assert deps.service._system_repos == deps.systems.repo_names
+        assert deps.service._registry == deps.systems.registered
         # each revise run on a TDD gets the Systems list
         assert deps.coordinator.runner._revise_runs._systems_text == deps.systems.systems_text
         detail = await deps.systems.repos_view()

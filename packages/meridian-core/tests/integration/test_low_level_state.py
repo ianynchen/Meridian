@@ -65,7 +65,7 @@ async def design(service: AuthoringService, meridian_store: MeridianStore) -> De
     for label, name in (("C2", "Store"), ("C3", "Web")):
         await add(service, meridian_store, tdd_id, "components",
                   {"label": label, "name": name, "op": "add", "responsibility": "Does.",
-                   "repo": name.lower()})  # fmt: skip
+                   "module": name, "module_op": "new", "repo": name.lower()})  # fmt: skip
     await add(service, meridian_store, tdd_id, "risks", {"risk": "Load.", "mitigation": "Cache."})
     # C2 details K1 too, so it is a party (a detail needs its component in `parties`); C1
     # provides it
@@ -211,7 +211,7 @@ async def test_a_never_ratified_child_gets_parent_changed_at_parent_ratify(
 ):
     await add(service, meridian_store, design.tdd, "components",
               {"label": "C4", "name": "Queue", "op": "add", "responsibility": "Does.",
-               "repo": "queue"})  # fmt: skip
+               "module": "Queue", "module_op": "new", "repo": "queue"})  # fmt: skip
     await ratify(service, meridian_store, design.tdd)
     fresh = (await service.start_child(design.tdd, operator(), "COMP-ACME-04")).id
     assert await state(meridian_store, fresh) == "draft"

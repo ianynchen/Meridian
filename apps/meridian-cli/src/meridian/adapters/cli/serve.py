@@ -162,7 +162,7 @@ async def prepare(
     )
     await systems.refresh_version()
     stack.push_async_callback(systems.aclose)  # LIFO: before the store closes
-    service.use_systems(systems.repo_names)
+    service.use_systems(systems.registered)
     await store.clear_ticket_runs()  # the guard of a run that a restart interrupted
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
