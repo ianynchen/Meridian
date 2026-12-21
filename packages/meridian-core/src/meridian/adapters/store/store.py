@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
@@ -36,6 +36,8 @@ from meridian.application.ports import (
     DocumentNotFound,
     DocumentRow,
     DocumentText,
+    DomainProposalRow,
+    DomainProposalState,
     EvidenceCheck,
     Json,
     LiveProposal,
@@ -2663,6 +2665,109 @@ class MeridianStore:
         async with self._tx() as conn:
             return (await conn.execute(self._q("DELETE FROM {s}.ticket_run"))).rowcount
 
+    # -- domain proposals (MERIDIAN-220) ------------------------------------
+
+    async def add_domain_proposal(
+        self, *, name: str, definition: str, reason: str, decision_id: UUID
+    ) -> DomainProposalRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.domain_proposal (id, name, definition, reason)"
+                    " VALUES (%s, %s, %s, %s)"
+                    " ON CONFLICT (lower(name)) WHERE state = 'open' DO NOTHING RETURNING id"
+                ),
+                (uuid4(), name, definition, reason),
+            )
+            made = await cur.fetchone()
+            if made is None:
+                cur = await conn.execute(
+                    self._q(
+                        "SELECT id FROM {s}.domain_proposal"
+                        " WHERE lower(name) = lower(%s) AND state = 'open'"
+                    ),
+                    (name,),
+                )
+                made = await _one(cur)
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.domain_proposal_decision (decision_id, proposal_id)"
+                    " VALUES (%s, %s) ON CONFLICT (decision_id) DO NOTHING"
+                ),
+                (decision_id, made["id"]),
+            )
+            cur = await conn.execute(
+                self._q(_DOMAIN_PROPOSAL_SELECT + " WHERE p.id = %s GROUP BY p.id"), (made["id"],)
+            )
+            return _domain_proposal(await _one(cur))
+
+    @cached_read
+    async def domain_proposals(
+        self, state: DomainProposalState | None = None
+    ) -> list[DomainProposalRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    _DOMAIN_PROPOSAL_SELECT + " WHERE (%s::text IS NULL OR p.state = %s)"
+                    " GROUP BY p.id ORDER BY p.created_at, p.id"
+                ),
+                (state, state),
+            )
+            return [_domain_proposal(r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def domain_proposal(self, proposal_id: UUID) -> DomainProposalRow | None:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(_DOMAIN_PROPOSAL_SELECT + " WHERE p.id = %s GROUP BY p.id"),
+                (proposal_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else _domain_proposal(found)
+
+    @cached_read
+    async def domain_proposals_of(
+        self, decision_ids: Sequence[UUID]
+    ) -> dict[UUID, DomainProposalRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    _DOMAIN_PROPOSAL_SELECT
+                    + " WHERE p.id IN (SELECT proposal_id FROM {s}.domain_proposal_decision"
+                    " WHERE decision_id = ANY(%s)) GROUP BY p.id"
+                ),
+                (list(decision_ids),),
+            )
+            rows = [_domain_proposal(r) for r in await cur.fetchall()]
+        wanted = set(decision_ids)
+        return {d: row for row in rows for d in row.decisions if d in wanted}
+
+    async def settle_domain_proposal(
+        self,
+        proposal_id: UUID,
+        *,
+        state: Literal["approved", "replaced"],
+        domain: str,
+        name: str,
+        definition: str,
+    ) -> DomainProposalRow | None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.domain_proposal SET state = %s, domain = %s, name = %s,"
+                    " definition = %s, settled_at = now() WHERE id = %s AND state = 'open'"
+                    " RETURNING id"
+                ),
+                (state, domain, name, definition, proposal_id),
+            )
+            if await cur.fetchone() is None:
+                return None
+            cur = await conn.execute(
+                self._q(_DOMAIN_PROPOSAL_SELECT + " WHERE p.id = %s GROUP BY p.id"),
+                (proposal_id,),
+            )
+            return _domain_proposal(await _one(cur))
+
 
 _TICKET_COLS = (
     "tdd_id, plan_id, work_order, target, dedupe_key, tracker_host, external_id, number, url,"
@@ -2683,3 +2788,15 @@ _SCAN_COLS = (
 )
 _DOC_FIELDS = ("id", "repo_id", "scan_id", "name", "size", "position", "module_id")
 _DOC_COLS = "id, repo_id, scan_id, name, octet_length(markdown) AS size, position, module_id"
+
+
+_DOMAIN_PROPOSAL_SELECT = (
+    "SELECT p.id, p.name, p.definition, p.reason, p.state, p.domain, p.created_at, p.settled_at,"
+    " COALESCE(array_agg(d.decision_id ORDER BY d.added_at, d.decision_id)"
+    " FILTER (WHERE d.decision_id IS NOT NULL), '{{}}') AS decisions"
+    " FROM {s}.domain_proposal p LEFT JOIN {s}.domain_proposal_decision d ON d.proposal_id = p.id"
+)
+
+
+def _domain_proposal(row: Mapping[str, Any]) -> DomainProposalRow:
+    return DomainProposalRow(**{**row, "decisions": tuple(row["decisions"])})

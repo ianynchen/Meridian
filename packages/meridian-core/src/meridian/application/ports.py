@@ -606,6 +606,57 @@ class Registered:
 Registry = Callable[[], Awaitable[Registered]]
 
 
+DomainProposalState = Literal["open", "approved", "replaced"]
+
+
+@dataclass(frozen=True)
+class DomainProposalRow:
+    id: UUID
+    name: str
+    definition: str
+    reason: str  # why no existing domain fits
+    state: DomainProposalState
+    domain: str | None  # the result: the approved name, or the existing domain chosen
+    decisions: tuple[UUID, ...]  # Binnacle short-term decision ids, oldest first
+    created_at: datetime
+    settled_at: datetime | None
+
+
+class DomainProposalStore(Protocol):
+    """Proposals for new decision domains. Each write is one transaction."""
+
+    async def add_domain_proposal(
+        self, *, name: str, definition: str, reason: str, decision_id: UUID
+    ) -> DomainProposalRow:
+        """Join the open proposal with the same name (any case; its definition and reason stay),
+        or open one. A decision that is there already is not added twice."""
+        ...
+
+    async def domain_proposals(
+        self, state: DomainProposalState | None = None
+    ) -> list[DomainProposalRow]: ...
+
+    async def domain_proposal(self, proposal_id: UUID) -> DomainProposalRow | None: ...
+
+    async def domain_proposals_of(
+        self, decision_ids: Sequence[UUID]
+    ) -> dict[UUID, DomainProposalRow]:
+        """Each decision that is in a proposal, with that proposal; others are absent."""
+        ...
+
+    async def settle_domain_proposal(
+        self,
+        proposal_id: UUID,
+        *,
+        state: Literal["approved", "replaced"],
+        domain: str,
+        name: str,
+        definition: str,
+    ) -> DomainProposalRow | None:
+        """Close an open proposal. None when it is not open (or not there)."""
+        ...
+
+
 class SystemStore(Protocol):
     """Systems, their repos, scans and scanned documents. Each write is one transaction."""
 
