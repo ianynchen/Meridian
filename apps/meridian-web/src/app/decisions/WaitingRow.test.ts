@@ -56,6 +56,12 @@ describe("WaitingRow", () => {
     expect(out).toContain("applies to api · replaces “Old rule”");
   });
 
+  it("says nothing yet when the proposal has no entry", () => {
+    expect(
+      html(w({ applies: [], relation: "new", part: null, target: null })),
+    ).toContain("applies to nothing yet · new");
+  });
+
   it("says so when there is no proposal; Review is off while busy", () => {
     expect(html(w(null))).toContain("no proposal");
     expect(html(w(null), true)).toContain("disabled");

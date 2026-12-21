@@ -43,6 +43,8 @@ const html = (over: Record<string, unknown> = {}) =>
       ],
       scopes: [api, worker],
       targets: [target],
+      targetsError: "",
+      onFirst: () => {},
       state,
       reason: "",
       busy: false,
@@ -96,9 +98,57 @@ describe("PromotionForm", () => {
   });
 
   it("turns Decline off while the reason is empty and shows an error", () => {
-    expect(html()).toMatch(/<button type="button" disabled=""[^>]*>Decline/);
+    expect(html()).toMatch(/<button type="submit" disabled=""[^>]*>Decline/);
     const out = html({ reason: "Not a decision", error: "Bad." });
     expect(out).not.toMatch(/disabled=""[^>]*>Decline/);
     expect(out).toContain('role="alert"');
+  });
+
+  it("keeps Decline in its own form: Enter in the reason cannot promote", () => {
+    const [promote, decline] = html().split("</form>");
+    expect(promote).toMatch(/<button type="submit"[^>]*>Promote/);
+    expect(promote).not.toContain("Reason for declining");
+    expect(decline).toContain("Reason for declining");
+    expect(decline).toMatch(/<button type="submit" disabled=""[^>]*>Decline/);
+    expect(html({ reason: "No" }).split("</form>")[1]).toMatch(
+      /<button type="submit"[^d>]*>Decline/,
+    );
+  });
+
+  it("shows the states of the targets", () => {
+    const rel = { ...state, relation: "replaces" as const };
+    expect(html({ state: rel, targets: null })).toContain(
+      "Reading the decisions…",
+    );
+    expect(html({ state: rel, targets: [] })).toContain(
+      "No decision to relate to.",
+    );
+    const bad = html({
+      state: rel,
+      targets: null,
+      targetsError: "The decisions could not be read.",
+    });
+    expect(bad).toContain('role="alert">The decisions could not be read.');
+    expect(bad).not.toContain("Reading the decisions…");
+  });
+
+  it("says what to do when there is no system or module, and names an empty side", () => {
+    const out = html({ scopes: [] });
+    expect(out).toContain("No systems or modules yet. Add one in");
+    expect(out).toContain('<a href="/systems">Systems</a>');
+    expect(
+      html({
+        scopes: [api],
+        state: { ...state, applies: [], relation: "replaces", target: "t1" },
+      }),
+    ).toContain("applies to nothing yet");
+  });
+
+  it("asks for the part while it is blank", () => {
+    const out = html({
+      state: { ...state, relation: "partially_replaces", target: "t1" },
+    });
+    expect(out).toContain("Name the part that is replaced.");
+    expect(out).toContain("The decision that it replaces in part");
   });
 });

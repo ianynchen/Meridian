@@ -24,6 +24,7 @@ type Box = {
   state: FormState;
   reason: string;
   targets: Target[] | null;
+  targetsError: string;
 };
 
 /** The view "Waits on you" of Decisions: each decision that an agent recorded and nobody
@@ -71,14 +72,10 @@ export default function DecisionsPage() {
   }, [box, busy]);
 
   // The first control of a form that has just opened takes the focus.
+  const first = useRef<HTMLElement | null>(null);
   const openId = box?.w.decision_id;
   useEffect(() => {
-    if (openId)
-      document
-        .querySelector<HTMLElement>(
-          `form[aria-labelledby="promote-${openId}-h"] input`,
-        )
-        ?.focus();
+    if (openId) first.current?.focus();
   }, [openId]);
 
   function close() {
@@ -91,16 +88,25 @@ export default function DecisionsPage() {
     if (!data) return;
     opener.current = from;
     setBoxError("");
-    setBox({ w, state: initial(w, data.domains), reason: "", targets: null });
+    setBox({
+      w,
+      state: initial(w, data.domains),
+      reason: "",
+      targets: null,
+      targetsError: "",
+    });
+    // a late failure must not land in another form
+    const fail = (text: string) =>
+      setBox((b) => (b?.w === w ? { ...b, targetsError: text } : b));
     createApi()
       .GET("/decisions/{decision_id}/targets", {
         params: { path: { decision_id: w.decision_id } },
       })
       .then(({ data: t, error }) => {
         if (t) setBox((b) => (b?.w === w ? { ...b, targets: t } : b));
-        else setBoxError(errorDetail(error));
+        else fail(errorDetail(error));
       })
-      .catch((e: unknown) => setBoxError(String(e)));
+      .catch((e: unknown) => fail(String(e)));
   }
 
   /** Run one write; when it is done the list is read again and the form closes. */
@@ -174,6 +180,10 @@ export default function DecisionsPage() {
                   domains={data.domains}
                   scopes={data.scopes}
                   targets={box.targets}
+                  targetsError={box.targetsError}
+                  onFirst={(el) => {
+                    first.current = el;
+                  }}
                   state={box.state}
                   reason={box.reason}
                   busy={busy}
@@ -181,7 +191,8 @@ export default function DecisionsPage() {
                   onChange={(state) => setBox({ ...box, state })}
                   onReason={(reason) => setBox({ ...box, reason })}
                   onPromote={() => {
-                    if (problem(box.state) || w.domain_open) return;
+                    if (problem(box.state, box.targets) || w.domain_open)
+                      return;
                     act(() =>
                       createApi().POST("/decisions/{decision_id}/promotion", {
                         ...path(w),

@@ -5,6 +5,7 @@ import type { components } from "./generated/api";
 
 type Waiting = components["schemas"]["WaitingOut"];
 type ScopeEntry = components["schemas"]["ScopeEntryOut"];
+type Target = components["schemas"]["RelationTargetOut"];
 type PromotionIn = components["schemas"]["PromotionIn"];
 
 export type RelationKind = PromotionIn["relation"];
@@ -33,10 +34,17 @@ export function initial(w: Waiting, domains: Domain[]): FormState {
   };
 }
 
-/** The text that stops Promote, or null. */
-export function problem(s: FormState): string | null {
+/** "applies to api, worker", or "applies to nothing yet". */
+export const appliesTo = (list: { name: string }[]): string =>
+  list.length === 0
+    ? "applies to nothing yet"
+    : `applies to ${list.map((x) => x.name).join(", ")}`;
+
+/** The text that stops Promote, or null. A relation needs a target that is in `targets`
+ * (null: not loaded yet). */
+export function problem(s: FormState, targets: Target[] | null): string | null {
   if (s.applies.length === 0) return "Select at least one system or module.";
-  if (s.relation !== "new" && !s.target)
+  if (s.relation !== "new" && !targets?.some((t) => t.decision_id === s.target))
     return "Select the decision that this one relates to.";
   if (s.relation === "partially_replaces" && s.part.trim() === "")
     return "Name the part that is replaced.";

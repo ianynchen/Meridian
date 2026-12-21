@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Domain } from "./domains";
 import type { components } from "./generated/api";
-import { body, initial, problem } from "./promotion";
+import { appliesTo, body, initial, problem } from "./promotion";
 
 type W = components["schemas"]["WaitingOut"];
 type Scope = components["schemas"]["ScopeEntryOut"];
@@ -66,7 +66,38 @@ describe("initial", () => {
   });
 });
 
+const ok0 = {
+  applies: ["s1"],
+  domain: "web",
+  relation: "new" as const,
+  target: null,
+  part: "",
+};
+const t1 = {
+  decision_id: "t1",
+  outcome: "x",
+  scenario: "",
+  domain: "web",
+  applies: [],
+};
+
+describe("appliesTo", () => {
+  it("lists the names, or says nothing yet", () => {
+    expect(appliesTo([api, worker])).toBe("applies to api, worker");
+    expect(appliesTo([])).toBe("applies to nothing yet");
+  });
+});
+
 describe("problem", () => {
+  it("stops a relation while the targets are not loaded or the target is not in them", () => {
+    const rel = { ...ok0, relation: "replaces" as const, target: "t1" };
+    const text = "Select the decision that this one relates to.";
+    expect(problem(rel, null)).toBe(text);
+    expect(problem(rel, [])).toBe(text);
+    expect(problem(rel, [t1])).toBeNull();
+    expect(problem({ ...rel, relation: "new" }, null)).toBeNull();
+  });
+
   const ok = {
     applies: ["s1"],
     domain: "web",
@@ -75,23 +106,28 @@ describe("problem", () => {
     part: "",
   };
   it("is null for a complete state", () => {
-    expect(problem(ok)).toBeNull();
-    expect(problem({ ...ok, relation: "replaces", target: "t1" })).toBeNull();
+    expect(problem(ok, null)).toBeNull();
+    expect(
+      problem({ ...ok, relation: "replaces", target: "t1" }, [t1]),
+    ).toBeNull();
   });
   it("names the first thing that is missing", () => {
-    expect(problem({ ...ok, applies: [] })).toBe(
+    expect(problem({ ...ok, applies: [] }, null)).toBe(
       "Select at least one system or module.",
     );
-    expect(problem({ ...ok, relation: "supplements" })).toBe(
+    expect(problem({ ...ok, relation: "supplements" }, [t1])).toBe(
       "Select the decision that this one relates to.",
     );
     expect(
-      problem({
-        ...ok,
-        relation: "partially_replaces",
-        target: "t1",
-        part: " ",
-      }),
+      problem(
+        {
+          ...ok,
+          relation: "partially_replaces",
+          target: "t1",
+          part: " ",
+        },
+        [t1],
+      ),
     ).toBe("Name the part that is replaced.");
   });
 });
