@@ -44,7 +44,7 @@ class DocumentScopes:
 
     async def _scope(self, design: Ratified, only: str | None) -> DocumentScope | None:
         place = design.place
-        found = await self._systems.modules_of(place, design.ratification_id)
+        found = await self._systems.modules_of(place)
         modules: dict[UUID, ModuleRow] = {}
         for component, row in found.items():
             if only is None or component == only:

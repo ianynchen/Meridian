@@ -92,9 +92,7 @@ class PlannedMixin:
                 components.append(replace(c, repo=names[m.repo_id], repo_op="existing", why=None))
         return replace(place, components=components)
 
-    async def modules_of(
-        self, place: Placement, ratification_id: UUID | None
-    ) -> dict[str, ModuleRow]:
+    async def modules_of(self, place: Placement) -> dict[str, ModuleRow]:
         """Component id -> its module row, for each component whose module name resolves: the
         registered rows by name, and the proposed plan rows. It does not need the Systems entries
         to be made; `with_repos` checks that."""
