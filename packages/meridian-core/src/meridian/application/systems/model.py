@@ -93,16 +93,20 @@ def check_module_path(path: str) -> str:
 
 
 def systems_text(
-    systems: Sequence[tuple[str, Sequence[str]]], repos: Sequence[tuple[str, str]]
+    systems: Sequence[tuple[str, Sequence[str]]],
+    repos: Sequence[tuple[str, str]],
+    unplaced: Sequence[str] = (),
 ) -> str:
     """The Systems list that a run on a TDD gets (MERIDIAN-144, MERIDIAN-219): each system with
-    its member texts, then each repo as `<name> (<url>)`."""
-    if not systems and not repos:
+    its member texts, the member texts that are in no system, then each repo as `<name> (<url>)`."""
+    if not systems and not repos and not unplaced:
         return "No systems in Meridian yet: propose a system name and new repos"
     lines = ["Systems:"]
     lines += [f"{name}: " + (", ".join(members) or "no modules") for name, members in systems]
     if not systems:
         lines.append("No systems in Meridian yet: propose a system name")
+    if unplaced:
+        lines.append("In no system: " + ", ".join(unplaced))
     lines.append("Repos:")
     lines += [f"{name} ({url})" for name, url in repos]
     return "\n".join(lines)

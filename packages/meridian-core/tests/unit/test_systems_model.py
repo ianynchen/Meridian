@@ -360,3 +360,21 @@ def test_a_scan_leaves_a_plan_row_alone():
     changes = merge_modules([plan], [scanned(".")])
     assert changes.insert == (scanned("."),)
     assert changes.update == () and changes.delete == () and changes.proposed_system_id is None
+
+
+def test_systems_text_marks_planned_and_lists_modules_in_no_system() -> None:
+    assert systems_text(
+        [
+            ("Portolan", ["Binnacle (service, repo binnacle)"]),
+            ("Shop (planned)", ["Checkout (planned, new repo shop)", "Cart (planned, repo cart)"]),
+        ],
+        [("binnacle", "https://github.com/acme/binnacle")],
+        ["Orphan (library, repo binnacle)", "Later (planned, new repo later)"],
+    ) == (
+        "Systems:\n"
+        "Portolan: Binnacle (service, repo binnacle)\n"
+        "Shop (planned): Checkout (planned, new repo shop), Cart (planned, repo cart)\n"
+        "In no system: Orphan (library, repo binnacle), Later (planned, new repo later)\n"
+        "Repos:\n"
+        "binnacle (https://github.com/acme/binnacle)"
+    )

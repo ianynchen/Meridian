@@ -73,3 +73,27 @@ def test_module_name_and_path() -> None:
     for bad in ("/apps", "..", "../x", "apps/../../x", "a\nb"):
         with pytest.raises(ValueError, match="^A path stays inside the repo$"):
             check_module_path(bad)
+
+
+PLAN = replace(ROW, repo_id=None, key=None, path="", planned_by=uuid4(), seen_at=None)
+
+
+def test_the_tag_of_a_plan_row() -> None:
+    assert module_tag(PLAN) == Tag(
+        "you", "confirm the planned module", "A ratified TDD designs it."
+    )
+
+
+def test_the_tag_and_acts_of_a_planned_module() -> None:
+    planned = replace(PLAN, state="planned", kind=None, kind_source=None, scan_kind=None)
+    assert module_tag(planned) == Tag(
+        "none", "planned", "No code yet. After a scan finds its code, link the two."
+    )
+    assert kind_why(planned) == "not known: scan the repo, or set it"
+    assert module_acts(replace(planned, repo_id=uuid4())) == ("edit", "link", "retire")
+
+
+def test_a_plan_row_with_no_repo_has_the_act_give_repo() -> None:
+    assert module_acts(PLAN) == ("give_repo", "edit", "confirm", "ignore")
+    assert module_acts(replace(PLAN, state="planned")) == ("give_repo", "edit", "retire")
+    assert module_acts(replace(PLAN, repo_id=uuid4())) == ("edit", "confirm", "ignore")

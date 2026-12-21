@@ -19,15 +19,17 @@ from meridian.application.systems.model import (
     check_module_kind,
     check_module_name,
     check_module_path,
+    is_plan,
 )
 from meridian.application.systems.repos import Tag, plural
 
-Act = Literal["edit", "confirm", "ignore", "link", "retire"]
+Act = Literal["give_repo", "edit", "confirm", "ignore", "link", "retire"]
 
 _ACTS: dict[str, tuple[Act, ...]] = {
     "proposed": ("edit", "confirm", "ignore"),
     "confirmed": ("edit", "retire"),
     "not_found": ("link", "retire"),
+    "planned": ("edit", "link", "retire"),
 }
 
 
@@ -43,7 +45,7 @@ class ModuleView:
 
 @dataclass(frozen=True)
 class RepoModules:
-    repo: RepoRow
+    repo: RepoRow | None  # None: the group of the plan rows that have no repo
     last_ok: ScanRow | None
     modules: tuple[ModuleView, ...]  # no "ignored" and no "retired" module
 
@@ -64,7 +66,11 @@ def kind_why(module: ModuleRow) -> str:
 
 
 def module_tag(module: ModuleRow) -> Tag:
+    if module.state == "planned":
+        return Tag("none", "planned", "No code yet. After a scan finds its code, link the two.")
     if module.state == "proposed":
+        if is_plan(module):
+            return Tag("you", "confirm the planned module", "A ratified TDD designs it.")
         if module.key is None:  # 0048's module of a repo with no scan
             return Tag("you", "confirm the module", "Its repo was never scanned.")
         if module.seen_at is None:  # a row of 0048
@@ -79,7 +85,10 @@ def module_tag(module: ModuleRow) -> Tag:
 
 
 def module_acts(module: ModuleRow) -> tuple[Act, ...]:
-    return _ACTS.get(module.state, ())
+    acts = _ACTS.get(module.state, ())
+    if module.repo_id is None and is_plan(module):  # a person gives it a repo; no scan to link
+        return ("give_repo", *(a for a in acts if a != "link"))
+    return acts
 
 
 def _taken(name: object) -> NameTaken:
@@ -96,10 +105,17 @@ class ModulesMixin:
         shown = [m for m in await self._store.modules(ids) if m.state in _ACTS]
         systems = await self._store.systems_of_modules([m.id for m in shown])
         noted = {s.id: s for s in await self._store.systems()}
+        by_repo: list[tuple[RepoRow | None, ScanRow | None, list[ModuleRow]]] = [
+            (repo, last[repo.id][0], [m for m in shown if m.repo_id == repo.id]) for repo in repos
+        ]
+        plans = [m for m in await self._store.plan_rows() if m.state in _ACTS]
+        if plans:
+            by_repo.append((None, None, plans))
+            systems |= await self._store.systems_of_modules([m.id for m in plans])
         return tuple(
             RepoModules(
                 repo,
-                last[repo.id][0],
+                last_ok,
                 tuple(
                     ModuleView(
                         m,
@@ -109,11 +125,10 @@ class ModulesMixin:
                         module_acts(m),
                         noted.get(m.proposed_system_id) if m.proposed_system_id else None,
                     )
-                    for m in shown
-                    if m.repo_id == repo.id
+                    for m in rows
                 ),
             )
-            for repo in repos
+            for repo, last_ok, rows in by_repo
         )
 
     async def confirm_module(self, module_id: UUID, name: str | None = None) -> ModuleRow:

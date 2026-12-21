@@ -760,7 +760,7 @@ class ReposOut(BaseModel):
 
 class ModuleOut(BaseModel):
     id: UUID
-    repo_id: UUID
+    repo_id: UUID | None  # None: a planned module with no repo
     name: str
     key: str | None
     path: str
@@ -768,7 +768,7 @@ class ModuleOut(BaseModel):
     kind_source: Literal["scan", "person"] | None
     scan_kind: Literal["service", "library"] | None
     inbound: dict[str, int] | None
-    state: Literal["proposed", "confirmed", "not_found", "retired", "ignored"]
+    state: Literal["proposed", "confirmed", "not_found", "retired", "ignored", "planned"]
 
 
 class NamedOut(BaseModel):
@@ -785,12 +785,12 @@ class ModuleViewOut(BaseModel):
     kind_why: str
     tag: TagOut
     systems: list[NamedOut]
-    acts: list[Literal["edit", "confirm", "ignore", "link", "retire"]]
+    acts: list[Literal["give_repo", "edit", "confirm", "ignore", "link", "retire"]]
     proposed_system: NamedOut | None  # the system a confirm puts it into
 
 
 class RepoModulesOut(BaseModel):
-    repo: RepoLinkOut
+    repo: RepoLinkOut | None
     scanned_at: datetime | None  # the last good scan
     commit: str | None
     modules: list[ModuleViewOut]
@@ -798,7 +798,7 @@ class RepoModulesOut(BaseModel):
 
 class MemberOut(BaseModel):
     module: ModuleOut
-    repo: NamedOut
+    repo: NamedOut | None
     also_in: list[NamedOut]
 
 
@@ -811,6 +811,7 @@ class SystemOverviewOut(BaseModel):
     system: SystemOut
     members: list[MemberOut]
     tags: list[TagOut]
+    planned_modules: list[str] = []
 
 
 class SystemDetailOut(BaseModel):

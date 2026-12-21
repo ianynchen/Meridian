@@ -2348,7 +2348,14 @@
             "$ref": "#/components/schemas/ModuleOut"
           },
           "repo": {
-            "$ref": "#/components/schemas/NamedOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2541,9 +2548,16 @@
             "type": "string"
           },
           "repo_id": {
-            "format": "uuid",
-            "title": "Repo Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Id"
           },
           "scan_kind": {
             "anyOf": [
@@ -2566,7 +2580,8 @@
               "confirmed",
               "not_found",
               "retired",
-              "ignored"
+              "ignored",
+              "planned"
             ],
             "title": "State",
             "type": "string"
@@ -2592,6 +2607,7 @@
           "acts": {
             "items": {
               "enum": [
+                "give_repo",
                 "edit",
                 "confirm",
                 "ignore",
@@ -3711,7 +3727,14 @@
             "type": "array"
           },
           "repo": {
-            "$ref": "#/components/schemas/RepoLinkOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoLinkOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "scanned_at": {
             "anyOf": [
@@ -5172,6 +5195,14 @@
               "$ref": "#/components/schemas/MemberOut"
             },
             "title": "Members",
+            "type": "array"
+          },
+          "planned_modules": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Planned Modules",
             "type": "array"
           },
           "system": {

@@ -8,7 +8,7 @@ import pytest
 from meridian.adapters.store import MeridianStore
 from meridian.application.docmodel.placement import Component, Placement
 from meridian.application.ports import ScannedModule
-from meridian.application.systems.service import SystemsService
+from meridian.application.systems.service import SystemsService, Tag
 
 RAT, DOC = uuid4(), uuid4()
 
@@ -136,3 +136,56 @@ async def test_with_repos_with_no_ratification(service: SystemsService) -> None:
 async def test_confirm_a_system_that_does_not_exist(service: SystemsService) -> None:
     with pytest.raises(LookupError):
         await service.confirm_system(uuid4())
+
+
+def place_two() -> Placement:
+    return Placement("Shop", "new", [
+        Component("C1", "Cart", "Checkout", "new", "shop", "new"),
+        Component("C2", "Cat", "Catalog", "new", "shop", "new"),
+    ], modules_form=True)  # fmt: skip
+
+
+async def test_modules_view_ends_with_the_group_with_no_repo(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    assert [g.repo for g in await service.modules_view()] == [repo]  # no group with no plan row
+    await service.plan(RAT, DOC, place_two())
+    *_, last = await service.modules_view()
+    assert (last.repo, last.last_ok) == (None, None)
+    assert sorted(v.module.name for v in last.modules) == ["Catalog", "Checkout"]
+    [shop] = await meridian_store.systems()
+    view = last.modules[0]
+    assert view.proposed_system == shop
+    assert view.acts == ("give_repo", "edit", "confirm", "ignore")
+    assert view.tag.text == "confirm the planned module"
+
+
+async def test_overview_of_a_planned_system(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    await service.plan(RAT, DOC, place_two())
+    [overview] = await service.systems_overview()
+    assert overview.tags[0] == Tag("you", "confirm the planned system")
+    assert overview.planned_modules == ("Catalog", "Checkout")
+
+
+async def test_systems_text_marks_planned_and_lists_modules_in_no_system(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    await service.plan(RAT, DOC, place_two())
+    repo = await meridian_store.add_repo("git@h:o/shop.git", "main", None, "shop")
+    [shop] = await meridian_store.systems()
+    rows = {m.name: m for m in await meridian_store.plan_rows()}
+    await service.give_repo(rows["Checkout"].id, repo.id)
+    checkout = await service.confirm_module(rows["Checkout"].id)
+    catalog = await service.confirm_module(rows["Catalog"].id)
+    assert (checkout.state, catalog.state) == ("planned", "planned")
+    await service.remove_module(shop.id, catalog.id)  # a confirm put both into Shop
+    assert await service.systems_text() == (
+        "Systems:\n"
+        "Shop (planned): Checkout (planned, repo shop)\n"
+        "In no system: Catalog (planned, new repo shop)\n"
+        "Repos:\n"
+        "shop (git@h:o/shop.git)"
+    )
