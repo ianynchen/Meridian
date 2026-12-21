@@ -8,9 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Planned systems and modules (MERIDIAN-229). A TDD names the system of its design (`system`,
   `system_op`: `existing` or `new`) and, for each component, its module (`module`, `module_op`).
   This is declaration v29; a document keeps the version that it was written with. Ratify refuses
-  an `existing` name that Systems does not have. A new name becomes a planned system or a planned
-  module at ratification. A planned system waits for the person's confirm; a planned module has no
-  repo until the person gives it one, and a repo name is never matched silently. A scan joins a
+  an `existing` name that Systems does not have. At ratification a new name becomes a planned system, or a module
+  in the state `proposed` that becomes `planned` when the person confirms it. A planned system
+  waits for the person's confirm; a module whose repo is new has no repo until the person gives
+  it one, and a repo name is never matched silently. A scan joins a
   planned module with its code only in a repo that is one module; in another repo the person links
   them. The placement step makes the planned entries after the ratification: state A (ratified,
   Systems has no record) repeats until state B (Systems has the record), and the page of the TDD
