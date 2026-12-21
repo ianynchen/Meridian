@@ -4966,6 +4966,10 @@
       },
       "ScopeEntryOut": {
         "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4987,7 +4991,8 @@
         "required": [
           "id",
           "kind",
-          "name"
+          "name",
+          "confirmed"
         ],
         "title": "ScopeEntryOut",
         "type": "object"

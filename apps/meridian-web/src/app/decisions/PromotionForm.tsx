@@ -72,7 +72,11 @@ export function PromotionForm({
   const stop = problem(state, targets);
   const relation = RELATIONS.find((r) => r.value === state.relation);
   const target = targets?.find((t) => t.decision_id === state.target);
-  const mine = scopes.filter((s) => state.applies.includes(s.id));
+  const unconfirmed = (w.proposal?.applies ?? []).filter((a) => !a.confirmed);
+  const mine = [
+    ...scopes.filter((s) => state.applies.includes(s.id)),
+    ...unconfirmed,
+  ];
   const set = (patch: Partial<FormState>) => onChange({ ...state, ...patch });
   return (
     <>
@@ -91,12 +95,13 @@ export function PromotionForm({
               Applies to
             </span>
             <div>
-              {scopes.length === 0 ? (
+              {scopes.length === 0 && (
                 <p className="sys-meta">
                   No systems or modules yet. Add one in{" "}
                   <Link href="/systems">Systems</Link>.
                 </p>
-              ) : (
+              )}
+              {(scopes.length > 0 || unconfirmed.length > 0) && (
                 <fieldset className="opts" aria-labelledby={`${id}-applies`}>
                   {scopes.map((s, i) => (
                     <label key={s.id}>
@@ -115,7 +120,20 @@ export function PromotionForm({
                       {s.name} <span className="sys-meta">{s.kind}</span>
                     </label>
                   ))}
+                  {unconfirmed.map((s) => (
+                    <label key={s.id}>
+                      <input type="checkbox" disabled checked={false} />{" "}
+                      {s.name} <span className="sys-meta">{s.kind}</span>
+                    </label>
+                  ))}
                 </fieldset>
+              )}
+              {unconfirmed.length > 0 && (
+                <p className="hint">
+                  Proposed, but not confirmed yet. Confirm it in{" "}
+                  <Link href="/systems/modules">Systems, Modules</Link>; then
+                  select it here.
+                </p>
               )}
             </div>
           </div>

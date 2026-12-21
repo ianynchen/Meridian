@@ -122,6 +122,18 @@ class PlannedMixin:
             (m for m in found if m.state in _NAMED), key=lambda m: m.name
         )
 
+    async def unconfirmed_modules(self) -> list[ModuleRow]:
+        """The plan modules in state `proposed`, by name: the rows that `_resolved` accepts
+        beside the registered ones. As there, a registered module of the same name wins, so such
+        a row is not returned."""
+        repos = await self._store.repos()
+        found = [*await self._store.modules([r.id for r in repos]), *await self._store.plan_rows()]
+        held = {m.name for m in found if m.state in _NAMED}
+        return sorted(
+            (m for m in found if is_plan(m) and m.state == "proposed" and m.name not in held),
+            key=lambda m: m.name,
+        )
+
     async def registered(self) -> Registered:
         """All system names (planned ones too), the names of the confirmed, planned and not
         found modules (with or without a repo), and all repo names."""

@@ -70,7 +70,7 @@ class WaitingDecisions:
         rows = await self._proposals.decision_proposals_of(ids)
         domains = await self._domains.targets(ids)
         views = {r.proposal for r in rows.values()}
-        catalog = {e.id: e for e in await self._catalog.all()}
+        catalog = {e.id: e for e in await self._catalog.with_unconfirmed()}
         named = await self._binnacle.get_many([p.target for p in views if p.target is not None])
         targets = {t.decision_id: t for t in _relation_targets(named, catalog)}
         out: list[WaitingDecision] = []

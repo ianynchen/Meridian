@@ -11,8 +11,19 @@ const domains: Domain[] = [
   { name: "software", definition: "", active: true, decisions: 0 },
   { name: "web", definition: "", active: true, decisions: 0 },
 ];
-const api: Scope = { id: "s1", kind: "system", name: "api" };
-const worker: Scope = { id: "m1", kind: "module", name: "worker" };
+const api: Scope = { id: "s1", kind: "system", name: "api", confirmed: true };
+const worker: Scope = {
+  id: "m1",
+  kind: "module",
+  name: "worker",
+  confirmed: true,
+};
+const store: Scope = {
+  id: "m2",
+  kind: "module",
+  name: "Store",
+  confirmed: false,
+};
 const w = (over: Partial<W> = {}): W => ({
   decision_id: "d1",
   item: "D-1",
@@ -55,6 +66,21 @@ describe("initial", () => {
     });
   });
 
+  it("leaves an unconfirmed module out of the checked ids", () => {
+    const s = initial(
+      w({
+        proposal: {
+          applies: [api, store],
+          relation: "new",
+          part: null,
+          target: null,
+        },
+      }),
+      domains,
+    );
+    expect(s.applies).toEqual(["s1"]);
+  });
+
   it("checks nothing and is new without a proposal; an inactive domain gives way", () => {
     expect(initial(w({ domain: "auth" }), domains)).toEqual({
       applies: [],
@@ -85,6 +111,12 @@ describe("appliesTo", () => {
   it("lists the names, or says nothing yet", () => {
     expect(appliesTo([api, worker])).toBe("applies to api, worker");
     expect(appliesTo([])).toBe("applies to nothing yet");
+  });
+
+  it("says that an unconfirmed module waits for confirmation in Systems", () => {
+    expect(appliesTo([api, store])).toBe(
+      "applies to api, Store (waits for confirmation in Systems)",
+    );
   });
 });
 

@@ -27,6 +27,7 @@ from test_domains import GOOD, NEW
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.identity import operator
+from meridian.application.ports import PlannedModule, ScopeProposal
 from meridian.application.systems.service import SystemsService
 
 
@@ -86,8 +87,8 @@ async def test_the_four_routes(
 
     scopes = (await client.get("/decisions/scopes")).json()
     assert scopes == [
-        {"id": scope["system"], "kind": "system", "name": "Shop"},
-        {"id": scope["module"], "kind": "module", "name": "Api"},
+        {"id": scope["system"], "kind": "system", "name": "Shop", "confirmed": True},
+        {"id": scope["module"], "kind": "module", "name": "Api", "confirmed": True},
     ]
     targets = (await client.get(f"/decisions/{first['decision_id']}/targets")).json()
     assert [t["decision_id"] for t in targets] == [str(old)]
@@ -212,3 +213,35 @@ async def test_no_service_is_503(deps: AppDeps) -> None:
         assert (await http.get(f"/decisions/{uuid4()}/targets")).status_code == 503
         body = {"systems": [], "modules": [], "domain": "architecture"}
         assert (await http.post(f"/decisions/{uuid4()}/promotion", json=body)).status_code == 503
+
+
+async def test_an_unconfirmed_module_shows_as_such_and_its_promotion_is_422(
+    client: httpx.AsyncClient,
+    engine: FakeEngine,
+    deps: AppDeps,
+    meridian_store: MeridianStore,
+    scope: dict[str, str],
+) -> None:
+    tdd_id, _ = await ratified_tdd(client, engine, deps)
+    await settle(deps)
+    await meridian_store.record_plan(
+        uuid4(), UUID(tdd_id), None, "Shop", (PlannedModule("Web", None, "web"),)
+    )
+    web = next(m for m in await meridian_store.plan_rows() if m.name == "Web")
+    first = next(w for w in await waiting(client, tdd_id) if w["item"] == CHOSEN)
+    did = UUID(first["decision_id"])
+    await meridian_store.put_decision_proposal(
+        did, ScopeProposal(systems=(), modules=(UUID(scope["module"]), web.id))
+    )
+    shown = next(w for w in await waiting(client, tdd_id) if w["item"] == CHOSEN)
+    assert [(e["name"], e["confirmed"]) for e in shown["proposal"]["applies"]] == [
+        ("Api", True),
+        ("Web", False),
+    ]
+    refused = await client.post(
+        f"/decisions/{did}/promotion",
+        json=promotion(scope, systems=[], modules=[str(web.id)]),
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == "Confirm Web in Systems first."
+    assert len(await waiting(client, tdd_id)) == 2

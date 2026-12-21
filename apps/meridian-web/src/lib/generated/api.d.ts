@@ -3046,6 +3046,8 @@ export interface components {
         };
         /** ScopeEntryOut */
         ScopeEntryOut: {
+            /** Confirmed */
+            confirmed: boolean;
             /**
              * Id
              * Format: uuid

@@ -12,6 +12,7 @@ class ScopeEntry:
     id: UUID
     kind: Literal["system", "module"]
     name: str
+    confirmed: bool = True  # False: a module that an agent proposed, not confirmed in Systems
 
 
 @dataclass(frozen=True)

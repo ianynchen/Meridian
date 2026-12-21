@@ -24,7 +24,7 @@ export function initial(w: Waiting, domains: Domain[]): FormState {
   const active = domains.filter((d) => d.active);
   const p = w.proposal;
   return {
-    applies: p ? p.applies.map((a) => a.id) : [],
+    applies: p ? p.applies.filter((a) => a.confirmed).map((a) => a.id) : [],
     domain: active.some((d) => d.name === w.domain)
       ? w.domain
       : (active[0]?.name ?? ""),
@@ -34,11 +34,20 @@ export function initial(w: Waiting, domains: Domain[]): FormState {
   };
 }
 
-/** "applies to api, worker", or "applies to nothing yet". */
-export const appliesTo = (list: { name: string }[]): string =>
+/** "applies to api, worker", or "applies to nothing yet"; a module that no person has
+ * confirmed says so. */
+export const appliesTo = (
+  list: { name: string; confirmed: boolean }[],
+): string =>
   list.length === 0
     ? "applies to nothing yet"
-    : `applies to ${list.map((x) => x.name).join(", ")}`;
+    : `applies to ${list
+        .map(
+          (x) =>
+            x.name +
+            (x.confirmed ? "" : " (waits for confirmation in Systems)"),
+        )
+        .join(", ")}`;
 
 /** The text that stops Promote, or null. A relation needs a target that is in `targets`
  * (null: not loaded yet). */
