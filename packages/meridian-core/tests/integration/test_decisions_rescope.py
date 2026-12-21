@@ -1,0 +1,111 @@
+"""The change of what a promoted decision applies to: one Binnacle call (MERIDIAN-232)."""
+
+# ruff: noqa: F811 (a test names the fixture that it imports)
+
+from typing import Any, cast
+from uuid import UUID, uuid4
+
+import pytest
+from binnacle_core import Binnacle, NewDecision, Ref
+from test_decisions_promotion import Spy
+from test_decisions_waiting import World, planned_web, world  # noqa: F401 (fixture)
+from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
+from test_low_level_state import design, service  # noqa: F401 (fixtures)
+
+from meridian.application.decisions.model import BadPromotion, NotInForce
+from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.identity import operator
+
+
+def changer(world: World, binnacle: object | None = None) -> ScopeChanger:
+    return ScopeChanger(cast(Binnacle, binnacle or world.store), world.catalog)
+
+
+async def evidenced(world: World) -> UUID:
+    """A long-term decision on `api` with a document reference and a system subject."""
+    made = await world.store.record_long_term(
+        NewDecision(
+            domain="architecture",
+            scenario="s",
+            outcome="o",
+            reasoning="r",
+            source="t",
+            refs=[
+                Ref(role="evidence", kind="meridian-document", identifier=str(uuid4())),
+                Ref(role="subject", kind="module", identifier=str(world.api.id)),
+            ],
+        ),
+        operator(),
+    )
+    return made.decision_id
+
+
+async def got(world: World, did: UUID) -> Any:
+    return (await world.store.get_many([did]))[0]
+
+
+async def test_change_makes_a_new_decision_that_replaces_the_old_one(world: World) -> None:
+    old_id = await evidenced(world)
+    old = await got(world, old_id)
+    new_id = await changer(world).change(old_id, (), (world.store_module.id,), operator())
+    new = await got(world, new_id)
+    assert new_id != old_id
+    assert (new.tier, new.status) == ("long_term", "current")
+    assert (new.outcome, new.scenario, new.reasoning, new.domain) == (
+        old.outcome,
+        old.scenario,
+        old.reasoning,
+        old.domain,
+    )
+    subjects = {(r.kind, r.identifier) for r in new.refs if r.role == "subject"}
+    assert subjects == {("module", str(world.store_module.id))}
+    assert [r for r in new.refs if r.role != "subject"] == [
+        r for r in old.refs if r.role != "subject"
+    ]
+    assert (await got(world, old_id)).status == "superseded"
+    assert [d.decision_id for d in (await world.store.history(new_id)).predecessors] == [old_id]
+
+
+async def test_change_is_one_binnacle_call(world: World) -> None:
+    old_id = await evidenced(world)
+    spy = Spy(world.store)
+    await changer(world, spy).change(old_id, (world.shop.id,), (), operator())
+    writes = [c for c in spy.calls if c not in {"get_many", "history", "queue", "relevant"}]
+    assert writes == ["record_long_term"]
+
+
+async def test_the_same_scope_is_refused(world: World) -> None:
+    old_id = await evidenced(world)
+    with pytest.raises(BadPromotion, match="The decision applies to this now."):
+        await changer(world).change(old_id, (), (world.api.id,), operator())
+    assert (await got(world, old_id)).status == "current"
+    assert [r.decision_id for r in (await world.store.history(old_id)).successors] == []
+
+
+@pytest.mark.parametrize("sys_ids,mod_ids", [((), ()), ((uuid4(),), ()), ((), (uuid4(),))])
+async def test_nothing_or_an_unregistered_id_is_refused(
+    world: World, sys_ids: tuple[UUID, ...], mod_ids: tuple[UUID, ...]
+) -> None:
+    old_id = await evidenced(world)
+    with pytest.raises(BadPromotion):
+        await changer(world).change(old_id, sys_ids, mod_ids, operator())
+    assert (await got(world, old_id)).status == "current"
+
+
+async def test_a_replaced_decision_is_refused(world: World) -> None:
+    old_id = await evidenced(world)
+    await changer(world).change(old_id, (world.shop.id,), (), operator())
+    with pytest.raises(NotInForce):
+        await changer(world).change(old_id, (), (world.store_module.id,), operator())
+    assert len((await world.store.history(old_id)).successors) == 1
+
+
+async def test_a_waiting_decision_is_refused(world: World) -> None:
+    waiting = await world.record(1, None)
+    with pytest.raises(NotInForce):
+        await changer(world).change(waiting, (world.shop.id,), (), operator())
+
+
+async def test_unknown_id(world: World) -> None:
+    with pytest.raises(LookupError):
+        await changer(world).change(uuid4(), (world.shop.id,), (), operator())

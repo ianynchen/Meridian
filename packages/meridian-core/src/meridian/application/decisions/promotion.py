@@ -54,17 +54,7 @@ class Promoter:
         return (await self._binnacle.promote_refined([decision_id], refined, actor)).decision_id
 
     async def _check(self, p: Promotion) -> None:
-        if not p.systems and not p.modules:
-            raise BadPromotion("Select at least one system or module.")
-        known = await self._catalog.entries([*p.systems, *p.modules])
-        if any(i not in known or known[i].kind != "system" for i in p.systems) or any(
-            i not in known or known[i].kind != "module" for i in p.modules
-        ):
-            raise BadPromotion("A selected system or module is not registered.")
-        if unconfirmed := next(
-            (known[i] for i in (*p.systems, *p.modules) if not known[i].confirmed), None
-        ):
-            raise BadPromotion(f"Confirm {unconfirmed.name} in Systems first.")
+        await self._catalog.require(p.systems, p.modules)
         if p.relation != "new" and p.target is None:
             raise BadPromotion("Name the decision that this one replaces or supplements.")
         if p.relation == "new" and p.target is not None:

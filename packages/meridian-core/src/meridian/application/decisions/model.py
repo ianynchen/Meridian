@@ -63,6 +63,10 @@ class BadPromotion(ValueError):
     """The person's choice cannot be promoted; `str(e)` says why."""
 
 
+class NotInForce(Exception):
+    """The decision is not a promoted decision in force."""
+
+
 RelationName = Literal[
     "replaces",
     "replaced_by",
