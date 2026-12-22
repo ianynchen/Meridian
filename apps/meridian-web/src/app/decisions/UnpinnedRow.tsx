@@ -4,13 +4,14 @@ import { hasProposal, proposalLine } from "../../lib/unpinned";
 
 /** One decision that names no system or module: its text, its source, the proposal, and the
  * buttons of its kind (Approve and Change with a proposal that names something; Choose
- * without). A form goes in `children`, under the row; a refusal shows at the row. */
+ * without) and Discard. A form goes in `children`, under the row; a refusal shows at the row. */
 export function UnpinnedRow({
   r,
   busy,
   error,
   onApprove,
   onOpen,
+  onDiscard,
   children,
 }: {
   r: Row;
@@ -18,6 +19,7 @@ export function UnpinnedRow({
   error: string;
   onApprove: () => void;
   onOpen: (from: HTMLElement) => void;
+  onDiscard: (from: HTMLElement) => void;
   children?: React.ReactNode;
 }) {
   const p = hasProposal(r) ? r.proposal : null;
@@ -69,6 +71,14 @@ export function UnpinnedRow({
               Choose{name}
             </button>
           )}
+          <button
+            type="button"
+            className="small"
+            disabled={busy}
+            onClick={(e) => onDiscard(e.currentTarget)}
+          >
+            Discard{name}
+          </button>
         </div>
       </div>
       {children}

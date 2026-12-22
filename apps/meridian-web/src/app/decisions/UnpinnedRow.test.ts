@@ -27,12 +27,13 @@ const html = (r: R, over: Record<string, unknown> = {}) =>
       error: "",
       onApprove: () => {},
       onOpen: () => {},
+      onDiscard: () => {},
       ...over,
     }),
   );
 
 describe("UnpinnedRow", () => {
-  it("shows the decision, its source and the proposal; Approve and Change; no Skip, no Discard", () => {
+  it("shows the decision, its source and the proposal; Approve, Change and Discard; no Skip", () => {
     const out = html(base);
     expect(out).toContain("Binnacle is the one store");
     expect(out).toContain('<span class="id">meridian:DEC-0016</span>');
@@ -43,7 +44,7 @@ describe("UnpinnedRow", () => {
     expect(out).toContain("Change<");
     expect(out).not.toContain("Choose");
     expect(out).not.toContain("Skip");
-    expect(out).not.toContain("Discard");
+    expect(out).toContain("Discard<");
   });
   it("a row without a proposal, or with an empty one, has Choose only", () => {
     for (const proposal of [null, { ...base.proposal!, applies: [] }]) {
@@ -51,6 +52,7 @@ describe("UnpinnedRow", () => {
       expect(out).toContain("Choose<");
       expect(out).not.toContain("Approve");
       expect(out).not.toContain("Change<");
+      expect(out).toContain("Discard<");
     }
   });
   it("an open domain: says so, links Domains, Approve is off with its reason", () => {
@@ -72,6 +74,11 @@ describe("UnpinnedRow", () => {
   });
   it("shows a refusal at the row; buttons are off while busy", () => {
     expect(html(base, { error: "No." })).toContain('role="alert">No.');
-    expect(html(base, { busy: true })).toMatch(/<button[^>]*disabled=""/);
+    for (const proposal of [base.proposal, null]) {
+      const out = html({ ...base, proposal }, { busy: true });
+      const buttons = out.match(/<button[^>]*>/g) ?? [];
+      expect(buttons.length).toBe(proposal ? 3 : 2);
+      for (const b of buttons) expect(b).toContain('disabled=""');
+    }
   });
 });

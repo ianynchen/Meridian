@@ -21,6 +21,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- Discard a decision (MERIDIAN-238). `POST /decisions/{id}/discard` with
+  `{"reason": ...}` takes a promoted decision in force out of force with no successor (Binnacle
+  `retire`, binnacle-core 0.8.0; final). 204; 409 "Only a promoted decision in force can be
+  discarded."; 422 "Give a reason."; 404. The page of a decision (`GET /decisions/{id}`) has
+  `discarded` (`at`, `reason`) and the state `discarded`. In the portal, the Discard button on
+  each row of the Not pinned view opens a form with a required reason; the page of a discarded
+  decision shows the day and the reason. The Domains list and its count leave out an open domain
+  proposal when all its decisions are discarded. Core 0.18.0; API 0.11.0; Web 0.17.0; CLI 0.9.11.
 - Check I8 `criterion-no-path` (MERIDIAN-237). The gate of the integration plan names each
   acceptance criterion of the FRD that has no path to a work order. Example: the FRD has
   REQ-PRI-004. Each of two low-level TDDs assumes that the other realizes it. The gate says:

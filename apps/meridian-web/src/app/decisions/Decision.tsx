@@ -25,7 +25,8 @@ export function Decision({
   onChange: (from: HTMLElement) => void;
   children: ReactNode;
 }) {
-  const promoted = d.in_force || d.state === "replaced";
+  const promoted =
+    d.in_force || d.state === "replaced" || d.state === "discarded";
   return (
     <>
       <div className="head">
@@ -45,6 +46,7 @@ export function Decision({
           <strong>Domain</strong> {d.domain}
         </span>
         {promoted && <span>Promoted {shortDay(d.recorded_at)}</span>}
+        {d.discarded && <span>Discarded {shortDay(d.discarded.at)}</span>}
         {d.in_force && (
           <span>
             <button
@@ -78,6 +80,12 @@ export function Decision({
           <dt>Reasoning</dt>
           <dd>{d.reasoning}</dd>
         </div>
+        {d.discarded && (
+          <div>
+            <dt>Reason for the discard</dt>
+            <dd>{d.discarded.reason}</dd>
+          </div>
+        )}
         {d.options.length > 0 && (
           <div>
             <dt>Options not chosen</dt>

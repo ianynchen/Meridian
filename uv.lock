@@ -140,8 +140,8 @@ wheels = [
 
 [[package]]
 name = "binnacle-core"
-version = "0.7.0"
-source = { git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=9d8b07f9ca78aae4dbec4f4167485d8914af3993#9d8b07f9ca78aae4dbec4f4167485d8914af3993" }
+version = "0.8.0"
+source = { git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=749cbfffdc48191730e585d9d997ca407507b226#749cbfffdc48191730e585d9d997ca407507b226" }
 dependencies = [
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary", "pool"] },
@@ -1335,7 +1335,7 @@ wheels = [
 
 [[package]]
 name = "meridian-api"
-version = "0.10.0"
+version = "0.11.0"
 source = { editable = "apps/meridian-api" }
 dependencies = [
     { name = "fastapi" },
@@ -1358,7 +1358,7 @@ dev = [{ name = "httpx" }]
 
 [[package]]
 name = "meridian-cli"
-version = "0.9.10"
+version = "0.9.11"
 source = { editable = "apps/meridian-cli" }
 dependencies = [
     { name = "binnacle-core" },
@@ -1372,7 +1372,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=9d8b07f9ca78aae4dbec4f4167485d8914af3993" },
+    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=749cbfffdc48191730e585d9d997ca407507b226" },
     { name = "httpx" },
     { name = "meridian-api", editable = "apps/meridian-api" },
     { name = "meridian-core", editable = "packages/meridian-core" },
@@ -1383,7 +1383,7 @@ requires-dist = [
 
 [[package]]
 name = "meridian-core"
-version = "0.17.0"
+version = "0.18.0"
 source = { editable = "packages/meridian-core" }
 dependencies = [
     { name = "binnacle-core" },
@@ -1404,7 +1404,7 @@ embeddings = [
 
 [package.metadata]
 requires-dist = [
-    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=9d8b07f9ca78aae4dbec4f4167485d8914af3993" },
+    { name = "binnacle-core", git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=749cbfffdc48191730e585d9d997ca407507b226" },
     { name = "httpx" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
     { name = "pydantic", specifier = ">=2.9" },

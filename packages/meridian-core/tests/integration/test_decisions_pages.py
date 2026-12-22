@@ -12,6 +12,7 @@ from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
 from meridian.application.decisions import promoted
+from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.model import DecisionPage
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.promoted import PromotedDecisions
@@ -187,3 +188,18 @@ async def test_page_has_options_consequences_and_date(world: World) -> None:
     page = await pages(world).of(made.decision_id)
     assert page.options == (("opt", "slow"),) and page.consequences == "cons"
     assert page.recorded_at == made.recorded_at
+
+
+async def test_page_of_a_discarded_decision(world: World) -> None:
+    did = await world.long_term("Free")
+    await Discarder(world.store).discard(did, "Not a decision.", operator())
+    page = await pages(world).of(did)
+    assert page.state == "discarded" and page.in_force is False
+    assert page.discarded is not None
+    assert page.discarded.reason == "Not a decision."
+    assert page.discarded.at is not None
+
+
+async def test_page_of_a_decision_in_force_has_no_discarded(world: World) -> None:
+    did = await world.long_term("Free")
+    assert (await pages(world).of(did)).discarded is None

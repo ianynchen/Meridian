@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 
 from meridian.adapters.api.schemas import (
     DecisionPageOut,
+    DiscardIn,
     ErrorOut,
     OptionOut,
     PassStateOut,
@@ -27,6 +28,7 @@ from meridian.adapters.api.schemas import (
     WaitingOut,
 )
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.model import BadPromotion, NotInForce, Promotion
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
@@ -53,6 +55,7 @@ def decisions_router(
     promoted: PromotedDecisions | None,
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
+    discarder: Discarder | None,
     pin_pass: PinPass | None,
 ) -> APIRouter:
     router = APIRouter(tags=["decisions"], responses=_ERRORS)
@@ -120,6 +123,19 @@ def decisions_router(
         except BadPromotion as e:
             raise HTTPException(422, str(e)) from e
         return PromotedOut(decision_id=made)
+
+    @router.post(
+        "/decisions/{decision_id}/discard",
+        status_code=204,
+        summary="Take a promoted decision out of force, with a reason",
+    )
+    async def discard(decision_id: UUID, body: DiscardIn) -> None:
+        try:
+            await need(discarder).discard(decision_id, body.reason, operator)
+        except NotInForce as e:
+            raise HTTPException(409, "Only a promoted decision in force can be discarded.") from e
+        except BadPromotion as e:
+            raise HTTPException(422, str(e)) from e
 
     @router.get(
         "/decisions/{decision_id}/targets",

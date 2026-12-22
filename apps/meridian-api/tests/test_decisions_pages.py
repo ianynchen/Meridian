@@ -6,7 +6,8 @@ import asyncio
 from uuid import UUID, uuid4
 
 import httpx
-from binnacle_core import Binnacle, NewDecision, Ref
+import pytest
+from binnacle_core import Actor, Binnacle, NewDecision, Ref
 from test_decisions import Pinning, binnacle, deps  # noqa: F401 -- the fixtures
 from test_decisions_queue import scope  # noqa: F401 -- the fixture
 
@@ -134,3 +135,51 @@ async def test_the_scope_change_sets_the_domain(
     )
     assert bad.status_code == 422
     assert bad.json()["detail"] == "The domain is not registered."
+
+
+async def test_discard_sends_the_reason_and_the_page_shows_it(
+    client: httpx.AsyncClient,
+    binnacle: Binnacle,
+    deps: AppDeps,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert deps.discarder is not None
+    did = await promoted(binnacle, "Rule", str(uuid4()))
+    real = deps.discarder.discard
+    seen: list[tuple[UUID, str, Actor]] = []
+
+    async def spy(decision_id: UUID, reason: str, actor: Actor) -> None:
+        seen.append((decision_id, reason, actor))
+        await real(decision_id, reason, actor)
+
+    monkeypatch.setattr(deps.discarder, "discard", spy)
+    done = await client.post(f"/decisions/{did}/discard", json={"reason": "Not a decision."})
+    assert done.status_code == 204, done.text
+    assert seen == [(did, "Not a decision.", operator())]
+    page = (await client.get(f"/decisions/{did}")).json()
+    assert page["state"] == "discarded" and page["in_force"] is False
+    assert page["discarded"]["reason"] == "Not a decision."
+    assert page["discarded"]["at"]
+
+
+async def test_the_page_of_a_decision_in_force_has_no_discarded(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str]
+) -> None:
+    did = await promoted(binnacle, "Rule", scope["system"])
+    assert (await client.get(f"/decisions/{did}")).json()["discarded"] is None
+
+
+async def test_the_refusals_of_discard(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str]
+) -> None:
+    did = await promoted(binnacle, "Rule", scope["system"])
+    blank = await client.post(f"/decisions/{did}/discard", json={"reason": "  "})
+    assert blank.status_code == 422 and blank.json()["detail"] == "Give a reason."
+    assert (await client.post(f"/decisions/{did}/discard", json={})).status_code == 422
+    assert (
+        await client.post(f"/decisions/{uuid4()}/discard", json={"reason": "r"})
+    ).status_code == 404
+    assert (await client.post(f"/decisions/{did}/discard", json={"reason": "r"})).status_code == 204
+    again = await client.post(f"/decisions/{did}/discard", json={"reason": "r"})
+    assert again.status_code == 409
+    assert again.json()["detail"] == "Only a promoted decision in force can be discarded."

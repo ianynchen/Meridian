@@ -5,7 +5,13 @@ from uuid import UUID
 from binnacle_core import Binnacle, Decision, DecisionNotFound
 
 from meridian.application.decisions.catalog import ScopeCatalog
-from meridian.application.decisions.model import DecisionPage, Relation, RelationName, state_of
+from meridian.application.decisions.model import (
+    DecisionPage,
+    Discarded,
+    Relation,
+    RelationName,
+    state_of,
+)
 from meridian.application.decisions.refs import applies_of, document_of
 
 
@@ -48,6 +54,7 @@ class DecisionPages:
             *(rel("supplements", named[i]) for i in out_ids if i in named),
             *(rel("supplemented_by", t) for t in h.supplements),
         )
+        gone = next((t for t in h.transitions if t.action == "retired"), None)
         return DecisionPage(
             decision_id=d.decision_id,
             outcome=d.outcome,
@@ -64,4 +71,5 @@ class DecisionPages:
             document=str(d.metadata.get("document", "")),
             item=str(d.metadata.get("item", "")),
             relations=relations,
+            discarded=Discarded(gone.at, gone.reason or "") if gone else None,
         )

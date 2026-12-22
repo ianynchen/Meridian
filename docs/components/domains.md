@@ -54,6 +54,9 @@ Runs read the promoted and the provisional decisions of all domains, not one dom
 ## 5. Routes
 
 - `GET /domains`: the domains (name, definition, active, decision count) and the open proposals.
+  An open proposal names no discarded decision, and the list (and its count) leaves it out when all
+  its decisions are discarded (MERIDIAN-238). Example: the pass proposes the domain `privacy` for
+  one decision, and you discard that decision; the proposal is not shown.
 - `POST /domains/proposals/{proposal_id}/approve`: body `name`, `definition`.
 - `POST /domains/proposals/{proposal_id}/use-existing`: body `domain`.
 - `PUT /domains/{name}`: body `definition`.
