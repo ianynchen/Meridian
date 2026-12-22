@@ -142,8 +142,7 @@ of 2026-12-22). The open form is matched to its row by the decision
 id, so a poll does not close it. The count reads "1 decision" for one row. The view link in `Views.tsx`
 shows the count of rows.
 
-**Not here.** What a run reads during the transition is
-MERIDIAN-222. A second proposal for a row that has one is not built.
+**Not here.** A second proposal for a row that has one is not built.
 
 ## 9. What a run reads (MERIDIAN-222)
 

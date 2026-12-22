@@ -237,3 +237,10 @@ async def test_a_draft_tdd_that_names_no_system_and_no_module_gets_only_the_not_
 ) -> None:
     tdd = await draft_tdd(service, world, system=None, module=None, module_op=None)
     assert ids(await runs.for_document(tdd)) == {placed["free"]}
+
+
+async def test_a_draft_tdd_whose_names_are_not_registered_gets_only_the_not_pinned(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    tdd = await draft_tdd(service, world, system="Ghost", module="Phantom")
+    assert ids(await runs.for_document(tdd)) == {placed["free"]}
