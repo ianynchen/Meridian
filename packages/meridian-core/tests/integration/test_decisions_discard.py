@@ -27,12 +27,15 @@ async def test_discard_takes_the_decision_out_of_force(world: World) -> None:
     free = await world.long_term("Free")
     domains = DomainsService(world.meridian, world.store)
     unpinned = UnpinnedDecisions(world.store, world.meridian, domains, world.catalog)
+    promoted = PromotedDecisions(world.store, world.catalog)
+    assert [r.decision_id for r in await unpinned.listing()] == [free]
+    assert {r.decision_id for r in await promoted.listing()} == {free, pinned}
     await discarder(world).discard(free, "Not a decision.", operator())
     await discarder(world).discard(pinned, "Not a decision.", operator())
     for did in (free, pinned):
         assert (await world.store.get_many([did]))[0].status == "retired"
     assert [r.decision_id for r in await unpinned.listing()] == []
-    assert await PromotedDecisions(world.store, world.catalog).listing() == []
+    assert await promoted.listing() == []
 
 
 async def test_blank_reason_is_refused_and_changes_nothing(world: World) -> None:
