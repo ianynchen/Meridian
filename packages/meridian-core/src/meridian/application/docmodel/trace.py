@@ -58,12 +58,12 @@ def criteria_without_path(
         part.component: _named_by_proven(declaration, low_type, scenarios_id, field.name, part)
         for part in parts
     }
+    no_plan = {p.component for p in parts if p.plan is None}
     gaps = []
     for criterion, requirement in criteria:
         if criterion in proven or any(criterion in n for n in named.values()):
             continue
         by = tuple(c for c, r in realized.items() if requirement in r)
-        no_plan = {p.component for p in parts if p.plan is None}
         gaps.append(NoPath(criterion, requirement, by, tuple(c for c in by if c in no_plan)))
     return gaps
 

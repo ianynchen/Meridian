@@ -43,8 +43,14 @@ def part(
     return ComponentDocs(component, low, {"work-orders": orders} if planned else None)
 
 
-def gaps(parts: list[ComponentDocs], proven: set[str] = frozenset(), **kw: object) -> list[NoPath]:  # type: ignore[assignment]
-    return criteria_without_path(D, kw.get("ancestors", {"frd": frd()}), parts, proven)  # type: ignore[arg-type]
+def gaps(
+    parts: list[ComponentDocs],
+    proven: frozenset[str] = frozenset(),
+    ancestors: dict[str, StoredContent] | None = None,
+) -> list[NoPath]:
+    return criteria_without_path(
+        D, {"frd": frd()} if ancestors is None else ancestors, parts, proven
+    )
 
 
 def test_each_criterion_with_a_proven_scenario_has_a_path() -> None:
@@ -78,8 +84,14 @@ def test_one_of_two_components_is_enough() -> None:
 
 def test_a_system_scenario_proves_a_criterion() -> None:
     b = part(B, ["REQ-PRI-005"], [AC3])
-    assert gaps([b], {AC1}) == [NoPath(AC2, "REQ-PRI-004", (), ())]
+    assert gaps([b], frozenset({AC1})) == [NoPath(AC2, "REQ-PRI-004", (), ())]
 
 
 def test_no_frd_in_the_ancestors_is_no_finding() -> None:
     assert gaps([part(B, ["REQ-PRI-005"], [AC3])], ancestors={}) == []
+
+
+def test_one_realizing_component_has_a_plan_and_one_has_none() -> None:
+    a = part(A, ["REQ-PRI-004"], [], proof=[])
+    b = part(B, ["REQ-PRI-004", "REQ-PRI-005"], [AC1, AC2, AC3], planned=False)
+    assert gaps([a, b])[0] == NoPath(AC1, "REQ-PRI-004", (A, B), (B,))
