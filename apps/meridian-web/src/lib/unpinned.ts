@@ -56,7 +56,7 @@ export const proposalLine = (p: Proposal): string =>
 /** The button text, the running line, or null (nothing left to propose for). */
 export function passLine(p: Pass): string | null {
   if (p.state === "running") return "The agent reads the decisions…";
-  return p.left > 0 ? `Propose for ${p.left} decisions` : null;
+  return p.left > 0 ? `Propose for ${n(p.left)}` : null;
 }
 
 /** The request that approves a proposal as it stands. */
@@ -99,4 +99,12 @@ export function formState(
     rowError: (id: string): string =>
       failed?.id === id && open?.decision_id !== id ? failed.text : "",
   };
+}
+
+/** The Domain field's start value: the proposal's domain when it is settled, else the
+ * decision's own; when that is not active, the first active one; with none, "". */
+export function startDomain(r: Row, active: string[]): string {
+  const p = r.proposal;
+  const want = p && !p.domain_open ? p.domain : r.domain;
+  return active.includes(want) ? want : (active[0] ?? "");
 }

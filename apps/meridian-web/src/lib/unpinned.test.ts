@@ -7,6 +7,7 @@ import {
   nextId,
   passLine,
   proposalLine,
+  startDomain,
   withoutRow,
 } from "./unpinned";
 
@@ -78,6 +79,7 @@ describe("texts", () => {
       error: null,
     });
     expect(passLine(p("idle", 41))).toBe("Propose for 41 decisions");
+    expect(passLine(p("idle", 1))).toBe("Propose for 1 decision");
     expect(passLine(p("idle", 0))).toBeNull();
     expect(passLine(p("running", 41))).toBe("The agent reads the decisions…");
   });
@@ -139,4 +141,23 @@ describe("formState", () => {
     expect(shut.rowError("a")).toBe("No.");
     expect(shut.rowError("b")).toBe("");
   });
+});
+
+describe("startDomain", () => {
+  const active = ["architecture", "web", "platform"];
+  it("a proposal with a settled domain gives that domain", () =>
+    expect(startDomain(row("a", ["x"], "platform"), active)).toBe("platform"));
+  it("a proposal whose domain is open gives the decision's own domain", () => {
+    const r = row("a", ["x"], "billing");
+    if (r.proposal) r.proposal.domain_open = true;
+    expect(startDomain(r, active)).toBe("web");
+  });
+  it("a row with no proposal gives the decision's own domain", () =>
+    expect(startDomain(row("a", null), active)).toBe("web"));
+  it("an own domain that is not active gives the first active domain", () =>
+    expect(startDomain(row("a", null), ["platform", "architecture"])).toBe(
+      "platform",
+    ));
+  it("no active domain gives none", () =>
+    expect(startDomain(row("a", null), [])).toBe(""));
 });

@@ -12,7 +12,7 @@ from test_low_level_state import design, service  # noqa: F401 (fixtures)
 from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
-from meridian.application.ports import ScopeProposal
+from meridian.application.ports import NewDomain, ScopeProposal
 
 
 def unpinned(world: World) -> UnpinnedDecisions:
@@ -97,3 +97,30 @@ async def test_a_proposal_that_found_nothing_has_no_entries(world: World) -> Non
     (row,) = await unpinned(world).listing()
     assert row.proposal is not None and row.proposal.applies == ()
     assert row.proposal.domain == "architecture"
+
+
+async def test_a_proposal_whose_domain_is_still_open_shows_the_name_and_is_open(
+    world: World,
+) -> None:
+    did = await world.long_term("Free")
+    await world.meridian.put_decision_proposal(
+        did, ScopeProposal((), (), domain="billing", reason="Money.")
+    )
+    await DomainsService(world.meridian, world.store).propose(NewDomain("billing", "M", "w"), did)
+    (row,) = await unpinned(world).listing()
+    assert row.proposal is not None
+    assert (row.proposal.proposed_domain, row.proposal.domain_open) == ("billing", True)
+
+
+async def test_a_proposal_whose_domain_is_settled_shows_the_settled_name(world: World) -> None:
+    domains = DomainsService(world.meridian, world.store)
+    did = await world.long_term("Free")
+    await world.meridian.put_decision_proposal(
+        did, ScopeProposal((), (), domain="billing", reason="Money.")
+    )
+    await domains.propose(NewDomain("billing", "M", "w"), did)
+    (pending,) = await domains.proposals()
+    await domains.use_existing(pending.row.id, "platform", operator())
+    (row,) = await unpinned(world).listing()
+    assert row.proposal is not None
+    assert (row.proposal.domain, row.proposal.domain_open) == ("platform", False)

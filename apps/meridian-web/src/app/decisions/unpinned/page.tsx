@@ -13,6 +13,7 @@ import {
   nextId,
   type Pass,
   type Row,
+  startDomain,
   withoutRow,
 } from "../../../lib/unpinned";
 import { ScopeForm } from "../ScopeForm";
@@ -130,9 +131,10 @@ export default function UnpinnedPage() {
     setBox({
       id: r.decision_id,
       selected: p ? p.applies.map((a) => a.id) : [],
-      domain: p?.domain_open
-        ? (data.domains[0]?.name ?? "")
-        : (p?.domain ?? data.domains[0]?.name ?? ""),
+      domain: startDomain(
+        r,
+        data.domains.map((d) => d.name),
+      ),
     });
   }
 

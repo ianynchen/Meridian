@@ -31,7 +31,7 @@ Three things, all in the portal page group `/decisions`:
    `CONFLICTS_WITH` are not rows. The rows show direct relations only (section 5).
 6. The page shows the date of the record ("Promoted 19 Dec"), not "by you". The portal has one operator.
 7. "Code that does not obey it" is not here (the code review, piece 5).
-8. The form has one field, "Applies to". Domain and relation do not change here. Refusals: nothing
+8. On the page of one decision the form has one field, "Applies to"; on the Not pinned page it has a Domain field too (section 8). Relation does not change here. Refusals: nothing
    selected, "Select at least one system or module."; an id that is not registered, "A selected system
    or module is not registered."; the same set as now, "The decision applies to this now."; a module that is not confirmed, "Confirm <name> in Systems first." (the form cannot send it; a direct API call can); a decision
    that is not long-term `current`, 409 "Only a promoted decision in force can change what it applies to."
@@ -63,7 +63,7 @@ read-only view), `Relations.tsx`, `AppliesTo.tsx`, `ScopeForm.tsx` (with `src/li
 - `GET /decisions/all`: the decisions in force, newest first.
 - `GET /decisions/{decision_id}`: the page of one decision. 404 for an unknown id; 422 for an id that is
   not a UUID.
-- `POST /decisions/{decision_id}/scope`: body `systems`, `modules`. Returns the new decision. 422
+- `POST /decisions/{decision_id}/scope`: body `systems`, `modules` and the optional `domain`. Returns the new decision. 422
   `BadPromotion`, 409 `NotInForce`, 404.
 
 ## 5. Direct relations only
@@ -104,10 +104,10 @@ force (long-term, `current`) that name no system and no module as a subject. The
 - `PinPass` (`pin_pass.py`): the one-time pass. `start()` schedules one task and returns False if it
   runs; `state()` gives `PassState` (`idle` or `running`, `left`, `error`); `aclose()` cancels the task.
   A start reads only the decisions with no proposal, in batches of 20. A new domain is proposed before
-  the decision's proposal is stored. A failed batch stores nothing, sets the error and the pass goes on.
+  the decision's proposal is stored. A refused answer stores nothing, sets the error and the pass goes on. A store error in the middle of a batch keeps what was stored before it; a new start goes on from there.
   The pass never changes a decision in Binnacle.
 - `pin_checks.py`: pure checks of one batch answer (an id not sent, a name that is no system or module,
-  a domain not registered, both or none of `domain` / `new_domain`, an empty reason). Problems go to a
+  a domain not registered, both or none of `domain` / `new_domain`, a new domain name that is not valid or is registered already, a decision with no answer or with two, an empty reason). Problems go to a
   repair turn.
 - `application/assistants/pin_propose.py` and the prompts `pin-propose-system.md`, `pin-propose.md`: the
   agent session. The prompt gives each module with its systems (`- api (module, of the systems Shop,
@@ -130,10 +130,10 @@ problems is cut to 3 with "and N more".
 - `POST /decisions/{decision_id}/scope`: the body has an optional `domain`.
 
 **The page** (`apps/meridian-web/src/app/decisions/unpinned/page.tsx`, with `UnpinnedPass.tsx`,
-`UnpinnedGroups.tsx`, `UnpinnedRow.tsx`, `src/lib/unpinned.ts`; `ScopeForm.tsx` takes the domain). The
+`UnpinnedGroups.tsx`, `UnpinnedRow.tsx` (all three in `apps/meridian-web/src/app/decisions/`), `src/lib/unpinned.ts`; `ScopeForm.tsx` takes the domain). The
 groups, in this order: `Proposed: applies to <names>` (largest group first), `No proposal` (the pass
-read it and named nothing), `Not read yet` (no stored proposal). A row with a proposal has Approve and
-Change; a row with none has Choose. There is no Skip and no Discard: a row that no one acts on stays,
+read it and named nothing), `Not read yet` (no stored proposal). A row with a proposal that names something has Approve and
+Change; each other row has Choose. There is no Skip and no Discard: a row that no one acts on stays,
 which defers it (owner decision of 2026-12-22). The open form is matched to its row by the decision
 id, so a poll does not close it. The count reads "1 decision" for one row. The view link in `Views.tsx`
 shows the count of rows.
