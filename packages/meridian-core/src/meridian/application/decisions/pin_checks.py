@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from meridian.application.decisions.model import ScopeEntry
+from meridian.application.domains.model import name_problem
 from meridian.application.ports import NewDomain, ScopeProposal
 
 
@@ -63,9 +64,12 @@ def check(
             found.append(f"the domain `{a.domain}` is not registered")
         elif not a.domain and a.new_domain is None:
             found.append("give a `domain` from the list, or a `new_domain`")
-        elif a.new_domain is not None and a.new_domain.name in domains:
+        elif a.new_domain is not None and (why := name_problem(a.new_domain.name, domains)):
+            name = a.new_domain.name
             found.append(
-                f"the domain `{a.new_domain.name}` is registered already: use it as `domain`"
+                f"the new domain name `{name}` is not valid: use lowercase letters, digits and `-`"
+                if why == "bad"
+                else f"the domain `{name}` is registered already: use it as `domain`"
             )
         if not a.reason.strip():
             found.append("the reason is empty")

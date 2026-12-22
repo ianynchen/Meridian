@@ -874,13 +874,23 @@ def pin_propose_system() -> str:
 
 def pin_propose_prompt(
     decisions: Sequence[dict[str, object]],
-    entries: Sequence[tuple[str, str]],
+    entries: Sequence[tuple[str, str, Sequence[str]]],
     domains: Sequence[tuple[str, str]],
 ) -> str:
-    """The pin-propose first prompt: the batch (each decision as a dict), the `(name, kind)` of
-    each system and module, and the `(name, definition)` of each domain."""
+    """The pin-propose first prompt: the batch (each decision as a dict), the `(name, kind,
+    systems)` of each system and module (`systems` is the systems of a module), and the
+    `(name, definition)` of each domain."""
     return Template(_text("pin-propose.md")).substitute(
         decisions=_json(list(decisions)),
-        entries="\n".join(f"- {name} ({kind})" for name, kind in entries) or "(none)",
+        entries="\n".join(_entry_line(name, kind, systems) for name, kind, systems in entries)
+        or "(none)",
         domains="\n".join(f"- {name}: {definition}" for name, definition in domains),
     )
+
+
+def _entry_line(name: str, kind: str, systems: Sequence[str]) -> str:
+    if kind != "module":
+        return f"- {name} ({kind})"
+    if not systems:
+        return f"- {name} (module, of no system)"
+    return f"- {name} (module, of the system{'s' if len(systems) > 1 else ''} {', '.join(systems)})"

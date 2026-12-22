@@ -122,6 +122,11 @@ class PlannedMixin:
             (m for m in found if m.state in _NAMED), key=lambda m: m.name
         )
 
+    async def system_names_of(self, module_ids: Sequence[UUID]) -> dict[UUID, tuple[str, ...]]:
+        """For each module given: the names of its systems, by name; `()` for none."""
+        found = await self._store.systems_of_modules(list(module_ids))
+        return {m: tuple(s.name for s in systems) for m, systems in found.items()}
+
     async def unconfirmed_modules(self) -> list[ModuleRow]:
         """The plan modules in state `proposed`, by name: the rows that `_resolved` accepts
         beside the registered ones. As there, a registered module of the same name wins, so such

@@ -4,7 +4,7 @@ batches, what each applies to and its domain. The pass stores proposals; it chan
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 from uuid import UUID
@@ -22,7 +22,12 @@ from meridian.application.ports import (
 logger = logging.getLogger(__name__)
 
 type Proposer = Callable[
-    [Sequence[UnpinnedRow], Sequence[ScopeEntry], Sequence[tuple[str, str]]],
+    [
+        Sequence[UnpinnedRow],
+        Sequence[ScopeEntry],
+        Sequence[tuple[str, str]],
+        Mapping[UUID, tuple[str, ...]],  # the systems of each module
+    ],
     Awaitable[dict[UUID, tuple[ScopeProposal, NewDomain | None]]],
 ]
 
@@ -40,7 +45,7 @@ class PinPass:
     def __init__(
         self,
         unpinned: UnpinnedDecisions,
-        propose: Proposer,
+        propose: Proposer | None,
         proposals: DecisionProposalStore,
         domains: DecisionDomains,
         catalog: ScopeCatalog,
@@ -52,6 +57,10 @@ class PinPass:
         self._catalog = catalog
         self._task: asyncio.Task[None] | None = None
         self._error: str | None = None
+
+    def set_proposer(self, propose: Proposer | None) -> None:
+        """The proposer of the next batch: a settings save gives it a new engine."""
+        self._propose = propose
 
     def start(self) -> bool:
         """False: it runs already. Schedules one task; never raises."""
@@ -78,9 +87,10 @@ class PinPass:
             rows = [r for r in await self._unpinned.listing() if r.proposal is None]
             entries = await self._catalog.all()
             domains = await self._domains.known()
+            systems_of = await self._catalog.systems_of(e.id for e in entries if e.kind == "module")
             for i in range(0, len(rows), self.BATCH):
                 try:
-                    await self._batch(rows[i : i + self.BATCH], entries, domains)
+                    await self._batch(rows[i : i + self.BATCH], entries, domains, systems_of)
                 except Exception as e:  # noqa: BLE001 (the next batch goes on)
                     logger.warning("A batch of the pin pass failed: %s", e)
                     self._error = str(e) or type(e).__name__
@@ -95,8 +105,14 @@ class PinPass:
         batch: Sequence[UnpinnedRow],
         entries: Sequence[ScopeEntry],
         domains: Sequence[tuple[str, str]],
+        systems_of: Mapping[UUID, tuple[str, ...]],
     ) -> None:
-        for did, (proposal, new) in (await self._propose(batch, entries, domains)).items():
-            await self._proposals.put_decision_proposal(did, proposal)
+        if self._propose is None:
+            raise RuntimeError("The pass has no agent.")
+        for did, (proposal, new) in (
+            await self._propose(batch, entries, domains, systems_of)
+        ).items():
+            # the domain first: a failure between the two leaves no proposal, so a retry is safe
             if new is not None:
                 await self._domains.propose(new, did)
+            await self._proposals.put_decision_proposal(did, proposal)

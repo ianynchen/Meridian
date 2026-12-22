@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a pin-propose turn. It gives a batch of decisions, the systems and modules, and the domains.
-version: 1
+version: 2
 updated: 2026-12-22
-hash: 677ab595e944
+hash: f37670a45d30
 ---
 # The decisions
 
@@ -13,7 +13,8 @@ $decisions
 
 # The systems and modules
 
-Each has its name and its kind.
+Each has its name and its kind. A module also has the system or systems that it belongs to:
+two systems can each have a module with the same name.
 
 $entries
 

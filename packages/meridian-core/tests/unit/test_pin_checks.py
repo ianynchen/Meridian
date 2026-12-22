@@ -93,3 +93,10 @@ def test_both_or_none_of_domain_and_new_domain() -> None:
 
 def test_an_empty_reason() -> None:
     assert "reason" in problems([answer(reason="  ")])[0]
+
+
+def test_a_new_domain_name_follows_the_name_rule_of_the_registry() -> None:
+    for name, word in (("Privacy", "valid"), ("Security", "valid"), ("bad name", "valid")):
+        assert word in problems([answer(domain="", new_domain=NewDomain(name, "d", "r"))])[0]
+    text = problems([answer(domain="", new_domain=NewDomain("security", "d", "r"))])[0]
+    assert "already" in text

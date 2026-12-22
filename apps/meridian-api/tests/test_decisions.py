@@ -84,7 +84,9 @@ class Pinning:
         self.go = asyncio.Event()
         self.batches: list[int] = []
 
-    async def __call__(self, batch: Any, entries: Any, domains: Any) -> dict[UUID, Any]:
+    async def __call__(
+        self, batch: Any, entries: Any, domains: Any, systems_of: Any
+    ) -> dict[UUID, Any]:
         self.batches.append(len(batch))
         await self.go.wait()
         return {}

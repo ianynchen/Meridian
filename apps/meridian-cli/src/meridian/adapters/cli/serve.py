@@ -103,6 +103,7 @@ def build_runner(
     systems: SystemsService | None = None,
     scopes: DocumentScopes | None = None,
     awaiting: AwaitingDesign | None = None,
+    pin_pass: PinPass | None = None,
 ) -> tuple[DraftRunner, Close]:
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
@@ -110,6 +111,8 @@ def build_runner(
     engine = _engine(config, make_engine)
     if systems is not None:
         systems.set_proposer(CheckProposer(engine))
+    if pin_pass is not None:
+        pin_pass.set_proposer(PinProposer(engine))
     runner = DraftRunner(
         service,
         declaration,
@@ -190,10 +193,13 @@ async def prepare(
     awaiting = AwaitingDesign(DocumentReads(store), binnacle, store)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
+    unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
+    pin_pass = PinPass(unpinned, None, store, domains, catalog)
     runner, close = build_runner(
-        config, service, declaration, sweep, make_engine, systems, scopes, awaiting
+        config, service, declaration, sweep, make_engine, systems, scopes, awaiting, pin_pass
     )
     coordinator = RunCoordinator(runner, close)
+    stack.push_async_callback(pin_pass.aclose)  # LIFO: before the runs end and the engines close
     # LIFO: runs finish first, then the engines close, then the store.
     stack.push_async_callback(coordinator.aclose)
 
@@ -214,19 +220,15 @@ async def prepare(
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(
-            *build_runner(new, service, declaration, sweep, make_engine, systems, scopes, awaiting)
+            *build_runner(
+                new, service, declaration, sweep, make_engine, systems, scopes, awaiting, pin_pass
+            )
         )
         use_development(new)
         systems.set_time_cap(_scan_cap(new))
         systems.set_sextant(new.sextant)
         await systems.refresh_version()
 
-    # shortcut: the engine of the pass keeps the settings of the start; a save does not change it
-    pin_engine = _engine(config, make_engine)
-    stack.push_async_callback(pin_engine.aclose)  # LIFO: after the pass
-    unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
-    pin_pass = PinPass(unpinned, PinProposer(pin_engine), store, domains, catalog)
-    stack.push_async_callback(pin_pass.aclose)  # LIFO: before the engine and the store
     return AppDeps(
         service=service,
         coordinator=coordinator,

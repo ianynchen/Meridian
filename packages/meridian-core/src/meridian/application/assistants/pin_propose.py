@@ -2,7 +2,7 @@
 name no system and no module, and proposes what each applies to and its domain."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from uuid import UUID, uuid4
 
 from meridian.application.assistants.engine import AgentEngine, AgentSession
@@ -51,16 +51,28 @@ SCHEMA: dict[str, object] = {
 }
 
 
-def _answer(raw: dict[str, object]) -> PinAnswer:
-    new = raw.get("new_domain")
-    return PinAnswer(
-        id=str(raw["id"]),
-        systems=tuple(str(x) for x in raw["systems"]),  # type: ignore[attr-defined]
-        modules=tuple(str(x) for x in raw["modules"]),  # type: ignore[attr-defined]
-        domain=str(raw["domain"]),
-        new_domain=None if not isinstance(new, dict) else NewDomain(**new),
-        reason=str(raw["reason"]),
-    )
+def _answers(out: dict[str, object]) -> list[PinAnswer] | str:
+    """The answers of one turn, or the sentence about a shape that the schema does not allow."""
+    try:
+        return [
+            PinAnswer(
+                id=str(raw["id"]),
+                systems=tuple(str(x) for x in raw["systems"]),
+                modules=tuple(str(x) for x in raw["modules"]),
+                domain=str(raw["domain"]),
+                new_domain=None if raw["new_domain"] is None else NewDomain(**raw["new_domain"]),
+                reason=str(raw["reason"]),
+            )
+            for raw in out["answers"]  # type: ignore[attr-defined]
+        ]
+    except (KeyError, TypeError):
+        return "the answer is malformed: give `answers` as the schema says, with no extra key"
+
+
+def _told(problems: Sequence[str]) -> str:
+    """The problems as one plain sentence: the first three, then how many more."""
+    more = len(problems) - 3
+    return "; ".join(problems[:3]) + (f" and {more} more" if more > 0 else "")
 
 
 class PinProposer:
@@ -74,6 +86,7 @@ class PinProposer:
         batch: Sequence[UnpinnedRow],
         entries: Sequence[ScopeEntry],
         domains: Sequence[tuple[str, str]],
+        systems_of: Mapping[UUID, tuple[str, ...]],
     ) -> dict[UUID, tuple[ScopeProposal, NewDomain | None]]:
         """The proposal of each decision of `batch`. A bad answer gets one repair turn that
         names its problems. Raises when the second turn fails too, or at the time cap."""
@@ -88,7 +101,7 @@ class PinProposer:
                 }
                 for r in batch
             ],
-            [(e.name, e.kind) for e in entries],
+            [(e.name, e.kind, systems_of.get(e.id, ())) for e in entries],
             domains,
         )
         wanted = {r.decision_id for r in batch}
@@ -112,18 +125,20 @@ class PinProposer:
                             raise ValueError(problem)
                         asked = f"Your last turn was refused: {problem}."
                     else:
-                        got = check(
-                            [_answer(a) for a in out["answers"]],  # type: ignore[attr-defined]
-                            wanted,
-                            entries,
-                            names,
+                        parsed = _answers(out)
+                        got = (
+                            [parsed]
+                            if isinstance(parsed, str)
+                            else check(parsed, wanted, entries, names)
                         )
                         if not isinstance(got, list):
                             return got
-                        problem = "; ".join(got)
+                        problem = _told(got)
                         asked = "Your answer has these problems:\n- " + "\n- ".join(got)
                     prompt = f"{asked}\n\nAnswer again, for every decision.\n\n{first}"
                 raise ValueError(problem)
+        except TimeoutError as e:
+            raise ValueError(f"The agent took longer than {TIME_CAP_SECONDS:.0f} s.") from e
         finally:
             if session is not None:
                 await session.close()

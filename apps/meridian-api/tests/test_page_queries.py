@@ -108,7 +108,7 @@ def recorded(schema: str) -> Iterator[list[Query]]:
         yield sent
 
 
-async def no_proposal(batch: Any, entries: Any, domains: Any) -> dict[Any, Any]:
+async def no_proposal(batch: Any, entries: Any, domains: Any, systems_of: Any) -> dict[Any, Any]:
     return {}
 
 

@@ -181,3 +181,52 @@ async def test_the_state_says_running_while_it_works(world: World) -> None:
     gate.set()
     await finished(run)
     await run.aclose()
+
+
+async def test_a_failure_of_the_domain_proposal_leaves_the_decision_with_no_proposal(
+    world: World,
+) -> None:
+    did = await world.long_term("Private")
+    new = {"name": "privacy", "definition": "How data is kept.", "reason": "None fits."}
+    engine = Engine(lambda n, ids: [answer(i, domain="", new_domain=new) for i in ids])
+    run = make(world, engine)
+    real = DomainsService.propose
+
+    async def broken(*_: object) -> None:
+        raise RuntimeError("store down")
+
+    DomainsService.propose = broken  # type: ignore[method-assign,assignment]
+    try:
+        run.start()
+        state = await finished(run)
+    finally:
+        DomainsService.propose = real  # type: ignore[method-assign]
+    assert state.left == 1 and state.error == "store down"
+    assert await world.meridian.decision_proposals_of([did]) == {}
+    run.start()  # a retry stores both
+    assert (await finished(run)).left == 0
+    await run.aclose()
+
+
+async def test_the_proposer_gets_the_systems_of_each_module(world: World) -> None:
+    await world.long_term("D")
+    await world.meridian.add_members(world.shop.id, [world.api.id])
+    seen: list[object] = []
+
+    async def spy(batch: object, entries: object, domains: object, systems_of: object) -> dict:  # type: ignore[type-arg]
+        seen.append(systems_of)
+        return {}
+
+    domains = DomainsService(world.meridian, world.store)
+    run = PinPass(
+        UnpinnedDecisions(world.store, world.meridian, domains, world.catalog),
+        spy,
+        world.meridian,
+        domains,
+        world.catalog,
+    )
+    run.start()
+    await finished(run)
+    (got,) = seen
+    assert got[world.api.id] == ("Shop",) and got[world.store_module.id] == ()  # type: ignore[index]
+    await run.aclose()

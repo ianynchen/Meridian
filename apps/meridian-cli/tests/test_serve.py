@@ -25,6 +25,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
+from meridian.application.assistants.pin_propose import PinProposer
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.ports import NewRun
@@ -208,12 +209,12 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     await asyncio.wait_for(started.wait(), 20)
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
-    # the pin pass's engine closes first; the coding runs stop next, then their engine and the pull requests' client close; the
+    # the coding runs stop first, then their engine and the pull requests' client close; the
     # ticket runs end before the trackers' client closes, and both before the store
     # the placement step starts first of the serve, and closes before Systems and the store
     assert calls == [
-        "placement-start", "engine", "development", "engine", "client", "runs", "engine",
-        "tickets", "client", "placement", "store",
+        "placement-start", "development", "engine", "client", "runs", "engine", "tickets",
+        "client", "placement", "store",
     ]  # fmt: skip
 
 
@@ -307,11 +308,10 @@ async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
             assert runner.research_skip == "rule"
             assert deps.systems is not None  # the new runner keeps the Systems list
             assert runner._revise_runs._systems_text == deps.systems.systems_text
-        # [runner, development, pin pass] at the start, then [runner, development] at the save
-        assert len(made) == 5
-        assert made[3].settings.verbs["draft"] == "opus"
+        assert len(made) == 4  # the runner's engine and development's, at the start and the save
+        assert made[2].settings.verbs["draft"] == "opus"
         assert made[0].settings.verbs.get("draft") is None
-        assert [made[0].closed, made[3].closed] == [1, 0]  # nothing used the old runner
+        assert [made[0].closed, made[2].closed] == [1, 0]  # nothing used the old runner
 
 
 async def test_shutdown_after_a_swap_closes_both_engines(
@@ -321,7 +321,7 @@ async def test_shutdown_after_a_swap_closes_both_engines(
         _, made = await _save_through_the_api(
             test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
         )
-    assert [e.closed for e in made] == [1, 1, 1, 1, 1]
+    assert [e.closed for e in made] == [1, 1, 1, 1]
 
 
 async def test_a_settings_save_gives_systems_the_new_sextant(
@@ -347,7 +347,19 @@ async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
         )
         assert deps.systems is not None
         proposer = deps.systems._proposer
-        assert isinstance(proposer, CheckProposer) and proposer._engine is made[3]
+        assert isinstance(proposer, CheckProposer) and proposer._engine is made[2]
+
+
+async def test_a_settings_save_gives_the_pin_pass_a_proposer_on_the_new_engine(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    async with AsyncExitStack() as stack:
+        deps, made = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+        )
+        assert deps.pin_pass is not None
+        proposer = deps.pin_pass._propose
+        assert isinstance(proposer, PinProposer) and proposer._engine is made[2]
 
 
 GITHUB = IssuesTarget("github.com", "acme/api")
@@ -422,13 +434,12 @@ async def test_a_settings_save_gives_development_a_new_engine_and_the_new_settin
         )
         dev = deps.development
         assert dev is not None and dev._job is not None  # set up by the save
-        assert dev._job.engine is made[4] and dev._job.settings.work_dir == tmp_path / "work"
+        assert dev._job.engine is made[3] and dev._job.settings.work_dir == tmp_path / "work"
         await dev.wait_idle()
         await asyncio.sleep(0.05)  # the old engine closes when no run goes
-        # [runner, development, pin pass] at the start, then [runner, development]; the old
-        # runner and development engines close, the pin pass's stays
-        assert [e.closed for e in made] == [1, 1, 0, 0, 0]
-    assert [e.closed for e in made] == [1, 1, 1, 1, 1]
+        # [runner, development] at the start, then the same pair again; the old pair closes
+        assert [e.closed for e in made] == [1, 1, 0, 0]
+    assert [e.closed for e in made] == [1, 1, 1, 1]
 
 
 async def test_prepare_builds_development_that_is_not_set_up_and_does_not_start_it(
