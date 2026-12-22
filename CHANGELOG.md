@@ -21,6 +21,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- "Not pinned" and the one-time pass (MERIDIAN-234). The view "Not pinned" lists the long-term
+  decisions in force that name no system and no module, grouped by what the agent proposes they
+  apply to. "Propose" starts one agent pass (action `pin-propose`) that stores a proposal, a domain
+  and a reason for each decision; it changes no decision. Approve and Change record the decision
+  again with the chosen scope and domain in one call (`POST /decisions/{id}/scope` takes an optional
+  `domain`). No Skip and no Discard (Discard is MERIDIAN-238). Migration `0052-pin-proposals`.
+  Core 0.16.0; API 0.10.0: `GET /decisions/unpinned`, `POST /decisions/unpinned/propose`; Web
+  0.16.0; CLI 0.9.10.
 - Decisions of a PRD and an FRD (MERIDIAN-233). Document model v30 gives the PRD and the FRD a
   Decisions section (`PD-...`, `FD-...` items, with a settle rule). Ratification of a PRD or FRD
   records its decided items with a domain proposal and no scope. Such a decision shows "Waits for
