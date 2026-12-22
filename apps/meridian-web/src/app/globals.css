@@ -2845,6 +2845,20 @@ form.queue-box > :first-child {
   margin: 0;
 }
 
+/* On a narrow screen the acts go under the text: three buttons leave no room beside it. */
+@media (max-width: 40rem) {
+  .projects > li > div.dec {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dec .acts {
+    grid-row: auto;
+    grid-column: 1;
+    flex-wrap: wrap;
+    margin-top: 0.5rem;
+  }
+}
+
 .projects > li > .sys-form {
   margin-top: 0.9rem;
 }
