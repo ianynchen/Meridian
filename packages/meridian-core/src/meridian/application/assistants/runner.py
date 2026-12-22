@@ -862,12 +862,12 @@ class DraftRunner:
         return run, self.run_revise(run, note, sources, items, fix=fix, pass_run=pass_run)
 
     async def _to_record(
-        self, document_id: UUID
+        self, document_id: UUID, *, with_waiting: bool = True
     ) -> tuple[RatificationRow, list[SweepItem], list[Decision]] | None:
         """The latest ratification, the items of it that Binnacle does not hold yet and the
         decisions that wait for the scope of this design; None for a document that is not of
         a deciding type, has no ratification, or has nothing left of either (or when there
-        is no sweep)."""
+        is no sweep). `with_waiting` False leaves the waiting decisions out."""
         if self._sweep is None:
             return None
         doc = (await self._service.document_view(document_id)).document
@@ -879,13 +879,14 @@ class DraftRunner:
             return None
         stored = await self._service.stored_revision(ratification.revision_id)
         items = await self._sweep.pending(document_id, sweep_items(doc_type, stored.structured))
-        waiting = await self._short_runs.waiting(document_id)
+        waiting = await self._short_runs.waiting(document_id) if with_waiting else []
         return (ratification, items, waiting) if items or waiting else None
 
     async def decisions_left(self, document_id: UUID) -> bool:
         """Whether the decision sweep has items of the document left to record (False with no
-        sweep): the service's decisions check, which the coordinator wires."""
-        return await self._to_record(document_id) is not None
+        sweep): the service's decisions check, which the coordinator wires. Only the document's
+        own items count: a decision that waits for a scope does not hold its children."""
+        return await self._to_record(document_id, with_waiting=False) is not None
 
     async def can_record_decisions(self, document_id: UUID) -> bool:
         """Whether `start_decisions` would start a run: a deciding type with a

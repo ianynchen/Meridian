@@ -205,3 +205,17 @@ async def test_a_new_prd_decision_starts_a_run_with_no_item(
     assert items.strip().endswith("[]") and "OPT-ACME" not in items
     assert str(later) in prompt
     assert (await meridian_store.decision_proposals_of([later]))[later].proposal.modules
+
+
+async def test_a_waiting_decision_does_not_block_the_children_of_the_tdd(
+    service, meridian_store, sweep, awaiting, systems
+):
+    tdd, did, prd, scopes = await waiting_design(service, meridian_store, sweep, systems)
+    _, runs = build(
+        service, sweep, awaiting, scopes, output(CHOSEN, SETTLED, tail=waiting_text(did))
+    )
+    assert await run_for(runs, tdd, service) == "succeeded"
+    await record(sweep, prd, 2)  # a PRD decision with no scope proposal
+    assert await runs.can_record_decisions(tdd)  # a run may still start
+    assert not await runs.decisions_left(tdd)  # the own items are recorded: no gate
+    assert await service.decisions_notice(tdd) is None
