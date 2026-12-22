@@ -48,13 +48,13 @@ export function WaitingRow({
           <p className="sys-meta">{proposalLine(w.proposal)}</p>
         )}
         {w.waits_for_design && (
-          <p>
-            Waits for a design. It gets what it applies to when the design of
-            its project is ratified.
+          <p className="sys-meta">
+            <strong>Waits for a design.</strong> It gets what it applies to when
+            the design of its project is ratified.
           </p>
         )}
         {w.waits_for_design && w.domain_open && (
-          <p>
+          <p className="sys-meta">
             Waits for the domain <code>{w.proposed_domain}</code>.{" "}
             <Link href="/decisions/domains">Open Domains</Link>
           </p>
