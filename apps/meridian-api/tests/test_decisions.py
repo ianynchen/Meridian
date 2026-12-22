@@ -6,7 +6,7 @@ import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import psycopg
@@ -25,6 +25,7 @@ from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.promoted import PromotedDecisions
@@ -35,7 +36,7 @@ from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
-from meridian.application.sweep import DecisionSweep
+from meridian.application.sweep import DecisionSweep, Draft, SweepItem
 from meridian.application.systems.service import SystemsService
 
 CHOSEN, SETTLED = "OPT-ACME-01", "DD-ACME-01"
@@ -83,6 +84,7 @@ def deps(
     systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
     scopes = DocumentScopes(DocumentReads(meridian_store), systems)
     catalog = ScopeCatalog(systems)
+    awaiting = AwaitingDesign(DocumentReads(meridian_store), binnacle, meridian_store)
     return AppDeps(
         service=service,
         coordinator=RunCoordinator(DraftRunner(service, declaration, engine, sweep=sweep)),
@@ -92,8 +94,10 @@ def deps(
         queue=WorkQueueService(service, meridian_store, declaration),
         sweep=sweep,
         domains=domains,
-        waiting=WaitingDecisions(binnacle, sweep, meridian_store, domains, scopes, catalog),
-        promoter=Promoter(binnacle, domains, catalog),
+        waiting=WaitingDecisions(
+            binnacle, sweep, meridian_store, domains, scopes, catalog, awaiting
+        ),
+        promoter=Promoter(binnacle, domains, catalog, awaiting),
         catalog=catalog,
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
@@ -206,6 +210,27 @@ async def test_ratify_an_frd_starts_no_decisions_run(
     assert frd["can_record_decisions"] is False
     assert await listing(client, frd_id) == []
     assert (await ratify_only(client, frd_id))["decisions_run_id"] is None
+
+
+async def test_an_frd_decision_waits_for_a_design_and_is_not_promoted(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await new_tdd(client, engine, deps)
+    frd_id = UUID((await detail(client, tdd_id))["parent_id"])
+    item = SweepItem("PD-1", "blk-1", {"name": "PD-1"}, ())
+    await deps.sweep.record(
+        document_id=frd_id,
+        title="The FRD",
+        run_id=uuid4(),
+        items=[item],
+        drafts=[Draft("PD-1", "s", "o", "r", (), "c", "architecture")],
+    )
+    (row,) = (await client.get("/decisions/waiting")).json()
+    assert row["waits_for_design"] is True
+    body = {"systems": [], "modules": [], "domain": "architecture"}
+    got = await client.post(f"/decisions/{row['decision_id']}/promotion", json=body)
+    assert got.status_code == 422
+    assert got.json()["detail"] == "This decision waits for a design."
 
 
 async def test_decline_answers_422_204_then_409(

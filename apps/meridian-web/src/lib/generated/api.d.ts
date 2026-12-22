@@ -3650,6 +3650,8 @@ export interface components {
             proposed_domain: string | null;
             /** Scenario */
             scenario: string;
+            /** Waits For Design */
+            waits_for_design: boolean;
         };
         /**
          * WaitsOut

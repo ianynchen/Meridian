@@ -37,6 +37,7 @@ from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.queue import WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.promoted import PromotedDecisions
@@ -181,6 +182,7 @@ async def prepare(
     await store.clear_ticket_runs()  # the guard of a run that a restart interrupted
     scopes = DocumentScopes(DocumentReads(store), systems)
     catalog = ScopeCatalog(systems)
+    awaiting = AwaitingDesign(DocumentReads(store), binnacle, store)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
     runner, close = build_runner(config, service, declaration, sweep, make_engine, systems, scopes)
@@ -226,8 +228,8 @@ async def prepare(
         tickets=tickets,
         development=development,
         domains=domains,
-        waiting=WaitingDecisions(binnacle, sweep, store, domains, scopes, catalog),
-        promoter=Promoter(binnacle, domains, catalog),
+        waiting=WaitingDecisions(binnacle, sweep, store, domains, scopes, catalog, awaiting),
+        promoter=Promoter(binnacle, domains, catalog, awaiting),
         catalog=catalog,
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),

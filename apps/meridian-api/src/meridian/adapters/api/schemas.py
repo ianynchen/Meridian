@@ -710,6 +710,9 @@ class WaitingOut(BaseModel):
     proposed_domain: str | None
     domain_open: bool  # a proposal waits: the promotion answers 409
     proposal: ProposalViewOut | None
+    waits_for_design: (
+        bool  # a PRD or FRD decision whose project has no ratified TDD: promotion answers 422
+    )
 
 
 class PromotionIn(BaseModel):

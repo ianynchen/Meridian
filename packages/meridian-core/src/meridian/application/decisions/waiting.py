@@ -5,6 +5,7 @@ from uuid import UUID
 
 from binnacle_core import Binnacle, Decision
 
+from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import (
     ProposalView,
@@ -12,12 +13,11 @@ from meridian.application.decisions.model import (
     ScopeEntry,
     WaitingDecision,
 )
+from meridian.application.decisions.queued import open_promotions
 from meridian.application.decisions.refs import applies_of, document_of
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.ports import DecisionDomains, DecisionProposalStore, ScopeProposal
 from meridian.application.sweep import DecisionSweep, domain_view
-
-_PAGE = 50
 
 
 class WaitingDecisions:
@@ -29,6 +29,7 @@ class WaitingDecisions:
         domains: DecisionDomains,
         scopes: DocumentScopes,
         catalog: ScopeCatalog,
+        awaiting: AwaitingDesign,
     ) -> None:
         self._binnacle = binnacle
         self._sweep = sweep
@@ -36,21 +37,11 @@ class WaitingDecisions:
         self._domains = domains
         self._scopes = scopes
         self._catalog = catalog
-
-    async def _queued(self) -> list[UUID]:
-        """The decisions with an open `promote` request, oldest first."""
-        out: list[UUID] = []
-        cursor: str | None = None
-        while True:
-            page = await self._binnacle.queue(kinds=["promote"], limit=_PAGE, after=cursor)
-            out.extend(v.item.decision_id for v in page.items)
-            cursor = page.next_cursor
-            if cursor is None:
-                return out
+        self._awaiting = awaiting
 
     async def listing(self) -> list[WaitingDecision]:
         """Each open `promote` item whose decision came from a document, oldest request first."""
-        queued = await self._queued()
+        queued = await open_promotions(self._binnacle)
         found = {d.decision_id: d for d in await self._binnacle.get_many(queued)}
         ordered = [
             (d, document)
@@ -64,6 +55,7 @@ class WaitingDecisions:
         catalog = {e.id: e for e in await self._catalog.with_unconfirmed()}
         named = await self._binnacle.get_many([p.target for p in views if p.target is not None])
         targets = {t.decision_id: t for t in _relation_targets(named, catalog)}
+        waits = await self._awaiting.waiting_ids([d for d, _ in ordered])
         out: list[WaitingDecision] = []
         for d, document in ordered:
             domain, proposed_domain, is_open = domain_view(d.domain, domains.get(d.decision_id))
@@ -80,6 +72,7 @@ class WaitingDecisions:
                     proposed_domain=proposed_domain,
                     domain_open=is_open,
                     proposal=None if row is None else _view(row.proposal, catalog, targets),
+                    waits_for_design=d.decision_id in waits,
                 )
             )
         return out

@@ -285,6 +285,10 @@ class DocumentReads:
         content = await self.ratified_content(tdd)
         return tdd, component_names({} if content is None else content.structured)
 
+    async def children_of(self, document_id: UUID) -> list[DocumentRow]:
+        """The document's children, in the order they were made."""
+        return await self._store.children_of(document_id)
+
     async def document(self, document_id: UUID) -> DocumentRow:
         """The document `document_id`. Raises `DocumentNotFound`."""
         doc = await self._store.get_document(document_id)

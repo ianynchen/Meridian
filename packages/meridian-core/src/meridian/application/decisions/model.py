@@ -47,6 +47,7 @@ class WaitingDecision:
     proposed_domain: str | None
     domain_open: bool
     proposal: ProposalView | None
+    waits_for_design: bool = False  # a PRD or FRD decision; its project has no ratified TDD
 
 
 @dataclass(frozen=True)

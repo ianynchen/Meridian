@@ -6398,6 +6398,10 @@
           "scenario": {
             "title": "Scenario",
             "type": "string"
+          },
+          "waits_for_design": {
+            "title": "Waits For Design",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6410,7 +6414,8 @@
           "domain",
           "proposed_domain",
           "domain_open",
-          "proposal"
+          "proposal",
+          "waits_for_design"
         ],
         "title": "WaitingOut",
         "type": "object"
