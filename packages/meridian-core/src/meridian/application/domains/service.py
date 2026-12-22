@@ -49,22 +49,31 @@ class DomainsService:
         }
 
     async def proposals(self, state: DomainProposalState | None = "open") -> list[ProposalView]:
+        """An open proposal names no discarded decision, and it is left out when all its
+        decisions are discarded: nobody can settle it for them (MERIDIAN-238)."""
         rows = await self._store.domain_proposals(state)
         found = {
             d.decision_id: d
             for d in await self._binnacle.get_many([i for r in rows for i in r.decisions])
         }
-        return [
-            ProposalView(
-                r,
-                tuple(
-                    ProposedFor(i, found[i].outcome, str(found[i].metadata.get("document", "")))
-                    for i in r.decisions
-                    if i in found  # a proposal is stored before its decision is recorded
-                ),
+        discarded = {i for i, d in found.items() if d.status == "retired"}
+        views: list[ProposalView] = []
+        for r in rows:
+            gone = discarded if r.state == "open" else set()
+            if r.decisions and gone.issuperset(r.decisions):
+                continue
+            views.append(
+                ProposalView(
+                    r,
+                    tuple(
+                        ProposedFor(i, found[i].outcome, str(found[i].metadata.get("document", "")))
+                        for i in r.decisions
+                        # a proposal is stored before its decision is recorded
+                        if i in found and i not in gone
+                    ),
+                )
             )
-            for r in rows
-        ]
+        return views
 
     async def approve(
         self, proposal_id: UUID, name: str, definition: str, actor: Actor

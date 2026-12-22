@@ -14,8 +14,10 @@ from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.model import BadPromotion, NotInForce
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.unpinned import UnpinnedDecisions
+from meridian.application.domains.model import ProposalView
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
+from meridian.application.ports import NewDomain
 
 
 def discarder(world: World) -> Discarder:
@@ -86,3 +88,25 @@ async def test_a_second_discard_is_refused(world: World) -> None:
     await discarder(world).discard(did, "r", operator())
     with pytest.raises(NotInForce):
         await discarder(world).discard(did, "r", operator())
+
+
+async def test_a_domain_proposal_goes_with_its_discarded_decisions(world: World) -> None:
+    """A discard leaves no open domain proposal that nobody can settle (the list and its count)."""
+    gone = await world.long_term("Gone")
+    kept = await world.long_term("Kept")
+    domains = DomainsService(world.meridian, world.store)
+    await domains.propose(NewDomain("privacy", "Personal data", "no fit"), gone)
+    await domains.propose(NewDomain("billing", "Money", "no fit"), gone)  # keeps its first
+    await domains.propose(NewDomain("billing", "Money", "no fit"), kept)
+    await domains.propose(NewDomain("privacy", "Personal data", "no fit"), late := uuid4())
+
+    def shown(views: list[ProposalView]) -> dict[str, list[object]]:
+        return {v.row.name: [p.decision_id for p in v.decisions] for v in views}
+
+    assert shown(await domains.proposals()) == {"privacy": [gone], "billing": [kept]}
+    await discarder(world).discard(gone, "Not a decision.", operator())
+    # `late` is not recorded yet, so the proposal stays for it; the discarded one is not named
+    assert shown(await domains.proposals()) == {"privacy": [], "billing": [kept]}
+    await discarder(world).discard(kept, "Not a decision.", operator())
+    assert shown(await domains.proposals()) == {"privacy": []}
+    assert late  # the proposal of a decision that is not recorded yet stays
