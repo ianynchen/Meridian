@@ -6,13 +6,13 @@ from binnacle_core import Binnacle, Decision, Ref
 
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import PinProposalView, ScopeEntry, UnpinnedRow
-from meridian.application.decisions.refs import is_pinned, is_subject
 from meridian.application.ports import (
     DecisionDomains,
     DecisionProposalRow,
     DecisionProposalStore,
     DomainTarget,
 )
+from meridian.application.subjects import is_pinned, is_subject
 from meridian.application.sweep import domain_view
 
 _PAGE = 50

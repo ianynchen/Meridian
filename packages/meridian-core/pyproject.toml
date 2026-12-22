@@ -115,7 +115,7 @@ layers = [
   "sweep",
   "ingestion",
   "docmodel | decision_lint",
-  "ports | identity | strict_yaml | trackers | request_cache",
+  "ports | subjects | identity | strict_yaml | trackers | request_cache",
 ]
 exhaustive = true
 

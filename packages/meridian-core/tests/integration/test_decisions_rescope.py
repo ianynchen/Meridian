@@ -80,6 +80,8 @@ async def test_the_same_scope_is_refused(world: World) -> None:
     old_id = await evidenced(world)
     with pytest.raises(BadPromotion, match="The decision applies to this now."):
         await changer(world).change(old_id, (), (world.api.id,), operator())
+    with pytest.raises(BadPromotion, match="The decision applies to this now."):
+        await changer(world).change(old_id, (), (world.api.id,), operator(), domain="")
     assert (await got(world, old_id)).status == "current"
     assert [r.decision_id for r in (await world.store.history(old_id)).successors] == []
 

@@ -5,10 +5,8 @@ from uuid import UUID
 from binnacle_core import Decision
 
 from meridian.application.decisions.model import ScopeEntry
-from meridian.application.sweep import DOCUMENT_KIND, is_pinned, is_subject
-
-# The subject rule lives in `sweep` (below this module, which `promoted_for` uses); callers use it here.
-__all__ = ["applies_of", "document_of", "is_pinned", "is_subject"]
+from meridian.application.subjects import is_subject
+from meridian.application.sweep import DOCUMENT_KIND
 
 
 def document_of(d: Decision) -> UUID | None:

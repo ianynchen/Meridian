@@ -7,8 +7,8 @@ from binnacle_core import Actor, Binnacle, Ref, UnknownDomain
 
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import BadPromotion, NotInForce
-from meridian.application.decisions.refs import is_subject
-from meridian.application.sweep import MODULE_KIND, SYSTEM_KIND, copy_in
+from meridian.application.subjects import MODULE_KIND, SYSTEM_KIND, is_subject
+from meridian.application.sweep import copy_in
 
 
 class ScopeChanger:
@@ -37,12 +37,13 @@ class ScopeChanger:
             *(Ref(role="subject", kind=SYSTEM_KIND, identifier=str(i)) for i in systems),
             *(Ref(role="subject", kind=MODULE_KIND, identifier=str(i)) for i in modules),
         ]
-        if domain in (None, old.domain) and {(r.kind, r.identifier) for r in subjects} == {
+        target = domain or old.domain
+        if target == old.domain and {(r.kind, r.identifier) for r in subjects} == {
             (r.kind, r.identifier) for r in old.refs if is_subject(r)
         }:
             raise BadPromotion("The decision applies to this now.")
         refs = [*(r for r in old.refs if not is_subject(r)), *subjects]
-        new = copy_in(old, domain or old.domain).model_copy(
+        new = copy_in(old, target).model_copy(
             update={"refs": refs, "supersedes": [old.decision_id]}
         )
         try:

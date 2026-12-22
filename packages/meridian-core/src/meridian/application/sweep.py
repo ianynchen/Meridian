@@ -25,6 +25,7 @@ from meridian.application.ports import (
     NewDomain,
     ScopeProposal,
 )
+from meridian.application.subjects import is_subject
 from meridian.domain.docmodel import DocumentType
 
 #: Fixed forever: changing it changes every decision id and orphans the stored records.
@@ -37,8 +38,6 @@ DOCUMENT_KIND: Final = "meridian-document"
 BLOCK_KIND: Final = "meridian-block"
 _META_KEYS: Final = frozenset({"id", "block_id", "authored_by"})
 _PAGE: Final = 50
-SYSTEM_KIND: Final = "system"
-MODULE_KIND: Final = "module"
 
 
 class NoOpenRequest(Exception):
@@ -89,15 +88,6 @@ class SweptDecision:
     domain: str
     proposed_domain: str | None
     domain_open: bool
-
-
-def is_subject(r: Ref) -> bool:
-    return r.role == "subject" and r.kind in (SYSTEM_KIND, MODULE_KIND)
-
-
-def is_pinned(d: Decision) -> bool:
-    """The decision names a system or a module as a subject. The one place of this rule."""
-    return any(is_subject(r) for r in d.refs)
 
 
 def domain_view(own: str, target: DomainTarget | None) -> tuple[str, str | None, bool]:

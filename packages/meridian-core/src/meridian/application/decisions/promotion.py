@@ -9,7 +9,8 @@ from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import BadPromotion, Promotion
 from meridian.application.ports import DecisionDomains
-from meridian.application.sweep import MODULE_KIND, SYSTEM_KIND, DomainOpen, copy_in
+from meridian.application.subjects import MODULE_KIND, SYSTEM_KIND
+from meridian.application.sweep import DomainOpen, copy_in
 
 
 class Promoter:
