@@ -27,6 +27,7 @@ from binnacle_core import Actor
 
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
+from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.development.actions import (
     MOVED,
     NO_RETRY,
@@ -308,10 +309,12 @@ class DevelopmentService:
         poll_seconds: float = 60.0,
         hosts: Mapping[str, CodeHost] | None = None,
         portal_origin: str = "",
+        decisions: RunDecisions | None = None,
     ) -> None:
         """`poll_seconds`: the time between two polls, and the age at which a ticket status
         that the page reads is read again. `hosts`: the pull requests of each repo host;
-        `portal_origin`: the portal of the PR body's link."""
+        `portal_origin`: the portal of the PR body's link; `decisions`: the decisions in force
+        for a brief (None: no part)."""
         self._store = store
         self._hosts = hosts or {}
         self._origin = portal_origin.rstrip("/")
@@ -320,6 +323,7 @@ class DevelopmentService:
         self._declaration = declaration
         self._every = poll_seconds
         self._job: Job | None = None
+        self._decisions = decisions  # the brief of each coding run reads it (MERIDIAN-222)
         self._set(engine, settings, limits)
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
         self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
@@ -344,7 +348,7 @@ class DevelopmentService:
             return
         same = self._job is not None and self._job.settings.work_dir == settings.work_dir
         workspaces = self._job.workspaces if same and self._job else Workspaces(settings.work_dir)
-        self._job = Job(engine, settings, workspaces, limits)
+        self._job = Job(engine, settings, workspaces, limits, self._decisions)
 
     def use_engine(
         self,

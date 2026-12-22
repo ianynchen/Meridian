@@ -417,3 +417,18 @@ def test_built_sections_maps_each_builds_id_to_its_section() -> None:
 def test_built_sections_leaves_out_an_id_not_in_the_tdd() -> None:
     order = {**ORDER, "builds": ["ENT-LIB3-01", "ENT-LIB3-99"]}
     assert built_sections(D, order, ANCESTORS) == {"ENT-LIB3-01": "data-model"}
+
+
+def test_the_decisions_in_force_are_the_last_part_and_only_when_given() -> None:
+    line = "- a: b (context: c)"
+    text = brief(D, ORDER, plan([]), ANCESTORS, base_branch="main", check_command=None,
+                 decisions=[line])  # fmt: skip
+    assert [h for h in text.splitlines() if h.startswith("## ")][-1] == "## Decisions in force"
+    body = part(text, "Decisions in force")
+    assert line in body and "The work must obey each decision." in body
+    assert "Decisions in force that apply" not in body  # the heading replaces the first line
+    assert "## Decisions in force" not in make()
+    # a configured RunDecisions with no decision
+    empty = brief(D, ORDER, plan([]), ANCESTORS, base_branch="main", check_command=None,
+                  decisions=[])  # fmt: skip
+    assert "No promoted decision applies." in part(empty, "Decisions in force")

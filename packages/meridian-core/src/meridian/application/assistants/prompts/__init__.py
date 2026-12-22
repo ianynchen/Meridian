@@ -481,6 +481,15 @@ def systems_part(systems: str) -> str:
     return Template(_text("systems.md")).substitute(systems=systems)
 
 
+def decisions_apply_part(lines: str) -> str:
+    """The part that a run adds to its first prompt (and the brief of a coding run adds): the
+    promoted decisions in force, one line each (`lines`; empty: none applies), and the rule to
+    obey them."""
+    return Template(_text("decisions-apply.md")).substitute(
+        decisions=lines or "No promoted decision applies."
+    )
+
+
 def review_web_note() -> str:
     """The part a review with web search adds to its first prompt (tdd-decide-first §2.2)."""
     return _text("review-web.md")

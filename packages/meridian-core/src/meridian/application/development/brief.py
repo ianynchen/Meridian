@@ -11,6 +11,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
+from meridian.application.assistants.prompts import decisions_apply_part
 from meridian.application.authoring.render import item_lines, render_markdown
 from meridian.application.development.ports import FindingRow
 from meridian.application.development.review import findings_text
@@ -56,16 +57,17 @@ def brief(
     answers: Sequence[tuple[str, str]] = (),
     open_findings: Sequence[FindingRow] = (),
     base_check: Literal["passed", "skipped"] | None = None,
+    decisions: Sequence[str] | None = None,
 ) -> str:
     """The brief of the work order `work_order` of the component plan `plan`. `ancestors` holds
-    the low-level TDD (the parent of the plan) and the FRD, by document type. `answers` are the
+    the low-level TDD (the parent of the plan) and the FRD, by document type. `decisions` are the lines of the decisions in force (None: no part). `answers` are the
     question and the answer of each design gap, and `open_findings` the findings still open, on
     a new start. `base_check`: how the base commit came through the check command (None: no
     step)."""
     parts = brief_parts(
         declaration, work_order, plan, ancestors, base_branch=base_branch,
         check_command=check_command, answers=answers, open_findings=open_findings,
-        base_check=base_check,
+        base_check=base_check, decisions=decisions,
     )  # fmt: skip
     return render_brief(work_order, parts)
 
@@ -90,6 +92,7 @@ def brief_parts(
     answers: Sequence[tuple[str, str]] = (),
     open_findings: Sequence[FindingRow] = (),
     base_check: Literal["passed", "skipped"] | None = None,
+    decisions: Sequence[str] | None = None,
 ) -> dict[str, list[str]]:
     """The parts of the brief by heading (the PR body takes the proof part)."""
     plan_type = declaration.document_type(plan.document_type)
@@ -142,6 +145,9 @@ def brief_parts(
         parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
     if open_findings:
         parts["The findings still open"] = [_fenced(findings_text(open_findings))]
+    if decisions is not None:  # None: no RunDecisions is wired; []: none applies
+        # the heading takes the place of the first line of the part
+        parts["Decisions in force"] = [decisions_apply_part("\n".join(decisions)).split("\n", 1)[1]]
     return parts
 
 

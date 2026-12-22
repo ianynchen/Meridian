@@ -306,10 +306,19 @@ class DraftRunner:
             service, declaration, self._sessions, self._passes, sweep, decisions, settings
         )
         self._revise_runs = _ReviseRuns(
-            service, declaration, self._sessions, self._passes, sweep, settings, systems_text
+            service,
+            declaration,
+            self._sessions,
+            self._passes,
+            sweep,
+            settings,
+            systems_text,
+            decisions,
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
-        self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep, scopes, awaiting)
+        self._short_runs = _ShortRuns(
+            service, declaration, self._sessions, sweep, scopes, awaiting, decisions
+        )
         self._research_runs = _ResearchRuns(
             service, declaration, engine, self._sessions, sweep, decisions, settings
         )

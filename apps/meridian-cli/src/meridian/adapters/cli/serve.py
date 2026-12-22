@@ -230,7 +230,7 @@ async def prepare(
     stack.push_async_callback(pin_pass.aclose)
 
     development, use_development = _development(
-        config, store, service, tickets, declaration, make_engine, stack
+        config, store, service, tickets, declaration, make_engine, stack, decisions
     )
 
     async def apply(new: MeridianConfig) -> None:
@@ -286,6 +286,7 @@ def _development(
     declaration: Declaration,
     make_engine: MakeEngine,
     stack: AsyncExitStack,
+    decisions: RunDecisions,
 ) -> tuple[DevelopmentService, Callable[[MeridianConfig], None]]:
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
@@ -298,6 +299,7 @@ def _development(
     development = DevelopmentService(
         store, service, tickets, declaration, current, config.development,
         config.limits, hosts=code_hosts(config.trackers, client), portal_origin=config.portal_origin,
+        decisions=decisions,
     )  # fmt: skip
 
     async def close(engine: ClosableEngine) -> None:

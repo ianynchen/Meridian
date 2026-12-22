@@ -144,3 +144,26 @@ shows the count of rows.
 
 **Not here.** What a run reads during the transition is
 MERIDIAN-222. A second proposal for a row that has one is not built.
+
+## 9. What a run reads (MERIDIAN-222)
+
+Spec: `docs/superpowers/specs/2026-12-22-run-decisions-design.md`. `RunDecisions`
+(`application/decisions/for_run.py`) is the one place that answers "which promoted decisions does
+this run read". `for_document(document_id)` serves the review, the research, the authoring runs
+(revise and its actions, the PRD draft, extract) and `for_work_order(tdd_id, component)` serves the
+coding run. Both read all promoted decisions in force (all pages) through
+`DecisionSweep.promoted_for`, newest first. `decision_line` makes the line of one decision.
+
+| Run | Modules and systems |
+|---|---|
+| Research, authoring, review of a low-level TDD | the module of its component, and each system that lists that module |
+| The same runs of a TDD | its system, and the modules of its components |
+| Coding run of a work order | the module of the work order's component, and each system that lists it |
+| The same runs of a PRD or FRD | the system and modules of the first ratified TDD below it, when one exists |
+
+Each run also gets the not-pinned decisions. The scope of a TDD is that of its latest ratification.
+
+The runs take the list so: the review and the research have their own parts; an authoring run of a
+deciding type (`is_deciding`) adds the part of `decisions-apply.md` (`decisions_part.py`); the
+brief of a coding run has the part "Decisions in force" (`brief_parts`). With no Binnacle,
+`RunDecisions` is not wired and no part is added. The coding run finds `RunDecisions` in its `Job`.

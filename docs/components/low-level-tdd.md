@@ -210,7 +210,9 @@ These are the existing acts.
   `check_against_parent` resolves each cite in the high-level TDD and each
   `realizes` and `nfr` ref in the FRD and the PRD. The Binnacle decisions
   part checks the content against the promoted and provisional decisions,
-  as for the high-level TDD.
+  as for the high-level TDD. The promoted ones are those of the component's module and of each
+  system that lists it, and the not-pinned ones (`decisions-pages.md`, "What a run reads"). The
+  authoring runs on the document get the same list.
 - **Ratify** needs the high-level TDD's latest revision ratified, as for
   every child, and pins that ratification.
 - **Decisions.** Design Decisions has `settle`, so `is_deciding` is true.

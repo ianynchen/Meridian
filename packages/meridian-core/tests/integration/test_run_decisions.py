@@ -7,14 +7,18 @@ from uuid import UUID, uuid4
 import pytest
 from test_decisions_waiting import World, awaiting_design, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
+from test_draft_runner import FakeEngine
+from test_extract_runner import prd as ratified_prd
 from test_low_level_state import C1, C2, Design, design, service  # noqa: F401 (fixtures)
 from test_review_decisions import review_prompt
-from test_revise_runner import saved_prd
+from test_revise_runner import saved_prd, turn
 
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.placement.step import PlacementStep
 from meridian.application.systems.service import SystemsService
@@ -112,4 +116,102 @@ async def test_a_tdd_review_reads_the_decisions_of_its_modules_only(
     prompt = await review_prompt(service, world.sweep, world.design.tdd, runs)
     lines = {k: decision_line((await world.store.get_many([i]))[0]) for k, i in placed.items()}
     (far,) = await world.store.get_many([other])
-    assert lines["api"] in prompt and decision_line(far) not in prompt
+    for key in ("api", "shop", "cart", "free", "store"):  # the TDD's system, modules and the rest
+        assert lines[key] in prompt, key
+    assert decision_line(far) not in prompt
+
+
+async def test_a_tdd_that_resolves_to_no_scope_gets_only_the_not_pinned(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    prd = await saved_prd(service)  # a document with no scope and no design below it
+    assert await runs._scopes.of(prd) is None
+    assert ids(await runs.for_document(prd)) == {placed["free"]}
+
+
+async def authoring_prompt(
+    service: AuthoringService, world: World, doc_id: UUID, decisions: RunDecisions | None
+) -> str:
+    """The first prompt of a revise run on `doc_id`."""
+    fake = FakeEngine([turn({"suggestions": [], "review_items": []})])
+    runner = DraftRunner(service, load_declaration(), fake, sweep=world.sweep, decisions=decisions)
+    await runner.start_revise(doc_id, "Revise it.")
+    await runner.wait_idle()
+    return fake.sessions[0][3].prompts[0]
+
+
+async def test_a_revise_run_on_a_tdd_gets_the_decisions_and_the_rule(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    other = await world.long_term("elsewhere", ("module", uuid4()))
+    prompt = await authoring_prompt(service, world, world.design.tdd, runs)
+    (shop,) = await world.store.get_many([placed["shop"]])
+    (far,) = await world.store.get_many([other])
+    assert decision_line(shop) in prompt and decision_line(far) not in prompt
+    assert "The work must obey each decision." in prompt
+
+
+async def test_a_revise_run_with_no_run_decisions_has_no_decisions_part(
+    world: World, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    prompt = await authoring_prompt(service, world, world.design.tdd, None)
+    assert "Decisions in force" not in prompt
+
+
+async def test_the_part_is_left_out_for_a_type_that_does_not_decide(
+    world: World, runs: RunDecisions
+) -> None:
+    from meridian.application.assistants.decisions_part import decisions_in_force
+
+    plan = load_declaration().document_type("plan")
+    assert await decisions_in_force(runs, plan, uuid4()) is None
+
+
+async def test_an_extract_run_gets_the_not_pinned_decisions(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    from test_extract_runner import G1, G2, features
+
+    prd = await ratified_prd(service)
+    fake = FakeEngine([turn(await features(world.meridian, prd, (G1, G2)))])
+    runner = DraftRunner(service, load_declaration(), fake, sweep=world.sweep, decisions=runs)
+    await runner.start_extract(prd, operator())
+    await runner.wait_idle()
+    (free,) = await world.store.get_many([placed["free"]])
+    prompt = fake.sessions[0][3].prompts[0]
+    assert decision_line(free) in prompt and "Decisions in force" in prompt
+
+
+async def test_the_research_of_a_tdd_reads_the_decisions_of_its_module_only(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    from test_research_runner import SubjectEngine, found, nothing
+    from test_research_runner import runner as research_runner
+    from test_tdd_ratify import add as add_item
+
+    other = await world.long_term("elsewhere", ("module", uuid4()))
+    # a new revision takes the ratification off; the scope is that of the ratified design
+    await add_item(service, world.meridian, world.design.tdd, "risks",
+                   {"risk": "Drift.", "mitigation": "Review."})  # fmt: skip
+    fake = SubjectEngine({"decisions": [found(nothing())]})
+    runs_ = research_runner(service, fake, sweep=world.sweep, decisions=runs)
+    await runs_.start_research(world.design.tdd, [], ["decisions"])
+    await runs_.wait_idle()
+    prompt = fake.of("decisions").prompts[0]
+    (api,) = await world.store.get_many([placed["api"]])
+    (far,) = await world.store.get_many([other])
+    assert decision_line(api) in prompt and decision_line(far) not in prompt
+
+
+async def test_a_prd_draft_gets_the_not_pinned_decisions(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    from test_draft_runner import good, new_prd
+
+    doc_id = await new_prd(service)
+    fake = FakeEngine([good({})])
+    runner = DraftRunner(service, load_declaration(), fake, sweep=world.sweep, decisions=runs)
+    await runner.run_prd_draft(await service.start_run(doc_id, "draft", None))
+    (free,) = await world.store.get_many([placed["free"]])
+    prompt = fake.sessions[0][3].prompts[0]
+    assert decision_line(free) in prompt and "The work must obey each decision." in prompt

@@ -21,6 +21,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- A run reads the promoted decisions that apply to it (MERIDIAN-222). `RunDecisions` selects the
+  decisions of the run's modules and systems, and the not-pinned ones, all pages (the limit of 50
+  is gone). The review and the research read them; the authoring prompts (revise and its actions,
+  the PRD draft, extract) and the brief of a coding run get a part "Decisions in force" with the
+  rule to obey them. The text for "no promoted decision" in a review is now: "Binnacle holds no
+  promoted decision that applies to this document." Core 0.19.0; API 0.11.1; CLI 0.9.12.
 - Discard a decision (MERIDIAN-238). `POST /decisions/{id}/discard` with
   `{"reason": ...}` takes a promoted decision in force out of force with no successor (Binnacle
   `retire`, binnacle-core 0.8.0; final). 204; 409 "Only a promoted decision in force can be

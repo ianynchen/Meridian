@@ -142,10 +142,7 @@ async def test_with_no_promoted_decision_the_review_says_so(
 ):
     tdd_id = await ratified_tdd(service, meridian_store)
     prompt = await review_prompt(service, sweep, tdd_id, decisions)
-    assert (
-        "Binnacle has no promoted decision in the architecture domain, so the document is "
-        "not checked against standing decisions." in prompt
-    )
+    assert "Binnacle holds no promoted decision that applies to this document." in prompt
 
 
 async def test_with_no_sweep_the_review_says_binnacle_is_absent(

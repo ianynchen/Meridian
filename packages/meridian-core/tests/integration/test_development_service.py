@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -510,11 +511,13 @@ async def make(
         poll: float = 60.0,
         set_up: bool = True,
         store: object = meridian_store,
+        decisions: object = None,
     ) -> DevelopmentService:
         dev = DevelopmentService(
             store, service, tickets,  # type: ignore[arg-type]
             load_declaration(), engine, settings(tmp_path, parallel) if set_up else None,  # type: ignore[arg-type]
             limits, poll_seconds=poll, hosts={"github.com": host}, portal_origin=ORIGIN,
+            decisions=decisions,  # type: ignore[arg-type]
         )  # fmt: skip
         made.append(dev)
         return dev
@@ -1928,6 +1931,36 @@ async def run_wave(make: Make, ready: Integration, **kw: object) -> DevelopmentS
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     return dev
+
+
+class _Decided:
+    """A `RunDecisions` that gives one line for the work order it is asked about."""
+
+    def __init__(self, found: list[Any]) -> None:
+        self.found, self.asked = found, []
+
+    async def for_work_order(self, tdd_id: UUID, component: str) -> list[Any]:
+        self.asked.append((tdd_id, component))
+        return self.found
+
+
+async def test_the_brief_of_a_coding_run_has_the_decisions_in_force(
+    make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
+    await run_wave(make, ready, decisions=decided)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert decided.asked and decided.asked[0][0] == ready.tdd
+    brief = (folder_of(tmp_path, run) / "brief.md").read_text()
+    assert "## Decisions in force\n\n- d1: Use X (context: s)" in brief
+
+
+async def test_the_brief_has_no_decisions_part_without_run_decisions(
+    make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path
+) -> None:
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert "Decisions in force" not in (folder_of(tmp_path, run) / "brief.md").read_text()
 
 
 async def test_a_clean_review_goes_through_the_gate_to_an_open_pr(
