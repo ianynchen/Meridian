@@ -55,6 +55,14 @@ class AwaitingDesign:
                 waiting.update(ids)
         return waiting
 
+    async def offered(self, document_id: UUID, scope: object | None) -> list[Decision]:
+        """The decisions to offer to the decisions run of this document: those of
+        `waiting_for` for a document of type `tdd` that has a scope, none for any other. The
+        one place that decides when they are offered."""
+        if scope is None or (await self._reads.document(document_id)).doc_type != "tdd":
+            return []
+        return await self.waiting_for(document_id)
+
     async def waiting_for(self, tdd_id: UUID) -> list[Decision]:
         """The short-term decisions with an open `promote` request that came from the FRD
         and the PRD above this TDD and have no scope proposal, oldest request first."""

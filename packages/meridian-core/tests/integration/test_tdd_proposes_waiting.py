@@ -29,8 +29,11 @@ from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.docmodel import load_declaration
+from meridian.application.domains.service import DomainsService
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import ScopeProposal
 from meridian.application.sweep import DecisionSweep
@@ -219,3 +222,41 @@ async def test_a_waiting_decision_does_not_block_the_children_of_the_tdd(
     assert await runs.can_record_decisions(tdd)  # a run may still start
     assert not await runs.decisions_left(tdd)  # the own items are recorded: no gate
     assert await service.decisions_notice(tdd) is None
+
+
+async def test_the_listing_shows_the_proposal_after_the_tdd_run(
+    service, meridian_store, sweep, store, awaiting, systems
+):
+    tdd, did, _, scopes = await waiting_design(service, meridian_store, sweep, systems)
+    waiting = WaitingDecisions(
+        store,
+        sweep,
+        meridian_store,
+        DomainsService(meridian_store, store),
+        scopes,
+        ScopeCatalog(systems),
+        awaiting,
+    )
+    before = {r.decision_id: r for r in await waiting.listing()}
+    assert before[did].proposal is None  # the TDD is ratified, so it no longer waits
+    _, runs = build(
+        service, sweep, awaiting, scopes, output(CHOSEN, SETTLED, tail=waiting_text(did))
+    )
+    assert await run_for(runs, tdd, service) == "succeeded"
+    after = {r.decision_id: r for r in await waiting.listing()}
+    assert not after[did].waits_for_design
+    assert after[did].proposal is not None and after[did].proposal.relation == "new"
+    assert [e.name for e in after[did].proposal.applies] == ["Api"]
+
+
+@pytest.mark.parametrize(
+    "tail", ["", waiting_text(UUID(int=7)), "TWICE"], ids=["missing", "unknown", "twice"]
+)
+async def test_a_refused_waiting_output_stores_no_proposal(
+    service, meridian_store, sweep, awaiting, systems, tail
+):
+    tdd, did, _, scopes = await waiting_design(service, meridian_store, sweep, systems)
+    bad = output(CHOSEN, SETTLED, tail=waiting_text(did, did) if tail == "TWICE" else tail)
+    _, runs = build(service, sweep, awaiting, scopes, bad, bad, bad)
+    assert await run_for(runs, tdd, service) == "failed"
+    assert await meridian_store.decision_proposals_of([did]) == {}

@@ -115,8 +115,22 @@ async def test_a_prd_review_gets_the_decisions_part_and_not_the_design_lines(
     assert "Promoted decisions" in prompt and "Sextant" not in prompt
 
 
-async def test_a_v29_prd_starts_no_decisions_run(service: AuthoringService, sweep: DecisionSweep):
+async def test_a_prd_with_no_decided_item_starts_no_decisions_run(
+    service: AuthoringService, sweep: DecisionSweep
+):
     prd_id = await ratified_prd(service, decided=False)
     _, runs = runner(service, sweep)
+    assert not await runs.can_record_decisions(prd_id)
+    assert await runs.start_decisions(prd_id) is None
+
+
+async def test_a_v29_prd_starts_no_decisions_run(
+    meridian_store: MeridianStore, sweep: DecisionSweep
+):
+    old = AuthoringService(meridian_store, load_declaration(29))
+    prd_id = await ratified_prd(old, decided=False)
+    latest = (await old.document_view(prd_id)).latest_revision
+    assert latest is not None and latest.declaration_version == 29
+    _, runs = runner(AuthoringService(meridian_store, load_declaration()), sweep)
     assert not await runs.can_record_decisions(prd_id)
     assert await runs.start_decisions(prd_id) is None

@@ -1,7 +1,7 @@
 ---
 description: The part of a review prompt that gives the Binnacle decisions and the conflict rule.
-version: 1
-updated: 2026-11-26
+version: 2
+updated: 2026-12-21
 hash: 5a3d12f557ad
 ---
 Binnacle holds the decisions of the architecture domain. Check the document against them.

@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the decisions verb. It tells what a decision record holds and how to write it.
-version: 7
+version: 8
 updated: 2026-12-21
-hash: df459d7f8fe7
+hash: 3424c596eae6
 ---
 ## Your role
 
@@ -96,7 +96,7 @@ write no WAITING record.
 
 ## Rules
 
-- Write one record for each item in the prompt, and no other record. When there is no
+- Write one record for each item in the prompt, and no other RECORD. When there is no
   item, write no RECORD.
 - Use only the ratified document in the prompt, and the source files when you have read
   tools. Do not invent facts, reasons or alternatives.

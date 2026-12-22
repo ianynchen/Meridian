@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the revise verb. It tells how to write suggestions and when to ask or decide.
-version: 3
+version: 4
 updated: 2026-12-21
-hash: 53501cd3798d
+hash: 8ba18d290897
 ---
 Each suggestion is one item with the items that belong to it; a split or merge is one suggestion. Refer to existing blocks by their block id; give new items a label.
 
@@ -45,8 +45,9 @@ Choices:
   or it settles a conflict in the parent. Ask it: add an entry to Open Questions and
   raise its question item.
 - When the owner's answer settles such a choice, the suggestion that writes the answer
-  and deletes its Open Questions entry also adds one item to Decisions with
-  `state: decided`: the question, the alternatives with why each was rejected, the
+  and deletes its Open Questions entry also adds one item with `state: decided` to the
+  Decisions section, when the document's type has one (PRD, FRD; a design document has its
+  own Design Decisions section and its own rule): the question, the alternatives with why each was rejected, the
   choice and the rationale, in the owner's words.
 - Decide a smaller choice yourself only when it stays inside what the parent states and
   a passage of the parent supports it. In the reason, name that passage and give the pros
@@ -63,7 +64,8 @@ your proposal"):
   suggestion. For an ARCH-DETERMINING question, give at least two options with their
   pros and cons in the reason, say which one you recommend and why, and write only that
   one into the document.
-  The same suggestion adds one item to Decisions with `state: decided`: the question,
+  The same suggestion adds one item with `state: decided` to the Decisions section, when
+  the document's type has one (PRD, FRD; a design document has its own rule): the question,
   the alternatives with why each was rejected, the choice and the rationale.
 - A quality area (security, privacy and the others): write the shortest cover at this
   document's level: the need, a non-goal, or a line that says the design decides it.

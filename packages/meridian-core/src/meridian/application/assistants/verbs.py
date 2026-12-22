@@ -458,15 +458,11 @@ class _ShortRuns:
         return await self._sessions.attempts(run, first_prompt, submit)
 
     async def waiting(self, document_id: UUID) -> list[Decision]:
-        """The decisions that wait for the scope of this design: those of the PRD and the FRD
-        above a TDD that has a scope and no proposal; none for any other document. The one
-        place that decides when they are offered."""
+        """The decisions that wait for the scope of this design, as `AwaitingDesign.offered`
+        decides; none when no `AwaitingDesign` or no scopes are wired."""
         if self._awaiting is None or self._scopes is None:
             return []
-        doc = (await self._service.document_view(document_id)).document
-        if doc.doc_type != "tdd" or await self._scopes.of(document_id) is None:
-            return []
-        return await self._awaiting.waiting_for(document_id)
+        return await self._awaiting.offered(document_id, await self._scopes.of(document_id))
 
     async def run_decisions(
         self,

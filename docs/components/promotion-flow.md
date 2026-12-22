@@ -90,7 +90,10 @@ project is ratified." and has no Review button.
   document. `WaitingDecisions.listing` calls it to set `waits_for_design`.
 - `waiting_for(tdd_id)`: the short-term decisions with an open `promote` request that came from the
   FRD and the PRD above this TDD and have no proposal, oldest request first. The decisions run
-  reads it through `_ShortRuns.waiting`.
+  reads it through `offered`.
+- `offered(document_id, scope)`: `waiting_for` for a document of type `tdd` that has a scope; none for
+  any other document or with no scope. `_ShortRuns.waiting` (`verbs.py`) only calls it with
+  `DocumentScopes.of`.
 - `propose(proposals)`: stores the scope proposal of each decision (a decision that has one is
   replaced). The decisions run calls it after it records the items.
 - `design_of(document_id)`: the ratified TDD below a PRD or FRD, or None. No caller outside the
@@ -99,9 +102,9 @@ project is ratified." and has no Review button.
 `open_promotions` (`application/decisions/queued.py`) is the one loop over the open `promote`
 requests; `WaitingDecisions` and `AwaitingDesign` share it.
 
-One place decides when waiting decisions are offered: `_ShortRuns.waiting` (`verbs.py`). It returns
-them only for a TDD that has a scope (`DocumentScopes.of` is not None); it returns none for any
-other document, and none when no `AwaitingDesign` is wired.
+One place decides when waiting decisions are offered: `AwaitingDesign.offered`. It returns them only
+for a TDD that has a scope (`DocumentScopes.of` is not None); it returns none for any other document,
+and `_ShortRuns.waiting` returns none when no `AwaitingDesign` is wired.
 
 The `WAITING:` record. The decisions run of such a TDD gets the list of waiting decisions (prompts
 `decisions.md` v4 and `decisions-system.md` v7). After the last `RECORD` the agent writes one record
