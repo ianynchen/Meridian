@@ -1429,7 +1429,12 @@ is one pull request. The design is `docs/components/plan.md`.
       components). An operation of an existing system (no provider, fewer than two component
       parties) is skipped.
     - I7 `integration-work-order-cycle`: `depends_on` has no cycle.
-    I4 to I6 read the latest ratified revision of each low-level TDD and plan. A contract with
+    - I8 `criterion-no-path`: each acceptance criterion of the FRD has a path to a work order: a
+      system scenario names it, or a work order of a ratified plan proves a scenario of the
+      component's ratified low-level TDD that names it. The text names the cause: no ratified
+      low-level TDD realizes the requirement, the plan is not ratified, or no proven scenario
+      names it.
+    I4 to I8 read the latest ratified revision of each low-level TDD and plan. A contract with
     an unknown provider cannot be fixed in this plan; set `provider` in the TDD.
   - **Review and Ratify.** The review has the criteria `end-to-end`, `waits`, `slice` and
     `no-design`. The rating pass, the explain session, the review-fix loop and the executor

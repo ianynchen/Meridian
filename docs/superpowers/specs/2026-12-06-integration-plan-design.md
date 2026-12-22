@@ -147,6 +147,7 @@ low-level TDD and each component plan of the TDD.
 | I5 | Each criterion in `proven_elsewhere` of a low-level TDD of this TDD is in `criteria` of a scenario | New, `criterion-not-proven`: "AC-PRI-005.3 (proven elsewhere by the Converter adapter) is in no system scenario" | Yes, small |
 | I6 | **The waits are enough.** For each work order, take its waits and add, again and again, what they need: their `depends_on` in their own plan and their needs on other components (`work_order_needs` of #140). Each operation in `uses` of each flow of each scenario in `proof` must be built by a work order in that set | New, `wait-misses-operation`: "IWO-PRI-01 proves SYS-PRI-01, which uses CON-PRI-05.render_markdown; no work order in its waits, or in what they need, builds it". When no work order of any plan builds the operation, the text says so and names the provider's low-level TDD, as the queue's gap does | Yes |
 | I7 | `depends_on` has no cycle | The cycle check of a component plan (check 5), made to work on this type too | Small |
+| I8 | Each acceptance criterion of the FRD has a path to a work order: a system scenario names it, or a ratified plan of a component has a work order that proves a scenario of the component's ratified low-level TDD that names it (MERIDIAN-237, `trace.py`) | New, `criterion-no-path`: "AC-PRI-004.1 has no path to a work order: no ratified low-level TDD realizes REQ-PRI-004". A criterion that I5 reports gets no second finding | Yes |
 
 "Built by a work order" is the rule of #140: the work order's `builds` holds a flow of the
 provider's low-level TDD that implements the operation (for an event: that emits it). I6 takes the
@@ -179,7 +180,7 @@ review's `waits` criterion asks that question.
   `integration-plan.md` in place of `plan.md`, chosen by the document's type. No new run verb.
   The parts of the plan run that are keyed by the verb today must take the type into account:
   the sections in the run's scope are Integration Summary, System Scenarios and Integration Work
-  Orders (`_VERB_SECTIONS`, `_check_scope`); the repair loop gets I1 to I7 (`_plan_gaps` keeps only
+  Orders (`_VERB_SECTIONS`, `_check_scope`); the repair loop gets I1 to I8 (`_plan_gaps` keeps only
   the coverage codes today, and `parts_for` gives nothing for a TDD's child); the fix loop, the
   parent-items prompt and the executor prompt get an integration-plan text where they name the
   low-level TDD.
@@ -196,7 +197,7 @@ review's `waits` criterion asks that question.
   that only one component needs is not a system test (that component's plan has it); each
   `proven_elsewhere` criterion is in a scenario; each work order waits for the fewest work orders
   that its scenarios need; one integration work order is one pull request.
-- The repair loop gets each failed check of I1 to I7, as the plan run does for its coverage.
+- The repair loop gets each failed check of I1 to I8, as the plan run does for its coverage.
 - A finding on the design goes to the TDD with `parent_item`, as a component plan's finding goes
   to its low-level TDD.
 - When the run ends, the page shows the result line, as for a plan run.

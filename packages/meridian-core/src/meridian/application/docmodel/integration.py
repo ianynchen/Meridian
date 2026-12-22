@@ -1,4 +1,4 @@
-"""The checks of an integration plan, I4 to I7
+"""The checks of an integration plan, I4 to I8
 (docs/superpowers/specs/2026-12-06-integration-plan-design.md, "The checks").
 
 The integration work orders are found by their shape: their item has the ref fields `proof`
@@ -14,7 +14,9 @@ latest ratified low-level TDDs and plans of the TDD (`parts`).
   "Built" is the rule of `work_order_needs`: the work order builds a flow of the provider's
   low-level TDD that builds the operation. An existing system's operation needs no work order;
 - `integration-work-order-cycle` (I7): an integration work order depends on itself through
-  others (the direct case is `ref-self`).
+  others (the direct case is `ref-self`);
+- `criterion-no-path` (I8): an acceptance criterion of the FRD has no path to a work order
+  (`trace.criteria_without_path`); a criterion that I5 reports is not reported again.
 """
 
 from collections.abc import Mapping, Sequence
@@ -32,6 +34,7 @@ from meridian.application.docmodel.dependencies import (
     providers,
     work_order_needs,
 )
+from meridian.application.docmodel.trace import NoPath, criteria_without_path
 from meridian.application.docmodel.work_orders import Item, refs, rows, with_ids, work_order_section
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, DocFinding, DocumentContent, DocumentType, Section
@@ -47,6 +50,7 @@ INTEGRATION_CODES: frozenset[str] = frozenset(
         "criterion-not-proven",
         "wait-misses-operation",
         "integration-work-order-cycle",
+        "criterion-no-path",
     }
 )
 
@@ -153,7 +157,7 @@ def check_integration(
     parts: Sequence[ComponentDocs],
     names: Mapping[str, str],
 ) -> list[DocFinding]:
-    """I4 to I7 on an integration plan; `[]` for any other type or without the TDD. `parts`
+    """I4 to I8 on an integration plan; `[]` for any other type or without the TDD. `parts`
     are the ratified low-level TDDs and plans of the TDD; `names` component id -> name."""
     doc_type = declaration.document_type(content.document_type)
     section = integration_work_order_section(doc_type)
@@ -188,6 +192,13 @@ def check_integration(
         for component, ac in proven_elsewhere(declaration, parts)
         if ac not in proven
     ]  # fmt: skip
+    skip = {ac for _, ac in proven_elsewhere(declaration, parts)}
+    findings += [
+        DocFinding(code="criterion-no-path", section=scenarios_id, item=None, field=_CRITERIA,
+                   message=f"{gap.criterion} has no path to a work order: {_cause(gap, names)}")
+        for gap in criteria_without_path(declaration, ancestors, parts, proven)
+        if gap.criterion not in skip
+    ]  # fmt: skip
     edges = {(o, d) for o, order in orders.items() for d in refs(order, _DEPENDS_ON) if d != o}
     findings += [
         DocFinding(code="integration-work-order-cycle", section=section.id, item=cycle[0],
@@ -196,6 +207,15 @@ def check_integration(
         for cycle in find_cycles(edges)
     ]  # fmt: skip
     return findings
+
+
+def _cause(gap: NoPath, names: Mapping[str, str]) -> str:
+    if not gap.realized_by:
+        return f"no ratified low-level TDD realizes {gap.requirement}"
+    if gap.unplanned == gap.realized_by:
+        said = ", ".join(names.get(c, c) for c in gap.realized_by)
+        return f"the plan of the {said} is not ratified"
+    return "no scenario that a work order proves names it"
 
 
 def _waits_miss(
@@ -273,6 +293,10 @@ def describe_integration_checks(doc_type: DocumentType) -> list[str]:
         (
             f"{scenarios_id}: each criterion in {_PROVEN_ELSEWHERE} of a low-level TDD is in"
             f" {_CRITERIA} of a scenario"
+        ),
+        (
+            f"{scenarios_id}: each acceptance criterion is in {_CRITERIA} of a scenario, or in a"
+            " scenario of a component that a work order of its ratified plan proves"
         ),
         (
             f"{section.id}: each operation that the key flows of a scenario in {_PROOF} use is"

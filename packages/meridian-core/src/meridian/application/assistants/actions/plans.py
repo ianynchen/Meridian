@@ -239,7 +239,7 @@ async def _gaps(ctx: RunContext, suggestions: Sequence[Suggestion]) -> list[DocF
     findings of the content after it, the ancestors' included (a flow or a scenario in
     no work order, a module or a data entity in no work order), and a cycle with the work
     orders of other plans, one the plan had before included. On an integration plan, also
-    each failure of I4 to I7 (`check_integration`, on the ratified parts of its TDD). A
+    each failure of I4 to I8 (`check_integration`, on the ratified parts of its TDD). A
     save does not read them (a save refuses only a new failure), so without this only the
     Ratify gate would, after the run. `[]` with no suggestion."""
     if not suggestions:

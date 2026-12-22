@@ -1,4 +1,4 @@
-"""The checks of an integration plan, I4 to I7
+"""The checks of an integration plan, I4 to I8
 (docs/superpowers/specs/2026-12-06-integration-plan-design.md, "The checks").
 
 The documents are synthetic and have the trial's shape: the Draft runner (COMP-PRI-03) calls
@@ -132,11 +132,12 @@ def check(
     content: DocumentContent | None = None,
     the_parts: list[ComponentDocs] | None = None,
     the_tdd: StoredContent | None = None,
+    the_frd: StoredContent | None = None,
 ) -> list[DocFinding]:
     return check_integration(
         D,
         content or integration(),
-        {"tdd": the_tdd or tdd()},
+        {"tdd": the_tdd or tdd(), **({"frd": the_frd} if the_frd else {})},
         parts() if the_parts is None else the_parts,
         NAMES,
     )
@@ -260,10 +261,10 @@ def test_the_other_types_get_no_integration_check() -> None:
     assert check(content) == []
     assert describe_integration_checks(D.document_type("plan")) == []
     lines = describe_integration_checks(D.document_type("integration-plan"))
-    assert len(lines) == 4 and all(line.startswith(("integration-work-orders: ", "system-scenarios: ")) for line in lines)  # fmt: skip
+    assert len(lines) == 5 and all(line.startswith(("integration-work-orders: ", "system-scenarios: ")) for line in lines)  # fmt: skip
     assert INTEGRATION_CODES == {
         "wait-unknown", "criterion-not-proven", "wait-misses-operation",
-        "integration-work-order-cycle",
+        "integration-work-order-cycle", "criterion-no-path",
     }  # fmt: skip
 
 
@@ -274,3 +275,54 @@ def test_operation_builders() -> None:
         "CON-PRI-05.render_markdown": ("WO-PRI5-01",),
         "CON-PRI-05.append_part": ("WO-PRI5-02",),
     }
+
+
+def the_frd(*criteria: tuple[str, str]) -> StoredContent:
+    """An FRD with these (criterion, requirement) pairs."""
+    reqs = dict.fromkeys(r for _, r in criteria)
+    structured = {
+        "functional-requirements": [{"id": r} for r in reqs],
+        "acceptance-criteria": [{"id": ac, "requirement": r} for ac, r in criteria],
+    }
+    return StoredContent(
+        document_type="frd", prefix="PRI", document_header="h", section_headers={},
+        narrative={}, structured={s: tuple({**META, **i} for i in items)  # type: ignore[dict-item]
+                                  for s, items in structured.items()},
+    )  # fmt: skip
+
+
+def realizing(requirement: str, *named: str) -> Item:
+    """The Converter's low-level TDD: it realizes `requirement`; scenario IS-PRI4-01 names `named`."""
+    return {"design-summary": [{"realizes": [requirement]}],
+            "integration-scenarios": [{"id": "IS-PRI4-01", "requirements": list(named)}]}  # fmt: skip
+
+
+def test_a_criterion_with_no_path_is_a_finding() -> None:
+    frd = the_frd(("AC-PRI-004.1", "REQ-PRI-004"))
+    assert found(check(the_frd=frd)) == [
+        ("criterion-no-path", "system-scenarios", None, "criteria",
+         "AC-PRI-004.1 has no path to a work order: no ratified low-level TDD realizes REQ-PRI-004"),
+    ]  # fmt: skip
+
+
+def test_the_cause_names_the_component_without_a_plan() -> None:
+    frd = the_frd(("AC-PRI-004.1", "REQ-PRI-004"))
+    the_parts = [ComponentDocs(CONVERTER, realizing("REQ-PRI-004", "AC-PRI-004.1"), None)]
+    assert [f[4] for f in found(check(the_parts=the_parts, the_frd=frd)) if f[0] == "criterion-no-path"] == [
+        "AC-PRI-004.1 has no path to a work order: the plan of the Converter adapter is not ratified",
+    ]  # fmt: skip
+
+
+def test_the_cause_when_no_proven_scenario_names_the_criterion() -> None:
+    frd = the_frd(("AC-PRI-004.1", "REQ-PRI-004"))
+    the_parts = [ComponentDocs(CONVERTER, realizing("REQ-PRI-004"), PLANS[CONVERTER])]
+    assert [f[4] for f in found(check(the_parts=the_parts, the_frd=frd)) if f[0] == "criterion-no-path"] == [
+        "AC-PRI-004.1 has no path to a work order: no scenario that a work order proves names it",
+    ]  # fmt: skip
+
+
+def test_a_proven_elsewhere_criterion_gets_one_finding_only() -> None:
+    frd = the_frd(("AC-PRI-005.3", "REQ-PRI-005"))
+    assert [f[0] for f in found(check(integration(criteria=()), the_frd=frd))] == [
+        "criterion-not-proven"
+    ]
