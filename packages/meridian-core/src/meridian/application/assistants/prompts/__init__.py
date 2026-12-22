@@ -596,13 +596,20 @@ def review_decisions_part(promoted: str, provisional: str, not_checked: str) -> 
     return Template(_text("review-decisions.md")).substitute(
         promoted=promoted or _text("no-promoted.md"),
         provisional=provisional or _text("no-decisions.md"),
-        not_checked=not_checked,
+        not_checked=_not_checked(not_checked),
     )
+
+
+def _not_checked(lines: str) -> str:
+    """The "cannot check" heading with `lines`; empty when there are no lines."""
+    return f"\n\nWhat this review cannot check:\n{lines}" if lines else ""
 
 
 def review_no_binnacle_part(not_checked: str) -> str:
     """The same part when no Binnacle is configured: no lists, the lines `not_checked` names."""
-    return Template(_text("review-no-binnacle.md")).substitute(not_checked=not_checked)
+    return Template(_text("review-no-binnacle.md")).substitute(
+        not_checked=_not_checked(not_checked)
+    )
 
 
 def research_system() -> str:

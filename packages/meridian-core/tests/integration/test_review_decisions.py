@@ -133,6 +133,13 @@ async def test_an_frd_and_a_prd_review_have_the_decisions_part_under_v30(
     service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
 ):
     _, frd_id = await ratified_frd(service, meridian_store)
-    assert "Binnacle" in await review_prompt(service, sweep, frd_id)
     prd_id = await saved_prd(service)
-    assert "Binnacle" in await review_prompt(service, sweep, prd_id)
+    for prompt in (
+        await review_prompt(service, sweep, frd_id),
+        await review_prompt(service, sweep, prd_id),
+        await review_prompt(service, None, prd_id),
+    ):
+        assert "Binnacle" in prompt
+        assert "Sextant" not in prompt and "cannot check" not in prompt
+    tdd_prompt = await review_prompt(service, sweep, await ratified_tdd(service, meridian_store))
+    assert "What this review cannot check:\n- The architecture delta" in tdd_prompt

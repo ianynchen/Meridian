@@ -905,7 +905,11 @@ class _DecisionsPart(_ReviewPart):
     async def text(self) -> str | None:
         runner = self._context.runner
         doc_type = runner._declaration.document_type(self._context.view.document.doc_type)
-        return await runner._decisions_part() if is_deciding(doc_type) else None
+        return (
+            await runner._decisions_part(self._context.view.document.stream)
+            if is_deciding(doc_type)
+            else None
+        )
 
 
 class _WebNotePart(_ReviewPart):
@@ -995,9 +999,10 @@ class _ReviewRuns:
         self._sweep = sweep
         self._settings = settings
 
-    async def _decisions_part(self) -> str:
-        """The `review_decisions_part` of a deciding document's review prompt."""
-        not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED)
+    async def _decisions_part(self, stream: str) -> str:
+        """The `review_decisions_part` of a deciding document's review prompt; only a design
+        has the lines of what the review cannot check (they are about a design)."""
+        not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED) if stream == "design" else ""
         if self._sweep is None:
             return review_no_binnacle_part(not_checked)
         promoted, provisional = await self._sweep.context()

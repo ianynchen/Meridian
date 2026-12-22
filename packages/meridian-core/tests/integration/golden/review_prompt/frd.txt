@@ -64,6 +64,9 @@ Each block follows its `<!-- mdid:… -->` marker; the marker holds the block id
 ## Out of Scope
 
 <!-- mdid:<hex-19> -->
+## Decisions
+
+<!-- mdid:<hex-20> -->
 ## Open Questions
 
 
@@ -74,31 +77,31 @@ its block markers. Read it; do not change it. Name its items by their ids and it
 passages by their block ids. When the parent has a parent of its own, that document
 follows under its own heading.
 
-<!-- mdid:<hex-20> -->
+<!-- mdid:<hex-21> -->
 # Acme
 
-<!-- mdid:<hex-21> -->
+<!-- mdid:<hex-22> -->
 ## Business Problem
 
-<!-- mdid:<hex-22> -->
+<!-- mdid:<hex-23> -->
 Orders get lost.
 
-<!-- mdid:<hex-23> -->
+<!-- mdid:<hex-24> -->
 ## Current State
 
-<!-- mdid:<hex-24> -->
+<!-- mdid:<hex-25> -->
 ## Product Description
 
-<!-- mdid:<hex-25> -->
+<!-- mdid:<hex-26> -->
 A tracker for orders.
 
-<!-- mdid:<hex-26> -->
+<!-- mdid:<hex-27> -->
 ## Personas
 
-<!-- mdid:<hex-27> -->
+<!-- mdid:<hex-28> -->
 - name: Clerk; description: Packs orders.
 
-<!-- mdid:<hex-28> -->
+<!-- mdid:<hex-29> -->
 ## Goals & Success Metrics
 
 <!-- mdid:<hex-4> -->
@@ -107,25 +110,28 @@ A tracker for orders.
 <!-- mdid:<hex-6> -->
 - id: GOAL-ACME-002; outcome: Orders ship on time; success_metric: 99%
 
-<!-- mdid:<hex-29> -->
+<!-- mdid:<hex-30> -->
 ## Non-Goals
 
-<!-- mdid:<hex-30> -->
+<!-- mdid:<hex-31> -->
 ## Product-wide NFRs
 
-<!-- mdid:<hex-31> -->
+<!-- mdid:<hex-32> -->
 ## Constraints & Assumptions
 
-<!-- mdid:<hex-32> -->
+<!-- mdid:<hex-33> -->
 ## Grouping & Sequencing
 
-<!-- mdid:<hex-33> -->
+<!-- mdid:<hex-34> -->
 ## Terminology
 
-<!-- mdid:<hex-34> -->
+<!-- mdid:<hex-35> -->
+## Decisions
+
+<!-- mdid:<hex-36> -->
 ## Open Questions
 
-<!-- mdid:<hex-35> -->
+<!-- mdid:<hex-37> -->
 ## Research
 
 
@@ -191,3 +197,5 @@ As a JSON list. Each request has its `reason` (`save`, `rejection`, `deferral`,
     "item": null
   }
 ]
+
+Binnacle is absent, so the document is not checked against its decisions.

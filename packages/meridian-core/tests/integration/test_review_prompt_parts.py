@@ -172,11 +172,13 @@ async def first_review_prompt(
     return session.prompts[0]
 
 
+BINNACLE_ABSENT = "Binnacle is absent, so the document is not checked against its decisions."
+
 #: For each case, the texts that show the parts its golden file records.
 SHOWN = {
-    "prd": (),
-    "frd": (),
-    "tdd": ("Binnacle is absent, so the document is not checked", "You have web search."),
+    "prd": (BINNACLE_ABSENT,),
+    "frd": (BINNACLE_ABSENT,),
+    "tdd": (BINNACLE_ABSENT, "You have web search."),
     "tdd-sources": (
         "- app@<sha-1> (<tmp>/app)",
         "# The evidence to read",
@@ -228,10 +230,11 @@ def test_the_recorded_prompts_show_each_part():
     for case, texts in SHOWN.items():
         for text in texts:
             assert text in recorded[case], f"{case}: {text!r}"
-    # `prd` has no part: it ends with the open review requests, the end of the base prompt
-    assert recorded["prd"].endswith("\n]")
+    # `prd` has only the decisions part, with no line of what a review cannot check (a design's)
+    assert recorded["prd"].endswith(BINNACLE_ABSENT)
     for texts in SHOWN.values():
-        assert not any(text in recorded["prd"] for text in texts)
+        assert not any(t in recorded["prd"] for t in texts if t != BINNACLE_ABSENT)
+    assert "cannot check" not in recorded["prd"]
     # `frd` shows its parent
     parent = recorded["frd"].split("\n# The parent document\n")[1]
     assert "<!-- mdid:<hex-" in parent.split("\n# The items on the document\n")[0]
