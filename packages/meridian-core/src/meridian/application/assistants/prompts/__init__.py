@@ -419,17 +419,24 @@ def extract_prompt(prd_markdown_with_markers: str) -> str:
 
 
 def decisions_prompt(
-    markdown: str, items_json: str, domains_json: str, scope_json: str, promoted_json: str
+    markdown: str,
+    items_json: str,
+    domains_json: str,
+    scope_json: str,
+    promoted_json: str,
+    waiting_json: str,
 ) -> str:
     """The decisions run's first prompt: the ratified document with its block markers, the
-    items to record, the registered domains with their definitions, the document's scope
-    and the promoted decisions it may relate to, each as JSON and verbatim."""
+    items to record, the registered domains with their definitions, the document's scope,
+    the promoted decisions it may relate to and the decisions that wait for its design, each
+    as JSON and verbatim."""
     return Template(_text("decisions.md")).substitute(
         document=markdown,
         items=items_json,
         domains=domains_json,
         scope=scope_json,
         promoted=promoted_json,
+        waiting=waiting_json,
     )
 
 
@@ -596,13 +603,20 @@ def review_decisions_part(promoted: str, provisional: str, not_checked: str) -> 
     return Template(_text("review-decisions.md")).substitute(
         promoted=promoted or _text("no-promoted.md"),
         provisional=provisional or _text("no-decisions.md"),
-        not_checked=not_checked,
+        not_checked=_not_checked(not_checked),
     )
+
+
+def _not_checked(lines: str) -> str:
+    """The "cannot check" heading with `lines`; empty when there are no lines."""
+    return f"\n\nWhat this review cannot check:\n{lines}" if lines else ""
 
 
 def review_no_binnacle_part(not_checked: str) -> str:
     """The same part when no Binnacle is configured: no lists, the lines `not_checked` names."""
-    return Template(_text("review-no-binnacle.md")).substitute(not_checked=not_checked)
+    return Template(_text("review-no-binnacle.md")).substitute(
+        not_checked=_not_checked(not_checked)
+    )
 
 
 def research_system() -> str:

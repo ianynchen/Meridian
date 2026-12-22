@@ -195,6 +195,7 @@ every transition that matters.
   | Constraints & Assumptions | facts imposed on the product, distinct from NFR targets; assumptions that would invalidate features if false | **material** | extraction (a constraint can move a boundary); TDD |
   | Grouping & Sequencing | which outcomes must ship together; which are meaningless before others — each entry names a subject goal, the relation (ships-with / requires), and the related goals, so direction is never ambiguous | **material** | extraction: decides one feature versus two with a dependency (FR-1.14d) |
   | Terminology | one name per concept, plus the near-synonyms that are deliberately *not* the same thing | **material** | extraction: synonyms are the main cause of overlapping proposed features |
+  | Decisions | each choice the owner made about what the product does: question, alternatives with why each was rejected, choice, rationale (declaration v30) | context | ratification records each decided item in Binnacle (MERIDIAN-233) |
   | Open Questions | each tagged **ARCH-DETERMINING** or **DEFERRABLE** | gate | an open ARCH-DETERMINING question blocks confident decomposition; extraction MUST flag rather than guess |
   | Research | what a research run found before the requirements, one claim for each fact, each with a cite (`docs/components/research.md`) | context | the PRD draft; the FRD runs, which get it with the PRD |
 
@@ -226,6 +227,7 @@ every transition that matters.
   | Feature-specific NFRs | `NFR-[PREFIX]-NNN.N`; only feature-specific ones or tightenings, PRD NFRs referenced by id and never restated (FR-1.12) | structured | TDD NFR conformance |
   | Dependencies & Affected Components | `#mentions` resolving to entities | structured | cross-project conflict detection — two in-flight features touching one service |
   | Out of Scope | what these features deliberately leave out, and where it goes instead | structured | stops duplicated design across features and siblings |
+  | Decisions | as in the PRD | context | as in the PRD |
   | Open Questions | tagged as in the PRD | gate | an open ARCH-DETERMINING question blocks TDD design |
 
   Terminology is **not** an FRD section: one name per concept belongs in the

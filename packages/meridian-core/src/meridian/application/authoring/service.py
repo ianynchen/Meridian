@@ -1678,7 +1678,7 @@ class AuthoringService(DocumentReads, RunRecords):
         decl = load_declaration(latest.declaration_version) if latest is not None else None
         ancestors = await self.ancestors_of(doc)
         status, _ = await self._gate(document_id, latest, decl, ancestors)
-        if is_deciding(self._declaration.document_type(doc.doc_type)):
+        if doc.stream == "design" and is_deciding(self._declaration.document_type(doc.doc_type)):
             status = replace(status, not_checked=NOT_CHECKED)
         first = (
             await self._child_running(await self._store.children_of(document_id)),

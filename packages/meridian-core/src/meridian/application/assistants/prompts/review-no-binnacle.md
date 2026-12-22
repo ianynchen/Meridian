@@ -1,10 +1,7 @@
 ---
 description: The part of a review prompt when Binnacle is absent.
-version: 1
-updated: 2026-11-17
-hash: af6848c26239
+version: 2
+updated: 2026-12-21
+hash: 616f3fff6331
 ---
-Binnacle is absent, so the document is not checked against its decisions.
-
-What this review cannot check:
-$not_checked
+Binnacle is absent, so the document is not checked against its decisions.$not_checked

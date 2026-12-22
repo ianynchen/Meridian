@@ -9,17 +9,23 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import replace
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID
 
-from binnacle_core import Actor
+from binnacle_core import Actor, Decision
 
 from meridian.application.assistants.decision_inputs import (
     promoted_input,
     scope_input,
     target_ids,
 )
-from meridian.application.assistants.decision_proposals import RawProposal, resolve
+from meridian.application.assistants.decision_proposals import (
+    RawProposal,
+    resolve,
+    split_waiting,
+    waiting_input,
+    waiting_records,
+)
 from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
@@ -67,6 +73,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import output_schema, revise_schema
 from meridian.application.domains.model import name_problem, registered_as
@@ -75,6 +82,7 @@ from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import (
     NewDomain,
     RunRow,
+    ScopeProposal,
     SuggestionRow,
     ThreadMessageRow,
 )
@@ -94,6 +102,9 @@ _RECORD_LABEL = re.compile(  # markdown around a label and its case are allowed
     r"[*_]*\s*:[*_]*\s*(.*)$",
     re.IGNORECASE,
 )
+
+
+NO_RECORD: Final = "the output has no RECORD: line"
 
 
 def _decision_records(
@@ -135,7 +146,7 @@ def _decision_records(
             records[-1][-1] = (name, f"{value}\n{line}".strip())
         gap = False
     if not records:
-        return [], [("decisions-format", None, "the output has no RECORD: line")], {}
+        return [], [("decisions-format", None, NO_RECORD)], {}
     drafts: list[Draft] = []
     raws: dict[str, RawProposal] = {}
     problems: list[tuple[str, str | None, str]] = []
@@ -228,12 +239,14 @@ class _ShortRuns:
         sessions: _Sessions,
         sweep: DecisionSweep | None,
         scopes: DocumentScopes | None = None,
+        awaiting: AwaitingDesign | None = None,
     ) -> None:
         self._service = service
         self._declaration = declaration
         self._sessions = sessions
         self._sweep = sweep
         self._scopes = scopes  # None: no label of scope is asked
+        self._awaiting = awaiting  # None: no waiting decision is offered
         self._draft = _built(
             lambda: _Verb(
                 _head(declaration, "prd") + prd_draft_system(),
@@ -444,15 +457,28 @@ class _ShortRuns:
 
         return await self._sessions.attempts(run, first_prompt, submit)
 
+    async def waiting(self, document_id: UUID) -> list[Decision]:
+        """The decisions that wait for the scope of this design, as `AwaitingDesign.offered`
+        decides; none when no `AwaitingDesign` or no scopes are wired."""
+        if self._awaiting is None or self._scopes is None:
+            return []
+        return await self._awaiting.offered(document_id, await self._scopes.of(document_id))
+
     async def run_decisions(
-        self, run: RunRow, items: Sequence[SweepItem], sources: _Sources | None = None
+        self,
+        run: RunRow,
+        items: Sequence[SweepItem],
+        sources: _Sources | None = None,
+        waiting: Sequence[Decision] = (),
     ) -> RunRow:
         """Do the work of decisions run `run`, as `run_extract` does. Attempt 1 sends the
         ratified revision the run is based on and `items` as JSON; the output's text is
         parsed (`_decision_records`) and checked (each record has every field, each item
         has one record, no other item has one), recorded in Binnacle, and the
         run marked succeeded. A Binnacle error fails the run; a new run skips what is
-        recorded."""
+        recorded. `waiting` are the decisions that wait for the scope of this design (the TDD's
+        scope is not None): each gets a WAITING record after the last RECORD, and its proposal
+        is stored once the items are recorded."""
         assert self._sweep is not None
         sweep = self._sweep
         wanted = [i.item_id for i in items]
@@ -481,6 +507,7 @@ class _ShortRuns:
                 _json([{"domain": n, "definition": d} for n, d in known]),
                 _json(scope_input(scope)),
                 _json(promoted_input(promoted, scope)),
+                _json(waiting_input(waiting)),
             ), self._decisions
 
         async def submit(
@@ -491,7 +518,10 @@ class _ShortRuns:
         ) -> object:
             raw = output["records"]
             assert isinstance(raw, str)  # the schema's shape
-            drafts, problems, raws = _decision_records(raw)
+            head, tail = split_waiting(raw)
+            drafts, problems, raws = _decision_records(head)
+            if not wanted:  # a run with only WAITING records has no RECORD
+                problems = [p for p in problems if p[2] != NO_RECORD]
             counts = {i: sum(d.item == i for d in drafts) for i in {d.item for d in drafts}}
             for d in drafts:
                 if d.domain and d.domain not in dict(known):  # empty: a format problem
@@ -527,6 +557,27 @@ class _ShortRuns:
                     problems += [(c, d.item, f"{d.item}: {m}") for c, m in got]
                 else:
                     drafts[k] = replace(d, proposal=got)
+            answers, found = waiting_records(tail)
+            problems += found
+            offered = {d.decision_id for d in waiting}
+            proposals: dict[UUID, ScopeProposal] = {}
+            for did, answer in answers.items():
+                if did not in offered:
+                    problems.append(
+                        (
+                            "decisions-waiting-unknown",
+                            str(did),
+                            f"{did} is not a waiting decision to record",
+                        )
+                    )
+                elif isinstance(got := resolve(answer, scope, targets), list):
+                    problems += [(c, str(did), f"{did}: {m}") for c, m in got]
+                elif got is not None:
+                    proposals[did] = got
+            problems += [
+                ("decisions-waiting-missing", str(i), f"{i} has no WAITING record")
+                for i in offered - answers.keys()
+            ]
             problems += [
                 ("decisions-missing", i, f"{i} has no record") for i in wanted if i not in counts
             ]
@@ -555,6 +606,8 @@ class _ShortRuns:
                 items=items,
                 drafts=drafts,
             )
+            if self._awaiting is not None:
+                await self._awaiting.propose(proposals)
             await self._service.succeed_run(run.id, run.document_id, attempt, usage)
             return None
 

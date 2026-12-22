@@ -44,16 +44,32 @@ export function WaitingRow({
         <p className="sys-meta">
           From <Link href={`/documents/${w.document_id}`}>{w.document}</Link>
         </p>
-        <p className="sys-meta">{proposalLine(w.proposal)}</p>
-        <div className="acts">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={(e) => onReview(e.currentTarget)}
-          >
-            Review<span className="sr-only"> {w.outcome}</span>
-          </button>
-        </div>
+        {!w.waits_for_design && (
+          <p className="sys-meta">{proposalLine(w.proposal)}</p>
+        )}
+        {w.waits_for_design && (
+          <p className="sys-meta">
+            <strong>Waits for a design.</strong> It gets what it applies to when
+            the design of its project is ratified.
+          </p>
+        )}
+        {w.waits_for_design && w.domain_open && (
+          <p className="sys-meta">
+            Waits for the domain <code>{w.proposed_domain}</code>.{" "}
+            <Link href="/decisions/domains">Open Domains</Link>
+          </p>
+        )}
+        {!w.waits_for_design && (
+          <div className="acts">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={(e) => onReview(e.currentTarget)}
+            >
+              Review<span className="sr-only"> {w.outcome}</span>
+            </button>
+          </div>
+        )}
       </div>
       {children}
     </li>

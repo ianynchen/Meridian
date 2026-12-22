@@ -211,7 +211,8 @@ its scope. Its input is the trace that the TDD holds today: each component's `re
 names the functional requirements of the FRD that it realizes. The proposal is the modules of the
 components that realize what the decision is about, or the system when no single component does.
 A PRD or FRD decision has no structured link to a requirement, so the agent reads; the person
-confirms, as for each proposal. Today a PRD or FRD yields no swept decision; MERIDIAN-233 adds that.
+confirms, as for each proposal. A PRD or FRD now yields swept decisions: document model v30 gives both a Decisions section
+(`PD-...` and `FD-...` items) with a settle rule (owner's decision 2026-12-21).
 
 **Which id is which.** A swept decision is a short-term record; promotion makes a long-term record
 with a new id (`PROMOTED_FROM` links them). The agent's proposals and the state "waits for a

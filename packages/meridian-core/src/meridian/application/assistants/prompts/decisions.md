@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a decisions run. It gives the ratified document and the items to record.
-version: 3
+version: 4
 updated: 2026-12-21
-hash: eecdacd6dcf8
+hash: fc785e86df60
 ---
 # The ratified document
 
@@ -38,8 +38,21 @@ one of them.
 
 $promoted
 
+# The decisions that wait for this design
+
+These decisions came from a document above this one (a PRD or an FRD). Each waits for
+the scope of its design. Each has its `id`, the `document` it came from, its `scenario`
+and its `decision`. An empty list means that no decision waits: then write no WAITING
+record.
+
+$waiting
+
 # What to do
 
 Write one decision record for each item above. Give each record the domain whose
 definition fits. When the document has a scope, also give each record APPLIES TO and
-RELATION (and PART where the system prompt says so).
+RELATION (and PART where the system prompt says so). When the list of items is empty, write
+no RECORD.
+
+Then write one WAITING record for each decision in the list of waiting decisions, after
+the last RECORD.

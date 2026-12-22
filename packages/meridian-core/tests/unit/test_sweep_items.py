@@ -56,8 +56,9 @@ def test_no_chosen_option() -> None:
 
 def test_is_deciding() -> None:
     assert is_deciding(TDD)
-    assert not is_deciding(D.document_type("frd"))
-    assert not is_deciding(D.document_type("prd"))
+    assert is_deciding(D.document_type("frd"))  # v30 (MERIDIAN-233)
+    assert is_deciding(D.document_type("prd"))
+    assert not is_deciding(D.document_type("plan"))
 
 
 def test_decision_id_follows_content() -> None:

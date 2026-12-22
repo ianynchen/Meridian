@@ -1751,6 +1751,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         row = await service.ratify(document_id, revision_seq=body.revision_seq, actor=deps.operator)
         # The ratification stands whatever the run does; "Record the decisions" retries.
         try:
+            if deps.placement is not None:  # the run reads the system and modules that it makes
+                await deps.placement.first_try(document_id)
             async with deps.coordinator.use() as runner:
                 run = await runner.start_decisions(document_id)
         except Exception:  # noqa: BLE001 -- the ratification stands whatever the run does

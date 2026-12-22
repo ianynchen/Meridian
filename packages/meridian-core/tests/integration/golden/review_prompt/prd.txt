@@ -61,9 +61,12 @@ A tracker for orders.
 ## Terminology
 
 <!-- mdid:<hex-16> -->
-## Open Questions
+## Decisions
 
 <!-- mdid:<hex-17> -->
+## Open Questions
+
+<!-- mdid:<hex-18> -->
 ## Research
 
 
@@ -142,3 +145,5 @@ As a JSON list. Each request has its `reason` (`save`, `rejection`, `deferral`,
     "item": null
   }
 ]
+
+Binnacle is absent, so the document is not checked against its decisions.

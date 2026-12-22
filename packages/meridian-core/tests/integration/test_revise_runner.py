@@ -365,3 +365,26 @@ async def test_a_revise_run_gets_no_web(service: AuthoringService):
     await runs.start_revise(doc_id, NOTE)
     await runs.wait_idle()
     assert (fake.verbs, fake.webs) == (["revise"], [None])
+
+
+async def test_a_revise_adds_a_decisions_item_and_a_pending_one_blocks_ratification(
+    service: AuthoringService,
+):
+    doc_id = await saved_prd(service)
+    block = await problem_block(service, doc_id)
+    item = {"label": "PD1", "question": "Refuse an empty order?", "state": "pending",
+            "alternatives": "Refuse: clean data. Accept: fewer errors.", "choice": None,
+            "rationale": None}  # fmt: skip
+    suggestion = {"reason": "The owner chose to refuse.",
+                  "changes": [change("decisions", "insert", item=item)]}  # fmt: skip
+    fake = FakeEngine([turn(output(block, suggestions=[suggestion]))])
+    revises = runner(service, fake)
+
+    await revises.start_revise(doc_id, "Record the choice.")
+    await revises.wait_idle()
+
+    (view,) = await service.suggestions(doc_id)
+    assert view.row.changes[0]["section"] == "decisions"
+    await service.accept_suggestion(view.row.id, operator())
+    reasons = (await service.gate(doc_id)).reasons
+    assert any("PD-ACME-01 is pending" in r for r in reasons)

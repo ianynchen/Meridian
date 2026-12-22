@@ -29,6 +29,7 @@ from test_tickets_api import deps, gate  # noqa: F401
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.promoted import PromotedDecisions
@@ -116,14 +117,17 @@ def app_deps(
     sweep = DecisionSweep(binnacle, domains, meridian_store)
     scopes = DocumentScopes(DocumentReads(meridian_store), systems)
     catalog = ScopeCatalog(systems)
+    awaiting = AwaitingDesign(DocumentReads(meridian_store), binnacle, meridian_store)
     return replace(
         dev_deps,
         systems=systems,
         settings=FakePort(),
         sweep=sweep,
         domains=domains,
-        waiting=WaitingDecisions(binnacle, sweep, meridian_store, domains, scopes, catalog),
-        promoter=Promoter(binnacle, domains, catalog),
+        waiting=WaitingDecisions(
+            binnacle, sweep, meridian_store, domains, scopes, catalog, awaiting
+        ),
+        promoter=Promoter(binnacle, domains, catalog, awaiting),
         catalog=catalog,
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),

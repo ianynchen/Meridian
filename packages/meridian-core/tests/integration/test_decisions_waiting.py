@@ -12,6 +12,8 @@ from test_low_level_state import Design, design, service  # noqa: F401 (fixtures
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import WaitingDecision
 from meridian.application.decisions.scopes import DocumentScopes
@@ -28,6 +30,10 @@ RUN = uuid4()
 
 def item(n: int) -> SweepItem:
     return SweepItem(f"OPT-{n}", f"blk-{n}", {"name": f"OPT-{n}"}, ())
+
+
+def awaiting_design(store: Binnacle, meridian_store: MeridianStore) -> AwaitingDesign:
+    return AwaitingDesign(DocumentReads(meridian_store), store, meridian_store)
 
 
 @dataclass
@@ -92,7 +98,15 @@ async def world(
     domains = DomainsService(meridian_store, store)
     sweep = DecisionSweep(store, domains, meridian_store)
     catalog = ScopeCatalog(systems)
-    waiting = WaitingDecisions(store, sweep, meridian_store, domains, scopes, catalog)
+    waiting = WaitingDecisions(
+        store,
+        sweep,
+        meridian_store,
+        domains,
+        scopes,
+        catalog,
+        awaiting_design(store, meridian_store),
+    )
     return World(design, sweep, waiting, catalog, store, meridian_store, shop, api, store_module)
 
 

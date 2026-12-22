@@ -13,10 +13,6 @@ def fields(version: int, doc_type: str, section: str) -> list[dict]:  # type: ig
     return [f.model_dump(mode="json") for f in item.fields]
 
 
-def test_v29_is_the_default() -> None:
-    assert D.version == 29
-
-
 def test_v29_adds_the_system_op_the_module_and_the_module_op() -> None:
     def added(doc_type: str, section: str) -> list[tuple[str, str, list[str], bool]]:
         old = {f["name"] for f in fields(28, doc_type, section)}

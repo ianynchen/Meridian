@@ -47,6 +47,7 @@ def test_the_runner_has_no_switch_or_limit_as_a_parameter():
         "settings",
         "systems_text",
         "scopes",
+        "awaiting",
     ]
 
 

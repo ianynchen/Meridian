@@ -34,7 +34,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from binnacle_core import Actor
+from binnacle_core import Actor, Decision
 
 from meridian.application.assistants.actions.base import StartContext
 from meridian.application.assistants.actions.content import DESCRIBE_SECTION, research_waits
@@ -110,6 +110,7 @@ from meridian.application.authoring import (
     render_markdown,
     research_refusal,
 )
+from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import (
     builder_schema,
@@ -280,6 +281,7 @@ class DraftRunner:
         settings: RunnerSettings | None = None,
         systems_text: Callable[[], Awaitable[str]] | None = None,
         scopes: DocumentScopes | None = None,
+        awaiting: AwaitingDesign | None = None,
     ) -> None:
         self._settings = settings = RunnerSettings() if settings is None else settings
         self._sweep = sweep
@@ -305,7 +307,7 @@ class DraftRunner:
             service, declaration, self._sessions, self._passes, sweep, settings, systems_text
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
-        self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep, scopes)
+        self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep, scopes, awaiting)
         self._research_runs = _ResearchRuns(
             service, declaration, engine, self._sessions, sweep, settings
         )
@@ -859,10 +861,13 @@ class DraftRunner:
         run = await self._service.start_run(document_id, verb, latest.id, item_id)
         return run, self.run_revise(run, note, sources, items, fix=fix, pass_run=pass_run)
 
-    async def _to_record(self, document_id: UUID) -> tuple[RatificationRow, list[SweepItem]] | None:
-        """The latest ratification and the items of it that Binnacle does not hold yet;
-        None for a document that is not of a deciding type, has no ratification, or has
-        nothing left to record (or when there is no sweep)."""
+    async def _to_record(
+        self, document_id: UUID, *, with_waiting: bool = True
+    ) -> tuple[RatificationRow, list[SweepItem], list[Decision]] | None:
+        """The latest ratification, the items of it that Binnacle does not hold yet and the
+        decisions that wait for the scope of this design; None for a document that is not of
+        a deciding type, has no ratification, or has nothing left of either (or when there
+        is no sweep). `with_waiting` False leaves the waiting decisions out."""
         if self._sweep is None:
             return None
         doc = (await self._service.document_view(document_id)).document
@@ -874,16 +879,19 @@ class DraftRunner:
             return None
         stored = await self._service.stored_revision(ratification.revision_id)
         items = await self._sweep.pending(document_id, sweep_items(doc_type, stored.structured))
-        return (ratification, items) if items else None
+        waiting = await self._short_runs.waiting(document_id) if with_waiting else []
+        return (ratification, items, waiting) if items or waiting else None
 
     async def decisions_left(self, document_id: UUID) -> bool:
         """Whether the decision sweep has items of the document left to record (False with no
-        sweep): the service's decisions check, which the coordinator wires."""
-        return await self._to_record(document_id) is not None
+        sweep): the service's decisions check, which the coordinator wires. Only the document's
+        own items count: a decision that waits for a scope does not hold its children."""
+        return await self._to_record(document_id, with_waiting=False) is not None
 
     async def can_record_decisions(self, document_id: UUID) -> bool:
         """Whether `start_decisions` would start a run: a deciding type with a
-        ratification, no run working on it and an item not yet in Binnacle."""
+        ratification, no run working on it and an item not yet in Binnacle or a decision
+        that waits for this design."""
         if await self._to_record(document_id) is None:
             return False
         return all(r.state != "running" for r in await self._service.runs_for(document_id))
@@ -902,10 +910,10 @@ class DraftRunner:
         found = await self._to_record(document_id)
         if found is None:
             return None
-        ratification, items = found
+        ratification, items, waiting = found
         sources = await self._sources_for(document_id, "decisions")
         run = await self._service.start_run(document_id, "decisions", ratification.revision_id)
-        self._schedule(self.run_decisions(run, items, sources))
+        self._schedule(self.run_decisions(run, items, sources, waiting))
         return run
 
     async def _read_sources(self, names: Sequence[str], verb: str) -> SourceReads:

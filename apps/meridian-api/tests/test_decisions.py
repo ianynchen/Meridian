@@ -2,11 +2,12 @@
 decline, the gate's `not_checked`. A real Binnacle scratch schema and the fake engine."""
 
 import asyncio
+import dataclasses
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import psycopg
@@ -19,12 +20,13 @@ from test_options import new_tdd
 from test_slice2 import detail, turn
 from test_slice3 import EMPTY_REVIEW
 
-from meridian.adapters.api import AppDeps
+from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.promoted import PromotedDecisions
@@ -35,7 +37,8 @@ from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
-from meridian.application.sweep import DecisionSweep
+from meridian.application.placement.step import PlacementStep
+from meridian.application.sweep import DecisionSweep, Draft, SweepItem, decision_id
 from meridian.application.systems.service import SystemsService
 
 CHOSEN, SETTLED = "OPT-ACME-01", "DD-ACME-01"
@@ -83,6 +86,7 @@ def deps(
     systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
     scopes = DocumentScopes(DocumentReads(meridian_store), systems)
     catalog = ScopeCatalog(systems)
+    awaiting = AwaitingDesign(DocumentReads(meridian_store), binnacle, meridian_store)
     return AppDeps(
         service=service,
         coordinator=RunCoordinator(DraftRunner(service, declaration, engine, sweep=sweep)),
@@ -92,8 +96,10 @@ def deps(
         queue=WorkQueueService(service, meridian_store, declaration),
         sweep=sweep,
         domains=domains,
-        waiting=WaitingDecisions(binnacle, sweep, meridian_store, domains, scopes, catalog),
-        promoter=Promoter(binnacle, domains, catalog),
+        waiting=WaitingDecisions(
+            binnacle, sweep, meridian_store, domains, scopes, catalog, awaiting
+        ),
+        promoter=Promoter(binnacle, domains, catalog, awaiting),
         catalog=catalog,
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
@@ -208,6 +214,27 @@ async def test_ratify_an_frd_starts_no_decisions_run(
     assert (await ratify_only(client, frd_id))["decisions_run_id"] is None
 
 
+async def test_an_frd_decision_waits_for_a_design_and_is_not_promoted(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd_id = await new_tdd(client, engine, deps)
+    frd_id = UUID((await detail(client, tdd_id))["parent_id"])
+    item = SweepItem("PD-1", "blk-1", {"name": "PD-1"}, ())
+    await deps.sweep.record(
+        document_id=frd_id,
+        title="The FRD",
+        run_id=uuid4(),
+        items=[item],
+        drafts=[Draft("PD-1", "s", "o", "r", (), "c", "architecture")],
+    )
+    (row,) = (await client.get("/decisions/waiting")).json()
+    assert row["waits_for_design"] is True
+    body = {"systems": [], "modules": [], "domain": "architecture"}
+    got = await client.post(f"/decisions/{row['decision_id']}/promotion", json=body)
+    assert got.status_code == 422
+    assert got.json()["detail"] == "This decision waits for a design."
+
+
 async def test_decline_answers_422_204_then_409(
     client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
 ) -> None:
@@ -295,3 +322,73 @@ async def test_a_failed_decisions_run_shows_the_notice_and_blocks_the_child_unti
     assert (await detail(client, tdd_id))["decisions_notice"] is None
     started = await client.post(f"/documents/{tdd_id}/child", json={"item": "COMP-ACME-01"})
     assert started.status_code == 201, started.text
+
+
+async def test_ratify_runs_the_placement_before_the_decisions_run(
+    client: httpx.AsyncClient,
+    engine: FakeEngine,
+    deps: AppDeps,
+    meridian_store: MeridianStore,
+    binnacle: Binnacle,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scope of a new system and module exists only after the placement's first try, so
+    the run of the project's first TDD must start after it (MERIDIAN-233)."""
+    systems = SystemsService(meridian_store, None, tmp_path / "scratch2", 60)
+    real_plan = systems.plan
+
+    async def slow_plan(
+        *args: Any, **kwargs: Any
+    ) -> Any:  # the first try is slower than the run start
+        await asyncio.sleep(0.3)
+        return await real_plan(*args, **kwargs)
+
+    monkeypatch.setattr(systems, "plan", slow_plan)
+    placement = PlacementStep(deps.service, systems)
+    deps.service.on_ratified(placement.ratified)
+    runner = DraftRunner(
+        deps.service,
+        load_declaration(),
+        engine,
+        sweep=deps.sweep,
+        scopes=DocumentScopes(DocumentReads(meridian_store), systems),
+        awaiting=AwaitingDesign(DocumentReads(meridian_store), binnacle, meridian_store),
+    )
+    wired = dataclasses.replace(deps, coordinator=RunCoordinator(runner), placement=placement)
+    tdd_id = await new_tdd(client, engine, deps)
+    prd = UUID((await detail(client, (await detail(client, tdd_id))["parent_id"]))["parent_id"])
+    item = SweepItem("PD-1", "blk-1", {"name": "PD-1"}, ())
+    await deps.sweep.record(
+        document_id=prd,
+        title="The PRD",
+        run_id=uuid4(),
+        items=[item],
+        drafts=[Draft("PD-1", "s", "o", "r", (), "c")],
+    )
+    waiting_id = decision_id(prd, item)
+    await complete(client, tdd_id)
+    engine.script = [turn(TDD_REVIEW)]
+    assert (await client.post(f"/documents/{tdd_id}/review")).status_code == 202
+    await settle(deps)
+    scoped = "\nAPPLIES TO: Api\nRELATION: new"
+    engine.script = [
+        turn(
+            {
+                "records": draft(CHOSEN)
+                + scoped
+                + "\n\n"
+                + draft(SETTLED)
+                + scoped
+                + f"\n\nWAITING: {waiting_id}\nAPPLIES TO: Api\nRELATION: new"
+            }
+        )
+    ]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=make_app(wired)), base_url="http://test"
+    ) as http:
+        await ratify_only(http, tdd_id)
+        await wired.coordinator.wait_idle()
+    await placement.aclose()
+    assert waiting_id in await meridian_store.decision_proposals_of([waiting_id])
+    assert [d["status"] for d in await listing(client, tdd_id)] == ["waiting", "waiting"]

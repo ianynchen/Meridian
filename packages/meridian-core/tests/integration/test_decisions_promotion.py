@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from binnacle_core import AuthorityViolation, Binnacle, InvalidTransition
-from test_decisions_waiting import World, planned_web, world  # noqa: F401 (fixture)
+from test_decisions_waiting import World, awaiting_design, planned_web, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
@@ -40,6 +40,7 @@ def promoter(world: World, binnacle: object | None = None) -> Promoter:
         cast(Binnacle, binnacle or world.store),
         DomainsService(world.meridian, world.store),
         world.catalog,
+        awaiting_design(world.store, world.meridian),
     )
 
 

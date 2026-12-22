@@ -247,36 +247,39 @@ follows under its own heading.
 ## Out of Scope
 
 <!-- mdid:<hex-76> -->
+## Decisions
+
+<!-- mdid:<hex-77> -->
 ## Open Questions
 
 
 ## The PRD, the parent's grandparent
 
-<!-- mdid:<hex-77> -->
+<!-- mdid:<hex-78> -->
 # Acme
 
-<!-- mdid:<hex-78> -->
+<!-- mdid:<hex-79> -->
 ## Business Problem
 
-<!-- mdid:<hex-79> -->
+<!-- mdid:<hex-80> -->
 Orders get lost.
 
-<!-- mdid:<hex-80> -->
+<!-- mdid:<hex-81> -->
 ## Current State
 
-<!-- mdid:<hex-81> -->
+<!-- mdid:<hex-82> -->
 ## Product Description
 
-<!-- mdid:<hex-82> -->
+<!-- mdid:<hex-83> -->
 A tracker for orders.
 
-<!-- mdid:<hex-83> -->
+<!-- mdid:<hex-84> -->
 ## Personas
 
-<!-- mdid:<hex-84> -->
+<!-- mdid:<hex-85> -->
 - name: Clerk; description: Packs orders.
 
-<!-- mdid:<hex-85> -->
+<!-- mdid:<hex-86> -->
 ## Goals & Success Metrics
 
 <!-- mdid:<hex-60> -->
@@ -285,31 +288,34 @@ A tracker for orders.
 <!-- mdid:<hex-62> -->
 - id: GOAL-ACME-002; outcome: Orders ship on time; success_metric: 99%
 
-<!-- mdid:<hex-86> -->
+<!-- mdid:<hex-87> -->
 ## Non-Goals
 
-<!-- mdid:<hex-87> -->
+<!-- mdid:<hex-88> -->
 ## Product-wide NFRs
 
-<!-- mdid:<hex-88> -->
+<!-- mdid:<hex-89> -->
 - id: NFR-ACME-001; statement: Quality 1.; target: Target 1
 
-<!-- mdid:<hex-89> -->
+<!-- mdid:<hex-90> -->
 - id: NFR-ACME-002; statement: Quality 2.; target: Target 2
 
-<!-- mdid:<hex-90> -->
+<!-- mdid:<hex-91> -->
 ## Constraints & Assumptions
 
-<!-- mdid:<hex-91> -->
+<!-- mdid:<hex-92> -->
 ## Grouping & Sequencing
 
-<!-- mdid:<hex-92> -->
+<!-- mdid:<hex-93> -->
 ## Terminology
 
-<!-- mdid:<hex-93> -->
+<!-- mdid:<hex-94> -->
+## Decisions
+
+<!-- mdid:<hex-95> -->
 ## Open Questions
 
-<!-- mdid:<hex-94> -->
+<!-- mdid:<hex-96> -->
 ## Research
 
 

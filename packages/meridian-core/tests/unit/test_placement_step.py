@@ -178,3 +178,38 @@ async def test_start_never_raises_when_the_listing_fails() -> None:
             raise ConnectionError("down")
 
     await PlacementStep(Broken([]), FakePlanner(), waits=(0,)).start()
+
+
+async def test_first_try_waits_for_the_first_try_only() -> None:
+    planner = FakePlanner(fail_times=10**6)  # every try fails: the wait still ends
+    step = PlacementStep(FakeDesigns([RATIFIED]), planner, waits=(60,))
+    step.ratified(DOC)
+    await asyncio.wait_for(step.first_try(DOC), 5)
+    assert planner.calls == 1
+    await step.aclose()
+
+
+async def test_first_try_waits_for_a_slow_try() -> None:
+    planner = FakePlanner()
+    gate = asyncio.Event()
+    real = planner.plan
+
+    async def slow(*args: object) -> int:
+        await gate.wait()
+        return await real(*args)  # type: ignore[arg-type]
+
+    planner.plan = slow  # type: ignore[method-assign]
+    step = PlacementStep(FakeDesigns([RATIFIED]), planner, waits=(0,))
+    step.ratified(DOC)
+    waiter = asyncio.create_task(step.first_try(DOC))
+    await asyncio.sleep(0.05)
+    assert not waiter.done()
+    gate.set()
+    await asyncio.wait_for(waiter, 5)
+    assert await step.state(DOC) == PlacementState("done", None, 2)
+    await step.aclose()
+
+
+async def test_first_try_returns_at_once_with_no_task() -> None:
+    step = PlacementStep(FakeDesigns([RATIFIED]), FakePlanner(), waits=(0,))
+    await asyncio.wait_for(step.first_try(DOC), 1)
