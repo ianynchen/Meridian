@@ -1,10 +1,10 @@
 ---
 description: The part of a review prompt that gives the Binnacle decisions and the conflict rule.
-version: 2
-updated: 2026-12-21
-hash: 5a3d12f557ad
+version: 3
+updated: 2026-12-22
+hash: 4e053fa32fea
 ---
-Binnacle holds the decisions of the architecture domain. Check the document against them.
+Binnacle holds the decisions that apply to this document. Check the document against them.
 
 Promoted decisions (standing):
 $promoted

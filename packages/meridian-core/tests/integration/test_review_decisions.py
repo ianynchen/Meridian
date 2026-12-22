@@ -1,5 +1,7 @@
 """The gate and the review prompt of a deciding document read Binnacle (TDD slice 4, Task 3)."""
 
+from collections.abc import AsyncIterator
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -14,11 +16,16 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.service import NOT_CHECKED
+from meridian.application.decisions.awaiting import AwaitingDesign
+from meridian.application.decisions.for_run import RunDecisions
+from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep, Draft, copy_in, decision_id, sweep_items
+from meridian.application.systems.service import SystemsService
 
 
 @pytest.fixture
@@ -33,11 +40,26 @@ async def sweep(store: Binnacle, meridian_store: MeridianStore) -> DecisionSweep
     return DecisionSweep(store, DomainsService(meridian_store, store), meridian_store)
 
 
+@pytest.fixture
+async def decisions(
+    store: Binnacle, meridian_store: MeridianStore, sweep: DecisionSweep, tmp_path: Path
+) -> AsyncIterator[RunDecisions]:
+    systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
+    reads = DocumentReads(meridian_store)
+    yield RunDecisions(
+        DocumentScopes(reads, systems), AwaitingDesign(reads, store, meridian_store), systems, sweep
+    )
+    await systems.aclose()
+
+
 async def review_prompt(
-    service: AuthoringService, sweep: DecisionSweep | None, doc_id: UUID
+    service: AuthoringService,
+    sweep: DecisionSweep | None,
+    doc_id: UUID,
+    decisions: RunDecisions | None = None,
 ) -> str:
     fake = FakeEngine([turn(review())])
-    runs = DraftRunner(service, load_declaration(), fake, sweep=sweep)
+    runs = DraftRunner(service, load_declaration(), fake, sweep=sweep, decisions=decisions)
     chains = RunCoordinator(runs)
     await service.request_review(doc_id, operator())
     await chains.start_review(doc_id)
@@ -88,19 +110,23 @@ async def test_an_frd_and_a_prd_gate_have_no_not_checked(
 
 
 async def test_the_tdd_review_lists_promoted_and_provisional_decisions(
-    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep, store: Binnacle
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    store: Binnacle,
+    decisions: RunDecisions,
 ):
     tdd_id = await ratified_tdd(service, meridian_store)
     first, second = await record(service, sweep, tdd_id)
     source = (await store.get_many([first]))[0]
     await store.promote_refined([first], copy_in(source, "architecture"), operator())
-    prompt = await review_prompt(service, sweep, tdd_id)
+    prompt = await review_prompt(service, sweep, tdd_id, decisions)
     promoted, provisional = prompt.split("Promoted decisions (standing):\n")[1].split(
         "\n\nProvisional decisions (recorded, not promoted yet):\n"
     )
     provisional = provisional.split("\n\nWhat this review")[0]
     # Promotion makes a long-term record with its own id; read both lists from Binnacle.
-    (p,), (w,) = await sweep.context()
+    (p,), (w,) = await decisions.for_document(tdd_id), await sweep.provisional()
     assert promoted == f"- {p.decision_id}: {p.outcome} (context: {p.scenario})"
     assert provisional == f"- {w.decision_id}: {w.outcome} (context: {w.scenario})"
     assert w.decision_id == second and p.outcome.endswith("OPT-ACME-01")
@@ -109,10 +135,13 @@ async def test_the_tdd_review_lists_promoted_and_provisional_decisions(
 
 
 async def test_with_no_promoted_decision_the_review_says_so(
-    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    decisions: RunDecisions,
 ):
     tdd_id = await ratified_tdd(service, meridian_store)
-    prompt = await review_prompt(service, sweep, tdd_id)
+    prompt = await review_prompt(service, sweep, tdd_id, decisions)
     assert (
         "Binnacle has no promoted decision in the architecture domain, so the document is "
         "not checked against standing decisions." in prompt
@@ -130,16 +159,21 @@ async def test_with_no_sweep_the_review_says_binnacle_is_absent(
 
 
 async def test_an_frd_and_a_prd_review_have_the_decisions_part_under_v30(
-    service: AuthoringService, meridian_store: MeridianStore, sweep: DecisionSweep
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    sweep: DecisionSweep,
+    decisions: RunDecisions,
 ):
     _, frd_id = await ratified_frd(service, meridian_store)
     prd_id = await saved_prd(service)
     for prompt in (
-        await review_prompt(service, sweep, frd_id),
-        await review_prompt(service, sweep, prd_id),
+        await review_prompt(service, sweep, frd_id, decisions),
+        await review_prompt(service, sweep, prd_id, decisions),
         await review_prompt(service, None, prd_id),
     ):
         assert "Binnacle" in prompt
         assert "Sextant" not in prompt and "cannot check" not in prompt
-    tdd_prompt = await review_prompt(service, sweep, await ratified_tdd(service, meridian_store))
+    tdd_prompt = await review_prompt(
+        service, sweep, await ratified_tdd(service, meridian_store), decisions
+    )
     assert "What this review cannot check:\n- The architecture delta" in tdd_prompt

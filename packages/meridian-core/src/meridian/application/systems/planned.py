@@ -127,6 +127,11 @@ class PlannedMixin:
         found = await self._store.systems_of_modules(list(module_ids))
         return {m: tuple(s.name for s in systems) for m, systems in found.items()}
 
+    async def system_ids_of(self, module_ids: Sequence[UUID]) -> frozenset[UUID]:
+        """The ids of the systems that list one of the modules."""
+        found = await self._store.systems_of_modules(list(module_ids))
+        return frozenset(s.id for systems in found.values() for s in systems)
+
     async def unconfirmed_modules(self) -> list[ModuleRow]:
         """The plan modules in state `proposed`, by name: the rows that `_resolved` accepts
         beside the registered ones. As there, a registered module of the same name wins, so such

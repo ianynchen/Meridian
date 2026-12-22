@@ -108,14 +108,12 @@ async def test_decline_twice_has_no_open_request(sweep: DecisionSweep) -> None:
         await sweep.decline(decision_id(DOC, ITEMS[0]), operator(), "no")
 
 
-async def test_context(sweep: DecisionSweep, store: Binnacle) -> None:
+async def test_provisional(sweep: DecisionSweep, store: Binnacle) -> None:
     await _record(sweep)
     did = decision_id(DOC, ITEMS[0])
     source = (await store.get_many([did]))[0]
     await store.promote_refined([did], copy_in(source, "architecture"), operator())
-    promoted, provisional = await sweep.context()
-    assert [d.metadata["item"] for d in promoted] == ["OPT-1"]
-    assert [d.metadata["item"] for d in provisional] == ["DD-1"]
+    assert [d.metadata["item"] for d in await sweep.provisional()] == ["DD-1"]
 
 
 async def test_exists_finds_a_record_by_its_store_id(sweep: DecisionSweep) -> None:

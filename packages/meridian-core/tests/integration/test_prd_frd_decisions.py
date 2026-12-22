@@ -1,16 +1,19 @@
 """A PRD and an FRD record their decisions at ratification (MERIDIAN-233, Task 2)."""
 
+# ruff: noqa: F811 (a test names the fixture that it imports)
+
 from uuid import UUID
 
 import pytest
 from binnacle_core import Binnacle
 from test_decisions_runner import records, runner
 from test_frd import G1, extract, reviewed
-from test_review_decisions import review_prompt
+from test_review_decisions import decisions, review_prompt  # noqa: F401 (fixture)
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.service import DECISIONS_PENDING
+from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import agent, operator
@@ -108,10 +111,10 @@ async def extract_frd(service: AuthoringService, store: MeridianStore, prd_id: U
 
 
 async def test_a_prd_review_gets_the_decisions_part_and_not_the_design_lines(
-    service: AuthoringService, sweep: DecisionSweep
+    service: AuthoringService, sweep: DecisionSweep, decisions: RunDecisions
 ):
     prd_id = await ratified_prd(service)
-    prompt = await review_prompt(service, sweep, prd_id)
+    prompt = await review_prompt(service, sweep, prd_id, decisions)
     assert "Promoted decisions" in prompt and "Sextant" not in prompt
 
 

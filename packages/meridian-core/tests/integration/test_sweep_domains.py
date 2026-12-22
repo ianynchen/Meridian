@@ -103,11 +103,11 @@ async def test_the_listing_gives_the_domain_a_proposal_settled(
     assert (d.domain, d.proposed_domain, d.domain_open) == ("security", "security", False)
 
 
-async def test_context_reads_all_domains(sweep: DecisionSweep, store: Binnacle) -> None:
+async def test_provisional_reads_all_domains(sweep: DecisionSweep, store: Binnacle) -> None:
     await _record(sweep, _draft("business"))
     await store.record(
         NewDecision(domain="architecture", source="x", scenario="s", outcome="o2", reasoning="r"),
         operator(),
     )
-    _, provisional = await sweep.context()
+    provisional = await sweep.provisional()
     assert {d.domain for d in provisional} == {"business", "architecture"}

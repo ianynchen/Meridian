@@ -74,6 +74,7 @@ from meridian.application.authoring.service import (
     AuthoringService,
     quoted,
 )
+from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.docmodel import (
     ItemGraph,
     item_graph,
@@ -906,7 +907,9 @@ class _DecisionsPart(_ReviewPart):
         runner = self._context.runner
         doc_type = runner._declaration.document_type(self._context.view.document.doc_type)
         return (
-            await runner._decisions_part(self._context.view.document.stream)
+            await runner._decisions_part(
+                self._context.view.document.id, self._context.view.document.stream
+            )
             if is_deciding(doc_type)
             else None
         )
@@ -978,7 +981,8 @@ _REVIEW_PARTS: tuple[type[_ReviewPart], ...] = (
 class _ReviewRuns:
     """The review run and what only it reads and checks: an object that the runner holds.
 
-    `sweep` reads the decisions of Binnacle (None: none); `settings` gives the limits of each verb
+    `sweep` reads the provisional decisions of Binnacle and `decisions` selects the promoted ones
+    for a document (None: no Binnacle); `settings` gives the limits of each verb
     and the four switches that turn the side passes of a review on. Concurrency: it keeps no state
     of a run, so the reviews of different documents can run at the same time.
     """
@@ -990,6 +994,7 @@ class _ReviewRuns:
         sessions: _Sessions,
         passes: _Passes,
         sweep: DecisionSweep | None,
+        decisions: RunDecisions | None,
         settings: RunnerSettings,
     ) -> None:
         self._service = service
@@ -997,20 +1002,20 @@ class _ReviewRuns:
         self._sessions = sessions
         self._passes = passes
         self._sweep = sweep
+        self._decisions = decisions
         self._settings = settings
 
-    async def _decisions_part(self, stream: str) -> str:
+    async def _decisions_part(self, document_id: UUID, stream: str) -> str:
         """The `review_decisions_part` of a deciding document's review prompt; only a design
         has the lines of what the review cannot check (they are about a design)."""
         not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED) if stream == "design" else ""
-        if self._sweep is None:
+        if self._sweep is None or self._decisions is None:
             return review_no_binnacle_part(not_checked)
-        promoted, provisional = await self._sweep.context()
+        promoted = await self._decisions.for_document(document_id)
+        provisional = await self._sweep.provisional()
 
         def lines(decisions: list[Decision]) -> str:
-            return "\n".join(
-                f"- {d.decision_id}: {d.outcome} (context: {d.scenario})" for d in decisions
-            )
+            return "\n".join(decision_line(d) for d in decisions)
 
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 

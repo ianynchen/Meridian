@@ -42,6 +42,12 @@ class DocumentScopes:
             return None
         return await self._scope(design, only)
 
+    async def of_component(self, tdd_id: UUID, component: str) -> DocumentScope | None:
+        """The scope of one component of a ratified TDD: its system and the module of that
+        component. None: the TDD is not ratified, or nothing resolves."""
+        design = await self._reads.ratified_design(tdd_id)
+        return None if design is None else await self._scope(design, component)
+
     async def _scope(self, design: Ratified, only: str | None) -> DocumentScope | None:
         place = design.place
         found = await self._systems.modules_of(place)
