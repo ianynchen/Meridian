@@ -11,6 +11,7 @@ import { ScopeForm } from "../ScopeForm";
 import {
   useAllCount,
   useProposalCount,
+  useUnpinnedCount,
   useWaitingCount,
   Views,
 } from "../Views";
@@ -26,6 +27,7 @@ export default function DecisionPage() {
   const proposals = useProposalCount();
   const waits = useWaitingCount();
   const all = useAllCount();
+  const unpinned = useUnpinnedCount();
   const [d, setD] = useState<D | null>(null);
   const [readError, setReadError] = useState("");
   const [scopes, setScopes] = useState<Scope[] | null>(null);
@@ -127,7 +129,13 @@ export default function DecisionPage() {
 
   return (
     <main>
-      <Views current={null} proposals={proposals} waits={waits} all={all} />
+      <Views
+        current={null}
+        proposals={proposals}
+        waits={waits}
+        all={all}
+        unpinned={unpinned}
+      />
       {d ? (
         <Decision
           d={d}

@@ -1,4 +1,5 @@
 import type { components } from "@/lib/generated/api";
+import type { Domain } from "../../lib/domains";
 import { scopeProblem } from "../../lib/scopeChange";
 import { AppliesTo } from "./AppliesTo";
 
@@ -17,6 +18,9 @@ export function ScopeForm({
   onFirst,
   onChange,
   onCancel,
+  domains,
+  domain = "",
+  onDomain,
 }: {
   scopes: Scope[];
   /** The ids of the scope the decision has now. */
@@ -28,6 +32,10 @@ export function ScopeForm({
   onFirst: (el: HTMLElement | null) => void;
   onChange: () => void;
   onCancel: () => void;
+  /** The domains to choose from; with them the form shows the field Domain. */
+  domains?: Domain[];
+  domain?: string;
+  onDomain?: (name: string) => void;
 }) {
   const stop = scopeProblem(selected, current);
   return (
@@ -49,6 +57,24 @@ export function ScopeForm({
           onToggle={onToggle}
           onFirst={onFirst}
         />
+        {domains && (
+          <div>
+            <label className="row-label" htmlFor="scope-domain">
+              Domain
+            </label>
+            <select
+              id="scope-domain"
+              value={domain}
+              onChange={(e) => onDomain?.(e.target.value)}
+            >
+              {domains.map((d) => (
+                <option key={d.name} value={d.name}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
       <p className="hint">
         Meridian records a new decision with the same text. It replaces this

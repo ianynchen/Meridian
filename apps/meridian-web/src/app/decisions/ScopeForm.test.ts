@@ -99,3 +99,20 @@ describe("ScopeForm", () => {
     expect(out).not.toMatch(/type="checkbox"[^>]*disabled/);
   });
 });
+
+describe("ScopeForm domain", () => {
+  const domains = [
+    { name: "architecture", definition: "", active: true },
+    { name: "security", definition: "", active: true },
+  ];
+  it("shows no domain select without domains", () =>
+    expect(html()).not.toContain("<select"));
+  it("shows a labelled select with the chosen domain", () => {
+    const out = html({ domains, domain: "security", onDomain: () => {} });
+    expect(out).toMatch(/<label[^>]*for="scope-domain"[^>]*>Domain<\/label>/);
+    expect(out).toMatch(/<select[^>]*id="scope-domain"/);
+    expect(out).toContain(
+      '<option value="security" selected="">security</option>',
+    );
+  });
+});

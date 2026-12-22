@@ -4,13 +4,19 @@ import { useEffect, useState } from "react";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import type { Filter, Row } from "../../../lib/decisionFilter";
 import { AllTable } from "../AllTable";
-import { useProposalCount, useWaitingCount, Views } from "../Views";
+import {
+  useProposalCount,
+  useUnpinnedCount,
+  useWaitingCount,
+  Views,
+} from "../Views";
 
 /** The view "All" of Decisions: the promoted decisions that are in force. The API gives
  * all rows; the filters work here (shortcut: fine for hundreds, then move them to the server). */
 export default function AllPage() {
   const proposals = useProposalCount();
   const waits = useWaitingCount();
+  const unpinned = useUnpinnedCount();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [readError, setReadError] = useState("");
   const [filter, setFilter] = useState<Filter>({
@@ -39,6 +45,7 @@ export default function AllPage() {
         proposals={proposals}
         waits={waits}
         all={rows?.length ?? null}
+        unpinned={unpinned}
       />
       {rows ? (
         <>
