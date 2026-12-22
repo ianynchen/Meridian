@@ -1,6 +1,6 @@
 """The decisions of a PRD or an FRD that wait for the TDD of their project (MERIDIAN-233)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from binnacle_core import Binnacle, Decision
@@ -8,7 +8,7 @@ from binnacle_core import Binnacle, Decision
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.queued import open_promotions
 from meridian.application.decisions.refs import document_of
-from meridian.application.ports import DecisionProposalStore, DocumentRow
+from meridian.application.ports import DecisionProposalStore, DocumentRow, ScopeProposal
 
 
 class AwaitingDesign:
@@ -72,3 +72,9 @@ class AwaitingDesign:
         ]
         proposed = await self._proposals.decision_proposals_of([d.decision_id for d in mine])
         return [d for d in mine if d.decision_id not in proposed]
+
+    async def propose(self, proposals: Mapping[UUID, ScopeProposal]) -> None:
+        """Store the scope proposal of each waiting decision; a decision that has one is
+        replaced (a run that stopped after this call and ran again)."""
+        for decision_id, proposal in proposals.items():
+            await self._proposals.put_decision_proposal(decision_id, proposal)

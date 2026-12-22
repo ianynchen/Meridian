@@ -419,17 +419,24 @@ def extract_prompt(prd_markdown_with_markers: str) -> str:
 
 
 def decisions_prompt(
-    markdown: str, items_json: str, domains_json: str, scope_json: str, promoted_json: str
+    markdown: str,
+    items_json: str,
+    domains_json: str,
+    scope_json: str,
+    promoted_json: str,
+    waiting_json: str,
 ) -> str:
     """The decisions run's first prompt: the ratified document with its block markers, the
-    items to record, the registered domains with their definitions, the document's scope
-    and the promoted decisions it may relate to, each as JSON and verbatim."""
+    items to record, the registered domains with their definitions, the document's scope,
+    the promoted decisions it may relate to and the decisions that wait for its design, each
+    as JSON and verbatim."""
     return Template(_text("decisions.md")).substitute(
         document=markdown,
         items=items_json,
         domains=domains_json,
         scope=scope_json,
         promoted=promoted_json,
+        waiting=waiting_json,
     )
 
 

@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the decisions verb. It tells what a decision record holds and how to write it.
-version: 6
+version: 7
 updated: 2026-12-21
-hash: 84f01a8e6877
+hash: df459d7f8fe7
 ---
 ## Your role
 
@@ -76,9 +76,28 @@ WHY NEW: <why no registered domain fits>
 - PART: write it only with `partially replaces`. It names the part of the earlier decision
   that this decision replaces. With any other relation, write no PART line.
 
+## The decisions that wait for this design
+
+The prompt may list decisions that came from a PRD or an FRD and wait for their scope.
+For each of them write one record after the last RECORD. It has this form:
+
+```
+WAITING: <the id from the prompt>
+APPLIES TO: <`system`, or module names separated by `,`>
+RELATION: <`new`, `replaces <id>`, `partially replaces <id>` or `supplements <id>`>
+PART: <only for `partially replaces`>
+```
+
+APPLIES TO names the modules of the components that realize what the decision is about.
+Read each component's `realizes` in the document to find them. Write `system` when no
+single component does. RELATION and PART are as for a RECORD. Write nothing else for a
+waiting decision: no SCENARIO, no DECISION and no other label. When the list is empty,
+write no WAITING record.
+
 ## Rules
 
-- Write one record for each item in the prompt, and no other record.
+- Write one record for each item in the prompt, and no other record. When there is no
+  item, write no RECORD.
 - Use only the ratified document in the prompt, and the source files when you have read
   tools. Do not invent facts, reasons or alternatives.
 - Write in plain, short sentences. Every label has text.

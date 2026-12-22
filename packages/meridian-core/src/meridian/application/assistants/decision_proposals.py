@@ -3,9 +3,11 @@ PART. `resolve` checks the raw text of a record against the document's scope and
 decisions that were offered, and gives the `ScopeProposal` or the problems. Pure functions."""
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
+
+from binnacle_core import Decision
 
 from meridian.application.decisions.scopes import DocumentScope
 from meridian.application.ports import RelationKind, ScopeProposal
@@ -19,6 +21,7 @@ _KINDS: dict[str, RelationKind] = {
     "partially replaces": "partially_replaces",
     "supplements": "supplements",
 }
+_SCOPE_LABELS = ("APPLIES TO", "RELATION", "PART")
 _RELATION_MISSING = (
     "RELATION is missing; write `new`, `replaces <id>`, `partially replaces <id>`"
     " or `supplements <id>`"
@@ -120,3 +123,98 @@ def resolve(
         return problems
     assert not isinstance(where, str) and not isinstance(how, str)
     return ScopeProposal(where.systems, where.modules, how[0], how[1], part)
+
+
+_WAITING_LINE = re.compile(r"^[\s>#*_-]*WAITING[*_]*\s*:[*_]*\s*(.*)$", re.IGNORECASE)
+_WAITING_LABEL = re.compile(
+    r"^[\s>#*_-]*(APPLIES TO|RELATION|PART)[*_]*\s*:[*_]*\s*(.*)$", re.IGNORECASE
+)
+_ANY_LABEL = re.compile(r"^[\s>#*_-]*([A-Z][A-Z ]*?)[*_]*\s*:")  # an upper-case label of any name
+
+
+def waiting_input(decisions: Sequence[Decision]) -> list[dict[str, str]]:
+    """The `$waiting` entries: each decision's id, the title of its document, scenario and
+    decision."""
+    return [
+        {
+            "id": str(d.decision_id),
+            "document": str(d.metadata.get("document", "")),
+            "scenario": d.scenario,
+            "decision": d.outcome,
+        }
+        for d in decisions
+    ]
+
+
+def split_waiting(text: str) -> tuple[str, str]:
+    """(the text before the first line that starts with `WAITING:`, the text from it)."""
+    at = 0
+    for line in text.splitlines(keepends=True):
+        if _WAITING_LINE.match(line):
+            return text[:at], text[at:]
+        at += len(line)
+    return text, ""
+
+
+def waiting_records(
+    text: str,
+) -> tuple[dict[UUID, RawProposal], list[tuple[str, str | None, str]]]:
+    """One record per `WAITING: <id>` line, with the labels APPLIES TO, RELATION and PART (the
+    first record of an id gives its text; a line with no label continues the field before
+    it); problems as (code, id, message): `decisions-waiting`, and `decisions-waiting-twice`
+    for an id with two records."""
+    found: dict[UUID, RawProposal] = {}
+    problems: list[tuple[str, str | None, str]] = []
+    key: str | None = None  # the id of the record being read; None: a record to ignore
+    fields: dict[str, str] = {}
+    last: str | None = None
+
+    def close() -> None:
+        if key is not None and (uid := UUID(key)) not in found:
+            found[uid] = RawProposal(*(fields.get(x) for x in _SCOPE_LABELS))
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if m := _WAITING_LINE.match(line):
+            close()
+            given = m.group(1).strip().strip("`").strip()
+            fields, last = {}, None
+            try:
+                uid = UUID(given)
+            except ValueError:
+                key = None
+                problems.append(
+                    ("decisions-waiting", given or None, f"`{given}` is not a decision id")
+                    if given
+                    else ("decisions-waiting", None, "a WAITING: line has no decision id")
+                )
+                continue
+            key = str(uid)
+            if uid in found:
+                key = None
+                problems.append(
+                    ("decisions-waiting-twice", str(uid), f"{uid} has more than one record")
+                )
+        elif key is None:
+            continue  # the lines of a record that is a problem already
+        elif m := _WAITING_LABEL.match(line):
+            last = m.group(1).upper()
+            if last in fields:
+                problems.append(("decisions-waiting", key, f"{key} has {last} twice"))
+            fields.setdefault(last, m.group(2).strip())
+        elif other := _ANY_LABEL.match(line):
+            problems.append(
+                (
+                    "decisions-waiting",
+                    key,
+                    f"{key}: `{other.group(1)}` is not a label of a WAITING record",
+                )
+            )
+        elif last is None:
+            problems.append(("decisions-waiting", key, f"{key}: the line `{line}` has no label"))
+        else:
+            fields[last] = f"{fields[last]}\n{line}".strip()
+    close()
+    return found, problems

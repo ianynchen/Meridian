@@ -147,3 +147,73 @@ def test_a_doubled_scope_label_is_a_format_problem() -> None:
         ("decisions-format", "A", f"A has {label} twice")
         for label in ("APPLIES TO", "RELATION", "PART")
     ]
+
+
+# MERIDIAN-233: the WAITING records of a TDD's decisions run.
+WAIT = uuid4()
+
+
+def test_split_waiting_cuts_at_the_first_waiting_line() -> None:
+    from meridian.application.assistants.decision_proposals import split_waiting
+
+    assert split_waiting("RECORD: A\nDOMAIN: x\n\nWAITING: 1\nPART: p") == (
+        "RECORD: A\nDOMAIN: x\n\n",
+        "WAITING: 1\nPART: p",
+    )
+    assert split_waiting("RECORD: A\nDOMAIN: x") == ("RECORD: A\nDOMAIN: x", "")
+    assert split_waiting("  **WAITING**: 1")[1] == "  **WAITING**: 1"
+
+
+def test_a_waiting_record_gives_its_three_labels() -> None:
+    from meridian.application.assistants.decision_proposals import waiting_records
+
+    text = f"WAITING: `{WAIT}`\nAPPLIES TO: api,\nworker\nRELATION: new\n"
+    got, problems_ = waiting_records(text)
+    assert problems_ == []
+    assert got == {WAIT: RawProposal("api,\nworker", "new", None)}
+
+
+def test_a_waiting_record_with_no_id_a_bad_id_or_an_unknown_label_is_a_problem() -> None:
+    from meridian.application.assistants.decision_proposals import waiting_records
+
+    got, found = waiting_records(
+        f"WAITING:\nAPPLIES TO: api\nWAITING: nope\nRELATION: new\n"
+        f"WAITING: {WAIT}\nSCENARIO: x\nAPPLIES TO: api"
+    )
+    assert list(got) == [WAIT]
+    assert [(c, i) for c, i, _ in found] == [
+        ("decisions-waiting", None),
+        ("decisions-waiting", "nope"),
+        ("decisions-waiting", str(WAIT)),
+    ]
+    assert found[2][2] == f"{WAIT}: `SCENARIO` is not a label of a WAITING record"
+
+
+def test_a_waiting_id_written_twice_is_decisions_waiting_twice() -> None:
+    from meridian.application.assistants.decision_proposals import waiting_records
+
+    got, found = waiting_records(
+        f"WAITING: {WAIT}\nAPPLIES TO: api\nWAITING: {WAIT}\nRELATION: new"
+    )
+    assert got == {WAIT: RawProposal("api", None, None)}  # the first record's
+    assert [(c, i) for c, i, _ in found] == [("decisions-waiting-twice", str(WAIT))]
+
+
+def test_waiting_input_gives_id_document_scenario_and_decision() -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from binnacle_core import Decision
+
+    from meridian.application.assistants.decision_proposals import waiting_input
+
+    d = cast(
+        Decision,
+        SimpleNamespace(
+            decision_id=WAIT, metadata={"document": "Acme PRD"}, scenario="S.", outcome="O."
+        ),
+    )
+    assert waiting_input([d]) == [
+        {"id": str(WAIT), "document": "Acme PRD", "scenario": "S.", "decision": "O."}
+    ]
+    assert waiting_input([]) == []

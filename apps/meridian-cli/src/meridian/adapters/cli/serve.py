@@ -99,6 +99,7 @@ def build_runner(
     make_engine: MakeEngine = TradewindEngine,
     systems: SystemsService | None = None,
     scopes: DocumentScopes | None = None,
+    awaiting: AwaitingDesign | None = None,
 ) -> tuple[DraftRunner, Close]:
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
@@ -127,6 +128,7 @@ def build_runner(
         ),
         systems_text=systems.systems_text if systems else None,
         scopes=scopes,
+        awaiting=awaiting,
     )
     return runner, engine.aclose
 
@@ -185,7 +187,9 @@ async def prepare(
     awaiting = AwaitingDesign(DocumentReads(store), binnacle, store)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
-    runner, close = build_runner(config, service, declaration, sweep, make_engine, systems, scopes)
+    runner, close = build_runner(
+        config, service, declaration, sweep, make_engine, systems, scopes, awaiting
+    )
     coordinator = RunCoordinator(runner, close)
     # LIFO: runs finish first, then the engines close, then the store.
     stack.push_async_callback(coordinator.aclose)
@@ -207,7 +211,7 @@ async def prepare(
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(
-            *build_runner(new, service, declaration, sweep, make_engine, systems, scopes)
+            *build_runner(new, service, declaration, sweep, make_engine, systems, scopes, awaiting)
         )
         use_development(new)
         systems.set_time_cap(_scan_cap(new))
