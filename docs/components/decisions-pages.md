@@ -135,11 +135,12 @@ problems is cut to 3 with "and N more".
 `UnpinnedGroups.tsx`, `UnpinnedRow.tsx` (all three in `apps/meridian-web/src/app/decisions/`), `src/lib/unpinned.ts`; `ScopeForm.tsx` takes the domain). The
 groups, in this order: `Proposed: applies to <names>` (largest group first), `No proposal` (the pass
 read it and named nothing), `Not read yet` (no stored proposal). A row with a proposal that names something has Approve and
-Change; each other row has Choose. There is no Skip and no Discard: a row that no one acts on stays,
-which defers it (owner decision of 2026-12-22). The open form is matched to its row by the decision
+Change; each other row has Choose. Each row has Discard (MERIDIAN-238): it opens a form with a
+required Reason, and Discard there takes the decision out of force with no successor (Binnacle
+`retire`; final). There is no Skip: a row that no one acts on stays, which defers it (owner decision
+of 2026-12-22). The open form is matched to its row by the decision
 id, so a poll does not close it. The count reads "1 decision" for one row. The view link in `Views.tsx`
 shows the count of rows.
 
-**Not here.** Discard (take a decision out of force with no successor) is MERIDIAN-238; it uses
-Binnacle `retire` and waits for binnacle-core 0.8.0. What a run reads during the transition is
+**Not here.** What a run reads during the transition is
 MERIDIAN-222. A second proposal for a row that has one is not built.

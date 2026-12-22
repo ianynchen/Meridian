@@ -1074,7 +1074,8 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   it cannot be undone). 204. Refusals: 422 "Give a reason." (blank reason; nothing changes);
   409 "Only a promoted decision in force can be discarded." (replaced, waiting or already
   discarded); 404 for an unknown id. The page of the decision shows the state `discarded` with
-  the day and the reason (`discarded` in `GET /decisions/{id}`).
+  the day and the reason (`discarded` in `GET /decisions/{id}`). In the portal: Decisions, "Not
+  pinned", each row has Discard, which opens a form with a required Reason.
 - **See promoted decisions and change what one applies to (MERIDIAN-232).** Decisions, "All" lists
   the decisions in force (`GET /decisions/all`), newest first, with filters for domain, system and
   module. A row opens the page of the decision (`GET /decisions/{id}`): its text, its scope and its

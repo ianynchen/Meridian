@@ -30,12 +30,20 @@ async def test_discard_takes_the_decision_out_of_force(world: World) -> None:
     promoted = PromotedDecisions(world.store, world.catalog)
     assert [r.decision_id for r in await unpinned.listing()] == [free]
     assert {r.decision_id for r in await promoted.listing()} == {free, pinned}
+
+    async def to_runs() -> set[object]:
+        """What a run can read: the relation targets and the context of a prompt."""
+        targets = await world.sweep.promoted_for([world.api.id])
+        return {d.decision_id for d in [*targets, *(await world.sweep.context())[0]]}
+
+    assert await to_runs() == {free, pinned}
     await discarder(world).discard(free, "Not a decision.", operator())
     await discarder(world).discard(pinned, "Not a decision.", operator())
     for did in (free, pinned):
         assert (await world.store.get_many([did]))[0].status == "retired"
     assert [r.decision_id for r in await unpinned.listing()] == []
     assert await promoted.listing() == []
+    assert await to_runs() == set()
 
 
 async def test_blank_reason_is_refused_and_changes_nothing(world: World) -> None:
