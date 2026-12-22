@@ -2,13 +2,15 @@
 """The promoted decisions, the page of one decision and the change of scope over HTTP
 (MERIDIAN-232): real Postgres and Binnacle, as `test_decisions_queue.py`."""
 
+import asyncio
 from uuid import UUID, uuid4
 
 import httpx
 from binnacle_core import Binnacle, NewDecision, Ref
-from test_decisions import binnacle, deps  # noqa: F401 -- the fixtures
+from test_decisions import Pinning, binnacle, deps  # noqa: F401 -- the fixtures
 from test_decisions_queue import scope  # noqa: F401 -- the fixture
 
+from meridian.adapters.api import AppDeps
 from meridian.application.identity import operator
 
 NOT_IN_FORCE = "Only a promoted decision in force can change what it applies to."
@@ -91,10 +93,36 @@ async def test_the_not_pinned_list(
     got = await client.get("/decisions/unpinned")  # not read as an id
     assert got.status_code == 200, got.text
     body = got.json()
-    assert body["pass"] == {"state": "idle"}
+    assert body["pass"] == {"state": "idle", "left": 1, "error": None}
     assert [(r["decision_id"], r["outcome"], r["proposal"]) for r in body["rows"]] == [
         (str(free.decision_id), "Free", None)
     ]
+
+
+async def test_the_pass_starts_once_and_the_page_shows_it(
+    client: httpx.AsyncClient, binnacle: Binnacle, deps: AppDeps
+) -> None:
+    assert deps.pin_pass is not None
+    pinning = deps.pin_pass._propose
+    assert isinstance(pinning, Pinning)
+    await binnacle.record_long_term(
+        NewDecision(domain="architecture", scenario="s", outcome="Free", reasoning="r", source="t"),
+        operator(),
+    )
+    first = await client.post("/decisions/unpinned/propose")
+    assert first.status_code == 202, first.text
+    again = await client.post("/decisions/unpinned/propose")
+    assert again.status_code == 409 and again.json()["detail"] == "The pass runs already."
+    running = (await client.get("/decisions/unpinned")).json()["pass"]
+    assert running == {"state": "running", "left": 1, "error": None}
+    pinning.go.set()
+    for _ in range(200):
+        if (await client.get("/decisions/unpinned")).json()["pass"]["state"] == "idle":
+            break
+        await asyncio.sleep(0.01)
+    else:
+        raise AssertionError("the pass did not end")
+    assert pinning.batches == [1]
 
 
 async def test_the_scope_change_sets_the_domain(

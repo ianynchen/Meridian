@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/decisions/unpinned/propose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the pass that proposes what each not-pinned decision applies to */
+        post: operations["propose_unpinned_decisions_unpinned_propose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/decisions/waiting": {
         parameters: {
             query?: never;
@@ -2550,6 +2567,18 @@ export interface components {
             /** What */
             what: components["schemas"]["BriefStatementOut"][];
         };
+        /** PassStateOut */
+        PassStateOut: {
+            /** Error */
+            error: string | null;
+            /** Left */
+            left: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "idle" | "running";
+        };
         /**
          * PassageOut
          * @description One block of the parent's latest ratified revision, which a `block` field can cite.
@@ -3602,10 +3631,7 @@ export interface components {
         };
         /** UnpinnedOut */
         UnpinnedOut: {
-            /** Pass */
-            pass: {
-                [key: string]: string;
-            };
+            pass: components["schemas"]["PassStateOut"];
             /** Rows */
             rows: components["schemas"]["UnpinnedRowOut"][];
         };
@@ -4055,6 +4081,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnpinnedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    propose_unpinned_decisions_unpinned_propose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Not Found */

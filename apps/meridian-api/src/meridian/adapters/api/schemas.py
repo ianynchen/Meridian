@@ -759,9 +759,16 @@ class UnpinnedRowOut(BaseModel):
     proposal: PinProposalOut | None  # None: the pass did not reach it yet
 
 
+class PassStateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    state: Literal["idle", "running"]
+    left: int  # decisions with no proposal yet
+    error: str | None  # the last failed batch, in plain words
+
+
 class UnpinnedOut(BaseModel):
     rows: list[UnpinnedRowOut]
-    pass_: dict[str, str] = Field(alias="pass")  # the pass state; Task 4 fills it
+    pass_: PassStateOut = Field(alias="pass")
 
 
 class RelationOut(BaseModel):

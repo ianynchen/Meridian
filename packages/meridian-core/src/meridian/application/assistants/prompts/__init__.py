@@ -864,3 +864,23 @@ def code_fresh_prompt(
         attempts=attempts, round=round, cap=cap, brief_path=brief_path, report_path=report_path,
         base=base, findings=findings,
     )  # fmt: skip
+
+
+def pin_propose_system() -> str:
+    """The pin-propose verb's system prompt: what a decision applies to, the domain and the
+    reason (MERIDIAN-234)."""
+    return _text("pin-propose-system.md")
+
+
+def pin_propose_prompt(
+    decisions: Sequence[dict[str, object]],
+    entries: Sequence[tuple[str, str]],
+    domains: Sequence[tuple[str, str]],
+) -> str:
+    """The pin-propose first prompt: the batch (each decision as a dict), the `(name, kind)` of
+    each system and module, and the `(name, definition)` of each domain."""
+    return Template(_text("pin-propose.md")).substitute(
+        decisions=_json(list(decisions)),
+        entries="\n".join(f"- {name} ({kind})" for name, kind in entries) or "(none)",
+        domains="\n".join(f"- {name}: {definition}" for name, definition in domains),
+    )

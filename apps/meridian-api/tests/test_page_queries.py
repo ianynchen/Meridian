@@ -32,6 +32,7 @@ from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.scopes import DocumentScopes
@@ -107,6 +108,10 @@ def recorded(schema: str) -> Iterator[list[Query]]:
         yield sent
 
 
+async def no_proposal(batch: Any, entries: Any, domains: Any) -> dict[Any, Any]:
+    return {}
+
+
 @pytest.fixture
 def app_deps(
     dev_deps: AppDeps,  # noqa: F811
@@ -133,7 +138,8 @@ def app_deps(
         catalog=catalog,
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
-        unpinned=UnpinnedDecisions(binnacle, meridian_store, domains, catalog),
+        unpinned=(unpinned := UnpinnedDecisions(binnacle, meridian_store, domains, catalog)),
+        pin_pass=PinPass(unpinned, no_proposal, meridian_store, domains, catalog),
         placement=PlacementStep(dev_deps.service, systems),
     )
 

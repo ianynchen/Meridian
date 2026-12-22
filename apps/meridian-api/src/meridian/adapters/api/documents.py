@@ -116,6 +116,7 @@ from meridian.application.authoring import (
 )
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
@@ -198,6 +199,7 @@ class AppDeps:
     pages: DecisionPages | None = None
     rescope: ScopeChanger | None = None
     unpinned: UnpinnedDecisions | None = None
+    pin_pass: PinPass | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}

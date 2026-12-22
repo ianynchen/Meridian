@@ -3272,6 +3272,40 @@
         "title": "OwnerBriefOut",
         "type": "object"
       },
+      "PassStateOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "left": {
+            "title": "Left",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "running"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "left",
+          "error"
+        ],
+        "title": "PassStateOut",
+        "type": "object"
+      },
       "PassageOut": {
         "description": "One block of the parent's latest ratified revision, which a `block` field can cite.",
         "properties": {
@@ -6240,11 +6274,7 @@
       "UnpinnedOut": {
         "properties": {
           "pass": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Pass",
-            "type": "object"
+            "$ref": "#/components/schemas/PassStateOut"
           },
           "rows": {
             "items": {
@@ -7450,6 +7480,65 @@
           }
         },
         "summary": "The decisions in force that name no system or module",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
+    "/decisions/unpinned/propose": {
+      "post": {
+        "operationId": "propose_unpinned_decisions_unpinned_propose_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start the pass that proposes what each not-pinned decision applies to",
         "tags": [
           "decisions"
         ]

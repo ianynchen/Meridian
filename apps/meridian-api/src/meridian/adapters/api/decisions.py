@@ -15,6 +15,7 @@ from meridian.adapters.api.schemas import (
     DecisionPageOut,
     ErrorOut,
     OptionOut,
+    PassStateOut,
     PromotedOut,
     PromotedRowOut,
     PromotionIn,
@@ -28,6 +29,7 @@ from meridian.adapters.api.schemas import (
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import BadPromotion, NotInForce, Promotion
 from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
@@ -53,6 +55,7 @@ def decisions_router(
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
     unpinned: UnpinnedDecisions | None,
+    pin_pass: PinPass | None,
 ) -> APIRouter:
     router = APIRouter(tags=["decisions"], responses=_ERRORS)
 
@@ -78,8 +81,21 @@ def decisions_router(
         "/decisions/unpinned", summary="The decisions in force that name no system or module"
     )
     async def list_unpinned() -> UnpinnedOut:
-        rows = [UnpinnedRowOut.model_validate(r) for r in await need(unpinned).listing()]
-        return UnpinnedOut.model_validate({"rows": rows, "pass": {"state": "idle"}})
+        found = await need(unpinned).listing()
+        state = await need(pin_pass).state(found)
+        rows = [UnpinnedRowOut.model_validate(r) for r in found]
+        return UnpinnedOut.model_validate(
+            {"rows": rows, "pass": PassStateOut.model_validate(state)}
+        )
+
+    @router.post(
+        "/decisions/unpinned/propose",
+        status_code=202,
+        summary="Start the pass that proposes what each not-pinned decision applies to",
+    )
+    async def propose_unpinned() -> None:
+        if not need(pin_pass).start():
+            raise HTTPException(409, "The pass runs already.")
 
     @router.get("/decisions/{decision_id}", summary="One decision, its relations and its scope")
     async def decision_page(decision_id: UUID) -> DecisionPageOut:

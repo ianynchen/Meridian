@@ -502,7 +502,7 @@ does. One table for a type sets the profile and the limits of all its verbs:
 | `designer` | `options`, `design`, `design-details`, `low-level-design`, `plan` |
 | `editor` | `revise`, `plan-fix` |
 | `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete` |
-| `recorder` | `decisions`, `explain`, `owner_brief` |
+| `recorder` | `decisions`, `explain`, `owner_brief`, `pin-propose` |
 | `researcher` | `describe`, `lookup`, `research`, `research-skip`, `check-propose` |
 
 ```toml

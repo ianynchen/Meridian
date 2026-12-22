@@ -31,6 +31,7 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.coordinator import Close, RunCoordinator
 from meridian.application.assistants.engine import AgentEngine, EngineSettings
+from meridian.application.assistants.pin_propose import PinProposer
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -40,6 +41,7 @@ from meridian.application.authoring.service import AuthoringService
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
@@ -219,6 +221,12 @@ async def prepare(
         systems.set_sextant(new.sextant)
         await systems.refresh_version()
 
+    # shortcut: the engine of the pass keeps the settings of the start; a save does not change it
+    pin_engine = _engine(config, make_engine)
+    stack.push_async_callback(pin_engine.aclose)  # LIFO: after the pass
+    unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
+    pin_pass = PinPass(unpinned, PinProposer(pin_engine), store, domains, catalog)
+    stack.push_async_callback(pin_pass.aclose)  # LIFO: before the engine and the store
     return AppDeps(
         service=service,
         coordinator=coordinator,
@@ -239,7 +247,8 @@ async def prepare(
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
-        unpinned=UnpinnedDecisions(binnacle, store, domains, catalog),
+        unpinned=unpinned,
+        pin_pass=pin_pass,
     )
 
 
