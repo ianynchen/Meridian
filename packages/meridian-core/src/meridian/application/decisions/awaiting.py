@@ -8,6 +8,7 @@ from binnacle_core import Binnacle, Decision
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.queued import open_promotions
 from meridian.application.decisions.refs import document_of
+from meridian.application.decisions.scopes import DocumentScope
 from meridian.application.ports import DecisionProposalStore, DocumentRow, ScopeProposal
 
 
@@ -55,7 +56,7 @@ class AwaitingDesign:
                 waiting.update(ids)
         return waiting
 
-    async def offered(self, document_id: UUID, scope: object | None) -> list[Decision]:
+    async def offered(self, document_id: UUID, scope: DocumentScope | None) -> list[Decision]:
         """The decisions to offer to the decisions run of this document: those of
         `waiting_for` for a document of type `tdd` that has a scope, none for any other. The
         one place that decides when they are offered."""
