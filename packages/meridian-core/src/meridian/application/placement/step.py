@@ -36,6 +36,7 @@ class PlacementStep:
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
         self._errors: dict[UUID, str] = {}
         self._again: set[UUID] = set()  # told again while its task was alive
+        self._first: dict[UUID, asyncio.Event] = {}  # set when the task's first try has ended
 
     async def start(self) -> None:
         """Each ratified design in state A gets a try. Never raises: it runs at start-up."""
@@ -62,6 +63,14 @@ class PlacementStep:
             logger.exception("placement of %s was not scheduled", document_id)
             return
         self._tasks[document_id] = task
+        self._first[document_id] = asyncio.Event()
+
+    async def first_try(self, document_id: UUID) -> None:
+        """Wait until the first try of the task that `ratified` scheduled has ended, whether
+        it worked or failed; return at once when the document has no task."""
+        event = self._first.get(document_id)
+        if event is not None:
+            await event.wait()
 
     async def try_now(self, document_id: UUID) -> PlacementState:
         """One try at once; the state after it. The error of a failed try is kept as the
@@ -99,12 +108,21 @@ class PlacementStep:
             while True:
                 tries = 0
                 while (await self.try_now(document_id)).state == "waiting":
+                    self._ended_first(document_id)
                     await asyncio.sleep(self._waits[min(tries, len(self._waits) - 1)])
                     tries += 1
+                self._ended_first(document_id)
                 if document_id not in self._again:
                     break
                 self._again.discard(document_id)  # a ratification came in during the round
         finally:
+            self._ended_first(document_id)
+            self._first.pop(document_id, None)
             self._tasks.pop(document_id, None)
             self._errors.pop(document_id, None)
             self._again.discard(document_id)
+
+    def _ended_first(self, document_id: UUID) -> None:
+        event = self._first.get(document_id)
+        if event is not None:
+            event.set()
