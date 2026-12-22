@@ -102,7 +102,9 @@ force (long-term, `current`) that name no system and no module as a subject. The
   stored proposal (`PinProposalView`) and its `hints` (the `kind:identifier` of its other subject
   references, for example `component:api`).
 - `PinPass` (`pin_pass.py`): the one-time pass. `start()` schedules one task and returns False if it
-  runs; `state()` gives `PassState` (`idle` or `running`, `left`, `error`); `aclose()` cancels the task.
+  runs; `view()` gives the listing and its `PassState` (`idle` or `running`, `left`, `error`) from one
+  read, with `running` read before the listing, so a pass that ends during the read is never `idle`
+  with a stale listing (the page stops its polls at `idle`); `aclose()` cancels the task.
   A start reads only the decisions with no proposal, in batches of 20. A new domain is proposed before
   the decision's proposal is stored. A refused answer stores nothing, sets the error and the pass goes on. A store error in the middle of a batch keeps what was stored before it; a new start goes on from there.
   The pass never changes a decision in Binnacle.
