@@ -64,7 +64,11 @@ def check(
             found.append(f"the domain `{a.domain}` is not registered")
         elif not a.domain and a.new_domain is None:
             found.append("give a `domain` from the list, or a `new_domain`")
-        elif a.new_domain is not None and (why := name_problem(a.new_domain.name, domains)):
+        elif a.new_domain is not None and (
+            why := name_problem(a.new_domain.name, domains)
+            if isinstance(a.new_domain.name, str)  # the answer is JSON: a number can be here
+            else "bad"
+        ):
             name = a.new_domain.name
             found.append(
                 f"the new domain name `{name}` is not valid: use lowercase letters, digits and `-`"

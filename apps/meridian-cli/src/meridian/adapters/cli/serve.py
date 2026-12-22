@@ -199,7 +199,6 @@ async def prepare(
         config, service, declaration, sweep, make_engine, systems, scopes, awaiting, pin_pass
     )
     coordinator = RunCoordinator(runner, close)
-    stack.push_async_callback(pin_pass.aclose)  # LIFO: before the runs end and the engines close
     # LIFO: runs finish first, then the engines close, then the store.
     stack.push_async_callback(coordinator.aclose)
 
@@ -213,6 +212,8 @@ async def prepare(
             )
 
     stack.push_async_callback(wait_for_runs)
+    # LIFO: the pin pass is cancelled first; its batch uses the engine that closes after the runs.
+    stack.push_async_callback(pin_pass.aclose)
 
     development, use_development = _development(
         config, store, service, tickets, declaration, make_engine, stack

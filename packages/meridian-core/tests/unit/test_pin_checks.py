@@ -100,3 +100,8 @@ def test_a_new_domain_name_follows_the_name_rule_of_the_registry() -> None:
         assert word in problems([answer(domain="", new_domain=NewDomain(name, "d", "r"))])[0]
     text = problems([answer(domain="", new_domain=NewDomain("security", "d", "r"))])[0]
     assert "already" in text
+
+
+def test_a_new_domain_name_that_is_no_text_is_a_problem() -> None:
+    new = NewDomain(7, "d", "r")  # type: ignore[arg-type]
+    assert "not valid" in problems([answer(domain="", new_domain=new)])[0]
