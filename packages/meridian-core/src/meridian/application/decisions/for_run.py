@@ -33,9 +33,9 @@ class RunDecisions:
         self._sweep = sweep
 
     async def for_document(self, document_id: UUID) -> list[Decision]:
-        """A TDD or a low-level TDD: its own scope. A PRD or an FRD: the scope of the ratified
+        """A TDD (from its latest revision) or a low-level TDD: its own scope. A PRD or an FRD: the scope of the ratified
         TDD below it. No scope: only the decisions with no subject."""
-        scope = await self._scopes.of(document_id)
+        scope = await self._scopes.of_latest(document_id)
         if scope is None and (tdd := await self._designs.design_of(document_id)) is not None:
             scope = await self._scopes.of(tdd)
         return await self._read(scope)

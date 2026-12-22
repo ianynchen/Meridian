@@ -157,11 +157,13 @@ coding run. Both read all promoted decisions in force (all pages) through
 | Run | Modules and systems |
 |---|---|
 | Research, authoring, review of a low-level TDD | the module of its component, and each system that lists that module |
-| The same runs of a TDD | its system, and the modules of its components |
+| The same runs of a TDD | its system, and the modules of its components, from its latest revision |
 | Coding run of a work order | the module of the work order's component, and each system that lists it |
 | The same runs of a PRD or FRD | the system and modules of the first ratified TDD below it, when one exists |
 
-Each run also gets the not-pinned decisions. The scope of a TDD is that of its latest ratification.
+Each run also gets the not-pinned decisions. The scope of a TDD comes from the placement of its latest revision, draft or ratified
+(`DocumentScopes.of_latest`); the decisions run and the waiting decisions keep the ratified design
+(`DocumentScopes.of`). A low-level TDD takes its component from the ratified parent TDD.
 
 The runs take the list so: the review and the research have their own parts; an authoring run of a
 deciding type (`is_deciding`) adds the part of `decisions-apply.md` (`decisions_part.py`); the

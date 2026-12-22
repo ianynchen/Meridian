@@ -187,15 +187,12 @@ async def test_the_research_of_a_tdd_reads_the_decisions_of_its_module_only(
 ) -> None:
     from test_research_runner import SubjectEngine, found, nothing
     from test_research_runner import runner as research_runner
-    from test_tdd_ratify import add as add_item
 
     other = await world.long_term("elsewhere", ("module", uuid4()))
-    # a new revision takes the ratification off; the scope is that of the ratified design
-    await add_item(service, world.meridian, world.design.tdd, "risks",
-                   {"risk": "Drift.", "mitigation": "Review."})  # fmt: skip
+    tdd = await draft_tdd(service, world, system="Shop", module="Api")  # a draft is researched
     fake = SubjectEngine({"decisions": [found(nothing())]})
     runs_ = research_runner(service, fake, sweep=world.sweep, decisions=runs)
-    await runs_.start_research(world.design.tdd, [], ["decisions"])
+    await runs_.start_research(tdd, [], ["decisions"])
     await runs_.wait_idle()
     prompt = fake.of("decisions").prompts[0]
     (api,) = await world.store.get_many([placed["api"]])
@@ -215,3 +212,28 @@ async def test_a_prd_draft_gets_the_not_pinned_decisions(
     (free,) = await world.store.get_many([placed["free"]])
     prompt = fake.sessions[0][3].prompts[0]
     assert decision_line(free) in prompt and "The work must obey each decision." in prompt
+
+
+async def draft_tdd(service: AuthoringService, world: World, **place: str | None) -> UUID:
+    """A TDD that is not ratified; `place` sets its `system`/`module` (None: leaves it out)."""
+    from test_tdd_ratify import chain, complete_tdd
+
+    _, _, tdd = await chain(service, world.meridian)
+    await complete_tdd(service, world.meridian, tdd, **place)
+    return tdd
+
+
+async def test_a_draft_tdd_gets_the_scope_of_its_latest_revision(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    tdd = await draft_tdd(service, world, system="Shop", module="Api")
+    got = await runs.for_document(tdd)
+    assert ids(got) == {placed[k] for k in ("api", "shop", "cart", "free")}
+    assert placed["store"] not in ids(got)
+
+
+async def test_a_draft_tdd_that_names_no_system_and_no_module_gets_only_the_not_pinned(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    tdd = await draft_tdd(service, world, system=None, module=None, module_op=None)
+    assert ids(await runs.for_document(tdd)) == {placed["free"]}

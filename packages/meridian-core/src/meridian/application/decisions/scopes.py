@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from meridian.application.authoring.reads import DocumentReads
-from meridian.application.docmodel.placement import Ratified
+from meridian.application.docmodel.placement import Placement
 from meridian.application.ports import ModuleRow, SystemRow
 from meridian.application.systems.service import SystemsService
 
@@ -40,16 +40,25 @@ class DocumentScopes:
             only = None
         if design is None:
             return None
-        return await self._scope(design, only)
+        return await self._scope(design.place, only)
+
+    async def of_latest(self, document_id: UUID) -> DocumentScope | None:
+        """The scope for a run that works on the document as it is now: a TDD from the
+        placement of its latest revision (draft or not); a low-level TDD as `of`; any other
+        document None. None also when nothing resolves."""
+        doc = await self._reads.document(document_id)
+        if doc.doc_type != "tdd":
+            return await self.of(document_id)
+        place = await self._reads.latest_placement(document_id)
+        return None if place is None else await self._scope(place, None)
 
     async def of_component(self, tdd_id: UUID, component: str) -> DocumentScope | None:
         """The scope of one component of a ratified TDD: its system and the module of that
         component. None: the TDD is not ratified, or nothing resolves."""
         design = await self._reads.ratified_design(tdd_id)
-        return None if design is None else await self._scope(design, component)
+        return None if design is None else await self._scope(design.place, component)
 
-    async def _scope(self, design: Ratified, only: str | None) -> DocumentScope | None:
-        place = design.place
+    async def _scope(self, place: Placement, only: str | None) -> DocumentScope | None:
         found = await self._systems.modules_of(place)
         modules: dict[UUID, ModuleRow] = {}
         for component, row in found.items():

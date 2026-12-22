@@ -31,7 +31,7 @@ and it misses decision number 51 of its own module.
 | Run | Modules and systems |
 |---|---|
 | Research, authoring, review of a low-level TDD | the module of its component, and each system that lists that module |
-| The same runs of a TDD | its system, and the modules of its components |
+| The same runs of a TDD | its system, and the modules of its components, from its latest revision |
 | Coding run of a work order | the module of the work order's component, and each system that lists it |
 | The same runs of a PRD or FRD | the system and modules of the first ratified TDD below it, when one exists |
 
