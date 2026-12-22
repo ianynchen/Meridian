@@ -119,6 +119,7 @@ from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.service import DevelopmentRefused, DevelopmentService
 from meridian.application.docmodel import choice_section, load_declaration
@@ -196,6 +197,7 @@ class AppDeps:
     promoted: PromotedDecisions | None = None
     pages: DecisionPages | None = None
     rescope: ScopeChanger | None = None
+    unpinned: UnpinnedDecisions | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}

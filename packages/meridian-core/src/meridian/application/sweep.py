@@ -91,6 +91,15 @@ class SweptDecision:
     domain_open: bool
 
 
+def is_subject(r: Ref) -> bool:
+    return r.role == "subject" and r.kind in (SYSTEM_KIND, MODULE_KIND)
+
+
+def is_pinned(d: Decision) -> bool:
+    """The decision names a system or a module as a subject. The one place of this rule."""
+    return any(is_subject(r) for r in d.refs)
+
+
 def domain_view(own: str, target: DomainTarget | None) -> tuple[str, str | None, bool]:
     """(domain, proposed domain, proposal open): the domain a settled proposal gave, else the
     decision's own."""
@@ -335,11 +344,7 @@ class DecisionSweep:
                 tier="long_term", status=("current",), projection="full", limit=_PAGE, after=cursor
             )
             for d in page.items:
-                subjects = [
-                    r.identifier
-                    for r in d.refs
-                    if r.role == "subject" and r.kind in (SYSTEM_KIND, MODULE_KIND)
-                ]
+                subjects = [r.identifier for r in d.refs if is_subject(r)]
                 if not subjects or wanted.intersection(subjects):
                     out.append(d)
             cursor = page.next_cursor

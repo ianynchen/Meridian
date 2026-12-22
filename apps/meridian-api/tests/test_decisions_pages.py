@@ -78,3 +78,20 @@ async def test_the_refusals(
     again = await client.post(f"/decisions/{did}/scope", json={"modules": [scope["module"]]})
     assert again.status_code == 409
     assert again.json()["detail"] == NOT_IN_FORCE
+
+
+async def test_the_not_pinned_list(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str]
+) -> None:
+    await promoted(binnacle, "Pinned", scope["system"])
+    free = await binnacle.record_long_term(
+        NewDecision(domain="architecture", scenario="s", outcome="Free", reasoning="r", source="t"),
+        operator(),
+    )
+    got = await client.get("/decisions/unpinned")  # not read as an id
+    assert got.status_code == 200, got.text
+    body = got.json()
+    assert body["pass"] == {"state": "idle"}
+    assert [(r["decision_id"], r["outcome"], r["proposal"]) for r in body["rows"]] == [
+        (str(free.decision_id), "Free", None)
+    ]

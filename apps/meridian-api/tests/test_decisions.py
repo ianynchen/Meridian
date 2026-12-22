@@ -33,6 +33,7 @@ from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
@@ -104,6 +105,7 @@ def deps(
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
+        unpinned=UnpinnedDecisions(binnacle, meridian_store, domains, catalog),
     )
 
 

@@ -21,6 +21,8 @@ from meridian.adapters.api.schemas import (
     RelationTargetOut,
     ScopeEntryOut,
     ScopeIn,
+    UnpinnedOut,
+    UnpinnedRowOut,
     WaitingOut,
 )
 from meridian.application.decisions.catalog import ScopeCatalog
@@ -29,6 +31,7 @@ from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.sweep import DomainOpen
 
@@ -49,6 +52,7 @@ def decisions_router(
     promoted: PromotedDecisions | None,
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
+    unpinned: UnpinnedDecisions | None,
 ) -> APIRouter:
     router = APIRouter(tags=["decisions"], responses=_ERRORS)
 
@@ -69,6 +73,13 @@ def decisions_router(
     @router.get("/decisions/all", summary="The promoted decisions in force, newest first")
     async def list_promoted() -> list[PromotedRowOut]:
         return [PromotedRowOut.model_validate(r) for r in await need(promoted).listing()]
+
+    @router.get(
+        "/decisions/unpinned", summary="The decisions in force that name no system or module"
+    )
+    async def list_unpinned() -> UnpinnedOut:
+        rows = [UnpinnedRowOut.model_validate(r) for r in await need(unpinned).listing()]
+        return UnpinnedOut.model_validate({"rows": rows, "pass": {"state": "idle"}})
 
     @router.get("/decisions/{decision_id}", summary="One decision, its relations and its scope")
     async def decision_page(decision_id: UUID) -> DecisionPageOut:

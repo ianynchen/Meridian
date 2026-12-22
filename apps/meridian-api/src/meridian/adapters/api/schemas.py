@@ -739,6 +739,31 @@ class PromotedRowOut(BaseModel):
     recorded_at: datetime
 
 
+class PinProposalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    applies: list[ScopeEntryOut]  # empty: the agent found nothing that the decision is about
+    domain: str
+    proposed_domain: str | None
+    domain_open: bool
+    reason: str
+
+
+class UnpinnedRowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    decision_id: UUID
+    outcome: str
+    scenario: str
+    domain: str
+    source: str
+    hints: list[str]  # "kind:identifier" of its subject references that are not a system or module
+    proposal: PinProposalOut | None  # None: the pass did not reach it yet
+
+
+class UnpinnedOut(BaseModel):
+    rows: list[UnpinnedRowOut]
+    pass_: dict[str, str] = Field(alias="pass")  # the pass state; Task 4 fills it
+
+
 class RelationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     name: Literal[

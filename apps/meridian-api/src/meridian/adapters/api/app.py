@@ -113,6 +113,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
                 deps.promoted,
                 deps.pages,
                 deps.rescope,
+                deps.unpinned,
             )
         )
         app.include_router(documents_router(deps))

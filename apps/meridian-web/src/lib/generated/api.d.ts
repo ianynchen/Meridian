@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/decisions/unpinned": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The decisions in force that name no system or module */
+        get: operations["list_unpinned_decisions_unpinned_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/decisions/waiting": {
         parameters: {
             query?: never;
@@ -2545,6 +2562,19 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** PinProposalOut */
+        PinProposalOut: {
+            /** Applies */
+            applies: components["schemas"]["ScopeEntryOut"][];
+            /** Domain */
+            domain: string;
+            /** Domain Open */
+            domain_open: boolean;
+            /** Proposed Domain */
+            proposed_domain: string | null;
+            /** Reason */
+            reason: string;
+        };
         /** PlacementOut */
         PlacementOut: {
             /** Entries */
@@ -3568,6 +3598,34 @@ export interface components {
             /** Work Order */
             work_order: string;
         };
+        /** UnpinnedOut */
+        UnpinnedOut: {
+            /** Pass */
+            pass: {
+                [key: string]: string;
+            };
+            /** Rows */
+            rows: components["schemas"]["UnpinnedRowOut"][];
+        };
+        /** UnpinnedRowOut */
+        UnpinnedRowOut: {
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Domain */
+            domain: string;
+            /** Hints */
+            hints: string[];
+            /** Outcome */
+            outcome: string;
+            proposal: components["schemas"]["PinProposalOut"] | null;
+            /** Scenario */
+            scenario: string;
+            /** Source */
+            source: string;
+        };
         /** UseExistingIn */
         UseExistingIn: {
             /** Domain */
@@ -3939,6 +3997,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScopeEntryOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    list_unpinned_decisions_unpinned_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnpinnedOut"];
                 };
             };
             /** @description Not Found */
