@@ -11,7 +11,7 @@ import pytest
 from test_component_dependencies import K2, STOCK, a_flow, old_tdd
 from test_frd import accept_all, latest
 from test_low_level_state import C1, C2, C3, K1, READ, add_scenarios, edit, service  # noqa: F401
-from test_tdd_ratify import add, chain, complete_tdd, ratify
+from test_tdd_ratify import CRITERIA, REQS, add, chain, complete_tdd, ratify
 from test_work_queue_store import run
 
 from meridian.adapters.store import MeridianStore
@@ -61,9 +61,13 @@ async def three(
         if component != C3:
             await add(service, store, doc.id, "contract-details",
                       {"contract": K1, "operations": [READ], "detail": "Fields."})  # fmt: skip
-        await add(service, store, doc.id, "design-summary", {"summary": "It serves."})
+        # The Api realizes the FRD's requirements: its scenario names them and their criteria,
+        # so each criterion has a path to a work order (a_plan proves every scenario).
+        realizes = REQS if component == C1 else []
+        await add(service, store, doc.id, "design-summary",
+                  {"summary": "It serves.", "realizes": realizes})  # fmt: skip
         await add(service, store, doc.id, "flows", flows[component])
-        await add_scenarios(service, store, doc.id)
+        await add_scenarios(service, store, doc.id, [*realizes, *CRITERIA] if realizes else [])
         if component not in draft:
             await ratify(service, store, doc.id)
         low[component] = doc.id

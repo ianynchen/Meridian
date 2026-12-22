@@ -17,6 +17,7 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 
 REQS = ["REQ-ACME-001", "REQ-ACME-002"]
+CRITERIA = ["AC-ACME-001.1", "AC-ACME-002.1"]  # the acceptance criteria of `chain`
 PRD_NFRS = ["NFR-ACME-001", "NFR-ACME-002"]
 
 

@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 from test_frd import accept_all, latest
 from test_low_level_state import C1, C2, C3, READ, edit, service  # noqa: F401
-from test_tdd_ratify import add, ratify
+from test_tdd_ratify import add, ratify, reviewed
 from test_work_queue_service import W1, W2, a_plan, three
 
 from meridian.adapters.store import MeridianStore
@@ -166,3 +166,43 @@ async def test_the_checks_read_ratified_revisions(
     assert await integration_reasons(service, design.plan) == [
         f"System Scenarios: {criterion} (proven elsewhere by the Web) is in no system scenario"
     ]
+
+
+async def test_a_criterion_with_no_path_refuses_ratify_until_the_path_exists(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    design: Integration,
+) -> None:
+    """The Api's low-level TDD stops realizing the requirements, so no ratified low-level TDD
+    realizes them and their criteria have no path to a work order; when it realizes them
+    again, and its scenario names them, the gate is clear."""
+    store, api = meridian_store, design.low[C1]
+    structured = (await latest(store, api)).structured
+    reqs = list(structured["design-summary"][0]["realizes"])
+    named = list(structured["integration-scenarios"][0]["requirements"])
+    frd = (await service.ancestors(design.tdd))["frd"].structured["acceptance-criteria"]
+    gaps = [
+        f"System Scenarios: {ac['id']} has no path to a work order: no ratified low-level TDD"
+        f" realizes {ac['requirement']}"
+        for ac in frd
+    ]
+    assert await integration_reasons(service, design.plan) == []
+
+    await edit(service, store, api, "design-summary", 0, realizes=[])
+    await edit(service, store, api, "integration-scenarios", 0, requirements=[])
+    await ratify(service, store, api)
+    await ratify(service, store, design.api_plan)  # a new ratification of the low-level TDD
+    assert await integration_reasons(service, design.plan) == gaps
+    await reviewed_all(service, design.plan)  # so that no review is missing: only the checks
+    await reviewed(service, design.plan)
+    seq = (await store.latest_revision(design.plan)).seq  # type: ignore[union-attr]
+    with pytest.raises(RatificationRefused, match=re.escape(gaps[0])):
+        await service.ratify(design.plan, revision_seq=seq, actor=operator())
+
+    await edit(service, store, api, "integration-scenarios", 0, requirements=named)
+    await edit(service, store, api, "design-summary", 0, realizes=reqs)
+    await ratify(service, store, api)
+    await ratify(service, store, design.api_plan)
+    assert await integration_reasons(service, design.plan) == []
+    await reviewed_all(service, design.plan)
+    await ratify(service, store, design.plan)

@@ -185,14 +185,15 @@ def check_integration(
     flows_field = _flows_field(declaration, doc_type, scenarios_id)
     findings += _waits_miss(declaration, tdd.structured, parts, names, section.id, orders, scenarios, flows_field, owner)  # fmt: skip
     proven = {ac for scenario in scenarios.values() for ac in refs(scenario, _CRITERIA)}
+    elsewhere = proven_elsewhere(declaration, parts)
     findings += [
         DocFinding(code="criterion-not-proven", section=scenarios_id, item=None, field=_CRITERIA,
                    message=f"{ac} (proven elsewhere by the"
                    f" {names.get(component, component)}) is in no system scenario")
-        for component, ac in proven_elsewhere(declaration, parts)
+        for component, ac in elsewhere
         if ac not in proven
     ]  # fmt: skip
-    skip = {ac for _, ac in proven_elsewhere(declaration, parts)}
+    skip = {ac for _, ac in elsewhere}
     findings += [
         DocFinding(code="criterion-no-path", section=scenarios_id, item=None, field=_CRITERIA,
                    message=f"{gap.criterion} has no path to a work order: {_cause(gap, names)}")
