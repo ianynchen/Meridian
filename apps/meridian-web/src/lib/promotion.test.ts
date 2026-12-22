@@ -34,6 +34,7 @@ const w = (over: Partial<W> = {}): W => ({
   domain: "web",
   proposed_domain: null,
   domain_open: false,
+  waits_for_design: false,
   proposal: null,
   ...over,
 });
