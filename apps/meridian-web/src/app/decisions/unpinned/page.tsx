@@ -16,6 +16,7 @@ import {
   startDomain,
   withoutRow,
 } from "../../../lib/unpinned";
+import { DiscardForm } from "../DiscardForm";
 import { ScopeForm } from "../ScopeForm";
 import { UnpinnedGroups } from "../UnpinnedGroups";
 import { UnpinnedPass } from "../UnpinnedPass";
@@ -30,8 +31,14 @@ import {
 type Scope = components["schemas"]["ScopeEntryOut"];
 type Data = { rows: Row[]; pass: Pass; scopes: Scope[]; domains: Domain[] };
 
-/** The open form: one at a time. */
-type Box = { id: string; selected: string[]; domain: string };
+/** The open form: one at a time; `kind` says which. */
+type Box = {
+  id: string;
+  kind: "scope" | "discard";
+  selected: string[];
+  domain: string;
+  reason: string;
+};
 
 const POLL_MS = 5000;
 
@@ -123,13 +130,15 @@ export default function UnpinnedPage() {
     if (openId) first.current?.focus();
   }, [openId]);
 
-  function open(r: Row, from: HTMLElement) {
+  function open(r: Row, from: HTMLElement, kind: Box["kind"] = "scope") {
     if (!data) return;
     opener.current = from;
     setFailed(null);
     const p = r.proposal;
     setBox({
       id: r.decision_id,
+      kind,
+      reason: "",
       selected: p ? p.applies.map((a) => a.id) : [],
       domain: startDomain(
         r,
@@ -145,19 +154,16 @@ export default function UnpinnedPage() {
     setTimeout(() => opener.current?.focus(), 0);
   }
 
-  /** Run one scope write; on success the row leaves and the focus moves on. */
+  /** Run one write on a row; on success the row leaves and the focus moves on. */
   async function write(
     r: Row,
-    body: components["schemas"]["ScopeIn"],
+    call: () => Promise<{ error?: unknown }>,
   ): Promise<void> {
     if (!data) return;
     setBusy(true);
     setFailed(null);
     try {
-      const { error } = await createApi().POST(
-        "/decisions/{decision_id}/scope",
-        { params: { path: { decision_id: r.decision_id } }, body },
-      );
+      const { error } = await call();
       if (error)
         return setFailed({ id: r.decision_id, text: errorDetail(error) });
       focusId.current = nextId(data.rows, r.decision_id);
@@ -170,6 +176,22 @@ export default function UnpinnedPage() {
       setBusy(false);
     }
   }
+
+  const scope = (r: Row, body: components["schemas"]["ScopeIn"]) =>
+    write(r, () =>
+      createApi().POST("/decisions/{decision_id}/scope", {
+        params: { path: { decision_id: r.decision_id } },
+        body,
+      }),
+    );
+
+  const discard = (r: Row, reason: string) =>
+    write(r, () =>
+      createApi().POST("/decisions/{decision_id}/discard", {
+        params: { path: { decision_id: r.decision_id } },
+        body: { reason },
+      }),
+    );
 
   async function propose() {
     setBusy(true);
@@ -236,10 +258,24 @@ export default function UnpinnedPage() {
             r={r}
             busy={off}
             error={f.rowError(r.decision_id)}
-            onApprove={() => r.proposal && write(r, approveBody(r.proposal))}
+            onApprove={() => r.proposal && scope(r, approveBody(r.proposal))}
             onOpen={(from) => open(r, from)}
+            onDiscard={(from) => open(r, from, "discard")}
           >
-            {f.open === r && box && (
+            {f.open === r && box?.kind === "discard" && (
+              <DiscardForm
+                reason={box.reason}
+                busy={busy}
+                error={f.formError}
+                onReason={(reason) => setBox({ ...box, reason })}
+                onFirst={(el) => {
+                  first.current = el;
+                }}
+                onDiscard={() => discard(r, box.reason.trim())}
+                onCancel={close}
+              />
+            )}
+            {f.open === r && box?.kind === "scope" && (
               <ScopeForm
                 scopes={data.scopes}
                 current={[]}
@@ -267,7 +303,7 @@ export default function UnpinnedPage() {
                   first.current = el;
                 }}
                 onChange={() =>
-                  write(r, {
+                  scope(r, {
                     ...scopeBody(box.selected, data.scopes),
                     ...(box.domain ? { domain: box.domain } : {}),
                   })

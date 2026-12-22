@@ -106,4 +106,17 @@ describe("Decision", () => {
     expect(out).toContain(">waiting<");
     expect(out).not.toContain("Promoted 19 Dec");
   });
+  it("shows a discarded decision: the tag, the day, the reason; no Change button", () => {
+    const out = html({
+      in_force: false,
+      state: "discarded",
+      discarded: { at: "2026-12-22T09:00:00Z", reason: "It was wrong." },
+    });
+    expect(out).toContain(">discarded<");
+    expect(out).toContain("Discarded 22 Dec");
+    expect(out).toContain("Promoted 19 Dec");
+    expect(out).toContain("Reason for the discard");
+    expect(out).toContain("It was wrong.");
+    expect(out).not.toContain("Change what it applies to");
+  });
 });
