@@ -101,7 +101,9 @@ RelationName = Literal[
 def state_of(d: Decision) -> str:
     """The word a person sees for the status of a decision."""
     if d.tier == "long_term":
-        return {"current": "promoted", "superseded": "replaced"}.get(d.status, d.status)
+        return {"current": "promoted", "superseded": "replaced", "retired": "discarded"}.get(
+            d.status, d.status
+        )
     return {"current": "waiting", "promoted": "promoted", "not_promoted": "declined"}.get(
         d.status, d.status
     )
@@ -127,6 +129,12 @@ class Relation:
 
 
 @dataclass(frozen=True)
+class Discarded:
+    at: datetime
+    reason: str
+
+
+@dataclass(frozen=True)
 class DecisionPage:
     decision_id: UUID
     outcome: str
@@ -143,3 +151,4 @@ class DecisionPage:
     document: str  # its title, "" when none
     item: str  # "" when none
     relations: tuple[Relation, ...]
+    discarded: Discarded | None = None

@@ -20,6 +20,7 @@ const d: D = {
   document: "Research",
   item: "DD-04",
   relations: [],
+  discarded: null,
 };
 const html = (
   over: Partial<D> = {},

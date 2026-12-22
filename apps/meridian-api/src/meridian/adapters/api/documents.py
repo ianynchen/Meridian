@@ -115,6 +115,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
@@ -197,6 +198,7 @@ class AppDeps:
     promoted: PromotedDecisions | None = None
     pages: DecisionPages | None = None
     rescope: ScopeChanger | None = None
+    discarder: Discarder | None = None
     pin_pass: PinPass | None = None
 
 

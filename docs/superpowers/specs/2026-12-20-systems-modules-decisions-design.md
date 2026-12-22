@@ -242,7 +242,7 @@ so.
 subject and proposes its scope and domain, with one sentence of reason. The view "Not pinned" lists
 them grouped by the proposed scope; each row has Approve and Change (owner decision of 2026-12-22: no Skip; a row that no one acts on stays, and so is deferred). Approve is the act
 "Change what it applies to" with the proposal, so each approved decision is replaced by a copy with
-a new id, and its old id stays readable as replaced (owner decisions 7 and 11). A decision with no proposal has Choose. Discard (take a decision out of force with no successor) is Binnacle `retire`; it is its own ticket, MERIDIAN-238, and waits for binnacle-core 0.8.0.
+a new id, and its old id stays readable as replaced (owner decisions 7 and 11). A decision with no proposal has Choose. Discard (take a decision out of force with no successor) is Binnacle `retire`; it is its own ticket, MERIDIAN-238.
 The ingested `DEC-…` records with a free-text subject (`component:…`) are in this pass too.
 
 **Transition.** Until a decision has a `system` or `module` subject, it goes to each run, as

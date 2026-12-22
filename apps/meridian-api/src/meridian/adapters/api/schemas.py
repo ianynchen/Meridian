@@ -793,6 +793,12 @@ class OptionOut(BaseModel):
     why_not: str
 
 
+class DiscardedOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    at: datetime
+    reason: str
+
+
 class DecisionPageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     decision_id: UUID
@@ -810,6 +816,11 @@ class DecisionPageOut(BaseModel):
     document: str  # its title, "" when none
     item: str  # "" when none
     relations: list[RelationOut]
+    discarded: DiscardedOut | None
+
+
+class DiscardIn(BaseModel):
+    reason: str
 
 
 class ScopeIn(BaseModel):

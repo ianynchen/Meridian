@@ -889,6 +889,16 @@
             "title": "Decision Id",
             "type": "string"
           },
+          "discarded": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscardedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "document": {
             "title": "Document",
             "type": "string"
@@ -968,7 +978,8 @@
           "document_id",
           "document",
           "item",
-          "relations"
+          "relations",
+          "discarded"
         ],
         "title": "DecisionPageOut",
         "type": "object"
@@ -1211,6 +1222,38 @@
           "skip_check"
         ],
         "title": "DevelopmentRunOut",
+        "type": "object"
+      },
+      "DiscardIn": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "DiscardIn",
+        "type": "object"
+      },
+      "DiscardedOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason"
+        ],
+        "title": "DiscardedOut",
         "type": "object"
       },
       "DocRef": {
@@ -7290,7 +7333,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.10.0"
+    "version": "0.11.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7753,6 +7796,82 @@
           }
         },
         "summary": "Decline a decision with a reason"
+      }
+    },
+    "/decisions/{decision_id}/discard": {
+      "post": {
+        "operationId": "discard_decisions__decision_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Decision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscardIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Take a promoted decision out of force, with a reason",
+        "tags": [
+          "decisions"
+        ]
       }
     },
     "/decisions/{decision_id}/promotion": {
