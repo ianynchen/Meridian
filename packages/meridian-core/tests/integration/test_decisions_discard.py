@@ -98,15 +98,15 @@ async def test_a_domain_proposal_goes_with_its_discarded_decisions(world: World)
     await domains.propose(NewDomain("privacy", "Personal data", "no fit"), gone)
     await domains.propose(NewDomain("billing", "Money", "no fit"), gone)  # keeps its first
     await domains.propose(NewDomain("billing", "Money", "no fit"), kept)
-    await domains.propose(NewDomain("privacy", "Personal data", "no fit"), late := uuid4())
+    await domains.propose(NewDomain("privacy", "Personal data", "no fit"), uuid4())
 
     def shown(views: list[ProposalView]) -> dict[str, list[object]]:
         return {v.row.name: [p.decision_id for p in v.decisions] for v in views}
 
     assert shown(await domains.proposals()) == {"privacy": [gone], "billing": [kept]}
     await discarder(world).discard(gone, "Not a decision.", operator())
-    # `late` is not recorded yet, so the proposal stays for it; the discarded one is not named
+    # one decision of `privacy` is not recorded yet, so the proposal stays for it; the
+    # discarded one is not named
     assert shown(await domains.proposals()) == {"privacy": [], "billing": [kept]}
     await discarder(world).discard(kept, "Not a decision.", operator())
     assert shown(await domains.proposals()) == {"privacy": []}
-    assert late  # the proposal of a decision that is not recorded yet stays

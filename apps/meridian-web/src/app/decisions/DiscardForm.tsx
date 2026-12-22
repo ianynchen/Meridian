@@ -41,7 +41,7 @@ export function DiscardForm({
             id="discard-reason"
             ref={onFirst}
             required
-            disabled={busy}
+            readOnly={busy}
             rows={3}
             value={reason}
             onChange={(e) => onReason(e.target.value)}
