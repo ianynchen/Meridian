@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import {
   approveBody,
+  formState,
   groupRows,
   nextId,
   passLine,
@@ -106,5 +107,36 @@ describe("list edits", () => {
     expect(nextId(rows, "c")).toBe("b");
     expect(nextId(rows, "b")).toBe("c");
     expect(nextId([row("a", ["x"])], "a")).toBeNull();
+  });
+});
+
+describe("formState", () => {
+  const rows = () => [row("a", ["x"]), row("b", null)];
+  it("finds the open row in the current rows, also after a refresh", () => {
+    const before = rows();
+    const after = rows(); // a poll gives new objects with the same ids
+    expect(formState(before, "a", null, false).open).toBe(before[0]);
+    const s = formState(after, "a", null, false);
+    expect(s.open).toBe(after[0]);
+    expect(s.off).toBe(true);
+  });
+  it("closes when the row is gone: nothing open, buttons on", () => {
+    const s = formState([row("b", null)], "a", null, false);
+    expect(s.open).toBeNull();
+    expect(s.off).toBe(false);
+  });
+  it("is off while busy, on with nothing open", () => {
+    expect(formState(rows(), null, null, true).off).toBe(true);
+    expect(formState(rows(), null, null, false).off).toBe(false);
+  });
+  it("puts a refusal in the form of the open row, else at its row", () => {
+    const f = { id: "a", text: "No." };
+    const open = formState(rows(), "a", f, false);
+    expect(open.formError).toBe("No.");
+    expect(open.rowError("a")).toBe("");
+    const shut = formState(rows(), null, f, false);
+    expect(shut.formError).toBe("");
+    expect(shut.rowError("a")).toBe("No.");
+    expect(shut.rowError("b")).toBe("");
   });
 });

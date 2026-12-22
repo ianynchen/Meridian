@@ -21,6 +21,8 @@ export function ScopeForm({
   domains,
   domain = "",
   onDomain,
+  heading = "Change what it applies to",
+  submit = "Change",
 }: {
   scopes: Scope[];
   /** The ids of the scope the decision has now. */
@@ -36,6 +38,9 @@ export function ScopeForm({
   domains?: Domain[];
   domain?: string;
   onDomain?: (name: string) => void;
+  /** The head and the submit button; Change by default. */
+  heading?: string;
+  submit?: string;
 }) {
   const stop = scopeProblem(selected, current);
   return (
@@ -47,7 +52,7 @@ export function ScopeForm({
         if (!busy && !stop) onChange();
       }}
     >
-      <h3 id="scope-h">Change what it applies to</h3>
+      <h3 id="scope-h">{heading}</h3>
       <div className="rows">
         <AppliesTo
           id="scope"
@@ -92,7 +97,7 @@ export function ScopeForm({
           disabled={busy || stop !== null}
           aria-describedby={stop ? "scope-stop" : undefined}
         >
-          Change
+          {submit}
         </button>{" "}
         <button type="button" disabled={busy} onClick={onCancel}>
           Cancel

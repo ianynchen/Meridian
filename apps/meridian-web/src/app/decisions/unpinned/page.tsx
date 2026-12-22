@@ -7,7 +7,9 @@ import { createApi, errorDetail } from "@/lib/generated/client";
 import { scopeBody } from "../../../lib/scopeChange";
 import {
   approveBody,
+  formState,
   groupRows,
+  hasProposal,
   nextId,
   type Pass,
   type Row,
@@ -28,7 +30,7 @@ type Scope = components["schemas"]["ScopeEntryOut"];
 type Data = { rows: Row[]; pass: Pass; scopes: Scope[]; domains: Domain[] };
 
 /** The open form: one at a time. */
-type Box = { r: Row; selected: string[]; domain: string };
+type Box = { id: string; selected: string[]; domain: string };
 
 const POLL_MS = 5000;
 
@@ -41,6 +43,7 @@ export default function UnpinnedPage() {
   const [data, setData] = useState<Data | null>(null);
   const [readError, setReadError] = useState("");
   const [box, setBox] = useState<Box | null>(null);
+  const [pollError, setPollError] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(
     null,
@@ -55,6 +58,7 @@ export default function UnpinnedPage() {
     const { data: list, error } = await createApi().GET("/decisions/unpinned");
     if (!list) throw new Error(errorDetail(error));
     setData((d) => d && { ...d, rows: list.rows, pass: list.pass });
+    setPollError("");
     return list;
   }, []);
 
@@ -83,7 +87,10 @@ export default function UnpinnedPage() {
   const running = data?.pass.state === "running";
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => reload().catch(() => {}), POLL_MS);
+    const t = setInterval(
+      () => reload().catch((e: unknown) => setPollError(String(e))),
+      POLL_MS,
+    );
     return () => clearInterval(t);
   }, [running, reload]);
 
@@ -100,8 +107,17 @@ export default function UnpinnedPage() {
     (b ?? head.current)?.focus();
   }, [rowCount]);
 
+  // A row that has left (a poll) takes its form with it.
+  const gone =
+    box !== null &&
+    data !== null &&
+    !data.rows.some((r) => r.decision_id === box.id);
+  useEffect(() => {
+    if (gone) setBox(null);
+  }, [gone]);
+
   // The first control of a form that has just opened takes the focus.
-  const openId = box?.r.decision_id;
+  const openId = box?.id;
   useEffect(() => {
     if (openId) first.current?.focus();
   }, [openId]);
@@ -112,7 +128,7 @@ export default function UnpinnedPage() {
     setFailed(null);
     const p = r.proposal;
     setBox({
-      r,
+      id: r.decision_id,
       selected: p ? p.applies.map((a) => a.id) : [],
       domain: p?.domain_open
         ? (data.domains[0]?.name ?? "")
@@ -144,7 +160,8 @@ export default function UnpinnedPage() {
         return setFailed({ id: r.decision_id, text: errorDetail(error) });
       focusId.current = nextId(data.rows, r.decision_id);
       setBox(null);
-      setData({ ...data, rows: withoutRow(data.rows, r.decision_id) });
+      setData((d) => d && { ...d, rows: withoutRow(d.rows, r.decision_id) });
+      reload().catch((e: unknown) => setPollError(String(e)));
     } catch (e) {
       setFailed({ id: r.decision_id, text: String(e) });
     } finally {
@@ -191,7 +208,8 @@ export default function UnpinnedPage() {
       </main>
     );
 
-  const off = busy || box !== null;
+  const f = formState(data.rows, box?.id ?? null, failed, busy);
+  const off = f.off;
   return (
     <main>
       <div className="head">
@@ -207,6 +225,7 @@ export default function UnpinnedPage() {
       </p>
       <UnpinnedPass pass={data.pass} busy={off} onPropose={propose} />
       {failed?.id === "" && <p role="alert">{failed.text}</p>}
+      {pollError && <p role="alert">{pollError}</p>}
       <UnpinnedGroups
         groups={groupRows(data.rows)}
         row={(r) => (
@@ -214,24 +233,24 @@ export default function UnpinnedPage() {
             key={r.decision_id}
             r={r}
             busy={off}
-            error={
-              box?.r === r
-                ? ""
-                : failed?.id === r.decision_id
-                  ? failed.text
-                  : ""
-            }
+            error={f.rowError(r.decision_id)}
             onApprove={() => r.proposal && write(r, approveBody(r.proposal))}
             onOpen={(from) => open(r, from)}
           >
-            {box?.r === r && (
+            {f.open === r && box && (
               <ScopeForm
                 scopes={data.scopes}
                 current={[]}
                 selected={box.selected}
                 busy={busy}
-                error={failed?.id === r.decision_id ? failed.text : ""}
-                domains={data.domains}
+                error={f.formError}
+                domains={data.domains.length > 0 ? data.domains : undefined}
+                heading={
+                  hasProposal(r)
+                    ? "Change what it applies to"
+                    : "Choose what it applies to"
+                }
+                submit={hasProposal(r) ? "Change" : "Choose"}
                 domain={box.domain}
                 onDomain={(domain) => setBox({ ...box, domain })}
                 onToggle={(sid, on) =>
@@ -248,7 +267,7 @@ export default function UnpinnedPage() {
                 onChange={() =>
                   write(r, {
                     ...scopeBody(box.selected, data.scopes),
-                    domain: box.domain,
+                    ...(box.domain ? { domain: box.domain } : {}),
                   })
                 }
                 onCancel={close}

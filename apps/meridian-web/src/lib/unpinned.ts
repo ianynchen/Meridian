@@ -78,3 +78,25 @@ export function nextId(rows: Row[], id: string): string | null {
   const i = shown.findIndex((r) => r.decision_id === id);
   return (shown[i + 1] ?? shown[i - 1])?.decision_id ?? null;
 }
+
+/** True when the proposal names something: the row has Approve and Change; else Choose. */
+export const hasProposal = (r: Row): boolean =>
+  (r.proposal?.applies.length ?? 0) > 0;
+
+/** What the page shows for the open form and the refusal, read from the current rows (a
+ * poll replaces the row objects, so a row is found by its id). `failed.id` is a decision id. */
+export function formState(
+  rows: Row[],
+  openId: string | null,
+  failed: { id: string; text: string } | null,
+  busy: boolean,
+) {
+  const open = rows.find((r) => r.decision_id === openId) ?? null;
+  return {
+    open,
+    off: busy || open !== null,
+    formError: open && failed?.id === open.decision_id ? failed.text : "",
+    rowError: (id: string): string =>
+      failed?.id === id && open?.decision_id !== id ? failed.text : "",
+  };
+}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Row } from "../../lib/unpinned";
-import { proposalLine } from "../../lib/unpinned";
+import { hasProposal, proposalLine } from "../../lib/unpinned";
 
 /** One decision that names no system or module: its text, its source, the proposal, and the
  * buttons of its kind (Approve and Change with a proposal that names something; Choose
@@ -20,7 +20,7 @@ export function UnpinnedRow({
   onOpen: (from: HTMLElement) => void;
   children?: React.ReactNode;
 }) {
-  const p = r.proposal && r.proposal.applies.length > 0 ? r.proposal : null;
+  const p = hasProposal(r) ? r.proposal : null;
   const waitId = `wait-${r.decision_id}`;
   const name = <span className="sr-only"> {r.outcome}</span>;
   return (

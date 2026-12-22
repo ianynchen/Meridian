@@ -116,3 +116,16 @@ describe("ScopeForm domain", () => {
     );
   });
 });
+
+describe("ScopeForm texts", () => {
+  it("takes the heading and the button as props", () => {
+    const out = html({
+      heading: "Choose what it applies to",
+      submit: "Choose",
+      selected: ["m1"],
+    });
+    expect(out).toContain("Choose what it applies to");
+    expect(out).toContain(">Choose<");
+    expect(out).not.toContain("Change what it applies to");
+  });
+});
