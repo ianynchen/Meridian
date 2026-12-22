@@ -163,6 +163,8 @@ coding run. Both read all promoted decisions in force (all pages) through
 Each run also gets the not-pinned decisions. The scope of a TDD comes from the placement of its latest revision, draft or ratified
 (`DocumentScopes.of_latest`); the decisions run and the waiting decisions keep the ratified design
 (`DocumentScopes.of`). A low-level TDD takes its component from the ratified parent TDD.
+A TDD also gets the decisions of each other system that lists one of its modules; a low-level TDD
+also gets the decisions of its parent TDD's system.
 
 The runs take the list so: the review and the research have their own parts; an authoring run of a
 deciding type (`is_deciding`) adds the part of `decisions-apply.md` (`decisions_part.py`); the

@@ -969,7 +969,9 @@ class DevelopmentService:
             proof = []
         elif proof is None:
             coding = CodingRun(self._store, self._documents, self._declaration, run, repo, job)
-            proof = self._proofs[run.id] = refs((await coding.read_brief()).order, "proof")
+            proof = self._proofs[run.id] = refs(
+                (await coding.read_brief(decisions=False)).order, "proof"
+            )
         link = await self._link(run)
         end = self._end_of(run, read, job)
         await PrWatch(

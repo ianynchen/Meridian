@@ -425,7 +425,8 @@ def test_the_decisions_in_force_are_the_last_part_and_only_when_given() -> None:
                  decisions=[line])  # fmt: skip
     assert [h for h in text.splitlines() if h.startswith("## ")][-1] == "## Decisions in force"
     body = part(text, "Decisions in force")
-    assert line in body and "The work must obey each decision." in body
+    assert f"```\n{line}\n```" in body and "The work must obey each decision." in body
+    assert not body.rstrip().endswith("```")  # the rule sentence is outside the fence
     assert "Decisions in force that apply" not in body  # the heading replaces the first line
     assert "## Decisions in force" not in make()
     # a configured RunDecisions with no decision

@@ -35,6 +35,9 @@ and it misses decision number 51 of its own module.
 | Coding run of a work order | the module of the work order's component, and each system that lists it |
 | The same runs of a PRD or FRD | the system and modules of the first ratified TDD below it, when one exists |
 
+A TDD also gets the decisions of each other system that lists one of its modules; a low-level TDD
+also gets the decisions of its parent TDD's system.
+
 Each run also gets the not-pinned decisions. A PRD or FRD with no ratified TDD gets only the
 not-pinned decisions. (My call: the earlier design said "else none"; the not-pinned decisions go to
 all runs during the transition, so a PRD run gets them too.)

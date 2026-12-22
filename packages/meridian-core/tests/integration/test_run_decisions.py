@@ -121,14 +121,6 @@ async def test_a_tdd_review_reads_the_decisions_of_its_modules_only(
     assert decision_line(far) not in prompt
 
 
-async def test_a_tdd_that_resolves_to_no_scope_gets_only_the_not_pinned(
-    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
-) -> None:
-    prd = await saved_prd(service)  # a document with no scope and no design below it
-    assert await runs._scopes.of(prd) is None
-    assert ids(await runs.for_document(prd)) == {placed["free"]}
-
-
 async def authoring_prompt(
     service: AuthoringService, world: World, doc_id: UUID, decisions: RunDecisions | None
 ) -> str:

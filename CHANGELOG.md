@@ -17,6 +17,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Removed
 - Breaking change, API 0.7.0: the route `POST /decisions/{id}/promote` (use
   `POST /decisions/{id}/promotion`).
+- Core 0.19.0: `DecisionSweep.context` (use `RunDecisions`; `DecisionSweep.provisional` gives the
+  provisional list).
 - Core 0.13.0: `DecisionSweep.promote`.
 - Web 0.13.0: the Entities page.
 

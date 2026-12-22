@@ -1945,14 +1945,18 @@ class _Decided:
 
 
 async def test_the_brief_of_a_coding_run_has_the_decisions_in_force(
-    make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path
-) -> None:
+    make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path,
+    engine: FakeEngine,
+) -> None:  # fmt: skip
     decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
     await run_wave(make, ready, decisions=decided)
     run = await run_of(meridian_store, ready.tdd, W1)
     assert decided.asked and decided.asked[0][0] == ready.tdd
     brief = (folder_of(tmp_path, run) / "brief.md").read_text()
-    assert "## Decisions in force\n\n- d1: Use X (context: s)" in brief
+    assert "## Decisions in force\n\n```\n- d1: Use X (context: s)\n```" in brief
+    # the review before the PR does not get the part (MERIDIAN-222: the code review is unchanged)
+    reviews = [a for a in engine.asks if a.wo == W1 and a.kind == "review"]
+    assert reviews and all("Decisions in force" not in a.prompt for a in reviews)
 
 
 async def test_the_brief_has_no_decisions_part_without_run_decisions(

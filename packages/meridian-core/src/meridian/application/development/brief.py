@@ -146,8 +146,11 @@ def brief_parts(
     if open_findings:
         parts["The findings still open"] = [_fenced(findings_text(open_findings))]
     if decisions is not None:  # None: no RunDecisions is wired; []: none applies
-        # the heading takes the place of the first line of the part
-        parts["Decisions in force"] = [decisions_apply_part("\n".join(decisions)).split("\n", 1)[1]]
+        # the heading takes the place of the first line of the part; the lines sit in a fence
+        # (they are text from a document), the rule sentence stays outside it
+        text = decisions_apply_part("\n".join(decisions)).split("\n", 1)[1]
+        lines, rule = text.rsplit("\n\n", 1)
+        parts["Decisions in force"] = [_fenced(lines), rule]
     return parts
 
 

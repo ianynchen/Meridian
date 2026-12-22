@@ -8,6 +8,7 @@ import asyncio
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -18,6 +19,7 @@ from test_development_service import (  # noqa: F401
     Ask,
     FakeEngine,
     Make,
+    _Decided,
     engine,
     found_in,
     gate_tools,
@@ -301,6 +303,14 @@ async def test_a_line_outside_the_hunks_reaches_the_verifier_with_that_fact(
         "outside_hunks": True, "verify": "The verifier gave no entry",
     }  # fmt: skip
     assert rows["tests/test_it.py"].detail["outside_hunks"] is False
+
+
+async def test_a_lens_prompt_has_no_decisions_part(world: World) -> None:
+    """The code review does not change in MERIDIAN-222: only the coder reads the decisions."""
+    world.job = replace(world.job, decisions=_Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")]))  # type: ignore[arg-type]  # fmt: skip
+    await world.drive(await world.take())
+    assert world.asks("lens")
+    assert all("Decisions in force" not in a.prompt for a in world.asks("lens"))
 
 
 async def test_the_pr_text_reaches_the_lens_inside_the_untrusted_block(world: World) -> None:

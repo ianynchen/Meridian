@@ -449,9 +449,13 @@ class CodingRun:
         except Exception as error:  # noqa: BLE001 - the outcome stands; the commits stay
             logger.warning("coding run %s: cannot read the clone: %s", self._run.id, error)
 
-    async def read_brief(self, open_findings: Sequence[FindingRow] = ()) -> Brief:
+    async def read_brief(
+        self, open_findings: Sequence[FindingRow] = (), *, decisions: bool = True
+    ) -> Brief:
         """The brief of the run from the record (never from the run folder, which the agent
-        can write), with the work order, its proof part and the plan's checks."""
+        can write), with the work order, its proof part and the plan's checks. `decisions`
+        False leaves the part "Decisions in force" out: only the coder reads it, a review
+        prompt that holds the brief text does not (the code review is unchanged, MERIDIAN-222)."""
         run, repo = self._run, self._repo
         plan = await self._documents.stored_revision(run.plan_revision_id)
         section = work_order_section(self._declaration.document_type(plan.document_type))
@@ -472,7 +476,7 @@ class CodingRun:
             answers=await self._answers(), open_findings=open_findings,
             base_check=self.base_check
             or _checked_before(await self._store.dev_events(run.id)),
-            decisions=await self._decisions(),
+            decisions=await self._decisions() if decisions else None,
         )  # fmt: skip
         checks = [c for i in plan.structured.get("plan-summary", ()) for c in usable_checks(i)]
         return Brief(
