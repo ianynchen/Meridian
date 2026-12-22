@@ -21,6 +21,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- Check I8 `criterion-no-path` (MERIDIAN-237). The gate of the integration plan names each
+  acceptance criterion of the FRD that has no path to a work order. Example: the FRD has
+  REQ-PRI-004. Each of two low-level TDDs assumes that the other realizes it. The gate says:
+  `AC-PRI-004.1 has no path to a work order: no ratified low-level TDD realizes REQ-PRI-004`.
+  Core 0.17.0.
 - "Not pinned" and the one-time pass (MERIDIAN-234). The view "Not pinned" lists the long-term
   decisions in force that name no system and no module, grouped by what the agent proposes they
   apply to. "Propose" starts one agent pass (action `pin-propose`) that stores a proposal, a domain

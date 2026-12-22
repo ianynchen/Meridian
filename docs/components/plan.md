@@ -10,9 +10,9 @@ a stored, code-only order of the work orders of the ratified plans of one TDD, i
 waiting reasons, moves by hand and a rebuild (spec:
 `docs/superpowers/specs/2026-12-06-work-queue-design.md`; RUNBOOK "The work queue"). The
 integration plan (part 2) is built (2026-12-06): the document type `integration-plan` (declaration
-v26), the checks I1 to I7, the run, the review criteria, the work queue's entries and the Plans
+v26), the checks I1 to I8, the run, the review criteria, the work queue's entries and the Plans
 page section (spec: `docs/superpowers/specs/2026-12-06-integration-plan-design.md`; RUNBOOK "The
-integration plan"). The review of all plans (part 3, MERIDIAN-132; spec: `docs/superpowers/specs/2026-12-07-all-plans-review-design.md`) is built. The tickets part of the end step is built (2026-12-08, MERIDIAN-145, 0.9.0): "Make tickets" files each wave work order of the queue in Plane or GitHub (spec: `docs/superpowers/specs/2026-12-07-tickets-design.md`, Part 2; RUNBOOK "Tickets"). An independent review checked each
+integration plan"). Check I8 (MERIDIAN-237) finds each acceptance criterion with no path to a work order. Example: the FRD has REQ-PRI-004, and each of two low-level TDDs assumes that the other realizes it; the gate of the integration plan says `AC-PRI-004.1 has no path to a work order: no ratified low-level TDD realizes REQ-PRI-004`. The review of all plans (part 3, MERIDIAN-132; spec: `docs/superpowers/specs/2026-12-07-all-plans-review-design.md`) is built. The tickets part of the end step is built (2026-12-08, MERIDIAN-145, 0.9.0): "Make tickets" files each wave work order of the queue in Plane or GitHub (spec: `docs/superpowers/specs/2026-12-07-tickets-design.md`, Part 2; RUNBOOK "Tickets"). An independent review checked each
 claim about the code of today against the code; §6 lists what must change.
 
 Research and the owner's decisions: `docs/research/plan-formats.md`.

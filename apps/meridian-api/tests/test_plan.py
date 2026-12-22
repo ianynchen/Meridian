@@ -75,7 +75,10 @@ async def project(
     low, plan, wo = {}, {}, {}
     for component in (C1, C2):
         elsewhere = (criterion,) if component == C2 else ()
-        low[component] = await a_low_level(client, deps, tdd_id, component, ratify=True, proven_elsewhere=elsewhere)  # fmt: skip
+        # the Api realizes each requirement and its scenario names each criterion: each
+        # criterion has a path to a work order (I8)
+        names = tuple(str(i["id"]) for s in ("functional-requirements", "acceptance-criteria") for i in frd[s]) if component == C1 else ()  # fmt: skip
+        low[component] = await a_low_level(client, deps, tdd_id, component, ratify=True, proven_elsewhere=elsewhere, names=names)  # fmt: skip
         plan[component] = await a_plan(deps, low[component])
         wo[component] = (await structured(deps, plan[component]))["work-orders"][0]["id"]
         if component in ratified:

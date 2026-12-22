@@ -26,14 +26,21 @@ def service(meridian_store: MeridianStore) -> AuthoringService:
     return AuthoringService(meridian_store, load_declaration())
 
 
-async def add_scenarios(service: AuthoringService, store: MeridianStore, doc_id: UUID) -> None:
+async def add_scenarios(
+    service: AuthoringService,
+    store: MeridianStore,
+    doc_id: UUID,
+    requirements: list[str] = [],  # noqa: B006
+) -> None:
     """One integration scenario that covers each contract detail and error item, as a
-    complete low-level TDD needs (v15)."""
+    complete low-level TDD needs (v15); it names `requirements` (the FRD's requirements that
+    the low-level TDD realizes and their criteria)."""
     content = await latest(store, doc_id)
     await add(service, store, doc_id, "integration-scenarios", {
         "name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E.",
         "contracts": [i["id"] for i in content.structured.get("contract-details", ())],
         "errors": [i["id"] for i in content.structured.get("error-handling", ())],
+        **({"requirements": requirements} if requirements else {}),
     })  # fmt: skip
 
 

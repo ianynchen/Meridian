@@ -85,10 +85,12 @@ async def a_low_level(
     *,
     ratify: bool = False,
     proven_elsewhere: tuple[str, ...] = (),
+    names: tuple[str, ...] = (),
 ) -> str:
     """The low-level TDD of `component`; C1 builds K2.read_stock, C2 calls it; its summary
     says the criteria `proven_elsewhere` are proven elsewhere. Ratified when `ratify` (a plan
-    can start from it)."""
+    can start from it). `names`: the FRD requirements it realizes and the criteria of them
+    that its scenario names."""
     low_id = (await client.post(f"/documents/{tdd_id}/child", json={"item": component})).json()[
         "id"
     ]
@@ -98,10 +100,10 @@ async def a_low_level(
         if component == C1 or contract == K2:
             await put(deps, low_id, "contract-details", {"contract": contract, "operations": [f"{contract}.{op['name']}"], "detail": "Fields."})  # fmt: skip
     elsewhere = [{"entry": f"e{n}", "criterion": c, "reason": "The system proves it."} for n, c in enumerate(proven_elsewhere, 1)]  # fmt: skip
-    await put(deps, low_id, "design-summary", {"summary": "It serves.", **({"proven_elsewhere": elsewhere} if elsewhere else {})})  # fmt: skip
+    await put(deps, low_id, "design-summary", {"summary": "It serves.", **({"proven_elsewhere": elsewhere} if elsewhere else {}), **({"realizes": [n for n in names if n.startswith("REQ-")]} if names else {})})  # fmt: skip
     await put(deps, low_id, "flows", flow(implements=f"{K2}.read_stock") if component == C1 else flow(calls=f"{K2}.read_stock"))  # fmt: skip
     content = await structured(deps, low_id)
-    await put(deps, low_id, "integration-scenarios", {"name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E.", "contracts": [i["id"] for i in content["contract-details"]], "errors": [i["id"] for i in content.get("error-handling", ())]})  # fmt: skip
+    await put(deps, low_id, "integration-scenarios", {"name": "Serves.", "kind": "positive", "given": "G.", "input": "I.", "expected": "E.", "contracts": [i["id"] for i in content["contract-details"]], "errors": [i["id"] for i in content.get("error-handling", ())], **({"requirements": list(names)} if names else {})})  # fmt: skip
     await reviewed(deps, low_id)
     await ratify_only(client, low_id)
     return str(low_id)
