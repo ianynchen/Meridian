@@ -20,7 +20,7 @@ and no scope. It shows the state "Waits for a design" until the TDD of its proje
 
 For a document that has a scope (a TDD or low-level TDD where its system or a component module
 is registered), the run writes three more labels for each decision (prompts
-`decisions-system.md` v6 and `decisions.md` v3):
+`decisions-system.md` v7 and `decisions.md` v4):
 
 - `APPLIES TO`: the systems and modules that the decision applies to.
 - `RELATION`: `new`, `replaces <id>`, `partially replaces <id>` or `supplements <id>`.
@@ -93,7 +93,8 @@ project is ratified." and has no Review button.
   reads it through `_ShortRuns.waiting`.
 - `propose(proposals)`: stores the scope proposal of each decision (a decision that has one is
   replaced). The decisions run calls it after it records the items.
-- `design_of(document_id)`: the ratified TDD below a PRD or FRD, or None.
+- `design_of(document_id)`: the ratified TDD below a PRD or FRD, or None. No caller outside the
+  component yet.
 
 `open_promotions` (`application/decisions/queued.py`) is the one loop over the open `promote`
 requests; `WaitingDecisions` and `AwaitingDesign` share it.
@@ -103,7 +104,7 @@ them only for a TDD that has a scope (`DocumentScopes.of` is not None); it retur
 other document, and none when no `AwaitingDesign` is wired.
 
 The `WAITING:` record. The decisions run of such a TDD gets the list of waiting decisions (prompts
-`decisions.md` v4 and `decisions-system.md`). After the last `RECORD` the agent writes one record
+`decisions.md` v4 and `decisions-system.md` v7). After the last `RECORD` the agent writes one record
 for each of them: `WAITING: <decision id>` with the labels `APPLIES TO`, `RELATION` and `PART`, as
 for a `RECORD`. A run with only `WAITING:` records and no item is valid. The check codes:
 
@@ -114,8 +115,10 @@ for a `RECORD`. A run with only `WAITING:` records and no item is valid. The che
 - `decisions-waiting-missing`: an offered decision with no record.
 - `decisions-applies` and `decisions-relation`: the checks of a `RECORD`, applied to the proposal.
 
-A refused record goes back to the model as a problem. Each good record is stored with
-`AwaitingDesign.propose`; the decision then has a proposal and leaves the state.
+One problem in a `RECORD` or in a `WAITING` record refuses the whole output: nothing is stored and
+the problems go back to the model. When no check fails, the run records its items and then stores
+all the proposals with `AwaitingDesign.propose`; each decision then has a proposal and leaves the
+state.
 
 The review prompt and the gate of a PRD or FRD carry no "cannot check" design lines: the decisions
 are settled in the document, and the scope comes later.

@@ -10,8 +10,6 @@ from binnacle_core import Binnacle
 from test_document_scopes import systems  # noqa: F401 (fixture)
 from test_frd import prd as make_prd
 from test_prd_frd_decisions import sweep  # noqa: F401 (fixture)
-
-# ruff: noqa: F811 (a test names the fixture that it imports)
 from test_tdd_ratify import chain, complete_tdd, ratify
 
 from meridian.adapters.store import MeridianStore

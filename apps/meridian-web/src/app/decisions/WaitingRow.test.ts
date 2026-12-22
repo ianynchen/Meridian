@@ -48,7 +48,8 @@ describe("WaitingRow", () => {
     );
     expect(out).toContain("Retry 3 times");
     expect(out).toContain('<a href="/documents/doc1">Research</a>');
-    expect(out).not.toContain("Review");
+    expect(out).not.toContain("<button");
+    expect(out).not.toContain("no proposal");
   });
 
   it("shows both facts when the domain is open too", () => {

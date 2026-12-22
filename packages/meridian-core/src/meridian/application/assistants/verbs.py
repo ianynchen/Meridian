@@ -9,7 +9,7 @@ from collections.abc import (
     Sequence,
 )
 from dataclasses import replace
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID
 
 from binnacle_core import Actor, Decision
@@ -104,6 +104,9 @@ _RECORD_LABEL = re.compile(  # markdown around a label and its case are allowed
 )
 
 
+NO_RECORD: Final = "the output has no RECORD: line"
+
+
 def _decision_records(
     text: str,
 ) -> tuple[list[Draft], list[tuple[str, str | None, str]], dict[str, RawProposal]]:
@@ -143,7 +146,7 @@ def _decision_records(
             records[-1][-1] = (name, f"{value}\n{line}".strip())
         gap = False
     if not records:
-        return [], [("decisions-format", None, "the output has no RECORD: line")], {}
+        return [], [("decisions-format", None, NO_RECORD)], {}
     drafts: list[Draft] = []
     raws: dict[str, RawProposal] = {}
     problems: list[tuple[str, str | None, str]] = []
@@ -521,8 +524,8 @@ class _ShortRuns:
             assert isinstance(raw, str)  # the schema's shape
             head, tail = split_waiting(raw)
             drafts, problems, raws = _decision_records(head)
-            if not wanted and not drafts:
-                problems = []  # a run with only WAITING records has no RECORD
+            if not wanted:  # a run with only WAITING records has no RECORD
+                problems = [p for p in problems if p[2] != NO_RECORD]
             counts = {i: sum(d.item == i for d in drafts) for i in {d.item for d in drafts}}
             for d in drafts:
                 if d.domain and d.domain not in dict(known):  # empty: a format problem

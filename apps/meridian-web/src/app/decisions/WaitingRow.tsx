@@ -44,7 +44,9 @@ export function WaitingRow({
         <p className="sys-meta">
           From <Link href={`/documents/${w.document_id}`}>{w.document}</Link>
         </p>
-        <p className="sys-meta">{proposalLine(w.proposal)}</p>
+        {!w.waits_for_design && (
+          <p className="sys-meta">{proposalLine(w.proposal)}</p>
+        )}
         {w.waits_for_design && (
           <p>
             Waits for a design. It gets what it applies to when the design of

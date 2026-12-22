@@ -217,3 +217,11 @@ def test_waiting_input_gives_id_document_scenario_and_decision() -> None:
         {"id": str(WAIT), "document": "Acme PRD", "scenario": "S.", "decision": "O."}
     ]
     assert waiting_input([]) == []
+
+
+def test_only_the_no_record_problem_is_the_no_record_text():
+    from meridian.application.assistants.verbs import NO_RECORD, _decision_records
+
+    assert [p[2] for p in _decision_records("")[1]] == [NO_RECORD]
+    # a RECORD with no item id is a different problem, which a WAITING-only run must keep
+    assert NO_RECORD not in [p[2] for p in _decision_records("RECORD:\nSCENARIO: s")[1]]
