@@ -124,8 +124,13 @@ def deps(
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
-        unpinned=(unpinned := UnpinnedDecisions(binnacle, meridian_store, domains, catalog)),
-        pin_pass=PinPass(unpinned, Pinning(), meridian_store, domains, catalog),
+        pin_pass=PinPass(
+            UnpinnedDecisions(binnacle, meridian_store, domains, catalog),
+            Pinning(),
+            meridian_store,
+            domains,
+            catalog,
+        ),
     )
 
 

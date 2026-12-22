@@ -230,3 +230,27 @@ async def test_the_proposer_gets_the_systems_of_each_module(world: World) -> Non
     (got,) = seen
     assert got[world.api.id] == ("Shop",) and got[world.store_module.id] == ()  # type: ignore[index]
     await run.aclose()
+
+
+async def test_a_pass_that_ends_during_the_read_is_not_idle_with_a_stale_list(
+    world: World,
+) -> None:
+    """The last poll: the list is read while the last batch stores. The answer must not say
+    "idle" with the decisions of that stale list still left; the next poll has both right."""
+    await world.long_term("D0")
+    run = make(world, Engine())
+    real = run._unpinned.listing
+
+    async def slow() -> list[object]:
+        rows = await real()  # read before the pass stores its proposal
+        if (task := run._task) is not None and task is not asyncio.current_task():
+            await task
+        return rows  # type: ignore[return-value]
+
+    run._unpinned.listing = slow  # type: ignore[method-assign,assignment]
+    assert run.start() is True
+    await asyncio.sleep(0)  # the pass starts and reads its own list
+    rows, state = await run.view()
+    assert (state.state, state.left) == ("running", 1)
+    assert [r.proposal for r in rows] == [None]
+    assert (await run.state()) == PassState("idle", 0, None)

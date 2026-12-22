@@ -33,7 +33,6 @@ from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
-from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.sweep import DomainOpen
 
@@ -54,7 +53,6 @@ def decisions_router(
     promoted: PromotedDecisions | None,
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
-    unpinned: UnpinnedDecisions | None,
     pin_pass: PinPass | None,
 ) -> APIRouter:
     router = APIRouter(tags=["decisions"], responses=_ERRORS)
@@ -81,8 +79,7 @@ def decisions_router(
         "/decisions/unpinned", summary="The decisions in force that name no system or module"
     )
     async def list_unpinned() -> UnpinnedOut:
-        found = await need(unpinned).listing()
-        state = await need(pin_pass).state(found)
+        found, state = await need(pin_pass).view()
         rows = [UnpinnedRowOut.model_validate(r) for r in found]
         return UnpinnedOut.model_validate(
             {"rows": rows, "pass": PassStateOut.model_validate(state)}

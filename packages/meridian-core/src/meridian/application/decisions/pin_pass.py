@@ -70,11 +70,17 @@ class PinPass:
         self._task = asyncio.create_task(self._run())
         return True
 
-    async def state(self, rows: Sequence[UnpinnedRow] | None = None) -> PassState:
-        """`rows`: the listing that the caller has read already; else it is read here."""
-        found = await self._unpinned.listing() if rows is None else rows
+    async def view(self) -> tuple[Sequence[UnpinnedRow], PassState]:
+        """The listing and the state that goes with it, from one read. "running" is read
+        before the listing: a pass that ends during the read is then "running" with that
+        listing, never "idle" with a stale one (the page stops its polls at "idle")."""
+        running = self._task is not None
+        found = await self._unpinned.listing()
         left = sum(1 for r in found if r.proposal is None)
-        return PassState("idle" if self._task is None else "running", left, self._error)
+        return found, PassState("running" if running else "idle", left, self._error)
+
+    async def state(self) -> PassState:
+        return (await self.view())[1]
 
     async def aclose(self) -> None:
         if (task := self._task) is not None:

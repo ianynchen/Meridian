@@ -250,7 +250,6 @@ async def prepare(
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
-        unpinned=unpinned,
         pin_pass=pin_pass,
     )
 

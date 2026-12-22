@@ -138,8 +138,13 @@ def app_deps(
         catalog=catalog,
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
-        unpinned=(unpinned := UnpinnedDecisions(binnacle, meridian_store, domains, catalog)),
-        pin_pass=PinPass(unpinned, no_proposal, meridian_store, domains, catalog),
+        pin_pass=PinPass(
+            UnpinnedDecisions(binnacle, meridian_store, domains, catalog),
+            no_proposal,
+            meridian_store,
+            domains,
+            catalog,
+        ),
         placement=PlacementStep(dev_deps.service, systems),
     )
 
