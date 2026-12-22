@@ -95,3 +95,14 @@ async def test_the_not_pinned_list(
     assert [(r["decision_id"], r["outcome"], r["proposal"]) for r in body["rows"]] == [
         (str(free.decision_id), "Free", None)
     ]
+
+
+async def test_the_scope_change_sets_the_domain(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str]
+) -> None:
+    did = await promoted(binnacle, "Rule", scope["system"])
+    bad = await client.post(
+        f"/decisions/{did}/scope", json={"systems": [scope["system"]], "domain": "nope"}
+    )
+    assert bad.status_code == 422
+    assert bad.json()["detail"] == "The domain is not registered."

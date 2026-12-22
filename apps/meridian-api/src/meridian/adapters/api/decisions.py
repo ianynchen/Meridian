@@ -97,7 +97,9 @@ def decisions_router(
     )
     async def change_scope(decision_id: UUID, body: ScopeIn) -> PromotedOut:
         try:
-            made = await need(rescope).change(decision_id, body.systems, body.modules, operator)
+            made = await need(rescope).change(
+                decision_id, body.systems, body.modules, operator, body.domain
+            )
         except NotInForce as e:
             raise HTTPException(
                 409, "Only a promoted decision in force can change what it applies to."

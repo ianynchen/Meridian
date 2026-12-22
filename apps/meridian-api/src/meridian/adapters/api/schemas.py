@@ -808,6 +808,7 @@ class DecisionPageOut(BaseModel):
 class ScopeIn(BaseModel):
     systems: list[UUID] = []
     modules: list[UUID] = []
+    domain: str | None = None  # None keeps the decision's domain
 
 
 # -- systems (MERIDIAN-139): the service's views, mapped; the texts come from the service

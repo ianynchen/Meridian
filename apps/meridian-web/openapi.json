@@ -5264,6 +5264,17 @@
       },
       "ScopeIn": {
         "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "modules": {
             "default": [],
             "items": {

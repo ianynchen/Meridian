@@ -147,3 +147,41 @@ async def test_a_waiting_decision_is_refused(world: World) -> None:
 async def test_unknown_id(world: World) -> None:
     with pytest.raises(LookupError):
         await changer(world).change(uuid4(), (world.shop.id,), (), operator())
+
+
+async def test_change_with_a_domain_sets_it_and_keeps_the_other_references(world: World) -> None:
+    old_id = await world.store.record_long_term(
+        NewDecision(
+            domain="architecture",
+            scenario="s",
+            outcome="o",
+            reasoning="r",
+            source="t",
+            refs=[
+                Ref(role="subject", kind="component", identifier="c1"),
+                Ref(role="evidence", kind="meridian-document", identifier=str(uuid4())),
+            ],
+        ),
+        operator(),
+    )
+    did = old_id.decision_id
+    new_id = await changer(world).change(did, (world.shop.id,), (), operator(), domain="platform")
+    new = await got(world, new_id)
+    assert new.domain == "platform"
+    assert ("component", "c1") in {(r.kind, r.identifier) for r in new.refs}
+    assert ("system", str(world.shop.id)) in {(r.kind, r.identifier) for r in new.refs}
+    assert (await got(world, did)).status == "superseded"
+
+
+async def test_the_same_scope_with_a_new_domain_is_accepted(world: World) -> None:
+    old_id = await evidenced(world)
+    new_id = await changer(world).change(old_id, (), (world.api.id,), operator(), domain="platform")
+    assert (await got(world, new_id)).domain == "platform"
+    assert (await got(world, old_id)).status == "superseded"
+
+
+async def test_an_unregistered_domain_is_refused(world: World) -> None:
+    old_id = await evidenced(world)
+    with pytest.raises(BadPromotion, match="The domain is not registered."):
+        await changer(world).change(old_id, (world.shop.id,), (), operator(), domain="nope")
+    assert (await got(world, old_id)).status == "current"

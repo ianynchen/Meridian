@@ -3230,6 +3230,8 @@ export interface components {
         };
         /** ScopeIn */
         ScopeIn: {
+            /** Domain */
+            domain?: string | null;
             /**
              * Modules
              * @default []
