@@ -190,3 +190,11 @@ def waiting_records(text: str) -> tuple[dict[UUID, RawProposal], list[tuple[str,
 - A `research` ref on a PRD/FRD decision item (the TDD's item has one). Add it when a research claim must be traced to a business rule.
 - What a PRD or FRD run reads of the standing decisions (spec, "A PRD or FRD run has no module"): MERIDIAN-222.
 - Acceptance-criterion coverage by work orders: MERIDIAN-237.
+
+## Changed while building
+
+- MERIDIAN-231 had already removed the interim Promote and Decline buttons, so Task 5 changed only `WaitingRow`.
+- `AwaitingDesign` also has `waiting_ids` (the batch form of `waits`) and `propose` (stores the scope proposals).
+- The loop over the open `promote` requests moved to `decisions/queued.py` (`open_promotions`), shared by `WaitingDecisions` and `AwaitingDesign`.
+- The review prompt of a PRD and an FRD drops the "cannot check" design lines.
+- `Promoter` reads the decision first and checks the wait only for a decision that exists; the "No decision" refusal stays after the domain check.

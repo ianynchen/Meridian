@@ -475,7 +475,9 @@ local path.
   holds what the decisions run proposes for a swept decision (keyed by the short-term id): its
   systems and modules, the relation (`new`, `replaces`, `partially_replaces`, `supplements`), the
   target decision and the part. `application/decisions` reads it; see
-  `docs/components/promotion-flow.md`.
+  `docs/components/promotion-flow.md`. Document model v30 (MERIDIAN-233): the PRD and the FRD
+  decide as the TDD does (section Decisions); a decision of a PRD or FRD waits for a design
+  (`AwaitingDesign`) until the decisions run of the ratified TDD proposes its scope.
 - Domain proposals (migration `0050-domain-proposals`, MERIDIAN-220). `domain_proposal` holds
   a proposal for a new decision domain (`name`, `definition`, `reason`, `state` `open`,
   `approved` or `replaced`, `domain`, the times). Only one open proposal has a name (case-blind).

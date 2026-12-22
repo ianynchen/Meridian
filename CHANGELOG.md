@@ -21,6 +21,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- Decisions of a PRD and an FRD (MERIDIAN-233). Document model v30 gives the PRD and the FRD a
+  Decisions section (`PD-...`, `FD-...` items, with a settle rule). Ratification of a PRD or FRD
+  records its decided items with a domain proposal and no scope. Such a decision shows "Waits for
+  a design" and cannot be promoted until the TDD of its project is ratified; the decisions run of
+  a ratified TDD proposes what each waiting decision applies to (`WAITING:` records). The review
+  prompt and the gate of a PRD or FRD carry no "cannot check" design lines. Core 0.15.0; API 0.9.0:
+  `waits_for_design` on the rows of `GET /decisions/waiting`, and promotion is refused with 422
+  "This decision waits for a design."; CLI 0.9.9; Web 0.15.0.
 - The "All" view, the page of one decision and "Change what it applies to" (MERIDIAN-232).
   Decisions, "All" lists the promoted decisions in force with filters for domain, system and
   module. The page of one decision shows its text, scope and relations (direct ones only). A

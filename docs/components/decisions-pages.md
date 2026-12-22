@@ -74,6 +74,16 @@ decision. Example: A is replaced by B, B is replaced by C. The page of C says "R
 
 ## 6. Not built
 
-"Not pinned" and the one-time pass (MERIDIAN-234); PRD and FRD decisions (MERIDIAN-233); the module
+"Not pinned" and the one-time pass (MERIDIAN-234); the module
 choice for an old TDD (MERIDIAN-235); "Code that does not obey it"; links to the page of one decision
 from the document page or from "Waits on you".
+
+## 7. Decisions of a PRD or an FRD (MERIDIAN-233)
+
+A decision of a PRD or an FRD has no scope when it is recorded. On "Waits on you" its row shows
+"Waits for a design" and has no Review button; the API row has `waits_for_design`. The page of one
+decision shows it as "waiting" (rule 4). `AwaitingDesign` decides the state, `Promoter` refuses
+its promotion (422 "This decision waits for a design."), and the decisions run of the ratified TDD
+proposes its scope with a `WAITING:` record. Then it is a normal waiting decision. The parts, the
+check codes and the one place that offers waiting decisions are in `docs/components/promotion-flow.md`,
+section 6. The loop over the open `promote` requests is `open_promotions` (`decisions/queued.py`).
