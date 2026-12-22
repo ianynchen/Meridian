@@ -32,9 +32,11 @@ from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.ports import NewFinding
 from meridian.application.domains.service import DomainsService
@@ -81,6 +83,7 @@ PAGES = {
     "/decisions/waiting": ["/decisions/waiting"],
     "/decisions/scopes": ["/decisions/scopes"],
     "/decisions/all": ["/decisions/all"],
+    "/decisions/unpinned": ["/decisions/unpinned"],
     "/decisions/{decision_id}": ["/decisions/{decision}"],
     "/decisions/{decision_id}/targets": ["/decisions/{decision}/targets"],
 }
@@ -103,6 +106,10 @@ def recorded(schema: str) -> Iterator[list[Query]]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(psycopg.AsyncCursor, "execute", spy)
         yield sent
+
+
+async def no_proposal(batch: Any, entries: Any, domains: Any, systems_of: Any) -> dict[Any, Any]:
+    return {}
 
 
 @pytest.fixture
@@ -131,6 +138,13 @@ def app_deps(
         catalog=catalog,
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
+        pin_pass=PinPass(
+            UnpinnedDecisions(binnacle, meridian_store, domains, catalog),
+            no_proposal,
+            meridian_store,
+            domains,
+            catalog,
+        ),
         placement=PlacementStep(dev_deps.service, systems),
     )
 

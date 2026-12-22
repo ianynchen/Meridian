@@ -5,26 +5,29 @@ import { proposalCount } from "../../lib/domains";
 import { createApi } from "../../lib/generated/client";
 import { ViewLinks } from "../ViewLinks";
 
-type View = "waits" | "all" | "domains";
+type View = "waits" | "all" | "unpinned" | "domains";
 
 const LINKS: { view: View; name: string; href: string }[] = [
   { view: "waits", name: "Waits on you", href: "/decisions" },
   { view: "all", name: "All", href: "/decisions/all" },
+  { view: "unpinned", name: "Not pinned", href: "/decisions/unpinned" },
   { view: "domains", name: "Domains", href: "/decisions/domains" },
 ];
 
 /** The view links of the Decisions page; Waits on you shows the decisions that wait, All
- * the promoted ones and Domains the open proposals (none, or still loading: no count). */
+ * the promoted ones, Not pinned the ones that name no system or module and Domains the open proposals (none, or still loading: no count). */
 export function Views({
   current,
   proposals,
   waits,
   all,
+  unpinned,
 }: {
   current: View | null;
   proposals: number | null;
   waits: number | null;
   all: number | null;
+  unpinned: number | null;
 }) {
   return (
     <ViewLinks
@@ -33,6 +36,7 @@ export function Views({
       counts={{
         ...(waits ? { waits } : {}),
         ...(all ? { all } : {}),
+        ...(unpinned ? { unpinned } : {}),
         ...(proposals ? { domains: proposals } : {}),
       }}
     />
@@ -73,6 +77,19 @@ export function useAllCount(): number | null {
     createApi()
       .GET("/decisions/all")
       .then(({ data }) => data && setN(data.length))
+      .catch(() => {});
+  }, []);
+  return n;
+}
+
+/** The number of decisions that name no system or module, read when the page opens; null
+ * while loading and when the read fails. */
+export function useUnpinnedCount(): number | null {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    createApi()
+      .GET("/decisions/unpinned")
+      .then(({ data }) => data && setN(data.rows.length))
       .catch(() => {});
   }, []);
   return n;

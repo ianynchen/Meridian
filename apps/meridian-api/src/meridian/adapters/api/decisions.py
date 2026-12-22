@@ -15,17 +15,21 @@ from meridian.adapters.api.schemas import (
     DecisionPageOut,
     ErrorOut,
     OptionOut,
+    PassStateOut,
     PromotedOut,
     PromotedRowOut,
     PromotionIn,
     RelationTargetOut,
     ScopeEntryOut,
     ScopeIn,
+    UnpinnedOut,
+    UnpinnedRowOut,
     WaitingOut,
 )
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import BadPromotion, NotInForce, Promotion
 from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
@@ -49,6 +53,7 @@ def decisions_router(
     promoted: PromotedDecisions | None,
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
+    pin_pass: PinPass | None,
 ) -> APIRouter:
     router = APIRouter(tags=["decisions"], responses=_ERRORS)
 
@@ -70,6 +75,25 @@ def decisions_router(
     async def list_promoted() -> list[PromotedRowOut]:
         return [PromotedRowOut.model_validate(r) for r in await need(promoted).listing()]
 
+    @router.get(
+        "/decisions/unpinned", summary="The decisions in force that name no system or module"
+    )
+    async def list_unpinned() -> UnpinnedOut:
+        found, state = await need(pin_pass).view()
+        rows = [UnpinnedRowOut.model_validate(r) for r in found]
+        return UnpinnedOut.model_validate(
+            {"rows": rows, "pass": PassStateOut.model_validate(state)}
+        )
+
+    @router.post(
+        "/decisions/unpinned/propose",
+        status_code=202,
+        summary="Start the pass that proposes what each not-pinned decision applies to",
+    )
+    async def propose_unpinned() -> None:
+        if not need(pin_pass).start():
+            raise HTTPException(409, "The pass runs already.")
+
     @router.get("/decisions/{decision_id}", summary="One decision, its relations and its scope")
     async def decision_page(decision_id: UUID) -> DecisionPageOut:
         page = await need(pages).of(decision_id)  # LookupError: the global handler, 404
@@ -86,7 +110,9 @@ def decisions_router(
     )
     async def change_scope(decision_id: UUID, body: ScopeIn) -> PromotedOut:
         try:
-            made = await need(rescope).change(decision_id, body.systems, body.modules, operator)
+            made = await need(rescope).change(
+                decision_id, body.systems, body.modules, operator, body.domain
+            )
         except NotInForce as e:
             raise HTTPException(
                 409, "Only a promoted decision in force can change what it applies to."

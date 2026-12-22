@@ -47,3 +47,22 @@ async def test_a_relation_outside_the_four_kinds_is_refused_by_the_table(
             uuid4(),
             ScopeProposal(systems=(), modules=(), relation="deletes"),  # type: ignore[arg-type]
         )
+
+
+async def test_domain_and_reason_are_read_back(meridian_store: MeridianStore) -> None:
+    d = uuid4()
+    proposal = ScopeProposal(
+        systems=(), modules=(), domain="architecture", reason="It names two services."
+    )
+    row = await meridian_store.put_decision_proposal(d, proposal)
+    assert row.proposal == proposal
+    assert (await meridian_store.decision_proposals_of([d])) == {d: row}
+
+
+async def test_a_proposal_without_domain_and_reason_reads_them_as_none(
+    meridian_store: MeridianStore,
+) -> None:
+    d = uuid4()
+    await meridian_store.put_decision_proposal(d, ScopeProposal(systems=(uuid4(),), modules=()))
+    got = (await meridian_store.decision_proposals_of([d]))[d].proposal
+    assert (got.domain, got.reason) == (None, None)

@@ -669,6 +669,8 @@ class ScopeProposal:
     relation: RelationKind = "new"
     target: UUID | None = None  # a long-term decision id; None only for "new"
     part: str | None = None  # only for "partially_replaces"
+    domain: str | None = None  # the pin pass only (MERIDIAN-234)
+    reason: str | None = None  # one sentence; the pin pass only
 
 
 @dataclass(frozen=True)

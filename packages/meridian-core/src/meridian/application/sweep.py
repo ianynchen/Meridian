@@ -25,6 +25,7 @@ from meridian.application.ports import (
     NewDomain,
     ScopeProposal,
 )
+from meridian.application.subjects import is_subject
 from meridian.domain.docmodel import DocumentType
 
 #: Fixed forever: changing it changes every decision id and orphans the stored records.
@@ -37,8 +38,6 @@ DOCUMENT_KIND: Final = "meridian-document"
 BLOCK_KIND: Final = "meridian-block"
 _META_KEYS: Final = frozenset({"id", "block_id", "authored_by"})
 _PAGE: Final = 50
-SYSTEM_KIND: Final = "system"
-MODULE_KIND: Final = "module"
 
 
 class NoOpenRequest(Exception):
@@ -335,11 +334,7 @@ class DecisionSweep:
                 tier="long_term", status=("current",), projection="full", limit=_PAGE, after=cursor
             )
             for d in page.items:
-                subjects = [
-                    r.identifier
-                    for r in d.refs
-                    if r.role == "subject" and r.kind in (SYSTEM_KIND, MODULE_KIND)
-                ]
+                subjects = [r.identifier for r in d.refs if is_subject(r)]
                 if not subjects or wanted.intersection(subjects):
                     out.append(d)
             cursor = page.next_cursor

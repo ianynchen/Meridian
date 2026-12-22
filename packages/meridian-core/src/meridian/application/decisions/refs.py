@@ -2,18 +2,15 @@
 
 from uuid import UUID
 
-from binnacle_core import Decision, Ref
+from binnacle_core import Decision
 
 from meridian.application.decisions.model import ScopeEntry
-from meridian.application.sweep import DOCUMENT_KIND, MODULE_KIND, SYSTEM_KIND
+from meridian.application.subjects import is_subject
+from meridian.application.sweep import DOCUMENT_KIND
 
 
 def document_of(d: Decision) -> UUID | None:
     return next((UUID(r.identifier) for r in d.refs if r.kind == DOCUMENT_KIND), None)
-
-
-def is_subject(r: Ref) -> bool:
-    return r.role == "subject" and r.kind in (SYSTEM_KIND, MODULE_KIND)
 
 
 def applies_of(d: Decision, entries: dict[UUID, ScopeEntry]) -> tuple[ScopeEntry, ...]:

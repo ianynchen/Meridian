@@ -10,7 +10,12 @@ import {
 } from "@/lib/domains";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { useAllCount, useWaitingCount, Views } from "../Views";
+import {
+  useAllCount,
+  useUnpinnedCount,
+  useWaitingCount,
+  Views,
+} from "../Views";
 import { ApproveForm } from "./ApproveForm";
 import { DefinitionForm } from "./DefinitionForm";
 import { DomainTable } from "./DomainTable";
@@ -40,6 +45,7 @@ export default function DomainsPage() {
   const head = useRef<HTMLHeadingElement>(null);
   const waits = useWaitingCount();
   const all = useAllCount();
+  const unpinned = useUnpinnedCount();
 
   useEffect(() => {
     createApi()
@@ -98,7 +104,13 @@ export default function DomainsPage() {
         <div className="head">
           <h1>Decisions</h1>
         </div>
-        <Views current="domains" proposals={null} waits={waits} all={all} />
+        <Views
+          current="domains"
+          proposals={null}
+          waits={waits}
+          all={all}
+          unpinned={unpinned}
+        />
         {readError ? (
           <p role="alert">{readError}</p>
         ) : (
@@ -120,6 +132,7 @@ export default function DomainsPage() {
         proposals={proposalCount(data)}
         waits={waits}
         all={all}
+        unpinned={unpinned}
       />
 
       <section>

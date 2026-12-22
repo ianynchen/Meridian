@@ -2790,11 +2790,12 @@ class MeridianStore:
             cur = await conn.execute(
                 self._q(
                     "INSERT INTO {s}.decision_proposal"
-                    " (decision_id, systems, modules, relation, target, part)"
-                    " VALUES (%s, %s, %s, %s, %s, %s)"
+                    " (decision_id, systems, modules, relation, target, part, domain, reason)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
                     " ON CONFLICT (decision_id) DO UPDATE SET systems = EXCLUDED.systems,"
                     " modules = EXCLUDED.modules, relation = EXCLUDED.relation,"
-                    " target = EXCLUDED.target, part = EXCLUDED.part, created_at = now()"
+                    " target = EXCLUDED.target, part = EXCLUDED.part, domain = EXCLUDED.domain,"
+                    " reason = EXCLUDED.reason, created_at = now()"
                     " RETURNING " + _DECISION_PROPOSAL_COLS
                 ),
                 (
@@ -2804,6 +2805,8 @@ class MeridianStore:
                     proposal.relation,
                     proposal.target,
                     proposal.part,
+                    proposal.domain,
+                    proposal.reason,
                 ),
             )
             return _decision_proposal(await _one(cur))
@@ -2856,7 +2859,9 @@ def _domain_proposal(row: Mapping[str, Any]) -> DomainProposalRow:
     return DomainProposalRow(**{**row, "decisions": tuple(row["decisions"])})
 
 
-_DECISION_PROPOSAL_COLS = "decision_id, systems, modules, relation, target, part, created_at"
+_DECISION_PROPOSAL_COLS = (
+    "decision_id, systems, modules, relation, target, part, domain, reason, created_at"
+)
 
 
 def _decision_proposal(row: Mapping[str, Any]) -> DecisionProposalRow:
@@ -2868,6 +2873,8 @@ def _decision_proposal(row: Mapping[str, Any]) -> DecisionProposalRow:
             relation=row["relation"],
             target=row["target"],
             part=row["part"],
+            domain=row["domain"],
+            reason=row["reason"],
         ),
         created_at=row["created_at"],
     )

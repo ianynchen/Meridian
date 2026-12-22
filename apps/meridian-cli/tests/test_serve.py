@@ -25,6 +25,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
+from meridian.application.assistants.pin_propose import PinProposer
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.ports import NewRun
@@ -178,6 +179,7 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
 
     from meridian.application.assistants.runner import DraftRunner
     from meridian.application.assistants.tradewind_engine import TradewindEngine
+    from meridian.application.decisions.pin_pass import PinPass
 
     monkeypatch.setattr(DraftRunner, "wait_idle", recorder("runs"))
     monkeypatch.setattr(TradewindEngine, "aclose", recorder("engine"))
@@ -185,6 +187,7 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     monkeypatch.setattr(TicketService, "aclose", recorder("tickets"))
     monkeypatch.setattr(DevelopmentService, "aclose", recorder("development"))
     monkeypatch.setattr(PlacementStep, "aclose", recorder("placement"))
+    monkeypatch.setattr(PinPass, "aclose", recorder("pin-pass"))
     monkeypatch.setattr(PlacementStep, "start", recorder("placement-start"))
     monkeypatch.setattr(httpx.AsyncClient, "aclose", recorder("client"))
     started = asyncio.Event()
@@ -211,9 +214,10 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     # the coding runs stop first, then their engine and the pull requests' client close; the
     # ticket runs end before the trackers' client closes, and both before the store
     # the placement step starts first of the serve, and closes before Systems and the store
+    # the pin pass is cancelled before the runs' engine closes: its batch uses that engine
     assert calls == [
-        "placement-start", "development", "engine", "client", "runs", "engine", "tickets",
-        "client", "placement", "store",
+        "placement-start", "development", "engine", "client", "pin-pass", "runs", "engine",
+        "tickets", "client", "placement", "store",
     ]  # fmt: skip
 
 
@@ -347,6 +351,18 @@ async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
         assert deps.systems is not None
         proposer = deps.systems._proposer
         assert isinstance(proposer, CheckProposer) and proposer._engine is made[2]
+
+
+async def test_a_settings_save_gives_the_pin_pass_a_proposer_on_the_new_engine(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    async with AsyncExitStack() as stack:
+        deps, made = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+        )
+        assert deps.pin_pass is not None
+        proposer = deps.pin_pass._propose
+        assert isinstance(proposer, PinProposer) and proposer._engine is made[2]
 
 
 GITHUB = IssuesTarget("github.com", "acme/api")

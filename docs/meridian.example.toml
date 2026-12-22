@@ -177,7 +177,7 @@ max_attempts = 2
 max_calls = 40
 result_chars = 30000
 
-[agents.types.recorder]      # decisions, explain, owner_brief
+[agents.types.recorder]      # decisions, explain, owner_brief, pin-propose
 profile = "sonnet"
 
 [agents.types.researcher]    # describe, lookup, research, research-skip, check-propose
@@ -229,6 +229,7 @@ executor = "sonnet"          # the coding agent of the executor pass: the model 
 # complete = "opus"
 # owner_brief = "sonnet"
 # check-propose = "sonnet"
+# pin-propose = "sonnet"
 
 [agents.verbs.describe]      # a verb table: a profile and limits for this verb only
 profile = "claude-api"

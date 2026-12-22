@@ -70,6 +70,8 @@ _ENTRIES = (
     ),
     # the check command that a scan proposes (MERIDIAN-151)
     Action(name="check-propose", agent_type="researcher", kind="session"),
+    # the one-time pass over the not-pinned decisions (MERIDIAN-234)
+    Action(name="pin-propose", agent_type="recorder", kind="session"),
     Action(name="lookup", agent_type="researcher", doing="looking up a fact", noun="lookup"),
     # its profile comes from `[development.coder]`, by tier
     Action(

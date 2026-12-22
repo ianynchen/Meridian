@@ -19,6 +19,10 @@ class ScopeCatalog:
             *(ScopeEntry(m.id, "module", m.name) for m in modules),
         ]
 
+    async def systems_of(self, module_ids: Iterable[UUID]) -> dict[UUID, tuple[str, ...]]:
+        """For each module given: the names of its systems; `()` for none."""
+        return await self._systems.system_names_of(list(module_ids))
+
     async def with_unconfirmed(self) -> list[ScopeEntry]:
         """`all()`, then the modules that a TDD planned and a person has not confirmed."""
         return [

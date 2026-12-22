@@ -29,10 +29,12 @@ from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.page import DecisionPages
+from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.scopes import DocumentScopes
+from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
@@ -75,9 +77,27 @@ async def binnacle() -> AsyncIterator[Binnacle]:
             )
 
 
+class Pinning:
+    """The proposer of the pin pass in a test: it waits for `go`, and gives no proposal."""
+
+    def __init__(self) -> None:
+        self.go = asyncio.Event()
+        self.batches: list[int] = []
+
+    async def __call__(
+        self, batch: Any, entries: Any, domains: Any, systems_of: Any
+    ) -> dict[UUID, Any]:
+        self.batches.append(len(batch))
+        await self.go.wait()
+        return {}
+
+
 @pytest.fixture
 def deps(
-    meridian_store: MeridianStore, engine: FakeEngine, binnacle: Binnacle, tmp_path: Path
+    meridian_store: MeridianStore,
+    engine: FakeEngine,
+    binnacle: Binnacle,
+    tmp_path: Path,
 ) -> AppDeps:
     declaration = load_declaration()
     service = AuthoringService(meridian_store, declaration)
@@ -104,6 +124,13 @@ def deps(
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
+        pin_pass=PinPass(
+            UnpinnedDecisions(binnacle, meridian_store, domains, catalog),
+            Pinning(),
+            meridian_store,
+            domains,
+            catalog,
+        ),
     )
 
 

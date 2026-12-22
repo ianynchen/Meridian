@@ -3272,6 +3272,40 @@
         "title": "OwnerBriefOut",
         "type": "object"
       },
+      "PassStateOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "left": {
+            "title": "Left",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "running"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "left",
+          "error"
+        ],
+        "title": "PassStateOut",
+        "type": "object"
+      },
       "PassageOut": {
         "description": "One block of the parent's latest ratified revision, which a `block` field can cite.",
         "properties": {
@@ -3294,6 +3328,49 @@
           "text"
         ],
         "title": "PassageOut",
+        "type": "object"
+      },
+      "PinProposalOut": {
+        "properties": {
+          "applies": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntryOut"
+            },
+            "title": "Applies",
+            "type": "array"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "domain_open": {
+            "title": "Domain Open",
+            "type": "boolean"
+          },
+          "proposed_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Domain"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "applies",
+          "domain",
+          "proposed_domain",
+          "domain_open",
+          "reason"
+        ],
+        "title": "PinProposalOut",
         "type": "object"
       },
       "PlacementOut": {
@@ -5221,6 +5298,17 @@
       },
       "ScopeIn": {
         "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "modules": {
             "default": [],
             "items": {
@@ -6183,6 +6271,79 @@
         "title": "TierIn",
         "type": "object"
       },
+      "UnpinnedOut": {
+        "properties": {
+          "pass": {
+            "$ref": "#/components/schemas/PassStateOut"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/UnpinnedRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "pass"
+        ],
+        "title": "UnpinnedOut",
+        "type": "object"
+      },
+      "UnpinnedRowOut": {
+        "properties": {
+          "decision_id": {
+            "format": "uuid",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hints",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PinProposalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id",
+          "outcome",
+          "scenario",
+          "domain",
+          "source",
+          "hints",
+          "proposal"
+        ],
+        "title": "UnpinnedRowOut",
+        "type": "object"
+      },
       "UseExistingIn": {
         "properties": {
           "domain": {
@@ -7129,7 +7290,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -7258,6 +7419,126 @@
           }
         },
         "summary": "The registered systems and modules",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
+    "/decisions/unpinned": {
+      "get": {
+        "operationId": "list_unpinned_decisions_unpinned_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnpinnedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "The decisions in force that name no system or module",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
+    "/decisions/unpinned/propose": {
+      "post": {
+        "operationId": "propose_unpinned_decisions_unpinned_propose_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start the pass that proposes what each not-pinned decision applies to",
         "tags": [
           "decisions"
         ]

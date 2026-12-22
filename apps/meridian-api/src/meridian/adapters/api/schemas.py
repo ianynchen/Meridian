@@ -739,6 +739,38 @@ class PromotedRowOut(BaseModel):
     recorded_at: datetime
 
 
+class PinProposalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    applies: list[ScopeEntryOut]  # empty: the agent found nothing that the decision is about
+    domain: str
+    proposed_domain: str | None
+    domain_open: bool
+    reason: str
+
+
+class UnpinnedRowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    decision_id: UUID
+    outcome: str
+    scenario: str
+    domain: str
+    source: str
+    hints: list[str]  # "kind:identifier" of its subject references that are not a system or module
+    proposal: PinProposalOut | None  # None: the pass did not reach it yet
+
+
+class PassStateOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    state: Literal["idle", "running"]
+    left: int  # decisions with no proposal yet
+    error: str | None  # the last failed batch, in plain words
+
+
+class UnpinnedOut(BaseModel):
+    rows: list[UnpinnedRowOut]
+    pass_: PassStateOut = Field(alias="pass")
+
+
 class RelationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     name: Literal[
@@ -783,6 +815,7 @@ class DecisionPageOut(BaseModel):
 class ScopeIn(BaseModel):
     systems: list[UUID] = []
     modules: list[UUID] = []
+    domain: str | None = None  # None keeps the decision's domain
 
 
 # -- systems (MERIDIAN-139): the service's views, mapped; the texts come from the service

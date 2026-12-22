@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-core"
-version = "0.15.0"
+version = "0.16.0"
 description = "Meridian's library (ARCHITECTURE §6): domain, application, and the store/integrations adapter modules."
 requires-python = ">=3.13"
 dependencies = [
@@ -115,7 +115,7 @@ layers = [
   "sweep",
   "ingestion",
   "docmodel | decision_lint",
-  "ports | identity | strict_yaml | trackers | request_cache",
+  "ports | subjects | identity | strict_yaml | trackers | request_cache",
 ]
 exhaustive = true
 

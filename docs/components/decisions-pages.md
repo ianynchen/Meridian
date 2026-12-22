@@ -21,7 +21,7 @@ Three things, all in the portal page group `/decisions`:
 2. The filters (domain, system, module) work in the browser. The API returns all rows. A filter that
    matches nothing shows "No decision matches." Move the filters to the server when the list is slow.
 3. A filter on a system shows the decisions with that system as a subject, not those of its modules.
-   A filter on a module shows the decisions with that module as a subject. "Not pinned" is MERIDIAN-234.
+   A filter on a module shows the decisions with that module as a subject. "Not pinned" is section 8.
 4. The page opens for each decision id (long-term or short-term). State text: long-term `current` is
    "promoted"; long-term `superseded` is "replaced"; short-term `current` is "waiting", `promoted` is
    "promoted", `not_promoted` is "declined"; other: the status as it is. "Change what it applies to"
@@ -31,7 +31,7 @@ Three things, all in the portal page group `/decisions`:
    `CONFLICTS_WITH` are not rows. The rows show direct relations only (section 5).
 6. The page shows the date of the record ("Promoted 19 Dec"), not "by you". The portal has one operator.
 7. "Code that does not obey it" is not here (the code review, piece 5).
-8. The form has one field, "Applies to". Domain and relation do not change here. Refusals: nothing
+8. On the page of one decision the form has one field, "Applies to"; on the Not pinned page it has a Domain field too (section 8). Relation does not change here. Refusals: nothing
    selected, "Select at least one system or module."; an id that is not registered, "A selected system
    or module is not registered."; the same set as now, "The decision applies to this now."; a module that is not confirmed, "Confirm <name> in Systems first." (the form cannot send it; a direct API call can); a decision
    that is not long-term `current`, 409 "Only a promoted decision in force can change what it applies to."
@@ -63,7 +63,7 @@ read-only view), `Relations.tsx`, `AppliesTo.tsx`, `ScopeForm.tsx` (with `src/li
 - `GET /decisions/all`: the decisions in force, newest first.
 - `GET /decisions/{decision_id}`: the page of one decision. 404 for an unknown id; 422 for an id that is
   not a UUID.
-- `POST /decisions/{decision_id}/scope`: body `systems`, `modules`. Returns the new decision. 422
+- `POST /decisions/{decision_id}/scope`: body `systems`, `modules` and the optional `domain`. Returns the new decision. 422
   `BadPromotion`, 409 `NotInForce`, 404.
 
 ## 5. Direct relations only
@@ -74,7 +74,7 @@ decision. Example: A is replaced by B, B is replaced by C. The page of C says "R
 
 ## 6. Not built
 
-"Not pinned" and the one-time pass (MERIDIAN-234); the module
+The module
 choice for an old TDD (MERIDIAN-235); "Code that does not obey it"; links to the page of one decision
 from the document page or from "Waits on you".
 
@@ -87,3 +87,59 @@ its promotion (422 "This decision waits for a design."), and the decisions run o
 proposes its scope with a `WAITING:` record. Then it is a normal waiting decision. The parts, the
 check codes and the one place that offers waiting decisions are in `docs/components/promotion-flow.md`,
 section 6. The loop over the open `promote` requests is `open_promotions` (`decisions/queued.py`).
+
+## 8. Not pinned and the one-time pass (MERIDIAN-234)
+
+Plan: `docs/superpowers/plans/2026-12-22-not-pinned.md`. The view "Not pinned" lists the decisions in
+force (long-term, `current`) that name no system and no module as a subject. The rule is in
+`application/subjects.py` (`is_subject`, `is_pinned`, `SYSTEM_KIND`, `MODULE_KIND`), a leaf module;
+`sweep.py` and the decisions components import it. A subject reference is
+`Ref(role="subject", kind="system" | "module", identifier=<Meridian id>)`.
+
+**Parts, core, `application/decisions`:**
+
+- `UnpinnedDecisions.listing` (`unpinned.py`): the rows (`UnpinnedRow`), newest first, each with its
+  stored proposal (`PinProposalView`) and its `hints` (the `kind:identifier` of its other subject
+  references, for example `component:api`).
+- `PinPass` (`pin_pass.py`): the one-time pass. `start()` schedules one task and returns False if it
+  runs; `view()` gives the listing and its `PassState` (`idle` or `running`, `left`, `error`) from one
+  read, with `running` read before the listing, so a pass that ends during the read is never `idle`
+  with a stale listing (the page stops its polls at `idle`); `aclose()` cancels the task.
+  A start reads only the decisions with no proposal, in batches of 20. A new domain is proposed before
+  the decision's proposal is stored. A refused answer stores nothing, sets the error and the pass goes on. A store error in the middle of a batch keeps what was stored before it; a new start goes on from there.
+  The pass never changes a decision in Binnacle.
+- `pin_checks.py`: pure checks of one batch answer (an id not sent, a name that is no system or module,
+  a domain not registered, both or none of `domain` / `new_domain`, a new domain name that is not valid or is registered already, a decision with no answer or with two, an empty reason). Problems go to a
+  repair turn.
+- `application/assistants/pin_propose.py` and the prompts `pin-propose-system.md`, `pin-propose.md`: the
+  agent session. The prompt gives each module with its systems (`- api (module, of the systems Shop,
+  Billing)`). The action `pin-propose` is in the action table (agent type `recorder`, kind `session`).
+- The proposer is set on the runner's engine in `build_runner` (`pin_pass.set_proposer`), so it follows
+  a settings save; the pass has no engine of its own. At shutdown the pass is cancelled before the
+  engines close.
+- `ScopeChanger.change` takes an optional `domain`. An empty one keeps the old domain. "The decision
+  applies to this now." only when scope and domain are both unchanged. It is still ONE
+  `record_long_term` call, so Approve and Change are one transaction.
+- Store: migration `0052-pin-proposals` adds `domain` and `reason` to `decision_proposal`.
+
+**Error text.** The pass error is in plain words: "The agent took longer than 300 s."; a list of
+problems is cut to 3 with "and N more".
+
+**Routes.**
+
+- `GET /decisions/unpinned`: `{rows, pass}`; `pass` is `PassStateOut`.
+- `POST /decisions/unpinned/propose`: 202 starts the pass; 409 "The pass runs already."
+- `POST /decisions/{decision_id}/scope`: the body has an optional `domain`.
+
+**The page** (`apps/meridian-web/src/app/decisions/unpinned/page.tsx`, with `UnpinnedPass.tsx`,
+`UnpinnedGroups.tsx`, `UnpinnedRow.tsx` (all three in `apps/meridian-web/src/app/decisions/`), `src/lib/unpinned.ts`; `ScopeForm.tsx` takes the domain). The
+groups, in this order: `Proposed: applies to <names>` (largest group first), `No proposal` (the pass
+read it and named nothing), `Not read yet` (no stored proposal). A row with a proposal that names something has Approve and
+Change; each other row has Choose. There is no Skip and no Discard: a row that no one acts on stays,
+which defers it (owner decision of 2026-12-22). The open form is matched to its row by the decision
+id, so a poll does not close it. The count reads "1 decision" for one row. The view link in `Views.tsx`
+shows the count of rows.
+
+**Not here.** Discard (take a decision out of force with no successor) is MERIDIAN-238; it uses
+Binnacle `retire` and waits for binnacle-core 0.8.0. What a run reads during the transition is
+MERIDIAN-222. A second proposal for a row that has one is not built.

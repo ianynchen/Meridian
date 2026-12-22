@@ -6,7 +6,12 @@ import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { body, type FormState, initial, problem } from "../../lib/promotion";
 import { PromotionForm } from "./PromotionForm";
-import { useAllCount, useProposalCount, Views } from "./Views";
+import {
+  useAllCount,
+  useProposalCount,
+  useUnpinnedCount,
+  Views,
+} from "./Views";
 import { WaitingRow } from "./WaitingRow";
 
 type Waiting = components["schemas"]["WaitingOut"];
@@ -32,6 +37,7 @@ type Box = {
 export default function DecisionsPage() {
   const proposals = useProposalCount();
   const all = useAllCount();
+  const unpinned = useUnpinnedCount();
   const [data, setData] = useState<Data | null>(null);
   const [readError, setReadError] = useState("");
   const [box, setBox] = useState<Box | null>(null);
@@ -135,7 +141,13 @@ export default function DecisionsPage() {
         <div className="head">
           <h1>Decisions</h1>
         </div>
-        <Views current="waits" proposals={proposals} waits={null} all={all} />
+        <Views
+          current="waits"
+          proposals={proposals}
+          waits={null}
+          all={all}
+          unpinned={unpinned}
+        />
         {readError ? (
           <p role="alert">{readError}</p>
         ) : (
@@ -160,6 +172,7 @@ export default function DecisionsPage() {
         proposals={proposals}
         waits={data.waiting.length}
         all={all}
+        unpinned={unpinned}
       />
       <p className="lead">
         Each decision that an agent recorded from a ratified document. You

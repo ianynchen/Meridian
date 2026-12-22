@@ -36,6 +36,26 @@ class ProposalView:
 
 
 @dataclass(frozen=True)
+class PinProposalView:
+    applies: tuple[ScopeEntry, ...]  # () = the agent found nothing that this is about
+    domain: str  # as `domain_view`: the settled domain, else the proposed one, else its own
+    proposed_domain: str | None
+    domain_open: bool
+    reason: str
+
+
+@dataclass(frozen=True)
+class UnpinnedRow:
+    decision_id: UUID
+    outcome: str
+    scenario: str
+    domain: str  # the decision's own domain today
+    source: str  # what a person knows it by, e.g. "meridian:DEC-0016"; "" when it has none
+    hints: tuple[str, ...]  # its subject references that are not a system or a module
+    proposal: PinProposalView | None  # None = the pass did not reach it yet
+
+
+@dataclass(frozen=True)
 class WaitingDecision:
     decision_id: UUID
     item: str
