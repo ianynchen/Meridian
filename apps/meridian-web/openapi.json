@@ -3983,6 +3983,11 @@
             "title": "Domain",
             "type": "string"
           },
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
+          },
           "modules": {
             "default": [],
             "items": {
@@ -4002,6 +4007,17 @@
               }
             ],
             "title": "Part"
+          },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
           },
           "relation": {
             "default": "new",
@@ -4037,6 +4053,7 @@
           }
         },
         "required": [
+          "readers",
           "domain"
         ],
         "title": "PromotionIn",
@@ -5314,6 +5331,11 @@
             "title": "Domain",
             "type": "string"
           },
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
+          },
           "modules": {
             "default": [],
             "items": {
@@ -5337,6 +5359,17 @@
               }
             ],
             "title": "Part"
+          },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
           },
           "reasoning": {
             "title": "Reasoning",
@@ -5367,6 +5400,7 @@
           }
         },
         "required": [
+          "readers",
           "outcome",
           "scenario",
           "reasoning",
@@ -5655,7 +5689,8 @@
           "kind": {
             "enum": [
               "system",
-              "module"
+              "module",
+              "everything"
             ],
             "title": "Kind",
             "type": "string"
@@ -5687,6 +5722,11 @@
             ],
             "title": "Domain"
           },
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
+          },
           "modules": {
             "default": [],
             "items": {
@@ -5694,6 +5734,17 @@
               "type": "string"
             },
             "title": "Modules",
+            "type": "array"
+          },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
             "type": "array"
           },
           "systems": {
@@ -5706,6 +5757,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "readers"
+        ],
         "title": "ScopeIn",
         "type": "object"
       },
@@ -7809,7 +7863,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "The registered systems and modules",
+        "summary": "Everything, then the registered systems and modules",
         "tags": [
           "decisions"
         ]
@@ -7870,7 +7924,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "The decisions in force that name no system or module",
+        "summary": "The decisions in force that are not pinned",
         "tags": [
           "decisions"
         ]
@@ -8542,7 +8596,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Change what a promoted decision applies to (it is replaced by a new one)",
+        "summary": "Change what a promoted decision applies to or who reads it (a new one replaces it)",
         "tags": [
           "decisions"
         ]

@@ -1,4 +1,5 @@
-"""The long-term decisions in force that name no system and no module (MERIDIAN-234)."""
+"""The long-term decisions in force that are not pinned: a person must still choose what they apply
+to (MERIDIAN-234)."""
 
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from meridian.application.ports import (
     DecisionProposalStore,
     DomainTarget,
 )
-from meridian.application.subjects import is_pinned, is_subject
+from meridian.application.subjects import is_declared, is_pinned
 from meridian.application.sweep import domain_view
 
 _PAGE = 50
@@ -32,8 +33,8 @@ class UnpinnedDecisions:
         self._catalog = catalog
 
     async def listing(self) -> list[UnpinnedRow]:
-        """Long-term decisions with status `current` and no system or module subject, newest
-        first (all pages), each with its stored proposal."""
+        """Long-term decisions with status `current` that are not pinned, newest first (all
+        pages), each with its stored proposal."""
         found: list[Decision] = []
         cursor: str | None = None
         while True:
@@ -69,7 +70,7 @@ class UnpinnedDecisions:
 
 
 def _hint(r: Ref) -> bool:
-    return r.role == "subject" and not is_subject(r)
+    return r.role == "subject" and not is_declared(r)
 
 
 def _view(

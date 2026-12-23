@@ -7,13 +7,14 @@ from uuid import UUID
 
 from binnacle_core import Decision
 
+from meridian.application.decisions.applies import Applies
 from meridian.application.ports import RelationKind
 
 
 @dataclass(frozen=True)
 class ScopeEntry:
     id: UUID
-    kind: Literal["system", "module"]
+    kind: Literal["system", "module", "everything"]
     name: str
     confirmed: bool = True  # False: a module that an agent proposed, not confirmed in Systems
 
@@ -51,7 +52,7 @@ class UnpinnedRow:
     scenario: str
     domain: str  # the decision's own domain today
     source: str  # what a person knows it by, e.g. "meridian:DEC-0016"; "" when it has none
-    hints: tuple[str, ...]  # its subject references that are not a system or a module
+    hints: tuple[str, ...]  # its subject references that a person does not declare
     proposal: PinProposalView | None  # None = the pass did not reach it yet
 
 
@@ -72,27 +73,11 @@ class WaitingDecision:
 
 @dataclass(frozen=True)
 class Promotion:
-    systems: tuple[UUID, ...]
-    modules: tuple[UUID, ...]
+    applies: Applies
     domain: str
     relation: RelationKind = "new"
     target: UUID | None = None
     part: str | None = None
-
-
-@dataclass(frozen=True)
-class Revision:
-    """What a person writes about a promoted decision in force: a new decision, and its relation to
-    that one."""
-
-    outcome: str
-    scenario: str
-    reasoning: str
-    relation: Literal["replaces", "partially_replaces", "supplements"]
-    part: str | None
-    systems: tuple[UUID, ...]
-    modules: tuple[UUID, ...]
-    domain: str
 
 
 class BadPromotion(ValueError):

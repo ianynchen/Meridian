@@ -50,6 +50,7 @@ def promotion(scope: dict[str, str], **kw: Any) -> dict[str, Any]:
     return {
         "systems": [scope["system"]],
         "modules": [scope["module"]],
+        "readers": ["design", "code"],
         "domain": "architecture",
         **kw,
     }
@@ -86,7 +87,7 @@ async def test_the_four_routes(
     )
 
     scopes = (await client.get("/decisions/scopes")).json()
-    assert scopes == [
+    assert scopes[1:] == [
         {"id": scope["system"], "kind": "system", "name": "Shop", "confirmed": True},
         {"id": scope["module"], "kind": "module", "name": "Api", "confirmed": True},
     ]
@@ -211,7 +212,7 @@ async def test_no_service_is_503(deps: AppDeps) -> None:
         assert (await http.get("/decisions/waiting")).status_code == 503
         assert (await http.get("/decisions/scopes")).status_code == 503
         assert (await http.get(f"/decisions/{uuid4()}/targets")).status_code == 503
-        body = {"systems": [], "modules": [], "domain": "architecture"}
+        body = {"readers": ["design"], "domain": "architecture"}
         assert (await http.post(f"/decisions/{uuid4()}/promotion", json=body)).status_code == 503
 
 

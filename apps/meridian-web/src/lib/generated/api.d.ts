@@ -28,7 +28,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The registered systems and modules */
+        /** Everything, then the registered systems and modules */
         get: operations["list_scopes_decisions_scopes_get"];
         put?: never;
         post?: never;
@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The decisions in force that name no system or module */
+        /** The decisions in force that are not pinned */
         get: operations["list_unpinned_decisions_unpinned_get"];
         put?: never;
         post?: never;
@@ -200,7 +200,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change what a promoted decision applies to (it is replaced by a new one) */
+        /** Change what a promoted decision applies to or who reads it (a new one replaces it) */
         post: operations["change_scope_decisions__decision_id__scope_post"];
         delete?: never;
         options?: never;
@@ -2956,12 +2956,19 @@ export interface components {
             /** Domain */
             domain: string;
             /**
+             * Everything
+             * @default false
+             */
+            everything: boolean;
+            /**
              * Modules
              * @default []
              */
             modules: string[];
             /** Part */
             part?: string | null;
+            /** Readers */
+            readers: ("design" | "code")[];
             /**
              * Relation
              * @default new
@@ -3399,6 +3406,11 @@ export interface components {
             /** Domain */
             domain: string;
             /**
+             * Everything
+             * @default false
+             */
+            everything: boolean;
+            /**
              * Modules
              * @default []
              */
@@ -3407,6 +3419,8 @@ export interface components {
             outcome: string;
             /** Part */
             part?: string | null;
+            /** Readers */
+            readers: ("design" | "code")[];
             /** Reasoning */
             reasoning: string;
             /**
@@ -3526,7 +3540,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "system" | "module";
+            kind: "system" | "module" | "everything";
             /** Name */
             name: string;
         };
@@ -3535,10 +3549,17 @@ export interface components {
             /** Domain */
             domain?: string | null;
             /**
+             * Everything
+             * @default false
+             */
+            everything: boolean;
+            /**
              * Modules
              * @default []
              */
             modules: string[];
+            /** Readers */
+            readers: ("design" | "code")[];
             /**
              * Systems
              * @default []

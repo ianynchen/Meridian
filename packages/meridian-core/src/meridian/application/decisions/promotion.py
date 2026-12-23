@@ -7,7 +7,7 @@ from binnacle_core import Actor, Binnacle
 
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
-from meridian.application.decisions.declared import relation_links, require_part, subject_refs
+from meridian.application.decisions.declared import relation_links, require_part
 from meridian.application.decisions.model import BadPromotion, Promotion
 from meridian.application.ports import DecisionDomains
 from meridian.application.sweep import DomainOpen, copy_in
@@ -41,7 +41,7 @@ class Promoter:
         if not found:  # after the domain check: an open domain proposal answers first
             raise LookupError(f"No decision {decision_id}")
         source = found[0]
-        refs = [*source.refs, *subject_refs(promotion.systems, promotion.modules)]
+        refs = [*source.refs, *promotion.applies.refs()]
         links = (
             {}
             if promotion.target is None
@@ -51,7 +51,7 @@ class Promoter:
         return (await self._binnacle.promote_refined([decision_id], refined, actor)).decision_id
 
     async def _check(self, p: Promotion) -> None:
-        await self._catalog.require(p.systems, p.modules)
+        await self._catalog.require(p.applies)
         if p.relation != "new" and p.target is None:
             raise BadPromotion("Name the decision that this one replaces or supplements.")
         if p.relation == "new" and p.target is not None:

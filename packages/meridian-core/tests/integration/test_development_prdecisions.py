@@ -43,6 +43,7 @@ from test_ticket_service import hub, queued, shop, systems, tickets  # noqa: F40
 from test_work_queue_service import W1
 
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.decisions.applies import Applies
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.rescope import ScopeChanger
@@ -444,7 +445,7 @@ async def test_a_decision_that_is_gone_closes_the_finding_with_no_session(
     else:
         other = await systems.create_system("Another", None)
         changer = ScopeChanger(world.binnacle, ScopeCatalog(systems))
-        await changer.change(rule, [other.id], [], operator())
+        await changer.change(rule, Applies(systems=frozenset({other.id})), operator())
     run = await poll(world, host, dev)
     [f] = await world.findings()
     assert (f.state, f.closed_sha) == ("fixed", run.head_sha)

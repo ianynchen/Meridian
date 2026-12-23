@@ -15,6 +15,7 @@ from test_tdd_ratify import chain, complete_tdd, ratify
 from meridian.adapters.store import MeridianStore
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.applies import Applies
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import BadPromotion, Promotion
@@ -130,6 +131,4 @@ async def test_a_waiting_decision_cannot_be_promoted(
         store, DomainsService(meridian_store, store), ScopeCatalog(systems), awaiting
     )
     with pytest.raises(BadPromotion, match="^This decision waits for a design.$"):
-        await promoter.promote(
-            did, Promotion(systems=(), modules=(), domain="architecture"), operator()
-        )
+        await promoter.promote(did, Promotion(applies=Applies(), domain="architecture"), operator())

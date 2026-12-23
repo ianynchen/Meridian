@@ -263,7 +263,7 @@ async def test_an_frd_decision_waits_for_a_design_and_is_not_promoted(
     )
     (row,) = (await client.get("/decisions/waiting")).json()
     assert row["waits_for_design"] is True
-    body = {"systems": [], "modules": [], "domain": "architecture"}
+    body = {"readers": ["design", "code"], "domain": "architecture"}
     got = await client.post(f"/decisions/{row['decision_id']}/promotion", json=body)
     assert got.status_code == 422
     assert got.json()["detail"] == "This decision waits for a design."
