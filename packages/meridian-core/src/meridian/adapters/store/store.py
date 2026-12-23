@@ -1629,15 +1629,16 @@ class MeridianStore:
             )  # fmt: skip
             await self._insert_event(conn, deferral.run_id, event)
 
+    @cached_read
     async def open_deferrals(self, repo_id: UUID) -> list[DeferralRow]:
         return await self._deferrals("x.repo_id = %s", repo_id, "x.deferred_at, x.id")
 
+    @cached_read
     async def deferrals_of(self, decision_ids: Sequence[UUID]) -> list[DeferralRow]:
         return await self._deferrals(
             "x.decision_id = ANY(%s)", list(decision_ids), "x.deferred_at DESC, x.id"
         )
 
-    @cached_read
     async def _deferrals(self, where: str, value: object, order: str) -> list[DeferralRow]:
         async with self._read() as conn:
             cur = await conn.execute(
