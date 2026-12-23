@@ -52,10 +52,12 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
+from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.links import DecisionLinks
+from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.development.ports import (
     CAP,
@@ -147,6 +149,7 @@ async def world(
     links = DecisionLinks(store)
     parts: dict[str, object] = {
         "decisions": decisions, "links": links, "deferrals": Deferrals(meridian_store, links),
+        "promoted": PromotedDecisions(store, ScopeCatalog(systems)),
     }  # fmt: skip
     return World(make, ready, engine, meridian_store, store, parts)
 

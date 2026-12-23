@@ -26,6 +26,12 @@ async def linked_decisions(job: Job, run: DevRunRow) -> list[LinkedDecision]:
     return await job.links.among(await job.decisions.for_work_order(run.tdd_id, run.component))
 
 
+def full_left(run: DevRunRow) -> bool:
+    """The full check of the PR review is still to do on the head: no review of the PR ended, and
+    the loop before the PR checked another head."""
+    return run.pr_review_sha is None and run.decisions_sha != run.head_sha
+
+
 class DecisionStep:
     def __init__(
         self, store: DevelopmentStore, job: Job, run: DevRunRow, repo: RepoRow, *, brief: str,

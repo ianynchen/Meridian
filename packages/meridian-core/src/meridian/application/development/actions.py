@@ -3,13 +3,14 @@ the work order page and for the presses of the service."""
 
 from dataclasses import dataclass
 
-from meridian.application.development.ports import DevRunRow
+from meridian.application.development.ports import ACTIVE, DevRunRow
 
 NOTE_CHARS = 4000
 REASON_CHARS = 1000
 MOVED = "The PR changed after you opened this page. Read it again."
 ISSUES = "The PR has issues now. Read the page again."
 NO_RETRY = "The PR has no conflict and no red check."
+_WORKS = "The agent works on this PR now."
 #: The kinds of a verdict's reasons that the owner can overrule; never `ci`, `mergeable`
 #: or `decisions` (a decision finding is closed in one of its own ways).
 _OVERRULABLE = frozenset({"findings", "tests", "review"})
@@ -65,7 +66,7 @@ def actions(run: DevRunRow, *, fix_due: bool, has_ci: bool | None) -> Actions:
         left = Button(False, "The work order left the plan.")
         return Actions(left, left, on, None)
     if run.state != "pr_open":
-        works = Button(False, "The agent works on this PR now.")
+        works = Button(False, _WORKS)
         return Actions(works, on, works, None)
     if run.verdict not in ("passes", "has_issues") or run.verdict_sha != run.head_sha:
         return Actions(Button(False, "Meridian checks this head now."), on, on, None)
@@ -82,6 +83,21 @@ def actions(run: DevRunRow, *, fix_due: bool, has_ci: bool | None) -> Actions:
     if fix_due:
         return Actions(Button(False, first), on, on, None)
     return Actions(Button(False, left_over), on, on, label)
+
+
+def decision_acts(run: DevRunRow, *, fix_due: bool) -> Button:
+    """The acts of the owner on the decision findings of `run` (send back, defer, check again): on
+    while the PR is open and no round and no check is due. `fix_due`: as for `actions`."""
+    why = None
+    if run.state in ACTIVE and run.pr_number is not None:
+        why = _WORKS
+    elif run.state != "pr_open":
+        why = f"The run is {run.state}"
+    elif run.check_asked:
+        why = "Meridian checks the decisions first."
+    elif fix_due or run.asked:  # an ask makes a round due only after the next verdict
+        why = _BLOCKED["decisions"][0]
+    return Button(why is None, why)
 
 
 def refusal(run: DevRunRow, button: Button | None) -> str | None:

@@ -24,7 +24,11 @@ logger = logging.getLogger(__name__)
 
 
 class Stop(Exception):
-    """The step fails with this line."""
+    """The step fails with this line; `detail` goes into its `failed` event."""
+
+    def __init__(self, reason: str, **detail: object) -> None:
+        super().__init__(reason)
+        self.detail = detail
 
 
 class PrStep:
@@ -61,26 +65,27 @@ class PrStep:
     async def drive(self) -> None:
         """The step, back to `pr_open`. Raises `RunGone` when another serve changed the run
         (no write); a cancel goes through."""
+        more: dict[str, object] = {}
         try:
             await self._run_step()
             return
         except RunGone:
             raise
         except Stop as stop:
-            reason = str(stop)
+            reason, more = str(stop), stop.detail
         except (GitError, TimeoutError) as error:
             reason = first_line(error)
         except Exception as error:
             logger.exception("the %s of run %s stopped on an error", self.LOG, self._run.id)
             reason = f"The {self.NOUN} stopped on an error: {first_line(error)}"
-        await self._failed(reason)
+        await self._failed(reason, more)
 
     async def _run_step(self) -> None:
         raise NotImplementedError
 
-    async def _failed(self, reason: str) -> None:
+    async def _failed(self, reason: str, more: dict[str, object]) -> None:
         """No result; a `failed` event on the head, which the taker does not take again."""
-        detail = {self.KEY: True, "reason": clean(reason, self._hide)}
+        detail = {self.KEY: True, "reason": clean(reason, self._hide)} | more
         try:
             await self._end(NewEvent("meridian", "failed", self._head, detail))
         except Exception:

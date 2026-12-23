@@ -294,7 +294,8 @@ class PrReview(PrStep):
             try:
                 await step.full(package, head, round=0, stage="pr")
             except ReviewFailed as error:
-                raise Stop(f"The decision check gave no answer: {first_line(error)}") from error
+                reason = f"The decision check gave no answer: {first_line(error)}"
+                raise Stop(reason, decisions=True) from error
 
         ends: dict[str, object] = {"pr_review_sha": head, "decisions_sha": head}
         checks = run.decisions_sha != head  # else the loop before the PR checked this head

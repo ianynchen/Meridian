@@ -9,6 +9,7 @@ from meridian.application.development.actions import (
     Actions,
     Button,
     actions,
+    decision_acts,
     merge_refusal,
     owner_text,
     retried,
@@ -125,3 +126,23 @@ def test_the_owners_text_is_trimmed_and_has_its_limits() -> None:
         owner_text(" \n ", 10)
     with pytest.raises(ValueError, match="^The text has more than 10 characters$"):
         owner_text("x" * 11, 10)
+
+
+@pytest.mark.parametrize(
+    ("row", "fix_due", "why"),
+    [
+        (pr("pr_open", "decisions"), False, None),
+        (pr("pr_open", "decisions"), True, DECISION_DUE),
+        (pr(asked=True), False, DECISION_DUE),  # before the verdict that makes the round due
+        (pr(check_asked=True), False, "Meridian checks the decisions first."),
+        (pr("fixing"), False, WORKS.why),
+        (pr("pr_decisions"), False, WORKS.why),
+        (pr("merged"), False, "The run is merged"),
+        (pr("stopped"), False, "The run is stopped"),
+        (run("coded"), False, "The run is coded"),
+    ],
+)
+def test_when_the_owner_can_close_a_decision_finding(
+    row: DevRunRow, fix_due: bool, why: str | None
+) -> None:
+    assert decision_acts(row, fix_due=fix_due) == Button(why is None, why)

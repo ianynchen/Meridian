@@ -823,6 +823,22 @@ class DiscardIn(BaseModel):
     reason: str
 
 
+class DeferralOut(BaseModel):
+    """A difference from a decision that a person permits, until it is closed."""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    module: ScopeEntryOut | None  # of the work order; null when none resolves
+    path: str
+    line: int
+    difference: str
+    reason: str
+    tdd_id: UUID  # with `work_order`: the page of the work order whose review found it
+    work_order: str
+    title: str
+    deferred_at: datetime
+
+
 class ScopeIn(BaseModel):
     systems: list[UUID] = []
     modules: list[UUID] = []
@@ -1239,6 +1255,40 @@ class ActionsOut(BaseModel):
     retry: str | None  # the label of the button that asks for one more round
 
 
+class DecisionResultOut(BaseModel):
+    decision_id: UUID
+    outcome: str
+    applies: list[ScopeEntryOut]
+    result: Literal["obeyed", "not_obeyed", "deferred", "not_checked"]
+    open: bool  # a finding of it holds the merge; `not_obeyed` and not open: overruled
+
+
+class DecisionFindingOut(BaseModel):
+    """A finding against a decision that is not closed."""
+
+    id: UUID
+    decision_id: UUID
+    outcome: str
+    applies: list[ScopeEntryOut]
+    path: str | None
+    line: int | None
+    scenario: str
+    dispute: str | None
+    answer: str | None  # the reviewer's, to the dispute
+    waits: bool  # for the person; else the agent acts first
+
+
+class DecisionsOut(BaseModel):
+    """The section "Decisions": the change against the promoted decisions."""
+
+    checked: int
+    results: list[DecisionResultOut]  # of the decisions that the change touches
+    findings: list[DecisionFindingOut]
+    others: int  # checked, and not touched by the change
+    failed: str | None  # why the last check on the head gave no answer: "Check again" is offered
+    acts: ButtonOut  # send back, defer and check again
+
+
 class WorkOrderOut(BaseModel):
     """One run of a work order: the work order page's read."""
 
@@ -1281,6 +1331,7 @@ class WorkOrderOut(BaseModel):
     ticket_number: str | None  # as the tracker shows it: "#42", "BILL-7"
     ticket_url: str | None
     ticket_error: str | None  # of the end of the run: the ticket was not updated
+    decisions: DecisionsOut | None  # null: no check ran; its findings are not in `findings`
     changed: int | None  # the plan's latest ratified revision, when the work order differs there
 
 
@@ -1294,6 +1345,10 @@ class NoteIn(BaseModel):
 
 
 class CloseIn(BaseModel):
+    reason: str
+
+
+class DeferIn(BaseModel):
     reason: str
 
 

@@ -1,9 +1,10 @@
-"""The check of an open PR after a decision changed (MERIDIAN-223): only the decisions of the
-unsettled decision findings, as they are now, against the whole change of the run."""
+"""The check of an open PR after a decision changed, or that the owner asked for again
+(MERIDIAN-223): only the decisions of the unsettled decision findings, as they are now, against the
+whole change of the run. All decisions when the PR review ended with no full check on the head."""
 
 from meridian.application.development.coding import CodingRun, first_line
 from meridian.application.development.decisionfindings import unsettled
-from meridian.application.development.decisionstep import DecisionStep
+from meridian.application.development.decisionstep import DecisionStep, full_left
 from meridian.application.development.ports import NewEvent
 from meridian.application.development.prstep import PrStep, Stop
 from meridian.application.development.reviewsession import ReviewFailed
@@ -34,10 +35,15 @@ class PrDecisions(PrStep):
             instructions=await ws.instructions(run),
         )  # fmt: skip
         package = await ws.package(run, await ws.fork(run, repo), head, limit=self._prompt_chars)
-        rows = [f for f in await self._store.findings(run.id) if unsettled(f)]
+        full = full_left(run)
         try:
-            await step.of_findings(rows, package, head, round=run.rounds_post, stage="pr")
+            if full:
+                await step.full(package, head, round=run.rounds_post, stage="pr")
+            else:
+                rows = [f for f in await self._store.findings(run.id) if unsettled(f)]
+                await step.of_findings(rows, package, head, round=run.rounds_post, stage="pr")
         except ReviewFailed as error:
             raise Stop(f"The decision check gave no answer: {first_line(error)}") from error
         # the check wrote its event; the next poll judges the head again
-        await self._end(None, verdict_sha=None)
+        ends = {"decisions_sha": head} if full else {}
+        await self._end(None, verdict_sha=None, **ends)

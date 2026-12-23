@@ -552,12 +552,14 @@ async def make(
         decisions: object = None,
         links: object = None,
         deferrals: object = None,
+        promoted: object = None,
     ) -> DevelopmentService:
         dev = DevelopmentService(
             store, service, tickets,  # type: ignore[arg-type]
             load_declaration(), engine, settings(tmp_path, parallel) if set_up else None,  # type: ignore[arg-type]
             limits, poll_seconds=poll, hosts={"github.com": host}, portal_origin=ORIGIN,
             decisions=decisions, links=links, deferrals=deferrals,  # type: ignore[arg-type]
+            promoted=promoted,  # type: ignore[arg-type]
         )  # fmt: skip
         made.append(dev)
         return dev

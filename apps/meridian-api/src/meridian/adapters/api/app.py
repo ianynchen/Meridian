@@ -115,6 +115,8 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
                 deps.rescope,
                 deps.discarder,
                 deps.pin_pass,
+                deps.deferrals,
+                deps.development,
             )
         )
         app.include_router(documents_router(deps))

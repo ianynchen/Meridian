@@ -2182,7 +2182,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>". With nothing to fix, in a repo with no CI, it shows "fixing - the gate on the new head": this is no round | Nothing |
 | gate | The check command, the red proof and the scans run | Nothing |
 | pr_review | Meridian's lenses review the PR (once for each PR). The page shows "PR review · <tier>" | Nothing |
-| pr_decisions | A decision changed, and Meridian checks the PR against it again. The page shows "Checking the decisions · <tier>" | Nothing |
+| pr_decisions | A decision changed, or you asked for a check again, and Meridian checks the PR against the decisions. The page shows "Checking the decisions · <tier>" | Nothing |
 | pr_brief | Meridian writes the review brief of the head that waits on you. The page shows "Writing the review brief · <tier>" | Nothing |
 | pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (it shows its first reason: "The PR review has not run yet", or "CI is running"), "passes" (ready to merge) or "has issues" (the first reason) | Open the work order page. Merge the PR, add a note, or close it (see "Merge, add a note or close") |
 | merged | The PR is merged, from the work order page or on GitHub. The run records who merged it and when. The ticket is closed and the run folder is gone | Nothing. If the page says "The ticket was not closed", close it by hand |
@@ -2244,7 +2244,8 @@ You merge it, or you send it back to the agent: see "Merge, add a note or close"
 - **A decision changes while the PR is open.** The next poll sees it. You discard the decision, or it
   does not apply to the work order now: the finding is `fixed`. Another change (for example, a new
   decision replaces it): Meridian checks the PR against the new state one time. When the PR obeys it,
-  the finding is `fixed`. A check that gives no answer is not started again for the same state.
+  the finding is `fixed`. A check that gives no answer is not started again for the same state: ask for
+  it with "check again" (`POST .../decisions/check`).
 - **Red CI.** Each failed job is an Important finding, with the job's link and the last 80
   lines of its log. A failed commit status of another tool is also a finding. When CI is green
   again, the findings are fixed, also the ones that the agent disputed. Example: a job failed
@@ -2285,7 +2286,10 @@ its reason.
   trail of the page keeps your press with the issues.
 - You can overrule open findings, a missing test and a failed PR review. You cannot overrule red CI or
   a conflict: "Merge" is off until they are fixed. You also cannot overrule a change that does not obey
-  a decision: "Merge" is off until each finding against a decision is closed.
+  a decision: "Merge" is off until each finding against a decision is closed. You close one in one of
+  three ways: send it back to the agent (it may not dispute it again), change the decision, or defer it
+  with a reason of at most 1000 characters. A deferral is for this one difference. Later reviews of the
+  repo do not report it, until you close the deferral.
 - In a repo with no CI, the gate must run on the head first. "Merge" is off until then. A check command
   that failed counts as red CI: you cannot overrule it, and the page shows "Fix the checks" when the
   agent did not fix it. This holds for the repo's check command and for the checks of the plan. When
@@ -2436,7 +2440,8 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
   stores no lens finding. It writes
   a `failed` event on the head, and the run goes back to `pr_open`. The verdict reason is "The
   PR review failed: <reason>", first in the list. Meridian tries the review again only on a new
-  head. While CI runs, the verdict is still `checking`. After CI, it is `has_issues`, and a fix
+  head. When the check against the decisions failed, "check again" runs that check on the same head; the
+  lenses do not run again. While CI runs, the verdict is still `checking`. After CI, it is `has_issues`, and a fix
   round for red CI can still start. A new head can come from your push or from a fix round.
 - **Your pushes.** Your pushes do not start a new review. The review runs once for each PR. Each
   fix round checks the open lens findings in its own re-review, and marks an addressed finding

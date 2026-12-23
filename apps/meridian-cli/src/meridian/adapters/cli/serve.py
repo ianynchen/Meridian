@@ -232,9 +232,11 @@ async def prepare(
     # LIFO: the pin pass is cancelled first; its batch uses the engine that closes after the runs.
     stack.push_async_callback(pin_pass.aclose)
 
+    deferrals = Deferrals(store, links)
+    promoted = PromotedDecisions(binnacle, catalog)
     development, use_development = _development(
         config, store, service, tickets, declaration, make_engine, stack, decisions,
-        links, Deferrals(store, links),
+        links, deferrals, promoted,
     )  # fmt: skip
 
     async def apply(new: MeridianConfig) -> None:
@@ -274,11 +276,12 @@ async def prepare(
         waiting=WaitingDecisions(binnacle, sweep, store, domains, scopes, catalog, awaiting),
         promoter=Promoter(binnacle, domains, catalog, awaiting),
         catalog=catalog,
-        promoted=PromotedDecisions(binnacle, catalog),
+        promoted=promoted,
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
         discarder=Discarder(binnacle),
         pin_pass=pin_pass,
+        deferrals=deferrals,
     )
 
 
@@ -293,6 +296,7 @@ def _development(
     decisions: RunDecisions,
     links: DecisionLinks,
     deferrals: Deferrals,
+    promoted: PromotedDecisions,
 ) -> tuple[DevelopmentService, Callable[[MeridianConfig], None]]:
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
@@ -305,7 +309,7 @@ def _development(
     development = DevelopmentService(
         store, service, tickets, declaration, current, config.development,
         config.limits, hosts=code_hosts(config.trackers, client), portal_origin=config.portal_origin,
-        decisions=decisions, links=links, deferrals=deferrals,
+        decisions=decisions, links=links, deferrals=deferrals, promoted=promoted,
     )  # fmt: skip
 
     async def close(engine: ClosableEngine) -> None:

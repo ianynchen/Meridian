@@ -180,7 +180,11 @@ async def test_a_check_with_no_answer_stops_the_pr_review_as_a_lens_does(world: 
     [failed] = await world.events("failed")
     assert (failed.sha, failed.detail) == (
         run.head_sha,
-        {"pr_review": True, "reason": "The decision check gave no answer: overloaded"},
+        {
+            "pr_review": True,
+            "decisions": True,
+            "reason": "The decision check gave no answer: overloaded",
+        },
     )
     assert world.asks("verify") == []
 

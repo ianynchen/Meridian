@@ -461,6 +461,9 @@ async def test_prepare_builds_development_that_is_not_set_up_and_does_not_start_
         )
         assert deps.development is not None and deps.development._job is None
         assert deps.development._poll is None  # only `serve` starts it
+        # the work order page reads the texts of its decisions
+        assert deps.development._section._promoted is deps.promoted is not None
+        assert deps.deferrals is not None and deps.deferrals is deps.development._deferrals
 
 
 async def test_a_stop_during_a_run_ends_at_once_and_leaves_the_run_interrupted(

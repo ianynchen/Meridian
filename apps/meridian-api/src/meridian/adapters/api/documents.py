@@ -115,6 +115,7 @@ from meridian.application.authoring import (
     render_markdown,
 )
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
@@ -200,6 +201,7 @@ class AppDeps:
     rescope: ScopeChanger | None = None
     discarder: Discarder | None = None
     pin_pass: PinPass | None = None
+    deferrals: Deferrals | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}

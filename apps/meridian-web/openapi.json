@@ -808,6 +808,98 @@
         "title": "Created",
         "type": "object"
       },
+      "DecisionFindingOut": {
+        "description": "A finding against a decision that is not closed.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "applies": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntryOut"
+            },
+            "title": "Applies",
+            "type": "array"
+          },
+          "decision_id": {
+            "format": "uuid",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "dispute": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispute"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "waits": {
+            "title": "Waits",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "decision_id",
+          "outcome",
+          "applies",
+          "path",
+          "line",
+          "scenario",
+          "dispute",
+          "answer",
+          "waits"
+        ],
+        "title": "DecisionFindingOut",
+        "type": "object"
+      },
       "DecisionOut": {
         "properties": {
           "decision_id": {
@@ -984,6 +1076,100 @@
         "title": "DecisionPageOut",
         "type": "object"
       },
+      "DecisionResultOut": {
+        "properties": {
+          "applies": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeEntryOut"
+            },
+            "title": "Applies",
+            "type": "array"
+          },
+          "decision_id": {
+            "format": "uuid",
+            "title": "Decision Id",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "obeyed",
+              "not_obeyed",
+              "deferred",
+              "not_checked"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision_id",
+          "outcome",
+          "applies",
+          "result",
+          "open"
+        ],
+        "title": "DecisionResultOut",
+        "type": "object"
+      },
+      "DecisionsOut": {
+        "description": "The section \"Decisions\": the change against the promoted decisions.",
+        "properties": {
+          "acts": {
+            "$ref": "#/components/schemas/ButtonOut"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "failed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionFindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "others": {
+            "title": "Others",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked",
+          "results",
+          "findings",
+          "others",
+          "failed",
+          "acts"
+        ],
+        "title": "DecisionsOut",
+        "type": "object"
+      },
       "DeclineIn": {
         "properties": {
           "reason": {
@@ -996,6 +1182,87 @@
           "reason"
         ],
         "title": "DeclineIn",
+        "type": "object"
+      },
+      "DeferIn": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "DeferIn",
+        "type": "object"
+      },
+      "DeferralOut": {
+        "description": "A difference from a decision that a person permits, until it is closed.",
+        "properties": {
+          "deferred_at": {
+            "format": "date-time",
+            "title": "Deferred At",
+            "type": "string"
+          },
+          "difference": {
+            "title": "Difference",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "module": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeEntryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "tdd_id": {
+            "format": "uuid",
+            "title": "Tdd Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "work_order": {
+            "title": "Work Order",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "module",
+          "path",
+          "line",
+          "difference",
+          "reason",
+          "tdd_id",
+          "work_order",
+          "title",
+          "deferred_at"
+        ],
+        "title": "DeferralOut",
         "type": "object"
       },
       "DescribeIn": {
@@ -7045,6 +7312,16 @@
             ],
             "title": "Ci"
           },
+          "decisions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/EventOut"
@@ -7327,6 +7604,7 @@
           "ticket_number",
           "ticket_url",
           "ticket_error",
+          "decisions",
           "changed"
         ],
         "title": "WorkOrderOut",
@@ -7801,6 +8079,83 @@
         "summary": "Decline a decision with a reason"
       }
     },
+    "/decisions/{decision_id}/deferrals": {
+      "get": {
+        "operationId": "list_deferrals_decisions__decision_id__deferrals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "decision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Decision Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeferralOut"
+                  },
+                  "title": "Response List Deferrals Decisions  Decision Id  Deferrals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "The open deferrals of a decision and of those it replaced, newest first",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
     "/decisions/{decision_id}/discard": {
       "post": {
         "operationId": "discard_decisions__decision_id__discard_post",
@@ -8115,6 +8470,72 @@
           }
         },
         "summary": "The promoted decisions a relation of this decision can name",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
+    "/deferrals/{deferral_id}/close": {
+      "post": {
+        "operationId": "close_deferral_deferrals__deferral_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deferral_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Deferral Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "End a deferral: the next check that touches the code reports it",
         "tags": [
           "decisions"
         ]
@@ -9568,6 +9989,303 @@
           }
         },
         "summary": "Close the PR without a merge"
+      }
+    },
+    "/documents/{document_id}/development/work/{work_order}/decisions/check": {
+      "post": {
+        "operationId": "check_again_documents__document_id__development_work__work_order__decisions_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_order",
+            "required": true,
+            "schema": {
+              "title": "Work Order",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Check against the decisions again, after a check that failed"
+      }
+    },
+    "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/defer": {
+      "post": {
+        "operationId": "defer_documents__document_id__development_work__work_order__decisions__finding_id__defer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_order",
+            "required": true,
+            "schema": {
+              "title": "Work Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Finding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Permit this one difference from a decision, with a reason"
+      }
+    },
+    "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/send-back": {
+      "post": {
+        "operationId": "send_back_documents__document_id__development_work__work_order__decisions__finding_id__send_back_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_order",
+            "required": true,
+            "schema": {
+              "title": "Work Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Finding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Refuse the exception: the agent fixes the code"
       }
     },
     "/documents/{document_id}/development/work/{work_order}/merge": {
