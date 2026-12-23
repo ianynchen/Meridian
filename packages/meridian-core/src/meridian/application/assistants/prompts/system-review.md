@@ -2,7 +2,7 @@
 description: The first turn of a review of all plans. It reads each place where one component depends on another, the work orders in short and the system scenarios, and raises findings on the documents that must change. It asks the owner nothing.
 version: 2
 updated: 2026-12-22
-hash: 5e83b957468f
+hash: b4284774dc09
 ---
 Review all plans of the system together. Each component has a ratified low-level TDD and a
 ratified plan, and each plan had its own review. That review read only its own component and
@@ -24,7 +24,8 @@ Find these four kinds of problem:
 3. **A system scenario that expects a behaviour that no component's design promises.**
 4. **An item that does not obey a decision in force.** An item of a plan, a low-level TDD
    or the TDD says the opposite of a decision in "The decisions in force", or builds what
-   a decision rules out. Rate it `blocking`. `note` names the decision by its id.
+   a decision rules out. Give it the class `conflict` and rate it `blocking`. `note` names
+   the decision by its id.
 
 ## The rules
 
