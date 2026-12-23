@@ -297,6 +297,15 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* Off for a moment, while its request runs: it keeps the focus. */
+button[aria-disabled="true"],
+button[aria-disabled="true"]:hover:not(:disabled) {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: progress;
+}
+
 label {
   display: block;
   margin: 0.75rem 0 0.5rem;
@@ -1374,7 +1383,8 @@ p.cycle-row > a {
   font-weight: 400;
 }
 
-.queue-waves tbody tr:not(.wave) > th {
+/* Under a wave the titles go in by one step. */
+.queue-waves:has(.wave) tbody tr:not(.wave) > th {
   padding-left: 0.6rem;
 }
 
@@ -1521,7 +1531,7 @@ td.ticket > a {
     border-bottom: 1px solid var(--line);
   }
 
-  .queue-waves tbody tr:not(.wave) > th {
+  .queue-waves:has(.wave) tbody tr:not(.wave) > th {
     padding-left: 0;
   }
 
@@ -2175,6 +2185,16 @@ button.solid:disabled {
   overflow-wrap: anywhere;
 }
 
+/* A text that a person writes, not a command. */
+.sys-form.settings textarea.prose {
+  min-height: calc(3lh + 0.9rem + 2px);
+  font-family: inherit;
+}
+
+.sys-form .rows > div:has(> textarea.prose) {
+  align-items: start;
+}
+
 /* The read-only rows of the check command: what the last scan proposes, and why. */
 .sys-form .rows > div:has(> ul, > .proposed) {
   align-items: baseline;
@@ -2512,9 +2532,9 @@ button.small:last-child {
   margin-left: 0.4rem;
 }
 
-/* The title takes the focus when a pressed button is gone; it is not a control, so it has no
-   ring. */
-.wo-page h1:focus {
+/* The title of the page or of its section takes the focus when a pressed button is gone; it is not
+   a control, so it has no ring. */
+.wo-page :is(h1, h2):focus {
   outline: none;
 }
 
@@ -2628,6 +2648,27 @@ form.queue-box > :first-child {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
+}
+
+.wo-finding h3 {
+  margin: 0 0 0.3rem;
+  font-size: var(--step-0);
+}
+
+/* The findings against a decision, between the count and the table. */
+.wo-decisions {
+  margin-top: 1rem;
+}
+
+/* Wide enough for the three acts on one line. */
+.wo-decisions > .wo-finding {
+  max-width: 40rem;
+  padding-bottom: 0.75rem;
+}
+
+.wo-page .lead + p,
+.wo-others {
+  margin-top: 0.75rem;
 }
 
 .wo-fhead {
@@ -2814,6 +2855,25 @@ form.queue-box > :first-child {
   .queue-waves.domains td:nth-child(3) {
     width: 6rem;
   }
+}
+
+/* The exceptions of a decision: the place is a path and the reason is a sentence. */
+@media (min-width: 48rem) {
+  .queue-waves.deferrals tbody tr > th {
+    width: 9rem;
+  }
+
+  .queue-waves.deferrals td:nth-child(2) {
+    width: 18rem;
+  }
+
+  .queue-waves.deferrals td:nth-child(3) {
+    width: auto;
+  }
+}
+
+.deferrals code {
+  overflow-wrap: anywhere;
 }
 
 /* --- The Decisions view "Waits on you" --- */

@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/decisions/{decision_id}/deferrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The open deferrals of a decision and of those it replaced, newest first */
+        get: operations["list_deferrals_decisions__decision_id__deferrals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/decisions/{decision_id}/discard": {
         parameters: {
             query?: never;
@@ -157,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/decisions/{decision_id}/revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a new decision that replaces, partly replaces or supplements this one */
+        post: operations["revise_decisions__decision_id__revision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/decisions/{decision_id}/scope": {
         parameters: {
             query?: never;
@@ -185,6 +219,23 @@ export interface paths {
         get: operations["targets_decisions__decision_id__targets_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/deferrals/{deferral_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a deferral: the next check that touches the code reports it */
+        post: operations["close_deferral_deferrals__deferral_id__close_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -476,6 +527,57 @@ export interface paths {
         put?: never;
         /** Close the PR without a merge */
         post: operations["close_pr_documents__document_id__development_work__work_order__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/development/work/{work_order}/decisions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check against the decisions again, after a check that failed */
+        post: operations["check_again_documents__document_id__development_work__work_order__decisions_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/defer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Permit this one difference from a decision, with a reason */
+        post: operations["defer_documents__document_id__development_work__work_order__decisions__finding_id__defer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/send-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refuse the exception: the agent fixes the code */
+        post: operations["send_back_documents__document_id__development_work__work_order__decisions__finding_id__send_back_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1775,6 +1877,38 @@ export interface components {
             document_id: string;
             run: components["schemas"]["RunOut"];
         };
+        /**
+         * DecisionFindingOut
+         * @description A finding against a decision that is not closed.
+         */
+        DecisionFindingOut: {
+            /** Answer */
+            answer: string | null;
+            /** Applies */
+            applies: components["schemas"]["ScopeEntryOut"][];
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Dispute */
+            dispute: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line */
+            line: number | null;
+            /** Outcome */
+            outcome: string;
+            /** Path */
+            path: string | null;
+            /** Scenario */
+            scenario: string;
+            /** Waits */
+            waits: boolean;
+        };
         /** DecisionOut */
         DecisionOut: {
             /**
@@ -1837,10 +1971,84 @@ export interface components {
             /** State */
             state: string;
         };
+        /** DecisionResultOut */
+        DecisionResultOut: {
+            /** Applies */
+            applies: components["schemas"]["ScopeEntryOut"][];
+            /**
+             * Decision Id
+             * Format: uuid
+             */
+            decision_id: string;
+            /** Outcome */
+            outcome: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "obeyed" | "not_obeyed" | "deferred" | "not_checked";
+        };
+        /**
+         * DecisionsOut
+         * @description The section "Decisions": the change against the promoted decisions.
+         */
+        DecisionsOut: {
+            acts: components["schemas"]["ButtonOut"];
+            check_again: components["schemas"]["ButtonOut"];
+            /** Checked */
+            checked: number;
+            /** Failed */
+            failed: string | null;
+            /** Findings */
+            findings: components["schemas"]["DecisionFindingOut"][];
+            /** Others */
+            others: number;
+            /** Results */
+            results: components["schemas"]["DecisionResultOut"][];
+        };
         /** DeclineIn */
         DeclineIn: {
             /** Reason */
             reason: string;
+        };
+        /** DeferIn */
+        DeferIn: {
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * DeferralOut
+         * @description A difference from a decision that a person permits, until it is closed.
+         */
+        DeferralOut: {
+            /**
+             * Deferred At
+             * Format: date-time
+             */
+            deferred_at: string;
+            /** Difference */
+            difference: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line */
+            line: number;
+            module: components["schemas"]["ScopeEntryOut"] | null;
+            /** Path */
+            path: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Tdd Id
+             * Format: uuid
+             */
+            tdd_id: string;
+            /** Title */
+            title: string;
+            /** Work Order */
+            work_order: string;
         };
         /** DescribeIn */
         DescribeIn: {
@@ -1891,7 +2099,7 @@ export interface components {
             /** Started At */
             started_at: string | null;
             /** State */
-            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
+            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "pr_decisions" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
             tag: components["schemas"]["TagOut"];
             /** Title */
             title: string;
@@ -3183,6 +3391,38 @@ export interface components {
             /** Note */
             note: string;
         };
+        /**
+         * RevisionIn
+         * @description A new decision about one in force; the default takes the old one out of force.
+         */
+        RevisionIn: {
+            /** Domain */
+            domain: string;
+            /**
+             * Modules
+             * @default []
+             */
+            modules: string[];
+            /** Outcome */
+            outcome: string;
+            /** Part */
+            part?: string | null;
+            /** Reasoning */
+            reasoning: string;
+            /**
+             * Relation
+             * @default replaces
+             * @enum {string}
+             */
+            relation: "replaces" | "partially_replaces" | "supplements";
+            /** Scenario */
+            scenario: string;
+            /**
+             * Systems
+             * @default []
+             */
+            systems: string[];
+        };
         /** RevisionOut */
         RevisionOut: {
             /** Markdown */
@@ -3877,7 +4117,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "open" | "fixed" | "disputed" | "dispute_accepted" | "dispute_rejected" | "overruled" | "dropped";
+            state: "open" | "fixed" | "disputed" | "dispute_accepted" | "dispute_rejected" | "overruled" | "dropped" | "deferred";
         };
         /**
          * WorkOrderOut
@@ -3902,6 +4142,7 @@ export interface components {
             changed: number | null;
             /** Ci */
             ci: string | null;
+            decisions: components["schemas"]["DecisionsOut"] | null;
             /** Events */
             events: components["schemas"]["EventOut"][];
             /** Findings */
@@ -3942,7 +4183,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "stopped" | "failed" | "interrupted" | "merged" | "closed";
+            state: "waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "pr_decisions" | "stopped" | "failed" | "interrupted" | "merged" | "closed";
             tag: components["schemas"]["TagOut"];
             /** Ticket Error */
             ticket_error: string | null;
@@ -4384,6 +4625,64 @@ export interface operations {
             };
         };
     };
+    list_deferrals_decisions__decision_id__deferrals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeferralOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     discard_decisions__decision_id__discard_post: {
         parameters: {
             query?: never;
@@ -4456,6 +4755,68 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PromotionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    revise_decisions__decision_id__revision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionIn"];
             };
         };
         responses: {
@@ -4587,6 +4948,62 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RelationTargetOut"][];
                 };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    close_deferral_deferrals__deferral_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deferral_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not Found */
             404: {
@@ -5704,6 +6121,216 @@ export interface operations {
                 "application/json": components["schemas"]["CloseIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    check_again_documents__document_id__development_work__work_order__decisions_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                work_order: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    defer_documents__document_id__development_work__work_order__decisions__finding_id__defer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                work_order: string;
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeferIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    send_back_documents__document_id__development_work__work_order__decisions__finding_id__send_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                work_order: string;
+                finding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

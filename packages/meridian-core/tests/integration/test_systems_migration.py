@@ -28,9 +28,9 @@ class Before:
 
 
 def _run(store: MeridianStore, action: str, *ids: str) -> None:
-    """0048 and the migrations after it (0049), or the migrations named."""
+    """0048 and the migrations after it that use its tables, or the migrations named."""
     backend = get_backend(_yoyo_uri(store._dsn, store.schema_name))
-    wanted = ids or ("0048-modules", "0049-planned")
+    wanted = ids or ("0048-modules", "0049-planned", "0053-decision-check")
     last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id in wanted)
     with backend.lock():
         if action == "rollback":

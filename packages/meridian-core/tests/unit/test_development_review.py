@@ -14,6 +14,7 @@ from meridian.application.assistants.prompts import (
     code_review_system,
     code_system,
     dispute_answer_prompt,
+    dispute_decision_prompt,
     dispute_red_proof_prompt,
     pr_lens,
     pr_review_system,
@@ -23,19 +24,18 @@ from meridian.application.assistants.prompts import (
     verify_system,
 )
 from meridian.application.assistants.sources import SourceReads
-from meridian.application.development.ports import RED_PROOF, FindingRow, NewFinding
+from meridian.application.development.ports import DECISION, RED_PROOF, FindingRow, NewFinding
 from meridian.application.development.review import (
     BRIEF_SCHEMA,
     DISPUTE_SCHEMA,
-    VERB,
     Review,
     Reviewer,
-    ReviewFailed,
     SpecEntry,
     VerifyEntry,
     findings_text,
     spec_findings,
 )
+from meridian.application.development.reviewsession import VERB, ReviewFailed
 from meridian.application.development.runs import Runs, _Done
 
 
@@ -278,7 +278,7 @@ def test_each_prompt_with_a_proven_finding_says_what_proven_by_is() -> None:
         verifier, coder, verify_prompt("s", "b", "i", "p", "[]"),
         re_review_prompt("s", "b", "i", "[]", "fp", "r"),
         dispute_answer_prompt("", "s", "i", "{}", "d"),
-        code_fix_prompt(1, 3, "[]"), code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]"),
+        code_fix_prompt(1, 3, "[]", ""), code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", ""),
     ):  # fmt: skip
         assert "`proven_by`" in text
     assert "`wrong_expected`" in verifier and "`not_real_use`" in verifier
@@ -290,6 +290,37 @@ def test_findings_text_is_json_with_detail_only_for_some_sources() -> None:
     assert findings_text([]) == "[]"
     text = findings_text([_row(source="ci", detail={"tail": "boom"}), _row(detail={"x": 1})])
     assert '"tail": "boom"' in text and '"x"' not in text and '"scenario"' in text
+
+
+def test_findings_text_gives_the_decision_and_the_refused_exception() -> None:
+    detail = {"decision_id": "d1", "decision": "- d1: Retry (context: s)", "seen": ["d1"]}
+    rows = [
+        _row(source="decision", detail=detail),
+        _row(source="decision", detail={**detail, "refused": True}),
+        _row(),
+    ]
+    first, refused, other = json.loads(findings_text(rows))
+    assert first["decision"] == "- d1: Retry (context: s)" and "refused" not in first
+    assert (refused["decision"], refused["refused"]) == (first["decision"], True)
+    assert other.keys() == first.keys() - {"decision"}
+
+
+def test_both_fix_prompts_give_the_rule_of_a_decision_and_the_known_exceptions() -> None:
+    def prompts(exceptions: str) -> list[str]:
+        return [
+            code_fix_prompt(1, 3, "[]", exceptions),
+            code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", exceptions),
+        ]
+
+    for text in prompts("- a.py:1, decision d1: no retry (reason: once)"):
+        said = " ".join(text.split())
+        assert "A `decision` finding" in said and "do not decide it" in said
+        assert "`refused`" in said and "may not dispute it" in said
+        assert 'part "Answers"' in said and "do not undo it" in said and "quote the answer" in said
+        assert "read them together" in said
+        assert "- a.py:1, decision d1: no retry (reason: once)" in text and "None." not in text
+    for text in prompts(""):
+        assert "# The known exceptions" in text and "\nNone.\n" in text
 
 
 def test_findings_text_gives_the_proof() -> None:
@@ -312,8 +343,9 @@ def test_each_prompt_function_fills_every_name() -> None:
         re_review_prompt("s", "b", "i", "[]", "fp", "r"),
         dispute_answer_prompt("lens", "s", "i", "{}", "d"),
         dispute_red_proof_prompt("s", "b", "i", "p", "{}", "d"),
-        code_fix_prompt(1, 3, "[]"),
-        code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]"),
+        dispute_decision_prompt("s", "b", "i", "{}", "d"),
+        code_fix_prompt(1, 3, "[]", ""),
+        code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", ""),
     ]
     assert all("$" not in t.replace("$HOME", "") for t in texts), [t for t in texts if "$" in t]
 
@@ -416,6 +448,24 @@ async def test_the_dispute_of_a_red_proof_has_the_brief_and_the_diff(
         "- repo@abc123",
     ):  # fmt: skip
         assert part in prompt
+
+
+async def test_the_dispute_of_a_decision_has_the_brief_and_the_text_of_the_decision(
+    tmp_path: Path,
+) -> None:
+    engine = _Engine({"decision": "keep", "reason": "a.py:3 calls once"})
+    row = _row(source=DECISION, scenario="THE FINDING", detail={"decision": "THE DECISION"})
+    got = await _reviewer(engine, tmp_path).answer(row, "THE DISPUTE")
+    assert got == (False, "a.py:3 calls once")
+    [opened], [prompt] = engine.opened, engine.prompts
+    assert opened["system_prompt"] == code_review_system()
+    assert opened["output_schema"] == DISPUTE_SCHEMA and opened["verb"] == VERB
+    for part in (
+        "THE BRIEF", "BASE RULES", "THE FINDING", "THE DECISION", "THE DISPUTE", "- repo@abc123",
+    ):  # fmt: skip
+        assert part in prompt
+    assert "Give only the answer field `decision`" in " ".join(prompt.split())
+    assert "Read them together" in prompt
 
 
 @pytest.mark.parametrize("source", ["reviewer", "reviewer:data"])

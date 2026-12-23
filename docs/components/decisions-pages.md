@@ -30,7 +30,7 @@ Three things, all in the portal page group `/decisions`:
    "Replaced in part by" (with the part), "Supplements" and "Supplemented by". `PROMOTED_FROM` and
    `CONFLICTS_WITH` are not rows. The rows show direct relations only (section 5).
 6. The page shows the date of the record ("Promoted 19 Dec"), not "by you". The portal has one operator.
-7. "Code that does not obey it" is not here (the code review, piece 5).
+7. "Code that does not obey it" is in section 10.
 8. On the page of one decision the form has one field, "Applies to"; on the Not pinned page it has a Domain field too (section 8). Relation does not change here. Refusals: nothing
    selected, "Select at least one system or module."; an id that is not registered, "A selected system
    or module is not registered."; the same set as now, "The decision applies to this now."; a module that is not confirmed, "Confirm <name> in Systems first." (the form cannot send it; a direct API call can); a decision
@@ -52,6 +52,9 @@ Core, `application/decisions`:
   `supersedes=[old id]`. Binnacle makes the new record and marks the old one `superseded` in one
   transaction. `NotInForce` (409) if the old decision is not long-term `current`; two fast clicks give
   one new record, the second gets 409. `BadPromotion` (422) for a bad set.
+- `declared.py` (the subject refs, the relation links and the rule of the part) and `succession.py`
+  (the read of the decision in force and the one write, with their refusals) are shared with
+  `Promoter` and `DecisionReviser` (section 10).
 - `refs.py`: the ref helpers that the parts share. `ScopeCatalog.require` (`catalog.py`) checks ids.
 
 Web, `apps/meridian-web/src/app/decisions/`: `all/page.tsx` and `AllTable.tsx` (the view, with
@@ -75,7 +78,7 @@ decision. Example: A is replaced by B, B is replaced by C. The page of C says "R
 ## 6. Not built
 
 The module
-choice for an old TDD (MERIDIAN-235); "Code that does not obey it"; links to the page of one decision
+choice for an old TDD (MERIDIAN-235); links to the page of one decision
 from the document page or from "Waits on you".
 
 ## 7. Decisions of a PRD or an FRD (MERIDIAN-233)
@@ -175,9 +178,42 @@ type, a plan and an integration plan too, adds the part of `decisions-apply.md`
 low-level TDD have the lines of what the review cannot check; the plan prompts tell the agent to
 raise a finding on the parent with `parent_item` when the design breaks a decision; the
 brief of a coding run has the part "Decisions in force" (`brief_parts`): the lines in a fence, then
-the rule of `decisions-code.md`. A run that cannot obey a decision stops with the status `design_gap`
+the rule of `decisions-code.md`, with the open deferrals of those decisions in the repository as
+"Known exceptions" when there are some. A run that cannot obey a decision stops with the status `design_gap`
 and the id of the decision in `gap` (the item goes to the low-level TDD, as any design gap). With
 no decision in force the part says so and has no rule. A fix run after a review reads the same brief
-file but has no `design_gap` status: it can only dispute a finding, with evidence. The code review
-runs get no decisions (MERIDIAN-223). With no Binnacle,
-`RunDecisions` is not wired and no part is added. The coding run finds `RunDecisions` in its `Job`.
+file but has no `design_gap` status: it can only dispute a finding, with evidence. Its prompt has the
+text of the decision of each `decision` finding, and the known exceptions. The code review
+runs get no decisions: the decision check judges the change against them (MERIDIAN-223). With no
+Binnacle, `RunDecisions`, `DecisionLinks` and `Deferrals` are not wired, no part is added and no check
+runs. The coding run finds the three in its `Job`.
+
+## 10. "Change this decision" and its exceptions (MERIDIAN-223)
+
+Spec: `docs/superpowers/specs/2026-12-23-review-decisions-design.md`.
+
+**The form** is on the page of a decision in force, next to "Change what it applies to"; one form is
+open at a time. `?change=1` opens it (the link of a finding). The relation is "Replaces" (default),
+"Replaces a part" or "Supplements". "Replaces" starts with the texts of the old decision, the other
+two with empty texts. A change of the relation empties or fills the three texts only while the person
+edited none of them. Scope and domain start as those of the old decision.
+
+- `DecisionReviser.revise` (`revise.py`): ONE `record_long_term` call with the relation. The new record
+  has the texts, the scope and the domain of the form. The options, the consequences, the document and
+  the other refs are not copied.
+- `POST /decisions/{decision_id}/revision` returns the new decision; then the open PRs are polled soon.
+  404 for an unknown id. 422: "Write the decision, its context and its reasoning.", "Name the part that
+  this decision replaces.", "Only a partial replacement has a part.", "The text is the same as now."
+  ("replaces" with the same texts, scope and domain), "The domain is not registered.", and the scope
+  refusals of `ScopeCatalog.require`. 409: "Only a promoted decision in force can be changed."; "This
+  decision is recorded already." (the same supplement or partial replacement is in force).
+- Two fast submits give one decision, and the second gets 409. A supplement leaves the old decision in
+  force, so Binnacle takes a second one: `DecisionReviser` has a lock and looks for the same decision.
+
+**The section "Code that does not obey it"** shows the open deferrals of the decision and of those that
+it replaced (`GET /decisions/{decision_id}/deferrals`): the module, the place with its work order, the
+reason, the day and "Close" (`POST /deferrals/{deferral_id}/close`). It is hidden when there is none,
+and on the page of a decision that is out of force.
+
+Web: `ReviseForm.tsx` (with `src/lib/revision.ts`) knows no old decision: the page gives it the state
+and what stops it. `Deferrals.tsx` reads and closes the exceptions itself.

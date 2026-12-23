@@ -58,16 +58,18 @@ def brief(
     open_findings: Sequence[FindingRow] = (),
     base_check: Literal["passed", "skipped"] | None = None,
     decisions: Sequence[str] | None = None,
+    exceptions: Sequence[str] = (),
 ) -> str:
     """The brief of the work order `work_order` of the component plan `plan`. `ancestors` holds
-    the low-level TDD (the parent of the plan) and the FRD, by document type. `decisions` are the lines of the decisions in force (None: no part). `answers` are the
+    the low-level TDD (the parent of the plan) and the FRD, by document type. `decisions` are the lines of the
+    decisions in force (None: no part), and `exceptions` those of their open deferrals. `answers` are the
     question and the answer of each design gap, and `open_findings` the findings still open, on
     a new start. `base_check`: how the base commit came through the check command (None: no
     step)."""
     parts = brief_parts(
         declaration, work_order, plan, ancestors, base_branch=base_branch,
         check_command=check_command, answers=answers, open_findings=open_findings,
-        base_check=base_check, decisions=decisions,
+        base_check=base_check, decisions=decisions, exceptions=exceptions,
     )  # fmt: skip
     return render_brief(work_order, parts)
 
@@ -93,6 +95,7 @@ def brief_parts(
     open_findings: Sequence[FindingRow] = (),
     base_check: Literal["passed", "skipped"] | None = None,
     decisions: Sequence[str] | None = None,
+    exceptions: Sequence[str] = (),
 ) -> dict[str, list[str]]:
     """The parts of the brief by heading (the PR body takes the proof part)."""
     plan_type = declaration.document_type(plan.document_type)
@@ -146,9 +149,10 @@ def brief_parts(
     if open_findings:
         parts["The findings still open"] = [_fenced(findings_text(open_findings))]
     if decisions is not None:  # None: no RunDecisions is wired; []: none applies
-        # the lines sit in a fence (text from a document); the rule stays outside it
+        # the lines sit in a fence (text from a document); the rules stay outside it
+        known = _fenced("\n".join(exceptions)) if exceptions else ""
         parts["Decisions in force"] = (
-            [_fenced("\n".join(decisions)), decisions_code_rule()]
+            [_fenced("\n".join(decisions)), decisions_code_rule(known)]
             if decisions
             else ["No promoted decision applies."]
         )

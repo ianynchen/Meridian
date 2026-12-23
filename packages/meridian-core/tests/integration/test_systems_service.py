@@ -10,6 +10,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from systems_repos import denied_ssh, make_bare_repo
+from test_development_store import make_tdd
+from test_store_deferrals import DEFER, deferral, open_finding
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
@@ -1042,6 +1044,23 @@ async def test_a_repo_whose_module_is_in_a_system_is_not_removed(
     assert [v.repo.name for v in (await service.repos_view()).repos] == ["orders"]
     with pytest.raises(LookupError):
         await service.remove_repo(free.id)
+
+
+async def test_a_repo_with_a_deferral_is_removed_and_the_deferral_stays(
+    service: SystemsService, meridian_store: MeridianStore
+) -> None:
+    tdd, decision = await make_tdd(meridian_store), uuid4()
+    repo, run, finding = await open_finding(meridian_store, tdd)
+    [row] = [r for r in await meridian_store.repos() if r.id == repo]
+    await in_systems(meridian_store, row)  # a module in no system
+    [module] = await meridian_store.modules([repo])
+    await meridian_store.defer_finding(
+        finding.id, deferral(run.id, tdd, repo, decision, module_id=module.id), DEFER
+    )
+    await service.remove_repo(repo)
+    assert (await service.repos_view()).repos == ()
+    [left] = await meridian_store.deferrals_of([decision])
+    assert (left.repo_id, left.module_id) == (repo, None)
 
 
 async def test_scan_takes_every_repo_that_needs_one(

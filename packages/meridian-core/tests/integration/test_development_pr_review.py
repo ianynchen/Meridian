@@ -306,8 +306,9 @@ async def test_a_line_outside_the_hunks_reaches_the_verifier_with_that_fact(
 
 
 async def test_a_lens_prompt_has_no_decisions_part(world: World) -> None:
-    """The code review does not change in MERIDIAN-222: only the coder reads the decisions."""
-    world.job = replace(world.job, decisions=_Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")]))  # type: ignore[arg-type]  # fmt: skip
+    """A lens does not judge the decisions: the decision check does."""
+    decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
+    world.job = replace(world.job, **decided.parts)
     await world.drive(await world.take())
     assert world.asks("lens")
     assert all("Decisions in force" not in a.prompt for a in world.asks("lens"))

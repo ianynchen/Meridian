@@ -44,6 +44,8 @@ from meridian.adapters.integrations.github import API_VERSION
 from meridian.adapters.integrations.github_pulls import GitHubPulls
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
+from meridian.application.development.coding import Job
+from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.ports import DevRunRow, MergeRefused, NewEvent, RunState
 from meridian.application.development.prend import PrEnd
 from meridian.application.development.verdict import MARK, OWN_STATUS
@@ -182,6 +184,7 @@ class Case:
         watch = PrWatch(
             self.store, self.pulls, ws, run, self.repo,  # type: ignore[arg-type]
             proof=[], link=LINK, end=end,
+            changes=DecisionChanges(Job(None, None, ws, {})),  # type: ignore[arg-type]
         )  # fmt: skip
         await watch.poll()
         run = await self.store.dev_run(self.run_id)

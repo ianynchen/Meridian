@@ -28,12 +28,15 @@ from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
+from meridian.application.decisions.links import DecisionLinks
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
@@ -125,7 +128,9 @@ def deps(
         promoted=PromotedDecisions(binnacle, catalog),
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
+        reviser=DecisionReviser(binnacle, catalog),
         discarder=Discarder(binnacle),
+        deferrals=Deferrals(meridian_store, DecisionLinks(binnacle)),
         pin_pass=PinPass(
             UnpinnedDecisions(binnacle, meridian_store, domains, catalog),
             Pinning(),

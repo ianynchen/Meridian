@@ -1,13 +1,14 @@
 """One poll of one open PR: its state on GitHub, a head pushed from outside, the merge of the base,
-CI, and the verdict with its commit status and PR comment; a merged or closed PR goes to its end
-step (`PrEnd`). The PR of a `stopped` run is read only for its end. Each text from the host or from
-git is cleaned before it reaches a finding or an event: a CI log and a PR are data, never
-instructions."""
+CI, the decisions that changed, and the verdict with its commit status and PR comment; a merged or
+closed PR goes to its end step (`PrEnd`). The PR of a `stopped` run is read only for its end. Each
+text from the host or from git is cleaned before it reaches a finding or an event: a CI log and a PR
+are data, never instructions."""
 
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
 
 from meridian.application.development.coding import hide_of
+from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.findings import sync_findings
 from meridian.application.development.ports import (
     CodeHost,
@@ -53,6 +54,7 @@ class PrWatch:
     def __init__(
         self, store: DevelopmentStore, host: CodeHost, workspaces: Workspaces, run: DevRunRow,
         repo: RepoRow, *, proof: Sequence[str], link: str, end: PrEnd,
+        changes: DecisionChanges,
     ) -> None:  # fmt: skip
         self._store = store
         self._host = host
@@ -62,6 +64,7 @@ class PrWatch:
         self._proof = proof
         self._link = link
         self._end = end
+        self._changes = changes
         self._owner, self._name = repo_path(repo.url)
         self._hide = hide_of(workspaces.folder(run.id))
 
@@ -111,7 +114,17 @@ class PrWatch:
         elif pull.mergeable:
             await self._sync([], _is_conflict, head)
         ci = await self._ci(head) if self._repo.has_ci is not False else None
+        await self._decisions(head)
         await self._verdict(pull, head, ci)
+
+    async def _decisions(self, head: str) -> None:
+        """The findings of a decision that is gone are fixed; for a decision that changed in
+        another way a check is asked."""
+        changed = await self._changes.of(self._run, await self._store.findings(self._run.id))
+        for finding_id in changed.gone:
+            await self._store.set_finding(finding_id, "fixed", closed_sha=head)
+        if changed.ask:
+            await self._store.ask_decision_check(self._run.id, changed.ask)
 
     async def _sync(
         self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str

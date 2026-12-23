@@ -7,51 +7,56 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from meridian.application.assistants.budget import Limits
-from meridian.application.assistants.engine import AgentEngine, EngineTool
+from meridian.application.assistants.engine import AgentEngine
 from meridian.application.assistants.prompts import (
     code_review_prompt,
     code_review_system,
     dispute_answer_prompt,
+    dispute_decision_prompt,
     dispute_red_proof_prompt,
     pr_lens,
     pr_review_prompt,
     pr_review_system,
     re_review_prompt,
-    retry_prompt,
     review_brief_prompt,
     review_brief_system,
     verify_prompt,
     verify_system,
 )
-from meridian.application.assistants.sessions import attempt_numbers, source_lines
-from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
-from meridian.application.development.ports import RED_PROOF, FindingRow, NewFinding, Severity
+from meridian.application.assistants.sources import SourceReads
+from meridian.application.development.ports import (
+    DECISION,
+    RED_PROOF,
+    FindingRow,
+    NewFinding,
+    Severity,
+)
+from meridian.application.development.reviewsession import ReviewSessions
 from meridian.application.development.runs import Runs
+from meridian.application.development.schemas import TEXT, list_of, object_of
 
-VERB = "code-review"
 LENSES = ("correctness", "spec", "security", "data", "concurrency")
-_TEXT: dict[str, object] = {"type": "string"}
 _FINDING: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
     "required": ["severity", "path", "line", "quote", "scenario", "why", "proof"],
     "properties": {
         "severity": {"enum": ["important", "nit", "pre_existing"]},
-        "path": _TEXT,
+        "path": TEXT,
         "line": {"type": "integer"},
-        "quote": _TEXT,
-        "scenario": _TEXT,
-        "why": _TEXT,
+        "quote": TEXT,
+        "scenario": TEXT,
+        "why": TEXT,
         "proof": {
             "anyOf": [
                 {
                     "type": "object",
                     "additionalProperties": False,
                     "required": ["run", "line", "expected"],
-                    "properties": {"run": {"type": "integer"}, "line": _TEXT, "expected": _TEXT},
+                    "properties": {"run": {"type": "integer"}, "line": TEXT, "expected": TEXT},
                 },
                 {"type": "null"},
             ]
@@ -60,55 +65,40 @@ _FINDING: dict[str, object] = {
 }
 
 
-def _object(**properties: object) -> dict[str, object]:
-    return {
-        "type": "object",
-        "additionalProperties": False,
-        "required": list(properties),
-        "properties": properties,
-    }
-
-
-def _list(item: dict[str, object]) -> dict[str, object]:
-    return {"type": "array", "items": item}
-
-
-REVIEW_SCHEMA = _object(
-    spec=_list(
-        _object(ref=_TEXT, met={"type": "boolean"}, where={"type": ["string", "null"]}, note=_TEXT)
+REVIEW_SCHEMA = object_of(
+    spec=list_of(
+        object_of(ref=TEXT, met={"type": "boolean"}, where={"type": ["string", "null"]}, note=TEXT)
     ),
-    findings=_list(_FINDING),
+    findings=list_of(_FINDING),
 )
-RE_REVIEW_SCHEMA = _object(
-    verdicts=_list(_object(id=_TEXT, verdict={"enum": ["addressed", "not_addressed"]}, note=_TEXT)),
-    new=_list(_FINDING),
+RE_REVIEW_SCHEMA = object_of(
+    verdicts=list_of(
+        object_of(id=TEXT, verdict={"enum": ["addressed", "not_addressed"]}, note=TEXT)
+    ),
+    new=list_of(_FINDING),
 )
-LENS_SCHEMA = _object(findings=_list(_FINDING), unchecked=_list(_TEXT))
-VERIFY_SCHEMA = _object(
-    entries=_list(
-        _object(
-            id=_TEXT,
+LENS_SCHEMA = object_of(findings=list_of(_FINDING), unchecked=list_of(TEXT))
+VERIFY_SCHEMA = object_of(
+    entries=list_of(
+        object_of(
+            id=TEXT,
             decision={"enum": ["keep", "drop"]},
             severity={"enum": ["important", "nit", "pre_existing"]},
-            reason=_TEXT,
+            reason=TEXT,
             proof_wrong={"enum": ["wrong_expected", "not_real_use", None]},
         )
     ),
-    duplicates=_list(_list(_TEXT)),
+    duplicates=list_of(list_of(TEXT)),
 )
-BRIEF_SCHEMA = _object(
-    overview=_TEXT,
-    tests=_TEXT,
-    security=_TEXT,
+BRIEF_SCHEMA = object_of(
+    overview=TEXT,
+    tests=TEXT,
+    security=TEXT,
     effort={"type": "integer", "minimum": 1, "maximum": 5},
-    effort_why=_TEXT,
-    walk=_list(_object(path=_TEXT, group=_TEXT, sentence=_TEXT)),
+    effort_why=TEXT,
+    walk=list_of(object_of(path=TEXT, group=TEXT, sentence=TEXT)),
 )
-DISPUTE_SCHEMA = _object(decision={"enum": ["accept", "keep"]}, reason=_TEXT)
-
-
-class ReviewFailed(Exception):
-    """The reviewer gave no structured output in any attempt."""
+DISPUTE_SCHEMA = object_of(decision={"enum": ["accept", "keep"]}, reason=TEXT)
 
 
 @dataclass(frozen=True)
@@ -161,6 +151,10 @@ def findings_text(findings: Sequence[FindingRow]) -> str:
             row["detail"] = dict(f.detail)
         if "proof" in f.detail:
             row["proven_by"] = f.detail["proof"]
+        if f.source == DECISION:
+            row["decision"] = f.detail["decision"]
+            if f.detail.get("refused"):
+                row["refused"] = True
         rows.append(row)
     return json.dumps(rows, indent=2)
 
@@ -203,54 +197,18 @@ class Reviewer:
         runs: Callable[[], Runs],
     ) -> None:
         """`runs` makes the runs of one session; their time starts then."""
-        self._engine, self._profile, self._reads = engine, profile, reads
-        self._brief, self._instructions, self._limits = brief, instructions, limits
-        self._runs = runs
+        self._sessions = ReviewSessions(engine, profile, reads, limits)
+        self._brief, self._instructions, self._runs = brief, instructions, runs
 
     async def _ask(
-        self,
-        system: str,
-        prompt: str,
-        schema: dict[str, object],
-        runs: Runs | None,
-        verb: str = VERB,
+        self, system: str, prompt: str, schema: dict[str, object], runs: Runs | None
     ) -> dict[str, object]:
-        """One fresh session, with the tool `run` when it has `runs`; a turn with no output is
-        tried again in it. After it, no command runs and the clone is at its head."""
-        session = await self._engine.open_session(
-            session_id=str(uuid4()),
-            system_prompt=system,
-            output_schema=schema,
-            tools=[
-                *(
-                    EngineTool(
-                        s.name, s.description, s.input_schema, getattr(self._reads, s.method)
-                    )
-                    for s in TOOL_SPECS
-                ),
-                *([runs.tool] if runs else []),
-            ],
-            verb=verb,
-            profile=self._profile,
-        )
-        try:
-            reason = ""
-            for _ in attempt_numbers(self._limits.max_attempts):
-                turn = await session.turn(retry_prompt(reason) if reason else prompt)
-                if turn.ok and turn.structured_output is not None:
-                    return turn.structured_output
-                reason = turn.reason or "no structured output"
-            raise ReviewFailed(reason)
-        finally:
-            try:
-                if runs:
-                    await runs.close()
-            finally:
-                await session.close()
+        async with self._sessions.open(system, schema, runs) as session:
+            return await session.ask(prompt)
 
     @property
     def _sources(self) -> str:
-        return source_lines(self._reads)
+        return self._sessions.sources
 
     async def review(self, report: str, known: Sequence[FindingRow], package: str) -> Review:
         runs = self._runs()
@@ -358,12 +316,17 @@ class Reviewer:
     ) -> tuple[bool, str]:
         """(accepted, reason). A lens finding goes back to its lens (`reviewer:<lens>`); the
         reviewer's own finding has an empty lens. A red proof finding is judged by the brief and
-        the `package` of the run's own change."""
+        the `package` of the run's own change, a decision finding by the text of its decision."""
         text = findings_text([finding])
         if finding.source == RED_PROOF:
             system = code_review_system()
             prompt = dispute_red_proof_prompt(
                 self._sources, self._brief, self._instructions, package, text, dispute
+            )
+        elif finding.source == DECISION:
+            system = code_review_system()
+            prompt = dispute_decision_prompt(
+                self._sources, self._brief, self._instructions, text, dispute
             )
         else:
             lens = finding.source.removeprefix("reviewer:") if ":" in finding.source else ""

@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from yoyo import get_backend, read_migrations
 
+from meridian.application.decisions.ports import DeferralRow, NewDeferral
 from meridian.application.development.ports import (
     ACTIVE,
     CAP,
@@ -171,6 +172,15 @@ def _due_review(run: str) -> str:
     )
 
 
+def _due_check(run: str) -> str:
+    """`run` (an alias of `dev_run`) has an open PR and a check against the decisions is asked, and
+    its PR review is not due first."""
+    return (
+        f"({run}.state = 'pr_open' AND {run}.pr_number IS NOT NULL AND {run}.check_asked"
+        f" AND NOT {_due_review(run)})"
+    )
+
+
 def _due_fix(run: str) -> str:
     """`run` (an alias of `dev_run`) is due for a fix round (under `CAP`, an open Important
     finding of stage `pr`) or for the one gate-only pass of a head (no such finding, a repo with no
@@ -184,7 +194,8 @@ def _due_fix(run: str) -> str:
         f" WHERE id = {run}.repo_id AND has_ci = false) AND NOT EXISTS (SELECT 1"
         f" FROM {{s}}.dev_event WHERE run_id = {run}.id AND sha = {run}.head_sha AND (kind = 'gate'"
         " OR kind = 'failed' AND detail->>'round' IS NULL"
-        " AND detail->>'pr_review' IS NULL AND detail->>'brief' IS NULL))))"
+        " AND detail->>'pr_review' IS NULL AND detail->>'brief' IS NULL"
+        " AND detail->>'decisions' IS NULL))))"
     )
 
 
@@ -194,7 +205,7 @@ def _due_brief(run: str) -> str:
     return (
         f"({run}.state = 'pr_open' AND {run}.pr_number IS NOT NULL"
         f" AND {run}.verdict IN ('passes', 'has_issues') AND {run}.verdict_sha = {run}.head_sha"
-        f" AND NOT {_due_review(run)} AND NOT {_due_fix(run)}"
+        f" AND NOT {run}.check_asked AND NOT {_due_review(run)} AND NOT {_due_fix(run)}"
         f" AND {run}.brief_sha IS DISTINCT FROM {run}.head_sha"
         f" AND NOT EXISTS (SELECT 1 FROM {{s}}.dev_event WHERE run_id = {run}.id AND kind = 'failed'"
         f" AND sha = {run}.head_sha AND detail->>'brief' IS NOT NULL))"
@@ -207,7 +218,12 @@ _DEV_RUN = (
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
     " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
     " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr, pr_review_sha, brief, brief_sha,"
-    " asked"
+    " asked, decisions_sha, check_asked"
+)
+_DEFERRAL = (
+    "x.id, x.decision_id, x.repo_id, x.module_id, x.path, x.line, x.quote, x.difference,"
+    " x.reason, x.run_id, x.finding_id, x.tdd_id, x.work_order, r.title, x.deferred_by,"
+    " x.deferred_at, x.closed_at"
 )
 _FINDING = (
     "id, run_id, stage, round, source, severity, path, line, quote, scenario, why, detail,"
@@ -221,6 +237,7 @@ _RUN_FIELDS = frozenset(
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
         "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
         "rounds_post", "tier_pr", "pr_review_sha", "brief", "brief_sha", "asked",
+        "decisions_sha", "check_asked",
     }
 )  # fmt: skip
 
@@ -1577,14 +1594,86 @@ class MeridianStore:
             if event is not None:
                 await self._insert_event(conn, run_id, event)
 
+    async def ask_decision_check(self, run_id: UUID, seen: Mapping[UUID, Sequence[str]]) -> None:
+        async with self._tx() as conn:
+            for finding_id, tried in seen.items():
+                await conn.execute(
+                    self._q(
+                        "UPDATE {s}.dev_finding SET detail = detail || jsonb_build_object('tried', %s)"
+                        " WHERE id = %s AND run_id = %s"
+                    ),
+                    (Jsonb(list(tried)), finding_id, run_id),
+                )
+            await conn.execute(
+                self._q("UPDATE {s}.dev_run SET check_asked = true WHERE id = %s"), (run_id,)
+            )
+
+    async def defer_finding(self, finding_id: UUID, deferral: NewDeferral, event: NewEvent) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q("UPDATE {s}.dev_finding SET state = 'deferred' WHERE id = %s"),
+                (finding_id,),
+            )
+            await conn.execute(
+                self._q(
+                    "INSERT INTO {s}.decision_deferral (id, decision_id, repo_id, module_id, path,"
+                    " line, quote, difference, reason, run_id, finding_id, tdd_id, work_order,"
+                    " deferred_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                ),
+                (
+                    uuid4(), deferral.decision_id, deferral.repo_id, deferral.module_id,
+                    deferral.path, deferral.line, deferral.quote, deferral.difference,
+                    deferral.reason, deferral.run_id, finding_id, deferral.tdd_id,
+                    deferral.work_order, deferral.deferred_by,
+                ),
+            )  # fmt: skip
+            await self._insert_event(conn, deferral.run_id, event)
+
+    @cached_read
+    async def open_deferrals(self, repo_id: UUID) -> list[DeferralRow]:
+        return await self._deferrals("x.repo_id = %s", repo_id, "x.deferred_at, x.id")
+
+    @cached_read
+    async def deferrals_of(self, decision_ids: Sequence[UUID]) -> list[DeferralRow]:
+        return await self._deferrals(
+            "x.decision_id = ANY(%s)", list(decision_ids), "x.deferred_at DESC, x.id"
+        )
+
+    async def _deferrals(self, where: str, value: object, order: str) -> list[DeferralRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_DEFERRAL} FROM {{s}}.decision_deferral x JOIN {{s}}.dev_run r"
+                    f" ON r.id = x.run_id WHERE x.closed_at IS NULL AND r.state <> 'closed'"
+                    f" AND {where} ORDER BY {order}"
+                ),
+                (value,),
+            )
+            return [DeferralRow(**r) for r in await cur.fetchall()]
+
+    async def close_deferral(self, deferral_id: UUID) -> None:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.decision_deferral SET closed_at = COALESCE(closed_at, now())"
+                    " WHERE id = %s"
+                ),
+                (deferral_id,),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(f"no deferral {deferral_id}")
+
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
+        # a round (or a gate-only pass) is taken only when no review, check or brief is due first
+        other = f"NOT {_due_review('d')} AND NOT {_due_check('d')} AND NOT {_due_brief('d')}"
         async with self._tx() as conn:
             # The limit is a count over rows, which a row lock cannot hold: one lock for all takers.
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
             )
-            # A PR review, a due PR run, a brief, a coded run, then a waiting one: the nearer a run is to
-            # done, the sooner it frees its slot. The PR run's round counts in this same UPDATE;
+            # A PR review, a decision check, a due PR run, a brief, a coded run, then a waiting
+            # one: the nearer a run is to done, the sooner it frees its slot. The PR run's round
+            # counts in this same UPDATE;
             # a due finding always makes a round (under `CAP`, or asked), the gate-only pass and
             # the PR review need none. `asked` ends with the take for `fixing`: one ask, one round.
             cur = await conn.execute(
@@ -1592,20 +1681,23 @@ class MeridianStore:
                     "UPDATE {s}.dev_run d SET started_at = COALESCE(started_at, now()),"
                     " state = CASE d.state WHEN 'pr_open' THEN CASE"
                     f" WHEN {_due_review('d')} THEN 'pr_review'"
+                    f" WHEN {_due_check('d')} THEN 'pr_decisions'"
                     f" WHEN {_due_brief('d')} THEN 'pr_brief' ELSE 'fixing' END"
                     " WHEN 'coded' THEN 'review' ELSE 'coding' END,"
                     " rounds_post = rounds_post + CASE WHEN d.state = 'pr_open'"
-                    f" AND NOT {_due_review('d')} AND NOT {_due_brief('d')}"
+                    f" AND {other}"
                     f" AND (d.asked OR d.rounds_post < %s) AND {_due_finding('d')} THEN 1 ELSE 0 END,"
                     " asked = asked AND NOT (d.state = 'pr_open'"
-                    f" AND NOT {_due_review('d')} AND NOT {_due_brief('d')})"
+                    f" AND {other}),"
+                    f" check_asked = check_asked AND NOT {_due_check('d')}"
                     " WHERE id = (SELECT r.id FROM {s}.dev_run r JOIN {s}.dev_queue q USING (tdd_id)"
                     " WHERE NOT q.paused AND (r.state = ANY(%s)"
-                    f" OR {_due_fix('r')} OR {_due_review('r')} OR {_due_brief('r')})"
+                    f" OR {_due_fix('r')} OR {_due_review('r')} OR {_due_check('r')} OR {_due_brief('r')})"
                     " AND (SELECT count(*) FROM {s}.dev_run"
                     " WHERE state = ANY(%s)) < %s"
-                    f" ORDER BY CASE WHEN {_due_review('r')} THEN 0 WHEN {_due_fix('r')} THEN 1"
-                    f" WHEN {_due_brief('r')} THEN 2 WHEN r.state = 'coded' THEN 3 ELSE 4 END,"
+                    f" ORDER BY CASE WHEN {_due_review('r')} THEN 0 WHEN {_due_check('r')} THEN 1"
+                    f" WHEN {_due_fix('r')} THEN 2 WHEN {_due_brief('r')} THEN 3"
+                    " WHEN r.state = 'coded' THEN 4 ELSE 5 END,"
                     " r.created_at, r.id LIMIT 1)"
                     f" RETURNING {_DEV_RUN}"
                 ),
@@ -1670,7 +1762,10 @@ class MeridianStore:
 
     async def interrupt_runs(self, reason: str) -> int:
         # a round, a review or a brief after the PR: back to polling
-        keep = "(state = 'fixing' AND pr_number IS NOT NULL OR state IN ('pr_review', 'pr_brief'))"
+        keep = (
+            "(state = 'fixing' AND pr_number IS NOT NULL"
+            " OR state IN ('pr_review', 'pr_brief', 'pr_decisions'))"
+        )
         async with self._tx() as conn:
             cur = await conn.execute(
                 self._q(
@@ -1679,11 +1774,12 @@ class MeridianStore:
                     f" stop_reason = CASE WHEN {keep} THEN stop_reason ELSE %s END,"
                     f" ended_at = CASE WHEN {keep} THEN ended_at ELSE now() END,"
                     # the take cleared the ask: without it, no round past the cap is due, also not
-                    # for a note of the last round under it
+                    # for a note or a sent-back finding of the last round under it
+                    " check_asked = check_asked OR state = 'pr_decisions',"
                     " asked = asked OR state = 'fixing' AND pr_number IS NOT NULL"
                     " AND (rounds_post > %s OR rounds_post = %s AND EXISTS (SELECT 1"
-                    " FROM {s}.dev_finding f WHERE f.run_id = dev_run.id AND f.source = 'owner'"
-                    " AND f.state = 'open'))"
+                    " FROM {s}.dev_finding f WHERE f.run_id = dev_run.id AND f.state = 'open'"
+                    " AND (f.source = 'owner' OR f.detail->>'refused' = 'true')))"
                     " WHERE state = ANY(%s) RETURNING id)"
                     " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
                     " SELECT id, 'meridian', 'interrupted', %s FROM moved"
@@ -1746,12 +1842,17 @@ class MeridianStore:
             )
 
     async def set_finding_detail(
-        self, finding_id: UUID, scenario: str, detail: Mapping[str, object]
-    ) -> None:
+        self, finding_id: UUID, scenario: str, detail: Mapping[str, object], *,
+        place: tuple[str, int, str] | None = None,
+    ) -> None:  # fmt: skip
         async with self._tx() as conn:
             await conn.execute(
-                self._q("UPDATE {s}.dev_finding SET scenario = %s, detail = %s WHERE id = %s"),
-                (scenario, Jsonb(detail), finding_id),
+                self._q(
+                    "UPDATE {s}.dev_finding SET scenario = %s, detail = %s,"
+                    " path = COALESCE(%s, path), line = COALESCE(%s, line),"
+                    " quote = COALESCE(%s, quote) WHERE id = %s"
+                ),
+                (scenario, Jsonb(detail), *(place or (None, None, None)), finding_id),
             )
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:

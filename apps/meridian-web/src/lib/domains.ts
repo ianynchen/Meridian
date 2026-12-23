@@ -17,3 +17,8 @@ export const canApprove = (name: string, definition: string): boolean =>
 /** The domains that "Use an existing domain" may name. */
 export const activeDomains = (d: Domains): Domain[] =>
   d.domains.filter((x) => x.active);
+
+/** The domain that a form starts with: the decision's own when it is active, else the first
+ * active one. */
+export const startDomain = (own: string, active: Domain[]): string =>
+  active.some((d) => d.name === own) ? own : (active[0]?.name ?? "");

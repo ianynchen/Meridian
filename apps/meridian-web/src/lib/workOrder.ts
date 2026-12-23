@@ -1,5 +1,5 @@
 import type { components } from "./generated/api";
-import { errorDetail } from "./generated/client";
+import { type createApi, errorDetail } from "./generated/client";
 
 export type WorkOrder = components["schemas"]["WorkOrderOut"];
 type WalkLink = components["schemas"]["WalkLinkOut"];
@@ -79,6 +79,37 @@ export async function press(
   } catch (e) {
     return { text, error: String(e), view: null };
   }
+}
+
+/** What a person does in the section "Decisions". */
+export type DecisionPress =
+  | { act: "check" }
+  | { act: "send_back"; finding: string }
+  | { act: "defer"; finding: string; reason: string };
+
+/** The request of one act on the decisions. */
+export function decisionPress(
+  api: ReturnType<typeof createApi>,
+  tddId: string,
+  workOrder: string,
+  p: DecisionPress,
+): Promise<{ data?: WorkOrder; error?: unknown }> {
+  const path = { document_id: tddId, work_order: workOrder };
+  if (p.act === "check")
+    return api.POST(
+      "/documents/{document_id}/development/work/{work_order}/decisions/check",
+      { params: { path } },
+    );
+  const params = { path: { ...path, finding_id: p.finding } };
+  return p.act === "send_back"
+    ? api.POST(
+        "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/send-back",
+        { params },
+      )
+    : api.POST(
+        "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/defer",
+        { params, body: { reason: p.reason } },
+      );
 }
 
 /** The lines the Review brief section says besides the brief: why there is none, that a try

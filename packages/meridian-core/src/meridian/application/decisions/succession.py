@@ -1,0 +1,28 @@
+"""The two Binnacle calls of a new decision about one in force, with their refusals in our words."""
+
+from uuid import UUID
+
+from binnacle_core import Actor, Binnacle, Decision, InvalidTransition, NewDecision, UnknownDomain
+
+from meridian.application.decisions.model import BadPromotion, NotInForce
+
+
+async def in_force(binnacle: Binnacle, decision_id: UUID) -> Decision:
+    """The promoted decision. LookupError, NotInForce."""
+    found = await binnacle.get_many([decision_id])
+    if not found:
+        raise LookupError(f"No decision {decision_id}")
+    if (found[0].tier, found[0].status) != ("long_term", "current"):
+        raise NotInForce(decision_id)
+    return found[0]
+
+
+async def succeed(binnacle: Binnacle, old: UUID, new: NewDecision, actor: Actor) -> UUID:
+    """Records `new`, which names its relation to `old`, in one transaction; its id. BadPromotion,
+    and NotInForce when another act took `old` out of force since it was read."""
+    try:
+        return (await binnacle.record_long_term(new, actor)).decision_id
+    except UnknownDomain as e:
+        raise BadPromotion("The domain is not registered.") from e
+    except InvalidTransition as e:
+        raise NotInForce(old) from e

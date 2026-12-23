@@ -181,11 +181,14 @@ def fix_problems(
     proof: Sequence[str],
     found: Collection[str],
     clone: Sequence[str],
+    *,
+    refused: Collection[str],
 ) -> list[str]:
     """What is wrong with a fix round's `answer`, one line each; [] when nothing is.
     `findings`: the id of each finding of the round and its test scenario (None if it has
     none); `commits`: the short and full SHAs since the round began; `proof`, `found`, `clone`:
-    as for `report_problems`, for the entries of `proof`."""
+    as for `report_problems`, for the entries of `proof`; `refused`: the ids of the findings whose
+    exception the owner refused."""
     ids = findings.keys()
     entries_of = [e for e in _list(answer.get("proof")) if isinstance(e, Mapping)]
     problems = []
@@ -218,6 +221,10 @@ def fix_problems(
                 problems.append(
                     f"The finding {fid} is `fixed` with {sha or 'no commit'}, which is not a commit of this round."
                 )
+        elif fid in refused:
+            problems.append(
+                f"The finding {fid} is `disputed`, but the owner refused the exception: fix the code."
+            )
         elif not str(entry.get("evidence", "")).strip():
             problems.append(f"The finding {fid} is `disputed` without evidence.")
     problems += [f"`answers` has no entry for the finding {i}." for i in sorted(set(ids) - seen)]

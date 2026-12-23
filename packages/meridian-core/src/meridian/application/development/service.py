@@ -27,8 +27,13 @@ from binnacle_core import Actor
 
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
+from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.for_run import RunDecisions
+from meridian.application.decisions.links import DecisionLinks
+from meridian.application.decisions.ports import NewDeferral
+from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.development.actions import (
+    AGENT_FIRST,
     MOVED,
     NO_RETRY,
     NOTE_CHARS,
@@ -36,10 +41,12 @@ from meridian.application.development.actions import (
     Actions,
     Button,
     actions,
+    check_act,
     merge_refusal,
     owner_text,
     refusal,
     retried,
+    waits,
 )
 from meridian.application.development.coding import (
     CodingRun,
@@ -51,15 +58,24 @@ from meridian.application.development.coding import (
     skips_check,
     work_orders,
 )
+from meridian.application.development.decisionchanges import DecisionChanges
+from meridian.application.development.decisionfindings import unsettled
+from meridian.application.development.decisionview import (
+    DecisionSection,
+    DecisionsView,
+    failed_check,
+)
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
     CAP,
+    DECISION,
     CodeHost,
     DevelopmentDocuments,
     DevelopmentStore,
     DevQueueRow,
     DevRunRow,
+    FindingRow,
     FindingState,
     MergeRefused,
     NewEvent,
@@ -69,9 +85,11 @@ from meridian.application.development.ports import (
     Severity,
 )
 from meridian.application.development.prbrief import PrBrief, history, history_text
+from meridian.application.development.prdecisions import PrDecisions
 from meridian.application.development.prend import PrEnd
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.prreview import PrReview
+from meridian.application.development.prstep import PrStep
 from meridian.application.development.publish import FOR_OWNER
 from meridian.application.development.readiness import (
     NOT_SET_UP,
@@ -111,6 +129,8 @@ NOT_STARTED = "Development has not started"
 GAP_CLOSED = "The item on the low-level TDD is closed"
 LOCKED = "Another meridian serve uses this database: development does not start here."
 NOT_ON_CHECK = "The run did not stop on the check command"
+SETTLED = "This finding does not wait now. Read the page again."
+NO_FAILED_CHECK = "No check failed on this head."
 CLOSE_PR = "Meridian stopped this run: the work order left the plan. Close this PR."
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
@@ -271,6 +291,7 @@ class WorkOrderView:
     ticket_number: str | None
     ticket_url: str | None
     ticket_error: str | None  # of the `merged` or `closed` event
+    decisions: DecisionsView | None  # its findings are not in `findings`; None: no check ran
     changed: int | None  # the plan's latest ratified revision, when the work order differs there
 
 
@@ -310,11 +331,15 @@ class DevelopmentService:
         hosts: Mapping[str, CodeHost] | None = None,
         portal_origin: str = "",
         decisions: RunDecisions | None = None,
+        links: DecisionLinks | None = None,
+        deferrals: Deferrals | None = None,
+        promoted: PromotedDecisions | None = None,
     ) -> None:
         """`poll_seconds`: the time between two polls, and the age at which a ticket status
         that the page reads is read again. `hosts`: the pull requests of each repo host;
-        `portal_origin`: the portal of the PR body's link; `decisions`: the decisions in force
-        for a brief (None: no part)."""
+        `portal_origin`: the portal of the PR body's link; `decisions`, `links` and `deferrals`:
+        what a run needs of the promoted decisions (all None: no part in a brief, no check);
+        `promoted`: their texts on the work order page."""
         self._store = store
         self._hosts = hosts or {}
         self._origin = portal_origin.rstrip("/")
@@ -323,7 +348,8 @@ class DevelopmentService:
         self._declaration = declaration
         self._every = poll_seconds
         self._job: Job | None = None
-        self._decisions = decisions  # the brief of each coding run reads it (MERIDIAN-222)
+        self._decisions, self._links, self._deferrals = decisions, links, deferrals
+        self._section = DecisionSection(links, promoted)
         self._set(engine, settings, limits)
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
         self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
@@ -331,6 +357,7 @@ class DevelopmentService:
         self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
+        self._look = asyncio.Event()  # the next poll comes now
         self._pausing = asyncio.Lock()  # a pause never lands between a poll's check and start
         # held by each call of the taker, each poll of one PR, each press on a PR and each stop of
         # `_left`; never over an agent session
@@ -348,7 +375,9 @@ class DevelopmentService:
             return
         same = self._job is not None and self._job.settings.work_dir == settings.work_dir
         workspaces = self._job.workspaces if same and self._job else Workspaces(settings.work_dir)
-        self._job = Job(engine, settings, workspaces, limits, self._decisions)
+        self._job = Job(
+            engine, settings, workspaces, limits, self._decisions, self._links, self._deferrals
+        )
 
     def use_engine(
         self,
@@ -414,7 +443,7 @@ class DevelopmentService:
             ),
             None,
         )
-        shown = [f for f in found if f.state != "dropped"]
+        shown = [f for f in found if f.state != "dropped" and f.source != DECISION]
         shown.sort(
             key=lambda f: (
                 (0, _RANK[f.severity], f.round)
@@ -490,6 +519,9 @@ class DevelopmentService:
             ticket_number=None if ticket is None else ticket.number,
             ticket_url=None if ticket is None else ticket.url,
             ticket_error=None if ticket_error is None else str(ticket_error),
+            decisions=await self._section.of(
+                run, events, found, await self._store.fix_due(run.id)
+            ),
             changed=None if run.state in _ENDED else await self._tickets.changed_since(
                 run.plan_id, run.work_order, run.plan_revision_id
             ),
@@ -696,11 +728,15 @@ class DevelopmentService:
                 sha=run.head_sha, actor=actor.as_str(), stage="pr",
             )  # fmt: skip
             await self._store.ask_round(run.id, None)
-        if run.state == "pr_open" and not self._closed.is_set():
+        if run.state == "pr_open":
+            self._judge_soon(run, read, job)
+
+    def _judge_soon(self, run: DevRunRow, read: QueueRead | None, job: Job) -> None:
+        if not self._closed.is_set():
             self._spawn(self._judge(run, read, job))
 
     async def _judge(self, run: DevRunRow, read: QueueRead | None, job: Job) -> None:
-        """One poll of the PR, so that the verdict counts the note and the taker can start."""
+        """One poll of the PR, so that the verdict counts the press and the taker can start."""
         await self._poll_pr(run, read, job)
         await self._fill()
 
@@ -794,6 +830,80 @@ class DevelopmentService:
         if not self._closed.is_set():
             self._spawn(self._advance(tdd_id))
 
+    # -- the presses on a decision finding (MERIDIAN-223)
+
+    async def send_back(
+        self, tdd_id: UUID, work_order: str, finding_id: UUID, actor: Actor
+    ) -> None:
+        """The owner refuses the exception: the finding is open again, the agent may not dispute it,
+        and it gets one fix round, also past the cap. Raises `LookupError` for an unknown work
+        order and `DevelopmentRefused` with the reason."""
+        async with self._prs:
+            run, read, job = await self._decision_pressed(tdd_id, work_order)
+            f = await self._left_finding(run, finding_id)
+            # the refusal first: a round never takes the open finding without it
+            await self._store.set_finding_detail(f.id, f.scenario, {**f.detail, "refused": True})
+            await self._store.set_finding(f.id, "open", stage="pr")
+            event = NewEvent(actor.as_str(), "again", run.head_sha, {"finding": str(f.id)})
+            await self._store.ask_round(run.id, event)
+        self._judge_soon(run, read, job)
+
+    async def defer(
+        self, tdd_id: UUID, work_order: str, finding_id: UUID, reason: str, actor: Actor
+    ) -> None:
+        """The owner permits this one difference, with `reason`: the finding is settled and the
+        deferral is stored. Raises `ValueError` for a blank or too long reason, else as
+        `send_back` does."""
+        reason = owner_text(reason, REASON_CHARS)
+        async with self._prs:
+            run, read, job = await self._decision_pressed(tdd_id, work_order)
+            f = await self._left_finding(run, finding_id)
+            assert f.path is not None and f.line is not None and f.quote is not None  # its check
+            module = None
+            if self._decisions is not None:
+                module = await self._decisions.module_of(run.tdd_id, run.component)
+            deferral = NewDeferral(
+                decision_id=UUID(str(f.detail["decision_id"])), repo_id=run.repo_id,
+                module_id=module, path=f.path, line=f.line, quote=f.quote, difference=f.scenario,
+                reason=reason, run_id=run.id, tdd_id=run.tdd_id, work_order=run.work_order,
+                deferred_by=actor.as_str(),
+            )  # fmt: skip
+            detail = {"finding": str(f.id), "reason": reason}
+            event = NewEvent(actor.as_str(), "defer", run.head_sha, detail)
+            await self._store.defer_finding(f.id, deferral, event)
+        self._judge_soon(run, read, job)
+
+    async def check_again(self, tdd_id: UUID, work_order: str, actor: Actor) -> None:
+        """One more check against the decisions, after one that gave no answer on this head. Raises
+        as `send_back` does."""
+        async with self._prs:
+            run, _, _ = await self._decision_pressed(tdd_id, work_order)
+            events, found = await self._store.dev_events(run.id), await self._store.findings(run.id)
+            if failed_check(run, events, found) is None:
+                raise DevelopmentRefused(NO_FAILED_CHECK)
+            await self._store.add_event(run.id, NewEvent(actor.as_str(), "again", run.head_sha))
+            await self._store.ask_decision_check(run.id, {})
+        self._fill_soon()
+
+    async def _decision_pressed(
+        self, tdd_id: UUID, work_order: str
+    ) -> tuple[DevRunRow, QueueRead | None, Job]:
+        """As `_pressed`, when no round and no check is due (`check_act`)."""
+        run, read, job = await self._pressed(tdd_id, work_order)
+        if why := check_act(run, fix_due=await self._store.fix_due(run.id)).why:
+            raise DevelopmentRefused(why)
+        return run, read, job
+
+    async def _left_finding(self, run: DevRunRow, finding_id: UUID) -> FindingRow:
+        """The finding, when it waits for the owner. The store does not guard its state: the
+        caller holds `_prs`."""
+        for f in await self._store.findings(run.id):
+            if f.id == finding_id and unsettled(f):
+                if not waits(f, run):
+                    raise DevelopmentRefused(AGENT_FIRST)
+                return f
+        raise DevelopmentRefused(SETTLED)
+
     # -- serve
 
     async def start(self) -> None:
@@ -840,10 +950,15 @@ class DevelopmentService:
 
     async def _polling(self) -> None:
         while not self._closed.is_set():
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._closed.wait(), self._every)
-            if not self._closed.is_set():
-                await self.poll_once()
+            with contextlib.suppress(TimeoutError):  # `aclose` cancels this task
+                await asyncio.wait_for(self._look.wait(), self._every)
+            self._look.clear()
+            await self.poll_once()
+
+    def look_soon(self) -> None:
+        """The next poll of the open PRs comes now, for example after a decision was changed. While
+        a poll goes, one more follows it: it may have read the state before the change."""
+        self._look.set()
 
     async def poll_once(self) -> None:
         """One poll: for each started queue, a run whose work order left the plan stops; then
@@ -975,8 +1090,9 @@ class DevelopmentService:
         link = await self._link(run)
         end = self._end_of(run, read, job)
         await PrWatch(
-            self._store, host, job.workspaces, run, repo, proof=proof, link=link, end=end
-        ).poll(settle=settle)
+            self._store, host, job.workspaces, run, repo, proof=proof, link=link, end=end,
+            changes=DecisionChanges(job),
+        ).poll(settle=settle)  # fmt: skip
 
     def _end_of(self, run: DevRunRow, read: QueueRead | None, job: Job) -> PrEnd:
         ticket = None if read is None else _ticket(read, run)
@@ -1143,18 +1259,17 @@ class DevelopmentService:
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
         """By the state that `take_waiting` gave: `review` goes through the review loop,
-        `fixing` with a PR through one fix round, `pr_review` through the PR review, `pr_brief` through the review brief, `coding`
-        through the coding session. Each end frees the slot."""
+        `fixing` with a PR through one fix round, `pr_review`, `pr_decisions` and
+        `pr_brief` through their step on the open PR, `coding` through the coding session. Each
+        end frees the slot."""
         try:
             if run.state == "fixing" and run.pr_number is not None:
                 await self._fix(run, job)
             elif run.state == "review":
                 if (end := await self._review(run, job)) is not None:
                     await _whole(self._close(run, job, end))
-            elif run.state == "pr_review":
-                await self._review_pr(run, job)
-            elif run.state == "pr_brief":
-                await self._brief_pr(run, job)
+            elif run.state in ("pr_review", "pr_decisions", "pr_brief"):
+                await self._pr_step(run, job)
             elif (outcome := await self._code(run, job)) is not None:
                 await _whole(self._settle(run, job, outcome))
         finally:
@@ -1204,31 +1319,25 @@ class DevelopmentService:
         """Not read from the findings: a note that the owner adds meanwhile is for the next round."""
         return (loop := self._fixes.get(run.id)) is not None and loop.gate_only
 
-    async def _review_pr(self, run: DevRunRow, job: Job) -> None:
-        """The PR review; each of its ends, also a failure, puts the run back in `pr_open`."""
+    async def _pr_step(self, run: DevRunRow, job: Job) -> None:
+        """The step of the run's state on its open PR; each of its ends, also a failure, puts the
+        run back in `pr_open`."""
 
         async def repo() -> RepoRow:
             return _repo_of(await self._tickets.read(run.tdd_id), run)
 
-        review = PrReview(
-            self._store, self._documents, self._declaration, run, repo, job, self._host_of
-        )
+        given = (self._store, self._documents, self._declaration, run, repo, job)
+        step: PrStep
+        if run.state == "pr_review":
+            step = PrReview(*given, self._host_of)
+        else:
+            step = PrDecisions(*given) if run.state == "pr_decisions" else PrBrief(*given)
         try:
-            await review.drive()
+            await step.drive()
         except RunGone:
-            logger.warning("PR review run %s changed state: it ends here", run.id)
-
-    async def _brief_pr(self, run: DevRunRow, job: Job) -> None:
-        """The review brief; each of its ends, also a failure, puts the run back in `pr_open`."""
-
-        async def repo() -> RepoRow:
-            return _repo_of(await self._tickets.read(run.tdd_id), run)
-
-        brief = PrBrief(self._store, self._documents, self._declaration, run, repo, job)
-        try:
-            await brief.drive()
-        except RunGone:
-            logger.warning("PR brief run %s changed state: it ends here", run.id)
+            logger.warning(
+                "the %s of run %s: the run changed state: it ends here", step.LOG, run.id
+            )
 
     async def _link(self, run: DevRunRow) -> str:
         """The Plans page of the run's project: the root document above its TDD."""

@@ -29,6 +29,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The code review checks the change against the decisions (MERIDIAN-223). A new step, with its own
+  agent session, judges the change of a work order against all promoted decisions that apply to it.
+  It runs with the first review, at the PR review when the code changed, after a fix round that
+  fixed a decision finding, and when a decision of an open finding changed. Code that does not obey a
+  decision is a finding with the source `decision`. The agent fixes the code or disputes the finding.
+  A finding that waits for you has three acts on the work order page, in the section "Decisions":
+  send it back to the agent, change the decision, or defer it with a reason. "Merge" is off until each
+  decision finding is closed. "Check again" runs a check that failed.
+  See `docs/components/decision-check.md`.
+- "Change this decision" (MERIDIAN-223). The page of a promoted decision in force has a form: the new
+  decision replaces the old one, replaces a part of it, or supplements it. It is in force at once.
+  `POST /decisions/{id}/revision`.
+- Deferrals (MERIDIAN-223). A deferral permits one difference between code and a decision, for one
+  repository. The coding run reads the open ones as "Known exceptions". The page of a decision has
+  the section "Code that does not obey it", with "Close". `GET /decisions/{id}/deferrals`,
+  `POST /deferrals/{id}/close`. Migration 0053.
+  Core 0.20.0; API 0.12.0; CLI 0.9.13; Web 0.18.0.
 - A run reads the promoted decisions that apply to it (MERIDIAN-222). `RunDecisions` selects the
   decisions of the run's modules and systems, and the not-pinned ones, all pages (the limit of 50
   is gone). The review and the research read them; the authoring prompts (revise and its actions,

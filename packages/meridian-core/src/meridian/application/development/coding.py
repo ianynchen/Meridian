@@ -24,7 +24,9 @@ from meridian.application.assistants.prompts import (
     code_system,
 )
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
+from meridian.application.decisions.deferrals import Deferrals, deferral_line
 from meridian.application.decisions.for_run import RunDecisions, decision_line
+from meridian.application.decisions.links import DecisionLinks
 from meridian.application.development.basecheck import RedBase, base_check
 from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
 from meridian.application.development.ports import (
@@ -88,7 +90,11 @@ class Job:
     settings: DevelopmentSettings
     workspaces: Workspaces
     limits: Mapping[str, Limits]
-    decisions: RunDecisions | None = None  # None: no Binnacle, so no decisions part in a brief
+    #: The decisions, their links and the open deferrals. All None: no Binnacle, so no decisions
+    #: part in a brief and no decision check.
+    decisions: RunDecisions | None = None
+    links: DecisionLinks | None = None
+    deferrals: Deferrals | None = None
 
 
 @dataclass(frozen=True)
@@ -325,6 +331,9 @@ class CodingRun:
         } | {c for c, _ in before.commits}
         self.report = None
         text = findings_text(findings)
+        refused = {str(f.id) for f in findings if f.detail.get("refused")}
+        in_force = await self._in_force()
+        exceptions = "\n".join(in_force[1]) if in_force else ""
         scenarios = {  # the test scenario of a finding of the red proof step
             str(f.id): s if f.source in (RED_PROOF, PROOF_COMMAND) and isinstance(
                 s := f.detail.get("scenario"), str
@@ -335,11 +344,11 @@ class CodingRun:
         cap = max(CAP, round)  # an asked round past the cap is its own limit
         fresh = code_fresh_prompt(
             round, round, cap, str(folder.brief), str(folder.report), base or run.base_sha or "",
-            text,
+            text, exceptions,
         )  # fmt: skip
         prompt = fresh
         if round <= RESUMED:
-            prompt = code_fix_prompt(round, cap, text)
+            prompt = code_fix_prompt(round, cap, text, exceptions)
         else:
             sid = str(uuid4())  # written with the session's `started` event
             old = run.tier_now
@@ -388,7 +397,9 @@ class CodingRun:
             known = {x for c in new_shas for x in (c, *(c[:n] for n in range(7, len(c))))}
             entries = {"tests": answer.get("proof")}
             found, clone = await self._found(entries)
-            return fix_problems(answer, scenarios, known, state, proof, found, clone)
+            return fix_problems(
+                answer, scenarios, known, state, proof, found, clone, refused=refused
+            )
 
         reason = await self._guarded(prompt, check)
         if reason is not None or self.report is None:
@@ -455,7 +466,8 @@ class CodingRun:
         """The brief of the run from the record (never from the run folder, which the agent
         can write), with the work order, its proof part and the plan's checks. `decisions`
         False leaves the part "Decisions in force" out: only the coder reads it, a review
-        prompt that holds the brief text does not (the code review is unchanged, MERIDIAN-222)."""
+        prompt that holds the brief text does not. The decision check judges the change against
+        the decisions, so a review must not raise the same difference again (MERIDIAN-223)."""
         run, repo = self._run, self._repo
         plan = await self._documents.stored_revision(run.plan_revision_id)
         section = work_order_section(self._declaration.document_type(plan.document_type))
@@ -470,13 +482,14 @@ class CodingRun:
             assert doc.parent_id is not None
             doc = (await self._documents.document_view(doc.parent_id)).document
             titles[doc_type] = doc.title
+        in_force = await self._in_force() if decisions else None
         parts = brief_parts(
             self._declaration, order, plan, ancestors,
             base_branch=run.base_ref, check_command=repo.check_command,
             answers=await self._answers(), open_findings=open_findings,
             base_check=self.base_check
             or _checked_before(await self._store.dev_events(run.id)),
-            decisions=await self._decisions() if decisions else None,
+            decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
         )  # fmt: skip
         checks = [c for i in plan.structured.get("plan-summary", ()) for c in usable_checks(i)]
         return Brief(
@@ -485,12 +498,15 @@ class CodingRun:
             built_sections(self._declaration, order, ancestors),
         )  # fmt: skip
 
-    async def _decisions(self) -> list[str] | None:
-        """The lines of the decisions in force for this work order; None without `RunDecisions`."""
-        if (reader := self._job.decisions) is None:
+    async def _in_force(self) -> tuple[list[str], list[str]] | None:
+        """The lines of the decisions in force for this work order, and those of their open
+        deferrals in the repo; None with no Binnacle."""
+        job, run = self._job, self._run
+        if job.decisions is None or job.deferrals is None:
             return None
-        found = await reader.for_work_order(self._run.tdd_id, self._run.component)
-        return [decision_line(d) for d in found]
+        found = await job.decisions.for_work_order(run.tdd_id, run.component)
+        open_ = await job.deferrals.of_repo(run.repo_id, {d.decision_id for d in found})
+        return [decision_line(d) for d in found], [deferral_line(d) for d in open_]
 
     async def _files(self) -> tuple[list[str], str]:
         """`brief.md` (with the findings still open, on Start again after a review) and

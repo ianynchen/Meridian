@@ -188,7 +188,9 @@ def test_clean_finds_the_run_folder_in_colored_output() -> None:
 
 
 def test_each_problem_of_a_fix_answer() -> None:
-    def ask(*entries: dict[str, str], state: CloneState = GOOD) -> list[str]:
+    def ask(
+        *entries: dict[str, str], state: CloneState = GOOD, refused: tuple[str, ...] = ()
+    ) -> list[str]:
         return fix_problems(
             {"answers": list(entries), "tests": [], "proof": []},
             {"a": None, "b": None},
@@ -197,6 +199,7 @@ def test_each_problem_of_a_fix_answer() -> None:
             ("IS-1",),
             set(),
             CLONE,
+            refused=refused,
         )
 
     ok_a = {"id": "a", "action": "fixed", "commit": "c2", "evidence": ""}
@@ -211,6 +214,10 @@ def test_each_problem_of_a_fix_answer() -> None:
         "The finding a is `fixed` with c1, which is not a commit of this round."
     ]
     assert ask(ok_a, {**ok_b, "evidence": " "}) == ["The finding b is `disputed` without evidence."]
+    assert ask(ok_a, ok_b, refused=("a",)) == []
+    assert ask(ok_a, ok_b, refused=("b",)) == [
+        "The finding b is `disputed`, but the owner refused the exception: fix the code."
+    ]
     dirty = CloneState(BRANCH, "c2", GOOD.commits, ("a.py",))
     assert ask(ok_a, ok_b, state=dirty) == [
         "These files are not committed: a.py. Commit the finished work or undo it."
@@ -238,7 +245,9 @@ def test_merge_proof_replaces_each_test_of_the_scenario() -> None:
 
 def _fix(answer: dict[str, object], findings: dict[str, str | None]) -> list[str]:
     found = {"tests/test_new.py"}
-    return fix_problems({"tests": [], **answer}, findings, {"c2"}, GOOD, ("S1",), found, CLONE)
+    return fix_problems(
+        {"tests": [], **answer}, findings, {"c2"}, GOOD, ("S1",), found, CLONE, refused=()
+    )
 
 
 def _entry(**changes: str) -> dict[str, str]:

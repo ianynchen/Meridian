@@ -1088,6 +1088,12 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   confirmed (the form cannot send it; a direct API call can); 409 "Only a promoted decision in force can change what it
   applies to." If the scopes cannot be read, the page shows "The systems and modules could not be
   read. Reload the page." beside the button.
+- **Change a decision, and close an exception (MERIDIAN-223).** On the page of a promoted decision in
+  force, "Change this decision" opens a form: the new decision replaces the old one, replaces a part
+  of it, or supplements it (`POST /decisions/{id}/revision`). It is in force at once, and the open PRs
+  are checked against it. 409 "Only a promoted decision in force can be changed." or "This decision is
+  recorded already."; each 422 says what to correct. The section "Code that does not obey it" lists
+  the differences that you deferred. "Close" ends one; the next check that touches the code reports it.
 - **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted
   decisions that apply to it (all of them: those of its modules and systems, and those with no
   system or module) and the provisional decisions (the newest 50, of all domains). A contradiction
@@ -2182,6 +2188,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>". With nothing to fix, in a repo with no CI, it shows "fixing - the gate on the new head": this is no round | Nothing |
 | gate | The check command, the red proof and the scans run | Nothing |
 | pr_review | Meridian's lenses review the PR (once for each PR). The page shows "PR review · <tier>" | Nothing |
+| pr_decisions | A decision changed, or you asked for a check again, and Meridian checks the PR against the decisions. The page shows "Checking the decisions · <tier>" | Nothing |
 | pr_brief | Meridian writes the review brief of the head that waits on you. The page shows "Writing the review brief · <tier>" | Nothing |
 | pr_open | The pull request is open. The page shows its number as a link and the verdict: "checking" (it shows its first reason: "The PR review has not run yet", or "CI is running"), "passes" (ready to merge) or "has issues" (the first reason) | Open the work order page. Merge the PR, add a note, or close it (see "Merge, add a note or close") |
 | merged | The PR is merged, from the work order page or on GitHub. The run records who merged it and when. The ticket is closed and the run folder is gone | Nothing. If the page says "The ticket was not closed", close it by hand |
@@ -2238,7 +2245,16 @@ You merge it, or you send it back to the agent: see "Merge, add a note or close"
   dispute_rejected, each proof
   scenario of the work order has its test file at the head, and the PR can merge. Else "has issues", with each reason. A failed PR review gives "has issues" once CI ends, with
   "The PR review failed: <reason>" first. For
-  example: "CI failed on the head: test", or "1 Important finding is not closed".
+  example: "CI failed on the head: test", or "1 Important finding is not closed". A finding against a
+  promoted decision has its own reason: "The change does not obey 1 decision".
+- **A decision changes while the PR is open.** The next poll sees it. You discard the decision, or it
+  does not apply to the work order now: the finding is `fixed`. Another change (for example, a new
+  decision replaces it): Meridian checks the PR against the new state one time. When the PR obeys it,
+  the finding is `fixed`. A check that gives no answer is not started again for the same state: ask for
+  it with "check again" (`POST .../decisions/check`). A check that answers `not_checked` for a decision
+  (for example, its quote is not in the file two times) also counts as no answer. The page says why.
+  This is the same for the check of the PR review and of a fix round, when it leaves an open finding with
+  no answer. After a fix round, Meridian runs that check one more time itself.
 - **Red CI.** Each failed job is an Important finding, with the job's link and the last 80
   lines of its log. A failed commit status of another tool is also a finding. When CI is green
   again, the findings are fixed, also the ones that the agent disputed. Example: a job failed
@@ -2278,7 +2294,13 @@ its reason.
   press "Merge" there, you overrule these issues. The findings become "overruled", and the audit
   trail of the page keeps your press with the issues.
 - You can overrule open findings, a missing test and a failed PR review. You cannot overrule red CI or
-  a conflict: "Merge" is off until they are fixed.
+  a conflict: "Merge" is off until they are fixed. You also cannot overrule a change that does not obey
+  a decision: "Merge" is off until each finding against a decision is closed. You close one in one of
+  three ways: send it back to the agent (it may not dispute it again), change the decision, or defer it
+  with a reason of at most 1000 characters. A deferral is for this one difference. Later reviews of the
+  repo do not report it, until you close the deferral. The next check after that reports it as a new
+  finding, also in the same run. While the agent still has a round for a finding, you cannot send it
+  back or defer it: "The agent works on the findings first."
 - In a repo with no CI, the gate must run on the head first. "Merge" is off until then. A check command
   that failed counts as red CI: you cannot overrule it, and the page shows "Fix the checks" when the
   agent did not fix it. This holds for the repo's check command and for the checks of the plan. When
@@ -2425,16 +2447,19 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
   starts a round and never counts in the verdict. You see it at the merge.
 - **A dispute.** When the agent disputes a lens finding, the same lens answers it, once, at the
   head of the round.
-- **A failed review.** When a lens or the verifier fails, Meridian stores no finding. It writes
+- **A failed review.** When a lens, the check against the decisions or the verifier fails, Meridian
+  stores no lens finding. It writes
   a `failed` event on the head, and the run goes back to `pr_open`. The verdict reason is "The
   PR review failed: <reason>", first in the list. Meridian tries the review again only on a new
-  head. While CI runs, the verdict is still `checking`. After CI, it is `has_issues`, and a fix
+  head. When the check against the decisions failed, or a lens failed before it ended, "check again"
+  runs that check on the same head; the lenses do not run again. While CI runs, the verdict is still `checking`. After CI, it is `has_issues`, and a fix
   round for red CI can still start. A new head can come from your push or from a fix round.
 - **Your pushes.** Your pushes do not start a new review. The review runs once for each PR. Each
   fix round checks the open lens findings in its own re-review, and marks an addressed finding
   `fixed`. It does not check Pre-existing findings.
-- **Restart.** A `pr_review` or `pr_brief` run goes back to `pr_open` when `meridian serve` starts. It has no
-  `failed` event, so the review (or, for `pr_brief`, the brief) runs again on the same head.
+- **Restart.** A `pr_review`, `pr_decisions` or `pr_brief` run goes back to `pr_open` when `meridian serve`
+  starts. It has no `failed` event, so the review (or the decision check, or the brief) runs again on the
+  same head.
 - **A PR from before this change.** A `pr_open` run that has no review gets one on its head.
 - **The review brief.** A failed brief is not tried again on that head. A new head gets a new brief.
   At the first `meridian serve` start after the brief change, each `pr_open` run with a `passes` or

@@ -823,10 +823,39 @@ class DiscardIn(BaseModel):
     reason: str
 
 
+class DeferralOut(BaseModel):
+    """A difference from a decision that a person permits, until it is closed."""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    module: ScopeEntryOut | None  # of the work order; null when none resolves
+    path: str
+    line: int
+    difference: str
+    reason: str
+    tdd_id: UUID  # with `work_order`: the page of the work order whose review found it
+    work_order: str
+    title: str
+    deferred_at: datetime
+
+
 class ScopeIn(BaseModel):
     systems: list[UUID] = []
     modules: list[UUID] = []
     domain: str | None = None  # None keeps the decision's domain
+
+
+class RevisionIn(BaseModel):
+    """A new decision about one in force; the default takes the old one out of force."""
+
+    outcome: str
+    scenario: str
+    reasoning: str
+    relation: Literal["replaces", "partially_replaces", "supplements"] = "replaces"
+    part: str | None = None  # of a partial replacement
+    systems: list[UUID] = []
+    modules: list[UUID] = []
+    domain: str
 
 
 # -- systems (MERIDIAN-139): the service's views, mapped; the texts come from the service
@@ -1117,6 +1146,7 @@ class DevelopmentRunOut(BaseModel):
             "pr_open",
             "pr_review",
             "pr_brief",
+            "pr_decisions",
             "stopped",
             "failed",
             "interrupted",
@@ -1183,7 +1213,14 @@ class WorkFindingOut(BaseModel):
     severity: Literal["important", "nit", "pre_existing"]
     source: str
     state: Literal[
-        "open", "fixed", "disputed", "dispute_accepted", "dispute_rejected", "overruled", "dropped"
+        "open",
+        "fixed",
+        "disputed",
+        "dispute_accepted",
+        "dispute_rejected",
+        "overruled",
+        "dropped",
+        "deferred",
     ]
     path: str | None
     line: int | None
@@ -1231,6 +1268,40 @@ class ActionsOut(BaseModel):
     retry: str | None  # the label of the button that asks for one more round
 
 
+class DecisionResultOut(BaseModel):
+    decision_id: UUID
+    outcome: str
+    applies: list[ScopeEntryOut]
+    result: Literal["obeyed", "not_obeyed", "deferred", "not_checked"]
+
+
+class DecisionFindingOut(BaseModel):
+    """A finding against a decision that is not closed."""
+
+    id: UUID
+    decision_id: UUID
+    outcome: str
+    applies: list[ScopeEntryOut]
+    path: str | None
+    line: int | None
+    scenario: str
+    dispute: str | None
+    answer: str | None  # the reviewer's, to the dispute
+    waits: bool  # for the person; else the agent acts first
+
+
+class DecisionsOut(BaseModel):
+    """The section "Decisions": the change against the promoted decisions."""
+
+    checked: int
+    results: list[DecisionResultOut]  # of the decisions that the change touches
+    findings: list[DecisionFindingOut]
+    others: int  # checked, and not touched by the change
+    failed: str | None  # why the last check on the head gave no answer: "Check again" is offered
+    acts: ButtonOut  # send back and defer
+    check_again: ButtonOut
+
+
 class WorkOrderOut(BaseModel):
     """One run of a work order: the work order page's read."""
 
@@ -1240,7 +1311,7 @@ class WorkOrderOut(BaseModel):
     title: str
     state: Literal[
         "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open", "pr_review",
-        "pr_brief", "stopped", "failed", "interrupted", "merged", "closed",
+        "pr_brief", "pr_decisions", "stopped", "failed", "interrupted", "merged", "closed",
     ]  # fmt: skip
     tag: TagOut
     repo: str
@@ -1273,6 +1344,7 @@ class WorkOrderOut(BaseModel):
     ticket_number: str | None  # as the tracker shows it: "#42", "BILL-7"
     ticket_url: str | None
     ticket_error: str | None  # of the end of the run: the ticket was not updated
+    decisions: DecisionsOut | None  # null: no check ran; its findings are not in `findings`
     changed: int | None  # the plan's latest ratified revision, when the work order differs there
 
 
@@ -1286,6 +1358,10 @@ class NoteIn(BaseModel):
 
 
 class CloseIn(BaseModel):
+    reason: str
+
+
+class DeferIn(BaseModel):
     reason: str
 
 

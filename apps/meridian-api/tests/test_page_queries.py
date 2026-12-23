@@ -31,6 +31,8 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.deferrals import Deferrals
+from meridian.application.decisions.links import DecisionLinks
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
@@ -38,7 +40,8 @@ from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
-from meridian.application.development.ports import NewFinding
+from meridian.application.development.decisionview import DecisionSection
+from meridian.application.development.ports import NewEvent, NewFinding
 from meridian.application.domains.service import DomainsService
 from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, decision_id
@@ -86,6 +89,7 @@ PAGES = {
     "/decisions/unpinned": ["/decisions/unpinned"],
     "/decisions/{decision_id}": ["/decisions/{decision}"],
     "/decisions/{decision_id}/targets": ["/decisions/{decision}/targets"],
+    "/decisions/{decision_id}/deferrals": ["/decisions/{decision}/deferrals"],
 }
 
 type Query = tuple[str, str]
@@ -125,6 +129,9 @@ def app_deps(
     scopes = DocumentScopes(DocumentReads(meridian_store), systems)
     catalog = ScopeCatalog(systems)
     awaiting = AwaitingDesign(DocumentReads(meridian_store), binnacle, meridian_store)
+    links, promoted = DecisionLinks(binnacle), PromotedDecisions(binnacle, catalog)
+    assert dev_deps.development is not None  # as `serve` builds it
+    dev_deps.development._section = DecisionSection(links, promoted)
     return replace(
         dev_deps,
         systems=systems,
@@ -136,7 +143,8 @@ def app_deps(
         ),
         promoter=Promoter(binnacle, domains, catalog, awaiting),
         catalog=catalog,
-        promoted=PromotedDecisions(binnacle, catalog),
+        promoted=promoted,
+        deferrals=Deferrals(meridian_store, links),
         pages=DecisionPages(binnacle, catalog),
         pin_pass=PinPass(
             UnpinnedDecisions(binnacle, meridian_store, domains, catalog),
@@ -193,6 +201,17 @@ async def a_project(
         items=[item],
         drafts=[Draft("OPT-1", "s", "o", "r", (), "c", "architecture")],
     )
+    decision = str(decision_id(run.tdd_id, item))
+    checked = {"decision_id": decision, "result": "obeyed", "path": None, "line": None, "note": "n"}
+    await store.add_event(
+        run.id,
+        NewEvent(
+            "agent:x",
+            "decision_check",
+            None,
+            {"full": True, "results": [checked], "unanswered": {}},
+        ),
+    )
     frd = (await detail(client, tdd))["parent_id"]
     parts = (await client.get(f"/documents/{tdd}/components")).json()["components"]
     return {
@@ -204,7 +223,7 @@ async def a_project(
         "plan1": parts[0]["plan_id"],
         "plan2": parts[1]["plan_id"],
         "work_order": run.work_order,
-        "decision": str(decision_id(run.tdd_id, item)),
+        "decision": decision,
         "system": system,
         "repo": str(repo.id),
         "scanned": shown["documents"][0]["id"],

@@ -13,6 +13,7 @@ from uuid import UUID
 
 from meridian.application.development.coding import FixOutcome
 from meridian.application.development.ports import (
+    DECISION,
     PROOF_COMMAND,
     RED_PROOF,
     DevelopmentStore,
@@ -319,8 +320,8 @@ async def record_answers(
     head: str, *, actor: str, round: int, clean: Callable[[str], str],
     answer: Callable[[FindingRow, str], Awaitable[tuple[bool, str, str]]] | None,
 ) -> set[UUID]:  # fmt: skip
-    """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding, or of a red
-    proof finding, gets `answer` (accepted, reason, the reviewer's actor); a dispute of another
+    """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding, of a red proof
+    finding or of a decision finding gets `answer` (accepted, reason, the reviewer's actor); a dispute of another
     finding of code or of an owner's note, or any dispute with no `answer`, goes to the owner
     (`disputed`). Returns the fixed ids."""
     rows, fixed = {f.id: f for f in todo}, set[UUID]()
@@ -334,7 +335,7 @@ async def record_answers(
             await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
             continue
         await store.add_event(run_id, NewEvent(actor, "dispute", head, detail | {"evidence": text}))
-        answered = f.source in ("reviewer", RED_PROOF) or f.source.startswith("reviewer:")
+        answered = f.source in ("reviewer", RED_PROOF, DECISION) or f.source.startswith("reviewer:")
         if not answered or answer is None:
             await store.set_finding(fid, "disputed", dispute=text)
             continue

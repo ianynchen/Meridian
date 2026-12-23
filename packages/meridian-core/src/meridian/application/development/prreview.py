@@ -1,7 +1,8 @@
-"""The PR review (MERIDIAN-174, "One review"): the lenses at the same time, the code check of
-their findings, the verifier, and the store. Its parts with no side effects come first: which
-lenses run, where the diff changed, what the verifier's result does to the findings, the PR text
-for a prompt. Each end, also a failure, puts the run back in `pr_open`."""
+"""The PR review (MERIDIAN-174, "One review"): the lenses and the check against the decisions at
+the same time, the code check of the lens findings, the verifier, and the store. Its parts with no
+side effects come first: which lenses run, where the diff changed, what the verifier's result does
+to the findings, the PR text for a prompt. Each end, also a failure, puts the run back in
+`pr_open`."""
 
 import asyncio
 import json
@@ -13,13 +14,13 @@ from dataclasses import replace
 from typing import get_args
 
 from meridian.application.development.coding import CodingRun, Job, first_line
+from meridian.application.development.decisionstep import NO_ANSWER, DecisionStep
 from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
     lines_at,
     take_proof,
 )
-from meridian.application.development.loop import make_reviewer
 from meridian.application.development.ports import (
     CodeHost,
     DevelopmentDocuments,
@@ -37,9 +38,10 @@ from meridian.application.development.review import (
     LENSES,
     LensReview,
     Reviewer,
-    ReviewFailed,
     VerifyEntry,
 )
+from meridian.application.development.reviewers import make_reviewer
+from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.verdict import MARK
 from meridian.application.ports import RepoRow
 from meridian.domain.docmodel import Declaration
@@ -251,6 +253,8 @@ class PrReview(PrStep):
         a step of the review, whose failure ends it as any other."""
         super().__init__(store, documents, declaration, run, repo, job)
         self._host_of = host
+        if job.links is not None and run.decisions_sha != run.head_sha:
+            self._more = {"decisions": True}  # until the full check ends: no answer on this head
 
     async def _run_step(self) -> None:
         run, ws, head = self._run, self._ws, self._head
@@ -284,9 +288,26 @@ class PrReview(PrStep):
             except ReviewFailed as error:
                 raise Stop(f"The {name} lens gave no answer: {first_line(error)}") from error
 
+        async def decisions() -> None:
+            """The check stores its own findings: the verifier does not judge them."""
+            step = DecisionStep(
+                self._store, self._job, run, repo, brief=brief.text, instructions=instructions
+            )
+            try:
+                await step.full(package, head, round=0, stage="pr")
+            except ReviewFailed as error:
+                raise Stop(f"{NO_ANSWER}: {first_line(error)}") from error
+            self._more = {}
+
+        ends: dict[str, object] = {"pr_review_sha": head, "decisions_sha": head}
+        checks = run.decisions_sha != head  # else the loop before the PR checked this head
+        if checks:
+            ends["check_asked"] = False  # the full check answers it
         try:
-            async with asyncio.TaskGroup() as group:  # a failure cancels the other lenses
+            async with asyncio.TaskGroup() as group:  # a failure cancels the others
                 tasks = [group.create_task(lens(n)) for n in names]
+                if checks:
+                    group.create_task(decisions())
         except ExceptionGroup as failed:
             raise failed.exceptions[0] from None
         reviews = [t.result() for t in tasks]
@@ -329,4 +350,4 @@ class PrReview(PrStep):
             "dropped_by_verifier": len(verified), "duplicates": len(dups),
             **{s: severities[s] for s in get_args(Severity)},
         }  # fmt: skip
-        await self._end(NewEvent("meridian", "review", head, detail), pr_review_sha=head)
+        await self._end(NewEvent("meridian", "review", head, detail), **ends)

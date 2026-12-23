@@ -40,13 +40,16 @@ from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.for_run import RunDecisions
+from meridian.application.decisions.links import DecisionLinks
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
@@ -198,6 +201,7 @@ async def prepare(
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
     decisions = RunDecisions(scopes, awaiting, systems, sweep)
+    links = DecisionLinks(binnacle)
     unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
     pin_pass = PinPass(unpinned, None, store, domains, catalog)
     runner, close = build_runner(
@@ -229,9 +233,12 @@ async def prepare(
     # LIFO: the pin pass is cancelled first; its batch uses the engine that closes after the runs.
     stack.push_async_callback(pin_pass.aclose)
 
+    deferrals = Deferrals(store, links)
+    promoted = PromotedDecisions(binnacle, catalog)
     development, use_development = _development(
-        config, store, service, tickets, declaration, make_engine, stack, decisions
-    )
+        config, store, service, tickets, declaration, make_engine, stack, decisions,
+        links, deferrals, promoted,
+    )  # fmt: skip
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(
@@ -270,11 +277,13 @@ async def prepare(
         waiting=WaitingDecisions(binnacle, sweep, store, domains, scopes, catalog, awaiting),
         promoter=Promoter(binnacle, domains, catalog, awaiting),
         catalog=catalog,
-        promoted=PromotedDecisions(binnacle, catalog),
+        promoted=promoted,
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
+        reviser=DecisionReviser(binnacle, catalog),
         discarder=Discarder(binnacle),
         pin_pass=pin_pass,
+        deferrals=deferrals,
     )
 
 
@@ -287,6 +296,9 @@ def _development(
     make_engine: MakeEngine,
     stack: AsyncExitStack,
     decisions: RunDecisions,
+    links: DecisionLinks,
+    deferrals: Deferrals,
+    promoted: PromotedDecisions,
 ) -> tuple[DevelopmentService, Callable[[MeridianConfig], None]]:
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
@@ -299,7 +311,7 @@ def _development(
     development = DevelopmentService(
         store, service, tickets, declaration, current, config.development,
         config.limits, hosts=code_hosts(config.trackers, client), portal_origin=config.portal_origin,
-        decisions=decisions,
+        decisions=decisions, links=links, deferrals=deferrals, promoted=promoted,
     )  # fmt: skip
 
     async def close(engine: ClosableEngine) -> None:

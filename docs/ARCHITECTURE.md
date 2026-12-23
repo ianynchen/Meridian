@@ -738,6 +738,41 @@ The parts of a run. Each part has one input and one output:
    pull request. `loop.py`: the order of them. A `coded` run takes a slot as `review`. The loop
    goes from `review` to `fixing` and back while an Important finding is open, also one that
    the gate found. Then it goes to `gate` and `pr_open`. A failure ends in `failed`.
+   **The check against the decisions** (MERIDIAN-223). `decisionstep.py` (`DecisionStep`) is the one way
+   to run it: it gathers the decisions with their links, the earlier findings and the open deferrals,
+   asks `DecisionCheck` and gives the answer to `DecisionFindings`. The full check (all decisions of
+   the work order) goes at the same time as the first review, and alone after "Start again" on a new
+   head; `dev_run.decisions_sha` is its head. After a fix round that answered `fixed` for a finding of
+   source `decision`, only the decisions of those findings, and those that links join to them, are
+   checked. With no decision no session starts; a full check then writes its `decision_check` event
+   with zero results (actor `meridian`). With no Binnacle there is no event.
+   After the PR, the same step runs at three places. The PR review runs the full check with its lenses
+   when its head is not `decisions_sha`. A fix round checks the decision findings that it answered
+   `fixed`, on the whole change. `prdecisions.py` (`PrDecisions`, run state `pr_decisions`) checks the
+   unsettled decision findings after a decision changed. `decisionchanges.py` (`DecisionChanges`, no
+   agent and no write) finds the changes: each poll, before the verdict, compares the state of each
+   decision now with `detail.seen` and `detail.tried` of its finding. A decision that is discarded, or
+   that does not apply to the work order now: the finding is `fixed` with no session (also at "Start
+   again", before the first fix round). Another change: `ask_decision_check` stores `detail.tried` and
+   sets `check_asked`, so a check that failed does not start again for the same state.
+   A check that gives no answer writes a `failed` event with `detail.decisions` on the head, also when it
+   is the full check of the PR review, or when a lens of that review fails before the full check ends.
+   So does a `pr_decisions` check that answers `not_checked` for a
+   decision or gives no verdict on an unsettled finding: its `decision_check` event stays before the
+   `failed` one. In the PR review and in a fix round, the `decision_check` event alone says it:
+   `detail.unanswered` has each unsettled finding with no answer, and the reason. After the push of such a
+   round `check_asked` is set, one time for each push, so a check comes before the next round.
+   `failed_check` reads the events. The owner can then ask for it again (`check_again`): `PrDecisions`
+   checks the unsettled findings, or all decisions when the PR review ended with no full check on the
+   head (`full_left`). `look_soon` makes the next poll come at once; the API calls it after a decision
+   was changed, so `application/decisions` knows no work order.
+   A check knows a `deferred` finding by its open deferral only (`DecisionFindings.earlier` leaves it
+   out). After a person closed the deferral, the next check reports the difference as a new finding.
+   **The section "Decisions" of the page** (`decisionview.py`, no write). The last full check with the
+   later partial ones over it, and what happened to the findings since: a deferred one shows `deferred`,
+   a sent-back one `not_obeyed`. Null (no section) means that no check ran; a check of zero decisions gives
+   `checked: 0`, and the page says that no decision applies. A decision finding is only here, not in the
+   findings of the page.
    **The commands of a reviewer** (MERIDIAN-170). `sandbox.py` runs one command in the clone under `srt`:
    `shell` is the one way for the gate, the red proof and a reviewer. It waits for the command, not for
    its output (files in place of pipes), then kills the process group: a background child holds neither a
@@ -746,7 +781,7 @@ The parts of a run. Each part has one input and one output:
    time limits. A refused path, a file that cannot be written or a NUL in a file gives the reviewer a
    text, and the run takes no number. `Runs.check` compares the `proof` of a finding (run, line, expected)
    with the output that the reviewer saw, and gives `proof` or `proof_refused` for the `detail` of the
-   finding. `Reviewer._ask` closes the runs before the session ends: no command runs after it, and the
+   finding. `ReviewSessions` (`reviewsession.py`) closes the runs before the session ends: no command runs after it, and the
    clone is at its head. Each session gets the tool except the one of the review brief.
    `Workspaces.scratch` lends the clone to one command: it waits for its turn, puts the clone at the head,
    writes the new files, and at the end puts the clone back and removes the files. The sandbox profile of
@@ -767,7 +802,8 @@ The parts of a run. Each part has one input and one output:
    `FixOutcome.proof` holds its entries, and `merge_proof` replaces the entries of the scenarios
    that changed in `run.report`. After the PR, `prfix.py` stores them only when the round's commits
    are in the PR.
-   One exception to "no reviewer answers a finding that code raised": `record_answers` gives a
+   One exception to "no reviewer answers a finding that code raised" (a finding of source `decision`
+   also goes to `Reviewer.answer`, prompt `dispute-decision.md`): `record_answers` gives a
    dispute of `gate:red-proof` to `Reviewer.answer` (prompt `dispute-red-proof.md`, with the brief
    and the package of the run's own change). Accepted is `dispute_accepted`, rejected is
    `dispute_rejected`; `sync_findings` raises neither again, and closes a rejected one that the
@@ -780,7 +816,7 @@ The parts of a run. Each part has one input and one output:
    order: the PR's state (a merged or closed PR goes to the end step, see 10), a
    head pushed from outside (recorded and followed in the clone), the merge of the base when
    the PR is `behind` or `dirty` (pushed, never forced; a conflict is a finding), CI (a finding
-   for each failed job, with its log tail), then the verdict. A PR that cannot merge does not wait
+   for each failed job, with its log tail), the decisions that changed (see 6), then the verdict. A PR that cannot merge does not wait
    for CI: GitHub runs no `pull_request` workflow during a conflict (MERIDIAN-182). The verdict
    goes to GitHub first (the status `meridian/review` and one comment that Meridian edits), then to the run in one
    transaction; nothing is written when it did not change. The service's poll runs one
@@ -801,21 +837,22 @@ The parts of a run. Each part has one input and one output:
    rounds after the PR (`rounds_post`). Migration 0042 adds `rounds_post` and `tier_pr` to
    `dev_run`. `take_waiting` takes, in this order, a due `pr_open` run (verdict `has_issues`
    on its head, an open Important finding of stage `pr`, under the cap or `asked`,
-   see 10), then `coded`, then `waiting` (MERIDIAN-174 puts the PR review first; see 9); a no-CI head with no gate gets a gate-only pass. The functions that the loop
+   see 10), then `coded`, then `waiting` (the PR review and the decision check come first; see 9); a no-CI head with no gate gets a gate-only pass. The functions that the loop
    before the PR and this loop share are in `findings.py`: `sync_findings`,
    `record_answers`, `weakened_findings`, `check_quotes`, `lines_at`, `merge_same` and
-   `add_reviewer_findings`. The reviewer set-up (`make_reviewer`) is in `loop.py`. At a restart a `fixing` run with a PR goes
+   `add_reviewer_findings`. The set-up of a reviewer and of the decision check (`make_judge`) is in `reviewers.py`. At a restart a `fixing` run with a PR goes
    back to `pr_open`; "Start again" is refused for a run with a PR.
 9. **The PR review** (MERIDIAN-174). `prreview.py` (`PrReview`) is one review of the PR head, in
    the style of `PrFixLoop`: code picks the lenses (`pick_lenses`), the lenses run at the same
    time under one slot, code checks each finding (path, line, quote; `outside_hunks`), one
    verifier session keeps or drops each finding and groups duplicates (`apply_verify` drops a proven one
    only with a `proof_wrong`, and the kept one of a group takes the proof of another), and the findings are
-   stored with the source `reviewer:<lens>`, the stage `pr` and the verifier's severity. Any
-   failure of a lens or of the verifier stores nothing and writes a `failed` event
+   stored with the source `reviewer:<lens>`, the stage `pr` and the verifier's severity. The check
+   against the decisions stores its own findings, and the verifier does not judge them. Any
+   failure of a lens, of that check or of the verifier stores no lens finding and writes a `failed` event
    (`{"pr_review": true, "reason": ...}`) on the head. `take_waiting` takes, in this order: a
    `pr_open` run with `pr_review_sha IS NULL` and no failed review on its head (`pr_review`),
-   a due fix round or gate-only pass (`fixing`), `coded` (`review`), `waiting` (`coding`). A
+   one with `check_asked` (`pr_decisions`), a due fix round or gate-only pass (`fixing`), `coded` (`review`), `waiting` (`coding`). A
    restart moves a `pr_review` run to `pr_open`. `decide` takes `reviewed` and `review_failed`:
    the review rules come before the CI wait, so a run that is not reviewed is `checking` with
    the reason "The PR review has not run yet", and a failed review is the first reason (a
@@ -842,7 +879,8 @@ The parts of a run. Each part has one input and one output:
     - **The buttons** (`actions.py`, pure code). `actions(run, fix_due, has_ci)` says which of
       "Merge", "Add a note", "Close the PR" and the retry button are on, and why one is off. The page
       shows its answer and the presses refuse with it, so the rule has one copy. The owner can overrule
-      the verdict reasons of the kinds `findings`, `tests` and `review`, never `ci` or `mergeable`. In a
+      the verdict reasons of the kinds `findings`, `tests` and `review`, never `ci`, `mergeable` or
+      `decisions` (the unsettled decision findings, which are not in `findings`). In a
       repo with no CI, a counted `gate:check` finding is a `ci` reason (`decide`).
     - **The presses** (`service.py`). `merge` runs one full poll of the PR, refuses a head that is not
       the one of the page, calls `PUT …/merge` with that `sha` and `squash`, then writes the `merge`
@@ -851,11 +889,18 @@ The parts of a run. Each part has one input and one output:
       the end step; it reads the PR after a failed close in the same way. `add_note` adds an Important
       finding with the source `owner`. `retry` opens the counted `conflict` and `ci` findings again, and
       in a repo with no CI the `gate:*` ones; a `pre_pr` one moves to the stage `pr`.
-    - **`asked`** (migration 0045, a column of `dev_run`). A note and a retry set it. An asked run with
+    - **The presses on a decision finding** (MERIDIAN-223). `check_act` says when "Check again" is on: the PR
+      is open, and no round and no check is due. "Send back" and "Defer" also need a finding that waits
+      for the owner (`waits`; `decision_acts` for the page). An open finding under the cap does not wait,
+      also while CI runs and no round is due yet: the agent acts first. `send_back` opens the finding again with
+      `detail.refused`, so the agent may not dispute it, and asks for a round. `defer` settles it and
+      stores the deferral in one transaction. After each of the two, one poll of the PR runs.
+      `check_again` asks for a check after a failed one on the head.
+    - **`asked`** (migration 0045, a column of `dev_run`). A note, a retry and a "send back" set it. An asked run with
       `has_issues` on its head is due for a fix round also past the cap. `take_waiting` clears it when
       it takes the run for `fixing`, so one ask gives one round. A round past the cap that a rejected push
       or a restart ended is `asked` again; so is the last round under the cap when it had an owner's
-      note.
+      note or a sent-back finding.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).
@@ -871,6 +916,12 @@ The routes (`meridian.adapters.api.development`) are transport only. A refusal i
 | `POST /documents/{id}/development/work/{work_order}/note` | add the owner's note and ask for a round |
 | `POST /documents/{id}/development/work/{work_order}/retry` | ask for one more round for a conflict or red checks |
 | `POST /documents/{id}/development/work/{work_order}/close` | close the PR with a reason |
+| `POST /documents/{id}/development/work/{work_order}/decisions/{finding_id}/send-back` | refuse the exception: one more round for the finding |
+| `POST /documents/{id}/development/work/{work_order}/decisions/{finding_id}/defer` | permit this one difference, with a reason |
+| `POST /documents/{id}/development/work/{work_order}/decisions/check` | check again after a check that failed |
+
+The deferrals are on the routes of the decisions: `GET /decisions/{id}/deferrals` (the open ones, also
+of the decisions that it replaced) and `POST /deferrals/{id}/close`.
 
 The route `POST /documents/{id}/queue/tier` answers 409 "The run has started" for a work order
 that has a run that is not `merged` or `closed`. Meridian reads `[development]` of

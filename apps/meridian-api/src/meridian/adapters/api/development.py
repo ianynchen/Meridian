@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 from meridian.adapters.api.schemas import (
     AgainIn,
     CloseIn,
+    DeferIn,
     DevelopmentOut,
     ErrorOut,
     MergeIn,
@@ -76,6 +77,32 @@ def development_router(development: DevelopmentService | None, actor: Actor) -> 
     @router.post("/work/{work_order}/close", summary="Close the PR without a merge")
     async def close_pr(document_id: UUID, work_order: str, body: CloseIn) -> WorkOrderOut:
         await need().close_pr(document_id, work_order, body.reason, actor)
+        return await page(document_id, work_order)
+
+    @router.post(
+        "/work/{work_order}/decisions/check",
+        summary="Check against the decisions again, after a check that failed",
+    )
+    async def check_again(document_id: UUID, work_order: str) -> WorkOrderOut:
+        await need().check_again(document_id, work_order, actor)
+        return await page(document_id, work_order)
+
+    @router.post(
+        "/work/{work_order}/decisions/{finding_id}/send-back",
+        summary="Refuse the exception: the agent fixes the code",
+    )
+    async def send_back(document_id: UUID, work_order: str, finding_id: UUID) -> WorkOrderOut:
+        await need().send_back(document_id, work_order, finding_id, actor)
+        return await page(document_id, work_order)
+
+    @router.post(
+        "/work/{work_order}/decisions/{finding_id}/defer",
+        summary="Permit this one difference from a decision, with a reason",
+    )
+    async def defer(
+        document_id: UUID, work_order: str, finding_id: UUID, body: DeferIn
+    ) -> WorkOrderOut:
+        await need().defer(document_id, work_order, finding_id, body.reason, actor)
         return await page(document_id, work_order)
 
     @router.post("/start", summary="Start a wave")

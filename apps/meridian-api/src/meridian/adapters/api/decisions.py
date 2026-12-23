@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 
 from meridian.adapters.api.schemas import (
     DecisionPageOut,
+    DeferralOut,
     DiscardIn,
     ErrorOut,
     OptionOut,
@@ -21,6 +22,7 @@ from meridian.adapters.api.schemas import (
     PromotedRowOut,
     PromotionIn,
     RelationTargetOut,
+    RevisionIn,
     ScopeEntryOut,
     ScopeIn,
     UnpinnedOut,
@@ -28,14 +30,23 @@ from meridian.adapters.api.schemas import (
     WaitingOut,
 )
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
-from meridian.application.decisions.model import BadPromotion, NotInForce, Promotion
+from meridian.application.decisions.model import (
+    AlreadyRecorded,
+    BadPromotion,
+    NotInForce,
+    Promotion,
+    Revision,
+)
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.waiting import WaitingDecisions
+from meridian.application.development.service import DevelopmentService
 from meridian.application.sweep import DomainOpen
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
@@ -55,15 +66,23 @@ def decisions_router(
     promoted: PromotedDecisions | None,
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
+    reviser: DecisionReviser | None,
     discarder: Discarder | None,
     pin_pass: PinPass | None,
+    deferrals: Deferrals | None,
+    development: DevelopmentService | None,
 ) -> APIRouter:
+    """`development`: the check of the open PRs, which looks soon after a decision was changed."""
     router = APIRouter(tags=["decisions"], responses=_ERRORS)
 
     def need[T](service: T | None) -> T:
         if service is None:  # only the OpenAPI dump builds the app without it
             raise HTTPException(503, "Decisions are not set up")
         return service
+
+    def changed() -> None:
+        if development is not None:
+            development.look_soon()
 
     # The fixed paths come first: `/decisions/{decision_id}/...` never matches them.
     @router.get("/decisions/waiting", summary="The decisions that wait for a person")
@@ -122,6 +141,33 @@ def decisions_router(
             ) from e
         except BadPromotion as e:
             raise HTTPException(422, str(e)) from e
+        changed()
+        return PromotedOut(decision_id=made)
+
+    @router.post(
+        "/decisions/{decision_id}/revision",
+        summary="Record a new decision that replaces, partly replaces or supplements this one",
+    )
+    async def revise(decision_id: UUID, body: RevisionIn) -> PromotedOut:
+        revision = Revision(
+            outcome=body.outcome,
+            scenario=body.scenario,
+            reasoning=body.reasoning,
+            relation=body.relation,
+            part=body.part,
+            systems=tuple(body.systems),
+            modules=tuple(body.modules),
+            domain=body.domain,
+        )
+        try:
+            made = await need(reviser).revise(decision_id, revision, operator)
+        except NotInForce as e:
+            raise HTTPException(409, "Only a promoted decision in force can be changed.") from e
+        except AlreadyRecorded as e:
+            raise HTTPException(409, "This decision is recorded already.") from e
+        except BadPromotion as e:
+            raise HTTPException(422, str(e)) from e
+        changed()
         return PromotedOut(decision_id=made)
 
     @router.post(
@@ -136,6 +182,29 @@ def decisions_router(
             raise HTTPException(409, "Only a promoted decision in force can be discarded.") from e
         except BadPromotion as e:
             raise HTTPException(422, str(e)) from e
+        changed()
+
+    @router.get(
+        "/decisions/{decision_id}/deferrals",
+        summary="The open deferrals of a decision and of those it replaced, newest first",
+    )
+    async def list_deferrals(decision_id: UUID) -> list[DeferralOut]:
+        rows = await need(deferrals).of_decision(decision_id)
+        modules = await need(catalog).entries(r.module_id for r in rows if r.module_id)
+        return [
+            DeferralOut.model_validate(
+                {**vars(r), "module": modules.get(r.module_id) if r.module_id else None}
+            )
+            for r in rows
+        ]
+
+    @router.post(
+        "/deferrals/{deferral_id}/close",
+        status_code=204,
+        summary="End a deferral: the next check that touches the code reports it",
+    )
+    async def close_deferral(deferral_id: UUID) -> None:
+        await need(deferrals).close(deferral_id)
 
     @router.get(
         "/decisions/{decision_id}/targets",
@@ -165,6 +234,7 @@ def decisions_router(
             raise domain_first(e) from e
         except (BadPromotion, UnknownDomain) as e:
             raise HTTPException(422, str(e)) from e
+        changed()  # it can replace a decision, or supplement one
         return PromotedOut(decision_id=made)
 
     return router

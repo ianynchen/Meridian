@@ -490,10 +490,13 @@ def decisions_apply_part(lines: str) -> str:
     )
 
 
-def decisions_code_rule() -> str:
-    """The rule that ends the part "Decisions in force" of a coding brief: obey each decision, or
-    stop with a design gap."""
-    return _text("decisions-code.md")
+def decisions_code_rule(exceptions: str) -> str:
+    """The rule of the part "Decisions in force" of a coding brief: obey each decision, or stop
+    with a design gap. `exceptions`: the open deferrals; empty: no part "Known exceptions"."""
+    rule, heading, known = _text("decisions-code.md").partition("### Known exceptions")
+    if not exceptions:
+        return rule.rstrip()
+    return rule + heading + Template(known).substitute(exceptions=exceptions)
 
 
 def review_web_note() -> str:
@@ -827,6 +830,36 @@ def dispute_red_proof_prompt(
     )  # fmt: skip
 
 
+def dispute_decision_prompt(
+    sources: str, brief: str, instructions: str, finding: str, dispute: str
+) -> str:
+    """The prompt of the answer to a dispute of a finding of the decision check."""
+    return Template(_text("dispute-decision.md")).substitute(
+        sources=sources, brief=brief, instructions=instructions, finding=finding, dispute=dispute
+    )
+
+
+def decision_check_system() -> str:
+    """The system prompt of the check of a change against the promoted decisions."""
+    return _text("decision-check-system.md")
+
+
+def decision_check_prompt(
+    sources: str, brief: str, instructions: str, decisions: str, deferrals: str, earlier: str,
+    package: str,
+) -> str:  # fmt: skip
+    """The first prompt of a decision check."""
+    return Template(_text("decision-check.md")).substitute(
+        sources=sources, brief=brief, instructions=instructions, decisions=decisions,
+        deferrals=deferrals, earlier=earlier, package=package,
+    )  # fmt: skip
+
+
+def decision_check_retry_prompt(missing: str) -> str:
+    """The second turn of a decision check: `missing` names what the first answer did not give."""
+    return Template(_text("decision-check-retry.md")).substitute(missing=missing)
+
+
 def pr_review_system() -> str:
     """The system prompt of a lens of the pull request review and of its dispute answer."""
     return _text("pr-review-system.md")
@@ -875,18 +908,22 @@ def review_brief_prompt(
     )  # fmt: skip
 
 
-def code_fix_prompt(round: int, cap: int, findings: str) -> str:
-    """The prompt of a fix turn in the coding session."""
-    return Template(_text("code-fix.md")).substitute(round=round, cap=cap, findings=findings)
+def code_fix_prompt(round: int, cap: int, findings: str, exceptions: str) -> str:
+    """The prompt of a fix turn in the coding session. `exceptions`: the open deferrals."""
+    return Template(_text("code-fix.md")).substitute(
+        round=round, cap=cap, findings=findings, exceptions=exceptions or "None."
+    )
 
 
 def code_fresh_prompt(
-    attempts: int, round: int, cap: int, brief_path: str, report_path: str, base: str, findings: str
-) -> str:
-    """The first prompt of a fresh coding session that fixes the findings."""
+    attempts: int, round: int, cap: int, brief_path: str, report_path: str, base: str,
+    findings: str, exceptions: str,
+) -> str:  # fmt: skip
+    """The first prompt of a fresh coding session that fixes the findings. `exceptions`: the open
+    deferrals."""
     return Template(_text("code-fresh.md")).substitute(
         attempts=attempts, round=round, cap=cap, brief_path=brief_path, report_path=report_path,
-        base=base, findings=findings,
+        base=base, findings=findings, exceptions=exceptions or "None.",
     )  # fmt: skip
 
 

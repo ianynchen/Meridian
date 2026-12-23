@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 (a test names the fixture that it imports)
 
+import asyncio
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -187,3 +188,13 @@ async def test_an_unregistered_domain_is_refused(world: World) -> None:
     with pytest.raises(BadPromotion, match="The domain is not registered."):
         await changer(world).change(old_id, (world.shop.id,), (), operator(), domain="nope")
     assert (await got(world, old_id)).status == "current"
+
+
+async def test_two_fast_changes_give_one_new_decision(world: World) -> None:
+    old_id = await evidenced(world)
+    done = await asyncio.gather(
+        *(changer(world).change(old_id, (world.shop.id,), (), operator()) for _ in range(2)),
+        return_exceptions=True,
+    )
+    assert [type(d) for d in done if isinstance(d, Exception)] == [NotInForce]
+    assert len((await world.store.history(old_id)).successors) == 1

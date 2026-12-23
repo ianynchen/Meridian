@@ -568,6 +568,106 @@ async def test_close_answers_the_closed_run(
     assert await owner_events(dev_deps, run) == [("close", operator().as_str())]
 
 
+# -- the decisions (MERIDIAN-223)
+
+
+async def missed(app: AppDeps, run: DevRunRow) -> tuple[str, str]:
+    """An unsettled finding of a decision, with its check: their ids."""
+    store, decision = app.development._store, str(uuid4())  # type: ignore[union-attr]
+    [f] = await store.add_findings(
+        run.id,
+        [NewFinding("decision", "important", "no retry", path="store.py", line=88, quote="call()",
+                    detail={"decision_id": decision, "decision": "- x", "seen": [decision]})],
+        round=0, sha=HEAD, actor="agent:opus", stage="pr",
+    )  # fmt: skip
+    await store.set_finding(f.id, "dispute_rejected", dispute="one-off", answer="kept")
+    results = [
+        {"decision_id": i, "result": r, "path": None, "line": None, "note": "n"}
+        for i, r in ((decision, "not_obeyed"), (str(uuid4()), "not_touched"))
+    ]
+    detail = {"full": True, "results": results, "unanswered": {}}
+    await store.add_event(run.id, NewEvent("agent:opus", "decision_check", HEAD, detail))
+    return str(f.id), decision
+
+
+async def test_the_read_holds_the_decisions(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, run = await open_pr(client, engine, dev_deps)
+    assert (await client.get(base)).json()["decisions"] is None
+    finding, decision = await missed(dev_deps, run)
+    body = (await client.get(base)).json()
+    assert body["findings"] == []
+    named = {"decision_id": decision, "outcome": decision, "applies": []}  # no Binnacle here
+    assert body["decisions"] == {
+        "checked": 2, "others": 1, "failed": None, "acts": {"on": True, "why": None},
+        "check_again": {"on": True, "why": None},
+        "results": [named | {"result": "not_obeyed"}],
+        "findings": [
+            named | {
+                "id": finding, "path": "store.py", "line": 88, "scenario": "no retry",
+                "dispute": "one-off", "answer": "kept", "waits": True,
+            }
+        ],
+    }  # fmt: skip
+
+
+async def test_send_back_asks_for_a_round(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, run = await open_pr(client, engine, dev_deps)
+    finding, _ = await missed(dev_deps, run)
+    url = f"{base}/decisions/{finding}/send-back"
+    sent = await client.post(url)
+    assert sent.status_code == 200, sent.text
+    shown = sent.json()["decisions"]
+    why = "The agent works on the findings first."
+    assert (shown["findings"][0]["waits"], shown["acts"]) == (False, {"on": False, "why": why})
+    assert await owner_events(dev_deps, run) == [
+        ("finding", "agent:opus"), ("decision_check", "agent:opus"),
+        ("again", operator().as_str()),
+    ]  # fmt: skip
+    again = await client.post(url)
+    assert again.status_code == 409 and again.json()["detail"] == why
+
+
+async def test_defer_settles_the_finding(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, run = await open_pr(client, engine, dev_deps)
+    finding, _ = await missed(dev_deps, run)
+    url = f"{base}/decisions/{finding}/defer"
+    blank = await client.post(url, json={"reason": " "})
+    assert blank.status_code == 400 and blank.json()["detail"] == "Write a text first"
+    assert (await client.post(url, json={})).status_code == 422
+    assert (await client.post(f"{base}/decisions/x/defer", json={"reason": "r"})).status_code == 422
+    done = await client.post(url, json={"reason": "A one-off import."})
+    assert done.status_code == 200, done.text
+    shown = done.json()["decisions"]
+    assert (shown["findings"], shown["results"][0]["result"]) == ([], "deferred")
+    settled = await client.post(url, json={"reason": "A one-off import."})
+    assert settled.status_code == 409
+    assert settled.json()["detail"] == "This finding does not wait now. Read the page again."
+
+
+async def test_check_again_asks_for_a_check(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps, pulls: PullHost
+) -> None:
+    base, run = await open_pr(client, engine, dev_deps)
+    await missed(dev_deps, run)
+    refused = await client.post(f"{base}/decisions/check")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "No check failed on this head."
+    event = NewEvent("meridian", "failed", HEAD, {"decisions": True, "reason": "overloaded"})
+    await dev_deps.development._store.add_event(run.id, event)  # type: ignore[union-attr]
+    assert (await client.get(base)).json()["decisions"]["failed"] == "overloaded"
+    asked = await client.post(f"{base}/decisions/check")
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["decisions"]["acts"] == {
+        "on": False, "why": "Meridian checks the decisions first.",
+    }  # fmt: skip
+
+
 @pytest.mark.parametrize(
     ("press", "body"),
     [
@@ -575,6 +675,9 @@ async def test_close_answers_the_closed_run(
         ("note", {"text": "Use a set."}),
         ("retry", None),
         ("close", {"reason": "Not now."}),
+        ("decisions/check", None),
+        (f"decisions/{ANY_ID}/send-back", None),
+        (f"decisions/{ANY_ID}/defer", {"reason": "Not now."}),
     ],
 )
 async def test_a_press_on_an_unknown_work_order_is_a_404(

@@ -45,6 +45,11 @@ class RunDecisions:
         """The work order of one component of a ratified TDD: the scope of that component."""
         return await self._read(await self._scopes.of_component(tdd_id, component))
 
+    async def module_of(self, tdd_id: UUID, component: str) -> UUID | None:
+        """The registered module of one component of a ratified TDD; None when none resolves."""
+        scope = await self._scopes.of_component(tdd_id, component)
+        return scope.modules[0].id if scope and scope.modules else None
+
     async def _read(self, scope: DocumentScope | None) -> list[Decision]:
         if scope is None:
             return await self._sweep.promoted_for(())

@@ -3,11 +3,13 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from binnacle_core import Actor, Binnacle, Ref, UnknownDomain
+from binnacle_core import Actor, Binnacle
 
 from meridian.application.decisions.catalog import ScopeCatalog
-from meridian.application.decisions.model import BadPromotion, NotInForce
-from meridian.application.subjects import MODULE_KIND, SYSTEM_KIND, is_subject
+from meridian.application.decisions.declared import relation_links, subject_refs
+from meridian.application.decisions.model import BadPromotion
+from meridian.application.decisions.succession import in_force, succeed
+from meridian.application.subjects import is_subject
 from meridian.application.sweep import copy_in
 
 
@@ -26,17 +28,9 @@ class ScopeChanger:
     ) -> UUID:
         """The id of the new long-term decision, which replaces `decision_id`. One
         `record_long_term` call. LookupError, NotInForce, BadPromotion."""
-        found = await self._binnacle.get_many([decision_id])
-        if not found:
-            raise LookupError(f"No decision {decision_id}")
-        old = found[0]
-        if (old.tier, old.status) != ("long_term", "current"):
-            raise NotInForce(decision_id)
+        old = await in_force(self._binnacle, decision_id)
         await self._catalog.require(systems, modules)
-        subjects = [
-            *(Ref(role="subject", kind=SYSTEM_KIND, identifier=str(i)) for i in systems),
-            *(Ref(role="subject", kind=MODULE_KIND, identifier=str(i)) for i in modules),
-        ]
+        subjects = subject_refs(systems, modules)
         target = domain or old.domain
         if target == old.domain and {(r.kind, r.identifier) for r in subjects} == {
             (r.kind, r.identifier) for r in old.refs if is_subject(r)
@@ -44,9 +38,6 @@ class ScopeChanger:
             raise BadPromotion("The decision applies to this now.")
         refs = [*(r for r in old.refs if not is_subject(r)), *subjects]
         new = copy_in(old, target).model_copy(
-            update={"refs": refs, "supersedes": [old.decision_id]}
+            update={"refs": refs, **relation_links("replaces", decision_id, None)}
         )
-        try:
-            return (await self._binnacle.record_long_term(new, actor)).decision_id
-        except UnknownDomain as e:
-            raise BadPromotion("The domain is not registered.") from e
+        return await succeed(self._binnacle, decision_id, new, actor)

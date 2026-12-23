@@ -256,7 +256,10 @@ def test_the_paths(deps: AppDeps) -> None:
         "/decisions/{decision_id}/targets",
         "/decisions/{decision_id}/promotion",
         "/decisions/{decision_id}/scope",
+        "/decisions/{decision_id}/revision",
         "/decisions/{decision_id}/discard",
+        "/decisions/{decision_id}/deferrals",
+        "/deferrals/{deferral_id}/close",
         "/decisions/{decision_id}/decline",
         "/documents/{document_id}/review",
         "/documents/{document_id}/ratify",
@@ -305,6 +308,9 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/development/work/{work_order}/note",
         "/documents/{document_id}/development/work/{work_order}/retry",
         "/documents/{document_id}/development/work/{work_order}/close",
+        "/documents/{document_id}/development/work/{work_order}/decisions/check",
+        "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/send-back",
+        "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/defer",
     }
 
 

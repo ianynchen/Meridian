@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi } from "@/lib/generated/client";
 import { mergeQuestion, press, type WorkOrder } from "@/lib/workOrder";
+import { useNextFocus } from "./useNextFocus";
+import { WordsForm } from "./WordsForm";
 
 type Button = components["schemas"]["ButtonOut"];
 type Answer = Promise<{ data?: WorkOrder; error?: unknown }>;
@@ -30,12 +32,15 @@ const MOVED = "The PR changed after you opened this page. Read it again.";
 /** The owner's presses on the PR (spec "The work order actions"): the Merge button for the page's
  * head, and the rest for under its facts. One panel is open at a time; a read of the page keeps it
  * and its text. `onView` takes the answer of a press, `reread` reads the page after a refusal.
- * `title` takes the focus when the pressed button is gone. */
+ * `title` takes the focus when the pressed button is gone. `locked`: another panel of the page is
+ * open; `onBusy` tells the page that one is open here or a press runs. */
 export function useActions(
   v: WorkOrder,
   tddId: string,
   onView: (v: WorkOrder) => void,
   reread: () => Promise<void>,
+  locked: boolean,
+  onBusy: (busy: boolean) => void,
 ) {
   // the question is about one head: a read with another one closes it
   const [open, setOpen] = useState<{ merge: string | null } | Form | null>(
@@ -48,16 +53,7 @@ export function useActions(
   const merge = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const why = useId();
-
-  // after the render that a press or a closed panel makes, the focus goes to the first of these
-  // that is on the page and on (a timer could run before that render)
-  const next = useRef<(HTMLElement | null)[]>([]);
-  useEffect(() => {
-    next.current
-      .find((e) => e?.isConnected && !e.matches(":disabled"))
-      ?.focus();
-    next.current = [];
-  });
+  const next = useNextFocus();
 
   const { actions } = v;
   const asked = open !== null && typeof open === "object" ? open : null;
@@ -74,7 +70,11 @@ export function useActions(
     next.current = moved ? [title.current] : [merge.current, title.current];
     setOpen(null);
     if (moved) setError(MOVED);
-  }, [stale, moved]);
+  }, [stale, moved, next]);
+
+  const busy = going !== null || open !== null;
+  useEffect(() => onBusy(busy), [busy, onBusy]);
+  const off = busy || locked;
 
   function show(panel: typeof open, from: HTMLButtonElement) {
     opener.current = from;
@@ -138,7 +138,6 @@ export function useActions(
       ),
     );
 
-  const off = going !== null || open !== null;
   const alert = error && <p role="alert">{error}</p>;
   const openerOf = (kind: Form, b: Button | null) =>
     b && (
@@ -284,68 +283,5 @@ function Question({
         </button>
       </div>
     </section>
-  );
-}
-
-/** The owner's words for a note or a close; the box takes the focus. No Escape: it would lose
- * the words. */
-function WordsForm({
-  opener,
-  label,
-  hint,
-  submit,
-  going,
-  text,
-  busy,
-  onText,
-  onSend,
-  onCancel,
-  children,
-}: (typeof FORM)[Form] & {
-  text: string;
-  busy: boolean;
-  onText: (t: string) => void;
-  onSend: (from: HTMLElement) => void;
-  onCancel: () => void;
-  children: React.ReactNode;
-}) {
-  const box = useRef<HTMLTextAreaElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  useEffect(() => box.current?.focus(), []);
-  return (
-    <form
-      className="queue-box"
-      aria-label={opener}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (button.current) onSend(button.current);
-      }}
-    >
-      <label>
-        {label}
-        <textarea
-          ref={box}
-          required
-          rows={4}
-          value={text}
-          readOnly={busy}
-          aria-describedby={id}
-          onChange={(e) => onText(e.target.value)}
-        />
-      </label>
-      <p className="muted" id={id}>
-        {hint}
-      </p>
-      {children}
-      <div className="wo-acts">
-        <button type="submit" ref={button} disabled={busy}>
-          {busy ? going : submit}
-        </button>
-        <button type="button" disabled={busy} onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </form>
   );
 }

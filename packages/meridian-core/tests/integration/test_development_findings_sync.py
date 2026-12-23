@@ -157,6 +157,25 @@ async def test_record_answers_fixed_and_disputed(
     ]  # fmt: skip
 
 
+async def test_the_reviewer_answers_the_dispute_of_a_decision_finding(
+    meridian_store: MeridianStore, run_id: UUID
+) -> None:
+    [f] = await meridian_store.add_findings(
+        run_id, [NewFinding("decision", "important", "no retry")], round=0, sha="h1", actor="a"
+    )
+
+    async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
+        return False, "only a person permits it", "agent:opus"
+
+    outcome = FixOutcome({f.id: ("disputed", "a one-off import")}, None)
+    await record_answers(
+        meridian_store, run_id, outcome, [f], "h2", actor="agent:sonnet", round=1,
+        clean=str.strip, answer=answer,
+    )  # fmt: skip
+    [row] = await rows(meridian_store, run_id)
+    assert (row.state, row.answer) == ("dispute_rejected", "only a person permits it")
+
+
 async def test_record_answers_without_a_reviewer_sends_every_dispute_to_the_owner(
     meridian_store: MeridianStore, run_id: UUID
 ) -> None:
