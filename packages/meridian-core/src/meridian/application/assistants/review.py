@@ -40,6 +40,7 @@ from meridian.application.assistants.passes import (
     _BRIEF_TYPES,
     _Passes,
     _quote_rule,
+    quotes_decision,
 )
 from meridian.application.assistants.prompts import (
     _json,
@@ -455,6 +456,10 @@ class _Review:
     sort_texts: list[str] = field(default_factory=list)
     #: The ancestors' texts: a routed or conflict quote's (§6).
     far_texts: list[str] = field(default_factory=list)
+    #: The folded outcome and scenario of each decision that the first prompt showed: the
+    #: promoted ones, and the provisional ones. A `conflict` may quote them as its second text.
+    promoted_texts: list[str] = field(default_factory=list)
+    provisional_texts: list[str] = field(default_factory=list)
     #: The `evidence-required` gaps that need a claim (§6).
     gaps: dict[str, str] = field(default_factory=dict)
 
@@ -568,16 +573,22 @@ class _QuoteTask(_ReviewTask):
         decl, turn = self.runner._declaration, self.turn
         given_claims = turn.output.get("claims", [])
         assert isinstance(given_claims, list)
+        review = self.review
         checked, found = _quote_rule(  # raised with the other findings: one repair turn
             turn.items,
-            quotable_texts(decl, self.review.content),
-            self.review.far_texts,
+            quotable_texts(decl, review.content),
+            review.far_texts,
             decl.normalization,
             [str(c["quote"]) for c in given_claims if c.get("verdict") == "false"],
+            [*review.promoted_texts, *review.provisional_texts],
         )
         turn.found += found
         turn.output = {**turn.output, "new_items": checked}
-        turn.rate_at = list(range(len(checked)))  # the agent's items (§3.2)
+        turn.rate_at = [  # the agent's items (§3.2), but not a conflict with a promoted decision
+            n
+            for n, item in enumerate(checked)
+            if not quotes_decision(item, review.promoted_texts, decl.normalization)
+        ]
         turn.explain_at = list(turn.rate_at)  # owner items too
 
 
@@ -908,7 +919,9 @@ class _DecisionsPart(_ReviewPart):
         doc_type = runner._declaration.document_type(self._context.view.document.doc_type)
         return (
             await runner._decisions_part(
-                self._context.view.document.id, self._context.view.document.stream
+                self._context.review,
+                self._context.view.document.id,
+                self._context.view.document.stream,
             )
             if is_deciding(doc_type)
             else None
@@ -1005,9 +1018,10 @@ class _ReviewRuns:
         self._decisions = decisions
         self._settings = settings
 
-    async def _decisions_part(self, document_id: UUID, stream: str) -> str:
+    async def _decisions_part(self, review: _Review, document_id: UUID, stream: str) -> str:
         """The `review_decisions_part` of a deciding document's review prompt; only a design
-        has the lines of what the review cannot check (they are about a design)."""
+        has the lines of what the review cannot check (they are about a design). It sets the
+        decision texts of `review`."""
         not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED) if stream == "design" else ""
         if self._sweep is None or self._decisions is None:
             return review_no_binnacle_part(not_checked)
@@ -1017,6 +1031,12 @@ class _ReviewRuns:
         def lines(decisions: list[Decision]) -> str:
             return "\n".join(decision_line(d) for d in decisions)
 
+        rules = self._declaration.normalization
+
+        def texts(decisions: list[Decision]) -> list[str]:
+            return [folded(t, rules) for d in decisions for t in (d.outcome, d.scenario)]
+
+        review.promoted_texts, review.provisional_texts = texts(promoted), texts(provisional)
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 
     async def _markers(

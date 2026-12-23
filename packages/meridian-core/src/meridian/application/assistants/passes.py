@@ -101,14 +101,16 @@ def _quote_rule(
     far: Sequence[str],
     rules: Normalization,
     false_claims: Sequence[str] = (),
+    decisions: Sequence[str] = (),
 ) -> tuple[list[dict[str, object]], list[DocFinding]]:
     """The quote rule of a review (design-review-loop §6) on the model's new `items`: an item
     whose `quote` is not in `texts` (the document; for a routed item, `far` too, the
     ancestors) is set advisory and its note starts with `_QUOTE_NOT_FOUND`. A routed item
     (`parent_item`) gets a repair finding `review-quote-missing` instead, so that it reaches
     the parent with the parent's own words. A `conflict` needs both
-    quotes, in either order: one so, the other in `texts` or `far`. Code findings are not
-    given here."""
+    quotes, in either order: one so, the other in `texts`, `far` or `decisions` (the folded
+    texts of the decisions that the prompt showed: they hold a second quote only). Code
+    findings are not given here."""
     everything = [*texts, *far]
 
     def held(quote: object, where: Sequence[str]) -> bool:
@@ -120,7 +122,10 @@ def _quote_rule(
         one, other = item.get("quote"), item.get("quote_other")
         own = everything if item.get("parent_item") else texts
         found = (
-            any(held(a, own) and held(b, everything) for a, b in ((one, other), (other, one)))
+            any(
+                held(a, own) and held(b, [*everything, *decisions])
+                for a, b in ((one, other), (other, one))
+            )
             if item.get("class") == "conflict"
             else held(one, own)
         ) or any(  # a false claim's finding quotes the claim, with no second document quote
@@ -171,6 +176,17 @@ def _rated(item: Mapping[str, object]) -> bool:
     not one that the quote rule set advisory, and not a `goals-fit` one (a prompt rule)."""
     note = str(item.get("note"))
     return not note.startswith(_QUOTE_NOT_FOUND) and not note.startswith("[goals-fit]")
+
+
+def quotes_decision(
+    item: Mapping[str, object], decisions: Sequence[str], rules: Normalization
+) -> bool:
+    """Whether `item` is a `conflict` with a quote in `decisions`: the rating pass does not
+    rate it, as a decision that stands is not a matter of degree (like `_rated`)."""
+    return item.get("class") == "conflict" and any(
+        isinstance(q, str) and quoted(q, decisions, rules)
+        for q in (item.get("quote"), item.get("quote_other"))
+    )
 
 
 def _entry_text(
