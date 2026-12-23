@@ -77,8 +77,8 @@ describe("AllTable", () => {
     expect(out).not.toContain('<option value="everything"');
   });
   it("says not pinned", () => expect(html([row([])])).toContain("not pinned"));
-  it("says when nothing is promoted", () =>
-    expect(html([])).toContain("No decision is promoted yet."));
+  it("says when nothing is in force", () =>
+    expect(html([])).toContain("No decision is in force yet."));
   it("says when a filter matches nothing", () =>
     expect(html([row([])], { ...none, domain: "nope" })).toContain(
       "No decision matches.",

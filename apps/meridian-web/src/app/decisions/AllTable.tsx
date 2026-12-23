@@ -46,7 +46,7 @@ export function AllTable({
         </div>
       )}
       {rows.length === 0 ? (
-        <p className="lead">No decision is promoted yet.</p>
+        <p className="lead">No decision is in force yet.</p>
       ) : shown.length === 0 ? (
         <p className="lead">No decision matches.</p>
       ) : (

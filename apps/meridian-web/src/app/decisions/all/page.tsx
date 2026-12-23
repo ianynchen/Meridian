@@ -12,7 +12,7 @@ import {
   Views,
 } from "../Views";
 
-/** The view "All" of Decisions: the promoted decisions that are in force. The API gives
+/** The view "All" of Decisions: the decisions that are in force. The API gives
  * all rows; the filters work here (shortcut: fine for hundreds, then move them to the server). */
 export default function AllPage() {
   const proposals = useProposalCount();
@@ -48,7 +48,7 @@ export default function AllPage() {
       />
       {rows ? (
         <>
-          <p className="lead">The promoted decisions that are in force.</p>
+          <p className="lead">The decisions that are in force.</p>
           <AllTable rows={rows} filter={filter} onFilter={setFilter} />
         </>
       ) : readError ? (

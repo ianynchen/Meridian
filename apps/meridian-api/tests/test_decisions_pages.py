@@ -371,6 +371,9 @@ async def test_a_changed_decision_is_looked_at_soon(
         made = await http.post(f"/decisions/{did}/promotion", json=promotion)
         assert made.status_code == 200, made.text
         assert len(looks) == 4
+        new = {**REVISION, "outcome": "Use one queue", "everything": True}
+        assert (await http.post("/decisions", json=new)).status_code == 200 and len(looks) == 5
+        assert (await http.post("/decisions", json=new)).status_code == 409 and len(looks) == 5
 
 
 async def test_the_scopes_start_with_everything(

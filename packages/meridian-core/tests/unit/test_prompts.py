@@ -603,6 +603,12 @@ def test_the_code_system_prompt_asks_for_the_text_of_the_rule_in_a_design_gap() 
     assert "`question` names the decision by its id, gives the text of its rule" in gaps
 
 
+def test_the_brief_of_a_coding_run_asks_for_the_text_of_the_rule_in_a_design_gap() -> None:
+    from meridian.application.assistants.prompts import decisions_code_rule
+
+    assert "`question` also gives the text of its rule" in " ".join(decisions_code_rule("").split())
+
+
 def test_the_red_proof_prompts_know_a_command_that_ran_no_test() -> None:
     from meridian.application.assistants.prompts import code_system, dispute_red_proof_prompt
 

@@ -3,6 +3,7 @@
 # ruff: noqa: F811 (a test names the fixture that it imports)
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import replace
 from typing import cast
 
@@ -81,12 +82,23 @@ async def test_two_at_the_same_time_make_one(world: World) -> None:
     assert sorted(type(x).__name__ for x in done) == ["AlreadyRecorded", "UUID"]
 
 
-async def test_the_same_text_for_other_readers_is_recorded(world: World) -> None:
+@pytest.mark.parametrize(
+    "other",
+    [
+        lambda _: replace(SAID, scenario="A call is slow."),
+        lambda _: replace(SAID, reasoning="Another rule."),
+        lambda _: replace(SAID, domain="platform"),
+        lambda w: replace(SAID, applies=Applies(modules=frozenset({w.api.id}))),
+        lambda _: replace(SAID, applies=Applies(everything=True, readers=frozenset({"code"}))),
+    ],
+    ids=["scenario", "reasoning", "domain", "module", "readers"],
+)
+async def test_a_decision_that_differs_in_one_thing_is_recorded(
+    world: World, other: Callable[[World], Statement]
+) -> None:
     r = recorder(world)
     a = await r.record(SAID, operator())
-    b = await r.record(
-        replace(SAID, applies=Applies(everything=True, readers=frozenset({"code"}))), operator()
-    )
+    b = await r.record(other(world), operator())
     assert a != b
 
 

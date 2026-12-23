@@ -1,4 +1,5 @@
-"""The two Binnacle calls of a new decision about one in force, with their refusals in our words."""
+"""The read of a decision in force and the write of a new decision, with or without a relation to
+that one, with their refusals in our words."""
 
 from uuid import UUID
 

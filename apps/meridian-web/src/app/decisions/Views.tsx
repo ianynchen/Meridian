@@ -15,7 +15,8 @@ const LINKS: { view: View; name: string; href: string }[] = [
 ];
 
 /** The view links of the Decisions page; Waits on you shows the decisions that wait, All
- * the promoted ones, Not pinned the ones that name no system or module and Domains the open proposals (none, or still loading: no count). */
+ * the ones in force, Not pinned those of them that name no system, no module and not everything, and
+ * Domains the open proposals (none, or still loading: no count). */
 export function Views({
   current,
   proposals,
