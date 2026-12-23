@@ -75,7 +75,7 @@ export function Deferrals({ decisionId }: { decisionId: string }) {
   const [rows, setRows] = useState<Deferral[]>([]);
   const [readError, setReadError] = useState(false);
   const [closing, setClosing] = useState("");
-  const [closed, setClosed] = useState("");
+  const [closed, setClosed] = useState<Deferral | null>(null);
   const [error, setError] = useState("");
   const note = useRef<HTMLParagraphElement>(null);
 
@@ -114,7 +114,7 @@ export function Deferrals({ decisionId }: { decisionId: string }) {
       if (e) setError(errorDetail(e));
       else {
         setRows((now) => now.filter((r) => r.id !== id));
-        setClosed(`${row.path}:${row.line}`);
+        setClosed(row);
       }
     } catch (e) {
       setError(String(e));
@@ -141,8 +141,11 @@ export function Deferrals({ decisionId }: { decisionId: string }) {
       {error && <p role="alert">{error}</p>}
       {closed && (
         <p className="status-line" ref={note} tabIndex={-1}>
-          Closed: <code>{closed}</code>. The next check that touches this code
-          reports it.
+          Closed:{" "}
+          <code>
+            {closed.path}:{closed.line}
+          </code>
+          . The next check that touches this code reports it.
         </p>
       )}
     </section>
