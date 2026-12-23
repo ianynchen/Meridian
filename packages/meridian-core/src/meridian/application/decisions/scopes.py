@@ -1,12 +1,16 @@
 """The scope that a document offers to its decisions: its system and its modules."""
 
 from dataclasses import dataclass
+from typing import Final
 from uuid import UUID
 
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.docmodel.placement import Placement
 from meridian.application.ports import ModuleRow, SystemRow
 from meridian.application.systems.service import SystemsService
+
+#: The documents of plan work.
+PLAN_TYPES: Final = frozenset({"plan", "integration-plan"})
 
 
 @dataclass(frozen=True)
@@ -48,7 +52,7 @@ class DocumentScopes:
         scope of its low-level TDD and an integration plan that of its TDD (its parent's
         `of_latest`); any other document None. None also when nothing resolves."""
         doc = await self._reads.document(document_id)
-        if doc.doc_type in ("plan", "integration-plan") and doc.parent_id is not None:
+        if doc.doc_type in PLAN_TYPES and doc.parent_id is not None:
             return await self.of_latest(doc.parent_id)
         if doc.doc_type != "tdd":
             return await self.of(document_id)

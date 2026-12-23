@@ -200,7 +200,7 @@ async def prepare(
     awaiting = AwaitingDesign(DocumentReads(store), binnacle, store)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
-    decisions = RunDecisions(scopes, awaiting, systems, sweep)
+    decisions = RunDecisions(DocumentReads(store), scopes, awaiting, systems, sweep)
     links = DecisionLinks(binnacle)
     unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
     pin_pass = PinPass(unpinned, None, store, domains, catalog)

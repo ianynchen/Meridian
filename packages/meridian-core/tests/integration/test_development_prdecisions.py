@@ -453,6 +453,21 @@ async def test_a_decision_that_is_gone_closes_the_finding_with_no_session(
     assert [a for a in world.engine.asks[asked:] if a.wo == W1] == []
 
 
+async def test_a_decision_that_becomes_design_only_closes_its_finding(
+    world: World, host: Host, systems: SystemsService
+) -> None:
+    rule = await world.decide("Retry 3 times")
+    dev = await rejected(world, host, rule)
+    asked = len(world.engine.asks)
+    design_only = Applies(everything=True, readers=frozenset({"design"}))
+    await ScopeChanger(world.binnacle, ScopeCatalog(systems)).change(rule, design_only, operator())
+    run = await poll(world, host, dev)
+    [f] = await world.findings()
+    assert (f.state, f.closed_sha) == ("fixed", run.head_sha)
+    assert run.verdict == "passes"
+    assert [a for a in world.engine.asks[asked:] if a.wo == W1] == []
+
+
 async def test_a_failed_check_starts_again_only_for_another_change(
     world: World, host: Host
 ) -> None:

@@ -19,6 +19,7 @@ from test_work_queue_service import a_plan
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.reads import DocumentReads
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.for_run import RunDecisions, decision_line
@@ -51,7 +52,7 @@ async def placed(
 @pytest.fixture
 def runs(world: World, systems: SystemsService, scopes: DocumentScopes) -> RunDecisions:
     awaiting = awaiting_design(world.store, world.meridian)
-    return RunDecisions(scopes, awaiting, systems, world.sweep)
+    return RunDecisions(DocumentReads(world.meridian), scopes, awaiting, systems, world.sweep)
 
 
 def ids(found: list) -> set[UUID]:  # type: ignore[type-arg]
@@ -376,3 +377,96 @@ async def test_a_draft_tdd_whose_names_are_not_registered_gets_only_the_not_pinn
 ) -> None:
     tdd = await draft_tdd(service, world, system="Ghost", module="Phantom")
     assert ids(await runs.for_document(tdd)) == {placed["free"]}
+
+
+# -- who reads a decision (MERIDIAN-239)
+
+
+@pytest.fixture
+async def kinds(world: World, placed: dict[str, UUID]) -> dict[str, UUID]:
+    """Three decisions on module Api: for design, for code, and for both."""
+    api = ("module", world.api.id)
+    return {
+        "design": await world.long_term("Keep one port", api, ("work", "design")),
+        "code": await world.long_term("Test first", api, ("work", "code")),
+        "both": await world.long_term("Use UTC", api),
+    }
+
+
+def read_of(found: list, kinds: dict[str, UUID]) -> set[str]:  # type: ignore[type-arg]
+    return {k for k, i in kinds.items() if i in ids(found)}
+
+
+async def shown(world: World, prompt: str, kinds: dict[str, UUID]) -> set[str]:
+    return {k for k, line in (await lines_of(world, kinds)).items() if line in prompt}
+
+
+async def integration_plan(service: AuthoringService, world: World) -> UUID:
+    for component in (C1, C2, C3):
+        await a_plan(service, world.meridian, world.design.low[component])
+    return (
+        await service.start_child(world.design.tdd, operator(), child_type="integration-plan")
+    ).id
+
+
+async def test_a_tdd_and_a_low_level_tdd_read_design_and_both(
+    world: World, runs: RunDecisions, kinds: dict[str, UUID]
+) -> None:
+    for doc in (world.design.tdd, world.design.low[C1]):
+        assert read_of(await runs.for_document(doc), kinds) == {"design", "both"}
+
+
+async def test_a_prd_does_not_read_a_code_only_principle(
+    world: World, runs: RunDecisions, service: AuthoringService
+) -> None:
+    everything = ("everything", "everything")
+    made = {
+        "design": await world.long_term("Keep one port", everything, ("work", "design")),
+        "code": await world.long_term("Test first", everything, ("work", "code")),
+    }
+    assert read_of(await runs.for_document(await saved_prd(service)), made) == {"design"}
+
+
+async def test_a_plan_and_an_integration_plan_read_both_kinds(
+    world: World, runs: RunDecisions, service: AuthoringService, kinds: dict[str, UUID]
+) -> None:
+    whole = await integration_plan(service, world)
+    [plan] = await world.meridian.children_of(world.design.low[C1])
+    for doc in (plan.id, whole):
+        assert read_of(await runs.for_document(doc), kinds) == {"design", "code", "both"}
+
+
+async def test_a_work_order_reads_code_and_both(
+    world: World, runs: RunDecisions, kinds: dict[str, UUID]
+) -> None:
+    got = await runs.for_work_order(world.design.tdd, C1)
+    assert read_of(got, kinds) == {"code", "both"}
+
+
+async def test_a_plan_run_prompt_has_the_code_only_line_and_a_tdd_run_prompt_does_not(
+    world: World, runs: RunDecisions, service: AuthoringService, kinds: dict[str, UUID]
+) -> None:
+    prompt = await authoring_prompt(service, world, world.design.tdd, runs)
+    assert await shown(world, prompt, kinds) == {"design", "both"}
+    plan = (await service.start_child(world.design.low[C1], operator())).id
+    fake = FakeEngine([turn({"suggestions": [], "review_items": []})])
+    runner = DraftRunner(service, load_declaration(), fake, sweep=world.sweep, decisions=runs)
+    await runner.start_plan(plan)
+    await runner.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    assert await shown(world, prompt, kinds) == {"design", "code", "both"}
+
+
+async def test_a_tdd_review_prompt_does_not_have_the_code_only_line(
+    world: World, runs: RunDecisions, service: AuthoringService, kinds: dict[str, UUID]
+) -> None:
+    prompt = await review_prompt(service, world.sweep, world.design.tdd, runs)
+    assert await shown(world, prompt, kinds) == {"design", "both"}
+
+
+async def test_everything_is_read_by_a_run_with_no_scope(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    rule = await world.long_term("Use SRP", ("everything", "everything"))
+    got = await runs.for_document(await saved_prd(service))
+    assert ids(got) == {rule, placed["free"]}

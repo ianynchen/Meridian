@@ -212,20 +212,25 @@ async def test_the_prompt_has_each_dependency_the_work_orders_and_the_scenarios(
     assert "no earlier finding" in text
 
 
+def run_decisions(world: World, systems: SystemsService) -> RunDecisions:
+    reads = DocumentReads(world.meridian)
+    return RunDecisions(
+        reads,
+        DocumentScopes(reads, systems),
+        awaiting_design(world.store, world.meridian),
+        systems,
+        world.sweep,
+    )
+
+
 async def test_the_prompt_has_the_decisions_of_the_tdd(
     service: AuthoringService, world: World, systems: SystemsService, design: Integration
 ) -> None:
     await PlacementStep(service, systems).try_now(design.tdd)
     mine = await world.long_term("Use the Shop queue", ("system", world.shop.id))
     other = await world.long_term("Elsewhere", ("system", uuid4()))
-    reads = DocumentReads(world.meridian)
-    decisions = RunDecisions(
-        DocumentScopes(reads, systems),
-        awaiting_design(world.store, world.meridian),
-        systems,
-        world.sweep,
-    )
     fake = FakeEngine([out()])
+    decisions = run_decisions(world, systems)
     runs = DraftRunner(service, load_declaration(), fake, decisions=decisions)
     await runs.start_system_review(design.tdd)
     await runs.wait_idle()
@@ -234,6 +239,56 @@ async def test_the_prompt_has_the_decisions_of_the_tdd(
     (b,) = await world.store.get_many([other])
     assert decision_line(a) in prompt and decision_line(b) not in prompt
     assert "An item that does not obey a decision in force" in prompt
+
+
+async def test_the_review_of_all_plans_reads_both_kinds(
+    service: AuthoringService, world: World, systems: SystemsService, design: Integration
+) -> None:
+    await PlacementStep(service, systems).try_now(design.tdd)
+    shop = ("system", world.shop.id)
+    made = [
+        await world.long_term("Keep one port", shop, ("work", "design")),
+        await world.long_term("Test first", shop, ("work", "code")),
+        await world.long_term("Use UTC", shop),
+    ]
+    fake = FakeEngine([out()])
+    decisions = run_decisions(world, systems)
+    runs = DraftRunner(service, load_declaration(), fake, decisions=decisions)
+    await runs.start_system_review(design.tdd)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    for d in await world.store.get_many(made):
+        assert decision_line(d) in prompt, d.outcome
+
+
+async def test_the_text_of_a_code_only_rule_reaches_the_fix_of_the_tdd(
+    service: AuthoringService, world: World, systems: SystemsService, design: Integration
+) -> None:
+    """The fix run of the TDD does not have the rule in its list, so the finding gives it."""
+    await PlacementStep(service, systems).try_now(design.tdd)
+    shop = ("system", world.shop.id)
+    code = await world.long_term("Retry three times", shop, ("work", "code"))
+    other = await world.long_term("Keep one port", shop, ("work", "design"))
+    flow, _ = await item_of(world.meridian, design.tdd, "FLOW-")
+    note = f"{flow} retries one time. Decision {code}: Retry three times."
+    fake = FakeEngine(
+        [out(finding(flow) | {"note": note}), turn({"suggestions": [], "review_items": []})]
+    )
+    decisions = run_decisions(world, systems)
+    runs = DraftRunner(service, load_declaration(), fake, sweep=world.sweep, decisions=decisions)
+    await runs.start_system_review(design.tdd)
+    await runs.wait_idle()
+    [thread] = await service.plan_review.system_review_threads(design.plan)
+    assert thread.document_id == design.tdd
+    await service.reply(thread.id, "Correct the flow.", operator())
+    await runs.start_answer(thread.id)
+    await runs.wait_idle()
+    review, fix = (s[3].prompts[0] for s in fake.sessions[:2])
+    (rule,) = await world.store.get_many([code])
+    (kept,) = await world.store.get_many([other])
+    assert decision_line(rule) in review
+    assert note in fix and decision_line(rule) not in fix
+    assert decision_line(kept) in fix
 
 
 async def test_with_no_decision_store_the_prompt_says_so(

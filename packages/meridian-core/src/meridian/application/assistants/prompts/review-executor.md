@@ -1,8 +1,8 @@
 ---
 description: The part of a plan review prompt that lists the coding agent's questions of the executor pass, and how to sort each one in builder_sort.
-version: 8
-updated: 2026-12-22
-hash: 422e07e173e7
+version: 9
+updated: 2026-12-23
+hash: fcbc20db0b9e
 ---
 # The coding agent's questions
 
@@ -38,8 +38,10 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
   agree, a scenario that no component can prove, or an item that does not obey a decision
   in force. No answer of the owner can be a clarification, because the design must change.
   Give in `parent_item` the full id of the item of the $parent_type, for example
-  `$module_example`, and in `call` the change that you propose, or null. Meridian raises a
-  blocking finding on that item of the $parent_type.
+  `$module_example`, and in `call` the change that you propose, or null. When the item
+  does not obey a decision in force, always give `call`: it also names the decision by its id
+  and gives the text of its rule, because the run that corrects the $parent_type may not have
+  it. Meridian raises a blocking finding on that item of the $parent_type.
 
 Give null for a field that the pile does not use. Do not raise an item in `new_items` for a
 question of this list: Meridian raises it from your entry. Meridian refuses an output that

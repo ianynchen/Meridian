@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from binnacle_core import Binnacle, NewDecision
+from binnacle_core import Binnacle, NewDecision, Ref
 from test_development_service import (  # noqa: F401
     FIX_SCHEMA,
     IDS,
@@ -95,12 +95,16 @@ class World:
     binnacle: Binnacle
     parts: dict[str, object]
 
-    async def decide(self, outcome: str, supplements: Sequence[UUID] = ()) -> UUID:
-        """A promoted decision with no scope: each work order reads it."""
+    async def decide(
+        self, outcome: str, supplements: Sequence[UUID] = (), work: str | None = None
+    ) -> UUID:
+        """A promoted decision with no scope: each work order reads it, but not one with the
+        `work` design."""
         made = await self.binnacle.record_long_term(
             NewDecision(
                 domain="architecture", scenario="s", outcome=outcome, reasoning="r", source="t",
                 supplements=list(supplements),
+                refs=[] if work is None else [Ref(role="subject", kind="work", identifier=work)],
             ),
             operator(),
         )  # fmt: skip
@@ -143,7 +147,7 @@ async def world(
     await store.add_domain("architecture", "Design decisions", operator())
     reads = DocumentReads(meridian_store)
     decisions = RunDecisions(
-        DocumentScopes(reads, systems), AwaitingDesign(reads, store, meridian_store), systems,
+        reads, DocumentScopes(reads, systems), AwaitingDesign(reads, store, meridian_store), systems,
         DecisionSweep(store, DomainsService(meridian_store, store), meridian_store),
     )  # fmt: skip
     links = DecisionLinks(store)
@@ -188,6 +192,20 @@ async def test_a_miss_that_the_agent_fixes(world: World) -> None:
     assert given["decision"] == f"- {rule}: Retry 3 times (context: s)"
     others = [*world.asks("review"), *world.asks("re_review")]
     assert len(others) == 2 and all("Retry 3 times" not in a.prompt for a in others)
+
+
+async def test_the_brief_and_the_check_read_the_decisions_for_code(
+    world: World, tmp_path: Path
+) -> None:
+    design = await world.decide("Keep one port", work="design")
+    code = await world.decide("Test first", work="code")
+    both = await world.decide("Use UTC")
+    await world.drive()
+    brief = (folder_of(tmp_path, await world.run()) / "brief.md").read_text()
+    assert f"- {code}: Test first" in brief and f"- {both}: Use UTC" in brief
+    assert str(design) not in brief and "Keep one port" not in brief
+    [check] = world.asks("check")
+    assert set(decisions_in(check)) == {str(code), str(both)}
 
 
 async def test_the_full_check_goes_with_the_first_review(world: World) -> None:

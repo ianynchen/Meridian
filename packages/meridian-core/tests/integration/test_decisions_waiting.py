@@ -64,7 +64,7 @@ class World:
         )
         return decision_id(doc, it)
 
-    async def long_term(self, outcome: str, *subjects: tuple[str, UUID]) -> UUID:
+    async def long_term(self, outcome: str, *subjects: tuple[str, UUID | str]) -> UUID:
         refs = [Ref(role="subject", kind=k, identifier=str(i)) for k, i in subjects]
         made = await self.store.record_long_term(
             NewDecision(
