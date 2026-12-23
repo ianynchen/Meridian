@@ -2,7 +2,6 @@
 
 # ruff: noqa: F811 (a test names the fixture that it imports)
 
-from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -64,4 +63,3 @@ async def test_of_decision_adds_those_of_its_predecessors_and_close_ends_one(
     assert row.decision_id == a
     await deferrals.close(row.id)
     assert await deferrals.of_decision(b) == []
-    assert replace(row).id == row.id

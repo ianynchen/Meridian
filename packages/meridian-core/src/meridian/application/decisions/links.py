@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from binnacle_core import Binnacle, Decision
+from binnacle_core import Binnacle, Decision, HistoryRecord
 
 from meridian.application.decisions.for_run import decision_line
 
@@ -46,8 +46,7 @@ class DecisionLinks:
 
     async def with_predecessors(self, decision_id: UUID) -> list[UUID]:
         """The id, then the ids of the decisions that it replaced."""
-        h = await self._binnacle.history(decision_id)
-        return [decision_id, *(p.decision_id for p in h.predecessors)]
+        return _with_predecessors(await self._binnacle.history(decision_id))
 
     async def among(self, decisions: Sequence[Decision]) -> list[LinkedDecision]:
         """Links between decisions of the list only; a link of a replaced decision holds for its
@@ -57,23 +56,24 @@ class DecisionLinks:
         stands_for = {
             i: d.decision_id
             for d in decisions
-            for i in (
-                d.decision_id,
-                *(p.decision_id for p in histories[d.decision_id].predecessors),
-            )
+            for i in _with_predecessors(histories[d.decision_id])
         }
         result = []
         for d in decisions:
             me = d.decision_id
             supplemented: dict[UUID, None] = {}
-            in_part: dict[UUID, str] = {}
-            for i in (me, *(p.decision_id for p in histories[me].predecessors)):
+            in_part: dict[tuple[UUID, str], None] = {}
+            for i in _with_predecessors(histories[me]):
                 h = histories[me] if i == me else await self._binnacle.history(i)
                 for s in h.supplements:
                     if (t := stands_for.get(s.decision_id)) and t != me:
                         supplemented[t] = None
                 for r in h.partial_replacers:
                     if (t := stands_for.get(r.decision.decision_id)) and t != me:
-                        in_part.setdefault(t, r.part)
-            result.append(LinkedDecision(d, tuple(supplemented), tuple(in_part.items())))
+                        in_part[(t, r.part)] = None
+            result.append(LinkedDecision(d, tuple(supplemented), tuple(in_part)))
         return result
+
+
+def _with_predecessors(h: HistoryRecord) -> list[UUID]:
+    return [h.decision.decision_id, *(p.decision_id for p in h.predecessors)]

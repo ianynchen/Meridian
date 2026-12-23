@@ -98,3 +98,30 @@ async def test_seen_changes_when_a_supplement_is_added(world: World) -> None:
     [after] = (await links.among(await get(world, p, s)))[:1]
     assert before.seen() == [str(p)]
     assert after.seen() == [str(p), str(s)]
+
+
+async def test_both_the_parent_and_the_supplement_are_replaced(world: World) -> None:
+    p = await make(world, "P")
+    s = await make(world, "S", supplements=[p])
+    p2, s2 = await change(world, p), await change(world, s)
+    linked = await DecisionLinks(world.store).among(await get(world, p2, s2))
+    assert [k.supplemented_by for k in linked] == [(s2,), ()]
+
+
+async def test_a_discarded_supplement_gives_no_link(world: World) -> None:
+    p = await make(world, "P")
+    s = await make(world, "S", supplements=[p])
+    p2 = await change(world, p)
+    await Discarder(world.store).discard(s, "gone", operator())
+    [linked] = await DecisionLinks(world.store).among(await get(world, p2))
+    assert linked.supplemented_by == ()
+
+
+async def test_a_partial_replacement_holds_after_its_target_is_replaced(world: World) -> None:
+    p = await make(world, "P")
+    r = await make(
+        world, "R", partially_supersedes=[DeclaredPartialReplacement(target=p, part="the cache")]
+    )
+    p2 = await change(world, p)
+    linked = await DecisionLinks(world.store).among(await get(world, p2, r))
+    assert linked[0].replaced_in_part_by == ((r, "the cache"),)
