@@ -744,7 +744,8 @@ The parts of a run. Each part has one input and one output:
    the work order) goes at the same time as the first review, and alone after "Start again" on a new
    head; `dev_run.decisions_sha` is its head. After a fix round that answered `fixed` for a finding of
    source `decision`, only the decisions of those findings, and those that links join to them, are
-   checked. With no decision no session starts.
+   checked. With no decision no session starts; a full check then writes its `decision_check` event
+   with zero results (actor `meridian`). With no Binnacle there is no event.
    After the PR, the same step runs at three places. The PR review runs the full check with its lenses
    when its head is not `decisions_sha`. A fix round checks the decision findings that it answered
    `fixed`, on the whole change. `prdecisions.py` (`PrDecisions`, run state `pr_decisions`) checks the
@@ -765,7 +766,9 @@ The parts of a run. Each part has one input and one output:
    out). After a person closed the deferral, the next check reports the difference as a new finding.
    **The section "Decisions" of the page** (`decisionview.py`, no write). The last full check with the
    later partial ones over it, and what happened to the findings since: a deferred one shows `deferred`,
-   a sent-back one `not_obeyed`. A decision finding is only here, not in the findings of the page.
+   a sent-back one `not_obeyed`. Null (no section) means that no check ran; a check of zero decisions gives
+   `checked: 0`, and the page says that no decision applies. A decision finding is only here, not in the
+   findings of the page.
    **The commands of a reviewer** (MERIDIAN-170). `sandbox.py` runs one command in the clone under `srt`:
    `shell` is the one way for the gate, the red proof and a reviewer. It waits for the command, not for
    its output (files in place of pipes), then kills the process group: a background child holds neither a

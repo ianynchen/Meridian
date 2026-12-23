@@ -37,6 +37,11 @@ const html = (decisions: View | null, locked = false) =>
 
 describe("Decisions", () => {
   it("is absent when no check ran", () => expect(html(null)).toBe(""));
+  it("says that no decision applies, with no table", () => {
+    const out = html({ ...view, checked: 0, results: [], others: 0 });
+    expect(out).toContain("No decision applies to this module.");
+    expect(out).not.toContain("<table");
+  });
   it("lists each decision that the change touches, with its result", () => {
     const out = html(view);
     for (const [i, text] of [
@@ -51,12 +56,13 @@ describe("Decisions", () => {
         ),
       );
     expect(out).toContain("Meridian CLI");
-    expect(out).toContain("10 more decisions");
+    expect(out).toContain("the other 10 decisions");
   });
   it("offers Check again only after a check that failed", () => {
     expect(html(view)).not.toContain("Check again");
-    const out = html({ ...view, failed: "The model is down" });
-    expect(out).toContain("The model is down");
+    const failed = "The decision check gave no answer: overloaded";
+    const out = html({ ...view, failed });
+    expect(out).toContain(`<p>${failed}</p>`);
     expect(out).toMatch(/<button type="button">Check again/);
   });
   it("turns Check again off with its own reason", () => {

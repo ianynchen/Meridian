@@ -30,38 +30,47 @@ const view = (results: Result[], over: Partial<Decisions> = {}): Decisions => ({
 });
 
 describe("leadLine", () => {
-  const read =
-    "The review read the change against each decision that applies to this module.";
-  it("counts the decisions that the change touches by their result", () => {
-    expect(leadLine(view(["obeyed", "obeyed", "obeyed", "not_obeyed"]))).toBe(
-      `${read} 4 decisions are about code that the change touches: 3 are obeyed, 1 is not obeyed.`,
-    );
-    expect(leadLine(view(["not_checked", "deferred"]))).toBe(
-      `${read} 2 decisions are about code that the change touches: 1 is deferred, 1 is not checked.`,
+  it("counts the checked decisions, and by result those that the change touches", () => {
+    const touched = ["obeyed", "obeyed", "obeyed", "not_obeyed"] as const;
+    expect(leadLine(view([...touched], { others: 10 }))).toBe(
+      "The review checked the change against the 14 decisions that apply to this module. 4 decisions are about code that the change touches: 3 are obeyed, 1 is not obeyed.",
     );
   });
-  it("says one decision in the singular", () =>
+  it("says one decision in the singular", () => {
     expect(leadLine(view(["obeyed"]))).toBe(
-      `${read} 1 decision is about code that the change touches: it is obeyed.`,
-    ));
-  it("counts nothing when the change touches none", () =>
-    expect(leadLine(view([], { others: 3 }))).toBe(read));
-  it("does not say that the review read when it gave no answer", () => {
-    expect(leadLine(view([], { failed: "down" }))).toBeNull();
+      "The review checked the change against the 1 decision that applies to this module. 1 decision is about code that the change touches: it is obeyed.",
+    );
+    expect(leadLine(view([], { others: 1 }))).toBe(
+      "The review checked the change against the 1 decision that applies to this module.",
+    );
+  });
+  it("counts a decision that was not checked apart", () => {
+    expect(leadLine(view(["deferred", "not_checked"], { others: 2 }))).toBe(
+      "The review checked the change against 3 of the 4 decisions that apply to this module. 1 decision is about code that the change touches: it is deferred. 1 decision was not checked.",
+    );
+    expect(leadLine(view(["not_checked", "not_checked"]))).toBe(
+      "2 decisions apply to this module. 2 decisions were not checked.",
+    );
+  });
+  it("says that no decision applies, but not when the check gave no answer", () => {
     expect(leadLine(view([]))).toBe("No decision applies to this module.");
+    expect(leadLine(view([], { failed: "down" }))).toBeNull();
   });
 });
 
 describe("othersLine", () => {
   it("counts the decisions that the change does not touch", () => {
     expect(othersLine(view(["obeyed"], { others: 10 }))).toBe(
-      "10 more decisions apply to this module. The change does not touch what they are about.",
+      "The change does not touch what the other 10 decisions are about.",
     );
     expect(othersLine(view(["obeyed"], { others: 1 }))).toBe(
-      "1 more decision applies to this module. The change does not touch what it is about.",
+      "The change does not touch what the other decision is about.",
     );
     expect(othersLine(view([], { others: 2 }))).toBe(
-      "2 decisions apply to this module. The change does not touch what they are about.",
+      "The change does not touch what the 2 decisions are about.",
+    );
+    expect(othersLine(view([], { others: 1 }))).toBe(
+      "The change does not touch what the decision is about.",
     );
     expect(othersLine(view(["obeyed"]))).toBeNull();
   });

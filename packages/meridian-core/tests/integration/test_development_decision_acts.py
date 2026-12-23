@@ -485,7 +485,14 @@ async def test_the_page_shows_the_decisions_apart_from_the_findings(
     assert [f.decision_id for f in shown.findings] == [now]
 
 
-async def test_with_no_decision_the_page_has_no_section(world: World) -> None:
+async def test_with_no_decision_the_page_says_that_none_applies(world: World) -> None:
+    shown = await section(world, await world.drive())
+    assert (shown.checked, shown.others, shown.results, shown.findings) == (0, 0, (), ())
+    assert shown.failed is None
+
+
+async def test_with_no_binnacle_the_page_has_no_section(world: World) -> None:
+    world.parts.clear()
     dev = await world.drive()
     assert (await page(world, dev)).decisions is None
 

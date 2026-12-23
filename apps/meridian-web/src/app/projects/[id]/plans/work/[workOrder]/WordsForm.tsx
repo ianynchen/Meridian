@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 
-/** The owner's words for one act (a note, a close, a deferral); the box takes the focus. No Escape: it would lose
- * the words. */
+/** The owner's words for one act (a note, a close, a deferral); the box takes the focus. No
+ * Escape: it would lose the words. */
 export function WordsForm({
   opener,
   label,

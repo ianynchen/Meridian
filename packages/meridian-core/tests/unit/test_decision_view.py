@@ -86,6 +86,11 @@ def test_the_touched_ones_are_shown_and_the_others_are_counted() -> None:
     assert (row.dispute, row.answer, row.waits) == ("one-off", "kept", True)
 
 
+def test_a_full_check_of_no_decision_takes_the_place_of_the_one_before() -> None:
+    shown = view([check(1, True, a="obeyed", b="not_touched"), check(2, True)])
+    assert (shown.checked, shown.others, shown.results, shown.failed) == (0, 0, (), None)
+
+
 def test_the_later_partial_checks_are_over_the_last_full_one() -> None:
     shown = view([
         check(1, True, a="obeyed", b="obeyed", c="obeyed"),

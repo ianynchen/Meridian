@@ -113,7 +113,7 @@ def decisions_view(
 ) -> DecisionsView | None:  # fmt: skip
     """`now`: the decision in force of an id that was replaced (an id that is not there stands for
     itself), so the result of the new one takes the place of the old one; `fix_due`: as for
-    `actions`; None when no check ran."""
+    `actions`; None when no check ran (a check of zero decisions did run)."""
     failed = failed_check(run, events, findings)
     checks = _checks(events)
     if not checks and failed is None:

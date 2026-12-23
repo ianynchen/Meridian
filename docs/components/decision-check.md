@@ -60,7 +60,9 @@ The same check runs each time. Only the list of decisions is different.
 | A fix round that answered `fixed` for a decision finding | The decisions of those findings, and those that links join to them. |
 | A decision of an unsettled finding changed (`DecisionChanges`, at each poll) | The new state of those decisions. |
 
-With no decision, no session starts. A check that gives no answer is a `failed` event. A person can ask
+With no decision, no session starts. A full check then writes its `decision_check` event with zero
+results, so the page says "No decision applies to this module." With no Binnacle there is no check, no
+event and no section on the page. A check that gives no answer is a `failed` event. A person can ask
 for it again ("Check again"). The poll does not start it again for the same state.
 
 ## The finding, from its start to its end

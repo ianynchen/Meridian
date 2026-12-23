@@ -306,6 +306,15 @@ async def test_with_no_decision_no_session_starts(world: World) -> None:
     run = await world.run()
     assert run.state == "pr_open" and world.engine.of_kind(W1) == ["review"]
     assert run.decisions_sha == run.head_sha  # nothing to check at this head
+    [event] = await world.events("decision_check")  # so the page can say that none applies
+    assert (event.actor, event.sha) == ("meridian", run.head_sha)
+    assert event.detail == {"full": True, "results": []}
+
+
+async def test_with_no_binnacle_no_check_is_written(world: World) -> None:
+    world.parts.clear()
+    await world.drive()
+    assert (await world.run()).state == "pr_open"
     assert await world.events("decision_check") == []
 
 

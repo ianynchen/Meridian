@@ -7,7 +7,7 @@ from uuid import UUID
 
 from meridian.application.decisions.links import LinkedDecision, joined_to
 from meridian.application.development.coding import Job, hide_of
-from meridian.application.development.decisioncheck import DecisionCheck
+from meridian.application.development.decisioncheck import CheckAnswer, DecisionCheck
 from meridian.application.development.decisionfindings import DecisionFindings, unsettled
 from meridian.application.development.findings import lines_at
 from meridian.application.development.ports import DevelopmentStore, DevRunRow, FindingRow
@@ -43,10 +43,16 @@ class DecisionStep:
         self._hide = hide_of(job.workspaces.folder(run.id))
 
     async def full(self, package: str, head: str, *, round: int, stage: Stage) -> str | None:
-        """All decisions of the work order; with none, no session and no event. Sets no field of
-        the run: the caller writes `decisions_sha` with its own state change. Returns what
-        `_check` does. Raises `ReviewFailed`."""
+        """All decisions of the work order; with none, no session, but the event of a check of
+        zero decisions, so the page can say that none applies. With no Binnacle, nothing. Sets no
+        field of the run: the caller writes `decisions_sha` with its own state change. Returns
+        what `_check` does. Raises `ReviewFailed`."""
         linked = await linked_decisions(self._job, self._run)
+        if not linked and self._job.links is not None:
+            await self._findings().apply(
+                self._run.id, CheckAnswer([], [], {}), [], head=head, round=round, stage=stage,
+                actor="meridian", full=True,
+            )  # fmt: skip
         return await self._check(linked, package, head, round=round, stage=stage, full=True)
 
     async def of_findings(

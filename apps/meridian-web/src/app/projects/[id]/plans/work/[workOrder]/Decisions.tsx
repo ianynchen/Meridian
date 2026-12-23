@@ -108,6 +108,7 @@ function Section({
     if (r.view) {
       onView(r.view);
       setOpen(null);
+      setError(undefined); // a read during the press can have set GONE
     } else setError({ at: "finding" in p ? p.finding : null, text: r.error });
     setText(r.text);
     setGoing(null);
@@ -124,7 +125,7 @@ function Section({
       {lead && <p className="lead">{lead}</p>}
       {d.failed !== null && (
         <>
-          <p>The last check gave no answer: {d.failed}</p>
+          <p>{d.failed}</p>
           <div className="wo-acts">
             <button
               type="button"
