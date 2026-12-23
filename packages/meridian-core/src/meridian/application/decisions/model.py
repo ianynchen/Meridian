@@ -80,12 +80,31 @@ class Promotion:
     part: str | None = None
 
 
+@dataclass(frozen=True)
+class Revision:
+    """What a person writes about a promoted decision in force: a new decision, and its relation to
+    that one."""
+
+    outcome: str
+    scenario: str
+    reasoning: str
+    relation: Literal["replaces", "partially_replaces", "supplements"]
+    part: str | None
+    systems: tuple[UUID, ...]
+    modules: tuple[UUID, ...]
+    domain: str
+
+
 class BadPromotion(ValueError):
     """The person's choice cannot be promoted; `str(e)` says why."""
 
 
 class NotInForce(Exception):
     """The decision is not a promoted decision in force."""
+
+
+class AlreadyRecorded(Exception):
+    """The same decision, with the same relation, is in force already."""
 
 
 RelationName = Literal[

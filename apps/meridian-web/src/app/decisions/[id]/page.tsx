@@ -1,12 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { activeDomains, type Domain } from "@/lib/domains";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
+import {
+  type OldDecision,
+  type RevisionState,
+  revisionBody,
+  revisionProblem,
+  startRevision,
+  withRelation,
+} from "../../../lib/revision";
 import { scopeBody, selectable } from "../../../lib/scopeChange";
 import { Decision } from "../Decision";
+import { Deferrals } from "../Deferrals";
+import { ReviseForm } from "../ReviseForm";
 import { ScopeForm } from "../ScopeForm";
 import {
   useAllCount,
@@ -19,10 +30,24 @@ import {
 type D = components["schemas"]["DecisionPageOut"];
 type Scope = components["schemas"]["ScopeEntryOut"];
 
-/** One decision. "Change what it applies to" opens a form; Change records a new decision
- * and the page opens it. */
-export default function DecisionPage() {
+/** The open form: one at a time. */
+type Form =
+  | { kind: "scope"; selected: string[] }
+  | { kind: "revise"; state: RevisionState };
+
+const oldDecision = (d: D, scopes: Scope[]): OldDecision => ({
+  outcome: d.outcome,
+  scenario: d.scenario,
+  reasoning: d.reasoning,
+  domain: d.domain,
+  applies: selectable(d.applies, scopes),
+});
+
+/** One decision. "Change what it applies to" and "Change this decision" (also `?change=1`, the
+ * link of a finding) open a form; Change records a new decision and the page opens it. */
+function DecisionPage() {
   const { id } = useParams<{ id: string }>();
+  const asked = useSearchParams().get("change") === "1";
   const router = useRouter();
   const proposals = useProposalCount();
   const waits = useWaitingCount();
@@ -32,17 +57,21 @@ export default function DecisionPage() {
   const [readError, setReadError] = useState("");
   const [scopes, setScopes] = useState<Scope[] | null>(null);
   const [scopesError, setScopesError] = useState(false);
-  const [selected, setSelected] = useState<string[] | null>(null);
+  const [domains, setDomains] = useState<Domain[] | null>(null);
+  const [domainsError, setDomainsError] = useState(false);
+  const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const opener = useRef<HTMLElement | null>(null);
   const first = useRef<HTMLElement | null>(null);
   const refocus = useRef(false);
+  const reviseButton = useRef<HTMLButtonElement | null>(null);
+  const openedFor = useRef("");
 
   useEffect(() => {
     let live = true;
     setD(null);
-    setSelected(null);
+    setForm(null);
     setBusy(false);
     setError("");
     setReadError("");
@@ -66,8 +95,8 @@ export default function DecisionPage() {
     };
   }, [id]);
 
-  // The selectable systems and modules are read when the page opens, so the form has its
-  // checkboxes (and the focus its target) from the first open.
+  // What a form offers is read when the page opens, so the form has its choices (and the focus
+  // its target) from the first open.
   useEffect(() => {
     let live = true;
     createApi()
@@ -78,13 +107,21 @@ export default function DecisionPage() {
         else setScopesError(true);
       })
       .catch(() => live && setScopesError(true));
+    createApi()
+      .GET("/domains")
+      .then(({ data }) => {
+        if (!live) return;
+        if (data) setDomains(activeDomains(data));
+        else setDomainsError(true);
+      })
+      .catch(() => live && setDomainsError(true));
     return () => {
       live = false;
     };
   }, []);
 
-  const open = selected !== null;
-  // The first checkbox takes the focus when the form opens; the button, when it closes.
+  const open = form !== null;
+  // The first control takes the focus when the form opens; the button, when it closes.
   useEffect(() => {
     if (open) first.current?.focus();
     else if (refocus.current) {
@@ -97,27 +134,52 @@ export default function DecisionPage() {
     if (!d || !scopes) return;
     opener.current = from;
     setError("");
-    setSelected(selectable(d.applies, scopes));
+    setForm({ kind: "scope", selected: selectable(d.applies, scopes) });
   }
 
+  const openRevision = useCallback(() => {
+    // `d` is still the decision before, for one render after the route changed.
+    if (!d?.in_force || d.decision_id !== id || !scopes || !domains)
+      return false;
+    opener.current = reviseButton.current;
+    setError("");
+    setForm({
+      kind: "revise",
+      state: startRevision(oldDecision(d, scopes), domains),
+    });
+    return true;
+  }, [d, id, scopes, domains]);
+
+  // A link opens the form one time: Cancel keeps it closed.
+  useEffect(() => {
+    if (asked && openedFor.current !== id && openRevision())
+      openedFor.current = id;
+  }, [asked, id, openRevision]);
+
   function close() {
-    setSelected(null);
+    setForm(null);
     setError("");
     refocus.current = true;
   }
 
+  /** Send the open form; the page of the new decision opens. */
   async function change() {
-    if (!selected || !scopes) return;
+    if (!form || !scopes) return;
     setBusy(true);
     setError("");
+    const api = createApi();
+    const params = { path: { decision_id: id } };
     try {
-      const { data, error: e } = await createApi().POST(
-        "/decisions/{decision_id}/scope",
-        {
-          params: { path: { decision_id: id } },
-          body: scopeBody(selected, scopes),
-        },
-      );
+      const { data, error: e } =
+        form.kind === "scope"
+          ? await api.POST("/decisions/{decision_id}/scope", {
+              params,
+              body: scopeBody(form.selected, scopes),
+            })
+          : await api.POST("/decisions/{decision_id}/revision", {
+              params,
+              body: revisionBody(form.state, scopes),
+            });
       // On success `busy` stays on until the route changes: no second click.
       if (data) return router.push(`/decisions/${data.decision_id}`);
       setError(errorDetail(e));
@@ -127,6 +189,9 @@ export default function DecisionPage() {
     setBusy(false);
   }
 
+  const onFirst = (el: HTMLElement | null) => {
+    first.current = el;
+  };
   return (
     <main>
       <Views
@@ -137,33 +202,65 @@ export default function DecisionPage() {
         unpinned={unpinned}
       />
       {d ? (
-        <Decision
-          d={d}
-          formOpen={open}
-          ready={scopes !== null}
-          scopesError={scopesError}
-          onChange={openForm}
-        >
-          {selected && scopes && (
-            <ScopeForm
-              scopes={scopes}
-              current={selectable(d.applies, scopes)}
-              selected={selected}
-              busy={busy}
-              error={error}
-              onToggle={(sid, on) =>
-                setSelected(
-                  on ? [...selected, sid] : selected.filter((x) => x !== sid),
-                )
-              }
-              onFirst={(el) => {
-                first.current = el;
-              }}
-              onChange={change}
-              onCancel={close}
-            />
-          )}
-        </Decision>
+        <>
+          <Decision
+            d={d}
+            formOpen={open}
+            ready={scopes !== null}
+            scopesError={scopesError}
+            onChange={openForm}
+            canRevise={scopes !== null && domains !== null}
+            domainsError={domainsError}
+            onRevise={openRevision}
+            reviseButton={reviseButton}
+          >
+            {form?.kind === "scope" && scopes && (
+              <ScopeForm
+                scopes={scopes}
+                current={selectable(d.applies, scopes)}
+                selected={form.selected}
+                busy={busy}
+                error={error}
+                onToggle={(sid, on) =>
+                  setForm({
+                    kind: "scope",
+                    selected: on
+                      ? [...form.selected, sid]
+                      : form.selected.filter((x) => x !== sid),
+                  })
+                }
+                onFirst={onFirst}
+                onChange={change}
+                onCancel={close}
+              />
+            )}
+            {form?.kind === "revise" && scopes && domains && (
+              <ReviseForm
+                state={form.state}
+                scopes={scopes}
+                domains={domains}
+                stop={revisionProblem(form.state, oldDecision(d, scopes))}
+                busy={busy}
+                error={error}
+                onChange={(state) => setForm({ kind: "revise", state })}
+                onRelation={(relation) =>
+                  setForm({
+                    kind: "revise",
+                    state: withRelation(
+                      form.state,
+                      relation,
+                      oldDecision(d, scopes),
+                    ),
+                  })
+                }
+                onFirst={onFirst}
+                onSubmit={change}
+                onCancel={close}
+              />
+            )}
+          </Decision>
+          {d.in_force && <Deferrals key={id} decisionId={id} />}
+        </>
       ) : readError ? (
         <>
           <p role="alert">{readError}</p>
@@ -175,5 +272,19 @@ export default function DecisionPage() {
         <p className="lead">Reading the decision…</p>
       )}
     </main>
+  );
+}
+
+export default function Page() {
+  return (
+    <Suspense
+      fallback={
+        <main>
+          <p className="lead">Reading the decision…</p>
+        </main>
+      }
+    >
+      <DecisionPage />
+    </Suspense>
   );
 }

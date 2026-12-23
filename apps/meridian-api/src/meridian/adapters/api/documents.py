@@ -122,6 +122,7 @@ from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.service import DevelopmentRefused, DevelopmentService
 from meridian.application.docmodel import choice_section, load_declaration
@@ -199,6 +200,7 @@ class AppDeps:
     promoted: PromotedDecisions | None = None
     pages: DecisionPages | None = None
     rescope: ScopeChanger | None = None
+    reviser: DecisionReviser | None = None
     discarder: Discarder | None = None
     pin_pass: PinPass | None = None
     deferrals: Deferrals | None = None

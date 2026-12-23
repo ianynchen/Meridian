@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { components } from "@/lib/generated/api";
 import { shortDay } from "../../lib/systems";
 import { Relations, stateTag } from "./Relations";
@@ -7,13 +7,18 @@ import { Relations, stateTag } from "./Relations";
 type D = components["schemas"]["DecisionPageOut"];
 
 /** One decision, read-only: its head, facts, text and relations. `children` is the open
- * form, placed under the facts; `onChange` gets the button that opens it. */
+ * form, placed under the facts; `onChange` gets the button that opens the form of the scope,
+ * `onRevise` opens the one that changes the decision. */
 export function Decision({
   d,
   formOpen,
   ready,
   scopesError,
   onChange,
+  canRevise,
+  domainsError,
+  onRevise,
+  reviseButton,
   children,
 }: {
   d: D;
@@ -23,6 +28,13 @@ export function Decision({
   /** The read of the scopes failed: the button stays off, and the page says why. */
   scopesError: boolean;
   onChange: (from: HTMLElement) => void;
+  /** The scopes and the domains are read: the button may open the form. */
+  canRevise: boolean;
+  /** The read of the domains failed: the button stays off, and the page says why. */
+  domainsError: boolean;
+  onRevise: () => void;
+  /** A link can open the form too, so the page keeps the button that takes the focus back. */
+  reviseButton: RefObject<HTMLButtonElement | null>;
   children: ReactNode;
 }) {
   const promoted =
@@ -57,10 +69,25 @@ export function Decision({
             >
               Change what it applies to
             </button>
+            <button
+              type="button"
+              className="small"
+              ref={reviseButton}
+              disabled={formOpen || !canRevise}
+              onClick={onRevise}
+            >
+              Change this decision
+            </button>
             {scopesError && (
               <span role="alert">
                 {" "}
                 The systems and modules could not be read. Reload the page.
+              </span>
+            )}
+            {domainsError && (
+              <span role="alert">
+                {" "}
+                The domains could not be read. Reload the page.
               </span>
             )}
           </span>

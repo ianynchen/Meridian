@@ -174,6 +174,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/decisions/{decision_id}/revision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a new decision that replaces, partly replaces or supplements this one */
+        post: operations["revise_decisions__decision_id__revision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/decisions/{decision_id}/scope": {
         parameters: {
             query?: never;
@@ -3374,6 +3391,38 @@ export interface components {
             /** Note */
             note: string;
         };
+        /**
+         * RevisionIn
+         * @description A new decision about one in force; the default takes the old one out of force.
+         */
+        RevisionIn: {
+            /** Domain */
+            domain: string;
+            /**
+             * Modules
+             * @default []
+             */
+            modules: string[];
+            /** Outcome */
+            outcome: string;
+            /** Part */
+            part?: string | null;
+            /** Reasoning */
+            reasoning: string;
+            /**
+             * Relation
+             * @default replaces
+             * @enum {string}
+             */
+            relation: "replaces" | "partially_replaces" | "supplements";
+            /** Scenario */
+            scenario: string;
+            /**
+             * Systems
+             * @default []
+             */
+            systems: string[];
+        };
         /** RevisionOut */
         RevisionOut: {
             /** Markdown */
@@ -4706,6 +4755,68 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PromotionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    revise_decisions__decision_id__revision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionIn"];
             };
         };
         responses: {

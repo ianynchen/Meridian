@@ -297,6 +297,15 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* Off for a moment, while its request runs: it keeps the focus. */
+button[aria-disabled="true"],
+button[aria-disabled="true"]:hover:not(:disabled) {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: progress;
+}
+
 label {
   display: block;
   margin: 0.75rem 0 0.5rem;
@@ -2175,6 +2184,16 @@ button.solid:disabled {
   overflow-wrap: anywhere;
 }
 
+/* A text that a person writes, not a command. */
+.sys-form.settings textarea.prose {
+  min-height: calc(3lh + 0.9rem + 2px);
+  font-family: inherit;
+}
+
+.sys-form .rows > div:has(> textarea.prose) {
+  align-items: start;
+}
+
 /* The read-only rows of the check command: what the last scan proposes, and why. */
 .sys-form .rows > div:has(> ul, > .proposed) {
   align-items: baseline;
@@ -2814,6 +2833,25 @@ form.queue-box > :first-child {
   .queue-waves.domains td:nth-child(3) {
     width: 6rem;
   }
+}
+
+/* The exceptions of a decision: the place is a path and the reason is a sentence. */
+@media (min-width: 48rem) {
+  .queue-waves.deferrals tbody tr > th {
+    width: 9rem;
+  }
+
+  .queue-waves.deferrals td:nth-child(2) {
+    width: 18rem;
+  }
+
+  .queue-waves.deferrals td:nth-child(3) {
+    width: auto;
+  }
+}
+
+.deferrals code {
+  overflow-wrap: anywhere;
 }
 
 /* --- The Decisions view "Waits on you" --- */

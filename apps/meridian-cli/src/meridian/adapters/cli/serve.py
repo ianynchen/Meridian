@@ -49,6 +49,7 @@ from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.decisions.waiting import WaitingDecisions
@@ -279,6 +280,7 @@ async def prepare(
         promoted=promoted,
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
+        reviser=DecisionReviser(binnacle, catalog),
         discarder=Discarder(binnacle),
         pin_pass=pin_pass,
         deferrals=deferrals,

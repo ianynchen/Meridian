@@ -1088,6 +1088,12 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   confirmed (the form cannot send it; a direct API call can); 409 "Only a promoted decision in force can change what it
   applies to." If the scopes cannot be read, the page shows "The systems and modules could not be
   read. Reload the page." beside the button.
+- **Change a decision, and close an exception (MERIDIAN-223).** On the page of a promoted decision in
+  force, "Change this decision" opens a form: the new decision replaces the old one, replaces a part
+  of it, or supplements it (`POST /decisions/{id}/revision`). It is in force at once, and the open PRs
+  are checked against it. 409 "Only a promoted decision in force can be changed." or "This decision is
+  recorded already."; each 422 says what to correct. The section "Code that does not obey it" lists
+  the differences that you deferred. "Close" ends one; the next check that touches the code reports it.
 - **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted
   decisions that apply to it (all of them: those of its modules and systems, and those with no
   system or module) and the provisional decisions (the newest 50, of all domains). A contradiction

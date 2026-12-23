@@ -845,6 +845,19 @@ class ScopeIn(BaseModel):
     domain: str | None = None  # None keeps the decision's domain
 
 
+class RevisionIn(BaseModel):
+    """A new decision about one in force; the default takes the old one out of force."""
+
+    outcome: str
+    scenario: str
+    reasoning: str
+    relation: Literal["replaces", "partially_replaces", "supplements"] = "replaces"
+    part: str | None = None  # of a partial replacement
+    systems: list[UUID] = []
+    modules: list[UUID] = []
+    domain: str
+
+
 # -- systems (MERIDIAN-139): the service's views, mapped; the texts come from the service
 
 

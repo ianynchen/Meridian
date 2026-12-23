@@ -27,6 +27,7 @@ const html = (
   formOpen = false,
   ready = true,
   scopesError = false,
+  more: { canRevise?: boolean; domainsError?: boolean } = {},
 ) =>
   renderToStaticMarkup(
     Decision({
@@ -35,6 +36,11 @@ const html = (
       ready,
       scopesError,
       onChange: () => {},
+      canRevise: true,
+      domainsError: false,
+      onRevise: () => {},
+      reviseButton: { current: null },
+      ...more,
       children: null,
     }),
   );
@@ -90,6 +96,27 @@ describe("Decision", () => {
     const text = "The systems and modules could not be read. Reload the page.";
     expect(html({}, false, false, true)).toContain(`role="alert"> ${text}`);
     expect(html()).not.toContain("could not be read");
+  });
+  it("offers Change this decision next to it, only for a decision in force", () => {
+    expect(html()).toMatch(
+      /what it applies to<\/button>.*>Change this decision<\/button>/,
+    );
+    expect(html({ in_force: false, state: "replaced" })).not.toContain(
+      "Change this decision",
+    );
+  });
+  it("disables Change this decision while a form is open or its lists are not read", () => {
+    const off = /<button[^>]*disabled=""[^>]*>Change this decision/;
+    expect(html()).not.toMatch(off);
+    expect(html({}, true)).toMatch(off);
+    expect(html({}, false, true, false, { canRevise: false })).toMatch(off);
+  });
+  it("says that the domains could not be read", () => {
+    const text = "The domains could not be read. Reload the page.";
+    expect(html({}, false, true, false, { domainsError: true })).toContain(
+      `role="alert"> ${text}`,
+    );
+    expect(html()).not.toContain(text);
   });
   it("shows each option in its own element", () => {
     const out = html({

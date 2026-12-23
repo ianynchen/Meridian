@@ -22,6 +22,7 @@ from meridian.adapters.api.schemas import (
     PromotedRowOut,
     PromotionIn,
     RelationTargetOut,
+    RevisionIn,
     ScopeEntryOut,
     ScopeIn,
     UnpinnedOut,
@@ -31,12 +32,19 @@ from meridian.adapters.api.schemas import (
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
-from meridian.application.decisions.model import BadPromotion, NotInForce, Promotion
+from meridian.application.decisions.model import (
+    AlreadyRecorded,
+    BadPromotion,
+    NotInForce,
+    Promotion,
+    Revision,
+)
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.decisions.rescope import ScopeChanger
+from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.service import DevelopmentService
 from meridian.application.sweep import DomainOpen
@@ -58,6 +66,7 @@ def decisions_router(
     promoted: PromotedDecisions | None,
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
+    reviser: DecisionReviser | None,
     discarder: Discarder | None,
     pin_pass: PinPass | None,
     deferrals: Deferrals | None,
@@ -130,6 +139,32 @@ def decisions_router(
             raise HTTPException(
                 409, "Only a promoted decision in force can change what it applies to."
             ) from e
+        except BadPromotion as e:
+            raise HTTPException(422, str(e)) from e
+        changed()
+        return PromotedOut(decision_id=made)
+
+    @router.post(
+        "/decisions/{decision_id}/revision",
+        summary="Record a new decision that replaces, partly replaces or supplements this one",
+    )
+    async def revise(decision_id: UUID, body: RevisionIn) -> PromotedOut:
+        revision = Revision(
+            outcome=body.outcome,
+            scenario=body.scenario,
+            reasoning=body.reasoning,
+            relation=body.relation,
+            part=body.part,
+            systems=tuple(body.systems),
+            modules=tuple(body.modules),
+            domain=body.domain,
+        )
+        try:
+            made = await need(reviser).revise(decision_id, revision, operator)
+        except NotInForce as e:
+            raise HTTPException(409, "Only a promoted decision in force can be changed.") from e
+        except AlreadyRecorded as e:
+            raise HTTPException(409, "This decision is recorded already.") from e
         except BadPromotion as e:
             raise HTTPException(422, str(e)) from e
         changed()
