@@ -67,6 +67,9 @@ Not rated, the rating stays:
 - a finding whose note starts with `(quote not found)` (code rule: advisory);
 - a `goals-fit` finding (prompt rule: advisory). Code test:
   `note.removeprefix(_QUOTE_NOT_FOUND).startswith("[goals-fit]")`;
+- a `conflict` finding that quotes a decision of the prompt, promoted or provisional (prompt rule:
+  blocking for a promoted one, advisory for a provisional one; MERIDIAN-222). Code test:
+  `quotes_decision`;
 - code findings: the "fix did not land" findings, the tool-limit finding, and the evidence
   findings of `_evidence_output`.
 

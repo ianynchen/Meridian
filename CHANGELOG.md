@@ -11,7 +11,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Fixed
 - A review finding on a conflict with a promoted decision stays `blocking` and holds Ratify
   (MERIDIAN-222). The quote rule set it advisory, because the words of a decision are not in the
-  document or its parents.
+  document or its parents. The rating pass rates no conflict that quotes a decision of the prompt.
+- The prompts of a plan, an integration plan and a low-level TDD show the findings that the
+  document raised on its parents and that the owner rejected, deferred or overruled, with the
+  owner's reason, so that a run does not raise them again (MERIDIAN-222).
 - A module that an agent proposed and no person has confirmed (MERIDIAN-236) shows on a waiting
   decision as `<name> (waits for confirmation in Systems)`, with a disabled checkbox and a link to
   Systems, Modules in the promotion form. Promotion refuses it: "Confirm <name> in Systems

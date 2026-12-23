@@ -2,7 +2,7 @@
 description: The note of a plan-fix run. After a review of a plan, one run fixes the blocking findings of the review with the smallest change, as one suggestion that Meridian applies.
 version: 6
 updated: 2026-12-22
-hash: 5ba3d845b1f1
+hash: 40a97891272d
 ---
 Fix the blocking findings that the review raised on this plan. The parent document is the
 $parent_type of the $whole. You are the planner who wrote the plan. You cannot ask
@@ -52,7 +52,9 @@ the `depends_on` of another work order.
 
 $checks
 
-This plan raised these items on the $parent_type, and they are open. Do not raise them
-again:
+This plan raised these items on the $parent_type. Do not raise an open item again. The owner
+closed each item whose `state` is `rejected`, `deferred` or `overruled`, and `state_reason`
+gives the owner's reason: raise it again only when that reason no longer holds for the
+current text.
 
 $items

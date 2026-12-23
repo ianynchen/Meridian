@@ -510,8 +510,8 @@ def review_evidence_part(evidence: str) -> str:
 
 def parent_items_part(items: str) -> str:
     """The part a low-level round or review adds to its first prompt: how to raise a finding
-    on an ancestor (`parent_item`) and the open items that the document raised there
-    (`items`, JSON; design-evidence §2)."""
+    on an ancestor (`parent_item`) and the items that the document raised there, open or
+    closed by the owner with a reason (`items`, JSON; design-evidence §2)."""
     return Template(_text("parent-items.md")).substitute(items=items)
 
 
@@ -527,15 +527,16 @@ def low_level_design_note() -> str:
 
 def plan_parent_items_part(items: str, parent: str) -> str:
     """The part a plan review adds to its first prompt: how to raise a finding on the plan's
-    parent, of type `parent` (`parent_item`), and the open items that the plan raised there
-    (`items`, JSON). The plan run has the same rules in its note (`plan.md`)."""
+    parent, of type `parent` (`parent_item`), and the items that the plan raised there, open or
+    closed by the owner with a reason (`items`, JSON). The plan run has the same rules in its note (`plan.md`)."""
     return Template(_text("plan-parent-items.md")).substitute(items=items, **_parent_words(parent))
 
 
 def plan_fix_note(findings: str, checks: str, items: str, parent: str) -> str:
     """The note of a plan-fix run (plan §5.5): the blocking findings to fix (`findings`, one
-    line each), the checks that code runs on a plan (`checks`) and the open items that the
-    plan raised on its parent, of type `parent` (`items`, JSON)."""
+    line each), the checks that code runs on a plan (`checks`) and the items that the plan
+    raised on its parent, of type `parent`, open or closed by the owner with a reason
+    (`items`, JSON)."""
     return Template(_text("plan-fix.md")).substitute(
         findings=findings, checks=checks, items=items, **_parent_words(parent)
     )
@@ -543,8 +544,8 @@ def plan_fix_note(findings: str, checks: str, items: str, parent: str) -> str:
 
 def plan_note(checks: str, items: str) -> str:
     """The note of a plan run (docs/components/plan.md §4): the rules of the plan verb, the
-    checks that code runs on a plan (`checks`, one line each) and the open items that the
-    plan raised on its low-level TDD (`items`, JSON)."""
+    checks that code runs on a plan (`checks`, one line each) and the items that the plan
+    raised on its low-level TDD, open or closed by the owner with a reason (`items`, JSON)."""
     return Template(_text("plan.md")).substitute(checks=checks, items=items)
 
 
@@ -552,7 +553,8 @@ def integration_plan_note(checks: str, table: str, components: str, items: str) 
     """The note of a plan run on an integration plan (integration plan spec, "The run"): its
     rules, the checks that code runs on it (`checks`, one line each), the work orders that
     build each operation of a key flow (`table`, one line each), each component's input
-    (`components`, JSON) and the open items that the plan raised on the TDD (`items`, JSON)."""
+    (`components`, JSON) and the items that the plan raised on the TDD, open or closed by the
+    owner with a reason (`items`, JSON)."""
     return Template(_text("integration-plan.md")).substitute(
         checks=checks, table=table, components=components, items=items
     )
@@ -562,7 +564,7 @@ def system_review_prompt(
     dependencies: str, work_orders: str, scenarios: str, findings: str, decisions: str
 ) -> str:
     """The first turn of a review of all plans (MERIDIAN-132, "The input, built by code"): the
-    three kinds of problem and the rules, then one block for each dependency
+    four kinds of problem and the rules, then one block for each dependency
     (`dependencies`), each plan's work orders in short (`work_orders`, one line each), the
     system scenarios with their key flows (`scenarios`) and the earlier findings of this
     review with their state and reason (`findings`, JSON) and the promoted decisions in

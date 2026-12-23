@@ -1,8 +1,8 @@
 ---
-description: The part of a low-level TDD round or review prompt that tells how to raise a finding on an ancestor document (parent_item), with the open items that this document raised on its ancestors.
-version: 3
-updated: 2026-12-02
-hash: da4d7e89523a
+description: The part of a low-level TDD round or review prompt that tells how to raise a finding on an ancestor document (parent_item), with the items that this document raised on its ancestors (the open ones, and those that the owner rejected, deferred or overruled).
+version: 4
+updated: 2026-12-22
+hash: baa1393ab425
 ---
 # Findings on the ancestors
 
@@ -20,8 +20,10 @@ the index returns ids, but the index code returns labels
 no cite, search the sources yourself, and raise only a real mismatch. A missing cite is
 not a finding of this document.
 
-This document raised these items on its ancestors (the TDD, and the documents above it),
-and they are open. `block` is a block of the ancestor that holds the item. Do not raise them
-again:
+This document raised these items on its ancestors (the TDD, and the documents above it).
+`block` is a block of the ancestor that holds the item. Do not raise an open item again. The
+owner closed each item whose `state` is `rejected`, `deferred` or `overruled`, and
+`state_reason` gives the owner's reason: raise it again only when that reason no longer holds
+for the current text.
 
 $items

@@ -80,7 +80,10 @@ have, that is a finding on the low-level TDD. It goes there with `parent_item`. 
 routing is general (it uses the document's parent), so it needs no new code. The item
 becomes an open item on the low-level TDD. The low-level TDD keeps its state, and the
 plan cannot be ratified while the item is open; a blocking routed item cannot be
-deferred.
+deferred. The prompts of the plan (its run, its fix and its review) show the open items that the
+plan raised there, and those that the owner rejected, deferred or overruled, with the owner's
+reason. The plan raises such an item again only when the reason no longer holds for the current
+text. The gate counts the open items only (MERIDIAN-222).
 
 **After the first trial (2026-12-01): ids, not names.** The first plan of the Converter
 adapter had the same contract detail and delta item in `builds` of 7 of its 8 work orders,

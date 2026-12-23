@@ -2,7 +2,7 @@
 description: The note of an integration plan run. One run writes the system tests of one TDD and the integration work orders that build them, as one suggestion. It asks the owner nothing.
 version: 2
 updated: 2026-12-22
-hash: 05506e3668c4
+hash: 2ebbc3050fd6
 ---
 Write the integration plan of the system. The parent document is the TDD: it says which
 components the system has, the key flows between them and the contracts that they use. Each
@@ -98,7 +98,9 @@ Example: an operation of a key flow that no work order of any plan builds, or wh
 contract has no provider. When the plan cannot be written, make no suggestion and raise the
 findings.
 
-This plan raised these items on the TDD, and they are open. `block` is a block of the TDD.
-Do not raise them again:
+This plan raised these items on the TDD. `block` is a block of the TDD. Do not raise an open
+item again. The owner closed each item whose `state` is `rejected`, `deferred` or
+`overruled`, and `state_reason` gives the owner's reason: raise it again only when that
+reason no longer holds for the current text.
 
 $items

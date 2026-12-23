@@ -109,7 +109,7 @@ def _quote_rule(
     (`parent_item`) gets a repair finding `review-quote-missing` instead, so that it reaches
     the parent with the parent's own words. A `conflict` needs both
     quotes, in either order: one so, the other in `texts`, `far` or `decisions` (the folded
-    texts of the decisions that the prompt showed: they hold a second quote only). Code
+    lines of the decisions that the prompt showed: they hold a second quote only). Code
     findings are not given here."""
     everything = [*texts, *far]
 
@@ -136,7 +136,10 @@ def _quote_rule(
         elif item.get("parent_item"):
             out.append(dict(item))
             other_part = (
-                ", and the other text in `quote_other`" if item.get("class") == "conflict" else ""
+                ", and the other text in `quote_other`, from this document, its parents or a"
+                " decision that the prompt gives"
+                if item.get("class") == "conflict"
+                else ""
             )
             message = (
                 f"new item {n}: the quote {one!r} is not in the text of this document or its parents; give"
@@ -182,7 +185,7 @@ def quotes_decision(
     item: Mapping[str, object], decisions: Sequence[str], rules: Normalization
 ) -> bool:
     """Whether `item` is a `conflict` with a quote in `decisions`: the rating pass does not
-    rate it, as a decision that stands is not a matter of degree (like `_rated`)."""
+    rate it, as its rating is a rule of the prompt (like `_rated`)."""
     return item.get("class") == "conflict" and any(
         isinstance(q, str) and quoted(q, decisions, rules)
         for q in (item.get("quote"), item.get("quote_other"))

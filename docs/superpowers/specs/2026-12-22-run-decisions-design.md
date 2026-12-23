@@ -110,12 +110,14 @@ coding run is the safety net. Three gaps in the design above:
    the plan. When the parent design itself does not obey the decision, the plan cannot correct it:
    the finding goes on the item of the parent (`parent_item`), as for any fault of the design.
    The review of all plans puts it on the item that must change, as its other findings.
+   When the owner rejects, defers or overrules a finding on the parent, the next prompts of the
+   document show it with the owner's reason, so that it is not raised again.
 2. **A conflict with a promoted decision does not hold Ratify.** The prompt says "blocking", but
    the quote rule of the review sets a `conflict` advisory unless both quotes are in the document
-   or its ancestors, and a decision is in neither. The texts of the decisions in the prompt become
+   or its ancestors, and a decision is in neither. The lines of the decisions in the prompt become
    valid for the second quote of a `conflict`, and only for that. The rating pass does not rate a
-   conflict that quotes a promoted decision: its rating is a rule, not a judgement (as
-   `goals-fit`).
+   conflict that quotes a decision of the prompt, promoted (blocking) or provisional (advisory):
+   its rating is a rule, not a judgement (as `goals-fit`).
 3. **The coding run stops.** When it cannot do what the work order asks and also obey a decision,
    it commits the finished work and stops with `design_gap`, and the gap names the decision and
    the reason. When it can do both, it does both and goes on. An owner's answer about a decision

@@ -1089,11 +1089,11 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   applies to." If the scopes cannot be read, the page shows "The systems and modules could not be
   read. Reload the page." beside the button.
 - **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted
-  decisions and the provisional decisions (the newest 50 of each, in the domain
-  `architecture`). A contradiction of a promoted decision is a finding of class
-  `conflict`, rated `blocking`. A contradiction of a provisional decision is a `conflict`
+  decisions that apply to it (all of them: those of its modules and systems, and those with no
+  system or module) and the provisional decisions (the newest 50, of all domains). A contradiction
+  of a promoted decision is a finding of class `conflict`, rated `blocking`. A contradiction of a provisional decision is a `conflict`
   rated `advisory`, and the finding says the decision is provisional. With no promoted
-  decision, the prompt says that the document is not checked against standing decisions.
+  decision, the prompt says that Binnacle holds no promoted decision that applies to the document.
 - **Not checked.** The gate shows "Not checked:" with two lines. They name what Meridian
   cannot check yet: the architecture delta against the code (Sextant is absent), and the
   design against the system model (the node store is absent). These lines never stop
@@ -1109,8 +1109,7 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   - A review fails when Binnacle cannot be read. The decisions part is built in the first
     prompt.
   - A changed item makes a new record, and the old short-term record stays.
-  - Records have no subject refs yet, so the review reads the newest 50 of the domain, not
-    the ones about this design.
+  - The provisional decisions of the review are the newest 50, not the ones about this design.
 - **Live tests to run** (owner only, see "Live agent tests"): `test_decisions_live.py`.
   It needs `MERIDIAN_TEST_DSN` for a Binnacle scratch schema.
 
@@ -2205,8 +2204,9 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 - **Pause development** and **Resume development**. A pause starts no new run of the TDD. A run
   that goes goes on, and the waiting runs stay waiting.
 - **A design gap.** The agent stops with `design_gap` when the gap touches another component, a
-  contract or a failure path. The run is `stopped`, with "Waiting on the low-level TDD:
-  <question>". Meridian raises one blocking question on the low-level TDD. The page links to
+  contract or a failure path, or when it cannot do the work order and also obey a decision in force
+  (the question then names the decision and the reason). The run is `stopped`, with "Waiting on the
+  low-level TDD: <question>". Meridian raises one blocking question on the low-level TDD. The page links to
   it. Answer it there. When the item is closed, "Start again" turns on. The new brief has the
   question and your answer. If you close the item with no text, the agent reads "The low-level
   TDD has the answer."

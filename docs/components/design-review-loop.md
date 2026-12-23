@@ -587,8 +587,10 @@ agent output) with such a field and no `[evidence: …]` marker in it is a findi
 ### Rule: the quote rule (review)
 
 - Each new finding has `quote`: exact words of the document. A `conflict` finding also has
-  `quote_other`, from this document or any ancestor (the parent, the grandparent, and so
-  on). For `missing`, the quote is the nearest text that should hold the missing part.
+  `quote_other`, from this document, from any ancestor (the parent, the grandparent, and so
+  on), or from the line of a decision that the prompt gives (MERIDIAN-222; `quote` and
+  `quote_other` cannot both be from a decision). For `missing`, the quote is the nearest text that
+  should hold the missing part.
 - Code checks each quote as for `answered` (normalized text of one block or field). A finding
   with no valid quote (or a conflict with one of two) **cannot be blocking**: code sets it
   `advisory` and starts its note with "(quote not found)". It is not a repair turn, except

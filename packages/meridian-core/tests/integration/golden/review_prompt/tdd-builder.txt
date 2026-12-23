@@ -390,9 +390,11 @@ the index returns ids, but the index code returns labels
 no cite, search the sources yourself, and raise only a real mismatch. A missing cite is
 not a finding of this document.
 
-This document raised these items on its ancestors (the TDD, and the documents above it),
-and they are open. `block` is a block of the ancestor that holds the item. Do not raise them
-again:
+This document raised these items on its ancestors (the TDD, and the documents above it).
+`block` is a block of the ancestor that holds the item. Do not raise an open item again. The
+owner closed each item whose `state` is `rejected`, `deferred` or `overruled`, and
+`state_reason` gives the owner's reason: raise it again only when that reason no longer holds
+for the current text.
 
 []
 

@@ -1,8 +1,8 @@
 ---
-description: The part of a plan review prompt that tells how to raise a finding on the parent low-level TDD (parent_item), with the open items that the plan raised there.
+description: The part of a plan review prompt that tells how to raise a finding on the parent low-level TDD (parent_item), with the items that the plan raised there (the open ones, and those that the owner rejected, deferred or overruled).
 version: 5
 updated: 2026-12-22
-hash: a928b9be1a0d
+hash: dc865bb830c5
 ---
 # Findings on the $parent_type
 
@@ -14,7 +14,9 @@ corrects the design there. Give `section` as for an item of this document; Merid
 not use it for this finding. For each other item, give `parent_item` as null. A detail that
 the $parent_type does not say is not a fault: it is a gap, $gap.
 
-This plan raised these items on the $parent_type, and they are open. `block` is a block
-of the $parent_type. Do not raise them again:
+This plan raised these items on the $parent_type. `block` is a block of the
+$parent_type. Do not raise an open item again. The owner closed each item whose `state` is
+`rejected`, `deferred` or `overruled`, and `state_reason` gives the owner's reason: raise it
+again only when that reason no longer holds for the current text.
 
 $items

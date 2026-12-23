@@ -418,8 +418,10 @@ corrects the design there. Give `section` as for an item of this document; Merid
 not use it for this finding. For each other item, give `parent_item` as null. A detail that
 the low-level TDD does not say is not a fault: it is a gap, and the owner's answer to it is a clarification of the plan.
 
-This plan raised these items on the low-level TDD, and they are open. `block` is a block
-of the low-level TDD. Do not raise them again:
+This plan raised these items on the low-level TDD. `block` is a block of the
+low-level TDD. Do not raise an open item again. The owner closed each item whose `state` is
+`rejected`, `deferred` or `overruled`, and `state_reason` gives the owner's reason: raise it
+again only when that reason no longer holds for the current text.
 
 [
   {

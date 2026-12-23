@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from binnacle_core import Binnacle
+from binnacle_core import Binnacle, Decision
 from test_decisions_runner import ratified_tdd
 from test_draft_runner import FakeEngine
 from test_review_coherence import answers
@@ -196,13 +196,13 @@ async def reviewed_with_decision(
     sweep: DecisionSweep,
     store: Binnacle,
     decisions: RunDecisions,
-    make: Callable[[str, str, str], list[dict[str, object]]],
+    make: Callable[[str, Decision, Decision], list[dict[str, object]]],
     *,
     rated: bool = False,
     explain: bool = False,
 ) -> tuple[UUID, Any]:
     """Review a ratified TDD that has one promoted and one provisional decision. `make` gets a
-    quote of the TDD, the promoted outcome and the provisional outcome; returns (id, run)."""
+    quote of the TDD, the promoted decision and the provisional one; returns (id, run)."""
     tdd_id = await ratified_tdd(service, meridian_store)
     first, _ = await record(service, sweep, tdd_id)
     source = (await store.get_many([first]))[0]
@@ -212,7 +212,7 @@ async def reviewed_with_decision(
         (await meridian_store.latest_revision(tdd_id)).content  # type: ignore[union-attr]
     )
     own = quotable_texts(load_declaration(), content)[0]
-    script = [turn(review(new_items=make(own, p.outcome, w.outcome), coherence=answers()))]
+    script = [turn(review(new_items=make(own, p, w), coherence=answers()))]
     if rated and not explain:  # with `explain`, the only item is a promoted conflict: no rater
         script.append(turn({"ratings": [{"n": 1, "rating": "advisory", "why": "It is minor."}]}))
     if explain:
@@ -250,8 +250,9 @@ async def severities(service: AuthoringService, doc_id: UUID) -> list[tuple[str,
 async def test_a_conflict_with_a_promoted_decision_is_blocking(
     service, meridian_store, sweep, store, decisions, swap
 ):
-    def make(own: str, promoted: str, _: str) -> list[dict[str, object]]:
-        return [flag("conflict", promoted, own) if swap else flag("conflict", own, promoted)]
+    def make(own: str, p: Decision, _: Decision) -> list[dict[str, object]]:
+        pair = (p.outcome, own) if swap else (own, p.outcome)
+        return [flag("conflict", *pair)]
 
     tdd_id, run = await reviewed_with_decision(
         service, meridian_store, sweep, store, decisions, make
@@ -263,6 +264,31 @@ async def test_a_conflict_with_a_promoted_decision_is_blocking(
     assert "1 blocking item open" in (await service.gate(tdd_id)).reasons
 
 
+@pytest.mark.parametrize(
+    "shown",
+    [
+        "{d.outcome}",
+        "{d.scenario}",
+        "{d.decision_id}: {d.outcome}",
+        "{d.decision_id}: {d.outcome} (context: {d.scenario})",
+    ],
+)
+async def test_a_quote_of_any_part_of_the_line_of_a_decision_matches(
+    service, meridian_store, sweep, store, decisions, shown
+):
+    tdd_id, _ = await reviewed_with_decision(
+        service,
+        meridian_store,
+        sweep,
+        store,
+        decisions,
+        lambda own, p, w: [flag("conflict", own, shown.format(d=p))],
+    )
+    assert await severities(service, tdd_id) == [
+        ("blocking", "The text and the decision disagree.")
+    ]
+
+
 async def test_a_conflict_with_both_quotes_from_a_decision_is_advisory(
     service, meridian_store, sweep, store, decisions
 ):
@@ -272,7 +298,7 @@ async def test_a_conflict_with_both_quotes_from_a_decision_is_advisory(
         sweep,
         store,
         decisions,
-        lambda own, p, w: [flag("conflict", p, p)],
+        lambda own, p, w: [flag("conflict", p.outcome, p.outcome)],
     )
     [(severity, body)] = await severities(service, tdd_id)
     assert (severity, body[:18]) == ("advisory", "(quote not found) ")
@@ -282,7 +308,12 @@ async def test_a_missing_finding_quoting_only_a_decision_is_advisory(
     service, meridian_store, sweep, store, decisions
 ):
     tdd_id, _ = await reviewed_with_decision(
-        service, meridian_store, sweep, store, decisions, lambda own, p, w: [flag("missing", p)]
+        service,
+        meridian_store,
+        sweep,
+        store,
+        decisions,
+        lambda own, p, w: [flag("missing", p.outcome)],
     )
     [(severity, body)] = await severities(service, tdd_id)
     assert (severity, body[:18]) == ("advisory", "(quote not found) ")
@@ -297,27 +328,30 @@ async def test_the_rating_pass_skips_a_conflict_with_a_promoted_decision(
         sweep,
         store,
         decisions,
-        lambda own, p, w: [flag("conflict", own, p)],
+        lambda own, p, w: [flag("conflict", own, p.outcome)],
         rated=True,
     )
     assert run.usage["rating"]["rated"] == 0
     assert [s for s, _ in await severities(service, tdd_id)] == ["blocking"]
 
 
-async def test_the_rating_pass_rates_a_conflict_with_a_provisional_decision(
+async def test_the_rating_pass_skips_a_conflict_with_a_provisional_decision(
     service, meridian_store, sweep, store, decisions
 ):
+    """The prompt rates it advisory; a rater could make it blocking."""
     tdd_id, run = await reviewed_with_decision(
         service,
         meridian_store,
         sweep,
         store,
         decisions,
-        lambda own, p, w: [flag("conflict", own, w)],
+        lambda own, p, w: [flag("conflict", own, w.outcome) | {"rating": "advisory"}],
         rated=True,
     )
-    assert run.usage["rating"]["rated"] == 1
-    assert [s for s, _ in await severities(service, tdd_id)] == ["advisory"]
+    assert run.usage["rating"]["rated"] == 0
+    assert await severities(service, tdd_id) == [
+        ("advisory", "The text and the decision disagree.")
+    ]
 
 
 async def test_a_conflict_with_a_promoted_decision_is_explained_not_rated(
@@ -329,7 +363,7 @@ async def test_a_conflict_with_a_promoted_decision_is_explained_not_rated(
         sweep,
         store,
         decisions,
-        lambda own, p, w: [flag("conflict", own, p)],
+        lambda own, p, w: [flag("conflict", own, p.outcome)],
         rated=True,
         explain=True,
     )

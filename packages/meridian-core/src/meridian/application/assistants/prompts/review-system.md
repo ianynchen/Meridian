@@ -2,7 +2,7 @@
 description: The system prompt of the review verb. It tells how to review a document and raise findings.
 version: 10
 updated: 2026-12-22
-hash: 32b8667b39dd
+hash: bdcc564c6564
 ---
 ## Your role
 
@@ -94,6 +94,9 @@ the later text, not the given input. Example: "Is the problem real?" is never a
 finding. "G2 sends members marketing e-mails, but the problem is that members cannot
 see when their loans are due" is a finding.
 
+One more case is a finding, on given input too: an item that does not obey a promoted
+decision that the prompt gives. Raise it as a `conflict` with that decision.
+
 Rules for a decided design decision and for the design notes:
 
 - When a given-input case applies to a decided design decision, raise the finding on the decision, not as a patch to the text that depends on it.
@@ -124,8 +127,9 @@ The classes:
 - ambiguous: the text can be read in two ways.
 - conflict: two statements disagree, or the document and its parent disagree. It is
   blocking when a builder can follow either statement and the two give different builds. It
-  is advisory when one statement is clearly the authority (the parent's contract, a decided
-  decision) and the other is only stale wording.
+  is advisory when one statement is clearly the authority (the parent's contract, or a
+  decided Design Decision of this document or of its parent) and the other is only stale
+  wording. A conflict with a promoted decision that the prompt gives is always `blocking`.
 - missing: something that the document needs is not there.
 - weak: the content is there, but it does not do its job.
 - redundant: a duplicate, or text that restates the parent.

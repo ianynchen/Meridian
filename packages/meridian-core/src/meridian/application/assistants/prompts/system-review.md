@@ -2,7 +2,7 @@
 description: The first turn of a review of all plans. It reads each place where one component depends on another, the work orders in short and the system scenarios, and raises findings on the documents that must change. It asks the owner nothing.
 version: 2
 updated: 2026-12-22
-hash: b4284774dc09
+hash: 2a25d57f0102
 ---
 Review all plans of the system together. Each component has a ratified low-level TDD and a
 ratified plan, and each plan had its own review. That review read only its own component and
@@ -40,7 +40,7 @@ Find these four kinds of problem:
   `out-of-lane`.
 - Rate each finding by the blocking test: `blocking` when a builder who follows the documents
   builds components that do not work together, or a system test fails, in a probable
-  scenario; else `advisory`.
+  scenario, or an item does not obey a decision in force; else `advisory`.
 - For a finding that was rejected before (see "The earlier findings"), raise it again only
   when its reject reason no longer holds for the current text. Do not raise again a finding
   that is still open.

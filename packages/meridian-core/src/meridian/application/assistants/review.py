@@ -456,10 +456,9 @@ class _Review:
     sort_texts: list[str] = field(default_factory=list)
     #: The ancestors' texts: a routed or conflict quote's (§6).
     far_texts: list[str] = field(default_factory=list)
-    #: The folded outcome and scenario of each decision that the first prompt showed: the
-    #: promoted ones, and the provisional ones. A `conflict` may quote them as its second text.
-    promoted_texts: list[str] = field(default_factory=list)
-    provisional_texts: list[str] = field(default_factory=list)
+    #: The folded line of each decision that the first prompt showed, promoted or provisional.
+    #: A `conflict` may quote one as its second text.
+    decision_texts: list[str] = field(default_factory=list)
     #: The `evidence-required` gaps that need a claim (§6).
     gaps: dict[str, str] = field(default_factory=dict)
 
@@ -580,15 +579,15 @@ class _QuoteTask(_ReviewTask):
             review.far_texts,
             decl.normalization,
             [str(c["quote"]) for c in given_claims if c.get("verdict") == "false"],
-            [*review.promoted_texts, *review.provisional_texts],
+            review.decision_texts,
         )
         turn.found += found
         turn.output = {**turn.output, "new_items": checked}
         turn.explain_at = list(range(len(checked)))  # the agent's items (§3.2), owner items too
-        turn.rate_at = [  # but a conflict with a promoted decision is not rated
+        turn.rate_at = [  # but a conflict with a decision is not rated
             n
             for n, item in enumerate(checked)
-            if not quotes_decision(item, review.promoted_texts, decl.normalization)
+            if not quotes_decision(item, review.decision_texts, decl.normalization)
         ]
 
 
@@ -1025,12 +1024,10 @@ class _ReviewRuns:
         def lines(decisions: list[Decision]) -> str:
             return "\n".join(decision_line(d) for d in decisions)
 
-        rules = self._declaration.normalization
-
-        def texts(decisions: list[Decision]) -> list[str]:
-            return [folded(t, rules) for d in decisions for t in (d.outcome, d.scenario)]
-
-        review.promoted_texts, review.provisional_texts = texts(promoted), texts(provisional)
+        review.decision_texts = [
+            folded(decision_line(d), self._declaration.normalization)
+            for d in (*promoted, *provisional)
+        ]
         return review_decisions_part(lines(promoted), lines(provisional), not_checked)
 
     async def _markers(
