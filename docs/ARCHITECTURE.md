@@ -157,7 +157,7 @@ driver and no module. The **architectural test framework is import-linter**
 | application order | in `meridian.application`: `development` → `tickets`, `assistants`, `placement` → `decisions` → `authoring`, `systems`, `domains` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `subjects`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
 | placement knows two ports only | `application/placement` (the placement step, MERIDIAN-229) is a state machine over two writes: the ratification (authoring) and the planned entries (Systems). State A: ratified, Systems has no record. State B: Systems has the record. It repeats the second write until state B. It stores no state: the two ports give it (it keeps only the last error of a failed try in memory). It knows authoring and Systems only through `RatifiedDesigns` and `Planner` (`placement/ports.py`); `meridian serve` connects them |
 | domains is the only writer of a person's acts on the domain registry | `application/domains` (MERIDIAN-220) holds the proposals for new decision domains and writes Binnacle's domain registry for a person's acts (`add_domain` at approval, `update_domain` for a changed definition), and only a human `Actor` does. Two other places add a domain: `ingestion/run.py` adds the domain of each ingested decision file, and `meridian serve` (`adapters/cli/serve.py`) adds the default domain `architecture` at start-up. `DomainsService` knows Binnacle only through `DomainBinnacle` (`domains/ports.py`) and the store through `DomainProposalStore`. `sweep` is below it and reaches it only through the Protocol `DecisionDomains` (`application/ports.py`: `known`, `propose`, `targets`); `meridian serve` connects them |
-| decisions is the only promoter | `application/decisions` (MERIDIAN-231) holds `DocumentScopes` (the system and modules a document offers to its decisions), `ScopeCatalog` (the registered systems and modules by id), `WaitingDecisions` (the decisions that wait, with the stored proposal, and the promoted decisions a relation can name) and `Promoter` (one Binnacle `promote_refined` call with scope, domain and relation; `replaces`, `supplements` and `partially_replaces` go in the same call, Binnacle 0.7.0). `sweep` stores the proposal and has `promoted_for`; it has no promote any more. See `docs/components/promotion-flow.md` |
+| decisions is the only promoter | `application/decisions` (MERIDIAN-231) holds `DocumentScopes` (the system and modules a document offers to its decisions), `ScopeCatalog` (what a decision can apply to: everything, or the registered systems and modules by id), `RunDecisions` (the promoted decisions that a run reads: by its scope, and by its kind of work, design or code), `WaitingDecisions` (the decisions that wait, with the stored proposal, and the promoted decisions a relation can name) and `Promoter` (one Binnacle `promote_refined` call with scope, domain and relation; `replaces`, `supplements` and `partially_replaces` go in the same call, Binnacle 0.7.0). `sweep` stores the proposal and has `promoted_for`; it has no promote any more. `DecisionRecorder` records a decision that a person writes by hand (MERIDIAN-239). See `docs/components/promotion-flow.md` and `docs/components/decisions-pages.md` |
 | the authoring parts are free of AuthoringService | `authoring.content`, `evidence`, `plan_review`, `queue`, `reads`, `research` and `runs` do not import `authoring.service` |
 | development and tickets are free of AuthoringService | `development` and `tickets` do not import `authoring.service` directly; an AST test also refuses the name `AuthoringService` there and keeps each `Protocol` equal to the calls of its package |
 | **modules via client only** | nothing may import `binnacle_core.adapters` — DEC-0004 rule 2 |
@@ -481,8 +481,10 @@ local path.
 - Pin proposals (migration `0052-pin-proposals`, MERIDIAN-234). `decision_proposal` gets the columns
   `domain` and `reason`: the one-time pass (`application/decisions/pin_pass.py`, action
   `pin-propose`) proposes what an old decision applies to, and stores it here. "Not pinned" = a
-  long-term decision in force with no `system` or `module` subject; the rule is in
-  `application/subjects.py`. See `docs/components/decisions-pages.md`, section 8.
+  long-term decision in force with no `system`, `module` or `everything` subject; the rule is in
+  `application/subjects.py`. See `docs/components/decisions-pages.md`, section 8. Who reads a decision
+  is a `work` subject (`design` or `code`; none: both), section 11. Both values are in Binnacle;
+  Meridian has no table for them.
 - Domain proposals (migration `0050-domain-proposals`, MERIDIAN-220). `domain_proposal` holds
   a proposal for a new decision domain (`name`, `definition`, `reason`, `state` `open`,
   `approved` or `replaced`, `domain`, the times). Only one open proposal has a name (case-blind).
@@ -740,8 +742,8 @@ The parts of a run. Each part has one input and one output:
    the gate found. Then it goes to `gate` and `pr_open`. A failure ends in `failed`.
    **The check against the decisions** (MERIDIAN-223). `decisionstep.py` (`DecisionStep`) is the one way
    to run it: it gathers the decisions with their links, the earlier findings and the open deferrals,
-   asks `DecisionCheck` and gives the answer to `DecisionFindings`. The full check (all decisions of
-   the work order) goes at the same time as the first review, and alone after "Start again" on a new
+   asks `DecisionCheck` and gives the answer to `DecisionFindings`. The full check (all decisions
+   for code of the work order) goes at the same time as the first review, and alone after "Start again" on a new
    head; `dev_run.decisions_sha` is its head. After a fix round that answered `fixed` for a finding of
    source `decision`, only the decisions of those findings, and those that links join to them, are
    checked. With no decision no session starts; a full check then writes its `decision_check` event

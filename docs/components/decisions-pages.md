@@ -10,8 +10,10 @@ Three things, all in the portal page group `/decisions`:
 
 - The view "All": a table of the promoted decisions in force.
 - The page of one decision: its text, its scope, its relations to other decisions.
-- "Change what it applies to": a form on that page that changes the systems and modules of a
-  promoted decision.
+- "Change what it applies to": a form on that page that changes what a promoted decision applies to
+  and who reads it.
+
+"New decision" (section 11) is a page of its own.
 
 ## 2. The rulings
 
@@ -21,7 +23,8 @@ Three things, all in the portal page group `/decisions`:
 2. The filters (domain, system, module) work in the browser. The API returns all rows. A filter that
    matches nothing shows "No decision matches." Move the filters to the server when the list is slow.
 3. A filter on a system shows the decisions with that system as a subject, not those of its modules.
-   A filter on a module shows the decisions with that module as a subject. "Not pinned" is section 8.
+   A filter on a module shows the decisions with that module as a subject. A decision for everything
+   is in neither, and there is no filter for it or for who reads a decision. "Not pinned" is section 8.
 4. The page opens for each decision id (long-term or short-term). State text: long-term `current` is
    "promoted"; long-term `superseded` is "replaced"; short-term `current` is "waiting", `promoted` is
    "promoted", `not_promoted` is "declined"; other: the status as it is. "Change what it applies to"
@@ -31,13 +34,14 @@ Three things, all in the portal page group `/decisions`:
    `CONFLICTS_WITH` are not rows. The rows show direct relations only (section 5).
 6. The page shows the date of the record ("Promoted 19 Dec"), not "by you". The portal has one operator.
 7. "Code that does not obey it" is in section 10.
-8. On the page of one decision the form has one field, "Applies to"; on the Not pinned page it has a Domain field too (section 8). Relation does not change here. Refusals: nothing
-   selected, "Select at least one system or module."; an id that is not registered, "A selected system
-   or module is not registered."; the same set as now, "The decision applies to this now."; a module that is not confirmed, "Confirm <name> in Systems first." (the form cannot send it; a direct API call can); a decision
+8. On the page of one decision the form has the fields "Applies to" and "Who reads it" (section 11); on the Not pinned page it has a Domain field too (section 8). Relation does not change here. A change of only who reads it is a change. Refusals: nothing
+   selected, "Select Everything, or at least one system or module."; no reader, "Select who reads it.";
+   everything with a system or a module, "Everything excludes systems and modules." (the form cannot send it); an id that is not registered, "A selected system
+   or module is not registered."; the same values as now, "The decision applies to this now."; a module that is not confirmed, "Confirm <name> in Systems first." (the form cannot send it; a direct API call can); a decision
    that is not long-term `current`, 409 "Only a promoted decision in force can change what it applies to."
 9. The new record has the content of the old one (`copy_in`: the text, the options, the consequences,
    the dates, the source and the metadata, which holds the document title and the item), the old refs
-   without its `system`/`module` subject refs, the new subject refs, and `supersedes=[old id]`. No link
+   without the subject refs that a person declares (section 11), the new ones, and `supersedes=[old id]`. No link
    of the old decision and no id is copied; a reader follows "Replaced by" / "Replaces".
 10. After the change the browser opens the page of the new decision.
 
@@ -52,21 +56,24 @@ Core, `application/decisions`:
   `supersedes=[old id]`. Binnacle makes the new record and marks the old one `superseded` in one
   transaction. `NotInForce` (409) if the old decision is not long-term `current`; two fast clicks give
   one new record, the second gets 409. `BadPromotion` (422) for a bad set.
-- `declared.py` (the subject refs, the relation links and the rule of the part) and `succession.py`
-  (the read of the decision in force and the one write, with their refusals) are shared with
-  `Promoter` and `DecisionReviser` (section 10).
-- `refs.py`: the ref helpers that the parts share. `ScopeCatalog.require` (`catalog.py`) checks ids.
+- `applies.py` (`Applies`: what a person declares, section 11), `declared.py` (the relation links and
+  the rule of the part) and `succession.py` (the read of the decision in force and the one write, with
+  their refusals) are shared with `Promoter`, `DecisionReviser` (section 10) and `DecisionRecorder`
+  (section 11), each where it needs them.
+- `refs.py`: the ref helpers that the parts share. `ScopeCatalog.require` (`catalog.py`) checks what
+  a person declares.
 
 Web, `apps/meridian-web/src/app/decisions/`: `all/page.tsx` and `AllTable.tsx` (the view, with
 `src/lib/decisionFilter.ts`); `[id]/page.tsx` (the calls and the form state); `Decision.tsx` (the
-read-only view), `Relations.tsx`, `AppliesTo.tsx`, `ScopeForm.tsx` (with `src/lib/scopeChange.ts`).
+read-only view), `Relations.tsx`, `ScopeForm.tsx` (with `src/lib/scopeChange.ts`), and the fields
+`AppliesTo.tsx` and `Readers.tsx` (with `src/lib/applies.ts`), which each form shares.
 
 ## 4. Routes
 
 - `GET /decisions/all`: the decisions in force, newest first.
 - `GET /decisions/{decision_id}`: the page of one decision. 404 for an unknown id; 422 for an id that is
   not a UUID.
-- `POST /decisions/{decision_id}/scope`: body `systems`, `modules` and the optional `domain`. Returns the new decision. 422
+- `POST /decisions/{decision_id}/scope`: body `everything`, `systems`, `modules`, `readers` (required) and the optional `domain`. Returns the new decision. 422
   `BadPromotion`, 409 `NotInForce`, 404.
 
 ## 5. Direct relations only
@@ -94,10 +101,10 @@ section 6. The loop over the open `promote` requests is `open_promotions` (`deci
 ## 8. Not pinned and the one-time pass (MERIDIAN-234)
 
 Plan: `docs/superpowers/plans/2026-12-22-not-pinned.md`. The view "Not pinned" lists the decisions in
-force (long-term, `current`) that name no system and no module as a subject. The rule is in
-`application/subjects.py` (`is_subject`, `is_pinned`, `SYSTEM_KIND`, `MODULE_KIND`), a leaf module;
-`sweep.py` and the decisions components import it. A subject reference is
-`Ref(role="subject", kind="system" | "module", identifier=<Meridian id>)`.
+force (long-term, `current`) that name no system, no module and not everything: a person must still
+choose. A decision for everything is pinned. The rule is `is_pinned` in
+`application/subjects.py`, a leaf module; `sweep.py` and the decisions components import it. The
+subject references are in section 11.
 
 **Parts, core, `application/decisions`:**
 
@@ -120,8 +127,10 @@ force (long-term, `current`) that name no system and no module as a subject. The
 - The proposer is set on the runner's engine in `build_runner` (`pin_pass.set_proposer`), so it follows
   a settings save; the pass has no engine of its own. At shutdown the pass is cancelled before the
   engines close.
+- The agent does not propose "everything" and does not propose who reads a decision. For a rule that
+  is for everything it names nothing, and the person selects "Everything" with Choose.
 - `ScopeChanger.change` takes an optional `domain`. An empty one keeps the old domain. "The decision
-  applies to this now." only when scope and domain are both unchanged. It is still ONE
+  applies to this now." only when the scope, the readers and the domain are all unchanged. It is still ONE
   `record_long_term` call, so Approve and Change are one transaction.
 - Store: migration `0052-pin-proposals` adds `domain` and `reason` to `decision_proposal`.
 
@@ -147,14 +156,33 @@ shows the count of rows.
 
 **Not here.** A second proposal for a row that has one is not built.
 
-## 9. What a run reads (MERIDIAN-222)
+## 9. What a run reads (MERIDIAN-222, MERIDIAN-239)
 
-Spec: `docs/superpowers/specs/2026-12-22-run-decisions-design.md`. `RunDecisions`
+Specs: `docs/superpowers/specs/2026-12-22-run-decisions-design.md` and
+`docs/superpowers/specs/2026-12-23-principles-design.md`. `RunDecisions`
 (`application/decisions/for_run.py`) is the one place that answers "which promoted decisions does
 this run read". `for_document(document_id)` serves the review, the research, the authoring runs
-(revise and its actions, the PRD draft, extract) and `for_work_order(tdd_id, component)` serves the
-coding run. Both read all promoted decisions in force (all pages) through
-`DecisionSweep.promoted_for`, newest first. `decision_line` makes the line of one decision.
+(revise and its actions, the PRD draft, extract), `for_plan_review(tdd_id)` serves the review of all
+plans, and `for_work_order(tdd_id, component)` serves the coding run and the decision check. Each
+reads all promoted decisions in force (all pages) through `DecisionSweep.promoted_for`, newest first,
+and keeps those that its kind of work reads. `decision_line` makes the line of one decision.
+
+**The kind of work.** A decision is for design, for code, or for both. A decision that names no kind is
+for both.
+
+| Run | Reads the decisions for |
+|---|---|
+| Research, authoring and review of a PRD, an FRD, a TDD, a low-level TDD | design |
+| The same runs of a plan and of an integration plan; the review of all plans of a TDD | design and code |
+| The coding run and its fix rounds; the check of the change against the decisions | code |
+
+Plan work reads both, so a conflict between a plan and a rule for code is found before the coding
+starts. Its finding can go to the TDD or the low-level TDD, and the run that fixes that document does
+not have a rule for code in its list. So the finding gives the id and the text of the rule. The design
+gap of a coding run does the same in `question`.
+
+**The scope.** The kind is one more condition: a decision for design that applies to the module `api` is
+read by the design runs of `api` only.
 
 | Run | Modules and systems |
 |---|---|
@@ -166,7 +194,7 @@ coding run. Both read all promoted decisions in force (all pages) through
 | The review of all plans | the scope of the TDD: the promoted decisions in the prompt, in the part that is never shortened |
 | The same runs of a PRD or FRD | the system and modules of the first ratified TDD below it, when one exists |
 
-Each run also gets the not-pinned decisions. The scope of a TDD comes from the placement of its latest revision, draft or ratified
+Each run also gets the decisions for everything and the not-pinned ones, also a run with no scope. The scope of a TDD comes from the placement of its latest revision, draft or ratified
 (`DocumentScopes.of_latest`); the decisions run and the waiting decisions keep the ratified design
 (`DocumentScopes.of`). A low-level TDD takes its component from the ratified parent TDD.
 A TDD also gets the decisions of each other system that lists one of its modules; a low-level TDD
@@ -180,7 +208,7 @@ raise a finding on the parent with `parent_item` when the design breaks a decisi
 brief of a coding run has the part "Decisions in force" (`brief_parts`): the lines in a fence, then
 the rule of `decisions-code.md`, with the open deferrals of those decisions in the repository as
 "Known exceptions" when there are some. A run that cannot obey a decision stops with the status `design_gap`
-and the id of the decision in `gap` (the item goes to the low-level TDD, as any design gap). With
+and gives the id of the decision and the text of its rule in `gap` (the item goes to the low-level TDD, as any design gap). With
 no decision in force the part says so and has no rule. A fix run after a review reads the same brief
 file but has no `design_gap` status: it can only dispute a finding, with evidence. Its prompt has the
 text of the decision of each `decision` finding, and the known exceptions. The code review
@@ -196,15 +224,15 @@ Spec: `docs/superpowers/specs/2026-12-23-review-decisions-design.md`.
 open at a time. `?change=1` opens it (the link of a finding). The relation is "Replaces" (default),
 "Replaces a part" or "Supplements". "Replaces" starts with the texts of the old decision, the other
 two with empty texts. A change of the relation empties or fills the three texts only while the person
-edited none of them. Scope and domain start as those of the old decision.
+edited none of them. Scope, readers and domain start as those of the old decision.
 
 - `DecisionReviser.revise` (`revise.py`): ONE `record_long_term` call with the relation. The new record
-  has the texts, the scope and the domain of the form. The options, the consequences, the document and
+  has the texts, the scope, the readers and the domain of the form. The options, the consequences, the document and
   the other refs are not copied.
 - `POST /decisions/{decision_id}/revision` returns the new decision; then the open PRs are polled soon.
   404 for an unknown id. 422: "Write the decision, its context and its reasoning.", "Name the part that
   this decision replaces.", "Only a partial replacement has a part.", "The text is the same as now."
-  ("replaces" with the same texts, scope and domain), "The domain is not registered.", and the scope
+  ("replaces" with the same texts, scope, readers and domain), "The domain is not registered.", and the scope
   refusals of `ScopeCatalog.require`. 409: "Only a promoted decision in force can be changed."; "This
   decision is recorded already." (the same supplement or partial replacement is in force).
 - Two fast submits give one decision, and the second gets 409. A supplement leaves the old decision in
@@ -217,3 +245,53 @@ and on the page of a decision that is out of force.
 
 Web: `ReviseForm.tsx` (with `src/lib/revision.ts`) knows no old decision: the page gives it the state
 and what stops it. `Deferrals.tsx` reads and closes the exceptions itself.
+
+## 11. Everything, who reads it, and "New decision" (MERIDIAN-239)
+
+Spec: `docs/superpowers/specs/2026-12-23-principles-design.md`.
+
+**What a person declares** with a decision is one value, `Applies` (`applies.py`): everything, or a set
+of systems and modules; and who reads it. It is kept in the decision, as references with the role
+`subject`:
+
+| Value | Kind | Identifier |
+|---|---|---|
+| Applies to a system or a module | `system`, `module` | the Meridian id |
+| Applies to everything | `everything` | `everything` |
+| Read by one kind of work | `work` | `design` or `code` |
+| Read by both | no reference | |
+
+Example: "Use SRP and ensure loose coupling" applies to everything and is for design. The TDD run and
+the plan run read it. The coding run does not: it gets the result of the rule through the plan.
+
+**The fields** "Applies to" and "Who reads it" are in each form that puts a decision in force: Promote,
+the choice in "Not pinned", "Change what it applies to", "Change this decision" and "New decision".
+
+- "Everything" is the first choice. When it is selected, the systems and modules are off and not
+  selected. It is there also when no system is registered.
+- "Who reads it" has "Design" and "Code". Promote, the choice in "Not pinned" and "New
+  decision" start with both. The two forms on the page of a decision start with its values.
+- The lists and the page of a decision show "everything" in the place of the systems and modules, and
+  add "design only" or "code only" when the decision is not for both.
+- `GET /decisions/scopes` gives "everything" first, then the registered systems and modules. A request
+  must have `readers`: a request with no `readers` is a 422, so it cannot make a "design only" decision
+  one for both.
+
+**"New decision"** is a button on "Waits on you" and on "All". Its page (`/decisions/new`) has a form:
+Decision, Context, Reasoning, Applies to, Who reads it, Domain. All are required, and nothing is
+selected in "Applies to" at the start. "Record" puts the decision in force and opens its page. The
+decision has no promotion step, no source document and no relation. To change a decision in force, use
+"Change this decision".
+
+- `DecisionRecorder.record` (`record.py`): ONE `record_long_term` call. `Statement` (`statement.py`) is
+  what the form says: the three texts, `Applies` and the domain. `DecisionReviser` uses it too.
+- `POST /decisions` returns the new decision; then the open PRs are polled soon. 422: "Write the
+  decision, its context and its reasoning.", "The domain is not registered.", and the refusals of
+  `ScopeCatalog.require` (rule 8 of section 2). 409: "This decision is recorded already." (a decision
+  in force has the same texts, scope, readers and domain). A lock makes two fast submits one decision.
+
+Web: `new/page.tsx`, `NewDecisionForm.tsx` (with `src/lib/newDecision.ts`), `StatementFields.tsx` (the
+fields that it shares with `ReviseForm.tsx`) and `DecisionsHead.tsx` (the button).
+
+**Not here.** A new decision starts no new check of an open PR whose check is done: the next runs read
+it. A check of ratified documents against a new decision is MERIDIAN-243.

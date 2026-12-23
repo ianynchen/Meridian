@@ -49,8 +49,8 @@ the domain ... first, in Decisions, Domains."). Promotion always makes one `prom
 call (`Promoter`, `application/decisions/promotion.py`) with the domain that the person chose
 in the form; the form starts from the settled domain (see `docs/components/promotion-flow.md`).
 
-Runs read the promoted decisions of all domains, not one domain, selected by the subjects of the
-run (`decisions-pages.md`, "What a run reads"), and the provisional decisions of all domains.
+Runs read the promoted decisions of all domains, not one domain, selected by the subjects and
+the kind of work of the run (`decisions-pages.md`, "What a run reads"), and the provisional decisions of all domains.
 
 ## 5. Routes
 

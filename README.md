@@ -30,7 +30,7 @@ product.
 | Development: a coding agent for each component work order, the review, the checks, the pull request, and merge or close from the portal | Built |
 | Development of integration work orders (they change more than one repository) | Not built yet |
 | Decisions page: the decisions that wait, and their promotion with scope, domain and relation | Built |
-| The "All" and "Not pinned" views of Decisions, the page of one decision | Not built yet |
+| The "All" and "Not pinned" views of Decisions, the page of one decision, "New decision" | Built |
 
 `docs/PROJECT.md` has the status of each part. `CHANGELOG.md` has each change.
 

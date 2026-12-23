@@ -5,8 +5,8 @@ Plan: `docs/superpowers/plans/2026-12-21-promotion-flow.md` (MERIDIAN-231). Spec
 
 ## 1. What it does
 
-A swept decision waits for a person. The person promotes it with a scope (systems and modules),
-a domain and a relation to an earlier decision, or declines it. All of this is on the page
+A swept decision waits for a person. The person promotes it with a scope (everything, or systems and
+modules), who reads it, a domain and a relation to an earlier decision, or declines it. All of this is on the page
 `/decisions`, in the view "Waits on you". There is no other place to promote: the route
 `POST /decisions/{id}/promote` and `DecisionSweep.promote` are removed, and the Entities page is
 removed. The document page links to Decisions.
@@ -33,30 +33,31 @@ migration `0051`) with the decision. A document with no scope gets none of the l
 ## 3. The parts (`application/decisions`)
 
 - `DocumentScopes`: the system and the modules that a document offers to its decisions.
-- `ScopeCatalog`: the registered systems and modules, by id.
+- `ScopeCatalog`: what a decision can apply to: everything, or the registered systems and modules,
+  by id.
 - `WaitingDecisions`: the decisions that wait, each with its proposal, domain and open domain
   proposal; and the promoted decisions that a relation can name (the rule is in section 4, `/targets`).
-- `Promoter`: checks the form, then one `promote_refined` call. Scope is a `subject` ref
-  (`system` or `module`, the identifier is the Meridian id). `replaces`, `supplements` and
+- `Promoter`: checks the form, then one `promote_refined` call. The scope and who reads
+  the decision are `subject` refs (`docs/components/decisions-pages.md`, section 11). `replaces`, `supplements` and
   `partially_replaces` are fields of the refined record; Binnacle 0.7.0 executes them in the
   same transaction. The portal passes the operator, a human `Actor`; the `Promoter` does not check the kind, and Binnacle refuses a non-human actor (`AuthorityViolation`, 409).
 
 An unconfirmed module (MERIDIAN-236). A TDD plans a module as a plan row in state `proposed`; it
 is `planned` when a person confirms it in Systems. The decisions agent can propose it, and the
 stored proposal keeps its id. `ScopeCatalog.with_unconfirmed()` adds such modules (a registered
-module of the same name wins) to `all()` as `ScopeEntry(..., confirmed=False)`; `all()` and the
-`/decisions/scopes` list hold registered entries only. The waiting row shows `<name> (waits for
+module of the same name wins) to `all()` as `ScopeEntry(..., confirmed=False)`; `all()` holds
+registered entries only, and the `/decisions/scopes` list has "everything" and those. The waiting row shows `<name> (waits for
 confirmation in Systems)`. The form shows a disabled, unchecked checkbox for it and one hint with
 a link to Systems, Modules. `Promoter` refuses it: "Confirm <name> in Systems first." (422).
 
 ## 4. Routes
 
 - `GET /decisions/waiting`: the decisions that wait; each row has `waits_for_design`.
-- `GET /decisions/scopes`: the registered systems and modules.
-- `GET /decisions/{id}/targets`: the decisions that a relation of this decision can name: the promoted (`long_term`, `current`) decisions with a system or module subject in the document's scope or in the scope that the stored proposal of this decision names, plus those with no system or module subject.
-- `POST /decisions/{id}/promotion`: body `systems`, `modules`, `domain`, `relation`, `target`,
-  `part`. 409 while the domain proposal of the decision is open; 422 for a bad form (no scope,
-  an unregistered system or module, a relation without a target, a partial replacement without
+- `GET /decisions/scopes`: everything, then the registered systems and modules.
+- `GET /decisions/{id}/targets`: the decisions that a relation of this decision can name: the promoted (`long_term`, `current`) decisions with a system or module subject in the document's scope or in the scope that the stored proposal of this decision names, plus those with no system or module subject (so also those for everything). Who reads a decision does not limit this list.
+- `POST /decisions/{id}/promotion`: body `everything`, `systems`, `modules`, `readers` (required),
+  `domain`, `relation`, `target`, `part`. 409 while the domain proposal of the decision is open; 422
+  for a bad form (no scope, everything with a system or a module, no reader, an unregistered system or module, a relation without a target, a partial replacement without
   a part) or an unknown domain.
 - Other refusals, from the code: a decision that Binnacle does not have gives 404 "No decision
   <id>" (the `Promoter` reads it first, but the domain check comes before this refusal). A decision that is already promoted, or is not a
@@ -70,9 +71,9 @@ a link to Systems, Modules. `Promoter` refuses it: "Confirm <name> in Systems fi
 
 ## 5. Not built
 
-"Not pinned" (MERIDIAN-234). The "All" view, the page of one decision and "Change what it applies to"
-are built: see `docs/components/decisions-pages.md`. A `research` ref on a PRD/FRD decision item,
-and what a PRD or FRD run reads of the standing decisions (MERIDIAN-222), are not built.
+A `research` ref on a PRD/FRD decision item. The agent does not propose "everything" or who reads a
+decision: the form "Promote" starts with both readers. The other views of Decisions, and what a run
+reads, are in `docs/components/decisions-pages.md`.
 
 ## 6. Waits for a design (MERIDIAN-233)
 
