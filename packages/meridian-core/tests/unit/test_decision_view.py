@@ -21,7 +21,7 @@ NOW = datetime.now(UTC)
 A, B, C = uuid4(), uuid4(), uuid4()
 SHOP = ScopeEntry(uuid4(), "system", "Shop")
 NAMED = {
-    i: PromotedRow(i, f"Rule {name}", "architecture", (SHOP,), NOW)
+    i: PromotedRow(i, f"Rule {name}", "architecture", (SHOP,), ("design", "code"), NOW)
     for i, name in ((A, "A"), (B, "B"), (C, "C"))
 }
 ON = Button(True, None)

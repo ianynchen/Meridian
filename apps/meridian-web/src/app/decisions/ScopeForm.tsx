@@ -1,20 +1,22 @@
 import type { components } from "@/lib/generated/api";
+import type { Choice } from "../../lib/applies";
 import type { Domain } from "../../lib/domains";
 import { scopeProblem } from "../../lib/scopeChange";
 import { AppliesTo } from "./AppliesTo";
+import { Readers } from "./Readers";
 
 type Scope = components["schemas"]["ScopeEntryOut"];
 
-/** The form "Change what it applies to": the field Applies to, checked with the decision's
- * scope. It holds no state: `selected` comes in, `onToggle` carries the edit out; Change
- * is off while nothing is selected or the set is the one it has. */
+/** The form "Change what it applies to": the fields Applies to and Who reads it, with
+ * the decision's values. It holds no state: `choice` comes in, `onChoice` carries the edit out;
+ * Change is off while the choice is not complete or is the one it has. */
 export function ScopeForm({
   scopes,
   current,
-  selected,
+  choice,
   busy,
   error,
-  onToggle,
+  onChoice,
   onFirst,
   onChange,
   onCancel,
@@ -25,12 +27,12 @@ export function ScopeForm({
   submit = "Change",
 }: {
   scopes: Scope[];
-  /** The ids of the scope the decision has now. */
-  current: string[];
-  selected: string[];
+  /** What the decision has now. */
+  current: Choice;
+  choice: Choice;
   busy: boolean;
   error: string;
-  onToggle: (scopeId: string, on: boolean) => void;
+  onChoice: (c: Choice) => void;
   onFirst: (el: HTMLElement | null) => void;
   onChange: () => void;
   onCancel: () => void;
@@ -42,7 +44,7 @@ export function ScopeForm({
   heading?: string;
   submit?: string;
 }) {
-  const stop = scopeProblem(selected, current);
+  const stop = scopeProblem(choice, current);
   return (
     <form
       className="settings sys-form"
@@ -58,10 +60,11 @@ export function ScopeForm({
           id="scope"
           scopes={scopes}
           unconfirmed={[]}
-          selected={selected}
-          onToggle={onToggle}
+          choice={choice}
+          onChoice={onChoice}
           onFirst={onFirst}
         />
+        <Readers id="scope" choice={choice} onChoice={onChoice} />
         {domains && (
           <div>
             <label className="row-label" htmlFor="scope-domain">

@@ -1,7 +1,7 @@
 import type { components } from "@/lib/generated/api";
 import type { Domain } from "../../lib/domains";
 import type { RevisionRelation, RevisionState } from "../../lib/revision";
-import { AppliesTo } from "./AppliesTo";
+import { StatementFields } from "./StatementFields";
 
 type Scope = components["schemas"]["ScopeEntryOut"];
 
@@ -23,15 +23,9 @@ const RELATIONS: { value: RevisionRelation; label: string; hint: string }[] = [
   },
 ];
 
-const TEXTS = [
-  { key: "outcome", label: "Decision" },
-  { key: "scenario", label: "Context" },
-  { key: "reasoning", label: "Reasoning" },
-] as const;
-
 /** The form "Change this decision": the relation first, because it fills or empties the three
- * texts; then the texts, Applies to and Domain. It holds no state: `state` comes in, `onChange`
- * and `onRelation` carry the edits out. `stop` is why Change is off, or null. */
+ * texts; then the texts, Applies to, Who reads it and Domain. It holds no state: `state`
+ * comes in, `onChange` and `onRelation` carry the edits out. `stop` is why Change is off, or null. */
 export function ReviseForm({
   state,
   scopes,
@@ -108,51 +102,14 @@ export function ReviseForm({
             </p>
           </div>
         </div>
-        {TEXTS.map(({ key, label }) => (
-          <div key={key}>
-            <label className="row-label" htmlFor={`revise-${key}`}>
-              {label}
-            </label>
-            <textarea
-              id={`revise-${key}`}
-              className="prose"
-              required
-              readOnly={busy}
-              value={state[key]}
-              onChange={(e) => set({ [key]: e.target.value })}
-            />
-          </div>
-        ))}
-        <AppliesTo
+        <StatementFields
           id="revise"
+          state={state}
           scopes={scopes}
-          unconfirmed={[]}
-          selected={state.applies}
-          onToggle={(id, on) =>
-            set({
-              applies: on
-                ? [...state.applies, id]
-                : state.applies.filter((x) => x !== id),
-            })
-          }
-          onFirst={() => {}}
+          domains={domains}
+          busy={busy}
+          onChange={set}
         />
-        <div>
-          <label className="row-label" htmlFor="revise-domain">
-            Domain
-          </label>
-          <select
-            id="revise-domain"
-            value={state.domain}
-            onChange={(e) => set({ domain: e.target.value })}
-          >
-            {domains.map((d) => (
-              <option key={d.name} value={d.name}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
       {stop && (
         <p className="hint" id="revise-stop">

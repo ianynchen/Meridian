@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { Row } from "../../lib/unpinned";
 import { hasProposal, proposalLine } from "../../lib/unpinned";
 
-/** One decision that names no system or module: its text, its source, the proposal, and the
+/** One decision that applies to nothing yet: its text, its source, the proposal, and the
  * buttons of its kind (Approve and Change with a proposal that names something; Choose
  * without) and Discard. A form goes in `children`, under the row; a refusal shows at the row. */
 export function UnpinnedRow({

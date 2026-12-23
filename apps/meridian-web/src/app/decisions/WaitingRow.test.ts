@@ -76,6 +76,7 @@ describe("WaitingRow", () => {
           scenario: "",
           domain: "web",
           applies: [],
+          readers: ["design", "code"],
         },
       }),
     );

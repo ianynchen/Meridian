@@ -6,10 +6,9 @@ from uuid import UUID
 from binnacle_core import Binnacle, Decision
 
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.inforce import all_in_force
 from meridian.application.decisions.model import PromotedRow, ScopeEntry
-from meridian.application.decisions.refs import applies_of
-
-_PAGE = 50
+from meridian.application.decisions.refs import applies_of, readers_view
 
 
 class PromotedDecisions:
@@ -20,20 +19,7 @@ class PromotedDecisions:
     async def listing(self) -> list[PromotedRow]:
         """Long-term decisions with status `current`, newest first (all pages)."""
         entries = {e.id: e for e in await self._catalog.all()}
-        out: list[PromotedRow] = []
-        cursor: str | None = None
-        while True:
-            page = await self._binnacle.relevant(
-                tier="long_term",
-                status=("current",),
-                projection="full",
-                limit=_PAGE,
-                after=cursor,
-            )
-            out.extend(_row(d, entries) for d in page.items)
-            cursor = page.next_cursor
-            if cursor is None:
-                return out
+        return [_row(d, entries) for d in await all_in_force(self._binnacle)]
 
     async def named(self, ids: Collection[UUID]) -> dict[UUID, PromotedRow]:
         """The row of each of these decisions, also of one that is out of force now."""
@@ -42,4 +28,6 @@ class PromotedDecisions:
 
 
 def _row(d: Decision, entries: dict[UUID, ScopeEntry]) -> PromotedRow:
-    return PromotedRow(d.decision_id, d.outcome, d.domain, applies_of(d, entries), d.recorded_at)
+    return PromotedRow(
+        d.decision_id, d.outcome, d.domain, applies_of(d, entries), readers_view(d), d.recorded_at
+    )

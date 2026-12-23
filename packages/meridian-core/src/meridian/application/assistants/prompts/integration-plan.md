@@ -1,8 +1,8 @@
 ---
 description: The note of an integration plan run. One run writes the system tests of one TDD and the integration work orders that build them, as one suggestion. It asks the owner nothing.
-version: 2
-updated: 2026-12-22
-hash: 2ebbc3050fd6
+version: 3
+updated: 2026-12-23
+hash: 13546719a3df
 ---
 Write the integration plan of the system. The parent document is the TDD: it says which
 components the system has, the key flows between them and the contracts that they use. Each
@@ -95,8 +95,9 @@ the item of the TDD, for example `FLOW-LIB-02`. Meridian puts the finding on tha
 the owner corrects the design there. Give `section` as for an item of this document;
 Meridian does not use it for this finding. Say what is wrong and which scenario needs it.
 Example: an operation of a key flow that no work order of any plan builds, or whose
-contract has no provider. When the plan cannot be written, make no suggestion and raise the
-findings.
+contract has no provider. When the item does not obey a decision in force, `note` names the
+decision by its id and gives the text of its rule: the run that corrects the TDD may not
+have it. When the plan cannot be written, make no suggestion and raise the findings.
 
 This plan raised these items on the TDD. `block` is a block of the TDD. Do not raise an open
 item again. The owner closed each item whose `state` is `rejected`, `deferred` or

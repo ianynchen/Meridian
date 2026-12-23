@@ -18,6 +18,7 @@ from meridian.application.decisions.ports import NewDeferral
 from meridian.application.development.ports import NewEvent, NewFinding, NewRun
 from meridian.application.identity import operator
 
+BOTH = {"readers": ["design", "code"]}
 NOT_IN_FORCE = "Only a promoted decision in force can change what it applies to."
 
 
@@ -57,7 +58,7 @@ async def test_the_list_the_page_and_the_change(
     assert page["options"] == []
 
     done = await client.post(
-        f"/decisions/{newer}/scope", json={"systems": [], "modules": [scope["module"]]}
+        f"/decisions/{newer}/scope", json={**BOTH, "systems": [], "modules": [scope["module"]]}
     )
     assert done.status_code == 200, done.text
     assert done.json()["decision_id"] != str(newer)
@@ -73,16 +74,22 @@ async def test_the_refusals(
     assert (await client.get(f"/decisions/{uuid4()}")).status_code == 404
     assert (await client.get("/decisions/not-a-uuid")).status_code == 422
     assert (
-        await client.post(f"/decisions/{uuid4()}/scope", json={"systems": [scope["system"]]})
+        await client.post(
+            f"/decisions/{uuid4()}/scope", json={**BOTH, "systems": [scope["system"]]}
+        )
     ).status_code == 404
 
-    same = await client.post(f"/decisions/{did}/scope", json={"systems": [scope["system"]]})
+    same = await client.post(f"/decisions/{did}/scope", json={**BOTH, "systems": [scope["system"]]})
     assert same.status_code == 422
     assert same.json()["detail"] == "The decision applies to this now."
 
-    first = await client.post(f"/decisions/{did}/scope", json={"modules": [scope["module"]]})
+    first = await client.post(
+        f"/decisions/{did}/scope", json={**BOTH, "modules": [scope["module"]]}
+    )
     assert first.status_code == 200
-    again = await client.post(f"/decisions/{did}/scope", json={"modules": [scope["module"]]})
+    again = await client.post(
+        f"/decisions/{did}/scope", json={**BOTH, "modules": [scope["module"]]}
+    )
     assert again.status_code == 409
     assert again.json()["detail"] == NOT_IN_FORCE
 
@@ -135,7 +142,7 @@ async def test_the_scope_change_sets_the_domain(
 ) -> None:
     did = await promoted(binnacle, "Rule", scope["system"])
     bad = await client.post(
-        f"/decisions/{did}/scope", json={"systems": [scope["system"]], "domain": "nope"}
+        f"/decisions/{did}/scope", json={**BOTH, "systems": [scope["system"]], "domain": "nope"}
     )
     assert bad.status_code == 422
     assert bad.json()["detail"] == "The domain is not registered."
@@ -190,7 +197,7 @@ async def test_the_refusals_of_discard(
 
 
 REVISION = {
-    "outcome": "Retry 5 times", "scenario": "s", "reasoning": "r", "domain": "architecture",
+    "outcome": "Retry 5 times", "scenario": "s", "reasoning": "r", "domain": "architecture", **BOTH,
 }  # fmt: skip
 
 
@@ -242,6 +249,40 @@ async def test_the_second_of_two_fast_submits_is_a_409(
     )
     assert (first.status_code, second.status_code) == (200, 409)
     assert second.json()["detail"] == text
+
+
+async def test_a_decision_is_recorded_by_hand(
+    client: httpx.AsyncClient, scope: dict[str, str]
+) -> None:
+    body = {**REVISION, "everything": True, "readers": ["design"]}
+    done = await client.post("/decisions", json=body)
+    assert done.status_code == 200, done.text
+    page = (await client.get(f"/decisions/{done.json()['decision_id']}")).json()
+    assert (page["outcome"], page["in_force"], page["readers"]) == (
+        "Retry 5 times", True, ["design"],
+    )  # fmt: skip
+    assert [e["kind"] for e in page["applies"]] == ["everything"]
+    assert page["relations"] == []
+    again = await client.post("/decisions", json=body)
+    assert again.status_code == 409
+    assert again.json()["detail"] == "This decision is recorded already."
+
+
+@pytest.mark.parametrize(
+    ("over", "text"),
+    [
+        ({"everything": False}, "Select Everything, or at least one system or module."),
+        ({"readers": []}, "Select who reads it."),
+        ({"outcome": " "}, "Write the decision, its context and its reasoning."),
+        ({"domain": "nowhere"}, "The domain is not registered."),
+    ],
+)
+async def test_a_decision_by_hand_is_refused_with_a_text(
+    client: httpx.AsyncClient, over: dict[str, object], text: str
+) -> None:
+    sent = await client.post("/decisions", json={**REVISION, "everything": True, **over})
+    assert sent.status_code == 422
+    assert sent.json()["detail"] == text
 
 
 async def deferred(
@@ -313,7 +354,7 @@ async def test_a_changed_decision_is_looked_at_soon(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as http:
-        body = {"modules": [scope["module"]]}
+        body = {**BOTH, "modules": [scope["module"]]}
         made = await http.post(f"/decisions/{did}/scope", json=body)
         assert made.status_code == 200 and len(looks) == 1
         assert (await http.post(f"/decisions/{did}/scope", json=body)).status_code == 409
@@ -326,7 +367,85 @@ async def test_a_changed_decision_is_looked_at_soon(
         url = f"/decisions/{made.json()['decision_id']}/discard"
         assert (await http.post(url, json={"reason": "r"})).status_code == 204
         assert len(looks) == 3
-        promotion = {"systems": [], "modules": [], "domain": "architecture"}
+        promotion = {**BOTH, "domain": "architecture"}
         made = await http.post(f"/decisions/{did}/promotion", json=promotion)
         assert made.status_code == 200, made.text
         assert len(looks) == 4
+        new = {**REVISION, "outcome": "Use one queue", "everything": True}
+        assert (await http.post("/decisions", json=new)).status_code == 200 and len(looks) == 5
+        assert (await http.post("/decisions", json=new)).status_code == 409 and len(looks) == 5
+
+
+async def test_the_scopes_start_with_everything(
+    client: httpx.AsyncClient, scope: dict[str, str]
+) -> None:
+    shown = (await client.get("/decisions/scopes")).json()
+    assert [(e["kind"], e["name"]) for e in shown] == [
+        ("everything", "everything"),
+        ("system", "Shop"),
+        ("module", "Api"),
+    ]
+
+
+@pytest.mark.parametrize("route", ["scope", "revision", "promotion"])
+async def test_a_request_with_no_readers_field_is_422(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str], route: str
+) -> None:
+    did = await promoted(binnacle, "Rule", scope["system"])
+    body = {k: v for k, v in REVISION.items() if k != "readers"}
+    refused = await client.post(f"/decisions/{did}/{route}", json={**body, "everything": True})
+    assert refused.status_code == 422
+    assert [e["loc"] for e in refused.json()["detail"]] == [["body", "readers"]]
+    assert (await client.get(f"/decisions/{did}")).json()["in_force"] is True
+
+
+async def test_a_scope_change_with_no_readers_is_422(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str]
+) -> None:
+    did = await promoted(binnacle, "Rule", scope["system"])
+    refused = await client.post(f"/decisions/{did}/scope", json={"everything": True, "readers": []})
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == "Select who reads it."
+
+
+async def test_a_scope_change_to_everything_for_code(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str]
+) -> None:
+    did = await promoted(binnacle, "Rule", scope["system"])
+    done = await client.post(
+        f"/decisions/{did}/scope", json={"everything": True, "readers": ["code"]}
+    )
+    assert done.status_code == 200, done.text
+    [made] = await binnacle.get_many([UUID(done.json()["decision_id"])])
+    assert [(r.kind, r.identifier) for r in made.refs] == [
+        ("everything", "everything"),
+        ("work", "code"),
+    ]
+
+
+async def test_the_list_and_the_page_show_the_readers(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str]
+) -> None:
+    both = await promoted(binnacle, "Both", scope["system"])
+    made = await binnacle.record_long_term(
+        NewDecision(
+            domain="architecture",
+            scenario="s",
+            outcome="One",
+            reasoning="r",
+            source="t",
+            refs=[
+                Ref(role="subject", kind="everything", identifier="everything"),
+                Ref(role="subject", kind="work", identifier="design"),
+            ],
+            supersedes=[both],
+        ),
+        operator(),
+    )
+    [row] = (await client.get("/decisions/all")).json()
+    assert (row["readers"], [e["name"] for e in row["applies"]]) == (["design"], ["everything"])
+    page = (await client.get(f"/decisions/{made.decision_id}")).json()
+    assert page["readers"] == ["design"]
+    assert [(r["outcome"], r["readers"]) for r in page["relations"]] == [
+        ("Both", ["design", "code"])
+    ]

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode, RefObject } from "react";
 import type { components } from "@/lib/generated/api";
+import { scopeText } from "../../lib/applies";
 import { shortDay } from "../../lib/systems";
 import { Relations, stateTag } from "./Relations";
 
@@ -49,10 +50,7 @@ export function Decision({
       </div>
       <div className="facts">
         <span>
-          <strong>Applies to</strong>{" "}
-          {d.applies.length
-            ? d.applies.map((a) => a.name).join(", ")
-            : "not pinned"}
+          <strong>Applies to</strong> {scopeText(d.applies, d.readers)}
         </span>
         <span>
           <strong>Domain</strong> {d.domain}

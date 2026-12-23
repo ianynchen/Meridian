@@ -17,13 +17,10 @@ from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
 from meridian.application.authoring import AuthoringService
-from meridian.application.decisions.model import (
-    AlreadyRecorded,
-    BadPromotion,
-    NotInForce,
-    Revision,
-)
+from meridian.application.decisions.applies import Applies
+from meridian.application.decisions.model import AlreadyRecorded, BadPromotion, NotInForce
 from meridian.application.decisions.revise import DecisionReviser
+from meridian.application.decisions.statement import Revision, Statement
 from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService
 
@@ -56,17 +53,15 @@ async def rule(world: World) -> UUID:
 
 def revision(world: World, **over: Any) -> Revision:
     """The text, the scope and the domain of `rule`, with the changes of `over`."""
-    now = Revision(
+    link = {k: over.pop(k) for k in ("relation", "part") if k in over}
+    now = Statement(
         outcome="Retry 3 times.",
         scenario="A call fails.",
         reasoning="One rule.",
-        relation="replaces",
-        part=None,
-        systems=(),
-        modules=(world.api.id,),
+        applies=Applies(modules=frozenset({world.api.id})),
         domain="architecture",
     )
-    return replace(now, **over)
+    return Revision(replace(now, **over), **{"relation": "replaces", "part": None, **link})
 
 
 async def test_a_replacement_has_the_new_text_and_takes_the_old_one_out_of_force(
@@ -78,8 +73,7 @@ async def test_a_replacement_has_the_new_text_and_takes_the_old_one_out_of_force
         revision(
             world,
             outcome="  Retry 5 times.\n",
-            systems=(world.shop.id,),
-            modules=(world.store_module.id,),
+            applies=Applies(frozenset({world.shop.id}), frozenset({world.store_module.id})),
             domain="platform",
         ),
         operator(),
@@ -148,9 +142,12 @@ async def test_it_is_one_binnacle_write(world: World, over: dict[str, Any]) -> N
         ({}, "The text is the same as now."),
         ({"outcome": " Retry 3 times. "}, "The text is the same as now."),
         ({"outcome": "New.", "domain": "nope"}, "The domain is not registered."),
-        ({"outcome": "New.", "modules": ()}, "Select at least one system or module."),
         (
-            {"outcome": "New.", "modules": (uuid4(),)},
+            {"outcome": "New.", "applies": Applies()},
+            "Select Everything, or at least one system or module.",
+        ),
+        (
+            {"outcome": "New.", "applies": Applies(modules=frozenset({uuid4()}))},
             "A selected system or module is not registered.",
         ),
     ],
@@ -173,7 +170,9 @@ async def test_an_unconfirmed_module_is_refused(
     web = await planned_web(world, systems, service)
     with pytest.raises(BadPromotion, match=r"^Confirm Web in Systems first\.$"):
         await reviser(world).revise(
-            await rule(world), revision(world, outcome="New.", modules=(web.id,)), operator()
+            await rule(world),
+            revision(world, outcome="New.", applies=Applies(modules=frozenset({web.id}))),
+            operator(),
         )
 
 
@@ -182,7 +181,8 @@ async def test_the_same_text_with_another_scope_or_domain_is_a_change(
     world: World, change: str
 ) -> None:
     old = await rule(world)
-    over = {"modules": (world.store_module.id,)} if change == "scope" else {"domain": "platform"}
+    other = Applies(modules=frozenset({world.store_module.id}))
+    over = {"applies": other} if change == "scope" else {"domain": "platform"}
     await reviser(world).revise(old, revision(world, **over), operator())
     assert (await got(world, old)).status == "superseded"
 
@@ -224,3 +224,11 @@ async def test_two_supplements_with_different_text_are_two_decisions(world: Worl
             old, revision(world, relation="supplements", outcome=outcome), operator()
         )
     assert len((await world.store.history(old)).supplements) == 2
+
+
+async def test_a_revision_with_other_readers_only_is_accepted(world: World) -> None:
+    old = await rule(world)
+    design = Applies(modules=frozenset({world.api.id}), readers=frozenset({"design"}))
+    made = await reviser(world).revise(old, revision(world, applies=design), operator())
+    assert Applies.of(await got(world, made)) == design
+    assert (await got(world, old)).status == "superseded"

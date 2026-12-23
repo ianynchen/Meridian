@@ -35,6 +35,7 @@ from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.record import DecisionRecorder
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.scopes import DocumentScopes
@@ -129,6 +130,7 @@ def deps(
         pages=DecisionPages(binnacle, catalog),
         rescope=ScopeChanger(binnacle, catalog),
         reviser=DecisionReviser(binnacle, catalog),
+        recorder=DecisionRecorder(binnacle, catalog),
         discarder=Discarder(binnacle),
         deferrals=Deferrals(meridian_store, DecisionLinks(binnacle)),
         pin_pass=PinPass(
@@ -263,7 +265,7 @@ async def test_an_frd_decision_waits_for_a_design_and_is_not_promoted(
     )
     (row,) = (await client.get("/decisions/waiting")).json()
     assert row["waits_for_design"] is True
-    body = {"systems": [], "modules": [], "domain": "architecture"}
+    body = {"readers": ["design", "code"], "domain": "architecture"}
     got = await client.post(f"/decisions/{row['decision_id']}/promotion", json=body)
     assert got.status_code == 422
     assert got.json()["detail"] == "This decision waits for a design."

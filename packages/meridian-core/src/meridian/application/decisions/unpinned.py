@@ -1,10 +1,12 @@
-"""The long-term decisions in force that name no system and no module (MERIDIAN-234)."""
+"""The long-term decisions in force that are not pinned: a person must still choose what they apply
+to (MERIDIAN-234)."""
 
 from uuid import UUID
 
 from binnacle_core import Binnacle, Decision, Ref
 
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.inforce import all_in_force
 from meridian.application.decisions.model import PinProposalView, ScopeEntry, UnpinnedRow
 from meridian.application.ports import (
     DecisionDomains,
@@ -12,10 +14,8 @@ from meridian.application.ports import (
     DecisionProposalStore,
     DomainTarget,
 )
-from meridian.application.subjects import is_pinned, is_subject
+from meridian.application.subjects import is_declared, is_pinned
 from meridian.application.sweep import domain_view
-
-_PAGE = 50
 
 
 class UnpinnedDecisions:
@@ -32,22 +32,9 @@ class UnpinnedDecisions:
         self._catalog = catalog
 
     async def listing(self) -> list[UnpinnedRow]:
-        """Long-term decisions with status `current` and no system or module subject, newest
-        first (all pages), each with its stored proposal."""
-        found: list[Decision] = []
-        cursor: str | None = None
-        while True:
-            page = await self._binnacle.relevant(
-                tier="long_term",
-                status=("current",),
-                projection="full",
-                limit=_PAGE,
-                after=cursor,
-            )
-            found.extend(d for d in page.items if not is_pinned(d))
-            cursor = page.next_cursor
-            if cursor is None:
-                break
+        """Long-term decisions with status `current` that are not pinned, newest first (all
+        pages), each with its stored proposal."""
+        found = [d for d in await all_in_force(self._binnacle) if not is_pinned(d)]
         ids = [d.decision_id for d in found]
         rows = await self._proposals.decision_proposals_of(ids)
         targets = await self._domains.targets(ids)
@@ -69,7 +56,7 @@ class UnpinnedDecisions:
 
 
 def _hint(r: Ref) -> bool:
-    return r.role == "subject" and not is_subject(r)
+    return r.role == "subject" and not is_declared(r)
 
 
 def _view(

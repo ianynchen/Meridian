@@ -9,6 +9,7 @@ const rel = (name: R["name"], over: Partial<R> = {}): R => ({
   decision_id: "d2",
   outcome: "Old rule",
   applies: [{ id: "s", kind: "system", name: "api", confirmed: true }],
+  readers: ["design", "code"],
   state: "replaced",
   part: null,
   ...over,
@@ -40,6 +41,22 @@ describe("Relations", () => {
     expect(html([rel("replaces_in_part", { part: "the timeout" })])).toContain(
       "the timeout",
     ));
+  it("shows everything and the only reader", () =>
+    expect(
+      html([
+        rel("replaces", {
+          applies: [
+            {
+              id: "e",
+              kind: "everything",
+              name: "everything",
+              confirmed: true,
+            },
+          ],
+          readers: ["design"],
+        }),
+      ]),
+    ).toContain(">everything · design only</td>"));
   it("says not pinned", () =>
     expect(html([rel("replaces", { applies: [] })])).toContain("not pinned"));
   it("is absent with no relation", () => expect(html([])).toBe(""));

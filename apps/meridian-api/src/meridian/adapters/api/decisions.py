@@ -12,6 +12,7 @@ from binnacle_core import Actor, UnknownDomain
 from fastapi import APIRouter, HTTPException
 
 from meridian.adapters.api.schemas import (
+    DecisionIn,
     DecisionPageOut,
     DeferralOut,
     DiscardIn,
@@ -37,14 +38,15 @@ from meridian.application.decisions.model import (
     BadPromotion,
     NotInForce,
     Promotion,
-    Revision,
 )
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.record import DecisionRecorder
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.revise import DecisionReviser
+from meridian.application.decisions.statement import Revision, Statement
 from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.service import DevelopmentService
 from meridian.application.sweep import DomainOpen
@@ -67,6 +69,7 @@ def decisions_router(
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
     reviser: DecisionReviser | None,
+    recorder: DecisionRecorder | None,
     discarder: Discarder | None,
     pin_pass: PinPass | None,
     deferrals: Deferrals | None,
@@ -89,17 +92,15 @@ def decisions_router(
     async def list_waiting() -> list[WaitingOut]:
         return [WaitingOut.model_validate(w) for w in await need(waiting).listing()]
 
-    @router.get("/decisions/scopes", summary="The registered systems and modules")
+    @router.get("/decisions/scopes", summary="Everything, then the registered systems and modules")
     async def list_scopes() -> list[ScopeEntryOut]:
-        return [ScopeEntryOut.model_validate(e) for e in await need(catalog).all()]
+        return [ScopeEntryOut.model_validate(e) for e in await need(catalog).choices()]
 
     @router.get("/decisions/all", summary="The promoted decisions in force, newest first")
     async def list_promoted() -> list[PromotedRowOut]:
         return [PromotedRowOut.model_validate(r) for r in await need(promoted).listing()]
 
-    @router.get(
-        "/decisions/unpinned", summary="The decisions in force that name no system or module"
-    )
+    @router.get("/decisions/unpinned", summary="The decisions in force that are not pinned")
     async def list_unpinned() -> UnpinnedOut:
         found, state = await need(pin_pass).view()
         rows = [UnpinnedRowOut.model_validate(r) for r in found]
@@ -116,6 +117,18 @@ def decisions_router(
         if not need(pin_pass).start():
             raise HTTPException(409, "The pass runs already.")
 
+    @router.post("/decisions", summary="Record a new decision by hand")
+    async def record(body: DecisionIn) -> PromotedOut:
+        said = Statement(body.outcome, body.scenario, body.reasoning, body.applies(), body.domain)
+        try:
+            made = await need(recorder).record(said, operator)
+        except AlreadyRecorded as e:
+            raise HTTPException(409, "This decision is recorded already.") from e
+        except BadPromotion as e:
+            raise HTTPException(422, str(e)) from e
+        changed()
+        return PromotedOut(decision_id=made)
+
     @router.get("/decisions/{decision_id}", summary="One decision, its relations and its scope")
     async def decision_page(decision_id: UUID) -> DecisionPageOut:
         page = await need(pages).of(decision_id)  # LookupError: the global handler, 404
@@ -128,13 +141,11 @@ def decisions_router(
 
     @router.post(
         "/decisions/{decision_id}/scope",
-        summary="Change what a promoted decision applies to (it is replaced by a new one)",
+        summary="Change what a promoted decision applies to or who reads it (a new one replaces it)",
     )
     async def change_scope(decision_id: UUID, body: ScopeIn) -> PromotedOut:
         try:
-            made = await need(rescope).change(
-                decision_id, body.systems, body.modules, operator, body.domain
-            )
+            made = await need(rescope).change(decision_id, body.applies(), operator, body.domain)
         except NotInForce as e:
             raise HTTPException(
                 409, "Only a promoted decision in force can change what it applies to."
@@ -149,16 +160,14 @@ def decisions_router(
         summary="Record a new decision that replaces, partly replaces or supplements this one",
     )
     async def revise(decision_id: UUID, body: RevisionIn) -> PromotedOut:
-        revision = Revision(
+        said = Statement(
             outcome=body.outcome,
             scenario=body.scenario,
             reasoning=body.reasoning,
-            relation=body.relation,
-            part=body.part,
-            systems=tuple(body.systems),
-            modules=tuple(body.modules),
+            applies=body.applies(),
             domain=body.domain,
         )
+        revision = Revision(said, body.relation, body.part)
         try:
             made = await need(reviser).revise(decision_id, revision, operator)
         except NotInForce as e:
@@ -221,8 +230,7 @@ def decisions_router(
     )
     async def promote(decision_id: UUID, body: PromotionIn) -> PromotedOut:
         promotion = Promotion(
-            systems=tuple(body.systems),
-            modules=tuple(body.modules),
+            applies=body.applies(),
             domain=body.domain,
             relation=body.relation,
             target=body.target,

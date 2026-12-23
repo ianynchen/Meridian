@@ -14,6 +14,7 @@ const rows: Row[] = [
     domain: "web",
     recorded_at: "2026-12-01T10:00:00Z",
     applies: [e("system", "api"), e("module", "worker")],
+    readers: ["design", "code"],
   },
   {
     decision_id: "2",
@@ -21,6 +22,7 @@ const rows: Row[] = [
     domain: "data",
     recorded_at: "2026-12-01T10:00:00Z",
     applies: [e("module", "worker")],
+    readers: ["design", "code"],
   },
   {
     decision_id: "3",
@@ -28,6 +30,7 @@ const rows: Row[] = [
     domain: "web",
     recorded_at: "2026-12-01T10:00:00Z",
     applies: [],
+    readers: ["design", "code"],
   },
 ];
 const none = { domain: "", system: "", module: "" };

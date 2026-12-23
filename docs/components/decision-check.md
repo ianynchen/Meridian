@@ -8,7 +8,8 @@ the owner are in `docs/RUNBOOK.md`. The page of a decision and "Change this deci
 ## What it does
 
 A promoted decision in force is a rule that a person approved. The check judges the change of a work
-order against the decisions that apply to it. Code that does not obey a decision gets a finding. The
+order against the decisions for code that apply to it (a decision for design only is not in the list,
+MERIDIAN-239). Code that does not obey a decision gets a finding. The
 finding ends in one of three ways: the agent fixes the code, a person changes the decision, or a person
 defers the finding with a reason.
 
@@ -48,11 +49,13 @@ no new finding for it.
 A finding has the source `decision` and the severity `important`. Its states are the states of other
 findings, and one more, `deferred` (settled: a person permitted this one difference). A finding is
 `fixed` only when the check says so for its id, or when its decision is discarded or does not apply to
-the work order now.
+the work order now. A decision that becomes "design only" does not apply now, so its finding closes.
 
 ## The four moments
 
-The same check runs each time. Only the list of decisions is different.
+The same check runs each time. Only the list of decisions is different. "All decisions of the work
+order" are those that `RunDecisions.for_work_order` gives: the decisions for code, or for design and
+code, in its scope (`docs/components/decisions-pages.md`, section 9).
 
 | Moment | List |
 |---|---|

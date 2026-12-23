@@ -11,7 +11,7 @@ from test_decisions_waiting import World, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
-from meridian.application.decisions import promoted
+from meridian.application.decisions import inforce
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.model import DecisionPage
 from meridian.application.decisions.page import DecisionPages
@@ -54,7 +54,7 @@ async def test_listing_has_the_decisions_in_force_newest_first(world: World) -> 
 
 
 async def test_listing_reads_all_pages(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(promoted, "_PAGE", 2)
+    monkeypatch.setattr(inforce, "_PAGE", 2)
     for n in range(5):
         await world.long_term(f"D{n}")
     assert len(await lists(world).listing()) == 5
@@ -203,3 +203,24 @@ async def test_page_of_a_discarded_decision(world: World) -> None:
 async def test_page_of_a_decision_in_force_has_no_discarded(world: World) -> None:
     did = await world.long_term("Free")
     assert (await pages(world).of(did)).discarded is None
+
+
+async def test_the_list_shows_everything_and_the_readers(world: World) -> None:
+    await world.long_term("Rule", ("everything", "everything"), ("work", "design"))
+    [row] = [r for r in await lists(world).listing() if r.outcome == "Rule"]
+    assert [e.name for e in row.applies] == ["everything"]
+    assert row.readers == ("design",)
+
+
+async def test_an_old_decision_has_both_readers(world: World) -> None:
+    await world.long_term("Old", ("system", world.shop.id))
+    [row] = [r for r in await lists(world).listing() if r.outcome == "Old"]
+    assert row.readers == ("design", "code")
+
+
+async def test_the_page_and_its_relations_show_the_readers(world: World) -> None:
+    a = await world.long_term("A", ("work", "code"))
+    b = await record(world, "B", supersedes=[a])
+    page = await pages(world).of(b)
+    assert page.readers == ("design", "code")
+    assert [(r.outcome, r.readers) for r in page.relations] == [("A", ("code",))]

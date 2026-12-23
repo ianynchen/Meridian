@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { activeDomains, type Domain } from "@/lib/domains";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
+import { type Choice, choiceBody } from "../../../lib/applies";
 import {
   type OldDecision,
   type RevisionState,
@@ -14,7 +15,7 @@ import {
   startRevision,
   withRelation,
 } from "../../../lib/revision";
-import { scopeBody, selectable } from "../../../lib/scopeChange";
+import { currentChoice } from "../../../lib/scopeChange";
 import { Decision } from "../Decision";
 import { Deferrals } from "../Deferrals";
 import { ReviseForm } from "../ReviseForm";
@@ -32,7 +33,7 @@ type Scope = components["schemas"]["ScopeEntryOut"];
 
 /** The open form: one at a time. */
 type Form =
-  | { kind: "scope"; selected: string[] }
+  | { kind: "scope"; choice: Choice }
   | { kind: "revise"; state: RevisionState };
 
 const oldDecision = (d: D, scopes: Scope[]): OldDecision => ({
@@ -40,7 +41,7 @@ const oldDecision = (d: D, scopes: Scope[]): OldDecision => ({
   scenario: d.scenario,
   reasoning: d.reasoning,
   domain: d.domain,
-  applies: selectable(d.applies, scopes),
+  ...currentChoice(d, scopes),
 });
 
 /** One decision. "Change what it applies to" and "Change this decision" (also `?change=1`, the
@@ -134,7 +135,7 @@ function DecisionPage() {
     if (!d || !scopes) return;
     opener.current = from;
     setError("");
-    setForm({ kind: "scope", selected: selectable(d.applies, scopes) });
+    setForm({ kind: "scope", choice: currentChoice(d, scopes) });
   }
 
   const openRevision = useCallback(() => {
@@ -174,7 +175,7 @@ function DecisionPage() {
         form.kind === "scope"
           ? await api.POST("/decisions/{decision_id}/scope", {
               params,
-              body: scopeBody(form.selected, scopes),
+              body: choiceBody(form.choice, scopes),
             })
           : await api.POST("/decisions/{decision_id}/revision", {
               params,
@@ -217,18 +218,11 @@ function DecisionPage() {
             {form?.kind === "scope" && scopes && (
               <ScopeForm
                 scopes={scopes}
-                current={selectable(d.applies, scopes)}
-                selected={form.selected}
+                current={currentChoice(d, scopes)}
+                choice={form.choice}
                 busy={busy}
                 error={error}
-                onToggle={(sid, on) =>
-                  setForm({
-                    kind: "scope",
-                    selected: on
-                      ? [...form.selected, sid]
-                      : form.selected.filter((x) => x !== sid),
-                  })
-                }
+                onChoice={(choice) => setForm({ kind: "scope", choice })}
                 onFirst={onFirst}
                 onChange={change}
                 onCancel={close}

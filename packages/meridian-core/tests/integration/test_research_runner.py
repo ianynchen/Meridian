@@ -612,7 +612,11 @@ async def test_a_verified_claim_can_cite_a_record_that_binnacle_holds(
     systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
     reads = DocumentReads(meridian_store)
     decisions = RunDecisions(
-        DocumentScopes(reads, systems), AwaitingDesign(reads, store, meridian_store), systems, sweep
+        reads,
+        DocumentScopes(reads, systems),
+        AwaitingDesign(reads, store, meridian_store),
+        systems,
+        sweep,
     )
     decided = await ratified_tdd(service, meridian_store)
     held = str((await record(service, sweep, decided))[0])

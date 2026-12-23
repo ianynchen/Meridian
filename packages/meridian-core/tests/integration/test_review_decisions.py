@@ -52,7 +52,11 @@ async def decisions(
     systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
     reads = DocumentReads(meridian_store)
     yield RunDecisions(
-        DocumentScopes(reads, systems), AwaitingDesign(reads, store, meridian_store), systems, sweep
+        reads,
+        DocumentScopes(reads, systems),
+        AwaitingDesign(reads, store, meridian_store),
+        systems,
+        sweep,
     )
     await systems.aclose()
 

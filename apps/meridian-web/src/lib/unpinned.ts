@@ -1,6 +1,6 @@
 /** The words and rules of the view "Not pinned" (MERIDIAN-234): grouping, texts, requests. */
+import { BOTH, type Choice, choiceBody } from "./applies";
 import type { components } from "./generated/api";
-import { splitByKind } from "./promotion";
 
 export type Row = components["schemas"]["UnpinnedRowOut"];
 export type Proposal = NonNullable<Row["proposal"]>;
@@ -59,12 +59,15 @@ export function passLine(p: Pass): string | null {
   return p.left > 0 ? `Propose for ${n(p.left)}` : null;
 }
 
+/** The choice that a row starts with: what the proposal names, and both readers. */
+export const startChoice = (p: Proposal | null): Choice => ({
+  applies: p?.applies.map((a) => a.id) ?? [],
+  readers: BOTH,
+});
+
 /** The request that approves a proposal as it stands. */
 export const approveBody = (p: Proposal) => ({
-  ...splitByKind(
-    p.applies.map((a) => a.id),
-    p.applies,
-  ),
+  ...choiceBody(startChoice(p), p.applies),
   domain: p.domain,
 });
 

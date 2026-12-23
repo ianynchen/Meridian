@@ -12,6 +12,7 @@ from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
 from meridian.application.authoring import AuthoringService
+from meridian.application.decisions.applies import Applies
 from meridian.application.decisions.model import BadPromotion, Promotion
 from meridian.application.decisions.promotion import Promoter
 from meridian.application.domains.service import DomainsService
@@ -45,7 +46,8 @@ def promoter(world: World, binnacle: object | None = None) -> Promoter:
 
 
 def both(world: World, **kw: Any) -> Promotion:
-    return Promotion(systems=(world.shop.id,), modules=(world.api.id,), domain="architecture", **kw)
+    applies = Applies(frozenset({world.shop.id}), frozenset({world.api.id}))
+    return Promotion(**{"applies": applies, "domain": "architecture", **kw})
 
 
 async def status(world: World, did: UUID) -> str:
@@ -128,9 +130,8 @@ async def test_a_target_that_is_superseded_is_refused_and_nothing_is_stored(worl
 @pytest.mark.parametrize(
     "change",
     [
-        {"systems": (), "modules": ()},
-        {"systems": (uuid4(),)},
-        {"modules": (uuid4(),)},
+        {"applies": Applies(systems=frozenset({uuid4()}))},
+        {"applies": Applies(modules=frozenset({uuid4()}))},
         {"relation": "replaces"},
         {"relation": "supplements"},
         {"relation": "partially_replaces", "target": uuid4()},
@@ -143,16 +144,8 @@ async def test_a_bad_promotion_is_refused_and_nothing_is_stored(
     world: World, change: dict[str, Any]
 ) -> None:
     did = await world.record(1, None)
-    bad = Promotion(
-        **{
-            "systems": (world.shop.id,),
-            "modules": (world.api.id,),
-            "domain": "architecture",
-            **change,
-        }
-    )
     with pytest.raises(BadPromotion):
-        await promoter(world).promote(did, bad, operator())
+        await promoter(world).promote(did, both(world, **change), operator())
     assert await status(world, did) == "current"
     assert [w.decision_id for w in await world.waiting.listing()] == [did]
 
@@ -161,16 +154,43 @@ async def test_a_system_id_given_as_a_module_is_refused(world: World) -> None:
     did = await world.record(1, None)
     with pytest.raises(BadPromotion):
         await promoter(world).promote(
-            did, Promotion(systems=(), modules=(world.shop.id,), domain="architecture"), operator()
+            did, both(world, applies=Applies(modules=frozenset({world.shop.id}))), operator()
         )
 
 
-async def test_an_empty_selection_has_the_given_text(world: World) -> None:
+async def refusal(world: World, applies: Applies) -> str:
+    """The text of the refusal; nothing was stored."""
     did = await world.record(1, None)
-    with pytest.raises(BadPromotion, match=r"^Select at least one system or module\.$"):
-        await promoter(world).promote(
-            did, Promotion(systems=(), modules=(), domain="architecture"), operator()
-        )
+    with pytest.raises(BadPromotion) as e:
+        await promoter(world).promote(did, both(world, applies=applies), operator())
+    assert await status(world, did) == "current"
+    return str(e.value)
+
+
+async def test_nothing_selected_is_refused(world: World) -> None:
+    text = await refusal(world, Applies())
+    assert text == "Select Everything, or at least one system or module."
+
+
+async def test_no_reader_is_refused(world: World) -> None:
+    applies = Applies(everything=True, readers=frozenset())
+    assert await refusal(world, applies) == "Select who reads it."
+
+
+async def test_everything_with_a_module_is_refused(world: World) -> None:
+    applies = Applies(everything=True, modules=frozenset({world.api.id}))
+    assert await refusal(world, applies) == "Everything excludes systems and modules."
+
+
+async def test_promote_for_everything_and_design(world: World) -> None:
+    did = await world.record(1, None)
+    applies = Applies(everything=True, readers=frozenset({"design"}))
+    got = await promoter(world).promote(did, both(world, applies=applies), operator())
+    [made] = await world.store.get_many([got])
+    assert {(r.kind, r.identifier) for r in made.refs if r.role == "subject"} == {
+        ("everything", "everything"),
+        ("work", "design"),
+    }
 
 
 async def test_an_open_domain_proposal_refuses_the_promotion(world: World) -> None:
@@ -183,7 +203,7 @@ async def test_an_open_domain_proposal_refuses_the_promotion(world: World) -> No
 async def test_the_domain_of_the_person_wins(world: World) -> None:
     did = await world.record(1, ScopeProposal(systems=(), modules=()))
     got = await promoter(world).promote(
-        did, Promotion((world.shop.id,), (), domain="platform"), operator()
+        did, both(world, applies=Applies(frozenset({world.shop.id})), domain="platform"), operator()
     )
     assert (await world.store.get_many([got]))[0].domain == "platform"
 
@@ -215,9 +235,7 @@ async def test_the_part_is_stripped_before_it_goes_to_binnacle(world: World) -> 
 async def test_a_bad_promotion_wins_over_an_open_domain_proposal(world: World) -> None:
     did = await world.record(1, None, new_domain=NewDomain("billing", "Money", "why"))
     with pytest.raises(BadPromotion):
-        await promoter(world).promote(
-            did, Promotion(systems=(), modules=(), domain="architecture"), operator()
-        )
+        await promoter(world).promote(did, both(world, applies=Applies()), operator())
 
 
 async def test_an_open_domain_proposal_wins_over_an_unknown_decision(world: World) -> None:
@@ -241,7 +259,7 @@ async def test_an_unconfirmed_module_is_refused_by_name_and_nothing_is_promoted(
     did = await world.record(1, ScopeProposal(systems=(), modules=(web.id,)))
     with pytest.raises(BadPromotion, match=r"^Confirm Web in Systems first\.$"):
         await promoter(world).promote(
-            did, Promotion(systems=(), modules=(web.id,), domain="architecture"), operator()
+            did, both(world, applies=Applies(modules=frozenset({web.id}))), operator()
         )
     assert await status(world, did) == "current"
     assert [w.decision_id for w in await world.waiting.listing()] == [did]

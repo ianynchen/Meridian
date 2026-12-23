@@ -325,7 +325,8 @@ class DecisionSweep:
 
     async def promoted_for(self, scope_ids: Collection[UUID]) -> list[Decision]:
         """The promoted decisions a relation can name: those with a system or module subject
-        in `scope_ids`, and those with no system or module subject. All pages, newest first."""
+        in `scope_ids`, and those with no system or module subject, which includes those for
+        everything. All pages, newest first."""
         wanted = {str(i) for i in scope_ids}
         out: list[Decision] = []
         cursor: str | None = None

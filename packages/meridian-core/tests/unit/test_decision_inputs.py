@@ -37,3 +37,20 @@ def test_the_prompt_inputs() -> None:
         {"id": str(TARGET), "decision": "Use a queue.", "applies_to": []}
     ]
     assert target_ids([decision]) == {TARGET}
+
+
+def test_a_rule_for_everything_says_so_with_and_without_a_scope() -> None:
+    rule = cast(
+        Decision,
+        SimpleNamespace(  # only the fields the function reads
+            decision_id=TARGET,
+            outcome="Use SRP.",
+            refs=[
+                Ref(role="subject", kind="everything", identifier="everything"),
+                Ref(role="subject", kind="work", identifier="design"),
+            ],
+        ),
+    )
+    entry = {"id": str(TARGET), "decision": "Use SRP.", "applies_to": ["everything"]}
+    assert promoted_input([rule], SCOPE) == [entry]
+    assert promoted_input([rule], None) == [entry]

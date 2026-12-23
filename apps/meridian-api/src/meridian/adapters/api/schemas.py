@@ -10,7 +10,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo
 
+from meridian.application.decisions.applies import Applies
 from meridian.application.ports import RelationKind
+from meridian.application.subjects import Work
 from meridian.application.systems.service import RepoState
 
 
@@ -676,7 +678,7 @@ class DecisionOut(BaseModel):
 class ScopeEntryOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
-    kind: Literal["system", "module"]
+    kind: Literal["system", "module", "everything"]
     name: str
     confirmed: bool
 
@@ -688,6 +690,7 @@ class RelationTargetOut(BaseModel):
     scenario: str
     domain: str
     applies: list[ScopeEntryOut]
+    readers: list[Work]
 
 
 class ProposalViewOut(BaseModel):
@@ -714,9 +717,24 @@ class WaitingOut(BaseModel):
     waits_for_design: bool
 
 
-class PromotionIn(BaseModel):
+class AppliesIn(BaseModel):
+    """What a decision applies to, and who reads it."""
+
     systems: list[UUID] = []
     modules: list[UUID] = []
+    everything: bool = False
+    readers: list[Work]  # no default: a missing field must not widen a "design only" decision
+
+    def applies(self) -> Applies:
+        return Applies(
+            frozenset(self.systems),
+            frozenset(self.modules),
+            self.everything,
+            frozenset(self.readers),
+        )
+
+
+class PromotionIn(AppliesIn):
     domain: str
     relation: RelationKind = "new"
     target: UUID | None = None
@@ -736,6 +754,7 @@ class PromotedRowOut(BaseModel):
     outcome: str
     domain: str
     applies: list[ScopeEntryOut]
+    readers: list[Work]
     recorded_at: datetime
 
 
@@ -784,6 +803,7 @@ class RelationOut(BaseModel):
     decision_id: UUID
     outcome: str
     applies: list[ScopeEntryOut]
+    readers: list[Work]
     state: str
     part: str | None
 
@@ -812,6 +832,7 @@ class DecisionPageOut(BaseModel):
     in_force: bool  # long-term and current: "Change what it applies to" shows
     recorded_at: datetime
     applies: list[ScopeEntryOut]
+    readers: list[Work]
     document_id: UUID | None
     document: str  # its title, "" when none
     item: str  # "" when none
@@ -839,13 +860,20 @@ class DeferralOut(BaseModel):
     deferred_at: datetime
 
 
-class ScopeIn(BaseModel):
-    systems: list[UUID] = []
-    modules: list[UUID] = []
+class ScopeIn(AppliesIn):
     domain: str | None = None  # None keeps the decision's domain
 
 
-class RevisionIn(BaseModel):
+class DecisionIn(AppliesIn):
+    """A new decision that a person writes, with no relation to another."""
+
+    outcome: str
+    scenario: str
+    reasoning: str
+    domain: str
+
+
+class RevisionIn(AppliesIn):
     """A new decision about one in force; the default takes the old one out of force."""
 
     outcome: str
@@ -853,8 +881,6 @@ class RevisionIn(BaseModel):
     reasoning: str
     relation: Literal["replaces", "partially_replaces", "supplements"] = "replaces"
     part: str | None = None  # of a partial replacement
-    systems: list[UUID] = []
-    modules: list[UUID] = []
     domain: str
 
 

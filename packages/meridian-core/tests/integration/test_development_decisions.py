@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from binnacle_core import Binnacle, NewDecision
+from binnacle_core import Binnacle, NewDecision, Ref
 from test_development_service import (  # noqa: F401
     FIX_SCHEMA,
     IDS,
@@ -42,20 +42,24 @@ from test_development_service import (  # noqa: F401
     tools,
 )
 from test_development_store import make_tdd, new_run
+from test_draft_runner import FakeEngine as DocumentEngine
 from test_integration_plan_checks import Integration, design  # noqa: F401
 from test_low_level_state import service  # noqa: F401
+from test_revise_runner import turn as document_turn
 from test_store_deferrals import DEFER, deferral
 from test_ticket_service import hub, queued, shop, systems, tickets  # noqa: F401
 from test_work_queue_service import W1
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
-from meridian.application.decisions.for_run import RunDecisions
+from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.decisions.links import DecisionLinks
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.scopes import DocumentScopes
@@ -67,6 +71,7 @@ from meridian.application.development.ports import (
     NewFinding,
 )
 from meridian.application.development.service import DevelopmentService
+from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep
@@ -95,12 +100,16 @@ class World:
     binnacle: Binnacle
     parts: dict[str, object]
 
-    async def decide(self, outcome: str, supplements: Sequence[UUID] = ()) -> UUID:
-        """A promoted decision with no scope: each work order reads it."""
+    async def decide(
+        self, outcome: str, supplements: Sequence[UUID] = (), work: str | None = None
+    ) -> UUID:
+        """A promoted decision with no scope: each work order reads it, but not one with the
+        `work` design."""
         made = await self.binnacle.record_long_term(
             NewDecision(
                 domain="architecture", scenario="s", outcome=outcome, reasoning="r", source="t",
                 supplements=list(supplements),
+                refs=[] if work is None else [Ref(role="subject", kind="work", identifier=work)],
             ),
             operator(),
         )  # fmt: skip
@@ -143,7 +152,7 @@ async def world(
     await store.add_domain("architecture", "Design decisions", operator())
     reads = DocumentReads(meridian_store)
     decisions = RunDecisions(
-        DocumentScopes(reads, systems), AwaitingDesign(reads, store, meridian_store), systems,
+        reads, DocumentScopes(reads, systems), AwaitingDesign(reads, store, meridian_store), systems,
         DecisionSweep(store, DomainsService(meridian_store, store), meridian_store),
     )  # fmt: skip
     links = DecisionLinks(store)
@@ -188,6 +197,51 @@ async def test_a_miss_that_the_agent_fixes(world: World) -> None:
     assert given["decision"] == f"- {rule}: Retry 3 times (context: s)"
     others = [*world.asks("review"), *world.asks("re_review")]
     assert len(others) == 2 and all("Retry 3 times" not in a.prompt for a in others)
+
+
+async def test_the_brief_and_the_check_read_the_decisions_for_code(
+    world: World, tmp_path: Path
+) -> None:
+    design = await world.decide("Keep one port", work="design")
+    code = await world.decide("Test first", work="code")
+    both = await world.decide("Use UTC")
+    await world.drive()
+    brief = (folder_of(tmp_path, await world.run()) / "brief.md").read_text()
+    assert f"- {code}: Test first" in brief and f"- {both}: Use UTC" in brief
+    assert str(design) not in brief and "Keep one port" not in brief
+    [check] = world.asks("check")
+    assert set(decisions_in(check)) == {str(code), str(both)}
+
+
+async def test_a_design_gap_gives_the_text_of_a_code_only_rule_to_the_low_level_tdd(
+    world: World, service: AuthoringService
+) -> None:
+    """The run that corrects the low-level TDD does not have the rule in its list."""
+    code = await world.decide("Retry three times", work="code")
+    both = await world.decide("Use UTC")
+    question = f"Follow {code} (Retry three times) or the work order, which permits no retry?"
+    gap = {"missing": f"{code}: the work order permits no retry.", "touches": "The call.",
+           "question": question}  # fmt: skip
+
+    async def stops(t: Turn) -> EngineTurn:
+        commit(t.cwd, "src/part.py", "part one")
+        return answer([], status="design_gap", gap=gap)
+
+    world.engine.scripts[W1] = stops
+    await world.drive()
+    run = await world.run()
+    assert run.state == "stopped" and run.gap_thread_id is not None
+    await service.reply(run.gap_thread_id, "Follow the decision.", operator())
+    fake = DocumentEngine([document_turn({"suggestions": [], "review_items": []})])
+    decisions = world.parts["decisions"]
+    assert isinstance(decisions, RunDecisions)
+    runner = DraftRunner(service, load_declaration(), fake, decisions=decisions)
+    await runner.start_answer(run.gap_thread_id)
+    await runner.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    rule, kept = [decision_line((await world.binnacle.get_many([i]))[0]) for i in (code, both)]
+    assert question in prompt
+    assert rule not in prompt and kept in prompt
 
 
 async def test_the_full_check_goes_with_the_first_review(world: World) -> None:

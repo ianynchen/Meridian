@@ -21,6 +21,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   first." Core 0.13.1; API 0.7.1: `ScopeEntryOut.confirmed`; Web 0.13.1.
 
 ### Removed
+- Breaking change, API 0.13.0: a request with no `readers` is a 422 in `POST /decisions/{id}/promotion`,
+  `/scope` and `/revision`.
 - Breaking change, API 0.7.0: the route `POST /decisions/{id}/promote` (use
   `POST /decisions/{id}/promotion`).
 - Core 0.19.0: `DecisionSweep.context` (use `RunDecisions`; `DecisionSweep.provisional` gives the
@@ -29,6 +31,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- Principles, readers and "New decision" (MERIDIAN-239). A decision can apply to "Everything", and it
+  names who reads it: design, code, or both. Research, documents and their reviews read the decisions
+  for design; coding runs and the check of the code against the decisions read those for code; plans
+  read both. A decision from before is for both. The fields "Applies to" and "Who reads it" are in each
+  form that puts a decision in force. "Not pinned" no longer lists a decision for everything. "New
+  decision" on "Waits on you" and on "All" records a decision that a person writes: it is in force at
+  once, `POST /decisions`. A finding of plan work and a design gap of a coding run about a decision give
+  the text of its rule. `GET /decisions/scopes` starts with "everything".
+  See `docs/components/decisions-pages.md`, sections 9 and 11.
+  Core 0.21.0; API 0.13.0; CLI 0.9.14; Web 0.19.0.
 - The code review checks the change against the decisions (MERIDIAN-223). A new step, with its own
   agent session, judges the change of a work order against all promoted decisions that apply to it.
   It runs with the first review, at the PR review when the code changed, after a fix round that

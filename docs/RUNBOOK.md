@@ -1051,12 +1051,13 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   the status. The status is `waiting`, `promoted` or `declined`. The page has a link to
   Decisions, "Waits on you". It has no Promote or Decline button.
   - In Decisions, "Waits on you", check **Applies to**, **Domain** and **Relation** (the
-    agent proposes them), then press **Promote**. You promote it as the operator.
+    agent proposes them) and **Who reads it** (it starts with both), then press **Promote**. You
+    promote it as the operator.
   - Or write a reason and press **Decline**. The reason is required.
   - An agent can never promote: Binnacle refuses a promote that a non-human actor makes.
   - Refusals of Promote (`POST /decisions/{id}/promotion`): 409 "Approve the domain `X`
     first, in Decisions, Domains." while the domain proposal of the decision is open; 422
-    with a text for a bad form (for example "Select at least one system or module.") or an
+    with a text for a bad form (for example "Select Everything, or at least one system or module.") or an
     unknown domain; 404 "No decision <id>" when Binnacle has no such decision; 409 "Invalid
     transition from <status> via promote_refined: source is not eligible for promotion" for
     a decision that is already promoted or is not a short-term decision. A decision that has
@@ -1076,14 +1077,23 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   discarded); 404 for an unknown id. The page of the decision shows the state `discarded` with
   the day and the reason (`discarded` in `GET /decisions/{id}`). In the portal: Decisions, "Not
   pinned", each row has Discard, which opens a form with a required Reason.
+- **Write a decision by hand (MERIDIAN-239).** Use it for a rule that no document made. Example: "Use
+  test-driven development always". Press "New decision" on "Waits on you" or on "All". Write the
+  decision, its context and its reasoning, select what it applies to ("Everything", or systems and
+  modules), who reads it and the domain, then press "Record" (`POST /decisions`). It is in force at
+  once, with no promotion step. Refusals: 409 "This decision is recorded already."; each 422 says what
+  to correct.
+- **Who reads a decision (MERIDIAN-239).** "Design": research, documents and their reviews. "Code":
+  coding runs and the check of the code against the decisions. Plans read both. A decision from before
+  this change is for both. To change it, use "Change what it applies to" on the page of the decision.
 - **See promoted decisions and change what one applies to (MERIDIAN-232).** Decisions, "All" lists
   the decisions in force (`GET /decisions/all`), newest first, with filters for domain, system and
   module. A row opens the page of the decision (`GET /decisions/{id}`): its text, its scope and its
-  relations (direct ones only). To change its scope: on a promoted decision in force, select the
-  systems and modules in "Applies to" and press the button
+  relations (direct ones only). To change its scope or who reads it: on a promoted decision in force, select
+  "Everything", or the systems and modules, in "Applies to", check "Who reads it", and press the button
   (`POST /decisions/{id}/scope`). This makes a NEW decision (one `record_long_term` call with
   `supersedes=[old id]`) and the old one is "replaced"; the browser opens the new page. Refusals:
-  422 "Select at least one system or module." / "A selected system or module is not registered." /
+  422 "Select Everything, or at least one system or module." / "Select who reads it." / "A selected system or module is not registered." /
   "The decision applies to this now."; "Confirm <name> in Systems first." for a module that is not
   confirmed (the form cannot send it; a direct API call can); 409 "Only a promoted decision in force can change what it
   applies to." If the scopes cannot be read, the page shows "The systems and modules could not be
@@ -1095,8 +1105,8 @@ short-lived connection from the DSN, because `migrate()` needs its own connectio
   recorded already."; each 422 says what to correct. The section "Code that does not obey it" lists
   the differences that you deferred. "Close" ends one; the next check that touches the code reports it.
 - **The gate and the review.** The review of a TDD reads Binnacle. It gets the promoted
-  decisions that apply to it (all of them: those of its modules and systems, and those with no
-  system or module) and the provisional decisions (the newest 50, of all domains). A contradiction
+  decisions for design that apply to it (all of them: those of its modules and systems, those for
+  everything, and those that are not pinned) and the provisional decisions (the newest 50, of all domains). A contradiction
   of a promoted decision is a finding of class `conflict`, rated `blocking`. A contradiction of a provisional decision is a `conflict`
   rated `advisory`, and the finding says the decision is provisional. With no promoted
   decision, the prompt says that Binnacle holds no promoted decision that applies to the document.
@@ -2212,7 +2222,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
   that goes goes on, and the waiting runs stay waiting.
 - **A design gap.** The agent stops with `design_gap` when the gap touches another component, a
   contract or a failure path, or when it cannot do the work order and also obey a decision in force
-  (the question then names the decision and the reason). The run is `stopped`, with "Waiting on the
+  (the question then names the decision, with the text of its rule). The run is `stopped`, with "Waiting on the
   low-level TDD: <question>". Meridian raises one blocking question on the low-level TDD. The page links to
   it. Answer it there. When the item is closed, "Start again" turns on. The new brief has the
   question and your answer. If you close the item with no text, the agent reads "The low-level
@@ -2248,7 +2258,7 @@ You merge it, or you send it back to the agent: see "Merge, add a note or close"
   example: "CI failed on the head: test", or "1 Important finding is not closed". A finding against a
   promoted decision has its own reason: "The change does not obey 1 decision".
 - **A decision changes while the PR is open.** The next poll sees it. You discard the decision, or it
-  does not apply to the work order now: the finding is `fixed`. Another change (for example, a new
+  does not apply to the work order now (for example, it is now "design only"): the finding is `fixed`. Another change (for example, a new
   decision replaces it): Meridian checks the PR against the new state one time. When the PR obeys it,
   the finding is `fixed`. A check that gives no answer is not started again for the same state: ask for
   it with "check again" (`POST .../decisions/check`). A check that answers `not_checked` for a decision

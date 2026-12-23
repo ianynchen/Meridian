@@ -9,6 +9,8 @@ from test_decisions_waiting import World, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
+from meridian.application.decisions.applies import Applies
+from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.unpinned import UnpinnedDecisions
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
@@ -124,3 +126,18 @@ async def test_a_proposal_whose_domain_is_settled_shows_the_settled_name(world: 
     (row,) = await unpinned(world).listing()
     assert row.proposal is not None
     assert (row.proposal.domain, row.proposal.domain_open) == ("platform", False)
+
+
+async def test_a_decision_for_everything_is_not_in_not_pinned(world: World) -> None:
+    did = await world.long_term("Imported", ("component", "c1"))  # type: ignore[arg-type]
+    changer = ScopeChanger(world.store, world.catalog)
+    made = await changer.change(did, Applies(everything=True), operator())
+    assert await unpinned(world).listing() == []
+    [now] = await world.store.get_many([made])
+    assert ("component", "c1") in {(r.kind, r.identifier) for r in now.refs}
+
+
+async def test_a_reader_is_not_a_hint(world: World) -> None:
+    await world.long_term("Read by code", ("work", "code"))  # type: ignore[arg-type]
+    (row,) = await unpinned(world).listing()
+    assert row.hints == ()

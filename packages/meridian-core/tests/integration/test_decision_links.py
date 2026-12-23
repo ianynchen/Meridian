@@ -9,6 +9,7 @@ from test_decisions_waiting import World, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
+from meridian.application.decisions.applies import Applies
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.links import DecisionLinks, joined_to
 from meridian.application.decisions.rescope import ScopeChanger
@@ -38,8 +39,9 @@ async def change(world: World, did: UUID) -> UUID:
     """A replacement: the scope flips between the system and the module."""
     [d] = await get(world, did)
     on_shop = any(r.role == "subject" and r.kind == "system" for r in d.refs)
-    systems, modules = ((), (world.api.id,)) if on_shop else ((world.shop.id,), ())
-    return await ScopeChanger(world.store, world.catalog).change(did, systems, modules, operator())
+    api, shop = frozenset({world.api.id}), frozenset({world.shop.id})
+    applies = Applies(modules=api) if on_shop else Applies(systems=shop)
+    return await ScopeChanger(world.store, world.catalog).change(did, applies, operator())
 
 
 async def test_a_supplement_in_the_list_is_linked(world: World) -> None:

@@ -1,19 +1,20 @@
 /** The rules of the form "Change this decision" (MERIDIAN-223): what it starts with, what a
  * change of the relation does to the texts, what stops Change, and what it sends. */
+import { type Choice, choiceBody, choiceProblem, sameChoice } from "./applies";
 import { type Domain, startDomain } from "./domains";
 import type { components } from "./generated/api";
-import { splitByKind } from "./promotion";
-import { scopeProblem } from "./scopeChange";
 
 type ScopeEntry = components["schemas"]["ScopeEntryOut"];
 type RevisionIn = components["schemas"]["RevisionIn"];
 
 export type RevisionRelation = RevisionIn["relation"];
-type Texts = Pick<RevisionIn, "outcome" | "scenario" | "reasoning">;
+export type Texts = Pick<RevisionIn, "outcome" | "scenario" | "reasoning">;
 
-/** The decision that the form changes: its texts, its domain, and the ids of the systems and
- * modules that a person can select now. */
-export type OldDecision = Texts & { domain: string; applies: string[] };
+/** What a person writes and selects of a decision. */
+export type Statement = Texts & Choice & { domain: string };
+
+/** The decision that the form changes: what it says now, as a person can select it. */
+export type OldDecision = Statement;
 
 export type RevisionState = OldDecision & {
   relation: RevisionRelation;
@@ -46,6 +47,7 @@ export const startRevision = (
   relation: "replaces",
   part: "",
   applies: old.applies,
+  readers: old.readers,
   domain: startDomain(old.domain, domains),
 });
 
@@ -62,21 +64,37 @@ export const withRelation = (
   relation,
 });
 
+/** The text that stops a decision with a blank text, or null. */
+export const textProblem = (t: Texts): string | null =>
+  t.outcome.trim() && t.scenario.trim() && t.reasoning.trim()
+    ? null
+    : "Write the decision, its context and its reasoning.";
+
+/** The part of a request that carries what a person wrote and selected. */
+export const statementBody = (s: Statement, scopes: ScopeEntry[]) => ({
+  outcome: s.outcome.trim(),
+  scenario: s.scenario.trim(),
+  reasoning: s.reasoning.trim(),
+  ...choiceBody(s, scopes),
+  domain: s.domain,
+});
+
 /** The text that stops Change, or null: the refusals of the API, in its order. */
 export function revisionProblem(
   s: RevisionState,
   old: OldDecision,
 ): string | null {
-  if (!s.outcome.trim() || !s.scenario.trim() || !s.reasoning.trim())
-    return "Write the decision, its context and its reasoning.";
+  const blank = textProblem(s);
+  if (blank) return blank;
   if (s.relation === "partially_replaces" && !s.part.trim())
     return "Name the part that this decision replaces.";
-  if (s.applies.length === 0) return "Select at least one system or module.";
+  const missing = choiceProblem(s);
+  if (missing) return missing;
   if (
     s.relation === "replaces" &&
     sameTexts(s, old) &&
     s.domain === old.domain &&
-    scopeProblem(s.applies, old.applies)
+    sameChoice(s, old)
   )
     return "The text is the same as now.";
   return null;
@@ -86,11 +104,7 @@ export const revisionBody = (
   s: RevisionState,
   scopes: ScopeEntry[],
 ): RevisionIn => ({
-  outcome: s.outcome.trim(),
-  scenario: s.scenario.trim(),
-  reasoning: s.reasoning.trim(),
+  ...statementBody(s, scopes),
   relation: s.relation,
   part: s.relation === "partially_replaces" ? s.part.trim() : null,
-  ...splitByKind(s.applies, scopes),
-  domain: s.domain,
 });

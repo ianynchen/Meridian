@@ -12,7 +12,7 @@ from meridian.application.decisions.model import (
     RelationName,
     state_of,
 )
-from meridian.application.decisions.refs import applies_of, document_of
+from meridian.application.decisions.refs import applies_of, document_of, readers_view
 
 
 class DecisionPages:
@@ -43,7 +43,13 @@ class DecisionPages:
 
         def rel(name: RelationName, t: Decision, part: str | None = None) -> Relation:
             return Relation(
-                name, t.decision_id, t.outcome, applies_of(t, entries), state_of(t), part
+                name,
+                t.decision_id,
+                t.outcome,
+                applies_of(t, entries),
+                readers_view(t),
+                state_of(t),
+                part,
             )
 
         relations = (
@@ -67,6 +73,7 @@ class DecisionPages:
             in_force=d.tier == "long_term" and d.status == "current",
             recorded_at=d.recorded_at,
             applies=applies_of(d, entries),
+            readers=readers_view(d),
             document_id=document_of(d),
             document=str(d.metadata.get("document", "")),
             item=str(d.metadata.get("item", "")),

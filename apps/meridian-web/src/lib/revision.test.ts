@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  type OldDecision,
   type RevisionState,
   revisionBody,
   revisionProblem,
@@ -7,12 +8,13 @@ import {
   withRelation,
 } from "./revision";
 
-const old = {
+const old: OldDecision = {
   outcome: "Retry 3 times.",
   scenario: "A call fails.",
   reasoning: "One rule.",
   domain: "web",
   applies: ["s1"],
+  readers: ["design", "code"],
 };
 const domains = [
   { name: "architecture", definition: "", active: true, decisions: 0 },
@@ -26,7 +28,7 @@ const start = startRevision(old, domains);
 const s = (over: Partial<RevisionState> = {}) => ({ ...start, ...over });
 
 describe("startRevision", () => {
-  it("replaces, with the text, the scope and the domain of the old decision", () =>
+  it("replaces, with the text, the scope, the readers and the domain of the old decision", () =>
     expect(start).toEqual({ ...old, relation: "replaces", part: "" }));
   it("takes the first active domain when the old one is not active", () =>
     expect(startRevision({ ...old, domain: "gone" }, domains).domain).toBe(
@@ -95,7 +97,11 @@ describe("revisionProblem", () => {
   });
   it("stops with nothing selected", () =>
     expect(revisionProblem(s({ applies: [] }), old)).toBe(
-      "Select at least one system or module.",
+      "Select Everything, or at least one system or module.",
+    ));
+  it("stops with no reader", () =>
+    expect(revisionProblem(s({ readers: [] }), old)).toBe(
+      "Select who reads it.",
     ));
   it("stops a replacement that says the same", () => {
     expect(revisionProblem(start, old)).toBe("The text is the same as now.");
@@ -103,14 +109,16 @@ describe("revisionProblem", () => {
       "The text is the same as now.",
     );
   });
-  it("lets a new text, scope or domain pass, and the same text as a supplement", () => {
-    for (const over of [
+  it("lets a new text, scope, reader or domain pass, and the same text as a supplement", () => {
+    const changes: Partial<RevisionState>[] = [
       { outcome: "Retry 5 times." },
       { applies: ["m1"] },
       { applies: ["s1", "m1"] },
+      { readers: ["code"] },
       { domain: "architecture" },
-      { relation: "supplements" as const },
-    ])
+      { relation: "supplements" },
+    ];
+    for (const over of changes)
       expect(revisionProblem(s(over), old)).toBeNull();
   });
 });
@@ -124,8 +132,10 @@ describe("revisionBody", () => {
       reasoning: old.reasoning,
       relation: "replaces",
       part: null,
+      everything: false,
       systems: ["s1"],
       modules: ["m1"],
+      readers: ["design", "code"],
       domain: "web",
     });
     expect(

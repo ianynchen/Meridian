@@ -121,6 +121,7 @@ from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.record import DecisionRecorder
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.waiting import WaitingDecisions
@@ -201,6 +202,7 @@ class AppDeps:
     pages: DecisionPages | None = None
     rescope: ScopeChanger | None = None
     reviser: DecisionReviser | None = None
+    recorder: DecisionRecorder | None = None
     discarder: Discarder | None = None
     pin_pass: PinPass | None = None
     deferrals: Deferrals | None = None

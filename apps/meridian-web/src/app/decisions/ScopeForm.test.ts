@@ -1,30 +1,37 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { Choice } from "../../lib/applies";
+import { checkbox } from "./checkbox.testing";
 import { ScopeForm } from "./ScopeForm";
 
 const scopes = [
+  { id: "e", kind: "everything" as const, name: "everything", confirmed: true },
   { id: "s1", kind: "system" as const, name: "api", confirmed: true },
   { id: "m1", kind: "module" as const, name: "worker", confirmed: true },
 ];
-const html = (over: Record<string, unknown> = {}) =>
-  renderToStaticMarkup(
-    ScopeForm({
-      scopes,
-      current: ["s1"],
-      selected: ["s1"],
-      busy: false,
-      error: "",
-      onToggle: () => {},
-      onFirst: () => {},
-      onChange: () => {},
-      onCancel: () => {},
-      ...over,
-    }),
-  );
+const c = (
+  applies: string[],
+  readers: Choice["readers"] = ["design", "code"],
+): Choice => ({ applies, readers });
+const form = (over: Partial<Parameters<typeof ScopeForm>[0]> = {}) =>
+  ScopeForm({
+    scopes,
+    current: c(["s1"]),
+    choice: c(["s1"]),
+    busy: false,
+    error: "",
+    onChoice: () => {},
+    onFirst: () => {},
+    onChange: () => {},
+    onCancel: () => {},
+    ...over,
+  });
+const html = (...args: Parameters<typeof form>) =>
+  renderToStaticMarkup(form(...args));
 
 describe("ScopeForm", () => {
   it("has the head, the hint and both buttons", () => {
-    const out = html({ selected: ["s1", "m1"] });
+    const out = html({ choice: c(["s1", "m1"]) });
     expect(out).toContain("Change what it applies to");
     expect(out).toContain(
       "Meridian records a new decision with the same text. It replaces this one.",
@@ -40,13 +47,57 @@ describe("ScopeForm", () => {
   it("disables Change for the same set", () =>
     expect(html()).toMatch(/<button[^>]*disabled=""[^>]*>Change</));
   it("disables Change for none", () =>
-    expect(html({ selected: [] })).toMatch(
+    expect(html({ choice: c([]) })).toMatch(
       /<button[^>]*disabled=""[^>]*>Change</,
     ));
   it("enables Change for a different set", () =>
-    expect(html({ selected: ["s1", "m1"] })).not.toMatch(
+    expect(html({ choice: c(["s1", "m1"]) })).not.toMatch(
       /<button[^>]*disabled=""[^>]*>Change</,
     ));
+  it("a change of only the readers turns Change on", () => {
+    let next = c(["s1"]);
+    checkbox(form({ onChoice: (x) => (next = x) }), "Code").press();
+    expect(next).toEqual(c(["s1"], ["design"]));
+    expect(html({ choice: next })).not.toMatch(
+      /<button[^>]*disabled=""[^>]*>Change</,
+    );
+  });
+  it("says why it is off with no reader", () => {
+    const out = html({ choice: c(["s1"], []) });
+    expect(out).toContain("Select who reads it.");
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Change</);
+  });
+  it("Everything clears and disables the others; cleared, they are available", () => {
+    let next = c(["s1", "m1"]);
+    const press = () =>
+      checkbox(
+        form({ choice: next, onChoice: (x) => (next = x) }),
+        "Everything",
+      ).press();
+    const box = (label: string) => checkbox(form({ choice: next }), label);
+    press();
+    expect(next.applies).toEqual(["e"]);
+    expect(box("Everything")).toMatchObject({ checked: true, disabled: false });
+    for (const label of ["api", "worker"])
+      expect(box(label)).toMatchObject({ checked: false, disabled: true });
+    press();
+    expect(next.applies).toEqual([]);
+    for (const label of ["Everything", "api", "worker"])
+      expect(box(label)).toMatchObject({ checked: false, disabled: false });
+  });
+  it("puts Everything first, with no kind", () =>
+    expect(html()).toMatch(
+      /<fieldset[^>]*><label><input[^>]*\/> ?Everything ?<\/label>/,
+    ));
+  it("says what each reader is", () => {
+    const out = html({ choice: c(["s1"], ["design"]) });
+    expect(out).toContain("Who reads it");
+    expect(out).toContain("research, documents and their reviews");
+    expect(out).toContain("coding runs and code reviews");
+    expect(out).toContain("Plans read both.");
+    expect(out).toMatch(/checked=""[^>]*\/> ?Design/);
+    expect(out).not.toMatch(/checked=""[^>]*\/> ?Code/);
+  });
   it("shows a refusal", () =>
     expect(
       html({ error: "A selected system or module is not registered." }),
@@ -70,26 +121,14 @@ describe("ScopeForm", () => {
         walk((x.type as (p: unknown) => unknown)(x.props));
       else walk(x.props?.children);
     };
-    walk(
-      ScopeForm({
-        scopes,
-        current: ["s1"],
-        selected: ["s1"],
-        busy: false,
-        error: "",
-        onToggle: () => {},
-        onFirst,
-        onChange: () => {},
-        onCancel: () => {},
-      }),
-    );
+    walk(form({ onFirst }));
     expect(found).toEqual([onFirst]);
   });
   it("disables Change and Cancel while the request runs", () => {
-    const out = html({ selected: ["s1", "m1"], busy: true });
+    const out = html({ choice: c(["s1", "m1"]), busy: true });
     expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Change</);
     expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Cancel</);
-    expect(html({ selected: ["s1", "m1"] })).not.toMatch(
+    expect(html({ choice: c(["s1", "m1"]) })).not.toMatch(
       /<button[^>]*disabled=""[^>]*>Cancel</,
     );
   });
@@ -102,8 +141,8 @@ describe("ScopeForm", () => {
 
 describe("ScopeForm domain", () => {
   const domains = [
-    { name: "architecture", definition: "", active: true },
-    { name: "security", definition: "", active: true },
+    { name: "architecture", definition: "", active: true, decisions: 0 },
+    { name: "security", definition: "", active: true, decisions: 0 },
   ];
   it("shows no domain select without domains", () =>
     expect(html()).not.toContain("<select"));
@@ -122,7 +161,7 @@ describe("ScopeForm texts", () => {
     const out = html({
       heading: "Choose what it applies to",
       submit: "Choose",
-      selected: ["m1"],
+      choice: c(["m1"]),
     });
     expect(out).toContain("Choose what it applies to");
     expect(out).toContain(">Choose<");

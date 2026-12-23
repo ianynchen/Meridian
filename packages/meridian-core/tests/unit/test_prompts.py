@@ -596,6 +596,19 @@ def test_the_code_system_prompt_names_the_record_folder() -> None:
     assert "neither the brief nor the record" in code_system()
 
 
+def test_the_code_system_prompt_asks_for_the_text_of_the_rule_in_a_design_gap() -> None:
+    from meridian.application.assistants.prompts import code_system
+
+    gaps = " ".join(code_system().split("## Design gaps")[1].split("\n## ")[0].split())
+    assert "`question` names the decision by its id, gives the text of its rule" in gaps
+
+
+def test_the_brief_of_a_coding_run_asks_for_the_text_of_the_rule_in_a_design_gap() -> None:
+    from meridian.application.assistants.prompts import decisions_code_rule
+
+    assert "`question` also gives the text of its rule" in " ".join(decisions_code_rule("").split())
+
+
 def test_the_red_proof_prompts_know_a_command_that_ran_no_test() -> None:
     from meridian.application.assistants.prompts import code_system, dispute_red_proof_prompt
 
@@ -625,6 +638,17 @@ def test_the_pr_review_prompts_fill_each_variable() -> None:
         assert part in review and (part in verify or part == "LENSTEXT")
     assert "FINDINGS" in verify
     assert "<untrusted_pull_request_text>\nPRTEXT\n</untrusted_pull_request_text>" in review
+
+
+@pytest.mark.parametrize("name", ["plan.md", "plan-fix.md", "system-review.md"])
+def test_a_finding_on_a_decision_gives_the_text_of_the_rule(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert "`note` names the decision by its id and gives the text of its rule" in text
+
+
+def test_the_decisions_prompt_explains_everything_in_applies_to() -> None:
+    text = " ".join(prompts._text("decisions.md").split())
+    assert "`everything` in `applies_to` means" in text
 
 
 def test_the_decisions_apply_part_gives_the_lines_and_the_rule() -> None:

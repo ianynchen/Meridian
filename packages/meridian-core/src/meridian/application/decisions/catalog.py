@@ -1,10 +1,15 @@
-"""The registered systems and modules, by id (MERIDIAN-231, MERIDIAN-236)."""
+"""What a decision can apply to: everything, or registered systems and modules, by id
+(MERIDIAN-231, MERIDIAN-236)."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
+from typing import Final
 from uuid import UUID
 
+from meridian.application.decisions.applies import Applies
 from meridian.application.decisions.model import BadPromotion, ScopeEntry
 from meridian.application.systems.service import SystemsService
+
+EVERYTHING: Final = ScopeEntry(UUID(int=0), "everything", "everything")
 
 
 class ScopeCatalog:
@@ -18,6 +23,10 @@ class ScopeCatalog:
             *(ScopeEntry(s.id, "system", s.name) for s in systems),
             *(ScopeEntry(m.id, "module", m.name) for m in modules),
         ]
+
+    async def choices(self) -> list[ScopeEntry]:
+        """What a person can select: everything, then `all()`."""
+        return [EVERYTHING, *await self.all()]
 
     async def systems_of(self, module_ids: Iterable[UUID]) -> dict[UUID, tuple[str, ...]]:
         """For each module given: the names of its systems; `()` for none."""
@@ -40,10 +49,16 @@ class ScopeCatalog:
             return {}
         return {e.id: e for e in await self.with_unconfirmed() if e.id in wanted}
 
-    async def require(self, systems: Sequence[UUID], modules: Sequence[UUID]) -> None:
-        """BadPromotion: nothing selected, or an id that is not a registered system / module."""
-        if not systems and not modules:
-            raise BadPromotion("Select at least one system or module.")
+    async def require(self, applies: Applies) -> None:
+        """BadPromotion: nothing selected, everything with a system or a module, no reader, or an id
+        that is not a registered system / module."""
+        systems, modules = sorted(applies.systems), sorted(applies.modules)
+        if not (applies.everything or systems or modules):
+            raise BadPromotion("Select Everything, or at least one system or module.")
+        if applies.everything and (systems or modules):
+            raise BadPromotion("Everything excludes systems and modules.")
+        if not applies.readers:
+            raise BadPromotion("Select who reads it.")
         known = await self.entries([*systems, *modules])
         if any(i not in known or known[i].kind != "system" for i in systems) or any(
             i not in known or known[i].kind != "module" for i in modules

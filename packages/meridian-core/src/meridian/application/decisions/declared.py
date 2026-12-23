@@ -1,20 +1,11 @@
-"""What a person declares with a decision: what it applies to, and its relation to another one."""
+"""The relation to another decision that a person declares with a decision."""
 
-from collections.abc import Sequence
 from uuid import UUID
 
-from binnacle_core import DeclaredPartialReplacement, Ref
+from binnacle_core import DeclaredPartialReplacement
 
 from meridian.application.decisions.model import BadPromotion
 from meridian.application.ports import RelationKind
-from meridian.application.subjects import MODULE_KIND, SYSTEM_KIND
-
-
-def subject_refs(systems: Sequence[UUID], modules: Sequence[UUID]) -> list[Ref]:
-    return [
-        *(Ref(role="subject", kind=SYSTEM_KIND, identifier=str(i)) for i in systems),
-        *(Ref(role="subject", kind=MODULE_KIND, identifier=str(i)) for i in modules),
-    ]
 
 
 def require_part(relation: RelationKind, part: str | None) -> None:

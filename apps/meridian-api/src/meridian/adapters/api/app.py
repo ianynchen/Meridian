@@ -114,6 +114,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
                 deps.pages,
                 deps.rescope,
                 deps.reviser,
+                deps.recorder,
                 deps.discarder,
                 deps.pin_pass,
                 deps.deferrals,

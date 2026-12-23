@@ -306,12 +306,12 @@ class _SystemReviewRuns:
         )
 
     async def _in_force(self, tdd_id: UUID) -> str:
-        """The promoted decisions of the TDD, one line each."""
+        """The promoted decisions of the TDD for plan work, one line each."""
         if self._decisions is None:
             return (
                 "No decision store is configured, so the plans are not checked against decisions."
             )
-        found = await self._decisions.for_document(tdd_id)
+        found = await self._decisions.for_plan_review(tdd_id)
         return "\n".join(decision_line(d) for d in found) or "No promoted decision applies."
 
     async def _earlier(self, plan_id: UUID, tdd_id: UUID, labels: Mapping[UUID, str]) -> str:

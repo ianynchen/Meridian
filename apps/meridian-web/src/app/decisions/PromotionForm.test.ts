@@ -2,11 +2,18 @@ import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { components } from "@/lib/generated/api";
-import type { FormState } from "@/lib/promotion";
+import { body, type FormState, initial } from "@/lib/promotion";
+import { checkbox } from "./checkbox.testing";
 import { PromotionForm } from "./PromotionForm";
 
 type W = components["schemas"]["WaitingOut"];
 type Entry = NonNullable<W["proposal"]>["applies"][number];
+const everything: Entry = {
+  id: "e",
+  kind: "everything",
+  name: "everything",
+  confirmed: true,
+};
 const api: Entry = {
   id: "s1",
   kind: "system",
@@ -29,12 +36,13 @@ const waits = (applies: Entry[]): W => ({
   ...w,
   proposal: { applies, relation: "new", part: null, target: null },
 });
-const target = {
+const target: components["schemas"]["RelationTargetOut"] = {
   decision_id: "t1",
   outcome: "Old rule",
   scenario: "",
   domain: "web",
   applies: [worker],
+  readers: ["design"],
 };
 const w: W = {
   decision_id: "d1",
@@ -51,35 +59,36 @@ const w: W = {
 };
 const state: FormState = {
   applies: ["s1"],
+  readers: ["design", "code"],
   domain: "web",
   relation: "new",
   target: null,
   part: "",
 };
-const html = (over: Record<string, unknown> = {}) =>
-  renderToStaticMarkup(
-    PromotionForm({
-      w,
-      domains: [
-        { name: "software", definition: "", active: true, decisions: 0 },
-        { name: "web", definition: "", active: true, decisions: 0 },
-      ],
-      scopes: [api, worker],
-      targets: [target],
-      targetsError: "",
-      onFirst: () => {},
-      state,
-      reason: "",
-      busy: false,
-      error: "",
-      onChange: () => {},
-      onReason: () => {},
-      onPromote: () => {},
-      onDecline: () => {},
-      onCancel: () => {},
-      ...over,
-    }),
-  );
+const form = (over: Partial<Parameters<typeof PromotionForm>[0]> = {}) =>
+  PromotionForm({
+    w,
+    domains: [
+      { name: "software", definition: "", active: true, decisions: 0 },
+      { name: "web", definition: "", active: true, decisions: 0 },
+    ],
+    scopes: [everything, api, worker],
+    targets: [target],
+    targetsError: "",
+    onFirst: () => {},
+    state,
+    reason: "",
+    busy: false,
+    error: "",
+    onChange: () => {},
+    onReason: () => {},
+    onPromote: () => {},
+    onDecline: () => {},
+    onCancel: () => {},
+    ...over,
+  });
+const html = (...args: Parameters<typeof form>) =>
+  renderToStaticMarkup(form(...args));
 
 describe("PromotionForm", () => {
   it("checks the entries of the state and lists the four relations", () => {
@@ -132,7 +141,7 @@ describe("PromotionForm", () => {
     expect(out).toContain("This decision");
     expect(out).toContain("applies to api");
     expect(out).toContain("The decision that it replaces");
-    expect(out).toContain("applies to worker");
+    expect(out).toContain("applies to worker · design only");
     expect(out).not.toContain("Which part");
     expect(
       html({
@@ -143,7 +152,7 @@ describe("PromotionForm", () => {
 
   it("says why Promote is off, and turns it off while the domain is open", () => {
     expect(html({ state: { ...state, applies: [] } })).toContain(
-      "Select at least one system or module.",
+      "Select Everything, or at least one system or module.",
     );
     const out = html({
       w: { ...w, domain_open: true, proposed_domain: "compliance" },
@@ -189,15 +198,49 @@ describe("PromotionForm", () => {
   });
 
   it("says what to do when there is no system or module, and names an empty side", () => {
-    const out = html({ scopes: [] });
+    const out = html({ scopes: [everything] });
     expect(out).toContain("No systems or modules yet. Add one in");
     expect(out).toContain('<a href="/systems">Systems</a>');
     expect(
+      checkbox(form({ scopes: [everything] }), "Everything").disabled,
+    ).toBe(false);
+    expect(html()).not.toContain("No systems or modules yet");
+    expect(
       html({
-        scopes: [api],
+        scopes: [everything, api],
         state: { ...state, applies: [], relation: "replaces", target: "t1" },
       }),
     ).toContain("applies to nothing yet");
+  });
+
+  it("sends no module when the person selects Everything over the proposal", () => {
+    const row = waits([worker, { ...worker, id: "m9", name: "Web" }]);
+    const scopes = [everything, worker, { ...worker, id: "m9", name: "Web" }];
+    let s = initial(row, []);
+    expect(s.applies).toEqual(["m1", "m9"]);
+    const tree = form({
+      w: row,
+      scopes,
+      state: s,
+      onChange: (x) => {
+        s = x;
+      },
+    });
+    checkbox(tree, "Everything").press();
+    expect(body(s, scopes)).toMatchObject({
+      everything: true,
+      systems: [],
+      modules: [],
+      readers: ["design", "code"],
+    });
+  });
+
+  it("names no waiting module in the side-by-side text with Everything", () => {
+    const out = html({
+      w: waits([api, store]),
+      state: { ...state, applies: ["e"], relation: "replaces", target: "t1" },
+    });
+    expect(out).toContain(">applies to everything<");
   });
 
   it("asks for the part while it is blank", () => {
@@ -217,7 +260,7 @@ describe("PromotionForm", () => {
     expect(html()).toContain("Decline");
   });
 
-  it("gives the focus to a control when there is no scope and the domain is open", () => {
+  it("gives the focus to Everything, also with no system and an open domain", () => {
     const refs = (node: ReactNode, first: unknown): number => {
       if (Array.isArray(node))
         return node.reduce((n, c) => n + refs(c, first), 0);
@@ -237,7 +280,7 @@ describe("PromotionForm", () => {
       PromotionForm({
         w,
         domains: [],
-        scopes: [],
+        scopes: [everything],
         targets: [],
         targetsError: "",
         onFirst: first,
@@ -253,9 +296,11 @@ describe("PromotionForm", () => {
         ...over,
       });
     expect(refs(tree({ w: open }), first)).toBe(1);
-    expect(refs(tree({ w: open, scopes: [api] }), first)).toBe(1);
+    expect(refs(tree({ w: open, scopes: [everything, api] }), first)).toBe(1);
     expect(refs(tree({}), first)).toBe(1);
     expect(refs(tree({ w: waits([store]) }), first)).toBe(1);
-    expect(refs(tree({ w: waits([store]), scopes: [api] }), first)).toBe(1);
+    expect(
+      refs(tree({ w: waits([store]), scopes: [everything, api] }), first),
+    ).toBe(1);
   });
 });

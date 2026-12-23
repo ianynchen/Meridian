@@ -900,6 +900,70 @@
         "title": "DecisionFindingOut",
         "type": "object"
       },
+      "DecisionIn": {
+        "description": "A new decision that a person writes, with no relation to another.",
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
+          },
+          "modules": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
+          "reasoning": {
+            "title": "Reasoning",
+            "type": "string"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "systems": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Systems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "readers",
+          "outcome",
+          "scenario",
+          "reasoning",
+          "domain"
+        ],
+        "title": "DecisionIn",
+        "type": "object"
+      },
       "DecisionOut": {
         "properties": {
           "decision_id": {
@@ -1030,6 +1094,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "reasoning": {
             "title": "Reasoning",
             "type": "string"
@@ -1067,6 +1142,7 @@
           "in_force",
           "recorded_at",
           "applies",
+          "readers",
           "document_id",
           "document",
           "item",
@@ -3961,6 +4037,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "recorded_at": {
             "format": "date-time",
             "title": "Recorded At",
@@ -3972,6 +4059,7 @@
           "outcome",
           "domain",
           "applies",
+          "readers",
           "recorded_at"
         ],
         "title": "PromotedRowOut",
@@ -3982,6 +4070,11 @@
           "domain": {
             "title": "Domain",
             "type": "string"
+          },
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
           },
           "modules": {
             "default": [],
@@ -4002,6 +4095,17 @@
               }
             ],
             "title": "Part"
+          },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
           },
           "relation": {
             "default": "new",
@@ -4037,6 +4141,7 @@
           }
         },
         "required": [
+          "readers",
           "domain"
         ],
         "title": "PromotionIn",
@@ -4606,6 +4711,17 @@
             ],
             "title": "Part"
           },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "state": {
             "title": "State",
             "type": "string"
@@ -4616,6 +4732,7 @@
           "decision_id",
           "outcome",
           "applies",
+          "readers",
           "state",
           "part"
         ],
@@ -4644,6 +4761,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "scenario": {
             "title": "Scenario",
             "type": "string"
@@ -4654,7 +4782,8 @@
           "outcome",
           "scenario",
           "domain",
-          "applies"
+          "applies",
+          "readers"
         ],
         "title": "RelationTargetOut",
         "type": "object"
@@ -5314,6 +5443,11 @@
             "title": "Domain",
             "type": "string"
           },
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
+          },
           "modules": {
             "default": [],
             "items": {
@@ -5337,6 +5471,17 @@
               }
             ],
             "title": "Part"
+          },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
           },
           "reasoning": {
             "title": "Reasoning",
@@ -5367,6 +5512,7 @@
           }
         },
         "required": [
+          "readers",
           "outcome",
           "scenario",
           "reasoning",
@@ -5655,7 +5801,8 @@
           "kind": {
             "enum": [
               "system",
-              "module"
+              "module",
+              "everything"
             ],
             "title": "Kind",
             "type": "string"
@@ -5687,6 +5834,11 @@
             ],
             "title": "Domain"
           },
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
+          },
           "modules": {
             "default": [],
             "items": {
@@ -5694,6 +5846,17 @@
               "type": "string"
             },
             "title": "Modules",
+            "type": "array"
+          },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
             "type": "array"
           },
           "systems": {
@@ -5706,6 +5869,9 @@
             "type": "array"
           }
         },
+        "required": [
+          "readers"
+        ],
         "title": "ScopeIn",
         "type": "object"
       },
@@ -7681,10 +7847,81 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.12.0"
+    "version": "0.13.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/decisions": {
+      "post": {
+        "operationId": "record_decisions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Record a new decision by hand",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
     "/decisions/all": {
       "get": {
         "operationId": "list_promoted_decisions_all_get",
@@ -7809,7 +8046,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "The registered systems and modules",
+        "summary": "Everything, then the registered systems and modules",
         "tags": [
           "decisions"
         ]
@@ -7870,7 +8107,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "The decisions in force that name no system or module",
+        "summary": "The decisions in force that are not pinned",
         "tags": [
           "decisions"
         ]
@@ -8542,7 +8779,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Change what a promoted decision applies to (it is replaced by a new one)",
+        "summary": "Change what a promoted decision applies to or who reads it (a new one replaces it)",
         "tags": [
           "decisions"
         ]

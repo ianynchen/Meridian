@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { BOTH } from "./applies";
 import type { Domain } from "./domains";
 import type { components } from "./generated/api";
-import { appliesTo, body, initial, problem } from "./promotion";
+import { appliesTo, body, type FormState, initial, problem } from "./promotion";
 
 type W = components["schemas"]["WaitingOut"];
 type Scope = components["schemas"]["ScopeEntryOut"];
+type Target = components["schemas"]["RelationTargetOut"];
 
 const domains: Domain[] = [
   { name: "auth", definition: "", active: false, decisions: 0 },
@@ -53,6 +55,7 @@ describe("initial", () => {
             scenario: "",
             domain: "web",
             applies: [],
+            readers: ["design"],
           },
         },
       }),
@@ -60,6 +63,7 @@ describe("initial", () => {
     );
     expect(s).toEqual({
       applies: ["s1", "m1"],
+      readers: ["design", "code"],
       domain: "web",
       relation: "replaces",
       target: "t1",
@@ -85,6 +89,7 @@ describe("initial", () => {
   it("checks nothing and is new without a proposal; an inactive domain gives way", () => {
     expect(initial(w({ domain: "auth" }), domains)).toEqual({
       applies: [],
+      readers: ["design", "code"],
       domain: "software",
       relation: "new",
       target: null,
@@ -93,29 +98,36 @@ describe("initial", () => {
   });
 });
 
-const ok0 = {
+const ok0: FormState = {
   applies: ["s1"],
+  readers: ["design", "code"],
   domain: "web",
-  relation: "new" as const,
+  relation: "new",
   target: null,
   part: "",
 };
-const t1 = {
+const t1: Target = {
   decision_id: "t1",
   outcome: "x",
   scenario: "",
   domain: "web",
   applies: [],
+  readers: ["design", "code"],
 };
 
 describe("appliesTo", () => {
   it("lists the names, or says nothing yet", () => {
-    expect(appliesTo([api, worker])).toBe("applies to api, worker");
-    expect(appliesTo([])).toBe("applies to nothing yet");
+    expect(appliesTo([api, worker], BOTH)).toBe("applies to api, worker");
+    expect(appliesTo([], BOTH)).toBe("applies to nothing yet");
+  });
+
+  it("adds the reader when there is only one", () => {
+    expect(appliesTo([api], ["design"])).toBe("applies to api · design only");
+    expect(appliesTo([api], ["design", "code"])).toBe("applies to api");
   });
 
   it("says that an unconfirmed module waits for confirmation in Systems", () => {
-    expect(appliesTo([api, store])).toBe(
+    expect(appliesTo([api, store], BOTH)).toBe(
       "applies to api, Store (waits for confirmation in Systems)",
     );
   });
@@ -131,13 +143,7 @@ describe("problem", () => {
     expect(problem({ ...rel, relation: "new" }, null)).toBeNull();
   });
 
-  const ok = {
-    applies: ["s1"],
-    domain: "web",
-    relation: "new" as const,
-    target: null,
-    part: "",
-  };
+  const ok = ok0;
   it("is null for a complete state", () => {
     expect(problem(ok, null)).toBeNull();
     expect(
@@ -146,8 +152,9 @@ describe("problem", () => {
   });
   it("names the first thing that is missing", () => {
     expect(problem({ ...ok, applies: [] }, null)).toBe(
-      "Select at least one system or module.",
+      "Select Everything, or at least one system or module.",
     );
+    expect(problem({ ...ok, readers: [] }, null)).toBe("Select who reads it.");
     expect(problem({ ...ok, relation: "supplements" }, [t1])).toBe(
       "Select the decision that this one relates to.",
     );
@@ -170,7 +177,9 @@ describe("body", () => {
     expect(
       body(
         {
+          ...ok0,
           applies: ["s1", "m1"],
+          readers: ["code"],
           domain: "web",
           relation: "new",
           target: "t1",
@@ -179,8 +188,10 @@ describe("body", () => {
         [api, worker],
       ),
     ).toEqual({
+      everything: false,
       systems: ["s1"],
       modules: ["m1"],
+      readers: ["code"],
       domain: "web",
       relation: "new",
       target: null,
@@ -189,8 +200,7 @@ describe("body", () => {
   });
   it("sends the trimmed part only for partially_replaces", () => {
     const s = {
-      applies: ["s1"],
-      domain: "web",
+      ...ok0,
       target: "t1",
       part: " the retry count ",
     };
