@@ -50,6 +50,8 @@ class PrDecisions(PrStep):
             raise Stop(f"{_NO_ANSWER}: {first_line(error)}") from error
         if missing:  # after the event of the check, so the owner can ask for another one
             raise Stop(f"{_NO_ANSWER}: {missing}")
-        # the check wrote its event; the next poll judges the head again
-        ends = {"decisions_sha": head} if full else {}
-        await self._end(None, verdict_sha=None, **ends)
+        await self._end(None, **({"decisions_sha": head} if full else {}))  # the event is written
+
+    async def _end(self, event: NewEvent | None, **fields: object) -> None:
+        """Also after a failure the check can have closed a finding: the next poll judges again."""
+        await super()._end(event, verdict_sha=None, **fields)

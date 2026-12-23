@@ -55,8 +55,8 @@ class DecisionStep:
     ) -> tuple[set[UUID], str | None]:  # fmt: skip
         """Only the decisions of these findings, with the decisions that links join to them.
         Returns the ids of `findings` that the check judged: one whose decision does not apply to
-        the work order now is left out; and what `_check` returns. With `closing`, the ids to close go there and the caller
-        closes them. Raises `ReviewFailed`."""
+        the work order now is left out; and what `_check` returns. With `closing`, the ids to
+        close go there and the caller closes them. Raises `ReviewFailed`."""
         if not (linked := await linked_decisions(self._job, self._run)):
             return set(), None
         given = {f.id for f in findings}

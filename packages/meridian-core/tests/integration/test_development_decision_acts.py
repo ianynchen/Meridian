@@ -271,6 +271,7 @@ async def test_a_check_with_no_answer_for_the_changed_decision_can_run_again(
 
     world.engine.reviews[W1] = wrong_quote
     await poll(world, host, dev)
+    assert (await world.run()).verdict_sha is None  # the next poll judges the head again
     asked = len(world.asks("check"))
     await poll(world, host, dev)
     await poll(world, host, dev)
