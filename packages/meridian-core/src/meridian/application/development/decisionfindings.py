@@ -55,9 +55,10 @@ class DecisionFindings:
         self, run_id: UUID, answer: CheckAnswer, decisions: Sequence[LinkedDecision], *, head: str,
         round: int, stage: Literal["pre_pr", "pr"], actor: str, full: bool,
     ) -> None:  # fmt: skip
-        """Close the findings that are gone, give the others the decision in force, add the new
-        ones, and write the event. `full`: the check had all decisions of the work order."""
+        """Close the findings that are gone, give the others the decision in force and the place of
+        their difference now, add the new ones, and write the event. `full`: the check had all decisions of the work order."""
         checked = {str(d.decision.decision_id): _checked_against(d) for d in decisions}
+        at = {d.same_as: d for d in answer.differences}
         for f in await self.earlier(run_id, decisions):
             if f.state not in UNSETTLED:
                 continue
@@ -66,7 +67,13 @@ class DecisionFindings:
                 await self._store.set_finding(f.id, "fixed", closed_sha=head)
             elif verdict == "holds":
                 now = checked[str(f.detail["decision_id"])]
-                await self._store.set_finding_detail(f.id, f.scenario, {**f.detail, **now})
+                d = at.get(f.id)
+                await self._store.set_finding_detail(
+                    f.id,
+                    self._clean(d.text) if d else f.scenario,
+                    {**f.detail, **now},
+                    place=(d.path, d.line, d.quote) if d else None,
+                )
         new = [
             replace(d.finding(), detail=checked[str(d.decision_id)])
             for d in answer.differences

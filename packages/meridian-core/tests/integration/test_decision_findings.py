@@ -188,3 +188,16 @@ async def test_earlier_gives_the_findings_that_the_check_must_judge(setup: Setup
     )
     given = await setup.findings.earlier(setup.run_id, await setup.linked())
     assert [f.id for f in given] == kept
+
+
+async def test_holds_takes_the_place_of_its_difference(setup: Setup) -> None:
+    row = await setup.raised("disputed")
+    moved = Difference(setup.rule, "remote.py", 12, "  send()", "sends once at /Users/me/z", row.id)
+    await setup.apply(answer(setup.rule, moved, earlier={row.id: "holds"}))
+    [now] = await setup.rows()
+    assert (now.path, now.line, now.quote) == ("remote.py", 12, "  send()")
+    assert (now.scenario, now.state) == ("sends once at <path>/z", "disputed")
+
+    # with no difference that names it, the place stays
+    await setup.apply(answer(setup.rule, earlier={row.id: "holds"}))
+    assert await setup.rows() == [now]

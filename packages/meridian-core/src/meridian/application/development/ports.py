@@ -326,9 +326,10 @@ class DevelopmentStore(Protocol):
         ...
 
     async def set_finding_detail(
-        self, finding_id: UUID, scenario: str, detail: Mapping[str, object]
-    ) -> None:
-        """Replace the text and the detail of a finding."""
+        self, finding_id: UUID, scenario: str, detail: Mapping[str, object], *,
+        place: tuple[str, int, str] | None = None,
+    ) -> None:  # fmt: skip
+        """Replace the text and the detail of a finding, and with `place` its path, line and quote."""
         ...
 
     async def lock_development(self) -> Callable[[], Awaitable[None]] | None:

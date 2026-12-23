@@ -2,7 +2,7 @@
 description: The system prompt of the check of one work order's change against the promoted decisions. The agent gives one result for each decision of a list, with the place of each difference.
 version: 1
 updated: 2026-12-23
-hash: d6421e96937c
+hash: 002a8768c8dd
 ---
 ## Your role
 
@@ -135,13 +135,15 @@ The first prompt gives the open deferrals and the earlier findings, each with it
 - An earlier finding is a difference that a check of this change reported before.
 
 Decide with the place, the quote and the text. It is the same difference when the same code still
-does the same thing against the same decision. The line number can move, and the agent can write the
+does the same thing against the same decision. The line number can move, and the coder can write the
 line in a new way: when the cause is still there, it is the same difference. A second call with the
 same fault in another place is a new difference.
 
 When a difference is the same, still give it in `differences`, with the place and the quote of
 the line as it is now, and put the id in `same_as`. When both a finding and a deferral fit, give the
-id of the deferral. Use only an id of the same decision.
+id of the deferral. Use only an id of the same decision. Use each id for one difference only: when the
+coder made two faults from one, the first keeps the id, and the second is a new difference with
+`null`.
 
 A decision that has a deferral and also a new difference is `not_obeyed`: give both
 differences, the first one with `same_as` and the new one with `null`. When all its differences are
@@ -153,13 +155,14 @@ permits them.
 Give one verdict for each earlier finding, with its `id`:
 
 - `holds`: the difference is still there at the head. Give it also in `differences`, with its id
-  in `same_as`.
+  in `same_as`, or the id of the deferral, when one fits. So the result of its decision is
+  `not_obeyed`: `obeyed` or `not_touched` together with `holds` contradicts itself.
 - `gone`: the difference is not there any more. The code now obeys the decision as the list
   gives it, or the code of the finding was removed and nothing with the same fault took its place.
 
 Judge the code at the head and the text of the decision in the list, which can be newer than the
 finding. An attempt to fix is not `gone`: the difference itself must be gone. Example: the
-finding says that `save` calls the store one time. The agent moved the call to a helper that also
+finding says that `save` calls the store one time. The coder moved the call to a helper that also
 calls it one time: `holds`. The helper now retries 3 times with backoff: `gone`.
 
 Here the limit to touched code does not count: read the code of each earlier finding.
