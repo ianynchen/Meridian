@@ -9,6 +9,7 @@ from binnacle_core import Decision
 
 from meridian.application.decisions.applies import Applies
 from meridian.application.ports import RelationKind
+from meridian.application.subjects import Work
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,7 @@ class RelationTarget:
     scenario: str
     domain: str
     applies: tuple[ScopeEntry, ...]
+    readers: tuple[Work, ...]
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,7 @@ class PromotedRow:
     outcome: str
     domain: str
     applies: tuple[ScopeEntry, ...]
+    readers: tuple[Work, ...]
     recorded_at: datetime
 
 
@@ -128,6 +131,7 @@ class Relation:
     decision_id: UUID
     outcome: str
     applies: tuple[ScopeEntry, ...]
+    readers: tuple[Work, ...]
     state: str
     part: str | None
 
@@ -151,6 +155,7 @@ class DecisionPage:
     in_force: bool  # long-term and current
     recorded_at: datetime
     applies: tuple[ScopeEntry, ...]
+    readers: tuple[Work, ...]
     document_id: UUID | None
     document: str  # its title, "" when none
     item: str  # "" when none

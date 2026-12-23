@@ -1030,6 +1030,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "reasoning": {
             "title": "Reasoning",
             "type": "string"
@@ -1067,6 +1078,7 @@
           "in_force",
           "recorded_at",
           "applies",
+          "readers",
           "document_id",
           "document",
           "item",
@@ -3961,6 +3973,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "recorded_at": {
             "format": "date-time",
             "title": "Recorded At",
@@ -3972,6 +3995,7 @@
           "outcome",
           "domain",
           "applies",
+          "readers",
           "recorded_at"
         ],
         "title": "PromotedRowOut",
@@ -4623,6 +4647,17 @@
             ],
             "title": "Part"
           },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "state": {
             "title": "State",
             "type": "string"
@@ -4633,6 +4668,7 @@
           "decision_id",
           "outcome",
           "applies",
+          "readers",
           "state",
           "part"
         ],
@@ -4661,6 +4697,17 @@
             "title": "Outcome",
             "type": "string"
           },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
           "scenario": {
             "title": "Scenario",
             "type": "string"
@@ -4671,7 +4718,8 @@
           "outcome",
           "scenario",
           "domain",
-          "applies"
+          "applies",
+          "readers"
         ],
         "title": "RelationTargetOut",
         "type": "object"

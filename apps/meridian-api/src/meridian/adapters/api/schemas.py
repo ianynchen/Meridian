@@ -690,6 +690,7 @@ class RelationTargetOut(BaseModel):
     scenario: str
     domain: str
     applies: list[ScopeEntryOut]
+    readers: list[Work]
 
 
 class ProposalViewOut(BaseModel):
@@ -753,6 +754,7 @@ class PromotedRowOut(BaseModel):
     outcome: str
     domain: str
     applies: list[ScopeEntryOut]
+    readers: list[Work]
     recorded_at: datetime
 
 
@@ -801,6 +803,7 @@ class RelationOut(BaseModel):
     decision_id: UUID
     outcome: str
     applies: list[ScopeEntryOut]
+    readers: list[Work]
     state: str
     part: str | None
 
@@ -829,6 +832,7 @@ class DecisionPageOut(BaseModel):
     in_force: bool  # long-term and current: "Change what it applies to" shows
     recorded_at: datetime
     applies: list[ScopeEntryOut]
+    readers: list[Work]
     document_id: UUID | None
     document: str  # its title, "" when none
     item: str  # "" when none

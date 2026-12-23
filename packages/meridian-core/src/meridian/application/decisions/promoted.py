@@ -7,7 +7,7 @@ from binnacle_core import Binnacle, Decision
 
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.model import PromotedRow, ScopeEntry
-from meridian.application.decisions.refs import applies_of
+from meridian.application.decisions.refs import applies_of, readers_view
 
 _PAGE = 50
 
@@ -42,4 +42,6 @@ class PromotedDecisions:
 
 
 def _row(d: Decision, entries: dict[UUID, ScopeEntry]) -> PromotedRow:
-    return PromotedRow(d.decision_id, d.outcome, d.domain, applies_of(d, entries), d.recorded_at)
+    return PromotedRow(
+        d.decision_id, d.outcome, d.domain, applies_of(d, entries), readers_view(d), d.recorded_at
+    )

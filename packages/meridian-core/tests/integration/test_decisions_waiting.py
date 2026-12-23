@@ -58,7 +58,7 @@ class World:
     ) -> UUID:
         it = item(n)
         doc = document or self.design.tdd
-        d = Draft(it.item_id, f"ctx {n}", f"out {n}", "why", (), "cons", proposal=proposal, **draft)  # type: ignore[arg-type]
+        d = Draft(it.item_id, f"ctx {n}", f"out {n}", "why", (), "cons", proposal=proposal, **draft)
         await self.sweep.record(
             document_id=doc, title="The TDD", run_id=RUN, items=[it], drafts=[d]
         )
@@ -264,3 +264,11 @@ async def test_a_proposed_module_is_listed_as_unconfirmed_until_it_is_confirmed(
     assert p is not None
     assert [(e.name, e.confirmed) for e in p.applies] == [("Api", True), ("Web", True)]
     assert web.id in {e.id for e in await world.catalog.all()}
+
+
+async def test_a_relation_target_shows_the_readers(world: World) -> None:
+    both = await world.long_term("both")
+    one = await world.long_term("one", ("work", "code"))
+    did = await world.record(1, None)
+    got = {t.decision_id: t.readers for t in await world.waiting.targets(did)}
+    assert got == {both: ("design", "code"), one: ("code",)}

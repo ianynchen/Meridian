@@ -384,3 +384,31 @@ async def test_a_scope_change_to_everything_for_code(
         ("everything", "everything"),
         ("work", "code"),
     ]
+
+
+async def test_the_list_and_the_page_show_the_readers(
+    client: httpx.AsyncClient, binnacle: Binnacle, scope: dict[str, str]
+) -> None:
+    both = await promoted(binnacle, "Both", scope["system"])
+    made = await binnacle.record_long_term(
+        NewDecision(
+            domain="architecture",
+            scenario="s",
+            outcome="One",
+            reasoning="r",
+            source="t",
+            refs=[
+                Ref(role="subject", kind="everything", identifier="everything"),
+                Ref(role="subject", kind="work", identifier="design"),
+            ],
+            supersedes=[both],
+        ),
+        operator(),
+    )
+    [row] = (await client.get("/decisions/all")).json()
+    assert (row["readers"], [e["name"] for e in row["applies"]]) == (["design"], ["everything"])
+    page = (await client.get(f"/decisions/{made.decision_id}")).json()
+    assert page["readers"] == ["design"]
+    assert [(r["outcome"], r["readers"]) for r in page["relations"]] == [
+        ("Both", ["design", "code"])
+    ]

@@ -14,7 +14,7 @@ from meridian.application.decisions.model import (
     WaitingDecision,
 )
 from meridian.application.decisions.queued import open_promotions
-from meridian.application.decisions.refs import applies_of, document_of
+from meridian.application.decisions.refs import applies_of, document_of, readers_view
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.ports import DecisionDomains, DecisionProposalStore, ScopeProposal
 from meridian.application.sweep import DecisionSweep, domain_view
@@ -103,6 +103,7 @@ def _relation_targets(
             scenario=d.scenario,
             domain=d.domain,
             applies=applies_of(d, entries),
+            readers=readers_view(d),
         )
         for d in decisions
     ]

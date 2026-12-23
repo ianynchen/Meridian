@@ -203,3 +203,24 @@ async def test_page_of_a_discarded_decision(world: World) -> None:
 async def test_page_of_a_decision_in_force_has_no_discarded(world: World) -> None:
     did = await world.long_term("Free")
     assert (await pages(world).of(did)).discarded is None
+
+
+async def test_the_list_shows_everything_and_the_readers(world: World) -> None:
+    await world.long_term("Rule", ("everything", "everything"), ("work", "design"))
+    [row] = [r for r in await lists(world).listing() if r.outcome == "Rule"]
+    assert [e.name for e in row.applies] == ["everything"]
+    assert row.readers == ("design",)
+
+
+async def test_an_old_decision_has_both_readers(world: World) -> None:
+    await world.long_term("Old", ("system", world.shop.id))
+    [row] = [r for r in await lists(world).listing() if r.outcome == "Old"]
+    assert row.readers == ("design", "code")
+
+
+async def test_the_page_and_its_relations_show_the_readers(world: World) -> None:
+    a = await world.long_term("A", ("work", "code"))
+    b = await record(world, "B", supersedes=[a])
+    page = await pages(world).of(b)
+    assert page.readers == ("design", "code")
+    assert [(r.outcome, r.readers) for r in page.relations] == [("A", ("code",))]

@@ -1957,6 +1957,8 @@ export interface components {
             options: components["schemas"]["OptionOut"][];
             /** Outcome */
             outcome: string;
+            /** Readers */
+            readers: ("design" | "code")[];
             /** Reasoning */
             reasoning: string;
             /**
@@ -2945,6 +2947,8 @@ export interface components {
             domain: string;
             /** Outcome */
             outcome: string;
+            /** Readers */
+            readers: ("design" | "code")[];
             /**
              * Recorded At
              * Format: date-time
@@ -3191,6 +3195,8 @@ export interface components {
             outcome: string;
             /** Part */
             part: string | null;
+            /** Readers */
+            readers: ("design" | "code")[];
             /** State */
             state: string;
         };
@@ -3207,6 +3213,8 @@ export interface components {
             domain: string;
             /** Outcome */
             outcome: string;
+            /** Readers */
+            readers: ("design" | "code")[];
             /** Scenario */
             scenario: string;
         };
