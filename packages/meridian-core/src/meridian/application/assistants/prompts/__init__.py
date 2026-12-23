@@ -827,6 +827,27 @@ def dispute_red_proof_prompt(
     )  # fmt: skip
 
 
+def decision_check_system() -> str:
+    """The system prompt of the check of a change against the promoted decisions."""
+    return _text("decision-check-system.md")
+
+
+def decision_check_prompt(
+    sources: str, brief: str, instructions: str, decisions: str, deferrals: str, earlier: str,
+    package: str,
+) -> str:  # fmt: skip
+    """The first prompt of a decision check."""
+    return Template(_text("decision-check.md")).substitute(
+        sources=sources, brief=brief, instructions=instructions, decisions=decisions,
+        deferrals=deferrals, earlier=earlier, package=package,
+    )  # fmt: skip
+
+
+def decision_check_retry_prompt(missing: str) -> str:
+    """The second turn of a decision check: `missing` names what the first answer did not give."""
+    return Template(_text("decision-check-retry.md")).substitute(missing=missing)
+
+
 def pr_review_system() -> str:
     """The system prompt of a lens of the pull request review and of its dispute answer."""
     return _text("pr-review-system.md")

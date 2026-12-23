@@ -15,7 +15,7 @@ from meridian.application.development.ports import (
     NewEvent,
 )
 from meridian.application.development.prstep import PrStep, Stop
-from meridian.application.development.review import ReviewFailed
+from meridian.application.development.reviewsession import ReviewFailed
 
 logger = logging.getLogger(__name__)
 

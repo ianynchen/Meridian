@@ -746,7 +746,7 @@ The parts of a run. Each part has one input and one output:
    time limits. A refused path, a file that cannot be written or a NUL in a file gives the reviewer a
    text, and the run takes no number. `Runs.check` compares the `proof` of a finding (run, line, expected)
    with the output that the reviewer saw, and gives `proof` or `proof_refused` for the `detail` of the
-   finding. `Reviewer._ask` closes the runs before the session ends: no command runs after it, and the
+   finding. `ReviewSessions` (`reviewsession.py`) closes the runs before the session ends: no command runs after it, and the
    clone is at its head. Each session gets the tool except the one of the review brief.
    `Workspaces.scratch` lends the clone to one command: it waits for its turn, puts the clone at the head,
    writes the new files, and at the end puts the clone back and removes the files. The sandbox profile of

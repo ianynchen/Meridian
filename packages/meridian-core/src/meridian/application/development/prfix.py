@@ -44,7 +44,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.development.redproof import proof_tests
 from meridian.application.development.report import clean, merge_proof
-from meridian.application.development.review import ReviewFailed
+from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.sandbox import NO_CAP
 from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow

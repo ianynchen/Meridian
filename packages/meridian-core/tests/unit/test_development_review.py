@@ -27,15 +27,14 @@ from meridian.application.development.ports import RED_PROOF, FindingRow, NewFin
 from meridian.application.development.review import (
     BRIEF_SCHEMA,
     DISPUTE_SCHEMA,
-    VERB,
     Review,
     Reviewer,
-    ReviewFailed,
     SpecEntry,
     VerifyEntry,
     findings_text,
     spec_findings,
 )
+from meridian.application.development.reviewsession import VERB, ReviewFailed
 from meridian.application.development.runs import Runs, _Done
 
 

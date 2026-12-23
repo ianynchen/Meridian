@@ -37,9 +37,9 @@ from meridian.application.development.review import (
     LENSES,
     LensReview,
     Reviewer,
-    ReviewFailed,
     VerifyEntry,
 )
+from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.verdict import MARK
 from meridian.application.ports import RepoRow
 from meridian.domain.docmodel import Declaration

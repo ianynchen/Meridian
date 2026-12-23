@@ -29,6 +29,8 @@ CAP = 5
 #: command that is red on the new code.
 RED_PROOF = "gate:red-proof"
 PROOF_COMMAND = "gate:proof-command"
+#: The source of a finding of the decision check.
+DECISION = "decision"
 #: The states in which a run holds a slot of the parallel limit.
 ACTIVE: frozenset[RunState] = frozenset(
     {"coding", "review", "fixing", "gate", "pr_review", "pr_brief", "pr_decisions"}

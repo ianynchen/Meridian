@@ -62,10 +62,10 @@ from meridian.application.development.report import clean, merge_proof
 from meridian.application.development.review import (
     Review,
     Reviewer,
-    ReviewFailed,
     SpecEntry,
     spec_findings,
 )
+from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.runs import Runs
 from meridian.application.development.sandbox import NO_CAP
 from meridian.application.development.settings import reviewer_tier
