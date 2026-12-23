@@ -212,7 +212,7 @@ async def test_the_prompt_has_the_findings_gate_calls_and_tests(world: World) ->
 
 async def test_the_prompt_has_no_decisions_part(world: World) -> None:
     decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
-    world.job = replace(world.job, decisions=decided)  # type: ignore[arg-type]
+    world.job = replace(world.job, **decided.parts)
     script(world)
     await world.drive(await world.take())
     assert world.asks() and all("Decisions in force" not in a.prompt for a in world.asks())

@@ -19,7 +19,6 @@ from meridian.application.development.findings import (
     lines_at,
     take_proof,
 )
-from meridian.application.development.loop import make_reviewer
 from meridian.application.development.ports import (
     CodeHost,
     DevelopmentDocuments,
@@ -39,6 +38,7 @@ from meridian.application.development.review import (
     Reviewer,
     VerifyEntry,
 )
+from meridian.application.development.reviewers import make_reviewer
 from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.verdict import MARK
 from meridian.application.ports import RepoRow

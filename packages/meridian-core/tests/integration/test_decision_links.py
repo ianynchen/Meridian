@@ -10,7 +10,7 @@ from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
 from meridian.application.decisions.discard import Discarder
-from meridian.application.decisions.links import DecisionLinks
+from meridian.application.decisions.links import DecisionLinks, joined_to
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.identity import operator
 
@@ -125,3 +125,15 @@ async def test_a_partial_replacement_holds_after_its_target_is_replaced(world: W
     p2 = await change(world, p)
     linked = await DecisionLinks(world.store).among(await get(world, p2, r))
     assert linked[0].replaced_in_part_by == ((r, "the cache"),)
+
+
+async def test_joined_to_follows_the_links_in_both_directions(world: World) -> None:
+    p = await make(world, "P")
+    s = await make(world, "S", supplements=[p])
+    more = await make(world, "More", supplements=[s])
+    alone = await make(world, "Alone")
+    linked = await DecisionLinks(world.store).among(await get(world, alone, more, p, s))
+    for i in (p, s, more):
+        assert [d.decision.decision_id for d in joined_to([i], linked)] == [more, p, s]
+    assert [d.decision.decision_id for d in joined_to([alone], linked)] == [alone]
+    assert joined_to([], linked) == []

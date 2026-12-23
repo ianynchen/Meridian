@@ -17,12 +17,7 @@ from typing import Literal, cast
 from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
-from meridian.application.assistants.budget import (
-    DEFAULT_PROMPT_CHARS,
-    DEFAULT_READ_CHARS,
-    size_for,
-)
-from meridian.application.assistants.sources import SourceReads, normalize_remote
+from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
 from meridian.application.development.coding import (
     CodingRun,
     FixOutcome,
@@ -31,6 +26,7 @@ from meridian.application.development.coding import (
     first_line,
     hide_of,
 )
+from meridian.application.development.decisionstep import DecisionStep
 from meridian.application.development.findings import (
     KNOWN,
     add_reviewer_findings,
@@ -44,6 +40,7 @@ from meridian.application.development.findings import (
 from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
     CAP,
+    DECISION,
     RED_PROOF,
     CodeHost,
     DevelopmentDocuments,
@@ -65,10 +62,9 @@ from meridian.application.development.review import (
     SpecEntry,
     spec_findings,
 )
+from meridian.application.development.reviewers import make_reviewer
 from meridian.application.development.reviewsession import ReviewFailed
-from meridian.application.development.runs import Runs
 from meridian.application.development.sandbox import NO_CAP
-from meridian.application.development.settings import reviewer_tier
 from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow, TicketLinkRow
@@ -126,7 +122,8 @@ class ReviewLoop:
         self._state: RunState = run.state
         self._rounds = run.rounds_pre
         self._notes: list[str] = []  # of the last gate
-        #: Findings of code answered `fixed`: no round gets them until their check runs again.
+        #: Findings of code or of the decision check answered `fixed`: no round gets them until
+        #: their check runs again.
         self._waiting: set[UUID] = set()
         self._reviewer_actor = "agent:reviewer"
         self._prompt_chars = (
@@ -180,25 +177,40 @@ class ReviewLoop:
     # -- the steps
 
     async def _review(self) -> None:
-        """Step 1: the findings of code, then the full review; after Start again, a re-review
-        of the commits since the last review, with the reviewer's findings still open."""
+        """Step 1: the findings of code, then the full review and at the same time the full check
+        against the decisions; after Start again, that check when the head is not the one of the
+        last, and a re-review of the commits since the last review, with the reviewer's findings
+        still open."""
         run = self._run
         head = await self._ws.head(run)
         await self._weakened(head)
         if run.reviewed_sha is not None:
+            if run.decisions_sha != head:
+                await self._decisions().full(
+                    await self._change(head), head, round=self._rounds, stage="pre_pr"
+                )
+                await self._move("review", decisions_sha=head)
             todo = [
                 f for f in await self._store.findings(run.id)
                 if f.source == "reviewer" and f.state == "open"
             ]  # fmt: skip
             await self._re_review(todo, run.reviewed_sha, head, _text(run.report))
             return
-        assert run.base_sha is not None  # a coded run has its base
-        known = [
+        known = [  # not those of the decision check: the reviewer does not judge the decisions
             f for f in await self._store.findings(run.id)
-            if f.source != "reviewer" and f.state in KNOWN
+            if f.source not in ("reviewer", DECISION) and f.state in KNOWN
         ]  # fmt: skip
-        package = await self._ws.package(run, run.base_sha, head, limit=self._prompt_chars)
-        review = await (await self._reviewer()).review(_text(run.report), known, package)
+        package = await self._change(head)
+        reviewer = await self._reviewer()
+        try:
+            async with asyncio.TaskGroup() as group:  # a failure cancels the other one
+                reading = group.create_task(reviewer.review(_text(run.report), known, package))
+                group.create_task(
+                    self._decisions().full(package, head, round=self._rounds, stage="pre_pr")
+                )
+        except ExceptionGroup as failed:
+            raise failed.exceptions[0] from None
+        review = reading.result()
         spec = [
             replace(
                 e, ref=self._clean(e.ref), where=e.where and self._clean(e.where),
@@ -216,7 +228,8 @@ class ReviewLoop:
             "spec": {"met": len(spec) - len(unmet), "not_met": len(unmet)}, "unmet": unmet,
             "entries": [asdict(e) for e in spec], "findings": len(kept), "dropped": len(dropped),
         }  # fmt: skip
-        await self._move("review", NewEvent("meridian", "review", head, detail), reviewed_sha=head)
+        event = NewEvent("meridian", "review", head, detail)
+        await self._move("review", event, reviewed_sha=head, decisions_sha=head)
 
     async def _fix_rounds(self) -> None:
         """Step 2: a fix round while an Important finding is open, up to the cap. A round with
@@ -251,6 +264,10 @@ class ReviewLoop:
                 [f for f in todo if f.id in fixed and f.source == "reviewer"],
                 run.reviewed_sha, head, _text(coding.report),
             )  # fmt: skip
+            if rows := [f for f in todo if f.id in fixed and f.source == DECISION]:
+                self._waiting -= await self._decisions().of_findings(
+                    rows, await self._change(head), head, round=self._rounds, stage="pre_pr"
+                )
             await self._weakened(head)
 
     async def _gate(self) -> bool:
@@ -318,19 +335,28 @@ class ReviewLoop:
         }  # fmt: skip
         await self._move("review", NewEvent("meridian", "review", head, detail), reviewed_sha=head)
 
+    async def _change(self, head: str) -> str:
+        """The review package of the whole change, `base..head`."""
+        assert self._run.base_sha is not None  # a coded run has its base
+        return await self._ws.package(self._run, self._run.base_sha, head, limit=self._prompt_chars)
+
+    def _decisions(self) -> DecisionStep:
+        return DecisionStep(
+            self._store, self._job, self._run, self._repo, brief=self._brief.text,
+            instructions=self._instructions,
+        )  # fmt: skip
+
     async def _answers(
         self, outcome: FixOutcome, todo: Sequence[FindingRow], head: str
     ) -> set[UUID]:
         """The events of the fix answers, and the reviewer's one answer to each dispute of its
-        own finding or of a red proof finding; a dispute of another finding of code goes to the
-        owner. Returns the fixed ids."""
+        own finding, of a red proof finding or of a decision finding; a dispute of another
+        finding of code goes to the owner. Returns the fixed ids."""
 
         async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
             package = ""
             if f.source == RED_PROOF:
-                base = self._run.base_sha
-                assert base is not None  # a coded run has its base
-                package = await self._ws.package(self._run, base, head, limit=self._prompt_chars)
+                package = await self._change(head)
             accepted, reason = await (await self._reviewer()).answer(f, text, package)
             return accepted, reason, self._reviewer_actor
 
@@ -429,28 +455,6 @@ class ReviewLoop:
 
     def _clean(self, text: str) -> str:
         return clean(text, self._hide, limit=None, prose=True)
-
-
-def make_reviewer(
-    job: Job, repo: RepoRow, run: DevRunRow, head: str, *, brief: str, instructions: str
-) -> tuple[Reviewer, str]:
-    """A reviewer one tier above the coder of `run`, with its clone at `head`, and its actor."""
-    profile = job.settings.coder[reviewer_tier(run.tier_now)]
-    folder = job.workspaces.folder(run.id)
-    reads = SourceReads(
-        {repo.name: (folder.repo, head)},
-        remotes={repo.name: normalize_remote(repo.url)},
-        read_chars=size_for(job.limits, "code-review", "read_chars", DEFAULT_READ_CHARS),
-    )
-    reviewer = Reviewer(
-        job.engine, profile, reads, brief=brief, instructions=instructions,
-        limits=limits_for(job.limits, "code-review"),
-        runs=lambda: Runs(
-            job.workspaces, run, head, allowed_domains=job.settings.allowed_domains,
-            hide=hide_of(folder), budget=reads.budget,
-        ),
-    )  # fmt: skip
-    return reviewer, f"agent:{profile}"
 
 
 def _text(report: object) -> str:

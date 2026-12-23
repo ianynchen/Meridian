@@ -372,7 +372,7 @@ async def test_round_3_uses_a_fresh_session_one_tier_above_the_pr_tier(
     [f] = await world.findings("ci")
     folder = world.job.workspaces.folder(run.id)
     assert world.engine.sessions[n].prompts[0] == code_fresh_prompt(
-        3, 3, 5, str(folder.brief), str(folder.report), run.base_sha or "", findings_text([f])
+        3, 3, 5, str(folder.brief), str(folder.report), run.base_sha or "", findings_text([f]), ""
     )
     [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
     assert re_review.profile == "opus"  # the reviewer: one tier above the coder, Opus stays
@@ -873,7 +873,7 @@ async def test_a_rejected_dispute_after_the_pr_waits_for_the_owner(world: World)
 
 async def test_the_dispute_reviewer_gets_no_decisions_part(world: World) -> None:
     decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
-    world.job = replace(world.job, decisions=decided)  # type: ignore[arg-type]
+    world.job = replace(world.job, **decided.parts)
 
     async def disputes(t: Turn) -> EngineTurn:
         return fix_answer(t, "disputed")

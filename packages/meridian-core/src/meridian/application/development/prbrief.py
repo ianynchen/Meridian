@@ -8,13 +8,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 
 from meridian.application.development.coding import CodingRun, first_line
-from meridian.application.development.loop import make_reviewer
 from meridian.application.development.ports import (
     DevEventRow,
     FindingRow,
     NewEvent,
 )
 from meridian.application.development.prstep import PrStep, Stop
+from meridian.application.development.reviewers import make_reviewer
 from meridian.application.development.reviewsession import ReviewFailed
 
 logger = logging.getLogger(__name__)

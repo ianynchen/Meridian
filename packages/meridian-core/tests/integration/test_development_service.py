@@ -28,7 +28,9 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn, Workspace
 from meridian.application.assistants.prompts import code_fresh_prompt, code_prompt, code_system
 from meridian.application.authoring import AuthoringService, WorkQueueService
+from meridian.application.decisions.links import LinkedDecision
 from meridian.application.development.coding import CodingRun, FixOutcome
+from meridian.application.development.decisioncheck import CHECK_SCHEMA
 from meridian.application.development.ports import (
     CiJob,
     CiRun,
@@ -222,7 +224,8 @@ class FakeSession:
 
 @dataclass
 class Ask:
-    """One reviewer turn: `kind` is "review", "re_review", "lens", "verify", "brief" or "answer"."""
+    """One reviewer turn: `kind` is "review", "re_review", "lens", "verify", "brief", "check" (of
+    the decisions) or "answer"."""
 
     kind: str
     wo: str
@@ -249,8 +252,40 @@ async def clean_review(ask: Ask) -> dict[str, object] | None:
     return None
 
 
+def part_of(prompt: str, heading: str) -> str:
+    """The text of one part of a prompt."""
+    return prompt.split(f"\n# {heading}\n", 1)[1].split("\n# ", 1)[0]
+
+
+def decisions_in(ask: Ask) -> list[str]:
+    """The ids of the decisions of a check."""
+    return re.findall(r"^- (\S+): ", part_of(ask.prompt, "The decisions"), re.MULTILINE)
+
+
+def check_answer(
+    ask: Ask, differences: dict[str, list[dict[str, object]]] | None = None
+) -> dict[str, object]:
+    """`differences` by decision id; each other decision is not touched. An earlier finding holds
+    when a difference names it, else it is gone."""
+    found = differences or {}
+    held = {d["same_as"] for ds in found.values() for d in ds}
+    return {
+        "results": [
+            {
+                "decision_id": i, "result": "not_obeyed" if i in found else "not_touched",
+                "path": None, "line": None, "note": "n", "differences": found.get(i, []),
+            }
+            for i in decisions_in(ask)
+        ],
+        "earlier": [
+            {"id": i, "verdict": "holds" if i in held else "gone"}
+            for i in IDS.findall(part_of(ask.prompt, "The earlier findings"))
+        ],
+    }  # fmt: skip
+
+
 def default_review(ask: Ask) -> dict[str, object]:
-    """A clean review, each finding addressed, each dispute kept."""
+    """A clean review, each finding addressed, each dispute kept, no decision touched."""
     if ask.kind == "review":
         return {"spec": [], "findings": []}
     if ask.kind == "re_review":
@@ -260,6 +295,8 @@ def default_review(ask: Ask) -> dict[str, object]:
         return {"findings": [], "unchecked": []}
     if ask.kind == "verify":
         return {"entries": [], "duplicates": []}
+    if ask.kind == "check":
+        return check_answer(ask)
     return {"decision": "keep", "reason": "the defect stands"}
 
 
@@ -273,7 +310,8 @@ class ReviewSession:
             else "re_review" if schema is RE_REVIEW_SCHEMA
             else "lens" if schema is LENS_SCHEMA
             else "verify" if schema is VERIFY_SCHEMA
-            else "brief" if schema is BRIEF_SCHEMA else "answer"
+            else "brief" if schema is BRIEF_SCHEMA
+            else "check" if schema is CHECK_SCHEMA else "answer"
         )  # fmt: skip
         self.system = str(kw["system_prompt"])
         tools = kw["tools"]
@@ -512,12 +550,14 @@ async def make(
         set_up: bool = True,
         store: object = meridian_store,
         decisions: object = None,
+        links: object = None,
+        deferrals: object = None,
     ) -> DevelopmentService:
         dev = DevelopmentService(
             store, service, tickets,  # type: ignore[arg-type]
             load_declaration(), engine, settings(tmp_path, parallel) if set_up else None,  # type: ignore[arg-type]
             limits, poll_seconds=poll, hosts={"github.com": host}, portal_origin=ORIGIN,
-            decisions=decisions,  # type: ignore[arg-type]
+            decisions=decisions, links=links, deferrals=deferrals,  # type: ignore[arg-type]
         )  # fmt: skip
         made.append(dev)
         return dev
@@ -1782,7 +1822,7 @@ async def test_fix_round_3_bumps_from_the_base_tier(
     assert bumps == [{"from": "small", "to": "complex", "round": 3}]
     assert engine.sessions[n].prompts[0] == code_fresh_prompt(
         3, 3, 5, str(coding._folder.brief), str(coding._folder.report), run.head_sha,
-        findings_text([f]),
+        findings_text([f]), "",
     )  # fmt: skip
 
 
@@ -1834,7 +1874,7 @@ async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
     assert "Fix round 2" in s1.prompts[0] and "Fix round 2" not in s2.prompts[0]
     assert s2.prompts[0] == code_fresh_prompt(
         2, 2, 5, str(coding._folder.brief), str(coding._folder.report), run.base_sha or "",
-        findings_text([f]),
+        findings_text([f]), "",
     )  # fmt: skip
     assert s2.prompts[1].startswith("Meridian checked your answer")  # the repair turn
 
@@ -1934,7 +1974,8 @@ async def run_wave(make: Make, ready: Integration, **kw: object) -> DevelopmentS
 
 
 class _Decided:
-    """A `RunDecisions` that gives one line for the work order it is asked about."""
+    """The decision parts of a job (`parts`): a `RunDecisions` that gives `found` for each work
+    order, with no link and no deferral."""
 
     def __init__(self, found: list[Any]) -> None:
         self.found, self.asked = found, []
@@ -1943,18 +1984,28 @@ class _Decided:
         self.asked.append((tdd_id, component))
         return self.found
 
+    async def among(self, decisions: list[Any]) -> list[LinkedDecision]:
+        return [LinkedDecision(d, (), ()) for d in decisions]
+
+    async def of_repo(self, repo_id: UUID, decisions: object) -> list[Any]:
+        return []
+
+    @property
+    def parts(self) -> dict[str, Any]:
+        return {"decisions": self, "links": self, "deferrals": self}
+
 
 async def test_the_brief_of_a_coding_run_has_the_decisions_in_force(
     make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path,
     engine: FakeEngine,
 ) -> None:  # fmt: skip
     decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
-    await run_wave(make, ready, decisions=decided)
+    await run_wave(make, ready, **decided.parts)
     run = await run_of(meridian_store, ready.tdd, W1)
     assert decided.asked and decided.asked[0][0] == ready.tdd
     brief = (folder_of(tmp_path, run) / "brief.md").read_text()
     assert "## Decisions in force\n\n```\n- d1: Use X (context: s)\n```" in brief
-    # the review before the PR does not get the part (MERIDIAN-222: the code review is unchanged)
+    # the review before the PR does not get the part: the decision check judges them
     reviews = [a for a in engine.asks if a.wo == W1 and a.kind == "review"]
     assert reviews and all("Decisions in force" not in a.prompt for a in reviews)
 
@@ -1972,7 +2023,7 @@ async def test_a_coding_run_that_cannot_obey_a_decision_stops_with_its_id(
 
     engine.scripts[W1] = asks
     decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
-    await run_wave(make, ready, decisions=decided)
+    await run_wave(make, ready, **decided.parts)
     run = await run_of(meridian_store, ready.tdd, W1)
     assert (run.state, run.gap_document_id) == ("stopped", ready.low[C1])
     assert run.gap_thread_id is not None

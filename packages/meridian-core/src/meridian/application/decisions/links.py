@@ -1,6 +1,6 @@
 """The links between promoted decisions, and where a decision is now (MERIDIAN-223)."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -15,12 +15,13 @@ class LinkedDecision:
     supplemented_by: tuple[UUID, ...]  # ids of the same list
     replaced_in_part_by: tuple[tuple[UUID, str], ...]  # (id of the same list, the part)
 
+    def links(self) -> set[UUID]:
+        """The ids of the decisions that supplement it or replace a part of it."""
+        return {*self.supplemented_by, *(i for i, _ in self.replaced_in_part_by)}
+
     def seen(self) -> list[str]:
         """Its id, then the sorted ids of its links: a new link changes it."""
-        links = {str(i) for i in self.supplemented_by} | {
-            str(i) for i, _ in self.replaced_in_part_by
-        }
-        return [str(self.decision.decision_id), *sorted(links)]
+        return [str(self.decision.decision_id), *sorted(str(i) for i in self.links())]
 
     def text(self) -> str:
         return "\n".join(
@@ -73,6 +74,19 @@ class DecisionLinks:
                         in_part[(t, r.part)] = None
             result.append(LinkedDecision(d, tuple(supplemented), tuple(in_part)))
         return result
+
+
+def joined_to(ids: Collection[UUID], linked: Sequence[LinkedDecision]) -> list[LinkedDecision]:
+    """The decisions of `linked` with an id of `ids`, and each one that links join to them, in both
+    directions: a supplement says only what is new, so neither end is read alone."""
+    joined, size = set(ids), -1
+    while size < len(joined):
+        size = len(joined)
+        for d in linked:
+            group = {d.decision.decision_id, *d.links()}
+            if group & joined:
+                joined |= group
+    return [d for d in linked if d.decision.decision_id in joined]
 
 
 def _with_predecessors(h: HistoryRecord) -> list[UUID]:

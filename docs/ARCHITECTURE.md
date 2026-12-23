@@ -738,6 +738,13 @@ The parts of a run. Each part has one input and one output:
    pull request. `loop.py`: the order of them. A `coded` run takes a slot as `review`. The loop
    goes from `review` to `fixing` and back while an Important finding is open, also one that
    the gate found. Then it goes to `gate` and `pr_open`. A failure ends in `failed`.
+   **The check against the decisions** (MERIDIAN-223). `decisionstep.py` (`DecisionStep`) is the one way
+   to run it: it gathers the decisions with their links, the earlier findings and the open deferrals,
+   asks `DecisionCheck` and gives the answer to `DecisionFindings`. The full check (all decisions of
+   the work order) goes at the same time as the first review, and alone after "Start again" on a new
+   head; `dev_run.decisions_sha` is its head. After a fix round that answered `fixed` for a finding of
+   source `decision`, only the decisions of those findings, and those that links join to them, are
+   checked. With no decision no session starts.
    **The commands of a reviewer** (MERIDIAN-170). `sandbox.py` runs one command in the clone under `srt`:
    `shell` is the one way for the gate, the red proof and a reviewer. It waits for the command, not for
    its output (files in place of pipes), then kills the process group: a background child holds neither a
@@ -767,7 +774,8 @@ The parts of a run. Each part has one input and one output:
    `FixOutcome.proof` holds its entries, and `merge_proof` replaces the entries of the scenarios
    that changed in `run.report`. After the PR, `prfix.py` stores them only when the round's commits
    are in the PR.
-   One exception to "no reviewer answers a finding that code raised": `record_answers` gives a
+   One exception to "no reviewer answers a finding that code raised" (a finding of source `decision`
+   also goes to `Reviewer.answer`, prompt `dispute-decision.md`): `record_answers` gives a
    dispute of `gate:red-proof` to `Reviewer.answer` (prompt `dispute-red-proof.md`, with the brief
    and the package of the run's own change). Accepted is `dispute_accepted`, rejected is
    `dispute_rejected`; `sync_findings` raises neither again, and closes a rejected one that the
@@ -804,7 +812,7 @@ The parts of a run. Each part has one input and one output:
    see 10), then `coded`, then `waiting` (MERIDIAN-174 puts the PR review first; see 9); a no-CI head with no gate gets a gate-only pass. The functions that the loop
    before the PR and this loop share are in `findings.py`: `sync_findings`,
    `record_answers`, `weakened_findings`, `check_quotes`, `lines_at`, `merge_same` and
-   `add_reviewer_findings`. The reviewer set-up (`make_reviewer`) is in `loop.py`. At a restart a `fixing` run with a PR goes
+   `add_reviewer_findings`. The set-up of a reviewer and of the decision check (`make_judge`) is in `reviewers.py`. At a restart a `fixing` run with a PR goes
    back to `pr_open`; "Start again" is refused for a run with a PR.
 9. **The PR review** (MERIDIAN-174). `prreview.py` (`PrReview`) is one review of the PR head, in
    the style of `PrFixLoop`: code picks the lenses (`pick_lenses`), the lenses run at the same

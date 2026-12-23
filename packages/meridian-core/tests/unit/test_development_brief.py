@@ -437,3 +437,18 @@ def test_the_decisions_in_force_are_the_last_part_and_only_when_given() -> None:
                   decisions=[])  # fmt: skip
     none = part(empty, "Decisions in force")
     assert "No promoted decision applies." in none and "design_gap" not in none
+
+
+def test_the_open_deferrals_are_known_exceptions_of_the_decisions_in_force() -> None:
+    line, known = "- a: b (context: c)", "- store.py:88, decision a: no retry (reason: ``` once)"
+
+    def body(*exceptions: str) -> str:
+        text = brief(D, ORDER, plan([]), ANCESTORS, base_branch="main", check_command=None,
+                     decisions=[line], exceptions=exceptions)  # fmt: skip
+        return part(text, "Decisions in force")
+
+    held = body(known)
+    assert f"### Known exceptions\n\n````\n{known}\n````\n\n" in held
+    assert held.index("The work must obey each decision.") < held.index("### Known exceptions")
+    assert "Leave this code as it is." in held.rsplit("````", 1)[1]  # the rule is not in the fence
+    assert "exception" not in body() and "Leave this code" not in body()
