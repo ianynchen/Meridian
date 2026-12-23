@@ -17,12 +17,18 @@ async def in_force(binnacle: Binnacle, decision_id: UUID) -> Decision:
     return found[0]
 
 
-async def succeed(binnacle: Binnacle, old: UUID, new: NewDecision, actor: Actor) -> UUID:
-    """Records `new`, which names its relation to `old`, in one transaction; its id. BadPromotion,
-    and NotInForce when another act took `old` out of force since it was read."""
+async def record(binnacle: Binnacle, new: NewDecision, actor: Actor) -> UUID:
+    """Records `new` as a long-term decision; its id. BadPromotion: the domain is not registered."""
     try:
         return (await binnacle.record_long_term(new, actor)).decision_id
     except UnknownDomain as e:
         raise BadPromotion("The domain is not registered.") from e
+
+
+async def succeed(binnacle: Binnacle, old: UUID, new: NewDecision, actor: Actor) -> UUID:
+    """Records `new`, which names its relation to `old`, in one transaction; its id. BadPromotion,
+    and NotInForce when another act took `old` out of force since it was read."""
+    try:
+        return await record(binnacle, new, actor)
     except InvalidTransition as e:
         raise NotInForce(old) from e

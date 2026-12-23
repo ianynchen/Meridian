@@ -251,6 +251,40 @@ async def test_the_second_of_two_fast_submits_is_a_409(
     assert second.json()["detail"] == text
 
 
+async def test_a_decision_is_recorded_by_hand(
+    client: httpx.AsyncClient, scope: dict[str, str]
+) -> None:
+    body = {**REVISION, "everything": True, "readers": ["design"]}
+    done = await client.post("/decisions", json=body)
+    assert done.status_code == 200, done.text
+    page = (await client.get(f"/decisions/{done.json()['decision_id']}")).json()
+    assert (page["outcome"], page["in_force"], page["readers"]) == (
+        "Retry 5 times", True, ["design"],
+    )  # fmt: skip
+    assert [e["kind"] for e in page["applies"]] == ["everything"]
+    assert page["relations"] == []
+    again = await client.post("/decisions", json=body)
+    assert again.status_code == 409
+    assert again.json()["detail"] == "This decision is recorded already."
+
+
+@pytest.mark.parametrize(
+    ("over", "text"),
+    [
+        ({"everything": False}, "Select Everything, or at least one system or module."),
+        ({"readers": []}, "Select who reads it."),
+        ({"outcome": " "}, "Write the decision, its context and its reasoning."),
+        ({"domain": "nowhere"}, "The domain is not registered."),
+    ],
+)
+async def test_a_decision_by_hand_is_refused_with_a_text(
+    client: httpx.AsyncClient, over: dict[str, object], text: str
+) -> None:
+    sent = await client.post("/decisions", json={**REVISION, "everything": True, **over})
+    assert sent.status_code == 422
+    assert sent.json()["detail"] == text
+
+
 async def deferred(
     store: MeridianStore, deps: AppDeps, decision: UUID, scope: dict[str, str]
 ) -> UUID:

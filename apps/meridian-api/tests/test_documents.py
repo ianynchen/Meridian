@@ -250,6 +250,7 @@ def test_the_paths(deps: AppDeps) -> None:
         "/decisions/waiting",
         "/decisions/scopes",
         "/decisions/all",
+        "/decisions",
         "/decisions/unpinned",
         "/decisions/unpinned/propose",
         "/decisions/{decision_id}",

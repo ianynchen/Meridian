@@ -864,6 +864,15 @@ class ScopeIn(AppliesIn):
     domain: str | None = None  # None keeps the decision's domain
 
 
+class DecisionIn(AppliesIn):
+    """A new decision that a person writes, with no relation to another."""
+
+    outcome: str
+    scenario: str
+    reasoning: str
+    domain: str
+
+
 class RevisionIn(AppliesIn):
     """A new decision about one in force; the default takes the old one out of force."""
 

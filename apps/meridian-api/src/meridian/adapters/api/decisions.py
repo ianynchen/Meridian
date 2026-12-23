@@ -12,6 +12,7 @@ from binnacle_core import Actor, UnknownDomain
 from fastapi import APIRouter, HTTPException
 
 from meridian.adapters.api.schemas import (
+    DecisionIn,
     DecisionPageOut,
     DeferralOut,
     DiscardIn,
@@ -42,6 +43,7 @@ from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.decisions.promotion import Promoter
+from meridian.application.decisions.record import DecisionRecorder
 from meridian.application.decisions.rescope import ScopeChanger
 from meridian.application.decisions.revise import DecisionReviser
 from meridian.application.decisions.statement import Revision, Statement
@@ -67,6 +69,7 @@ def decisions_router(
     pages: DecisionPages | None,
     rescope: ScopeChanger | None,
     reviser: DecisionReviser | None,
+    recorder: DecisionRecorder | None,
     discarder: Discarder | None,
     pin_pass: PinPass | None,
     deferrals: Deferrals | None,
@@ -113,6 +116,18 @@ def decisions_router(
     async def propose_unpinned() -> None:
         if not need(pin_pass).start():
             raise HTTPException(409, "The pass runs already.")
+
+    @router.post("/decisions", summary="Record a new decision by hand")
+    async def record(body: DecisionIn) -> PromotedOut:
+        said = Statement(body.outcome, body.scenario, body.reasoning, body.applies(), body.domain)
+        try:
+            made = await need(recorder).record(said, operator)
+        except AlreadyRecorded as e:
+            raise HTTPException(409, "This decision is recorded already.") from e
+        except BadPromotion as e:
+            raise HTTPException(422, str(e)) from e
+        changed()
+        return PromotedOut(decision_id=made)
 
     @router.get("/decisions/{decision_id}", summary="One decision, its relations and its scope")
     async def decision_page(decision_id: UUID) -> DecisionPageOut:

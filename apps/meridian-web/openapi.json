@@ -900,6 +900,70 @@
         "title": "DecisionFindingOut",
         "type": "object"
       },
+      "DecisionIn": {
+        "description": "A new decision that a person writes, with no relation to another.",
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
+          },
+          "modules": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "readers": {
+            "items": {
+              "enum": [
+                "design",
+                "code"
+              ],
+              "type": "string"
+            },
+            "title": "Readers",
+            "type": "array"
+          },
+          "reasoning": {
+            "title": "Reasoning",
+            "type": "string"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          },
+          "systems": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Systems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "readers",
+          "outcome",
+          "scenario",
+          "reasoning",
+          "domain"
+        ],
+        "title": "DecisionIn",
+        "type": "object"
+      },
       "DecisionOut": {
         "properties": {
           "decision_id": {
@@ -7787,6 +7851,77 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/decisions": {
+      "post": {
+        "operationId": "record_decisions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Record a new decision by hand",
+        "tags": [
+          "decisions"
+        ]
+      }
+    },
     "/decisions/all": {
       "get": {
         "operationId": "list_promoted_decisions_all_get",

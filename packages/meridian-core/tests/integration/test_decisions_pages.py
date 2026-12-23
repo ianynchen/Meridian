@@ -11,7 +11,7 @@ from test_decisions_waiting import World, world  # noqa: F401 (fixture)
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_low_level_state import design, service  # noqa: F401 (fixtures)
 
-from meridian.application.decisions import promoted
+from meridian.application.decisions import inforce
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.model import DecisionPage
 from meridian.application.decisions.page import DecisionPages
@@ -54,7 +54,7 @@ async def test_listing_has_the_decisions_in_force_newest_first(world: World) -> 
 
 
 async def test_listing_reads_all_pages(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(promoted, "_PAGE", 2)
+    monkeypatch.setattr(inforce, "_PAGE", 2)
     for n in range(5):
         await world.long_term(f"D{n}")
     assert len(await lists(world).listing()) == 5

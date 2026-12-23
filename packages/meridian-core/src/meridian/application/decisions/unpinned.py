@@ -6,6 +6,7 @@ from uuid import UUID
 from binnacle_core import Binnacle, Decision, Ref
 
 from meridian.application.decisions.catalog import ScopeCatalog
+from meridian.application.decisions.inforce import all_in_force
 from meridian.application.decisions.model import PinProposalView, ScopeEntry, UnpinnedRow
 from meridian.application.ports import (
     DecisionDomains,
@@ -15,8 +16,6 @@ from meridian.application.ports import (
 )
 from meridian.application.subjects import is_declared, is_pinned
 from meridian.application.sweep import domain_view
-
-_PAGE = 50
 
 
 class UnpinnedDecisions:
@@ -35,20 +34,7 @@ class UnpinnedDecisions:
     async def listing(self) -> list[UnpinnedRow]:
         """Long-term decisions with status `current` that are not pinned, newest first (all
         pages), each with its stored proposal."""
-        found: list[Decision] = []
-        cursor: str | None = None
-        while True:
-            page = await self._binnacle.relevant(
-                tier="long_term",
-                status=("current",),
-                projection="full",
-                limit=_PAGE,
-                after=cursor,
-            )
-            found.extend(d for d in page.items if not is_pinned(d))
-            cursor = page.next_cursor
-            if cursor is None:
-                break
+        found = [d for d in await all_in_force(self._binnacle) if not is_pinned(d)]
         ids = [d.decision_id for d in found]
         rows = await self._proposals.decision_proposals_of(ids)
         targets = await self._domains.targets(ids)
