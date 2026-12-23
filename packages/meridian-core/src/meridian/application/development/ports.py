@@ -11,6 +11,7 @@ from uuid import UUID
 from binnacle_core import Actor
 
 from meridian.application.authoring import DocumentView
+from meridian.application.decisions.ports import NewDeferral
 from meridian.application.docmodel.queue import Tier
 from meridian.application.ports import Json, RatificationRow, ThreadMessageRow, ThreadRow
 from meridian.domain.authoring import StoredContent
@@ -18,7 +19,7 @@ from meridian.domain.docmodel import ReviewItem
 
 RunState = Literal[
     "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open", "pr_review",
-    "pr_brief",
+    "pr_brief", "pr_decisions",
     "stopped", "failed", "interrupted", "merged", "closed",
 ]  # fmt: skip
 #: The fix rounds of a run, before the PR and again after it; rounds 1 and 2 resume the coding
@@ -30,17 +31,24 @@ RED_PROOF = "gate:red-proof"
 PROOF_COMMAND = "gate:proof-command"
 #: The states in which a run holds a slot of the parallel limit.
 ACTIVE: frozenset[RunState] = frozenset(
-    {"coding", "review", "fixing", "gate", "pr_review", "pr_brief"}
+    {"coding", "review", "fixing", "gate", "pr_review", "pr_brief", "pr_decisions"}
 )
 EventKind = Literal[
     "started", "commit", "refused", "coded", "stopped", "failed", "interrupted", "again",
     "review", "finding", "fix", "dispute", "dispute_answer", "gate", "push", "pr_opened",
-    "tier_bump", "ci", "verdict", "merged", "closed", "brief", "merge", "close",
+    "tier_bump", "ci", "verdict", "merged", "closed", "brief", "merge", "close", "decision_check", "defer",
 ]  # fmt: skip
 Verdict = Literal["checking", "passes", "has_issues"]
 Severity = Literal["important", "nit", "pre_existing"]
 FindingState = Literal[
-    "open", "fixed", "disputed", "dispute_accepted", "dispute_rejected", "overruled", "dropped"
+    "open",
+    "fixed",
+    "disputed",
+    "dispute_accepted",
+    "dispute_rejected",
+    "overruled",
+    "dropped",
+    "deferred",
 ]
 
 
@@ -109,6 +117,8 @@ class DevRunRow:
     brief: Json | None = None
     brief_sha: str | None = None
     asked: bool = False  # the owner asked for a round, also past `CAP`; the taker clears it
+    decisions_sha: str | None = None  # the head of the last full check against the decisions
+    check_asked: bool = False  # a check is due; the taker clears it
 
 
 @dataclass(frozen=True)
@@ -238,21 +248,35 @@ class DevelopmentStore(Protocol):
         transaction: a run that works now gets the round after its present step."""
         ...
 
+    async def ask_decision_check(self, run_id: UUID, seen: Mapping[UUID, Sequence[str]]) -> None:
+        """One transaction: `detail.tried` of each finding id of the run gets its list (the state
+        of its decisions that was tried), and the run gets `check_asked`: its next take is for the
+        check."""
+        ...
+
+    async def defer_finding(self, finding_id: UUID, deferral: NewDeferral, event: NewEvent) -> None:
+        """One transaction: the finding is `deferred`, the deferral is stored, `event` is written
+        for `deferral.run_id`. A refusal of the deferral (a repository that is not there) leaves the
+        finding as it was."""
+        ...
+
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
         """When fewer than `parallel` runs (of all queues) are in `ACTIVE`, the oldest run of a
         queue that is not paused moves, in this order: a `pr_open` run due for its PR review (a
         `pr_number`, `pr_review_sha` NULL, no `failed` event with `detail.pr_review` for its
-        `head_sha`) becomes `pr_review` (`rounds_post` stays), else a due `pr_open` run becomes
-        `fixing`, else a `coded` run becomes `review`, else a `waiting` run becomes `coding`. A
-        `pr_open` run is due when it has a `pr_number` and a `has_issues` verdict for its
-        `head_sha`, and one of these holds: a round is due (`rounds_post` under `CAP` and an open
-        Important finding of stage `pr`); it has no such finding, its repo has `has_ci = false`
-        and no `gate` event is for `head_sha` and no `failed` event without a `round`, `pr_review`
-        or `brief` (a gate-only pass); it is `asked`. The same UPDATE adds 1 to `rounds_post` when
-        it has such a finding, also past `CAP` for an asked run, and clears `asked`: one ask gives
-        one take for `fixing` (a review or a brief keeps it). After a fix round and before a
-        `coded` run, a `pr_open` run that waits on you (a `passes` or `has_issues` verdict for its
-        `head_sha`, nothing else due, `brief_sha` not its `head_sha`, no `failed` event with
+        `head_sha`) becomes `pr_review` (`rounds_post` stays), else a `pr_open` run with a
+        `pr_number` and `check_asked` becomes `pr_decisions` (`rounds_post` stays; `check_asked` is
+        cleared: one ask, one take), else a due `pr_open` run becomes `fixing`, else a `coded` run
+        becomes `review`, else a `waiting` run becomes `coding`. A `pr_open` run is due when it has
+        a `pr_number` and a `has_issues` verdict for its `head_sha`, and one of these holds: a
+        round is due (`rounds_post` under `CAP` and an open Important finding of stage `pr`); it
+        has no such finding, its repo has `has_ci = false` and no `gate` event is for `head_sha`
+        and no `failed` event without a `round`, `pr_review`, `brief` or `decisions` (a gate-only
+        pass); it is `asked`. The same UPDATE adds 1 to `rounds_post` when it has such a finding,
+        also past `CAP` for an asked run, and clears `asked`: one ask gives one take for `fixing`
+        (a review, a check or a brief keeps it). After a fix round and before a `coded` run, a
+        `pr_open` run that waits on you (a `passes` or `has_issues` verdict for its `head_sha`,
+        nothing else due, not `check_asked`, `brief_sha` not its `head_sha`, no `failed` event with
         `detail.brief` for its `head_sha`) becomes `pr_brief` (`rounds_post` stays).
         Two callers never take one run or pass the limit."""
         ...
@@ -274,8 +298,9 @@ class DevelopmentStore(Protocol):
 
     async def interrupt_runs(self, reason: str) -> int:
         """Each `ACTIVE` run becomes `interrupted`, except a `fixing` run with a `pr_number` and a
-        `pr_review` or `pr_brief` run, which go back to `pr_open` (the PR stays open and polled; a
-        round past `CAP` is `asked` again, as its take cleared the ask); each gets an `interrupted`
+        `pr_review`, `pr_brief` or `pr_decisions` run, which go back to `pr_open` (the PR stays open and
+        polled; a round past `CAP` is `asked` again, and a check is `check_asked` again, as the
+        take cleared the ask); each gets an `interrupted`
         event with `detail.reason`. Returns how many."""
         ...
 

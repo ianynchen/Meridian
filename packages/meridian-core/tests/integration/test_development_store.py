@@ -354,7 +354,10 @@ async def test_migration_0040_rolls_back_and_applies_again(
 ) -> None:
     def run(action: str) -> None:
         backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
-        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0040-dev-review")
+        # 0053 holds foreign keys to the tables that 0040 makes
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(
+            lambda m: m.id in ("0040-dev-review", "0053-decision-check")
+        )
         with backend.lock():
             if action == "rollback":
                 backend.rollback_migrations(backend.to_rollback(last))
@@ -1096,3 +1099,134 @@ async def test_migration_0045_rolls_back_and_applies_again(
     await asyncio.to_thread(run, "apply")
     got = await meridian_store.dev_run(one.id)
     assert got is not None and got.asked is False
+
+
+async def asked_check(
+    store: MeridianStore, tdd_id: UUID, work_order: str = "WO-1", **kw: object
+) -> UUID:
+    run = await pr_open(store, tdd_id, work_order, **kw)  # type: ignore[arg-type]
+    await store.ask_decision_check(run, {})
+    return run
+
+
+async def test_ask_decision_check_writes_what_was_tried_and_the_ask(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await pr_open(meridian_store, tdd_id)
+    [finding] = await meridian_store.findings(run)
+    await meridian_store.ask_decision_check(run, {finding.id: ["d1", "d2"]})
+    [found] = await meridian_store.findings(run)
+    assert found.detail["tried"] == ["d1", "d2"]
+    got = await meridian_store.dev_run(run)
+    assert got is not None and got.check_asked is True and got.decisions_sha is None
+
+
+async def test_take_gives_the_decision_check_before_a_fix_round(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await asked_check(meridian_store, tdd_id)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and (taken.id, taken.state) == (run, "pr_decisions")
+    assert await meridian_store.take_waiting(2) is None  # the check holds a slot, nothing else due
+    assert await meridian_store.change_run(run, "pr_decisions", "pr_open", None)
+    again = await meridian_store.take_waiting(1)
+    assert again is not None and (again.state, again.rounds_post) == ("fixing", 1)
+
+
+async def test_an_asked_check_waits_for_the_pr_review(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await asked_check(meridian_store, tdd_id, pr_review_sha=None)
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and (taken.id, taken.state, taken.check_asked) == (
+        run, "pr_review", True
+    )  # fmt: skip
+    assert await meridian_store.change_run(run, "pr_review", "pr_open", None, pr_review_sha="h1")
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and taken.state == "pr_decisions"
+
+
+async def test_the_check_keeps_rounds_post_and_clears_the_ask(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    run = await asked_check(meridian_store, tdd_id, rounds_post=3)
+    await meridian_store.ask_round(run, None)
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None
+    assert (taken.state, taken.rounds_post, taken.check_asked, taken.asked) == (
+        "pr_decisions", 3, False, True
+    )  # fmt: skip
+
+
+async def test_interrupt_asks_the_check_again(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    run = await asked_check(meridian_store, tdd_id)
+    assert await meridian_store.take_waiting(1) is not None
+    assert await meridian_store.interrupt_runs("restart") == 1
+    got = await meridian_store.dev_run(run)
+    assert got is not None and (got.state, got.stop_reason, got.check_asked) == (
+        "pr_open", None, True
+    )  # fmt: skip
+    taken = await meridian_store.take_waiting(1)
+    assert taken is not None and taken.state == "pr_decisions"
+
+
+async def test_a_failed_check_is_not_a_failed_gate_pass(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    repo = await no_ci_repo(meridian_store)
+    run = await asked_check(meridian_store, tdd_id, repo_id=repo, finding=None)
+    assert await meridian_store.take_waiting(1) is not None
+    failed = NewEvent("meridian", "failed", "h1", {"decisions": True, "reason": "no answer"})
+    assert await meridian_store.change_run(run, "pr_decisions", "pr_open", failed)
+    taken = await meridian_store.take_waiting(1)  # the gate-only pass of the head is still due
+    assert taken is not None and (taken.id, taken.state) == (run, "fixing")
+
+
+async def test_no_brief_while_a_check_is_asked(meridian_store: MeridianStore, tdd_id: UUID) -> None:
+    run = await asked_check(meridian_store, tdd_id, verdict="passes", finding=None, brief_sha=None)
+    assert await meridian_store.brief_due(run) is False
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and taken.state == "pr_decisions"
+    assert await meridian_store.change_run(run, "pr_decisions", "pr_open", None)
+    assert await meridian_store.brief_due(run) is True
+    taken = await meridian_store.take_waiting(2)
+    assert taken is not None and taken.state == "pr_brief"
+
+
+def _migrate_0053(store: MeridianStore, action: str) -> None:
+    backend = get_backend(_yoyo_uri(store._dsn, store.schema_name))
+    last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0053-decision-check")
+    with backend.lock():
+        if action == "rollback":
+            backend.rollback_migrations(backend.to_rollback(last))
+        else:
+            backend.apply_migrations(backend.to_apply(last))
+
+
+@pytest.mark.fresh_schema
+async def test_the_rollback_of_0053_is_refused_while_a_run_or_a_finding_uses_it(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [one, two] = await meridian_store.start_development(
+        tdd_id, 1, [new_run("WO-1"), new_run("WO-2")]
+    )
+    assert await meridian_store.change_run(one.id, "waiting", "pr_decisions", None)
+    with pytest.raises(Exception, match="pr_decisions"):
+        await asyncio.to_thread(_migrate_0053, meridian_store, "rollback")
+    assert await meridian_store.change_run(one.id, "pr_decisions", "closed", None)
+    [finding] = await meridian_store.add_findings(
+        two.id, [NewFinding("decision", "important", "x")], round=0, sha="h1", actor="meridian"
+    )
+    await meridian_store.set_finding(finding.id, "deferred")
+    with pytest.raises(Exception, match="deferred"):
+        await asyncio.to_thread(_migrate_0053, meridian_store, "rollback")
+    await meridian_store.set_finding(finding.id, "dropped")
+    await asyncio.to_thread(_migrate_0053, meridian_store, "rollback")
+    with pytest.raises(UndefinedColumn):
+        await meridian_store.dev_run(one.id)
+    with pytest.raises(CheckViolation):
+        await meridian_store.set_finding(finding.id, "deferred")
+    await asyncio.to_thread(_migrate_0053, meridian_store, "apply")
+    await meridian_store.set_finding(finding.id, "deferred")
+    got = await meridian_store.dev_run(one.id)
+    assert got is not None and (got.decisions_sha, got.check_asked) == (None, False)

@@ -1891,7 +1891,7 @@ export interface components {
             /** Started At */
             started_at: string | null;
             /** State */
-            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
+            state: ("waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "pr_decisions" | "stopped" | "failed" | "interrupted" | "merged" | "closed") | null;
             tag: components["schemas"]["TagOut"];
             /** Title */
             title: string;
@@ -3877,7 +3877,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "open" | "fixed" | "disputed" | "dispute_accepted" | "dispute_rejected" | "overruled" | "dropped";
+            state: "open" | "fixed" | "disputed" | "dispute_accepted" | "dispute_rejected" | "overruled" | "dropped" | "deferred";
         };
         /**
          * WorkOrderOut
@@ -3942,7 +3942,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "stopped" | "failed" | "interrupted" | "merged" | "closed";
+            state: "waiting" | "coding" | "coded" | "review" | "fixing" | "gate" | "pr_open" | "pr_review" | "pr_brief" | "pr_decisions" | "stopped" | "failed" | "interrupted" | "merged" | "closed";
             tag: components["schemas"]["TagOut"];
             /** Ticket Error */
             ticket_error: string | null;

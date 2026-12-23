@@ -1168,6 +1168,7 @@
                   "pr_open",
                   "pr_review",
                   "pr_brief",
+                  "pr_decisions",
                   "stopped",
                   "failed",
                   "interrupted",
@@ -6940,7 +6941,8 @@
               "dispute_accepted",
               "dispute_rejected",
               "overruled",
-              "dropped"
+              "dropped",
+              "deferred"
             ],
             "title": "State",
             "type": "string"
@@ -7168,6 +7170,7 @@
               "pr_open",
               "pr_review",
               "pr_brief",
+              "pr_decisions",
               "stopped",
               "failed",
               "interrupted",

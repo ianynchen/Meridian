@@ -1117,6 +1117,7 @@ class DevelopmentRunOut(BaseModel):
             "pr_open",
             "pr_review",
             "pr_brief",
+            "pr_decisions",
             "stopped",
             "failed",
             "interrupted",
@@ -1183,7 +1184,14 @@ class WorkFindingOut(BaseModel):
     severity: Literal["important", "nit", "pre_existing"]
     source: str
     state: Literal[
-        "open", "fixed", "disputed", "dispute_accepted", "dispute_rejected", "overruled", "dropped"
+        "open",
+        "fixed",
+        "disputed",
+        "dispute_accepted",
+        "dispute_rejected",
+        "overruled",
+        "dropped",
+        "deferred",
     ]
     path: str | None
     line: int | None
@@ -1240,7 +1248,7 @@ class WorkOrderOut(BaseModel):
     title: str
     state: Literal[
         "waiting", "coding", "coded", "review", "fixing", "gate", "pr_open", "pr_review",
-        "pr_brief", "stopped", "failed", "interrupted", "merged", "closed",
+        "pr_brief", "pr_decisions", "stopped", "failed", "interrupted", "merged", "closed",
     ]  # fmt: skip
     tag: TagOut
     repo: str
