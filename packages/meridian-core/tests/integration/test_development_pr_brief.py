@@ -6,6 +6,7 @@ on its head, and the store's taker moves it to `pr_brief` as the service does.""
 import asyncio
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,7 @@ from test_development_service import (  # noqa: F401
     Ask,
     FakeEngine,
     Make,
+    _Decided,
     engine,
     gate_tools,
     git,
@@ -206,6 +208,14 @@ async def test_the_prompt_has_the_findings_gate_calls_and_tests(world: World) ->
     assert "unit tests" in ask.prompt
     assert "Held books are kept in the loans table" in ask.prompt
     assert "tests/test_hold.py" in ask.prompt
+
+
+async def test_the_prompt_has_no_decisions_part(world: World) -> None:
+    decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
+    world.job = replace(world.job, decisions=decided)  # type: ignore[arg-type]
+    script(world)
+    await world.drive(await world.take())
+    assert world.asks() and all("Decisions in force" not in a.prompt for a in world.asks())
 
 
 async def test_the_stored_brief_is_cleaned(world: World) -> None:

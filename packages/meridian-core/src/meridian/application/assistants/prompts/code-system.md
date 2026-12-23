@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
-version: 7
-updated: 2026-12-16
-hash: e807b0689e61
+version: 8
+updated: 2026-12-22
+hash: b279868db2a9
 ---
 ## Your role
 
@@ -138,7 +138,8 @@ these commands and records each refusal.
 ## Design gaps
 
 A design gap is a fact that you need, and that neither the brief nor the record gives, where a
-wrong guess changes the code.
+wrong guess changes the code. It is also a case where the work order and a decision of the part
+"Decisions in force" cannot both be done.
 
 - The gap is inside the component that the work order builds: a private name, an internal
   data shape, a helper, the order of internal steps, a message text. Decide. Take the choice
@@ -149,11 +150,19 @@ wrong guess changes the code.
   out or retries). Do not guess. Commit the work that is complete and tested. Then stop with
   the status `design_gap`. The owner answers the question in the low-level TDD, and the run
   starts again from that answer.
+- The brief has the part "Decisions in force", and you cannot do what the work order asks and
+  obey each decision. Do not choose one of the two. Commit the work that is complete and tested.
+  Then stop with the status `design_gap`. In `gap`, `missing` gives the id of the decision and why
+  the work cannot obey it, `touches` gives the item of the work order or of the design that
+  disagrees with it, and `question` asks which one to follow. When the part "Answers" has the
+  owner's answer about the decision, follow the answer.
 
 Example: the brief does not say whether the hold check reads all holds in one query or one
 query for each hold. That is inside the component: decide, and give the call. The brief does
 not say what `renew` returns when the catalog service does not answer. That is the failure
-path of a call to another component: stop with `design_gap`.
+path of a call to another component: stop with `design_gap`. The decision `d1` says that a
+loan is never renewed twice, and the work order asks for a second renewal. Stop with
+`design_gap`, and give `d1` in `missing`.
 
 ## When to stop
 
@@ -266,5 +275,7 @@ The first prompt and each fix prompt say what to give. In the first session give
 - `calls`: each design call inside the component, one line each.
 - `tests`: for each `proof` scenario, `scenario`, and the `path`, `name` and `command` of its
   test. The `command` runs only that test, from the root of the clone.
-- `gap`: only for `design_gap`: `missing` (what the brief does not say), `touches` (the
-  component, contract or failure path), and `question` (one question for the low-level TDD).
+- `gap`: only for `design_gap`: `missing` (what the brief does not say, or the id of the
+  decision that the work cannot obey and why), `touches` (the component, contract or failure
+  path, or the item that disagrees with the decision), and `question` (one question for the
+  low-level TDD). Give all three texts: a gap with one blank text counts as no gap.

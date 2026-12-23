@@ -490,6 +490,12 @@ def decisions_apply_part(lines: str) -> str:
     )
 
 
+def decisions_code_rule() -> str:
+    """The rule that ends the part "Decisions in force" of a coding brief: obey each decision, or
+    stop with a design gap."""
+    return _text("decisions-code.md")
+
+
 def review_web_note() -> str:
     """The part a review with web search adds to its first prompt (tdd-decide-first §2.2)."""
     return _text("review-web.md")

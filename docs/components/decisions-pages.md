@@ -174,5 +174,10 @@ type, a plan and an integration plan too, adds the part of `decisions-apply.md`
 (`decisions_part.py`); the review of any type has the decisions part, and only a TDD and a
 low-level TDD have the lines of what the review cannot check; the plan prompts tell the agent to
 raise a finding on the parent with `parent_item` when the design breaks a decision; the
-brief of a coding run has the part "Decisions in force" (`brief_parts`). With no Binnacle,
+brief of a coding run has the part "Decisions in force" (`brief_parts`): the lines in a fence, then
+the rule of `decisions-code.md`. A run that cannot obey a decision stops with the status `design_gap`
+and the id of the decision in `gap` (the item goes to the low-level TDD, as any design gap). With
+no decision in force the part says so and has no rule. A fix run after a review reads the same brief
+file but has no `design_gap` status: it can only dispute a finding, with evidence. The code review
+runs get no decisions (MERIDIAN-223). With no Binnacle,
 `RunDecisions` is not wired and no part is added. The coding run finds `RunDecisions` in its `Job`.

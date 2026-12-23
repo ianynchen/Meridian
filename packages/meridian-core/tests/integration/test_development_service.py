@@ -1959,6 +1959,29 @@ async def test_the_brief_of_a_coding_run_has_the_decisions_in_force(
     assert reviews and all("Decisions in force" not in a.prompt for a in reviews)
 
 
+async def test_a_coding_run_that_cannot_obey_a_decision_stops_with_its_id(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    service: AuthoringService,  # noqa: F811
+) -> None:  # fmt: skip
+    gap = {"missing": "d1 forbids X, and the work order needs X.", "touches": "Item of the work order.",
+           "question": "Follow d1 or the work order?"}  # fmt: skip
+
+    async def asks(t: Turn) -> EngineTurn:
+        commit(t.cwd, "src/part.py", "part one")
+        return answer([], status="design_gap", gap=gap)
+
+    engine.scripts[W1] = asks
+    decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
+    await run_wave(make, ready, decisions=decided)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.gap_document_id) == ("stopped", ready.low[C1])
+    assert run.gap_thread_id is not None
+    [message] = [
+        m for m in await service.thread_messages(ready.low[C1]) if m.thread_id == run.gap_thread_id
+    ]
+    assert "d1 forbids X" in message.body
+
+
 async def test_the_brief_has_no_decisions_part_without_run_decisions(
     make: Make, ready: Integration, meridian_store: MeridianStore, tmp_path: Path
 ) -> None:

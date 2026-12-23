@@ -427,9 +427,13 @@ def test_the_decisions_in_force_are_the_last_part_and_only_when_given() -> None:
     body = part(text, "Decisions in force")
     assert f"```\n{line}\n```" in body and "The work must obey each decision." in body
     assert not body.rstrip().endswith("```")  # the rule sentence is outside the fence
+    flat = " ".join(body.split())
+    assert "stop with the status `design_gap`" in flat and 'part "Answers"' in flat
+    assert "say which decision" not in body  # not the sentence of the authoring prompts
     assert "Decisions in force that apply" not in body  # the heading replaces the first line
     assert "## Decisions in force" not in make()
     # a configured RunDecisions with no decision
     empty = brief(D, ORDER, plan([]), ANCESTORS, base_branch="main", check_command=None,
                   decisions=[])  # fmt: skip
-    assert "No promoted decision applies." in part(empty, "Decisions in force")
+    none = part(empty, "Decisions in force")
+    assert "No promoted decision applies." in none and "design_gap" not in none
