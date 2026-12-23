@@ -1,6 +1,6 @@
-"""What the PR steps on a waiting head share (`PrReview`, `PrDecisions`, `PrBrief`): one contract for their
-ends. Each end, also a failure, puts the run back in `pr_open`; `RunGone` (another serve changed
-the run) writes nothing."""
+"""What the PR steps on a waiting head share (`PrReview`, `PrDecisions`, `PrBrief`): one
+contract for their ends. Each end, also a failure, puts the run back in `pr_open`; `RunGone`
+(another serve changed the run) writes nothing."""
 
 import logging
 from collections.abc import Awaitable, Callable

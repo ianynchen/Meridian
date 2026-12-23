@@ -37,7 +37,7 @@ CI_DUE = "The agent fixes the CI first."
 CI_LEFT = "The agent did not fix the CI. Fix it first."
 CHECKS_DUE = "The agent fixes the checks first."
 CHECKS_LEFT = "The agent did not fix the checks. Fix them first."
-DECISION_DUE = "The agent fixes the code for a decision first."
+DECISION_DUE = "The agent works on the findings first."
 DECISION_LEFT = "The change does not obey a decision. Close it first."
 
 

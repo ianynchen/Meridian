@@ -118,6 +118,7 @@ describe("pollsWorkOrder", () => {
       "pr_open",
       "pr_review",
       "pr_brief",
+      "pr_decisions",
       "stopped",
       "failed",
       "interrupted",

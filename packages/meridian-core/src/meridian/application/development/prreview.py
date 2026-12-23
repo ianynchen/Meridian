@@ -1,7 +1,8 @@
 """The PR review (MERIDIAN-174, "One review"): the lenses and the check against the decisions at
 the same time, the code check of the lens findings, the verifier, and the store. Its parts with no
 side effects come first: which lenses run, where the diff changed, what the verifier's result does
-to the findings, the PR text for a prompt. Each end, also a failure, puts the run back in `pr_open`."""
+to the findings, the PR text for a prompt. Each end, also a failure, puts the run back in
+`pr_open`."""
 
 import asyncio
 import json
@@ -295,10 +296,14 @@ class PrReview(PrStep):
             except ReviewFailed as error:
                 raise Stop(f"The decision check gave no answer: {first_line(error)}") from error
 
+        ends: dict[str, object] = {"pr_review_sha": head, "decisions_sha": head}
+        checks = run.decisions_sha != head  # else the loop before the PR checked this head
+        if checks:
+            ends["check_asked"] = False  # the full check answers it
         try:
             async with asyncio.TaskGroup() as group:  # a failure cancels the others
                 tasks = [group.create_task(lens(n)) for n in names]
-                if run.decisions_sha != head:  # else the loop before the PR checked this head
+                if checks:
                     group.create_task(decisions())
         except ExceptionGroup as failed:
             raise failed.exceptions[0] from None
@@ -342,5 +347,4 @@ class PrReview(PrStep):
             "dropped_by_verifier": len(verified), "duplicates": len(dups),
             **{s: severities[s] for s in get_args(Severity)},
         }  # fmt: skip
-        event = NewEvent("meridian", "review", head, detail)
-        await self._end(event, pr_review_sha=head, decisions_sha=head)
+        await self._end(NewEvent("meridian", "review", head, detail), **ends)

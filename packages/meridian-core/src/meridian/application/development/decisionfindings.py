@@ -61,8 +61,9 @@ class DecisionFindings:
         closing: list[UUID] | None = None,
     ) -> None:  # fmt: skip
         """Close the findings that are gone, give the others the decision in force and the place of
-        their difference now, add the new ones, and write the event. `full`: the check had all decisions of the work
-        order. With `closing`, the ids to close go there and the caller closes them."""
+        their difference now, add the new ones, and write the event. `full`: the check had all
+        decisions of the work order. With `closing`, the ids to close go there and the
+        caller closes them."""
         checked = {str(d.decision.decision_id): _checked_against(d, decisions) for d in decisions}
         at = {d.same_as: d for d in answer.differences}
         for f in await self.earlier(run_id, decisions):

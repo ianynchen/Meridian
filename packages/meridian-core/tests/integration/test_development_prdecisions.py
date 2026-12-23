@@ -6,6 +6,7 @@ real Binnacle, real git, a scripted agent and a fake GitHub."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
@@ -63,11 +64,14 @@ async def disputes(t: Turn) -> EngineTurn:
     return fix_answer(t, "disputed") if t.session.schema is FIX_SCHEMA else await good(t)
 
 
-async def poll(world: World, host: Host, dev: DevelopmentService) -> DevRunRow:
-    """One poll with the PR of W1 open and mergeable at its head, and what it starts."""
+async def poll(
+    world: World, host: Host, dev: DevelopmentService, head: str | None = None
+) -> DevRunRow:
+    """One poll with the PR of W1 open and mergeable at its head (or at `head`, a push from
+    outside), and what it starts."""
     run = await world.run()
     assert run.pr_number is not None
-    host.states[run.pr_number] = green(run)
+    host.states[run.pr_number] = green(replace(run, head_sha=head or run.head_sha))
     await dev.poll_once()
     await dev.wait_idle()
     return await world.run()
@@ -181,11 +185,65 @@ async def test_a_check_with_no_answer_stops_the_pr_review_as_a_lens_does(world: 
     assert world.asks("verify") == []
 
 
+@pytest.mark.unreviewed
+async def test_a_finding_of_a_failed_review_is_not_added_again(
+    world: World, host: Host, remotes: Path, tmp_path: Path
+) -> None:
+    failing = True
+
+    async def lens_fails(ask: Ask) -> dict[str, object] | EngineTurn | None:
+        if ask.kind != "lens" or not failing:
+            return await scripted(ask)
+        async with asyncio.timeout(20):  # the check of the review stored its finding first
+            while len(await world.events("decision_check")) < 3:
+                await asyncio.sleep(0.01)
+        return EngineTurn(False, None, "overloaded", {})
+
+    dev = await missed_at_the_review(world, holds, start=False)
+    scripted = world.engine.reviews[W1]
+    world.engine.reviews[W1] = lens_fails
+    await dev.start_wave(world.ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await world.run()
+    assert (run.state, run.pr_review_sha) == ("pr_open", None)
+    before = await world.findings()
+    assert [f.state for f in before] == ["fixed", "open"]
+
+    failing = False
+    tip = push_outside(remotes, tmp_path / "other", run.branch)
+    run = await poll(world, host, dev, tip)
+    assert run.pr_review_sha == run.decisions_sha == tip
+    assert [(f.id, f.state) for f in await world.findings()] == [
+        (f.id, f.state) for f in before
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(("other_head", "full"), [(True, [True, True]), (False, [True, False])])
+async def test_the_full_check_of_the_pr_review_answers_a_check_that_was_asked(
+    world: World, host: Host, other_head: bool, full: list[bool]
+) -> None:
+    """When the review runs no check (the same head), the asked one still runs after it."""
+    dev = await rejected(world, host, await world.decide("Retry 3 times"))
+    run = await world.run()
+    fields = {"decisions_sha": "another"} if other_head else {}
+    assert await world.store.change_run(
+        run.id, "pr_open", "pr_open", None, pr_review_sha=None, **fields
+    )
+    await world.store.ask_decision_check(run.id, {})
+    world.script(holds, holds)  # the finding stays unsettled, so an asked check has work
+    run = await poll(world, host, dev)
+    assert (run.pr_review_sha, run.check_asked) == (run.head_sha, False)
+    assert [e.detail["full"] for e in await world.events("decision_check")] == full
+
+
 # -- a fix round
 
 
-async def missed_at_the_review(world: World, *after: object) -> DevelopmentService:
-    """W1 at `pr_open` with an open finding that the check of the PR review raised."""
+async def missed_at_the_review(
+    world: World, *after: object, start: bool = True
+) -> DevelopmentService:
+    """W1 at `pr_open` with an open finding that the check of the PR review raised. `start`
+    False: only the script and the service."""
     rule = await world.decide("Retry 3 times")
     miss = str(rule)
     world.script(
@@ -194,7 +252,7 @@ async def missed_at_the_review(world: World, *after: object) -> DevelopmentServi
         lambda ask: {miss: [difference(ask, path="README.md")]},
         *after,  # type: ignore[arg-type]
     )
-    return await world.drive()
+    return await world.drive() if start else world.make(**world.parts)
 
 
 @pytest.mark.unreviewed
@@ -243,6 +301,38 @@ async def test_a_round_that_is_not_pushed_closes_nothing(
     assert (run.state, run.head_sha) == ("pr_open", before.head_sha)
     assert len(world.asks("check")) == 4  # the check of the round said that it is gone
     assert (await world.findings())[-1].state == "open"
+
+
+@pytest.mark.unreviewed
+async def test_a_round_whose_check_gives_no_answer_stores_no_finding(
+    world: World, host: Host
+) -> None:
+    """Its commits are dropped, so a finding of its re-review names code that the PR does not
+    have."""
+    dev = await missed_at_the_review(world)
+    before, run = await world.findings(), await world.run()
+
+    async def turn(ask: Ask) -> dict[str, object] | EngineTurn | None:
+        if ask.kind == "check":
+            return EngineTurn(False, None, "overloaded", {})
+        if ask.kind != "re_review":
+            return None
+        new = {
+            "severity": "important", "path": "src/fix.py", "line": 1,
+            "quote": ask.line("src/fix.py"), "scenario": "the fix breaks S1", "why": "wrong",
+            "proof": None,
+        }  # fmt: skip
+        return {"verdicts": [], "new": [new]}
+
+    world.engine.reviews[W1] = turn
+    asked = len(world.asks("re_review"))
+    after = await poll(world, host, dev)
+    assert len(world.asks("re_review")) == asked + 1
+    assert (await world.events("failed"))[-1].detail["reason"] == (
+        "The reviewer gave no answer: overloaded"
+    )
+    assert after.head_sha == run.head_sha
+    assert await world.findings() == before
 
 
 def push_outside(remotes: Path, folder: Path, branch: str) -> str:
@@ -343,6 +433,29 @@ async def test_a_failed_check_starts_again_only_for_another_change(
     await replace_it(world, now, "Retry 1 time")
     await poll(world, host, dev)
     assert len(world.asks("check")) == asked + 1
+    assert [f.state for f in await world.findings()] == ["fixed"]
+
+
+async def test_a_second_change_during_the_check_is_found_by_the_next_poll(
+    world: World, host: Host
+) -> None:
+    rule = await world.decide("Retry 3 times")
+    dev = await rejected(world, host, rule)
+    first = await replace_it(world, rule)
+    second: list[UUID] = []
+
+    async def changes(ask: Ask) -> dict[str, object] | None:
+        if ask.kind == "check" and not second:
+            second.append(await replace_it(world, first, "Retry 1 time"))
+        return None  # it obeys
+
+    world.engine.reviews[W1] = changes
+    await poll(world, host, dev)
+    assert decisions_in(world.asks("check")[-1]) == [str(first)]
+    # the answer was for a decision that is out of force now
+    assert [f.state for f in await world.findings()] == ["dispute_rejected"]
+    await poll(world, host, dev)
+    assert decisions_in(world.asks("check")[-1]) == [str(second[0])]
     assert [f.state for f in await world.findings()] == ["fixed"]
 
 

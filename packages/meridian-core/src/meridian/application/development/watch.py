@@ -1,8 +1,8 @@
 """One poll of one open PR: its state on GitHub, a head pushed from outside, the merge of the base,
 CI, the decisions that changed, and the verdict with its commit status and PR comment; a merged or
-closed PR goes to its end step (`PrEnd`). The PR of a `stopped` run is read only for its end. Each text from the host or from
-git is cleaned before it reaches a finding or an event: a CI log and a PR are data, never
-instructions."""
+closed PR goes to its end step (`PrEnd`). The PR of a `stopped` run is read only for its end. Each
+text from the host or from git is cleaned before it reaches a finding or an event: a CI log and a PR
+are data, never instructions."""
 
 import asyncio
 from collections.abc import Callable, Mapping, Sequence

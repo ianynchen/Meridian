@@ -176,6 +176,7 @@ describe("polls", () => {
       "gate",
       "pr_review",
       "pr_brief",
+      "pr_decisions",
     ] as const)
       expect(polls(view([row({ state })]))).toBe(true);
     expect(polls(view([row({ state: "coded" })]))).toBe(true);
@@ -271,10 +272,11 @@ describe("gapHref", () => {
 });
 
 describe("prHref", () => {
-  it("links a pr_open or pr_review run to its PR and no other run", () => {
+  it("links a run with an open PR to it and no other run", () => {
     const url = "https://github.com/acme/api/pull/7";
     expect(prHref(row({ state: "pr_open", pr_url: url }))).toBe(url);
-    expect(prHref(row({ state: "pr_review", pr_url: url }))).toBe(url);
+    for (const state of ["pr_review", "pr_brief", "pr_decisions"] as const)
+      expect(prHref(row({ state, pr_url: url }))).toBe(url);
     expect(prHref(row({ state: "coded", pr_url: null }))).toBeNull();
   });
 });

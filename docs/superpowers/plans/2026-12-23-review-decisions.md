@@ -201,7 +201,7 @@ class DecisionStep:
 - `PrWatch.poll`: before the verdict, only when the run has unsettled decision findings: `gone` → `fixed`; `ask` → `ask_decision_check`.
 - `PrDecisions._run_step`: the findings to check are the unsettled decision ones; `of_findings` with the decision now in force; ends with `verdict_sha=None`, so the next poll judges again. A failure writes the `failed` event with `detail.decisions`.
 - `verdict.decide`: decision findings are not in "findings"; they give the reason kind `decisions`: "The change does not obey 1 decision" / "The change does not obey N decisions" (distinct decisions).
-- `actions.py`: `decisions` cannot be overruled. Merge off, fix due: "The agent fixes the code for a decision first."; not due: "The change does not obey a decision. Close it first."; no `retry` label. A conflict or a red CI wins as the shown cause.
+- `actions.py`: `decisions` cannot be overruled. Merge off, fix due: "The agent works on the findings first."; not due: "The change does not obey a decision. Close it first."; no `retry` label. A conflict or a red CI wins as the shown cause.
 
 - [ ] **Step 1: Failing tests:** the unit rules above; the PR review runs the check only on another head than `decisions_sha`; a fix round closes the finding only after its push; a replaced decision → one check, obeyed → `fixed`, verdict `passes`; not obeyed → the finding has the new id and keeps its state; a discarded and a re-scoped decision close with no session; a failed check starts no second one at the next poll, and a second change of the decision does; Review Focus 4 (the merge part) and 5.
 - [ ] **Step 2: Red. Step 3: Implement. Step 4: Green: unit suite and each `test_development_*`.**

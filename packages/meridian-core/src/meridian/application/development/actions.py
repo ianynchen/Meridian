@@ -32,7 +32,7 @@ _BLOCKED: dict[str, tuple[str, str, str | None]] = {
         "Fix the checks",
     ),
     "decisions": (
-        "The agent fixes the code for a decision first.",
+        "The agent works on the findings first.",
         "The change does not obey a decision. Close it first.",
         None,
     ),

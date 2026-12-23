@@ -283,6 +283,15 @@ class PrFixLoop:
         since = fork if merged else self._pr_head
         package = await self._ws.package(run, since, head, limit=self._prompt_chars)
         result = await reviewer.re_review(todo, package, report)
+        if decided:  # before the first write of the re-review: no answer here ends the round
+            step = DecisionStep(
+                self._store, self._job, run, self._repo, brief=brief.text,
+                instructions=instructions,
+            )  # fmt: skip
+            whole = await self._ws.package(run, fork, head, limit=self._prompt_chars)
+            await step.of_findings(
+                decided, whole, head, round=self._n, stage="pr", closing=self._closing
+            )
         self._closing += result.addressed
         kept, dropped = check_quotes(result.new, await lines_at(self._ws, run, result.new, head))
         kept = merge_same(kept)
@@ -296,15 +305,6 @@ class PrFixLoop:
             "dropped": len(dropped),
         }  # fmt: skip
         await self._store.add_event(run.id, NewEvent("meridian", "review", head, detail))
-        if decided:
-            step = DecisionStep(
-                self._store, self._job, run, self._repo, brief=brief.text,
-                instructions=instructions,
-            )  # fmt: skip
-            whole = await self._ws.package(run, fork, head, limit=self._prompt_chars)
-            await step.of_findings(
-                decided, whole, head, round=self._n, stage="pr", closing=self._closing
-            )
 
     async def _end(self, event: NewEvent | None, **fields: object) -> None:
         if not await self._store.change_run(self._run.id, "fixing", "pr_open", event, **fields):
