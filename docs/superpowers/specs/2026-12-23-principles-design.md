@@ -46,8 +46,9 @@ must still choose; a new decision has no promotion step.
   by one for everything, a person uses "Change this decision" on that rule.
 - **A plan run or the review of all plans can raise a conflict on the TDD or the low-level TDD about a
   rule for code only.** This is intended: it is the early detection of the owner's decision 1. The
-  finding says what the conflict is, and the run that fixes the document works from the finding. The
-  list of that run does not grow.
+  run that fixes the document does not have the rule in its list, and today a finding names the
+  decision only by its id. So the prompts of plan work ask for the id and the text of the rule in the
+  finding.
 
 Example: "Use SRP and ensure loose coupling" for design. The TDD run and the plan run read it. The
 coding run does not: it gets the result of the rule through the plan.
@@ -160,6 +161,6 @@ of the form into components.
 - A decision that an open finding names and that becomes "design only": code closes the finding
   (MERIDIAN-223, "it no longer applies").
 - A finding of the review of all plans on a TDD about a rule for code only is in the prompt of the run
-  that fixes the TDD.
+  that fixes the TDD, with the text of the rule.
 - "New decision" from the form to the page of the decision, and then in the prompt of a run.
 - The forms, the list and the page of a decision in a rendered screenshot check, wide and narrow.
