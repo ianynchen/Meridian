@@ -5,6 +5,7 @@ import { activeDomains, type Domain } from "@/lib/domains";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { body, type FormState, initial, problem } from "../../lib/promotion";
+import { DecisionsHead } from "./DecisionsHead";
 import { PromotionForm } from "./PromotionForm";
 import {
   useAllCount,
@@ -138,9 +139,7 @@ export default function DecisionsPage() {
   if (!data)
     return (
       <main>
-        <div className="head">
-          <h1>Decisions</h1>
-        </div>
+        <DecisionsHead />
         <Views
           current="waits"
           proposals={proposals}
@@ -162,11 +161,7 @@ export default function DecisionsPage() {
   });
   return (
     <main>
-      <div className="head">
-        <h1 ref={head} tabIndex={-1}>
-          Decisions
-        </h1>
-      </div>
+      <DecisionsHead title={head} />
       <Views
         current="waits"
         proposals={proposals}
@@ -176,7 +171,8 @@ export default function DecisionsPage() {
       />
       <p className="lead">
         Each decision that an agent recorded from a ratified document. You
-        confirm what it applies to, its domain and its relation, and promote it.
+        confirm what it applies to, who reads it, its domain and its relation,
+        and promote it.
       </p>
       {data.waiting.length === 0 ? (
         <p className="lead">No decision waits on you.</p>

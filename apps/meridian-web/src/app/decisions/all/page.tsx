@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import type { Filter, Row } from "../../../lib/decisionFilter";
 import { AllTable } from "../AllTable";
+import { DecisionsHead } from "../DecisionsHead";
 import {
   useProposalCount,
   useUnpinnedCount,
@@ -37,9 +38,7 @@ export default function AllPage() {
 
   return (
     <main>
-      <div className="head">
-        <h1>Decisions</h1>
-      </div>
+      <DecisionsHead />
       <Views
         current="all"
         proposals={proposals}

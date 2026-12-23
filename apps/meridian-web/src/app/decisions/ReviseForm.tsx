@@ -1,8 +1,7 @@
 import type { components } from "@/lib/generated/api";
 import type { Domain } from "../../lib/domains";
 import type { RevisionRelation, RevisionState } from "../../lib/revision";
-import { AppliesTo } from "./AppliesTo";
-import { Readers } from "./Readers";
+import { StatementFields } from "./StatementFields";
 
 type Scope = components["schemas"]["ScopeEntryOut"];
 
@@ -23,12 +22,6 @@ const RELATIONS: { value: RevisionRelation; label: string; hint: string }[] = [
     hint: "Meridian records a new decision. Write only what is new. This one stays in force.",
   },
 ];
-
-const TEXTS = [
-  { key: "outcome", label: "Decision" },
-  { key: "scenario", label: "Context" },
-  { key: "reasoning", label: "Reasoning" },
-] as const;
 
 /** The form "Change this decision": the relation first, because it fills or empties the three
  * texts; then the texts, Applies to, Who reads it and Domain. It holds no state: `state`
@@ -109,46 +102,14 @@ export function ReviseForm({
             </p>
           </div>
         </div>
-        {TEXTS.map(({ key, label }) => (
-          <div key={key}>
-            <label className="row-label" htmlFor={`revise-${key}`}>
-              {label}
-            </label>
-            <textarea
-              id={`revise-${key}`}
-              className="prose"
-              required
-              readOnly={busy}
-              value={state[key]}
-              onChange={(e) => set({ [key]: e.target.value })}
-            />
-          </div>
-        ))}
-        <AppliesTo
+        <StatementFields
           id="revise"
+          state={state}
           scopes={scopes}
-          unconfirmed={[]}
-          choice={state}
-          onChoice={set}
-          onFirst={() => {}}
+          domains={domains}
+          busy={busy}
+          onChange={set}
         />
-        <Readers id="revise" choice={state} onChoice={set} />
-        <div>
-          <label className="row-label" htmlFor="revise-domain">
-            Domain
-          </label>
-          <select
-            id="revise-domain"
-            value={state.domain}
-            onChange={(e) => set({ domain: e.target.value })}
-          >
-            {domains.map((d) => (
-              <option key={d.name} value={d.name}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
       {stop && (
         <p className="hint" id="revise-stop">

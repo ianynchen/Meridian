@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BOTH } from "./applies";
 import type { Domain } from "./domains";
 import type { components } from "./generated/api";
 import { appliesTo, body, type FormState, initial, problem } from "./promotion";
@@ -116,8 +117,8 @@ const t1: Target = {
 
 describe("appliesTo", () => {
   it("lists the names, or says nothing yet", () => {
-    expect(appliesTo([api, worker])).toBe("applies to api, worker");
-    expect(appliesTo([])).toBe("applies to nothing yet");
+    expect(appliesTo([api, worker], BOTH)).toBe("applies to api, worker");
+    expect(appliesTo([], BOTH)).toBe("applies to nothing yet");
   });
 
   it("adds the reader when there is only one", () => {
@@ -126,7 +127,7 @@ describe("appliesTo", () => {
   });
 
   it("says that an unconfirmed module waits for confirmation in Systems", () => {
-    expect(appliesTo([api, store])).toBe(
+    expect(appliesTo([api, store], BOTH)).toBe(
       "applies to api, Store (waits for confirmation in Systems)",
     );
   });

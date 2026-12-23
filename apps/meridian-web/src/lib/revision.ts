@@ -8,11 +8,13 @@ type ScopeEntry = components["schemas"]["ScopeEntryOut"];
 type RevisionIn = components["schemas"]["RevisionIn"];
 
 export type RevisionRelation = RevisionIn["relation"];
-type Texts = Pick<RevisionIn, "outcome" | "scenario" | "reasoning">;
+export type Texts = Pick<RevisionIn, "outcome" | "scenario" | "reasoning">;
 
-/** The decision that the form changes: its texts, its domain, and what it declares now, as a
- * person can select it. */
-export type OldDecision = Texts & Choice & { domain: string };
+/** What a person writes and selects of a decision. */
+export type Statement = Texts & Choice & { domain: string };
+
+/** The decision that the form changes: what it says now, as a person can select it. */
+export type OldDecision = Statement;
 
 export type RevisionState = OldDecision & {
   relation: RevisionRelation;
@@ -62,13 +64,28 @@ export const withRelation = (
   relation,
 });
 
+/** The text that stops a decision with a blank text, or null. */
+export const textProblem = (t: Texts): string | null =>
+  t.outcome.trim() && t.scenario.trim() && t.reasoning.trim()
+    ? null
+    : "Write the decision, its context and its reasoning.";
+
+/** The part of a request that carries what a person wrote and selected. */
+export const statementBody = (s: Statement, scopes: ScopeEntry[]) => ({
+  outcome: s.outcome.trim(),
+  scenario: s.scenario.trim(),
+  reasoning: s.reasoning.trim(),
+  ...choiceBody(s, scopes),
+  domain: s.domain,
+});
+
 /** The text that stops Change, or null: the refusals of the API, in its order. */
 export function revisionProblem(
   s: RevisionState,
   old: OldDecision,
 ): string | null {
-  if (!s.outcome.trim() || !s.scenario.trim() || !s.reasoning.trim())
-    return "Write the decision, its context and its reasoning.";
+  const blank = textProblem(s);
+  if (blank) return blank;
   if (s.relation === "partially_replaces" && !s.part.trim())
     return "Name the part that this decision replaces.";
   const missing = choiceProblem(s);
@@ -87,11 +104,7 @@ export const revisionBody = (
   s: RevisionState,
   scopes: ScopeEntry[],
 ): RevisionIn => ({
-  outcome: s.outcome.trim(),
-  scenario: s.scenario.trim(),
-  reasoning: s.reasoning.trim(),
+  ...statementBody(s, scopes),
   relation: s.relation,
   part: s.relation === "partially_replaces" ? s.part.trim() : null,
-  ...choiceBody(s, scopes),
-  domain: s.domain,
 });

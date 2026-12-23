@@ -1,5 +1,4 @@
 import Link from "next/link";
-// relative: the tests run without the `@/` alias
 import { scopeText } from "../../lib/applies";
 import {
   choices,

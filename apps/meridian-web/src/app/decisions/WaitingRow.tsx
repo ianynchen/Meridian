@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { components } from "@/lib/generated/api";
+import { BOTH } from "../../lib/applies";
 import { appliesTo } from "../../lib/promotion";
 
 type Waiting = components["schemas"]["WaitingOut"];
@@ -16,7 +17,7 @@ const RELATION: Record<Proposal["relation"], string> = {
 function proposalLine(p: Waiting["proposal"]): string {
   if (!p) return "no proposal";
   const rel = RELATION[p.relation];
-  return `${appliesTo(p.applies)} · ${
+  return `${appliesTo(p.applies, BOTH)} · ${
     p.target ? `${rel} “${p.target.outcome}”` : rel
   }`;
 }

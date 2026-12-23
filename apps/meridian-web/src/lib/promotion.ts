@@ -46,7 +46,7 @@ export function initial(w: Waiting, domains: Domain[]): FormState {
  * confirmed says so, and so does a decision with only one reader. */
 export const appliesTo = (
   list: { name: string; confirmed: boolean }[],
-  readers: Work[] = BOTH,
+  readers: Work[],
 ): string =>
   (list.length === 0
     ? "applies to nothing yet"
