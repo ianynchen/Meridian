@@ -44,11 +44,12 @@ class DecisionFindings:
 
     async def earlier(self, run_id: UUID, decisions: Sequence[LinkedDecision]) -> list[FindingRow]:
         """The findings that a check of `decisions` judges again: not `fixed` or `dropped`, and
-        their decision is now one of `decisions`; `detail.decision_id` is that one."""
+        their decision is now one of `decisions`; `detail.decision_id` is that one. Not `deferred`:
+        its open deferral stands for it, and when a person closed that, it is a new difference."""
         asked = {d.decision.decision_id for d in decisions}
         found = []
         for f in await self._store.findings(run_id):
-            if f.source != DECISION or f.state in ("fixed", "dropped"):
+            if f.source != DECISION or f.state in ("fixed", "dropped", "deferred"):
                 continue
             now = await self._links.current_of(UUID(str(f.detail["decision_id"])))
             if now in asked:

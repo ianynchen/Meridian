@@ -33,6 +33,7 @@ from meridian.application.decisions.links import DecisionLinks
 from meridian.application.decisions.ports import NewDeferral
 from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.development.actions import (
+    AGENT_FIRST,
     MOVED,
     NO_RETRY,
     NOTE_CHARS,
@@ -40,11 +41,12 @@ from meridian.application.development.actions import (
     Actions,
     Button,
     actions,
-    decision_acts,
+    check_act,
     merge_refusal,
     owner_text,
     refusal,
     retried,
+    waits,
 )
 from meridian.application.development.coding import (
     CodingRun,
@@ -517,7 +519,9 @@ class DevelopmentService:
             ticket_number=None if ticket is None else ticket.number,
             ticket_url=None if ticket is None else ticket.url,
             ticket_error=None if ticket_error is None else str(ticket_error),
-            decisions=await self._section.of(run, events, found, await self._decision_acts(run)),
+            decisions=await self._section.of(
+                run, events, found, await self._store.fix_due(run.id)
+            ),
             changed=None if run.state in _ENDED else await self._tickets.changed_since(
                 run.plan_id, run.work_order, run.plan_revision_id
             ),
@@ -884,19 +888,19 @@ class DevelopmentService:
     async def _decision_pressed(
         self, tdd_id: UUID, work_order: str
     ) -> tuple[DevRunRow, QueueRead | None, Job]:
-        """As `_pressed`, when the acts on the decision findings are on."""
+        """As `_pressed`, when no round and no check is due (`check_act`)."""
         run, read, job = await self._pressed(tdd_id, work_order)
-        if why := (await self._decision_acts(run)).why:
+        if why := check_act(run, fix_due=await self._store.fix_due(run.id)).why:
             raise DevelopmentRefused(why)
         return run, read, job
 
-    async def _decision_acts(self, run: DevRunRow) -> Button:
-        return decision_acts(run, fix_due=await self._store.fix_due(run.id))
-
     async def _left_finding(self, run: DevRunRow, finding_id: UUID) -> FindingRow:
-        """The store does not guard the state of a finding: the caller holds `_prs`."""
+        """The finding, when it waits for the owner. The store does not guard its state: the
+        caller holds `_prs`."""
         for f in await self._store.findings(run.id):
             if f.id == finding_id and unsettled(f):
+                if not waits(f, run):
+                    raise DevelopmentRefused(AGENT_FIRST)
                 return f
         raise DevelopmentRefused(SETTLED)
 

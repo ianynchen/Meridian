@@ -672,6 +672,10 @@ def not_pushed(world: World, branch: str, ends: str) -> Script:
 
 
 GATE = NewFinding("gate:check", "important", "`make check` failed (exit 1):\n1 test failed")
+SENT_BACK = NewFinding(
+    "decision", "important", "no retry", path="a.py", line=1, quote="x",
+    detail={"decision_id": str(uuid4()), "decision": "- x", "seen": [], "refused": True},
+)  # fmt: skip
 WEAK = NewFinding("weakened-check", "important", "a skip", path="tests/a.py", line=1, quote="skip")
 
 
@@ -717,6 +721,7 @@ async def test_a_round_closes_its_findings_only_with_its_push(world: World, ends
     [
         ("rejected", NOTE, 5, True), ("rejected", NOTE, 4, True), ("rejected", NOTE, 3, False),
         ("rejected", RED, 5, True), ("rejected", RED, 4, False), ("failed", NOTE, 5, False),
+        ("rejected", SENT_BACK, 4, True), ("rejected", SENT_BACK, 3, False),
     ],
 )  # fmt: skip
 async def test_only_a_rejected_push_at_the_cap_asks_again(

@@ -194,10 +194,11 @@ async def test_earlier_gives_the_findings_that_the_check_must_judge(setup: Setup
     kept = [
         (await setup.raised(state)).id
         for state in (
-            "open", "disputed", "dispute_accepted", "dispute_rejected", "overruled", "deferred",
+            "open", "disputed", "dispute_accepted", "dispute_rejected", "overruled",
         )
     ]  # fmt: skip
-    for state in ("fixed", "dropped"):
+    # a deferred one is known by its open deferral, and by nothing after a person closed that
+    for state in ("fixed", "dropped", "deferred"):
         await setup.raised(state)  # type: ignore[arg-type]
     await setup.apply(answer(other, difference(other)), other)
     await setup.world.meridian.add_findings(

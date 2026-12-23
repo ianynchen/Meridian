@@ -982,19 +982,31 @@ async def test_an_asked_run_at_the_cap_gets_one_round(
     assert await meridian_store.take_waiting(1) is None
 
 
+NOTE = NewFinding("owner", "important", "Say basket")
+DECIDED = NewFinding("decision", "important", "no retry", detail={"decision_id": str(uuid4())})
+SENT_BACK = replace(DECIDED, detail=DECIDED.detail | {"refused": True})
+
+
 @pytest.mark.parametrize(
-    ("rounds", "note", "asks"),
-    [(3, True, False), (4, False, False), (4, True, True), (5, False, True)],
+    ("rounds", "left", "asks"),
+    [
+        (3, NOTE, False),
+        (3, SENT_BACK, False),
+        (4, None, False),
+        (4, DECIDED, False),
+        (4, NOTE, True),
+        (4, SENT_BACK, True),
+        (5, None, True),
+    ],
 )
 async def test_a_restart_during_a_round_at_the_cap_keeps_its_ask(
-    meridian_store: MeridianStore, tdd_id: UUID, rounds: int, note: bool, asks: bool
+    meridian_store: MeridianStore, tdd_id: UUID, rounds: int, left: NewFinding | None, asks: bool
 ) -> None:
     run = await pr_open(meridian_store, tdd_id, rounds_post=rounds)
-    if note:
+    if left:
         await meridian_store.add_findings(
-            run, [NewFinding("owner", "important", "Say basket")], round=rounds, sha="h1",
-            actor="human:owner", stage="pr",
-        )  # fmt: skip
+            run, [left], round=rounds, sha="h1", actor="human:owner", stage="pr"
+        )
     await meridian_store.ask_round(run, None)
     taken = await meridian_store.take_waiting(1)
     assert taken is not None and (taken.rounds_post, taken.asked) == (rounds + 1, False)

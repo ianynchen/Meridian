@@ -269,9 +269,10 @@ class ReviewLoop:
                 run.reviewed_sha, head, _text(coding.report),
             )  # fmt: skip
             if rows := [f for f in todo if f.id in fixed and f.source == DECISION]:
-                self._waiting -= await self._decisions().of_findings(
+                judged, _ = await self._decisions().of_findings(
                     rows, await self._change(head), head, round=self._rounds, stage="pre_pr"
                 )
+                self._waiting -= judged
             await self._weakened(head)
 
     async def _gate(self) -> bool:

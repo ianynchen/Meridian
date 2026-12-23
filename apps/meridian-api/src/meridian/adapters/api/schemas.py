@@ -1260,7 +1260,6 @@ class DecisionResultOut(BaseModel):
     outcome: str
     applies: list[ScopeEntryOut]
     result: Literal["obeyed", "not_obeyed", "deferred", "not_checked"]
-    open: bool  # a finding of it holds the merge; `not_obeyed` and not open: overruled
 
 
 class DecisionFindingOut(BaseModel):
@@ -1286,7 +1285,8 @@ class DecisionsOut(BaseModel):
     findings: list[DecisionFindingOut]
     others: int  # checked, and not touched by the change
     failed: str | None  # why the last check on the head gave no answer: "Check again" is offered
-    acts: ButtonOut  # send back, defer and check again
+    acts: ButtonOut  # send back and defer
+    check_again: ButtonOut
 
 
 class WorkOrderOut(BaseModel):

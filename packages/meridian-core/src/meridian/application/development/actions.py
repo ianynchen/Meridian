@@ -1,9 +1,11 @@
 """What the owner can do with the PR of a run, and why a button is off (pure): the one rule for
 the work order page and for the presses of the service."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from meridian.application.development.ports import ACTIVE, DevRunRow
+from meridian.application.development.decisionfindings import unsettled
+from meridian.application.development.ports import ACTIVE, CAP, DevRunRow, FindingRow
 
 NOTE_CHARS = 4000
 REASON_CHARS = 1000
@@ -11,6 +13,7 @@ MOVED = "The PR changed after you opened this page. Read it again."
 ISSUES = "The PR has issues now. Read the page again."
 NO_RETRY = "The PR has no conflict and no red check."
 _WORKS = "The agent works on this PR now."
+AGENT_FIRST = "The agent works on the findings first."
 #: The kinds of a verdict's reasons that the owner can overrule; never `ci`, `mergeable`
 #: or `decisions` (a decision finding is closed in one of its own ways).
 _OVERRULABLE = frozenset({"findings", "tests", "review"})
@@ -33,7 +36,7 @@ _BLOCKED: dict[str, tuple[str, str, str | None]] = {
         "Fix the checks",
     ),
     "decisions": (
-        "The agent works on the findings first.",
+        AGENT_FIRST,
         "The change does not obey a decision. Close it first.",
         None,
     ),
@@ -85,9 +88,27 @@ def actions(run: DevRunRow, *, fix_due: bool, has_ci: bool | None) -> Actions:
     return Actions(Button(False, left_over), on, on, label)
 
 
-def decision_acts(run: DevRunRow, *, fix_due: bool) -> Button:
-    """The acts of the owner on the decision findings of `run` (send back, defer, check again): on
-    while the PR is open and no round and no check is due. `fix_due`: as for `actions`."""
+def waits(f: FindingRow, run: DevRunRow) -> bool:
+    """The unsettled decision finding `f` waits for the owner; else the agent acts first (also
+    before the verdict that makes its round due), or the PR has ended."""
+    if run.pr_number is None or run.state in ("merged", "closed", "stopped"):
+        return False
+    works = run.asked or run.state == "fixing" or run.rounds_post < CAP
+    return f.state != "open" or f.stage == "pre_pr" or not works
+
+
+def decision_acts(run: DevRunRow, findings: Sequence[FindingRow], *, fix_due: bool) -> Button:
+    """Send back and defer: as `check_act`, and off when the agent acts first on each finding."""
+    left = [f for f in findings if unsettled(f)]
+    button = check_act(run, fix_due=fix_due)
+    if button.on and left and not any(waits(f, run) for f in left):
+        return Button(False, AGENT_FIRST)
+    return button
+
+
+def check_act(run: DevRunRow, *, fix_due: bool) -> Button:
+    """One more check against the decisions: on while the PR is open and no round and no check is
+    due. `fix_due`: as for `actions`."""
     why = None
     if run.state in ACTIVE and run.pr_number is not None:
         why = _WORKS
@@ -96,7 +117,7 @@ def decision_acts(run: DevRunRow, *, fix_due: bool) -> Button:
     elif run.check_asked:
         why = "Meridian checks the decisions first."
     elif fix_due or run.asked:  # an ask makes a round due only after the next verdict
-        why = _BLOCKED["decisions"][0]
+        why = AGENT_FIRST
     return Button(why is None, why)
 
 

@@ -1963,8 +1963,6 @@ export interface components {
              * Format: uuid
              */
             decision_id: string;
-            /** Open */
-            open: boolean;
             /** Outcome */
             outcome: string;
             /**
@@ -1979,6 +1977,7 @@ export interface components {
          */
         DecisionsOut: {
             acts: components["schemas"]["ButtonOut"];
+            check_again: components["schemas"]["ButtonOut"];
             /** Checked */
             checked: number;
             /** Failed */

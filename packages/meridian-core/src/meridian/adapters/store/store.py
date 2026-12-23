@@ -1773,12 +1773,12 @@ class MeridianStore:
                     f" stop_reason = CASE WHEN {keep} THEN stop_reason ELSE %s END,"
                     f" ended_at = CASE WHEN {keep} THEN ended_at ELSE now() END,"
                     # the take cleared the ask: without it, no round past the cap is due, also not
-                    # for a note of the last round under it
+                    # for a note or a sent-back finding of the last round under it
                     " check_asked = check_asked OR state = 'pr_decisions',"
                     " asked = asked OR state = 'fixing' AND pr_number IS NOT NULL"
                     " AND (rounds_post > %s OR rounds_post = %s AND EXISTS (SELECT 1"
-                    " FROM {s}.dev_finding f WHERE f.run_id = dev_run.id AND f.source = 'owner'"
-                    " AND f.state = 'open'))"
+                    " FROM {s}.dev_finding f WHERE f.run_id = dev_run.id AND f.state = 'open'"
+                    " AND (f.source = 'owner' OR f.detail->>'refused' = 'true')))"
                     " WHERE state = ANY(%s) RETURNING id)"
                     " INSERT INTO {s}.dev_event (run_id, actor, kind, detail)"
                     " SELECT id, 'meridian', 'interrupted', %s FROM moved"

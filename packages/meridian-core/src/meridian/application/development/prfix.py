@@ -199,8 +199,10 @@ class PrFixLoop:
                 del fields["verdict_sha"]  # the new head is unjudged: it is not due anyway
             else:  # the owner pushed meanwhile: the next round starts from the PR head
                 event = NewEvent("meridian", "push", head, {"rejected": True})
-                # the take cleared the ask; a note of the last round under the cap has none
-                if self._n > CAP or self._n == CAP and any(f.source == "owner" for f in due):
+                # the take cleared the ask; a round of the owner that is the last under the cap
+                # has none
+                owners = any(f.source == "owner" or f.detail.get("refused") for f in due)
+                if self._n > CAP or self._n == CAP and owners:
                     fields["asked"] = True  # what is open gets that round
         if in_pr:
             fields |= stored  # else the report would name a test that the PR does not have

@@ -9,6 +9,8 @@ from meridian.application.development.ports import NewEvent
 from meridian.application.development.prstep import PrStep, Stop
 from meridian.application.development.reviewsession import ReviewFailed
 
+_NO_ANSWER = "The decision check gave no answer"
+
 
 class PrDecisions(PrStep):
     STATE = "pr_decisions"
@@ -38,12 +40,16 @@ class PrDecisions(PrStep):
         full = full_left(run)
         try:
             if full:
-                await step.full(package, head, round=run.rounds_post, stage="pr")
+                missing = await step.full(package, head, round=run.rounds_post, stage="pr")
             else:
                 rows = [f for f in await self._store.findings(run.id) if unsettled(f)]
-                await step.of_findings(rows, package, head, round=run.rounds_post, stage="pr")
+                _, missing = await step.of_findings(
+                    rows, package, head, round=run.rounds_post, stage="pr"
+                )
         except ReviewFailed as error:
-            raise Stop(f"The decision check gave no answer: {first_line(error)}") from error
+            raise Stop(f"{_NO_ANSWER}: {first_line(error)}") from error
+        if missing:  # after the event of the check, so the owner can ask for another one
+            raise Stop(f"{_NO_ANSWER}: {missing}")
         # the check wrote its event; the next poll judges the head again
         ends = {"decisions_sha": head} if full else {}
         await self._end(None, verdict_sha=None, **ends)

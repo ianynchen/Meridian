@@ -8,7 +8,7 @@ from uuid import UUID
 from meridian.application.decisions.links import LinkedDecision, joined_to
 from meridian.application.development.coding import Job, hide_of
 from meridian.application.development.decisioncheck import DecisionCheck
-from meridian.application.development.decisionfindings import DecisionFindings
+from meridian.application.development.decisionfindings import DecisionFindings, unsettled
 from meridian.application.development.findings import lines_at
 from meridian.application.development.ports import DevelopmentStore, DevRunRow, FindingRow
 from meridian.application.development.report import clean
@@ -42,38 +42,39 @@ class DecisionStep:
         self._brief, self._instructions = brief, instructions
         self._hide = hide_of(job.workspaces.folder(run.id))
 
-    async def full(self, package: str, head: str, *, round: int, stage: Stage) -> None:
+    async def full(self, package: str, head: str, *, round: int, stage: Stage) -> str | None:
         """All decisions of the work order; with none, no session and no event. Sets no field of
-        the run: the caller writes `decisions_sha` with its own state change. Raises
-        `ReviewFailed`."""
+        the run: the caller writes `decisions_sha` with its own state change. Returns what
+        `_check` does. Raises `ReviewFailed`."""
         linked = await linked_decisions(self._job, self._run)
-        await self._check(linked, package, head, round=round, stage=stage, full=True)
+        return await self._check(linked, package, head, round=round, stage=stage, full=True)
 
     async def of_findings(
         self, findings: Sequence[FindingRow], package: str, head: str, *, round: int, stage: Stage,
         closing: list[UUID] | None = None,
-    ) -> set[UUID]:  # fmt: skip
+    ) -> tuple[set[UUID], str | None]:  # fmt: skip
         """Only the decisions of these findings, with the decisions that links join to them.
         Returns the ids of `findings` that the check judged: one whose decision does not apply to
-        the work order now is left out. With `closing`, the ids to close go there and the caller
+        the work order now is left out; and what `_check` returns. With `closing`, the ids to close go there and the caller
         closes them. Raises `ReviewFailed`."""
         if not (linked := await linked_decisions(self._job, self._run)):
-            return set()
+            return set(), None
         given = {f.id for f in findings}
         earlier = await self._findings().earlier(self._run.id, linked)
         judged = {f.id: UUID(str(f.detail["decision_id"])) for f in earlier if f.id in given}
         decisions = joined_to(judged.values(), linked)
-        await self._check(
+        missing = await self._check(
             decisions, package, head, round=round, stage=stage, full=False, closing=closing
         )
-        return set(judged)
+        return set(judged), missing
 
     async def _check(
         self, decisions: Sequence[LinkedDecision], package: str, head: str, *, round: int,
         stage: Stage, full: bool, closing: list[UUID] | None = None,
-    ) -> None:  # fmt: skip
+    ) -> str | None:  # fmt: skip
+        """Returns why a decision or an unsettled finding has no answer; None when each has one."""
         if not decisions:
-            return
+            return None
         job, run, repo = self._job, self._run, self._repo
         assert job.deferrals is not None  # as `job.decisions`
         ids = {d.decision.decision_id for d in decisions}
@@ -82,8 +83,9 @@ class DecisionStep:
             instructions=self._instructions,
         )  # fmt: skip
         found = self._findings()
+        earlier = await found.earlier(run.id, decisions)
         answer = await check.ask(
-            decisions, package, await found.earlier(run.id, decisions),
+            decisions, package, earlier,
             await job.deferrals.of_repo(repo.id, ids),
             lambda new: lines_at(job.workspaces, run, new, head),
         )  # fmt: skip
@@ -91,6 +93,12 @@ class DecisionStep:
             run.id, answer, decisions, head=head, round=round, stage=stage, actor=actor, full=full,
             closing=closing,
         )  # fmt: skip
+        for r in answer.results:
+            if r.result == "not_checked":
+                return r.note
+        if any(unsettled(f) and answer.earlier[f.id] == "not_checked" for f in earlier):
+            return "no verdict on an earlier finding"
+        return None
 
     def _findings(self) -> DecisionFindings:
         assert self._job.links is not None  # as `job.decisions`

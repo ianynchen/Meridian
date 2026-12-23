@@ -601,7 +601,8 @@ async def test_the_read_holds_the_decisions(
     named = {"decision_id": decision, "outcome": decision, "applies": []}  # no Binnacle here
     assert body["decisions"] == {
         "checked": 2, "others": 1, "failed": None, "acts": {"on": True, "why": None},
-        "results": [named | {"result": "not_obeyed", "open": True}],
+        "check_again": {"on": True, "why": None},
+        "results": [named | {"result": "not_obeyed"}],
         "findings": [
             named | {
                 "id": finding, "path": "store.py", "line": 88, "scenario": "no retry",

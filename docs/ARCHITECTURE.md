@@ -755,14 +755,17 @@ The parts of a run. Each part has one input and one output:
    again", before the first fix round). Another change: `ask_decision_check` stores `detail.tried` and
    sets `check_asked`, so a check that failed does not start again for the same state.
    A check that gives no answer writes a `failed` event with `detail.decisions` on the head, also when it
-   is the full check of the PR review. The owner can then ask for it again (`check_again`): `PrDecisions`
+   is the full check of the PR review. So does a `pr_decisions` check that answers `not_checked` for a
+   decision or gives no verdict on an unsettled finding: its `decision_check` event stays before the
+   `failed` one. The owner can then ask for it again (`check_again`): `PrDecisions`
    checks the unsettled findings, or all decisions when the PR review ended with no full check on the
    head (`full_left`). `look_soon` makes the next poll come at once; the API calls it after a decision
    was changed, so `application/decisions` knows no work order.
+   A check knows a `deferred` finding by its open deferral only (`DecisionFindings.earlier` leaves it
+   out). After a person closed the deferral, the next check reports the difference as a new finding.
    **The section "Decisions" of the page** (`decisionview.py`, no write). The last full check with the
    later partial ones over it, and what happened to the findings since: a deferred one shows `deferred`,
-   a sent-back one `not_obeyed`. `open` says that a decision holds the merge. A decision finding is only
-   here, not in the findings of the page.
+   a sent-back one `not_obeyed`. A decision finding is only here, not in the findings of the page.
    **The commands of a reviewer** (MERIDIAN-170). `sandbox.py` runs one command in the clone under `srt`:
    `shell` is the one way for the gate, the red proof and a reviewer. It waits for the command, not for
    its output (files in place of pipes), then kills the process group: a background child holds neither a
@@ -879,8 +882,10 @@ The parts of a run. Each part has one input and one output:
       the end step; it reads the PR after a failed close in the same way. `add_note` adds an Important
       finding with the source `owner`. `retry` opens the counted `conflict` and `ci` findings again, and
       in a repo with no CI the `gate:*` ones; a `pre_pr` one moves to the stage `pr`.
-    - **The presses on a decision finding** (MERIDIAN-223). `decision_acts` says when they are on: the PR
-      is open, and no round and no check is due. `send_back` opens the finding again with
+    - **The presses on a decision finding** (MERIDIAN-223). `check_act` says when "Check again" is on: the PR
+      is open, and no round and no check is due. "Send back" and "Defer" also need a finding that waits
+      for the owner (`waits`; `decision_acts` for the page). An open finding under the cap does not wait,
+      also while CI runs and no round is due yet: the agent acts first. `send_back` opens the finding again with
       `detail.refused`, so the agent may not dispute it, and asks for a round. `defer` settles it and
       stores the deferral in one transaction. After each of the two, one poll of the PR runs.
       `check_again` asks for a check after a failed one on the head.
@@ -888,7 +893,7 @@ The parts of a run. Each part has one input and one output:
       `has_issues` on its head is due for a fix round also past the cap. `take_waiting` clears it when
       it takes the run for `fixing`, so one ask gives one round. A round past the cap that a rejected push
       or a restart ended is `asked` again; so is the last round under the cap when it had an owner's
-      note.
+      note or a sent-back finding.
 
 The routes (`meridian.adapters.api.development`) are transport only. A refusal is
 `DevelopmentRefused` (409).

@@ -301,9 +301,9 @@ class DevelopmentStore(Protocol):
     async def interrupt_runs(self, reason: str) -> int:
         """Each `ACTIVE` run becomes `interrupted`, except a `fixing` run with a `pr_number` and a
         `pr_review`, `pr_brief` or `pr_decisions` run, which go back to `pr_open` (the PR stays open and
-        polled; a round past `CAP` is `asked` again, and a check is `check_asked` again, as the
-        take cleared the ask); each gets an `interrupted`
-        event with `detail.reason`. Returns how many."""
+        polled; a round past `CAP`, or at it for an owner's note or a sent-back finding, is `asked`
+        again, and a check is `check_asked` again, as the take cleared the ask); each gets an
+        `interrupted` event with `detail.reason`. Returns how many."""
         ...
 
     async def add_findings(

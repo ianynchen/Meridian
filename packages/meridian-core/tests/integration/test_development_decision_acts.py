@@ -13,6 +13,7 @@ import pytest
 from test_development_decisions import PLACE, World, difference, world  # noqa: F401
 from test_development_prdecisions import (
     KEPT,
+    disputes,
     holds,
     missed_at_the_review,
     poll,
@@ -23,11 +24,15 @@ from test_development_service import (  # noqa: F401
     Ask,
     Host,
     Turn,
+    check_answer,
+    ci_at,
+    decisions_in,
     engine,
     fix_answer,
     found_in,
     gate_tools,
     good,
+    green,
     host,
     make,
     part_of,
@@ -35,6 +40,7 @@ from test_development_service import (  # noqa: F401
     remotes,
     reviewed_prs,
     tools,
+    with_ci,
 )
 from test_integration_plan_checks import design  # noqa: F401
 from test_low_level_state import service  # noqa: F401
@@ -53,6 +59,7 @@ from meridian.application.development.service import (
     WorkOrderView,
 )
 from meridian.application.identity import operator
+from meridian.application.systems.service import SystemsService
 
 ME = operator().as_str()
 ON = Button(True, None)
@@ -162,7 +169,7 @@ async def test_a_deferred_finding_does_not_hold_the_merge(world: World, host: Ho
     view = await page(world, dev)
     assert view.actions.merge == ON and view.decisions is not None
     assert view.decisions.findings == ()
-    assert [(r.result, r.open) for r in view.decisions.results] == [("deferred", False)]
+    assert [r.result for r in view.decisions.results] == ["deferred"]
     assert run.head_sha is not None
     await dev.merge(world.ready.tdd, W1, sha=run.head_sha, overrule=False, actor=operator())
     assert (await world.run()).state == "merged"
@@ -201,7 +208,86 @@ async def test_a_later_run_of_the_repo_knows_the_deferral(
     assert [r.result for r in shown.results] == ["not_obeyed" if second_place else "deferred"]
 
 
+async def test_a_closed_deferral_is_reported_by_the_next_check_of_the_run(
+    world: World, host: Host
+) -> None:
+    rule = await world.decide("Retry 3 times")
+    world.script(
+        lambda ask: {str(rule): [difference(ask), difference(ask, path="README.md")]}, answer=KEPT
+    )
+    world.engine.scripts[W1] = disputes
+    dev = await world.drive()
+    run = await poll(world, host, dev)
+    first = next(f for f in await world.findings() if f.path == PLACE)
+    await dev.defer(world.ready.tdd, W1, first.id, REASON, operator())
+    await dev.wait_idle()
+
+    def both(ask: Ask) -> dict[str, list[dict[str, object]]]:
+        """Each difference names the finding or the deferral of its place that the check got."""
+        known = [
+            row
+            for part in ("The earlier findings", "The open deferrals")
+            if "{" in (text := part_of(ask.prompt, part))
+            for row in found_in(text)
+        ]
+        ids = {str(row["path"]): str(row["id"]) for row in known}
+        return {
+            decisions_in(ask)[0]: [
+                difference(ask, ids.get(path), path=path) for path in (PLACE, "README.md")
+            ]
+        }
+
+    now = await replace_it(world, rule)
+    world.script(both)
+    await poll(world, host, dev)
+    assert len(await world.findings()) == 2  # the deferral is open: known
+
+    [deferral] = await world.store.open_deferrals(run.repo_id)
+    await world.store.close_deferral(deferral.id)
+    await replace_it(world, now, "Retry 1 time")
+    world.script(both)
+    await poll(world, host, dev)
+    assert [(f.path, f.state) for f in await world.findings()][2:] == [(PLACE, "open")]
+
+
 # -- check again
+
+
+async def test_a_check_with_no_answer_for_the_changed_decision_can_run_again(
+    world: World, host: Host
+) -> None:
+    rule = await world.decide("Retry 3 times")
+    dev = await rejected(world, host, rule)
+    now = await replace_it(world, rule)
+
+    answer: dict[str, object] = {}
+
+    async def wrong_quote(ask: Ask) -> dict[str, object] | None:
+        """The same answer to the one retry, which does not name the decisions again."""
+        if ask.kind == "check" and not answer:
+            [(i, [d])] = holds(ask).items()
+            answer.update(check_answer(ask, {i: [d | {"quote": "not in the file"}]}))
+        return answer if ask.kind == "check" else None
+
+    world.engine.reviews[W1] = wrong_quote
+    await poll(world, host, dev)
+    asked = len(world.asks("check"))
+    await poll(world, host, dev)
+    await poll(world, host, dev)
+    assert len(world.asks("check")) == asked  # the poll does not start it again
+    shown = await section(world, dev)
+    assert shown.failed is not None
+    assert shown.failed.startswith("The decision check gave no answer: ")
+    assert "the quote does not match" in shown.failed
+    assert [r.result for r in shown.results] == ["not_checked"]
+    assert [f.state for f in await world.findings()] == ["dispute_rejected"]
+
+    world.script(holds)
+    await dev.check_again(world.ready.tdd, W1, operator())
+    await dev.wait_idle()
+    assert (await section(world, dev)).failed is None
+    [f] = await world.findings()
+    assert (f.state, f.detail["seen"]) == ("dispute_rejected", [str(now)])
 
 
 async def test_a_check_that_failed_after_a_change_runs_again(world: World, host: Host) -> None:
@@ -213,7 +299,7 @@ async def test_a_check_that_failed_after_a_change_runs_again(world: World, host:
     await poll(world, host, dev)
     shown = await section(world, dev)
     assert shown.failed == "The decision check gave no answer: overloaded"
-    assert shown.acts == ON
+    assert shown.acts == shown.check_again == ON
     asked = len(world.asks("check"))
 
     world.script()  # the change obeys the new decision
@@ -334,6 +420,29 @@ async def test_an_act_waits_for_the_round_or_the_check_that_is_due(
     await refused(act, world, dev, mine, "The agent works on this PR now.")
     assert await world.store.change_run(run.id, "fixing", "merged", None)
     await refused(act, world, dev, mine, "The run is merged")
+
+
+@pytest.mark.unreviewed
+async def test_the_agent_acts_first_while_ci_runs_after_its_round(
+    world: World, host: Host, systems: SystemsService
+) -> None:
+    dev = await missed_at_the_review(world, holds)
+    await with_ci(systems)
+    ci_at(host, await world.run(), "success")
+    await dev.poll_once()
+    await dev.wait_idle()
+    run = await world.run()
+    host.states[run.pr_number or 0] = green(run)  # the new head: CI has no result yet
+    await dev.poll_once()
+    await dev.wait_idle()
+    run = await world.run()
+    assert (run.state, run.verdict, run.rounds_post) == ("pr_open", "checking", 1)
+    open_one = (await world.findings())[-1]
+    assert (open_one.source, open_one.state) == ("decision", "open")
+    for act in (sends, defers):
+        await refused(act, world, dev, open_one.id, WORKS)
+    shown = await section(world, dev)
+    assert (shown.acts, [f.waits for f in shown.findings]) == (Button(False, WORKS), [False])
 
 
 async def test_a_deferral_needs_a_reason_and_an_act_needs_a_run(world: World, host: Host) -> None:

@@ -25,6 +25,7 @@ NAMED = {
     for i, name in ((A, "A"), (B, "B"), (C, "C"))
 }
 ON = Button(True, None)
+FIRST = "The agent works on the findings first."
 PR = run("pr_open", pr_number=7, head_sha="h1", pr_review_sha="h1", decisions_sha="h1")
 
 
@@ -60,24 +61,24 @@ def view(
     events: Sequence[DevEventRow], findings: Sequence[FindingRow] = (), row: DevRunRow = PR,
     now: dict[UUID, UUID] | None = None,
 ) -> DecisionsView:  # fmt: skip
-    found = decisions_view(row, events, findings, ON, now or {}, NAMED)
+    found = decisions_view(row, events, findings, False, now or {}, NAMED)
     assert found is not None
     return found
 
 
-def results(shown: DecisionsView) -> list[tuple[str, str, bool]]:
-    return [(r.outcome, r.result, r.open) for r in shown.results]
+def results(shown: DecisionsView) -> list[tuple[str, str]]:
+    return [(r.outcome, r.result) for r in shown.results]
 
 
 def test_no_check_ran() -> None:
-    assert decisions_view(PR, [event(1, "started")], [], ON, {}, {}) is None
+    assert decisions_view(PR, [event(1, "started")], [], False, {}, {}) is None
 
 
 def test_the_touched_ones_are_shown_and_the_others_are_counted() -> None:
     f = finding("dispute_rejected", dispute="one-off", answer="kept")
     shown = view([check(1, True, a="not_obeyed", b="obeyed", c="not_touched")], [f])
     assert (shown.checked, shown.others, shown.failed, shown.acts) == (3, 1, None, ON)
-    assert results(shown) == [("Rule A", "not_obeyed", True), ("Rule B", "obeyed", False)]
+    assert results(shown) == [("Rule A", "not_obeyed"), ("Rule B", "obeyed")]
     assert shown.results[0].applies == (SHOP,)
     [row] = shown.findings
     assert (row.id, row.decision_id, row.outcome, row.applies) == (f.id, A, "Rule A", (SHOP,))
@@ -92,35 +93,33 @@ def test_the_later_partial_checks_are_over_the_last_full_one() -> None:
         check(3, False, b="obeyed"),
     ])  # fmt: skip
     assert (shown.checked, shown.others) == (2, 1)
-    assert results(shown) == [("Rule B", "obeyed", False)]
+    assert results(shown) == [("Rule B", "obeyed")]
 
 
 def test_the_result_of_a_replacement_is_over_that_of_the_replaced_one() -> None:
     events = [check(1, True, a="not_obeyed", c="obeyed"), check(2, False, b="not_obeyed")]
     shown = view(events, [finding(of=B)], now={A: B, B: B, C: C})
     assert shown.checked == 2
-    assert results(shown) == [("Rule B", "not_obeyed", True), ("Rule C", "obeyed", False)]
+    assert results(shown) == [("Rule B", "not_obeyed"), ("Rule C", "obeyed")]
 
 
 @pytest.mark.parametrize(
     ("given", "states", "want"),
     [
-        ("not_obeyed", ["deferred"], ("deferred", False)),
-        ("not_obeyed", ["deferred", "open"], ("not_obeyed", True)),
-        ("not_obeyed", ["overruled"], ("not_obeyed", False)),  # it does not hold the merge
-        ("not_obeyed", ["overruled", "deferred"], ("not_obeyed", False)),
-        ("not_obeyed", ["dispute_accepted"], ("obeyed", False)),
-        ("not_checked", ["open"], ("not_checked", True)),
-        ("obeyed", ["open"], ("not_obeyed", True)),  # the round that fixed it was not pushed
+        ("not_obeyed", ["deferred"], "deferred"),
+        ("not_obeyed", ["deferred", "open"], "not_obeyed"),
+        ("not_obeyed", ["dispute_accepted"], "obeyed"),
+        ("not_checked", ["open"], "not_checked"),
+        ("obeyed", ["open"], "not_obeyed"),  # the round that fixed it was not pushed
         ("not_obeyed", ["fixed"], None),  # the decision is gone: code closed the finding
-        ("obeyed", ["fixed"], ("obeyed", False)),
+        ("obeyed", ["fixed"], "obeyed"),
     ],
 )
 def test_a_result_follows_the_findings_of_its_decision(
-    given: str, states: list[str], want: tuple[str, bool] | None
+    given: str, states: list[str], want: str | None
 ) -> None:
     shown = view([check(1, True, a=given)], [finding(s) for s in states])
-    assert [(r.result, r.open) for r in shown.results] == ([] if want is None else [want])
+    assert [r.result for r in shown.results] == ([] if want is None else [want])
     assert shown.checked == len(shown.results)
 
 
@@ -149,6 +148,17 @@ def test_when_a_finding_waits_for_the_person(
 ) -> None:
     shown = view([check(1, True, a="not_obeyed")], [finding(**over)], replace(PR, **row))  # type: ignore[arg-type]
     assert [f.waits for f in shown.findings] == [waits]
+
+
+def test_the_acts_are_off_while_the_agent_acts_first_on_each_finding() -> None:
+    """CI runs after a round: no round is due yet, and the next one comes by itself."""
+    events = [check(1, True, a="not_obeyed"), failed(2)]
+    mine, its = finding("dispute_rejected"), finding()
+    shown = view(events, [its])
+    assert (shown.acts, shown.check_again) == (Button(False, FIRST), ON)
+    assert view(events, [its, mine]).acts == view(events, [mine]).acts == ON
+    due = decisions_view(PR, events, [mine], True, {}, NAMED)
+    assert due is not None and due.acts == due.check_again == Button(False, FIRST)
 
 
 def test_a_failed_check_is_shown_until_another_one_gives_an_answer() -> None:

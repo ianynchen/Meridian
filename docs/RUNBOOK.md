@@ -2245,7 +2245,8 @@ You merge it, or you send it back to the agent: see "Merge, add a note or close"
   does not apply to the work order now: the finding is `fixed`. Another change (for example, a new
   decision replaces it): Meridian checks the PR against the new state one time. When the PR obeys it,
   the finding is `fixed`. A check that gives no answer is not started again for the same state: ask for
-  it with "check again" (`POST .../decisions/check`).
+  it with "check again" (`POST .../decisions/check`). A check that answers `not_checked` for a decision
+  (for example, its quote is not in the file two times) also counts as no answer. The page says why.
 - **Red CI.** Each failed job is an Important finding, with the job's link and the last 80
   lines of its log. A failed commit status of another tool is also a finding. When CI is green
   again, the findings are fixed, also the ones that the agent disputed. Example: a job failed
@@ -2289,7 +2290,9 @@ its reason.
   a decision: "Merge" is off until each finding against a decision is closed. You close one in one of
   three ways: send it back to the agent (it may not dispute it again), change the decision, or defer it
   with a reason of at most 1000 characters. A deferral is for this one difference. Later reviews of the
-  repo do not report it, until you close the deferral.
+  repo do not report it, until you close the deferral. The next check after that reports it as a new
+  finding, also in the same run. While the agent still has a round for a finding, you cannot send it
+  back or defer it: "The agent works on the findings first."
 - In a repo with no CI, the gate must run on the head first. "Merge" is off until then. A check command
   that failed counts as red CI: you cannot overrule it, and the page shows "Fix the checks" when the
   agent did not fix it. This holds for the repo's check command and for the checks of the plan. When

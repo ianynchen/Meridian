@@ -1090,10 +1090,6 @@
             "title": "Decision Id",
             "type": "string"
           },
-          "open": {
-            "title": "Open",
-            "type": "boolean"
-          },
           "outcome": {
             "title": "Outcome",
             "type": "string"
@@ -1113,8 +1109,7 @@
           "decision_id",
           "outcome",
           "applies",
-          "result",
-          "open"
+          "result"
         ],
         "title": "DecisionResultOut",
         "type": "object"
@@ -1123,6 +1118,9 @@
         "description": "The section \"Decisions\": the change against the promoted decisions.",
         "properties": {
           "acts": {
+            "$ref": "#/components/schemas/ButtonOut"
+          },
+          "check_again": {
             "$ref": "#/components/schemas/ButtonOut"
           },
           "checked": {
@@ -1165,7 +1163,8 @@
           "findings",
           "others",
           "failed",
-          "acts"
+          "acts",
+          "check_again"
         ],
         "title": "DecisionsOut",
         "type": "object"

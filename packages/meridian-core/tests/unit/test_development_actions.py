@@ -9,7 +9,7 @@ from meridian.application.development.actions import (
     Actions,
     Button,
     actions,
-    decision_acts,
+    check_act,
     merge_refusal,
     owner_text,
     retried,
@@ -142,7 +142,7 @@ def test_the_owners_text_is_trimmed_and_has_its_limits() -> None:
         (run("coded"), False, "The run is coded"),
     ],
 )
-def test_when_the_owner_can_close_a_decision_finding(
+def test_when_the_owner_can_act_on_the_decisions(
     row: DevRunRow, fix_due: bool, why: str | None
 ) -> None:
-    assert decision_acts(row, fix_due=fix_due) == Button(why is None, why)
+    assert check_act(row, fix_due=fix_due) == Button(why is None, why)

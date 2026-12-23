@@ -9,12 +9,11 @@ from uuid import UUID
 from meridian.application.decisions.links import DecisionLinks
 from meridian.application.decisions.model import PromotedRow, ScopeEntry
 from meridian.application.decisions.promoted import PromotedDecisions
-from meridian.application.development.actions import Button
+from meridian.application.development.actions import Button, check_act, decision_acts, waits
 from meridian.application.development.decisioncheck import Result
 from meridian.application.development.decisionfindings import UNSETTLED, unsettled
 from meridian.application.development.decisionstep import full_left
 from meridian.application.development.ports import (
-    CAP,
     DECISION,
     DevEventRow,
     DevRunRow,
@@ -25,20 +24,15 @@ from meridian.application.development.ports import (
 
 @dataclass(frozen=True)
 class DecisionResultView:
-    """`open`: a finding of the decision holds the merge. A `not_obeyed` that is not `open` was
-    overruled at a merge."""
-
     decision_id: UUID
     outcome: str
     applies: tuple[ScopeEntry, ...]
     result: Result
-    open: bool
 
 
 @dataclass(frozen=True)
 class DecisionFindingView:
-    """An unsettled finding. `waits`: the person must act; else the agent acts first, or the PR
-    has ended."""
+    """An unsettled finding. `waits`: see `actions.waits`."""
 
     id: UUID
     decision_id: UUID
@@ -55,7 +49,8 @@ class DecisionFindingView:
 @dataclass(frozen=True)
 class DecisionsView:
     """`checked`: how many decisions; `results`: those that the change touches, `others`: how many
-    it does not; `failed`: why the last check on the head gave no answer ("Check again")."""
+    it does not; `failed`: why the last check on the head gave no answer, so `check_again` is
+    offered; `acts`: send back and defer."""
 
     checked: int
     results: tuple[DecisionResultView, ...]
@@ -63,6 +58,7 @@ class DecisionsView:
     others: int
     failed: str | None
     acts: Button
+    check_again: Button
 
 
 def failed_check(
@@ -104,26 +100,20 @@ def _result_now(given: Result, states: Collection[FindingState]) -> Result | Non
     decision went out of force or does not apply now, and code closed its findings."""
     if UNSETTLED & set(states):  # also when the round that fixed it was not pushed
         return "not_checked" if given == "not_checked" else "not_obeyed"
-    if given != "not_obeyed" or "overruled" in states:
+    if given != "not_obeyed":
         return given
     if "deferred" in states:
         return "deferred"
     return "obeyed" if "dispute_accepted" in states else None
 
 
-def _waits(f: FindingRow, run: DevRunRow) -> bool:
-    if run.pr_number is None or run.state in ("merged", "closed", "stopped"):
-        return False
-    works = run.asked or run.state == "fixing" or run.rounds_post < CAP
-    return f.state != "open" or f.stage == "pre_pr" or not works
-
-
 def decisions_view(
-    run: DevRunRow, events: Sequence[DevEventRow], findings: Sequence[FindingRow], acts: Button,
+    run: DevRunRow, events: Sequence[DevEventRow], findings: Sequence[FindingRow], fix_due: bool,
     now: Mapping[UUID, UUID], named: Mapping[UUID, PromotedRow],
 ) -> DecisionsView | None:  # fmt: skip
     """`now`: the decision in force of an id that was replaced (an id that is not there stands for
-    itself), so the result of the new one takes the place of the old one; None when no check ran."""
+    itself), so the result of the new one takes the place of the old one; `fix_due`: as for
+    `actions`; None when no check ran."""
     failed = failed_check(run, events, findings)
     checks = _checks(events)
     if not checks and failed is None:
@@ -141,9 +131,9 @@ def decisions_view(
         return (i, str(i), ()) if row is None else (i, row.outcome, row.applies)
 
     results = [
-        DecisionResultView(*about(i), result, bool(UNSETTLED & of))
+        DecisionResultView(*about(i), result)
         for key, (i, given) in latest.items()
-        if (result := _result_now(given, of := states.get(key, set()))) is not None
+        if (result := _result_now(given, states.get(key, set()))) is not None
     ]
     touched = tuple(r for r in results if r.result != "not_touched")
     return DecisionsView(
@@ -152,13 +142,14 @@ def decisions_view(
         findings=tuple(
             DecisionFindingView(
                 f.id, *about(_decision_of(f)), f.path, f.line, f.scenario, f.dispute, f.answer,
-                _waits(f, run),
+                waits(f, run),
             )
             for f in findings if unsettled(f)
         ),
         others=len(results) - len(touched),
         failed=failed,
-        acts=acts,
+        acts=decision_acts(run, findings, fix_due=fix_due),
+        check_again=check_act(run, fix_due=fix_due),
     )  # fmt: skip
 
 
@@ -171,7 +162,7 @@ class DecisionSection:
 
     async def of(
         self, run: DevRunRow, events: Sequence[DevEventRow], findings: Sequence[FindingRow],
-        acts: Button,
+        fix_due: bool,
     ) -> DecisionsView | None:  # fmt: skip
         checks = _checks(events)
         ids = {i for check in checks for i in check}
@@ -181,4 +172,4 @@ class DecisionSection:
         if self._links is not None and checks and ids - set(checks[0]):
             now = {i: await self._links.current_of(i) or i for i in ids}
         named = await self._promoted.named(ids) if self._promoted is not None and ids else {}
-        return decisions_view(run, events, findings, acts, now, named)
+        return decisions_view(run, events, findings, fix_due, now, named)
