@@ -1,8 +1,8 @@
 ---
 description: The note of an integration plan run. One run writes the system tests of one TDD and the integration work orders that build them, as one suggestion. It asks the owner nothing.
-version: 1
-updated: 2026-12-06
-hash: 86e545a924d0
+version: 2
+updated: 2026-12-22
+hash: da40fc961466
 ---
 Write the integration plan of the system. The parent document is the TDD: it says which
 components the system has, the key flows between them and the contracts that they use. Each
@@ -89,7 +89,8 @@ $checks
 
 ## Findings on the TDD
 
-When the TDD has a gap or a fault that the plan cannot go around, raise a finding with
+When the TDD has a gap or a fault (an item that does not obey a decision in force is a
+fault) that the plan cannot go around, raise a finding with
 `parent_item`: the full id of the item of the TDD, for example `FLOW-LIB-02`. Meridian puts
 the finding on that item, and the owner corrects the design there. Give `section` as for an
 item of this document; Meridian does not use it for this finding. Say what is wrong and

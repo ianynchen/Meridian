@@ -552,14 +552,21 @@ def integration_plan_note(checks: str, table: str, components: str, items: str) 
     )
 
 
-def system_review_prompt(dependencies: str, work_orders: str, scenarios: str, findings: str) -> str:
+def system_review_prompt(
+    dependencies: str, work_orders: str, scenarios: str, findings: str, decisions: str
+) -> str:
     """The first turn of a review of all plans (MERIDIAN-132, "The input, built by code"): the
     three kinds of problem and the rules, then one block for each dependency
     (`dependencies`), each plan's work orders in short (`work_orders`, one line each), the
     system scenarios with their key flows (`scenarios`) and the earlier findings of this
-    review with their state and reason (`findings`, JSON)."""
+    review with their state and reason (`findings`, JSON) and the promoted decisions in
+    force of the TDD, one line each (`decisions`; MERIDIAN-222)."""
     return Template(_text("system-review.md")).substitute(
-        dependencies=dependencies, work_orders=work_orders, scenarios=scenarios, findings=findings
+        dependencies=dependencies,
+        work_orders=work_orders,
+        scenarios=scenarios,
+        findings=findings,
+        decisions=decisions,
     )
 
 

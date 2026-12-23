@@ -28,6 +28,7 @@ from meridian.application.assistants.sessions import _built, _Sessions, _Sources
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import SYSTEM_REVIEW_VERB, AuthoringService, SourcesChanged
 from meridian.application.authoring.render import OUTLINE_CHARS
+from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.docmodel.integration import integration_work_order_section
 from meridian.application.docmodel.queue import QueueCycle
 from meridian.application.docmodel.schema import system_review_schema
@@ -59,11 +60,13 @@ class _SystemReviewRuns:
         declaration: Declaration,
         sessions: _Sessions,
         settings: RunnerSettings,
+        decisions: RunDecisions | None = None,
     ) -> None:
         self._service = service
         self._declaration = declaration
         self._sessions = sessions
         self._settings = settings
+        self._decisions = decisions
         self._verb = _built(
             lambda: _Verb(
                 "",  # the first prompt holds the task and its rules
@@ -276,8 +279,9 @@ class _SystemReviewRuns:
             for s in review.scenarios
         )
         findings = await self._earlier(run.document_id, tdd_id, labels)
+        decisions = await self._in_force(tdd_id)
         rest = system_review_prompt(
-            "", orders, scenarios or "There is no system scenario.", findings
+            "", orders, scenarios or "There is no system scenario.", findings, decisions
         )
         texts, fits = fit(
             [
@@ -298,7 +302,17 @@ class _SystemReviewRuns:
             orders,
             scenarios or "There is no system scenario.",
             findings,
+            decisions,
         )
+
+    async def _in_force(self, tdd_id: UUID) -> str:
+        """The promoted decisions of the TDD, one line each."""
+        if self._decisions is None:
+            return (
+                "No decision store is configured, so the plans are not checked against decisions."
+            )
+        found = await self._decisions.for_document(tdd_id)
+        return "\n".join(decision_line(d) for d in found) or "No promoted decision applies."
 
     async def _earlier(self, plan_id: UUID, tdd_id: UUID, labels: Mapping[UUID, str]) -> str:
         """The earlier findings of this review, open and closed, as JSON: the item id (None

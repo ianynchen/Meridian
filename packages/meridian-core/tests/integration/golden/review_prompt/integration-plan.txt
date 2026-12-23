@@ -360,10 +360,12 @@ As a JSON list. Each request has its `reason` (`save`, `rejection`, `deferral`,
 No source repository can be read: meridian.toml names none, or none has a commit. So you
 cannot read the code.
 
+Binnacle is absent, so the document is not checked against its decisions.
+
 # Findings on the TDD
 
-When the TDD has a fault (two of its items do not agree, or a scenario that no
-component can prove), raise the finding on the TDD, not on the plan. Give `parent_item`: the
+When the TDD has a fault (two of its items do not agree, a scenario that no
+component can prove, or an item that does not obey a decision in force), raise the finding on the TDD, not on the plan. Give `parent_item`: the
 full id of the item of the TDD, for example `FLOW-LIB-02`. Meridian puts the
 finding on that item, and the owner corrects the design there. Give `section` as for an
 item of this document; Meridian does not use it for this finding. For each other item,

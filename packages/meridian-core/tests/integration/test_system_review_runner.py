@@ -7,9 +7,11 @@ of `test_draft_runner.py`, the real service and store."""
 
 import asyncio
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
+from test_decisions_waiting import World, awaiting_design, world  # noqa: F401 (fixture)
+from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_draft_runner import FakeEngine, FakeSession, prompts_used
 from test_frd import accept_all, latest
 from test_integration_plan_checks import IWO, Integration, design, reviewed_all  # noqa: F401
@@ -29,9 +31,14 @@ from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.for_run import RunDecisions, decision_line
+from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.schema import system_review_schema
 from meridian.application.identity import agent, operator
+from meridian.application.placement.step import PlacementStep
+from meridian.application.systems.service import SystemsService
 
 W1B = "WO-ACME1-02"
 NOT_READY = "The integration plan needs a ratified plan of each component. Not ready: "
@@ -203,6 +210,39 @@ async def test_the_prompt_has_each_dependency_the_work_orders_and_the_scenarios(
     ):
         assert words in text, words
     assert "no earlier finding" in text
+
+
+async def test_the_prompt_has_the_decisions_of_the_tdd(
+    service: AuthoringService, world: World, systems: SystemsService, design: Integration
+) -> None:
+    await PlacementStep(service, systems).try_now(design.tdd)
+    mine = await world.long_term("Use the Shop queue", ("system", world.shop.id))
+    other = await world.long_term("Elsewhere", ("system", uuid4()))
+    reads = DocumentReads(world.meridian)
+    decisions = RunDecisions(
+        DocumentScopes(reads, systems),
+        awaiting_design(world.store, world.meridian),
+        systems,
+        world.sweep,
+    )
+    fake = FakeEngine([out()])
+    runs = DraftRunner(service, load_declaration(), fake, decisions=decisions)
+    await runs.start_system_review(design.tdd)
+    await runs.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    (a,) = await world.store.get_many([mine])
+    (b,) = await world.store.get_many([other])
+    assert decision_line(a) in prompt and decision_line(b) not in prompt
+    assert "An item that does not obey a decision in force" in prompt
+
+
+async def test_with_no_decision_store_the_prompt_says_so(
+    service: AuthoringService, design: Integration
+) -> None:
+    fake, runs = runner(service, out())
+    await runs.start_system_review(design.tdd)
+    await runs.wait_idle()
+    assert "No decision store is configured" in fake.sessions[0][3].prompts[0]
 
 
 async def test_a_good_output_stores_each_finding_on_its_home(

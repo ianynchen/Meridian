@@ -915,16 +915,10 @@ class _EvidencePart(_ReviewPart):
 
 class _DecisionsPart(_ReviewPart):
     async def text(self) -> str | None:
-        runner = self._context.runner
-        doc_type = runner._declaration.document_type(self._context.view.document.doc_type)
-        return (
-            await runner._decisions_part(
-                self._context.review,
-                self._context.view.document.id,
-                self._context.view.document.stream,
-            )
-            if is_deciding(doc_type)
-            else None
+        runner, document = self._context.runner, self._context.view.document
+        deciding = is_deciding(runner._declaration.document_type(document.doc_type))
+        return await runner._decisions_part(
+            self._context.review, document.id, deciding and document.stream == "design"
         )
 
 
@@ -1018,11 +1012,11 @@ class _ReviewRuns:
         self._decisions = decisions
         self._settings = settings
 
-    async def _decisions_part(self, review: _Review, document_id: UUID, stream: str) -> str:
-        """The `review_decisions_part` of a deciding document's review prompt; only a design
-        has the lines of what the review cannot check (they are about a design). It sets the
-        decision texts of `review`."""
-        not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED) if stream == "design" else ""
+    async def _decisions_part(self, review: _Review, document_id: UUID, a_design: bool) -> str:
+        """The `review_decisions_part` of a review prompt; only a design that decides (a TDD
+        or a low-level TDD) has the lines of what the review cannot check. It sets the decision
+        texts of `review`."""
+        not_checked = "\n".join(f"- {line}" for line in NOT_CHECKED) if a_design else ""
         if self._sweep is None or self._decisions is None:
             return review_no_binnacle_part(not_checked)
         promoted = await self._decisions.for_document(document_id)

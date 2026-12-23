@@ -44,9 +44,12 @@ class DocumentScopes:
 
     async def of_latest(self, document_id: UUID) -> DocumentScope | None:
         """The scope for a run that works on the document as it is now: a TDD from the
-        placement of its latest revision (draft or not); a low-level TDD as `of`; any other
-        document None. None also when nothing resolves."""
+        placement of its latest revision (draft or not); a low-level TDD as `of`; a plan the
+        scope of its low-level TDD and an integration plan that of its TDD (its parent's
+        `of_latest`); any other document None. None also when nothing resolves."""
         doc = await self._reads.document(document_id)
+        if doc.doc_type in ("plan", "integration-plan") and doc.parent_id is not None:
+            return await self.of_latest(doc.parent_id)
         if doc.doc_type != "tdd":
             return await self.of(document_id)
         place = await self._reads.latest_placement(document_id)

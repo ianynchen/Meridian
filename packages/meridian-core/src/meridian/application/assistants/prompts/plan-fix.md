@@ -1,8 +1,8 @@
 ---
 description: The note of a plan-fix run. After a review of a plan, one run fixes the blocking findings of the review with the smallest change, as one suggestion that Meridian applies.
-version: 5
-updated: 2026-12-06
-hash: 4edb06432bf5
+version: 6
+updated: 2026-12-22
+hash: a5f8f36136bf
 ---
 Fix the blocking findings that the review raised on this plan. The parent document is the
 $parent_type of the $whole. You are the planner who wrote the plan. You cannot ask
@@ -32,8 +32,8 @@ $findings
    the opposite), change nothing for it, and say so in the `reason` with the item of the
    $parent_type that shows it. When each finding is wrong, return no suggestion. The owner
    then decides.
-4. When a finding needs a fact or a choice that the $parent_type does not have, do not
-   invent it. You cannot ask in a fix run. Raise a finding on the $parent_type with `parent_item`: the full id of its item,
+4. When a finding needs a fact or a choice that the $parent_type does not have, or when
+   an item of the $parent_type does not obey a decision in force, do not invent it. You cannot ask in a fix run. Raise a finding on the $parent_type with `parent_item`: the full id of its item,
    for example `$example`. Give `section` as for an item of this document.
 5. $fix_clarifications
 6. Raise no item on the plan, and close no item. The next review reads the plan again and

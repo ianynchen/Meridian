@@ -9,12 +9,16 @@ from test_decisions_waiting import World, awaiting_design, world  # noqa: F401 (
 from test_document_scopes import scopes, systems  # noqa: F401 (fixtures)
 from test_draft_runner import FakeEngine
 from test_extract_runner import prd as ratified_prd
-from test_low_level_state import C1, C2, Design, design, service  # noqa: F401 (fixtures)
-from test_review_decisions import review_prompt
+from test_low_level_state import C1, C2, C3, Design, design, service  # noqa: F401 (fixtures)
+from test_review_decisions import review_prompt, severities
+from test_review_runner import review
 from test_revise_runner import saved_prd, turn
+from test_work_queue_service import a_plan
 
+from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.render import quotable_texts
 from meridian.application.decisions.discard import Discarder
 from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.decisions.scopes import DocumentScopes
@@ -22,6 +26,7 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.placement.step import PlacementStep
 from meridian.application.systems.service import SystemsService
+from meridian.domain.authoring import StoredContent
 
 
 @pytest.fixture
@@ -150,13 +155,94 @@ async def test_a_revise_run_with_no_run_decisions_has_no_decisions_part(
     assert "Decisions in force" not in prompt
 
 
-async def test_the_part_is_left_out_for_a_type_that_does_not_decide(
-    world: World, runs: RunDecisions
-) -> None:
-    from meridian.application.assistants.decisions_part import decisions_in_force
+async def lines_of(world: World, placed: dict[str, UUID]) -> dict[str, str]:
+    return {k: decision_line((await world.store.get_many([i]))[0]) for k, i in placed.items()}
 
-    plan = load_declaration().document_type("plan")
-    assert await decisions_in_force(runs, plan, uuid4()) is None
+
+async def test_a_plan_gets_the_decisions_of_its_low_level_tdd(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    plan = (await service.start_child(world.design.low[C1], operator())).id
+    got = await runs.for_document(plan)
+    assert ids(got) == ids(await runs.for_document(world.design.low[C1]))
+    assert placed["api"] in ids(got) and placed["store"] not in ids(got)
+
+
+async def test_an_integration_plan_gets_the_decisions_of_its_tdd(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    store = world.meridian
+    for component in (C1, C2, C3):
+        await a_plan(service, store, world.design.low[component])
+    plan = (
+        await service.start_child(world.design.tdd, operator(), child_type="integration-plan")
+    ).id
+    assert ids(await runs.for_document(plan)) == ids(await runs.for_document(world.design.tdd))
+    assert placed["store"] in ids(await runs.for_document(plan))
+
+
+async def test_a_plan_run_gets_the_decisions_of_its_module_only(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    plan = (await service.start_child(world.design.low[C1], operator())).id
+    fake = FakeEngine([turn({"suggestions": [], "review_items": []})])
+    runner = DraftRunner(service, load_declaration(), fake, sweep=world.sweep, decisions=runs)
+    await runner.start_plan(plan)
+    await runner.wait_idle()
+    prompt = fake.sessions[0][3].prompts[0]
+    lines = await lines_of(world, placed)
+    assert lines["api"] in prompt and lines["store"] not in prompt
+    assert "The work must obey each decision." in prompt
+
+
+async def test_a_plan_review_gets_the_decisions_and_not_the_lines_of_a_design(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    plan = (await service.start_child(world.design.low[C1], operator())).id
+    prompt = await review_prompt(service, world.sweep, plan, runs)
+    lines = await lines_of(world, placed)
+    assert lines["api"] in prompt and lines["store"] not in prompt
+    assert "What this review cannot check" not in prompt
+
+
+async def test_a_plan_review_conflict_with_a_decision_blocks_the_low_level_tdd(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    low = world.design.low[C1]
+    plan = (await service.start_child(low, operator())).id
+    stored = StoredContent.model_validate((await world.meridian.latest_revision(low)).content)  # type: ignore[union-attr]
+    own = quotable_texts(load_declaration(), stored)[0]
+    (api,) = await world.store.get_many([placed["api"]])
+    found = {"kind": "finding", "rating": "blocking", "section": "work-orders", "item": None,
+             "note": "The design breaks the decision.", "class": "conflict",
+             "quote": own, "quote_other": api.outcome,
+             "parent_item": str(stored.structured["flows"][0]["id"])}  # fmt: skip
+    fake = FakeEngine([turn(review(new_items=[found]))])
+    runner = DraftRunner(service, load_declaration(), fake, sweep=world.sweep, decisions=runs)
+    chains = RunCoordinator(runner)
+    await service.request_review(plan, operator())
+    await chains.start_review(plan)
+    await chains.wait_idle()
+    assert [s for s, _ in await severities(service, low)] == ["blocking"]
+    assert (
+        "The low-level TDD has 1 open item from this document" in (await service.gate(plan)).reasons
+    )
+
+
+async def test_an_integration_plan_run_gets_the_decisions_of_its_tdd(
+    world: World, runs: RunDecisions, service: AuthoringService, placed: dict[str, UUID]
+) -> None:
+    for component in (C1, C2, C3):
+        await a_plan(service, world.meridian, world.design.low[component])
+    plan = (
+        await service.start_child(world.design.tdd, operator(), child_type="integration-plan")
+    ).id
+    fake = FakeEngine([turn({"suggestions": [], "review_items": []})])
+    runner = DraftRunner(service, load_declaration(), fake, sweep=world.sweep, decisions=runs)
+    await runner.start_plan(plan)
+    await runner.wait_idle()
+    lines = await lines_of(world, placed)
+    assert lines["shop"] in fake.sessions[0][3].prompts[0]
 
 
 async def test_an_extract_run_gets_the_not_pinned_decisions(

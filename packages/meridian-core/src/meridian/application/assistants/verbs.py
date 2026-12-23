@@ -373,9 +373,7 @@ class _ShortRuns:
             view = await self._service.document_view(run.document_id)
             doc = view.document
             prompt = prd_draft_prompt(doc.title, doc.brief_problem or "", doc.brief_proposal or "")
-            if part := await decisions_in_force(
-                self._run_decisions, self._declaration.document_type(doc.doc_type), doc.id
-            ):
+            if part := await decisions_in_force(self._run_decisions, doc.id):
                 prompt += "\n\n" + part
             # the research before the draft (research.md §4.7): the claims of revision 1
             if view.latest_revision is not None:
@@ -446,11 +444,7 @@ class _ShortRuns:
             stored = StoredContent.model_validate(view.latest_revision.content)
             markdown = render_markdown(self._declaration, view.document.title, stored)
             prompt = extract_prompt(markdown)
-            if part := await decisions_in_force(
-                self._run_decisions,
-                self._declaration.document_type(view.document.doc_type),
-                run.document_id,
-            ):
+            if part := await decisions_in_force(self._run_decisions, run.document_id):
                 prompt += "\n\n" + part
             return prompt, self._extract
 

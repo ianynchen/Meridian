@@ -325,7 +325,9 @@ class DraftRunner:
         self._research_checks = _ResearchChecks(
             service, declaration, engine, self._sessions, settings
         )
-        self._system_review_runs = _SystemReviewRuns(service, declaration, self._sessions, settings)
+        self._system_review_runs = _SystemReviewRuns(
+            service, declaration, self._sessions, settings, decisions
+        )
         # The work of each verb, under the names that the API, the tests and the evals call.
         self.run_review = self._review_runs.run_review
         self.run_revise = self._revise_runs.run_revise

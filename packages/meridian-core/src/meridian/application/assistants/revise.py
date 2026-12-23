@@ -372,7 +372,7 @@ class _ReviseRuns:
                 tail.append("\n\n" + sources.part(review=False))
             if self._systems_text is not None and has_placement(doc_type):
                 tail.append("\n\n" + systems_part(await self._systems_text()))
-            if part := await decisions_in_force(self._decisions, doc_type, run.document_id):
+            if part := await decisions_in_force(self._decisions, run.document_id):
                 tail.append("\n\n" + part)
             shared: list[str] = []
             if run.item_id is not None or ctx.phase not in ("", "rounds"):
