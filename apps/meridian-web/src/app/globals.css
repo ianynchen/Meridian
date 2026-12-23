@@ -1383,7 +1383,8 @@ p.cycle-row > a {
   font-weight: 400;
 }
 
-.queue-waves tbody tr:not(.wave) > th {
+/* Under a wave the titles go in by one step. */
+.queue-waves:has(.wave) tbody tr:not(.wave) > th {
   padding-left: 0.6rem;
 }
 
@@ -1530,7 +1531,7 @@ td.ticket > a {
     border-bottom: 1px solid var(--line);
   }
 
-  .queue-waves tbody tr:not(.wave) > th {
+  .queue-waves:has(.wave) tbody tr:not(.wave) > th {
     padding-left: 0;
   }
 
@@ -2659,6 +2660,13 @@ form.queue-box > :first-child {
   margin-top: 1rem;
 }
 
+/* Wide enough for the three acts on one line. */
+.wo-decisions > .wo-finding {
+  max-width: 40rem;
+  padding-bottom: 0.75rem;
+}
+
+.wo-page .lead + p,
 .wo-others {
   margin-top: 0.75rem;
 }

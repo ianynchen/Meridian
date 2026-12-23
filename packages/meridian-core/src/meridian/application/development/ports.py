@@ -258,7 +258,7 @@ class DevelopmentStore(Protocol):
 
     async def defer_finding(self, finding_id: UUID, deferral: NewDeferral, event: NewEvent) -> None:
         """One transaction: the finding is `deferred`, the deferral is stored, `event` is written
-        for `deferral.run_id`. A refusal of the deferral (a repository that is not there) leaves the
+        for `deferral.run_id`. A refusal of the deferral (a module that is not there) leaves the
         finding as it was."""
         ...
 
