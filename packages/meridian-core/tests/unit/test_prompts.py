@@ -596,6 +596,13 @@ def test_the_code_system_prompt_names_the_record_folder() -> None:
     assert "neither the brief nor the record" in code_system()
 
 
+def test_the_code_system_prompt_asks_for_the_text_of_the_rule_in_a_design_gap() -> None:
+    from meridian.application.assistants.prompts import code_system
+
+    gaps = " ".join(code_system().split("## Design gaps")[1].split("\n## ")[0].split())
+    assert "`question` names the decision by its id, gives the text of its rule" in gaps
+
+
 def test_the_red_proof_prompts_know_a_command_that_ran_no_test() -> None:
     from meridian.application.assistants.prompts import code_system, dispute_red_proof_prompt
 
