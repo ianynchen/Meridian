@@ -92,3 +92,34 @@ The names of the prompt files, the wiring in `app.py` and `serve.py`, the test l
 - A test for each run kind that the prompt has the lines.
 - Not checked by a test: how the new part changes what an authoring agent or a coding agent
   writes. That needs a trial run.
+
+## Addition: planning, the review's conflict rule, and the coder's stop (owner, 2026-12-22)
+
+The owner's point: a conflict with a decision must be found in design and planning first. The
+coding run is the safety net. Three gaps in the design above:
+
+1. **Planning reads nothing.** The table of runs left out the plan and the integration plan, by
+   mistake: the owner's option B is all runs.
+
+   | Run | Modules and systems |
+   |---|---|
+   | Write, fix and review of a plan | those of its low-level TDD |
+   | Write, fix and review of an integration plan; the review of all plans | those of its TDD |
+
+   The runs get the same parts as the other documents. When the plan is wrong, the finding is on
+   the plan. When the parent design itself does not obey the decision, the plan cannot correct it:
+   the finding goes on the item of the parent (`parent_item`), as for any fault of the design.
+   The review of all plans puts it on the item that must change, as its other findings.
+2. **A conflict with a promoted decision does not hold Ratify.** The prompt says "blocking", but
+   the quote rule of the review sets a `conflict` advisory unless both quotes are in the document
+   or its ancestors, and a decision is in neither. The texts of the decisions in the prompt become
+   valid for the second quote of a `conflict`, and only for that. The rating pass does not rate a
+   conflict that quotes a promoted decision: its rating is a rule, not a judgement (as
+   `goals-fit`).
+3. **The coding run stops.** When it cannot do what the work order asks and also obey a decision,
+   it commits the finished work and stops with `design_gap`, and the gap names the decision and
+   the reason. When it can do both, it does both and goes on. An owner's answer about a decision
+   (the part "Answers" of the brief) wins over the decision, so the run does not stop twice.
+
+Not here: a decision that is promoted after a document is ratified does not start a review of that
+document (MERIDIAN-243). The coding run finds it.

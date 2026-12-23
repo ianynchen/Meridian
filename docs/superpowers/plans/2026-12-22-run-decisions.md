@@ -110,3 +110,71 @@
 - [ ] **Step 5: Docs, CHANGELOG, versions** (Global Constraints), `uv lock`.
 - [ ] **Step 6: Run** `tests/unit`, `tests/integration`, the API suite, the CLI suite, mypy, ruff, lint-imports. Expected: all pass.
 - [ ] **Step 7: Commit** `feat(runs): the authoring prompts and the coding brief get the decisions in force (MERIDIAN-222)`.
+
+---
+
+## Addition (owner, 2026-12-22): Tasks 3 to 5
+
+Spec: the section "Addition" at the end of the design. The Global Constraints above apply. The code review run still does not change. Versions stay (0.19.0 / 0.11.1 / 0.9.12); extend the CHANGELOG entry of MERIDIAN-222, plus one entry under "Fixed" for Task 3.
+
+### Task 3: a conflict with a promoted decision holds Ratify
+
+**Files:**
+- Modify: `application/assistants/passes.py` (`_quote_rule`), `application/assistants/review.py` (`_Review`, `_decisions_part`, `_QuoteTask`), `prompts/review-decisions.md`, `prompts/review-system.md` (the paragraph on `quote_other`)
+- Test: `tests/integration/test_review_quotes.py` or `test_review_decisions.py`, `test_rating_pass.py`
+
+**Interfaces:**
+- `_quote_rule(items, texts, far, rules, false_claims=(), decisions: Sequence[str] = ())`: a text of `decisions` can hold only the second quote of a `conflict`; the first quote must be in the document (or, for a `parent_item` item, in the document or an ancestor). A decision never holds both quotes and never holds the quote of another class.
+- `_Review` keeps the texts of the promoted and of the provisional decisions that its prompt showed (outcome and scenario of each), set where the prompt part is built. The runner object keeps no state of a run.
+
+- [ ] **Step 1: Failing tests**, through a real review run with a fake engine:
+  - a blocking `conflict` with `quote` from the TDD and `quote_other` from a promoted decision's outcome is stored `blocking`, its note has no "(quote not found)", and the gate of the document has the reason "1 blocking item open";
+  - the same with the two quotes in the other order;
+  - a `conflict` with both quotes from a decision is stored `advisory`;
+  - a `missing` finding whose `quote` is only in a decision is stored `advisory`;
+  - a `conflict` that quotes a promoted decision is not given to the rating pass; one that quotes a provisional decision is.
+- [ ] **Step 2: Run; expect FAIL** (stored `advisory`).
+- [ ] **Step 3: Implement.** In `review-decisions.md` add: "In a finding of class `conflict` with a decision, `quote` is the exact words of the document and `quote_other` is the exact words of the decision." In `review-system.md`, "from this document or from the parent" becomes "from this document, from the parent, or from a decision that the prompt gives". Version and hash of both.
+- [ ] **Step 4: Run** the suites of the Global Constraints. **Step 5: Commit** `fix(review): a conflict with a promoted decision holds Ratify (MERIDIAN-222)`.
+
+### Task 4: planning reads the decisions
+
+**Files:**
+- Modify: `application/decisions/scopes.py` (`of_latest`), `application/assistants/decisions_part.py`, `revise.py`, `verbs.py`, `review.py` (`_DecisionsPart`), `system_review.py`, `runner.py` (wiring), `prompts/__init__.py` (`system_review_prompt`), `prompts/system-review.md`, `plan.md`, `plan-fix.md`, `plan-parent-items.md`, `integration-plan.md`; `docs/components/decisions-pages.md` §9 and `docs/components/plan.md`
+- Test: `tests/integration/test_run_decisions.py`, `test_system_review_runner.py`
+
+**Interfaces:**
+- `DocumentScopes.of_latest(document_id)`: a plan has the scope of its low-level TDD, an integration plan the scope of its TDD (the parent's `of_latest`). `of` does not change.
+- `decisions_in_force(decisions, document_id)`: the `doc_type` parameter and the `is_deciding` condition go. The review's `_DecisionsPart` loses the condition too. `is_deciding` stays for its other callers.
+- The lines "What this review cannot check" (`NOT_CHECKED`) stay for a TDD and a low-level TDD only.
+- `_SystemReviewRuns` gets `RunDecisions | None`; its prompt gets the promoted decisions of the TDD (`decision_line`), counted in the size rule. With no `RunDecisions` the prompt says that no decision store is configured.
+
+- [ ] **Step 1: Failing tests:**
+  - `for_document(<plan of C1>)` equals `for_document(<low-level TDD of C1>)` and has no decision of Store; `for_document(<integration plan>)` equals `for_document(<TDD>)`;
+  - the first prompt of a plan run, of a plan-fix run and of a plan review has the line of a decision of the module and not the line of another module's decision (this replaces `test_the_part_is_left_out_for_a_type_that_does_not_decide`);
+  - the first prompt of an integration plan run has the line of a decision of the system;
+  - a plan review's prompt has no "What this review cannot check";
+  - a plan review's `conflict` with `parent_item`, `quote` from the low-level TDD and `quote_other` from a promoted decision is stored `blocking` on the low-level TDD, and the plan's gate names it;
+  - the prompt of the review of all plans has the line of a decision of the system; with no `RunDecisions` it starts and says so.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement.** The prompt texts: where `plan.md`, `plan-parent-items.md` and `integration-plan.md` define a fault of the design, add "an item that does not obey a decision in force"; in `plan-fix.md` rule 4 add the same case; in `system-review.md` add the fourth kind "**An item that does not obey a decision in force.**", rated `blocking`, whose `note` names the decision id, and a section "The decisions in force" with `$decisions`. Version and hash of each.
+- [ ] **Step 4: Docs, suites, commit** `feat(runs): the planning runs read the decisions in force (MERIDIAN-222)`.
+
+### Task 5: the coding run stops when it cannot obey a decision
+
+**Files:**
+- Create: `prompts/decisions-code.md` (the rule of the brief)
+- Modify: `prompts/__init__.py`, `application/development/brief.py`, `prompts/code-system.md` ("Design gaps"), `docs/components/decisions-pages.md` §9
+- Test: the unit brief tests, `tests/integration/test_development_service.py`, `test_development_pr_review.py`
+
+**Interfaces:** the part "Decisions in force" of the brief ends with this rule, not with the sentence of the authoring prompts, and only when at least one decision applies:
+
+```
+The work must obey each decision. When you can do what the work order asks and obey each decision, do both and continue. When you cannot do both, do not choose: commit the finished work, then stop with the status `design_gap`. In the gap, give the id of the decision and why the work cannot obey it. When the part "Answers" has the owner's answer about a decision, follow the answer.
+```
+
+`code-system.md`, "Design gaps": add this case as a third point that stops the run. `decisions-apply.md` stays for the authoring prompts.
+
+- [ ] **Step 1: Failing tests:** the brief with a decision has the rule outside the fence; the brief with `[]` has "No promoted decision applies." and no `design_gap` rule in that part; a coding run whose report is `design_gap` with a decision id in `gap` stops, and the item on the low-level TDD has that id; the prompt of the review brief (`prbrief.py`) and of the dispute reviewer (`prfix.py`) have no "Decisions in force".
+- [ ] **Step 2: Run; expect FAIL** (the last two and the stop can pass at once: they pin behaviour that exists).
+- [ ] **Step 3: Implement. Step 4: Suites, commit** `feat(development): a coding run stops when it cannot obey a decision (MERIDIAN-222)`.
