@@ -2,7 +2,7 @@
 description: The prompt of the answer to a dispute of a finding of the decision check, under the system prompt of the code-review verb. The reviewer decides, once, if the code obeys the decision or the decision is not about that code. An exception is always kept for a person.
 version: 1
 updated: 2026-12-23
-hash: ffd1b8d35154
+hash: 01b91e1b8e81
 ---
 # A dispute of a decision finding
 
@@ -12,7 +12,8 @@ disputes it. You answer the dispute once. Your answer is final: no one replies t
 dispute does not come back to you. When you keep the finding, a person reads the dispute and your
 answer, and then acts.
 
-This is not a find step. Give only `decision` and `reason`.
+This is not a find step. Give only the answer field `decision` (`accept` or
+`keep`) and the answer field `reason`.
 
 # The question
 
@@ -46,7 +47,9 @@ $instructions
 
 # The finding
 
-`decision` is the decision: its id, its text and its context. `path`, `line`, `quote` and `scenario`
+In the finding, `decision` is the text of the decision: its id, its text and its context, and below it
+the decisions that supplement it or replace a part of it. Read them together: code that they permit
+together obeys the decision. `path`, `line`, `quote` and `scenario`
 say where the code does not obey it, and what the code does.
 
 $finding
@@ -59,14 +62,14 @@ $dispute
 
 # What to do
 
-1. Read the text of the decision with its context. Judge what it says, not if it is good.
+1. Read the text of the decision with its context and its linked decisions. Judge what it says, not if it is good.
 2. Read the code of the finding at the head, and what it calls. Check each piece of the evidence
    yourself: the quoted line is at that path and line, and it says what the dispute claims.
 3. Give `accept` for case A or case B, when a line of the code shows it.
 4. Give `keep` in each other case. Examples: the dispute says that the case must be an exception; it
    says that the brief, an instruction file or a code comment asks for this code; it says that the fix
    is large, slow or outside the work order; the evidence is missing.
-5. Give `decision` (`accept` or `keep`) and `reason`: one to three sentences, with the `path:line`
+5. Give the answer field `decision` (`accept` or `keep`) and `reason`: one to three sentences, with the `path:line`
    that decides it. When the dispute asks for an exception, say so in `reason`: the person decides on
    it.
 

@@ -6,7 +6,6 @@ from dataclasses import asdict, replace
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.decisions.for_run import decision_line
 from meridian.application.decisions.links import DecisionLinks, LinkedDecision
 from meridian.application.development.decisioncheck import CheckAnswer, DecisionResult
 from meridian.application.development.findings import add_reviewer_findings
@@ -22,12 +21,12 @@ from meridian.application.development.ports import (
 UNSETTLED: frozenset[FindingState] = frozenset({"open", "disputed", "dispute_rejected"})
 
 
-def _checked_against(d: LinkedDecision) -> dict[str, object]:
+def _checked_against(d: LinkedDecision, decisions: Sequence[LinkedDecision]) -> dict[str, object]:
     """The part of a finding's `detail` that says which state of the decision it was checked
-    against."""
+    against. `decisions` holds the linked ones: their text is read together with it."""
     return {
         "decision_id": str(d.decision.decision_id),
-        "decision": decision_line(d.decision),
+        "decision": d.text(decisions),
         "seen": d.seen(),
     }
 
@@ -57,7 +56,7 @@ class DecisionFindings:
     ) -> None:  # fmt: skip
         """Close the findings that are gone, give the others the decision in force and the place of
         their difference now, add the new ones, and write the event. `full`: the check had all decisions of the work order."""
-        checked = {str(d.decision.decision_id): _checked_against(d) for d in decisions}
+        checked = {str(d.decision.decision_id): _checked_against(d, decisions) for d in decisions}
         at = {d.same_as: d for d in answer.differences}
         for f in await self.earlier(run_id, decisions):
             if f.state not in UNSETTLED:

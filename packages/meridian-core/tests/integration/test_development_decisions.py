@@ -58,6 +58,7 @@ from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.links import DecisionLinks
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.development.ports import (
+    CAP,
     DevEventRow,
     DevRunRow,
     FindingRow,
@@ -219,6 +220,21 @@ async def test_a_miss_that_a_round_leaves_is_due_again(world: World) -> None:
     assert [IDS.findall(s.prompts[0]) for s in world.engine.of(W1)[1:]] == [[str(f.id)]] * 2
 
 
+async def test_a_miss_that_holds_up_to_the_cap_stays_open_on_the_pr(world: World) -> None:
+    rule = await world.decide("Retry 3 times")
+
+    def holds(ask: Ask) -> dict[str, list[dict[str, object]]]:
+        [fid] = IDS.findall(part_of(ask.prompt, "The earlier findings"))
+        return {str(rule): [difference(ask, fid)]}
+
+    world.script(lambda ask: {str(rule): [difference(ask)]}, *[holds] * CAP)
+    await world.drive()
+    run = await world.run()
+    assert (run.state, run.error, run.rounds_pre) == ("pr_open", None, 5)
+    assert [f.state for f in await world.findings()] == ["open"]
+    assert len(world.asks("check")) == 1 + CAP
+
+
 async def test_an_exception_is_kept_and_waits_for_the_person(world: World, host: Host) -> None:
     rule = await world.decide("Retry 3 times")
     world.script(
@@ -307,6 +323,37 @@ async def test_a_check_with_no_answer_fails_the_run_as_the_reviewer_does(world: 
     await dev.wait_idle()
     run = await world.run()
     assert (run.state, run.decisions_sha) == ("pr_open", run.head_sha)
+
+
+@pytest.mark.parametrize("fails", ["check", "review"])
+async def test_a_failure_of_one_session_of_the_first_review_closes_the_other(
+    world: World, fails: str
+) -> None:
+    await world.decide("Retry 3 times")
+    other_in, cancelled = asyncio.Event(), asyncio.Event()
+    never = asyncio.Event()  # held here: else the garbage collector ends the waiting session
+
+    async def one_fails(ask: Ask) -> EngineTurn | None:
+        if ask.kind == fails:
+            await other_in.wait()
+            return EngineTurn(False, None, "overloaded", {})
+        other_in.set()
+        try:
+            await never.wait()  # the failure of the other session cancels it
+        finally:
+            cancelled.set()
+        return None
+
+    world.engine.reviews[W1] = one_fails
+    await world.drive()
+    run = await world.run()
+    assert (run.state, run.error) == ("failed", "The reviewer gave no answer: overloaded")
+    assert cancelled.is_set()
+    sessions = [s for s in world.engine.reviewers if s.wo == W1]
+    assert sorted(s.kind for s in sessions) == ["check", "review"]
+    assert all(s.closed for s in sessions)
+    assert await world.findings() == [] and await world.events("decision_check") == []
+    assert not never.is_set()
 
 
 async def test_a_first_review_that_starts_again_does_not_get_the_decision_findings(

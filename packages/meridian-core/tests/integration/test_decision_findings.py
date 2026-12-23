@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 import pytest
+from binnacle_core import DeclaredPartialReplacement
 from test_decision_links import change, get, make
 from test_decisions_waiting import World, world  # noqa: F401 (fixture)
 from test_development_store import make_tdd, new_run
@@ -95,12 +96,28 @@ async def test_a_new_difference_is_a_finding(setup: Setup) -> None:
     )  # fmt: skip
     assert (row.path, row.line, row.quote) == ("store.py", 88, "    call()")
     assert (row.scenario, row.raised_sha, row.round) == ("stops at <path>/x", "h2", 1)
-    [rule] = await get(setup.world, setup.rule)
     assert row.detail == {
         "decision_id": str(setup.rule),
-        "decision": decision_line(rule),
+        "decision": f"- {setup.rule}: Retry 3 times (context: s)\n"
+        f"  - supplemented by {extra}: Not for imports (context: s)",
         "seen": [str(setup.rule), str(extra)],
     }
+
+
+async def test_a_finding_has_the_full_line_of_each_linked_decision(setup: Setup) -> None:
+    extra = await make(setup.world, "Not for local reads", supplements=[setup.rule])
+    part = await make(
+        setup.world,
+        "Wait 5 s",
+        partially_supersedes=[DeclaredPartialReplacement(target=setup.rule, part="the backoff")],
+    )
+    await setup.apply(answer(setup.rule, difference(setup.rule)), setup.rule, extra, part)
+    [row] = await setup.rows()
+    assert row.detail["decision"] == (
+        f"- {setup.rule}: Retry 3 times (context: s)\n"
+        f"  - supplemented by {extra}: Not for local reads (context: s)\n"
+        f"  - replaced in part by {part}: Wait 5 s (context: s); the part: the backoff"
+    )
 
 
 async def test_the_event_holds_the_results(setup: Setup) -> None:

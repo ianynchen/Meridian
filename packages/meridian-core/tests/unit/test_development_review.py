@@ -316,6 +316,8 @@ def test_both_fix_prompts_give_the_rule_of_a_decision_and_the_known_exceptions()
         said = " ".join(text.split())
         assert "A `decision` finding" in said and "do not decide it" in said
         assert "`refused`" in said and "may not dispute it" in said
+        assert 'part "Answers"' in said and "do not undo it" in said and "quote the answer" in said
+        assert "read them together" in said
         assert "- a.py:1, decision d1: no retry (reason: once)" in text and "None." not in text
     for text in prompts(""):
         assert "# The known exceptions" in text and "\nNone.\n" in text
@@ -462,6 +464,8 @@ async def test_the_dispute_of_a_decision_has_the_brief_and_the_text_of_the_decis
         "THE BRIEF", "BASE RULES", "THE FINDING", "THE DECISION", "THE DISPUTE", "- repo@abc123",
     ):  # fmt: skip
         assert part in prompt
+    assert "Give only the answer field `decision`" in " ".join(prompt.split())
+    assert "Read them together" in prompt
 
 
 @pytest.mark.parametrize("source", ["reviewer", "reviewer:data"])

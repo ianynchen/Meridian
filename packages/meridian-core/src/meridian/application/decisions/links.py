@@ -23,12 +23,18 @@ class LinkedDecision:
         """Its id, then the sorted ids of its links: a new link changes it."""
         return [str(self.decision.decision_id), *sorted(str(i) for i in self.links())]
 
-    def text(self) -> str:
+    def text(self, known: Sequence["LinkedDecision"] = ()) -> str:
+        """Its line, then one line for each link: the full line of a decision of `known`, else its
+        id (the reader has the list)."""
+        lines = {d.decision.decision_id: decision_line(d.decision)[2:] for d in known}
         return "\n".join(
             [
                 decision_line(self.decision),
-                *(f"  - supplemented by {i}" for i in self.supplemented_by),
-                *(f"  - replaced in part by {i}: {part}" for i, part in self.replaced_in_part_by),
+                *(f"  - supplemented by {lines.get(i, i)}" for i in self.supplemented_by),
+                *(
+                    f"  - replaced in part by {lines.get(i, i)}; the part: {part}"
+                    for i, part in self.replaced_in_part_by
+                ),
             ]
         )
 
