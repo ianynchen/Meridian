@@ -49,6 +49,7 @@ must still choose; a new decision has no promotion step.
   run that fixes the document does not have the rule in its list, and today a finding names the
   decision only by its id. So the prompts of plan work ask for the id and the text of the rule in the
   finding.
+  The design gap of a coding run goes to the low-level TDD in the same way, so it also gives both.
 
 Example: "Use SRP and ensure loose coupling" for design. The TDD run and the plan run read it. The
 coding run does not: it gets the result of the rule through the plan.
