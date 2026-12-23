@@ -144,6 +144,10 @@ and then the conflict is found only in the coding run.
 - A decision for design only that replaces a part of a decision for both: a coding run reads the old
   decision whole, with no mark. This follows the rule of MERIDIAN-223 that only the decisions of the
   list count.
+- A supplement and its base can have different readers. A code check that reads only the base gives the
+  code no exception from a supplement for design only; a coding run that reads only the supplement gets
+  a text that says only what is new. The form starts with the readers of the old decision, and
+  "Relations" shows the readers of both.
 
 ## Left to the builder
 
