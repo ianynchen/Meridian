@@ -423,6 +423,31 @@ async def test_after_start_again_the_same_head_is_not_checked_again(world: World
     assert [f.state for f in await world.findings()] == ["open"]
 
 
+async def test_after_start_again_no_round_is_for_a_discarded_decision(world: World) -> None:
+    rule = await world.decide("Retry 3 times")
+    world.script(lambda ask: {str(rule): [difference(ask)]})
+
+    async def only_once(t: Turn) -> EngineTurn:
+        if t.session.schema is SCHEMA and len(world.engine.of(W1)) > 1:
+            return answer(t.proof)  # Start again: nothing more to commit
+        return await no_fix(t)
+
+    world.engine.scripts[W1] = only_once
+    dev = await world.drive()
+    before = await world.run()
+    assert (before.state, before.rounds_pre) == ("failed", 1)
+    sessions = len(world.engine.of(W1))
+    await Discarder(world.binnacle).discard(rule, "Not a decision.", operator())
+    await dev.start_again(before.id, operator())
+    await dev.wait_idle()
+    run = await world.run()
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    [f] = await world.findings()
+    assert (f.state, f.closed_sha) == ("fixed", run.head_sha)
+    assert len(world.engine.of(W1)) == sessions + 1  # the coding session, no fix session
+    assert len(world.asks("check")) == 1
+
+
 async def test_the_check_after_a_round_reads_the_linked_decisions(world: World) -> None:
     rule = await world.decide("Retry 3 times")
     more = await world.decide("The cap of a retry is 5 s", supplements=[rule])

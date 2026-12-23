@@ -13,6 +13,8 @@ import pytest
 from test_development_store import make_tdd, new_run
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.development.coding import Job
+from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.ports import (
     CiJob,
     CiRun,
@@ -134,9 +136,10 @@ class World:
 
     def watch(self, run: DevRunRow) -> PrWatch:
         end = PrEnd(self.store, self.ws, None, run, None)  # type: ignore[arg-type]  # no ticket
+        changes = DecisionChanges(Job(None, None, self.ws, {}))  # type: ignore[arg-type]
         return PrWatch(
             self.store, self.host, self.ws, run, self.repo,  # type: ignore[arg-type]
-            proof=["SC-1"], link=LINK, end=end,
+            proof=["SC-1"], link=LINK, end=end, changes=changes,
         )  # fmt: skip
 
     async def poll(self, *, settle: bool = False) -> DevRunRow:

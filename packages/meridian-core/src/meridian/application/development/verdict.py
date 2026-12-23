@@ -5,7 +5,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from meridian.application.development.ports import CiRun, FindingRow, Verdict
+from meridian.application.development.ports import DECISION, CiRun, FindingRow, Verdict
 
 OWN_STATUS = "meridian/review"
 MARK = "<!-- meridian-verdict -->"
@@ -45,6 +45,10 @@ def _findings_text(n: int) -> str:
     if n == 1:
         return "1 Important finding is not closed"
     return f"{n} Important findings are not closed"
+
+
+def _decisions_text(n: int) -> str:
+    return f"The change does not obey {n} decision{'' if n == 1 else 's'}"
 
 
 def counted(f: FindingRow) -> bool:
@@ -88,6 +92,9 @@ def decide(
         for f in (f for f in rest if f.source == "gate:check"):
             add("ci", f"The check command failed: {f.scenario.split('\n', 1)[0].rstrip(':')}")
         rest = [f for f in rest if f.source != "gate:check"]
+    if missed := {f.detail["decision_id"] for f in rest if f.source == DECISION}:
+        add("decisions", _decisions_text(len(missed)))
+        rest = [f for f in rest if f.source != DECISION]
     if rest:
         add("findings", _findings_text(len(rest)))
     for scenario in proof:

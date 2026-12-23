@@ -53,6 +53,7 @@ from meridian.application.development.coding import (
     skips_check,
     work_orders,
 )
+from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.loop import LoopOutcome, ReviewLoop
 from meridian.application.development.ports import (
     ACTIVE,
@@ -71,9 +72,11 @@ from meridian.application.development.ports import (
     Severity,
 )
 from meridian.application.development.prbrief import PrBrief, history, history_text
+from meridian.application.development.prdecisions import PrDecisions
 from meridian.application.development.prend import PrEnd
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.prreview import PrReview
+from meridian.application.development.prstep import PrStep
 from meridian.application.development.publish import FOR_OWNER
 from meridian.application.development.readiness import (
     NOT_SET_UP,
@@ -981,8 +984,9 @@ class DevelopmentService:
         link = await self._link(run)
         end = self._end_of(run, read, job)
         await PrWatch(
-            self._store, host, job.workspaces, run, repo, proof=proof, link=link, end=end
-        ).poll(settle=settle)
+            self._store, host, job.workspaces, run, repo, proof=proof, link=link, end=end,
+            changes=DecisionChanges(job),
+        ).poll(settle=settle)  # fmt: skip
 
     def _end_of(self, run: DevRunRow, read: QueueRead | None, job: Job) -> PrEnd:
         ticket = None if read is None else _ticket(read, run)
@@ -1149,18 +1153,17 @@ class DevelopmentService:
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
         """By the state that `take_waiting` gave: `review` goes through the review loop,
-        `fixing` with a PR through one fix round, `pr_review` through the PR review, `pr_brief` through the review brief, `coding`
-        through the coding session. Each end frees the slot."""
+        `fixing` with a PR through one fix round, `pr_review`, `pr_decisions` and
+        `pr_brief` through their step on the open PR, `coding` through the coding session. Each
+        end frees the slot."""
         try:
             if run.state == "fixing" and run.pr_number is not None:
                 await self._fix(run, job)
             elif run.state == "review":
                 if (end := await self._review(run, job)) is not None:
                     await _whole(self._close(run, job, end))
-            elif run.state == "pr_review":
-                await self._review_pr(run, job)
-            elif run.state == "pr_brief":
-                await self._brief_pr(run, job)
+            elif run.state in ("pr_review", "pr_decisions", "pr_brief"):
+                await self._pr_step(run, job)
             elif (outcome := await self._code(run, job)) is not None:
                 await _whole(self._settle(run, job, outcome))
         finally:
@@ -1210,31 +1213,25 @@ class DevelopmentService:
         """Not read from the findings: a note that the owner adds meanwhile is for the next round."""
         return (loop := self._fixes.get(run.id)) is not None and loop.gate_only
 
-    async def _review_pr(self, run: DevRunRow, job: Job) -> None:
-        """The PR review; each of its ends, also a failure, puts the run back in `pr_open`."""
+    async def _pr_step(self, run: DevRunRow, job: Job) -> None:
+        """The step of the run's state on its open PR; each of its ends, also a failure, puts the
+        run back in `pr_open`."""
 
         async def repo() -> RepoRow:
             return _repo_of(await self._tickets.read(run.tdd_id), run)
 
-        review = PrReview(
-            self._store, self._documents, self._declaration, run, repo, job, self._host_of
-        )
+        given = (self._store, self._documents, self._declaration, run, repo, job)
+        step: PrStep
+        if run.state == "pr_review":
+            step = PrReview(*given, self._host_of)
+        else:
+            step = PrDecisions(*given) if run.state == "pr_decisions" else PrBrief(*given)
         try:
-            await review.drive()
+            await step.drive()
         except RunGone:
-            logger.warning("PR review run %s changed state: it ends here", run.id)
-
-    async def _brief_pr(self, run: DevRunRow, job: Job) -> None:
-        """The review brief; each of its ends, also a failure, puts the run back in `pr_open`."""
-
-        async def repo() -> RepoRow:
-            return _repo_of(await self._tickets.read(run.tdd_id), run)
-
-        brief = PrBrief(self._store, self._documents, self._declaration, run, repo, job)
-        try:
-            await brief.drive()
-        except RunGone:
-            logger.warning("PR brief run %s changed state: it ends here", run.id)
+            logger.warning(
+                "the %s of run %s: the run changed state: it ends here", step.LOG, run.id
+            )
 
     async def _link(self, run: DevRunRow) -> str:
         """The Plans page of the run's project: the root document above its TDD."""

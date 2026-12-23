@@ -745,6 +745,15 @@ The parts of a run. Each part has one input and one output:
    head; `dev_run.decisions_sha` is its head. After a fix round that answered `fixed` for a finding of
    source `decision`, only the decisions of those findings, and those that links join to them, are
    checked. With no decision no session starts.
+   After the PR, the same step runs at three places. The PR review runs the full check with its lenses
+   when its head is not `decisions_sha`. A fix round checks the decision findings that it answered
+   `fixed`, on the whole change. `prdecisions.py` (`PrDecisions`, run state `pr_decisions`) checks the
+   unsettled decision findings after a decision changed. `decisionchanges.py` (`DecisionChanges`, no
+   agent and no write) finds the changes: each poll, before the verdict, compares the state of each
+   decision now with `detail.seen` and `detail.tried` of its finding. A decision that is discarded, or
+   that does not apply to the work order now: the finding is `fixed` with no session (also at "Start
+   again", before the first fix round). Another change: `ask_decision_check` stores `detail.tried` and
+   sets `check_asked`, so a check that failed does not start again for the same state.
    **The commands of a reviewer** (MERIDIAN-170). `sandbox.py` runs one command in the clone under `srt`:
    `shell` is the one way for the gate, the red proof and a reviewer. It waits for the command, not for
    its output (files in place of pipes), then kills the process group: a background child holds neither a
@@ -788,7 +797,7 @@ The parts of a run. Each part has one input and one output:
    order: the PR's state (a merged or closed PR goes to the end step, see 10), a
    head pushed from outside (recorded and followed in the clone), the merge of the base when
    the PR is `behind` or `dirty` (pushed, never forced; a conflict is a finding), CI (a finding
-   for each failed job, with its log tail), then the verdict. A PR that cannot merge does not wait
+   for each failed job, with its log tail), the decisions that changed (see 6), then the verdict. A PR that cannot merge does not wait
    for CI: GitHub runs no `pull_request` workflow during a conflict (MERIDIAN-182). The verdict
    goes to GitHub first (the status `meridian/review` and one comment that Meridian edits), then to the run in one
    transaction; nothing is written when it did not change. The service's poll runs one
@@ -809,7 +818,7 @@ The parts of a run. Each part has one input and one output:
    rounds after the PR (`rounds_post`). Migration 0042 adds `rounds_post` and `tier_pr` to
    `dev_run`. `take_waiting` takes, in this order, a due `pr_open` run (verdict `has_issues`
    on its head, an open Important finding of stage `pr`, under the cap or `asked`,
-   see 10), then `coded`, then `waiting` (MERIDIAN-174 puts the PR review first; see 9); a no-CI head with no gate gets a gate-only pass. The functions that the loop
+   see 10), then `coded`, then `waiting` (the PR review and the decision check come first; see 9); a no-CI head with no gate gets a gate-only pass. The functions that the loop
    before the PR and this loop share are in `findings.py`: `sync_findings`,
    `record_answers`, `weakened_findings`, `check_quotes`, `lines_at`, `merge_same` and
    `add_reviewer_findings`. The set-up of a reviewer and of the decision check (`make_judge`) is in `reviewers.py`. At a restart a `fixing` run with a PR goes
@@ -819,11 +828,12 @@ The parts of a run. Each part has one input and one output:
    time under one slot, code checks each finding (path, line, quote; `outside_hunks`), one
    verifier session keeps or drops each finding and groups duplicates (`apply_verify` drops a proven one
    only with a `proof_wrong`, and the kept one of a group takes the proof of another), and the findings are
-   stored with the source `reviewer:<lens>`, the stage `pr` and the verifier's severity. Any
-   failure of a lens or of the verifier stores nothing and writes a `failed` event
+   stored with the source `reviewer:<lens>`, the stage `pr` and the verifier's severity. The check
+   against the decisions stores its own findings, and the verifier does not judge them. Any
+   failure of a lens, of that check or of the verifier stores no lens finding and writes a `failed` event
    (`{"pr_review": true, "reason": ...}`) on the head. `take_waiting` takes, in this order: a
    `pr_open` run with `pr_review_sha IS NULL` and no failed review on its head (`pr_review`),
-   a due fix round or gate-only pass (`fixing`), `coded` (`review`), `waiting` (`coding`). A
+   one with `check_asked` (`pr_decisions`), a due fix round or gate-only pass (`fixing`), `coded` (`review`), `waiting` (`coding`). A
    restart moves a `pr_review` run to `pr_open`. `decide` takes `reviewed` and `review_failed`:
    the review rules come before the CI wait, so a run that is not reviewed is `checking` with
    the reason "The PR review has not run yet", and a failed review is the first reason (a
@@ -850,7 +860,8 @@ The parts of a run. Each part has one input and one output:
     - **The buttons** (`actions.py`, pure code). `actions(run, fix_due, has_ci)` says which of
       "Merge", "Add a note", "Close the PR" and the retry button are on, and why one is off. The page
       shows its answer and the presses refuse with it, so the rule has one copy. The owner can overrule
-      the verdict reasons of the kinds `findings`, `tests` and `review`, never `ci` or `mergeable`. In a
+      the verdict reasons of the kinds `findings`, `tests` and `review`, never `ci`, `mergeable` or
+      `decisions` (the unsettled decision findings, which are not in `findings`). In a
       repo with no CI, a counted `gate:check` finding is a `ci` reason (`decide`).
     - **The presses** (`service.py`). `merge` runs one full poll of the PR, refuses a head that is not
       the one of the page, calls `PUT …/merge` with that `sha` and `squash`, then writes the `merge`

@@ -31,6 +31,11 @@ def _checked_against(d: LinkedDecision, decisions: Sequence[LinkedDecision]) -> 
     }
 
 
+def unsettled(f: FindingRow) -> bool:
+    """A decision finding that a check can still change."""
+    return f.source == DECISION and f.state in UNSETTLED
+
+
 class DecisionFindings:
     def __init__(
         self, store: DevelopmentStore, links: DecisionLinks, clean: Callable[[str], str]
@@ -53,16 +58,20 @@ class DecisionFindings:
     async def apply(
         self, run_id: UUID, answer: CheckAnswer, decisions: Sequence[LinkedDecision], *, head: str,
         round: int, stage: Literal["pre_pr", "pr"], actor: str, full: bool,
+        closing: list[UUID] | None = None,
     ) -> None:  # fmt: skip
         """Close the findings that are gone, give the others the decision in force and the place of
-        their difference now, add the new ones, and write the event. `full`: the check had all decisions of the work order."""
+        their difference now, add the new ones, and write the event. `full`: the check had all decisions of the work
+        order. With `closing`, the ids to close go there and the caller closes them."""
         checked = {str(d.decision.decision_id): _checked_against(d, decisions) for d in decisions}
         at = {d.same_as: d for d in answer.differences}
         for f in await self.earlier(run_id, decisions):
             if f.state not in UNSETTLED:
                 continue
             verdict = answer.earlier.get(f.id)
-            if verdict == "gone":
+            if verdict == "gone" and closing is not None:
+                closing.append(f.id)
+            elif verdict == "gone":
                 await self._store.set_finding(f.id, "fixed", closed_sha=head)
             elif verdict == "holds":
                 now = checked[str(f.detail["decision_id"])]

@@ -1,7 +1,7 @@
-"""The PR review (MERIDIAN-174, "One review"): the lenses at the same time, the code check of
-their findings, the verifier, and the store. Its parts with no side effects come first: which
-lenses run, where the diff changed, what the verifier's result does to the findings, the PR text
-for a prompt. Each end, also a failure, puts the run back in `pr_open`."""
+"""The PR review (MERIDIAN-174, "One review"): the lenses and the check against the decisions at
+the same time, the code check of the lens findings, the verifier, and the store. Its parts with no
+side effects come first: which lenses run, where the diff changed, what the verifier's result does
+to the findings, the PR text for a prompt. Each end, also a failure, puts the run back in `pr_open`."""
 
 import asyncio
 import json
@@ -13,6 +13,7 @@ from dataclasses import replace
 from typing import get_args
 
 from meridian.application.development.coding import CodingRun, Job, first_line
+from meridian.application.development.decisionstep import DecisionStep
 from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
@@ -284,9 +285,21 @@ class PrReview(PrStep):
             except ReviewFailed as error:
                 raise Stop(f"The {name} lens gave no answer: {first_line(error)}") from error
 
+        async def decisions() -> None:
+            """The check stores its own findings: the verifier does not judge them."""
+            step = DecisionStep(
+                self._store, self._job, run, repo, brief=brief.text, instructions=instructions
+            )
+            try:
+                await step.full(package, head, round=0, stage="pr")
+            except ReviewFailed as error:
+                raise Stop(f"The decision check gave no answer: {first_line(error)}") from error
+
         try:
-            async with asyncio.TaskGroup() as group:  # a failure cancels the other lenses
+            async with asyncio.TaskGroup() as group:  # a failure cancels the others
                 tasks = [group.create_task(lens(n)) for n in names]
+                if run.decisions_sha != head:  # else the loop before the PR checked this head
+                    group.create_task(decisions())
         except ExceptionGroup as failed:
             raise failed.exceptions[0] from None
         reviews = [t.result() for t in tasks]
@@ -329,4 +342,5 @@ class PrReview(PrStep):
             "dropped_by_verifier": len(verified), "duplicates": len(dups),
             **{s: severities[s] for s in get_args(Severity)},
         }  # fmt: skip
-        await self._end(NewEvent("meridian", "review", head, detail), pr_review_sha=head)
+        event = NewEvent("meridian", "review", head, detail)
+        await self._end(event, pr_review_sha=head, decisions_sha=head)

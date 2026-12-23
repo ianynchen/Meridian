@@ -82,7 +82,7 @@ def reviewed_prs(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
     async def reviewed(self: MeridianStore, run_id: UUID, expect: Any, state: Any,
                        event: Any, **fields: object) -> bool:  # fmt: skip
         if state == "pr_open" and not unreviewed and expect not in (
-            "pr_open", "pr_review", "pr_brief",
+            "pr_open", "pr_review", "pr_brief", "pr_decisions",
         ):  # fmt: skip
             fields.setdefault("pr_review_sha", "reviewed")
         if "verdict_sha" in fields and not unbriefed:

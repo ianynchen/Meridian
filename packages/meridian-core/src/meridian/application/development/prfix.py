@@ -21,6 +21,7 @@ from meridian.application.development.coding import (
     first_line,
     hide_of,
 )
+from meridian.application.development.decisionstep import DecisionStep
 from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
@@ -34,6 +35,7 @@ from meridian.application.development.findings import (
 from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
     CAP,
+    DECISION,
     RED_PROOF,
     DevelopmentDocuments,
     DevelopmentStore,
@@ -183,7 +185,8 @@ class PrFixLoop:
             await self._gate(run, brief, head, fork)
         if head != self._pr_head:
             report = _MERGED if coder.report is None else json.dumps(coder.report, indent=2)
-            await self._checks(run, brief, fork, head, report, merged=merged)
+            decided = [f for f in due if f.source == DECISION and f.id in (fixed or ())]
+            await self._checks(run, brief, fork, head, report, decided, merged=merged)
         # nothing pushed: the head waits for the poll's verdict before a slot takes it again
         fields = {"head_sha": self._pr_head, "verdict_sha": None}
         if fixed is not None and not fixed:
@@ -247,13 +250,15 @@ class PrFixLoop:
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
 
     async def _checks(
-        self, run: DevRunRow, brief: Brief, fork: str, head: str, report: str, *, merged: bool
-    ) -> None:
+        self, run: DevRunRow, brief: Brief, fork: str, head: str, report: str,
+        decided: list[FindingRow], *, merged: bool,
+    ) -> None:  # fmt: skip
         """The weakened checks of the run's own change (`fork..head`) that the PR head did not
         hold (the owner's commits on the branch are not the agent's): an open one still in it
         stays, one undone is fixed. The scoped re-review of the reviewers' open findings and the
         owner's open notes, on the round's commits, or on the run's own change when the round holds
-        a base merge (the base's diff is not the agent's work)."""
+        a base merge (the base's diff is not the agent's work). The check of `decided`, the
+        decision findings that the round answered `fixed`, on the run's own change."""
         already = {k for k, _ in keyed(await weakened_findings(self._ws, run, fork, self._pr_head))}
         rows = await self._store.findings(run.id)
         opened = [f for f in rows if f.source == "weakened-check" and f.state == "open"]
@@ -271,10 +276,10 @@ class PrFixLoop:
             if (f.source.startswith("reviewer") or f.source == "owner")
             and f.stage == "pr" and f.state == "open" and f.severity != "pre_existing"
         ]  # fmt: skip
+        instructions = await self._ws.instructions(run)
         reviewer, actor = make_reviewer(
-            self._job, self._repo, run, head, brief=brief.text,
-            instructions=await self._ws.instructions(run),
-        )  # fmt: skip
+            self._job, self._repo, run, head, brief=brief.text, instructions=instructions
+        )
         since = fork if merged else self._pr_head
         package = await self._ws.package(run, since, head, limit=self._prompt_chars)
         result = await reviewer.re_review(todo, package, report)
@@ -291,6 +296,15 @@ class PrFixLoop:
             "dropped": len(dropped),
         }  # fmt: skip
         await self._store.add_event(run.id, NewEvent("meridian", "review", head, detail))
+        if decided:
+            step = DecisionStep(
+                self._store, self._job, run, self._repo, brief=brief.text,
+                instructions=instructions,
+            )  # fmt: skip
+            whole = await self._ws.package(run, fork, head, limit=self._prompt_chars)
+            await step.of_findings(
+                decided, whole, head, round=self._n, stage="pr", closing=self._closing
+            )
 
     async def _end(self, event: NewEvent | None, **fields: object) -> None:
         if not await self._store.change_run(self._run.id, "fixing", "pr_open", event, **fields):

@@ -26,6 +26,7 @@ from meridian.application.development.coding import (
     first_line,
     hide_of,
 )
+from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.decisionstep import DecisionStep
 from meridian.application.development.findings import (
     KNOWN,
@@ -158,11 +159,14 @@ class ReviewLoop:
         )  # fmt: skip
         self._brief = await coder.read_brief(decisions=False)
         self._instructions = await self._ws.instructions(self._run)
-        # after Start again: an open gate finding waits for the gate, which checks it first
-        self._waiting = {
-            f.id for f in await self._store.findings(self._run.id)
-            if f.state == "open" and f.source.startswith("gate:")
-        }  # fmt: skip
+        # after Start again: an open gate finding waits for the gate, which checks it first; no
+        # round is for a finding whose decision is gone
+        left = await self._store.findings(self._run.id)
+        self._waiting = {f.id for f in left if f.state == "open" and f.source.startswith("gate:")}
+        if gone := (await DecisionChanges(self._job).of(self._run, left)).gone:
+            head = await self._ws.head(self._run)
+            for finding_id in gone:
+                await self._store.set_finding(finding_id, "fixed", closed_sha=head)
         await self._review()
         while True:
             await self._fix_rounds()

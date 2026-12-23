@@ -10,11 +10,12 @@ REASON_CHARS = 1000
 MOVED = "The PR changed after you opened this page. Read it again."
 ISSUES = "The PR has issues now. Read the page again."
 NO_RETRY = "The PR has no conflict and no red check."
-#: The kinds of a verdict's reasons that the owner can overrule; never `ci`, never `mergeable`.
+#: The kinds of a verdict's reasons that the owner can overrule; never `ci`, `mergeable`
+#: or `decisions` (a decision finding is closed in one of its own ways).
 _OVERRULABLE = frozenset({"findings", "tests", "review"})
 #: For each cause that stops a merge: the reason while a round for it is due, the reason when no
-#: round is due, the label of the button that asks for one.
-_BLOCKED = {
+#: round is due, the label of the button that asks for one (None: no such button).
+_BLOCKED: dict[str, tuple[str, str, str | None]] = {
     "conflict": (
         "The agent resolves the conflict first.",
         "The agent did not resolve the conflict. Resolve it first.",
@@ -29,6 +30,11 @@ _BLOCKED = {
         "The agent fixes the checks first.",
         "The agent did not fix the checks. Fix them first.",
         "Fix the checks",
+    ),
+    "decisions": (
+        "The agent fixes the code for a decision first.",
+        "The change does not obey a decision. Close it first.",
+        None,
     ),
 }
 
@@ -66,7 +72,12 @@ def actions(run: DevRunRow, *, fix_due: bool, has_ci: bool | None) -> Actions:
     blocks = {r["kind"] for r in run.verdict_reasons} - _OVERRULABLE
     if not blocks:
         return Actions(on, on, on, None)
-    cause = "conflict" if "mergeable" in blocks else "checks" if has_ci is False else "ci"
+    if "mergeable" in blocks:
+        cause = "conflict"
+    elif "ci" in blocks:
+        cause = "checks" if has_ci is False else "ci"
+    else:
+        cause = "decisions"
     first, left_over, label = _BLOCKED[cause]
     if fix_due:
         return Actions(Button(False, first), on, on, None)

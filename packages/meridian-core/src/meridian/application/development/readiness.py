@@ -202,6 +202,8 @@ def tag(
         return Tag("work", "gate", "the checks and the scans")
     if state == "pr_review":
         return Tag("work", "PR review", run.tier_now)
+    if state == "pr_decisions":
+        return Tag("work", "Checking the decisions", run.tier_now)
     if state == "pr_brief":
         return Tag("work", "Writing the review brief", run.tier_now)
     if state == "pr_open":

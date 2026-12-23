@@ -17,7 +17,7 @@ def run(name="test", status="completed", conclusion="success"):
     return CiRun(1, name, status, conclusion, "u")
 
 
-def finding(severity="important", state="open", source="ci", scenario="s"):
+def finding(severity="important", state="open", source="ci", scenario="s", **detail):
     return FindingRow(
         uuid4(),
         uuid4(),
@@ -30,7 +30,7 @@ def finding(severity="important", state="open", source="ci", scenario="s"):
         None,
         scenario,
         "w",
-        {},
+        detail,
         state,
         None,
         None,
@@ -117,6 +117,24 @@ def test_decide_reasons():
     ]
     every = go(ci=Ci("red", ("a",)), findings=[finding()], tests=[], mergeable=False)
     assert [r["kind"] for r in every.reasons] == ["ci", "findings", "tests", "mergeable"]
+
+
+def test_decision_findings_have_their_own_reason():
+    def missed(decision, state="open"):
+        return finding(state=state, source="decision", decision_id=decision)
+
+    one = go(findings=[missed("d1"), missed("d1", "disputed")])  # one decision, two places
+    text = "The change does not obey 1 decision"
+    assert one == Decision("has_issues", [{"kind": "decisions", "text": text}])
+    assert status_of(one) == ("failure", text)
+    both = go(findings=[missed("d1"), missed("d2", "dispute_rejected"), finding(source="owner")])
+    assert both.reasons == [
+        {"kind": "decisions", "text": "The change does not obey 2 decisions"},
+        {"kind": "findings", "text": "1 Important finding is not closed"},
+    ]
+    assert f"- {text}\n" in comment_of(one, sha="abcdef1234", findings=[], link="L")
+    for settled in ("fixed", "deferred", "dispute_accepted"):
+        assert go(findings=[missed("d1", settled)]).value == "passes"
 
 
 def test_a_failed_check_of_a_repo_with_no_ci_is_a_ci_reason():

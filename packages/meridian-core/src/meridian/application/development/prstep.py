@@ -1,4 +1,4 @@
-"""What the PR steps on a waiting head share (`PrReview`, `PrBrief`): one contract for their
+"""What the PR steps on a waiting head share (`PrReview`, `PrDecisions`, `PrBrief`): one contract for their
 ends. Each end, also a failure, puts the run back in `pr_open`; `RunGone` (another serve changed
 the run) writes nothing."""
 
@@ -86,7 +86,7 @@ class PrStep:
         except Exception:
             logger.exception("the %s of run %s: the end cannot be written", self.LOG, self._run.id)
 
-    async def _end(self, event: NewEvent, **fields: object) -> None:
+    async def _end(self, event: NewEvent | None, **fields: object) -> None:
         if not await self._store.change_run(self._run.id, self.STATE, "pr_open", event, **fields):
             logger.warning(
                 "the %s of run %s: the run is not %s at its end", self.LOG, self._run.id, self.STATE

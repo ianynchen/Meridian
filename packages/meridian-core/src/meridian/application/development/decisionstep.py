@@ -18,6 +18,14 @@ from meridian.application.ports import RepoRow
 Stage = Literal["pre_pr", "pr"]
 
 
+async def linked_decisions(job: Job, run: DevRunRow) -> list[LinkedDecision]:
+    """All decisions of the run's work order, with the links among all of them; [] with no
+    Binnacle."""
+    if job.decisions is None or job.links is None:
+        return []
+    return await job.links.among(await job.decisions.for_work_order(run.tdd_id, run.component))
+
+
 class DecisionStep:
     def __init__(
         self, store: DevelopmentStore, job: Job, run: DevRunRow, repo: RepoRow, *, brief: str,
@@ -32,34 +40,31 @@ class DecisionStep:
         """All decisions of the work order; with none, no session and no event. Sets no field of
         the run: the caller writes `decisions_sha` with its own state change. Raises
         `ReviewFailed`."""
-        await self._check(await self._linked(), package, head, round=round, stage=stage, full=True)
+        linked = await linked_decisions(self._job, self._run)
+        await self._check(linked, package, head, round=round, stage=stage, full=True)
 
     async def of_findings(
-        self, findings: Sequence[FindingRow], package: str, head: str, *, round: int, stage: Stage
-    ) -> set[UUID]:
+        self, findings: Sequence[FindingRow], package: str, head: str, *, round: int, stage: Stage,
+        closing: list[UUID] | None = None,
+    ) -> set[UUID]:  # fmt: skip
         """Only the decisions of these findings, with the decisions that links join to them.
         Returns the ids of `findings` that the check judged: one whose decision does not apply to
-        the work order now is left out. Raises `ReviewFailed`."""
-        if not (linked := await self._linked()):
+        the work order now is left out. With `closing`, the ids to close go there and the caller
+        closes them. Raises `ReviewFailed`."""
+        if not (linked := await linked_decisions(self._job, self._run)):
             return set()
         given = {f.id for f in findings}
         earlier = await self._findings().earlier(self._run.id, linked)
         judged = {f.id: UUID(str(f.detail["decision_id"])) for f in earlier if f.id in given}
         decisions = joined_to(judged.values(), linked)
-        await self._check(decisions, package, head, round=round, stage=stage, full=False)
+        await self._check(
+            decisions, package, head, round=round, stage=stage, full=False, closing=closing
+        )
         return set(judged)
-
-    async def _linked(self) -> list[LinkedDecision]:
-        """All decisions of the work order, with the links among all of them; [] with no
-        Binnacle."""
-        job, run = self._job, self._run
-        if job.decisions is None or job.links is None:
-            return []
-        return await job.links.among(await job.decisions.for_work_order(run.tdd_id, run.component))
 
     async def _check(
         self, decisions: Sequence[LinkedDecision], package: str, head: str, *, round: int,
-        stage: Stage, full: bool,
+        stage: Stage, full: bool, closing: list[UUID] | None = None,
     ) -> None:  # fmt: skip
         if not decisions:
             return
@@ -77,8 +82,9 @@ class DecisionStep:
             lambda new: lines_at(job.workspaces, run, new, head),
         )  # fmt: skip
         await found.apply(
-            run.id, answer, decisions, head=head, round=round, stage=stage, actor=actor, full=full
-        )
+            run.id, answer, decisions, head=head, round=round, stage=stage, actor=actor, full=full,
+            closing=closing,
+        )  # fmt: skip
 
     def _findings(self) -> DecisionFindings:
         assert self._job.links is not None  # as `job.decisions`
