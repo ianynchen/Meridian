@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
+import { createApi } from "./generated/client";
 import {
   baseCheckOutput,
   briefLine,
   changedLine,
+  decisionPress,
   findingCounts,
   mergeQuestion,
   pollsWorkOrder,
@@ -430,5 +432,49 @@ describe("readWorkOrder", () => {
         ),
       ),
     ).toEqual({ kind: "error", message: "store is down" });
+  });
+});
+
+describe("decisionPress", () => {
+  const url = "/documents/t1/development/work/WO-1/decisions";
+  const answer = (status: number, body: unknown) => {
+    const sent: { path: string; body: string }[] = [];
+    const api = createApi(async (input) => {
+      const r = input as Request;
+      sent.push({ path: new URL(r.url).pathname, body: await r.text() });
+      return Response.json(body, { status });
+    });
+    return { api, sent };
+  };
+
+  it("calls the route of each act", async () => {
+    const { api, sent } = answer(200, wo());
+    await decisionPress(api, "t1", "WO-1", { act: "check" });
+    await decisionPress(api, "t1", "WO-1", { act: "send_back", finding: "f1" });
+    await decisionPress(api, "t1", "WO-1", {
+      act: "defer",
+      finding: "f1",
+      reason: "At start.",
+    });
+    expect(sent).toEqual([
+      { path: `${url}/check`, body: "" },
+      { path: `${url}/f1/send-back`, body: "" },
+      { path: `${url}/f1/defer`, body: '{"reason":"At start."}' },
+    ]);
+  });
+  it("keeps the reason when the act is refused", async () => {
+    const { api } = answer(409, { detail: "The finding is settled." });
+    const reason = "At start.";
+    expect(
+      await press(
+        () =>
+          decisionPress(api, "t1", "WO-1", {
+            act: "defer",
+            finding: "f1",
+            reason,
+          }),
+        reason,
+      ),
+    ).toEqual({ text: reason, error: "The finding is settled.", view: null });
   });
 });

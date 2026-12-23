@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { waitingLine } from "@/lib/decisionResults";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { projectOf } from "@/lib/projects";
@@ -22,6 +23,7 @@ import {
   who,
 } from "@/lib/workOrder";
 import { useActions } from "./Actions";
+import { Decisions } from "./Decisions";
 
 type Finding = WorkOrder["findings"][number];
 type TagKind = components["schemas"]["TagOut"]["kind"];
@@ -52,6 +54,7 @@ const STATE: Record<Exclude<Finding["state"], "dropped">, [TagKind, string]> = {
   dispute_accepted: ["ok", "dispute accepted"],
   fixed: ["ok", "fixed"],
   overruled: ["none", "overruled"],
+  deferred: ["none", "deferred"],
 };
 
 const ProvenTag = ({ f }: { f: Finding }) =>
@@ -161,11 +164,15 @@ function Head({
   tddId,
   onView,
   reread,
+  locked,
+  onBusy,
 }: {
   v: WorkOrder;
   tddId: string;
   onView: (v: WorkOrder) => void;
   reread: () => Promise<void>;
+  locked: boolean;
+  onBusy: (busy: boolean) => void;
 }) {
   const reasons = v.verdict_reasons.map((r) => r.text).filter(Boolean);
   const { title, asking, mergeButton, panels } = useActions(
@@ -173,7 +180,10 @@ function Head({
     tddId,
     onView,
     reread,
+    locked,
+    onBusy,
   );
+  const waiting = waitingLine(v.decisions);
   const changed = changedLine(v);
   const ticketError = ticketErrorLine(v);
   const checkOutput = baseCheckOutput(v);
@@ -186,6 +196,12 @@ function Head({
         <div className="act">
           <span role="status">
             <Tag kind={v.tag.kind}>{v.tag.text}</Tag>
+            {waiting && (
+              <>
+                {" "}
+                <Tag kind="you">{waiting}</Tag>
+              </>
+            )}
           </span>
           {mergeButton}
         </div>
@@ -477,6 +493,9 @@ function WorkOrderPage() {
   const [tddId, setTddId] = useState("");
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
+  // one panel is open at a time: each part turns the acts of the other one off
+  const [acting, setActing] = useState(false);
+  const [deciding, setDeciding] = useState(false);
 
   // only the newest read or press sets the view, so a poll asked before a press cannot undo it
   const asked = useRef(0);
@@ -552,7 +571,22 @@ function WorkOrderPage() {
         / {wo}
       </p>
       {error && <p role="alert">{error}</p>}
-      <Head v={view} tddId={tddId} onView={show} reread={read} />
+      <Head
+        v={view}
+        tddId={tddId}
+        onView={show}
+        reread={read}
+        locked={deciding}
+        onBusy={setActing}
+      />
+      <Decisions
+        v={view}
+        tddId={tddId}
+        onView={show}
+        reread={read}
+        locked={acting}
+        onBusy={setDeciding}
+      />
       <Brief v={view} />
       <Walk v={view} />
       <Findings v={view} />

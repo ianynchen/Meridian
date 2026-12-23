@@ -2531,9 +2531,9 @@ button.small:last-child {
   margin-left: 0.4rem;
 }
 
-/* The title takes the focus when a pressed button is gone; it is not a control, so it has no
-   ring. */
-.wo-page h1:focus {
+/* The title of the page or of its section takes the focus when a pressed button is gone; it is not
+   a control, so it has no ring. */
+.wo-page :is(h1, h2):focus {
   outline: none;
 }
 
@@ -2647,6 +2647,20 @@ form.queue-box > :first-child {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
+}
+
+.wo-finding h3 {
+  margin: 0 0 0.3rem;
+  font-size: var(--step-0);
+}
+
+/* The findings against a decision, between the count and the table. */
+.wo-decisions {
+  margin-top: 1rem;
+}
+
+.wo-others {
+  margin-top: 0.75rem;
 }
 
 .wo-fhead {
