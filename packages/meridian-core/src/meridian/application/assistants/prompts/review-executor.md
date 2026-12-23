@@ -2,7 +2,7 @@
 description: The part of a plan review prompt that lists the coding agent's questions of the executor pass, and how to sort each one in builder_sort.
 version: 8
 updated: 2026-12-22
-hash: 2e1c40ce835a
+hash: 422e07e173e7
 ---
 # The coding agent's questions
 
@@ -36,10 +36,10 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
   needs it. $owner_answer
 - `parent`: the design has a fault, not a gap: two items of the $parent_type that do not
   agree, a scenario that no component can prove, or an item that does not obey a decision
-  in force. No answer of the owner can be a
-  clarification, because the design must change. Give in `parent_item` the full id of the
-  item of the $parent_type, for example `$module_example`, and in `call` the change that you
-  propose, or null. Meridian raises a blocking finding on that item of the $parent_type.
+  in force. No answer of the owner can be a clarification, because the design must change.
+  Give in `parent_item` the full id of the item of the $parent_type, for example
+  `$module_example`, and in `call` the change that you propose, or null. Meridian raises a
+  blocking finding on that item of the $parent_type.
 
 Give null for a field that the pile does not use. Do not raise an item in `new_items` for a
 question of this list: Meridian raises it from your entry. Meridian refuses an output that

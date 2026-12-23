@@ -365,12 +365,12 @@ Binnacle is absent, so the document is not checked against its decisions.
 # Findings on the TDD
 
 When the TDD has a fault (two of its items do not agree, a scenario that no
-component can prove, or an item that does not obey a decision in force), raise the
-finding on the TDD, not on the plan. Give `parent_item`: the full id of the item
-of the TDD, for example `FLOW-LIB-02`. Meridian puts the finding on that item, and the owner corrects the design there. Give `section` as for an
-item of this document; Meridian does not use it for this finding. For each other item,
-give `parent_item` as null. A detail that the TDD does not say is not a fault: it
-is a gap, and you raise it on the TDD too: an integration plan has no clarifications.
+component can prove, or an item that does not obey a decision in force), raise the finding
+on the TDD, not on the plan. Give `parent_item`: the full id of the item of the
+TDD, for example `FLOW-LIB-02`. Meridian puts the finding on that item, and the owner
+corrects the design there. Give `section` as for an item of this document; Meridian does
+not use it for this finding. For each other item, give `parent_item` as null. A detail that
+the TDD does not say is not a fault: it is a gap, and you raise it on the TDD too: an integration plan has no clarifications.
 
 This plan raised these items on the TDD, and they are open. `block` is a block
 of the TDD. Do not raise them again:
@@ -419,10 +419,10 @@ Sort each question: add one entry to `builder_sort`, with its `n` and its `pile`
   entry, so give this gap as `parent`.
 - `parent`: the design has a fault, not a gap: two items of the TDD that do not
   agree, a scenario that no component can prove, or an item that does not obey a decision
-  in force. No answer of the owner can be a
-  clarification, because the design must change. Give in `parent_item` the full id of the
-  item of the TDD, for example `FLOW-LIB-02`, and in `call` the change that you
-  propose, or null. Meridian raises a blocking finding on that item of the TDD.
+  in force. No answer of the owner can be a clarification, because the design must change.
+  Give in `parent_item` the full id of the item of the TDD, for example
+  `FLOW-LIB-02`, and in `call` the change that you propose, or null. Meridian raises a
+  blocking finding on that item of the TDD.
 
 Give null for a field that the pile does not use. Do not raise an item in `new_items` for a
 question of this list: Meridian raises it from your entry. Meridian refuses an output that
