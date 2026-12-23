@@ -16,6 +16,7 @@ const d: D = {
   in_force: true,
   recorded_at: "2026-12-19T10:00:00Z",
   applies: [{ id: "s", kind: "system", name: "api", confirmed: true }],
+  readers: ["design", "code"],
   document_id: "doc1",
   document: "Research",
   item: "DD-04",
@@ -82,6 +83,15 @@ describe("Decision", () => {
     expect(out).toContain("Promoted 19 Dec");
     expect(out).toContain('class="tag none">replaced<');
   });
+  it("shows everything and the only reader", () =>
+    expect(
+      html({
+        applies: [
+          { id: "e", kind: "everything", name: "everything", confirmed: true },
+        ],
+        readers: ["design"],
+      }),
+    ).toContain("</strong> everything · design only</span>"));
   it("says not pinned", () =>
     expect(html({ applies: [] })).toContain("not pinned"));
   it("shows no options row without options", () =>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 // relative: the tests run without the `@/` alias
+import { scopeText } from "../../lib/applies";
 import {
   choices,
   type Filter,
@@ -67,9 +68,7 @@ export function AllTable({
                 </th>
                 <td data-label="Domain">{r.domain}</td>
                 <td data-label="Applies to">
-                  {r.applies.length
-                    ? r.applies.map((a) => a.name).join(", ")
-                    : "not pinned"}
+                  {scopeText(r.applies, r.readers)}
                 </td>
                 <td data-label="Promoted">{shortDay(r.recorded_at)}</td>
               </tr>

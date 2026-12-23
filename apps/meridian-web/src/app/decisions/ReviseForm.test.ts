@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { RevisionState } from "../../lib/revision";
+import { checkbox } from "./checkbox.testing";
 import { ReviseForm } from "./ReviseForm";
 
 const state: RevisionState = {
@@ -10,6 +11,7 @@ const state: RevisionState = {
   relation: "replaces",
   part: "",
   applies: ["m1"],
+  readers: ["design"],
   domain: "web",
 };
 const form = (
@@ -19,6 +21,7 @@ const form = (
   ReviseForm({
     state: { ...state, ...over },
     scopes: [
+      { id: "e", kind: "everything", name: "everything", confirmed: true },
       { id: "s1", kind: "system", name: "api", confirmed: true },
       { id: "m1", kind: "module", name: "worker", confirmed: true },
     ],
@@ -77,11 +80,23 @@ describe("ReviseForm", () => {
       "This one stays in force.",
     );
   });
-  it("shows the scope and the domain", () => {
+  it("shows the scope, the readers and the domain", () => {
     const out = html();
     expect(out).toMatch(/checked=""[^>]*\/> ?worker/);
     expect(out).not.toMatch(/checked=""[^>]*\/> ?api/);
+    expect(out).toMatch(/checked=""[^>]*\/> ?Design/);
+    expect(out).not.toMatch(/checked=""[^>]*\/> ?Code/);
     expect(out).toContain('<option value="web" selected="">web</option>');
+  });
+  it("carries out Everything and the readers, and keeps the texts", () => {
+    const got: RevisionState[] = [];
+    const tree = form({}, { onChange: (s: RevisionState) => got.push(s) });
+    checkbox(tree, "Everything").press();
+    checkbox(tree, "Code").press();
+    expect(got).toEqual([
+      { ...state, applies: ["e"] },
+      { ...state, readers: ["design", "code"] },
+    ]);
   });
   it("is off with the reason, which describes the button", () => {
     const out = html({}, { stop: "The text is the same as now." });

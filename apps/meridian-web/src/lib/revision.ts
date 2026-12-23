@@ -1,9 +1,8 @@
 /** The rules of the form "Change this decision" (MERIDIAN-223): what it starts with, what a
  * change of the relation does to the texts, what stops Change, and what it sends. */
+import { type Choice, choiceBody, choiceProblem, sameChoice } from "./applies";
 import { type Domain, startDomain } from "./domains";
 import type { components } from "./generated/api";
-import { splitByKind } from "./promotion";
-import { scopeProblem } from "./scopeChange";
 
 type ScopeEntry = components["schemas"]["ScopeEntryOut"];
 type RevisionIn = components["schemas"]["RevisionIn"];
@@ -11,9 +10,9 @@ type RevisionIn = components["schemas"]["RevisionIn"];
 export type RevisionRelation = RevisionIn["relation"];
 type Texts = Pick<RevisionIn, "outcome" | "scenario" | "reasoning">;
 
-/** The decision that the form changes: its texts, its domain, and the ids of the systems and
- * modules that a person can select now. */
-export type OldDecision = Texts & { domain: string; applies: string[] };
+/** The decision that the form changes: its texts, its domain, and what it declares now, as a
+ * person can select it. */
+export type OldDecision = Texts & Choice & { domain: string };
 
 export type RevisionState = OldDecision & {
   relation: RevisionRelation;
@@ -46,6 +45,7 @@ export const startRevision = (
   relation: "replaces",
   part: "",
   applies: old.applies,
+  readers: old.readers,
   domain: startDomain(old.domain, domains),
 });
 
@@ -71,12 +71,13 @@ export function revisionProblem(
     return "Write the decision, its context and its reasoning.";
   if (s.relation === "partially_replaces" && !s.part.trim())
     return "Name the part that this decision replaces.";
-  if (s.applies.length === 0) return "Select at least one system or module.";
+  const missing = choiceProblem(s);
+  if (missing) return missing;
   if (
     s.relation === "replaces" &&
     sameTexts(s, old) &&
     s.domain === old.domain &&
-    scopeProblem(s.applies, old.applies)
+    sameChoice(s, old)
   )
     return "The text is the same as now.";
   return null;
@@ -91,6 +92,6 @@ export const revisionBody = (
   reasoning: s.reasoning.trim(),
   relation: s.relation,
   part: s.relation === "partially_replaces" ? s.part.trim() : null,
-  ...splitByKind(s.applies, scopes),
+  ...choiceBody(s, scopes),
   domain: s.domain,
 });

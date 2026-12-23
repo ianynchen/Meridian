@@ -7,6 +7,7 @@ import {
   nextId,
   passLine,
   proposalLine,
+  startChoice,
   startDomain,
   withoutRow,
 } from "./unpinned";
@@ -86,14 +87,27 @@ describe("texts", () => {
 });
 
 describe("approveBody", () => {
-  it("sends systems, modules and the domain of the proposal", () => {
+  it("sends systems, modules, both readers and the domain of the proposal", () => {
     const r = row("a", ["api"], "security");
     r.proposal?.applies.push(entry("worker", "module"));
     expect(approveBody(r.proposal!)).toEqual({
+      everything: false,
       systems: ["id-api"],
       modules: ["id-worker"],
+      readers: ["design", "code"],
       domain: "security",
     });
+  });
+});
+
+describe("startChoice", () => {
+  it("selects what the proposal names, or nothing, and both readers", () => {
+    const readers = ["design", "code"];
+    expect(startChoice(row("a", ["api"]).proposal)).toEqual({
+      applies: ["id-api"],
+      readers,
+    });
+    expect(startChoice(null)).toEqual({ applies: [], readers });
   });
 });
 

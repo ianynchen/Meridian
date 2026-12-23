@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { components } from "@/lib/generated/api";
+import { scopeText } from "../../lib/applies";
 
 type Relation = components["schemas"]["RelationOut"];
 
@@ -42,11 +43,7 @@ export function Relations({ relations }: { relations: Relation[] }) {
               <td data-label="Decision">
                 <Link href={`/decisions/${r.decision_id}`}>{r.outcome}</Link>
               </td>
-              <td data-label="Applies to">
-                {r.applies.length
-                  ? r.applies.map((a) => a.name).join(", ")
-                  : "not pinned"}
-              </td>
+              <td data-label="Applies to">{scopeText(r.applies, r.readers)}</td>
               <td data-label="State">
                 <span className={stateTag(r.state)}>{r.state}</span>
               </td>

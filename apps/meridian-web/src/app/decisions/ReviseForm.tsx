@@ -2,6 +2,7 @@ import type { components } from "@/lib/generated/api";
 import type { Domain } from "../../lib/domains";
 import type { RevisionRelation, RevisionState } from "../../lib/revision";
 import { AppliesTo } from "./AppliesTo";
+import { Readers } from "./Readers";
 
 type Scope = components["schemas"]["ScopeEntryOut"];
 
@@ -30,8 +31,8 @@ const TEXTS = [
 ] as const;
 
 /** The form "Change this decision": the relation first, because it fills or empties the three
- * texts; then the texts, Applies to and Domain. It holds no state: `state` comes in, `onChange`
- * and `onRelation` carry the edits out. `stop` is why Change is off, or null. */
+ * texts; then the texts, Applies to, Who reads it and Domain. It holds no state: `state`
+ * comes in, `onChange` and `onRelation` carry the edits out. `stop` is why Change is off, or null. */
 export function ReviseForm({
   state,
   scopes,
@@ -127,16 +128,11 @@ export function ReviseForm({
           id="revise"
           scopes={scopes}
           unconfirmed={[]}
-          selected={state.applies}
-          onToggle={(id, on) =>
-            set({
-              applies: on
-                ? [...state.applies, id]
-                : state.applies.filter((x) => x !== id),
-            })
-          }
+          choice={state}
+          onChoice={set}
           onFirst={() => {}}
         />
+        <Readers id="revise" choice={state} onChoice={set} />
         <div>
           <label className="row-label" htmlFor="revise-domain">
             Domain

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { activeDomains, type Domain } from "@/lib/domains";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
-import { scopeBody } from "../../../lib/scopeChange";
+import { BOTH, type Choice, choiceBody } from "../../../lib/applies";
 import {
   approveBody,
   formState,
@@ -13,6 +13,7 @@ import {
   nextId,
   type Pass,
   type Row,
+  startChoice,
   startDomain,
   withoutRow,
 } from "../../../lib/unpinned";
@@ -35,15 +36,15 @@ type Data = { rows: Row[]; pass: Pass; scopes: Scope[]; domains: Domain[] };
 type Box = {
   id: string;
   kind: "scope" | "discard";
-  selected: string[];
+  choice: Choice;
   domain: string;
   reason: string;
 };
 
 const POLL_MS = 5000;
 
-/** The view "Not pinned" of Decisions: the long-term decisions in force that name no system
- * and no module, with what the agent proposed. The page makes all the calls. */
+/** The view "Not pinned" of Decisions: the long-term decisions in force that name no system,
+ * no module and not everything, with what the agent proposed. The page makes all the calls. */
 export default function UnpinnedPage() {
   const proposals = useProposalCount();
   const waits = useWaitingCount();
@@ -134,12 +135,11 @@ export default function UnpinnedPage() {
     if (!data) return;
     opener.current = from;
     setFailed(null);
-    const p = r.proposal;
     setBox({
       id: r.decision_id,
       kind,
       reason: "",
-      selected: p ? p.applies.map((a) => a.id) : [],
+      choice: startChoice(r.proposal),
       domain: startDomain(
         r,
         data.domains.map((d) => d.name),
@@ -278,8 +278,8 @@ export default function UnpinnedPage() {
             {f.open === r && box?.kind === "scope" && (
               <ScopeForm
                 scopes={data.scopes}
-                current={[]}
-                selected={box.selected}
+                current={{ applies: [], readers: BOTH }}
+                choice={box.choice}
                 busy={busy}
                 error={f.formError}
                 domains={data.domains.length > 0 ? data.domains : undefined}
@@ -291,20 +291,13 @@ export default function UnpinnedPage() {
                 submit={hasProposal(r) ? "Change" : "Choose"}
                 domain={box.domain}
                 onDomain={(domain) => setBox({ ...box, domain })}
-                onToggle={(sid, on) =>
-                  setBox({
-                    ...box,
-                    selected: on
-                      ? [...box.selected, sid]
-                      : box.selected.filter((x) => x !== sid),
-                  })
-                }
+                onChoice={(choice) => setBox({ ...box, choice })}
                 onFirst={(el) => {
                   first.current = el;
                 }}
                 onChange={() =>
                   scope(r, {
-                    ...scopeBody(box.selected, data.scopes),
+                    ...choiceBody(box.choice, data.scopes),
                     ...(box.domain ? { domain: box.domain } : {}),
                   })
                 }

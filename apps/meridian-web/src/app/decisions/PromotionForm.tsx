@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isEverything } from "@/lib/applies";
 import type { Domain } from "@/lib/domains";
 import type { components } from "@/lib/generated/api";
 import {
@@ -8,6 +9,7 @@ import {
   type RelationKind,
 } from "../../lib/promotion";
 import { AppliesTo } from "./AppliesTo";
+import { Readers } from "./Readers";
 
 type Waiting = components["schemas"]["WaitingOut"];
 type Scope = components["schemas"]["ScopeEntryOut"];
@@ -32,9 +34,9 @@ const RELATIONS: { value: RelationKind; label: string; side: string }[] = [
   },
 ];
 
-/** The promotion form under a row: Applies to, Domain, Relation; then Promote, Decline (with
- * its reason) and Cancel. It holds no state: `state` and `reason` come in, `onChange` and
- * `onReason` carry the edits out. `targets` is null while it is read. */
+/** The promotion form under a row: Applies to, Who reads it, Domain, Relation; then Promote,
+ * Decline (with its reason) and Cancel. It holds no state: `state` and `reason` come in,
+ * `onChange` and `onReason` carry the edits out. `targets` is null while it is read. */
 export function PromotionForm({
   w,
   domains,
@@ -74,10 +76,8 @@ export function PromotionForm({
   const relation = RELATIONS.find((r) => r.value === state.relation);
   const target = targets?.find((t) => t.decision_id === state.target);
   const unconfirmed = (w.proposal?.applies ?? []).filter((a) => !a.confirmed);
-  const mine = [
-    ...scopes.filter((s) => state.applies.includes(s.id)),
-    ...unconfirmed,
-  ];
+  const chosen = scopes.filter((s) => state.applies.includes(s.id));
+  const mine = chosen.some(isEverything) ? chosen : [...chosen, ...unconfirmed];
   const set = (patch: Partial<FormState>) => onChange({ ...state, ...patch });
   return (
     <>
@@ -95,16 +95,11 @@ export function PromotionForm({
             id={id}
             scopes={scopes}
             unconfirmed={unconfirmed}
-            selected={state.applies}
-            onToggle={(sid, on) =>
-              set({
-                applies: on
-                  ? [...state.applies, sid]
-                  : state.applies.filter((x) => x !== sid),
-              })
-            }
+            choice={state}
+            onChoice={set}
             onFirst={onFirst}
           />
+          <Readers id={id} choice={state} onChoice={set} />
           <div>
             {w.domain_open ? (
               <span className="row-label">Domain</span>
@@ -121,7 +116,6 @@ export function PromotionForm({
             ) : (
               <select
                 id={`${id}-domain`}
-                ref={scopes.length === 0 ? onFirst : undefined}
                 value={state.domain}
                 onChange={(e) => set({ domain: e.target.value })}
               >
@@ -139,15 +133,10 @@ export function PromotionForm({
             </span>
             <div>
               <fieldset className="opts" aria-labelledby={`${id}-relation`}>
-                {RELATIONS.map((r, i) => (
+                {RELATIONS.map((r) => (
                   <label key={r.value}>
                     <input
                       type="radio"
-                      ref={
-                        i === 0 && scopes.length === 0 && w.domain_open
-                          ? onFirst
-                          : undefined
-                      }
                       name={`${id}-relation`}
                       checked={state.relation === r.value}
                       onChange={() => set({ relation: r.value })}
@@ -203,13 +192,15 @@ export function PromotionForm({
                       <div>
                         <dt>This decision</dt>
                         <dd>{w.outcome}</dd>
-                        <dd className="sys-meta">{appliesTo(mine)}</dd>
+                        <dd className="sys-meta">
+                          {appliesTo(mine, state.readers)}
+                        </dd>
                       </div>
                       <div>
                         <dt>{relation.side}</dt>
                         <dd>{target.outcome}</dd>
                         <dd className="sys-meta">
-                          {appliesTo(target.applies)}
+                          {appliesTo(target.applies, target.readers)}
                         </dd>
                       </div>
                     </dl>

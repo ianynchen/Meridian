@@ -1,5 +1,13 @@
 /** The rules of the promotion form (MERIDIAN-231): what it starts with, what stops Promote,
  * and what it sends. The form and the page only show and carry these. */
+import {
+  BOTH,
+  type Choice,
+  choiceBody,
+  choiceProblem,
+  onlyReader,
+  type Work,
+} from "./applies";
 import { type Domain, startDomain } from "./domains";
 import type { components } from "./generated/api";
 
@@ -10,8 +18,7 @@ type PromotionIn = components["schemas"]["PromotionIn"];
 
 export type RelationKind = PromotionIn["relation"];
 
-export type FormState = {
-  applies: string[];
+export type FormState = Choice & {
   domain: string;
   relation: RelationKind;
   target: string | null;
@@ -19,11 +26,12 @@ export type FormState = {
 };
 
 /** The form at open: the proposal checked; without one, nothing checked and a new decision.
- * The domain is the decision's own when it is active, else the first active one. */
+ * Both read it. The domain is the decision's own when it is active, else the first active one. */
 export function initial(w: Waiting, domains: Domain[]): FormState {
   const p = w.proposal;
   return {
     applies: p ? p.applies.filter((a) => a.confirmed).map((a) => a.id) : [],
+    readers: BOTH,
     domain: startDomain(
       w.domain,
       domains.filter((d) => d.active),
@@ -35,11 +43,12 @@ export function initial(w: Waiting, domains: Domain[]): FormState {
 }
 
 /** "applies to api, worker", or "applies to nothing yet"; a module that no person has
- * confirmed says so. */
+ * confirmed says so, and so does a decision with only one reader. */
 export const appliesTo = (
   list: { name: string; confirmed: boolean }[],
+  readers: Work[] = BOTH,
 ): string =>
-  list.length === 0
+  (list.length === 0
     ? "applies to nothing yet"
     : `applies to ${list
         .map(
@@ -47,12 +56,13 @@ export const appliesTo = (
             x.name +
             (x.confirmed ? "" : " (waits for confirmation in Systems)"),
         )
-        .join(", ")}`;
+        .join(", ")}`) + onlyReader(readers);
 
 /** The text that stops Promote, or null. A relation needs a target that is in `targets`
  * (null: not loaded yet). */
 export function problem(s: FormState, targets: Target[] | null): string | null {
-  if (s.applies.length === 0) return "Select at least one system or module.";
+  const missing = choiceProblem(s);
+  if (missing) return missing;
   if (s.relation !== "new" && !targets?.some((t) => t.decision_id === s.target))
     return "Select the decision that this one relates to.";
   if (s.relation === "partially_replaces" && s.part.trim() === "")
@@ -60,19 +70,11 @@ export function problem(s: FormState, targets: Target[] | null): string | null {
   return null;
 }
 
-/** The checked ids split by kind, as the requests of a promotion and of a change of scope
- * carry them. */
-export const splitByKind = (ids: string[], scopes: ScopeEntry[]) => {
-  const kind = (k: ScopeEntry["kind"]) =>
-    ids.filter((id) => scopes.find((x) => x.id === id)?.kind === k);
-  return { systems: kind("system"), modules: kind("module") };
-};
-
 /** The request: the checked ids split by kind; a target and a part only where the relation
  * has them. */
 export function body(s: FormState, scopes: ScopeEntry[]): PromotionIn {
   return {
-    ...splitByKind(s.applies, scopes),
+    ...choiceBody(s, scopes),
     domain: s.domain,
     relation: s.relation,
     target: s.relation === "new" ? null : s.target,
