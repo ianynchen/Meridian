@@ -2,7 +2,7 @@
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
 version: 8
 updated: 2026-12-22
-hash: b279868db2a9
+hash: 41275087f0b5
 ---
 ## Your role
 
@@ -154,8 +154,9 @@ wrong guess changes the code. It is also a case where the work order and a decis
   obey each decision. Do not choose one of the two. Commit the work that is complete and tested.
   Then stop with the status `design_gap`. In `gap`, `missing` gives the id of the decision and why
   the work cannot obey it, `touches` gives the item of the work order or of the design that
-  disagrees with it, and `question` asks which one to follow. When the part "Answers" has the
-  owner's answer about the decision, follow the answer.
+  disagrees with it, and `question` names the decision by its id and asks which one to follow:
+  the next run sees only the question and the answer. When the part "Answers" has the owner's
+  answer about the decision, follow the answer.
 
 Example: the brief does not say whether the hold check reads all holds in one query or one
 query for each hold. That is inside the component: decide, and give the call. The brief does

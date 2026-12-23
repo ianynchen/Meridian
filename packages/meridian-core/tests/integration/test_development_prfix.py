@@ -6,6 +6,7 @@ reviewer. The run comes to `pr_open` by the real path (a wave), then the store's
 import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -18,6 +19,7 @@ from test_development_service import (  # noqa: F401
     Make,
     Script,
     Turn,
+    _Decided,
     all_fixed,
     commit,
     engine,
@@ -867,6 +869,21 @@ async def test_a_rejected_dispute_after_the_pr_waits_for_the_owner(world: World)
     assert await world.store.change_run(run.id, "pr_open", "pr_open", None, **judged)
     assert not await world.store.fix_due(run.id)  # no round: the owner decides at the merge
     assert actions(await world.run(), fix_due=False, has_ci=False).merge == Button(True, None)
+
+
+async def test_the_dispute_reviewer_gets_no_decisions_part(world: World) -> None:
+    decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
+    world.job = replace(world.job, decisions=decided)  # type: ignore[arg-type]
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    world.engine.scripts[W1] = disputes
+    found = proof_finding(await world.run(), "gate:red-proof")
+    run = await with_list(world, *found, command=NOTHING)
+    await world.drive(run, replace(world.repo, has_ci=False))
+    [ask] = [a for a in world.engine.asks if a.kind == "answer"]
+    assert "Decisions in force" not in ask.prompt
 
 
 async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(world: World) -> None:
