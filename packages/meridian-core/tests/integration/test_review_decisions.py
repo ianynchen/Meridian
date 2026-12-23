@@ -199,6 +199,7 @@ async def reviewed_with_decision(
     make: Callable[[str, str, str], list[dict[str, object]]],
     *,
     rated: bool = False,
+    explain: bool = False,
 ) -> tuple[UUID, Any]:
     """Review a ratified TDD that has one promoted and one provisional decision. `make` gets a
     quote of the TDD, the promoted outcome and the provisional outcome; returns (id, run)."""
@@ -212,8 +213,18 @@ async def reviewed_with_decision(
     )
     own = quotable_texts(load_declaration(), content)[0]
     script = [turn(review(new_items=make(own, p.outcome, w.outcome), coherence=answers()))]
-    if rated:
+    if rated and not explain:  # with `explain`, the only item is a promoted conflict: no rater
         script.append(turn({"ratings": [{"n": 1, "rating": "advisory", "why": "It is minor."}]}))
+    if explain:
+        entry = {
+            "n": 1,
+            "background": "B.",
+            "plain": "P.",
+            "says": [],
+            "absent": "A.",
+            "effect": "E.",
+        }
+        script.append(turn({"items": [entry]}))
     fake = FakeEngine(script)
     runs = DraftRunner(
         service,
@@ -221,7 +232,7 @@ async def reviewed_with_decision(
         fake,
         sweep=sweep,
         decisions=decisions,
-        settings=RunnerSettings(rating_pass=rated),
+        settings=RunnerSettings(rating_pass=rated, explain_pass=explain),
     )
     chains = RunCoordinator(runs)
     await service.request_review(tdd_id, operator())
@@ -307,3 +318,20 @@ async def test_the_rating_pass_rates_a_conflict_with_a_provisional_decision(
     )
     assert run.usage["rating"]["rated"] == 1
     assert [s for s, _ in await severities(service, tdd_id)] == ["advisory"]
+
+
+async def test_a_conflict_with_a_promoted_decision_is_explained_not_rated(
+    service, meridian_store, sweep, store, decisions
+):
+    _, run = await reviewed_with_decision(
+        service,
+        meridian_store,
+        sweep,
+        store,
+        decisions,
+        lambda own, p, w: [flag("conflict", own, p)],
+        rated=True,
+        explain=True,
+    )
+    assert run.usage["rating"]["rated"] == 0
+    assert run.usage["explain"]["explained"] == 1

@@ -584,12 +584,12 @@ class _QuoteTask(_ReviewTask):
         )
         turn.found += found
         turn.output = {**turn.output, "new_items": checked}
-        turn.rate_at = [  # the agent's items (§3.2), but not a conflict with a promoted decision
+        turn.explain_at = list(range(len(checked)))  # the agent's items (§3.2), owner items too
+        turn.rate_at = [  # but a conflict with a promoted decision is not rated
             n
             for n, item in enumerate(checked)
             if not quotes_decision(item, review.promoted_texts, decl.normalization)
         ]
-        turn.explain_at = list(turn.rate_at)  # owner items too
 
 
 class _LandedTask(_ReviewTask):
