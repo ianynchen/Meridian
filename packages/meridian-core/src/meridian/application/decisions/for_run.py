@@ -24,8 +24,9 @@ def decision_line(d: Decision) -> str:
 
 class RunDecisions:
     """Selects the promoted decisions in force for a run: those with a subject in its scope (its
-    systems and modules) and those with no system or module subject; of these, the ones that its
-    kind of work reads. Newest first, all pages. Keeps no state of a run."""
+    systems and modules) and those with no system or module subject, which includes those for
+    everything; of these, the ones that its kind of work reads. Newest first, all pages. Keeps
+    no state of a run."""
 
     def __init__(
         self,
@@ -44,8 +45,9 @@ class RunDecisions:
     async def for_document(self, document_id: UUID) -> list[Decision]:
         """A TDD (from its latest revision) or a low-level TDD: its own scope. A plan or an
         integration plan: the scope of its parent. A PRD or an FRD: the scope of the ratified
-        TDD below it. No scope: only the decisions with no system or module subject. Plan work
-        reads the decisions for design and for code, each other document those for design."""
+        TDD below it. No scope: only the decisions with no system or module subject, which
+        includes those for everything. Plan work reads the decisions for design and for code,
+        each other document those for design."""
         doc = await self._reads.document(document_id)
         work = BOTH if doc.doc_type in PLAN_TYPES else _DESIGN
         return await self._read(await self._scope_of(document_id), work)

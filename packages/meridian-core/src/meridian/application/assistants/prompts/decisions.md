@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a decisions run. It gives the ratified document and the items to record.
-version: 4
-updated: 2026-12-21
-hash: fc785e86df60
+version: 5
+updated: 2026-12-23
+hash: 849b9e98fc90
 ---
 # The ratified document
 
@@ -34,7 +34,8 @@ $scope
 
 These decisions are standing already. Each has its `id`, its `decision` and the names in
 `applies_to`. A record can replace, partly replace or supplement one of them, and only
-one of them.
+one of them. `everything` in `applies_to` means that the decision applies to all systems and
+modules, so a record for one system or module does not take its place.
 
 $promoted
 

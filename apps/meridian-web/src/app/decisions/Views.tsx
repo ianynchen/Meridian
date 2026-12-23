@@ -83,8 +83,8 @@ export function useAllCount(): number | null {
   return n;
 }
 
-/** The number of decisions that name no system or module, read when the page opens; null
- * while loading and when the read fails. */
+/** The number of decisions that name no system or module and are not for everything, read when
+ * the page opens; null while loading and when the read fails. */
 export function useUnpinnedCount(): number | null {
   const [n, setN] = useState<number | null>(null);
   useEffect(() => {

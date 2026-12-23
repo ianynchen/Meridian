@@ -640,6 +640,17 @@ def test_the_pr_review_prompts_fill_each_variable() -> None:
     assert "<untrusted_pull_request_text>\nPRTEXT\n</untrusted_pull_request_text>" in review
 
 
+@pytest.mark.parametrize("name", ["plan.md", "plan-fix.md", "system-review.md"])
+def test_a_finding_on_a_decision_gives_the_text_of_the_rule(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert "`note` names the decision by its id and gives the text of its rule" in text
+
+
+def test_the_decisions_prompt_explains_everything_in_applies_to() -> None:
+    text = " ".join(prompts._text("decisions.md").split())
+    assert "`everything` in `applies_to` means" in text
+
+
 def test_the_decisions_apply_part_gives_the_lines_and_the_rule() -> None:
     part = prompts.decisions_apply_part("- a: b (context: c)")
     assert part.startswith("Decisions in force that apply to this work:\n- a: b (context: c)\n")
