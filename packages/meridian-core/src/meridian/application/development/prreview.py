@@ -14,7 +14,7 @@ from dataclasses import replace
 from typing import get_args
 
 from meridian.application.development.coding import CodingRun, Job, first_line
-from meridian.application.development.decisionstep import DecisionStep
+from meridian.application.development.decisionstep import NO_ANSWER, DecisionStep
 from meridian.application.development.findings import (
     add_reviewer_findings,
     check_quotes,
@@ -253,6 +253,8 @@ class PrReview(PrStep):
         a step of the review, whose failure ends it as any other."""
         super().__init__(store, documents, declaration, run, repo, job)
         self._host_of = host
+        if job.links is not None and run.decisions_sha != run.head_sha:
+            self._more = {"decisions": True}  # until the full check ends: no answer on this head
 
     async def _run_step(self) -> None:
         run, ws, head = self._run, self._ws, self._head
@@ -294,8 +296,8 @@ class PrReview(PrStep):
             try:
                 await step.full(package, head, round=0, stage="pr")
             except ReviewFailed as error:
-                reason = f"The decision check gave no answer: {first_line(error)}"
-                raise Stop(reason, decisions=True) from error
+                raise Stop(f"{NO_ANSWER}: {first_line(error)}") from error
+            self._more = {}
 
         ends: dict[str, object] = {"pr_review_sha": head, "decisions_sha": head}
         checks = run.decisions_sha != head  # else the loop before the PR checked this head

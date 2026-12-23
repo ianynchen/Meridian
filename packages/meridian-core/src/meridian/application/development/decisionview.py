@@ -12,7 +12,7 @@ from meridian.application.decisions.promoted import PromotedDecisions
 from meridian.application.development.actions import Button, check_act, decision_acts, waits
 from meridian.application.development.decisioncheck import Result
 from meridian.application.development.decisionfindings import UNSETTLED, unsettled
-from meridian.application.development.decisionstep import full_left
+from meridian.application.development.decisionstep import NO_ANSWER, full_left
 from meridian.application.development.ports import (
     DECISION,
     DevEventRow,
@@ -64,15 +64,18 @@ class DecisionsView:
 def failed_check(
     run: DevRunRow, events: Sequence[DevEventRow], findings: Sequence[FindingRow]
 ) -> str | None:
-    """Why the last check on the head of `run` gave no answer; None when it gave one, or when
-    nothing is left to check. `events`: oldest first."""
+    """Why the last check on the head of `run` gave no answer, also only for a finding that is
+    unsettled now; None when it gave one, or when nothing is left to check. `events`: oldest
+    first."""
     if not full_left(run) and not any(map(unsettled, findings)):
         return None
     for e in reversed(events):
         if e.sha != run.head_sha:
             continue
         if e.kind == "decision_check":
-            return None
+            left = cast(dict[str, str], e.detail["unanswered"])
+            why = (left[str(f.id)] for f in findings if unsettled(f) and str(f.id) in left)
+            return next((f"{NO_ANSWER}: {w}" for w in why), None)
         if e.kind == "failed" and e.detail.get("decisions"):
             return str(e.detail["reason"])
     return None

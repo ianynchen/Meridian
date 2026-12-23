@@ -39,6 +39,7 @@ For each decision of the list, the check gives one result.
 | `obeyed` | The change is about the decision, and obeys it. |
 | `not_obeyed` | The change makes or worsens a difference. Each difference has `path:line`, the quote of that line, and what the code does. |
 | `not_touched` | The change is not about the decision. |
+| `deferred` | Code sets it, not the agent: each difference that is left is one that an open deferral permits, or one that a person deferred after the check. The page shows it. It gives no finding. |
 | `not_checked` | Code sets it, not the agent: the agent gave no answer, or its quote does not match, also after one more ask. The page shows it. It holds no merge and closes no finding. |
 
 A difference that is the same as an open deferral or an earlier finding names its id, so code raises
@@ -65,6 +66,18 @@ results, so the page says "No decision applies to this module." With no Binnacle
 event and no section on the page. A check that gives no answer is a `failed` event. A person can ask
 for it again ("Check again"). The poll does not start it again for the same state.
 
+`failed_check` (`decisionview.py`) is the one place that says that the last check on the head gave no
+answer. It says so in two cases:
+
+- The `failed` event has `detail.decisions`. The PR review sets it also when a lens fails before the full
+  check ends.
+- The `decision_check` event names an unsettled finding in `detail.unanswered` (finding id to reason): its
+  decision was `not_checked`, or the check gave no verdict on the finding.
+
+When the check of a fix round leaves such a finding, the push of that round asks for one more check
+(`check_asked`). That check runs before another round. If it also gives no answer, the finding is due
+for a round again, under the cap.
+
 ## The finding, from its start to its end
 
 1. The agent gets the finding in a fix round, with the cap of other Important findings. It fixes the
@@ -80,8 +93,8 @@ for it again ("Check again"). The poll does not start it again for the same stat
 
 A deferral is for one difference, not for a module. It is stored by repository: the decision, the
 place (`path`, line, quote), what the code does, the reason, the work order and its run, the date, and
-the date of its closing. The check and the coding run read it (the brief shows it as "Known
-exceptions"). A deferral follows "replaced by" to the decision in force. A deferral of a decision that
+the date of its closing. It stays when its repository is removed (the module is then empty). The check
+and the coding run read it (the brief shows it as "Known exceptions"). A deferral follows "replaced by" to the decision in force. A deferral of a decision that
 is out of force, or of a closed PR, is not read. "Close" on the page of the decision ends it: the next
 check that touches the code reports the difference as a new finding.
 

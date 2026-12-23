@@ -756,9 +756,13 @@ The parts of a run. Each part has one input and one output:
    again", before the first fix round). Another change: `ask_decision_check` stores `detail.tried` and
    sets `check_asked`, so a check that failed does not start again for the same state.
    A check that gives no answer writes a `failed` event with `detail.decisions` on the head, also when it
-   is the full check of the PR review. So does a `pr_decisions` check that answers `not_checked` for a
+   is the full check of the PR review, or when a lens of that review fails before the full check ends.
+   So does a `pr_decisions` check that answers `not_checked` for a
    decision or gives no verdict on an unsettled finding: its `decision_check` event stays before the
-   `failed` one. The owner can then ask for it again (`check_again`): `PrDecisions`
+   `failed` one. In the PR review and in a fix round, the `decision_check` event alone says it:
+   `detail.unanswered` has each unsettled finding with no answer, and the reason. After the push of such a
+   round `check_asked` is set, one time for each push, so a check comes before the next round.
+   `failed_check` reads the events. The owner can then ask for it again (`check_again`): `PrDecisions`
    checks the unsettled findings, or all decisions when the PR review ended with no full check on the
    head (`full_left`). `look_soon` makes the next poll come at once; the API calls it after a decision
    was changed, so `application/decisions` knows no work order.

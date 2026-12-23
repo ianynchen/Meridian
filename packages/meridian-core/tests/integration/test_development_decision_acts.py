@@ -19,12 +19,12 @@ from test_development_prdecisions import (
     poll,
     rejected,
     replace_it,
+    unclear,
 )
 from test_development_service import (  # noqa: F401
     Ask,
     Host,
     Turn,
-    check_answer,
     ci_at,
     decisions_in,
     engine,
@@ -260,16 +260,7 @@ async def test_a_check_with_no_answer_for_the_changed_decision_can_run_again(
     dev = await rejected(world, host, rule)
     now = await replace_it(world, rule)
 
-    answer: dict[str, object] = {}
-
-    async def wrong_quote(ask: Ask) -> dict[str, object] | None:
-        """The same answer to the one retry, which does not name the decisions again."""
-        if ask.kind == "check" and not answer:
-            [(i, [d])] = holds(ask).items()
-            answer.update(check_answer(ask, {i: [d | {"quote": "not in the file"}]}))
-        return answer if ask.kind == "check" else None
-
-    world.engine.reviews[W1] = wrong_quote
+    world.engine.reviews[W1] = unclear()
     await poll(world, host, dev)
     assert (await world.run()).verdict_sha is None  # the next poll judges the head again
     asked = len(world.asks("check"))
@@ -346,6 +337,88 @@ async def test_a_full_check_that_failed_in_the_pr_review_runs_again(
     assert (last.detail["full"], last.sha) == (True, run.head_sha)
     _, new = await world.findings()
     assert (new.state, new.stage, new.path) == ("open", "pr", "README.md")
+    assert (await section(world, dev)).failed is None
+
+
+@pytest.mark.parametrize("verdict", [True, False])
+async def test_a_full_check_of_the_pr_review_that_left_a_finding_runs_again(
+    world: World, host: Host, verdict: bool
+) -> None:
+    dev = await rejected(world, host, await world.decide("Retry 3 times"))
+    run = await world.run()
+    assert await world.store.change_run(
+        run.id, "pr_open", "pr_open", None, pr_review_sha=None, decisions_sha="another"
+    )
+    world.engine.reviews[W1] = unclear(verdict)
+    run = await poll(world, host, dev)
+    assert run.pr_review_sha == run.decisions_sha == run.head_sha
+    shown = await section(world, dev)
+    why = "the quote does not match" if verdict else "no verdict on an earlier finding"
+    assert shown.failed is not None and why in shown.failed
+    assert shown.failed.startswith("The decision check gave no answer: ")
+    assert shown.check_again == ON
+
+    world.script()  # the change obeys
+    await dev.check_again(world.ready.tdd, W1, operator())
+    await dev.wait_idle()
+    assert [f.state for f in await world.findings()] == ["fixed"]
+    assert (await section(world, dev)).failed is None
+
+
+async def test_a_sent_back_finding_with_no_answer_can_be_checked_again(
+    world: World, host: Host
+) -> None:
+    """The agent fixed the code in the last round, and no check says so."""
+    dev = await rejected(world, host, await world.decide("Retry 3 times"))
+    before = await world.run()
+    assert await world.store.change_run(before.id, "pr_open", "pr_open", None, rounds_post=CAP)
+    world.engine.scripts[W1] = good
+    world.engine.reviews[W1] = unclear()
+    asked = len(world.asks("check"))
+    await send_back(world, dev)
+    run = await poll(world, host, dev)
+    assert run.head_sha != before.head_sha and run.verdict == "has_issues"
+    assert len(world.asks("check")) == asked + 4  # that of the round and one more, with retries
+    assert (await section(world, dev)).check_again == ON
+
+    world.script()
+    await dev.check_again(world.ready.tdd, W1, operator())
+    await dev.wait_idle()
+    assert [f.state for f in await world.findings()] == ["fixed"]
+    run = await poll(world, host, dev)
+    assert (run.verdict, run.rounds_post) == ("passes", CAP + 1)
+
+
+@pytest.mark.unreviewed
+async def test_a_full_check_that_a_failed_lens_stopped_runs_again(world: World, host: Host) -> None:
+    dev = await missed_at_the_review(world, start=False)
+    scripted, in_check = world.engine.reviews[W1], asyncio.Event()
+
+    async def lens_fails(ask: Ask) -> dict[str, object] | EngineTurn | None:
+        if ask.kind == "lens":
+            async with asyncio.timeout(20):
+                await in_check.wait()
+            return EngineTurn(False, None, "overloaded", {})
+        if ask.kind == "check" and len(world.asks("check")) > 2:
+            in_check.set()
+            await asyncio.Event().wait()  # until the failure of the lens cancels it
+        return await scripted(ask)
+
+    world.engine.reviews[W1] = lens_fails
+    await dev.start_wave(world.ready.tdd, 1, operator())
+    await dev.wait_idle()
+    [failed] = await world.events("failed")
+    assert (failed.detail["pr_review"], failed.detail["decisions"]) == (True, True)
+    assert "lens gave no answer: overloaded" in str(failed.detail["reason"])
+    shown = await section(world, dev)
+    assert (shown.failed, shown.check_again) == (failed.detail["reason"], ON)
+
+    world.engine.reviews[W1] = scripted
+    await dev.check_again(world.ready.tdd, W1, operator())
+    await dev.wait_idle()
+    run = await world.run()
+    assert run.decisions_sha == run.head_sha
+    assert (await world.findings())[-1].path == "README.md"
     assert (await section(world, dev)).failed is None
 
 

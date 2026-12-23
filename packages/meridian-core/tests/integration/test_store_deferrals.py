@@ -65,10 +65,10 @@ async def test_defer_settles_the_finding_and_stores_the_deferral(
 
 
 async def test_defer_is_one_transaction(meridian_store: MeridianStore, tdd_id: UUID) -> None:
-    _, run, finding = await open_finding(meridian_store, tdd_id)
-    with pytest.raises(ForeignKeyViolation):  # the repository is not there
+    repo, run, finding = await open_finding(meridian_store, tdd_id)
+    with pytest.raises(ForeignKeyViolation):  # the module is not there
         await meridian_store.defer_finding(
-            finding.id, deferral(run.id, tdd_id, uuid4(), uuid4()), DEFER
+            finding.id, deferral(run.id, tdd_id, repo, uuid4(), module_id=uuid4()), DEFER
         )
     [found] = await meridian_store.findings(run.id)
     assert found.state == "open"

@@ -60,17 +60,27 @@ class DecisionFindings:
         self, run_id: UUID, answer: CheckAnswer, decisions: Sequence[LinkedDecision], *, head: str,
         round: int, stage: Literal["pre_pr", "pr"], actor: str, full: bool,
         closing: list[UUID] | None = None,
-    ) -> None:  # fmt: skip
+    ) -> dict[str, str]:  # fmt: skip
         """Close the findings that are gone, give the others the decision in force and the place of
         their difference now, add the new ones, and write the event. `full`: the check had all
         decisions of the work order. With `closing`, the ids to close go there and the
-        caller closes them."""
+        caller closes them. Returns, as the event holds it (`unanswered`), why an unsettled finding
+        has no answer, by its id."""
         checked = {str(d.decision.decision_id): _checked_against(d, decisions) for d in decisions}
         at = {d.same_as: d for d in answer.differences}
+        notes = {
+            str(r.decision_id): self._clean(r.note)
+            for r in answer.results
+            if r.result == "not_checked"
+        }
+        unanswered: dict[str, str] = {}
         for f in await self.earlier(run_id, decisions):
             if f.state not in UNSETTLED:
                 continue
-            verdict = answer.earlier.get(f.id)
+            verdict = answer.earlier.get(f.id, "not_checked")
+            note = notes.get(str(f.detail["decision_id"]))
+            if note is not None or verdict == "not_checked":
+                unanswered[str(f.id)] = note or "no verdict on an earlier finding"
             if verdict == "gone" and closing is not None:
                 closing.append(f.id)
             elif verdict == "gone":
@@ -94,8 +104,9 @@ class DecisionFindings:
             stage=stage,
         )  # fmt: skip
         results = [self._event_row(r) for r in answer.results]
-        detail = {"full": full, "results": results}
+        detail = {"full": full, "results": results, "unanswered": unanswered}
         await self._store.add_event(run_id, NewEvent(actor, "decision_check", head, detail))
+        return unanswered
 
     def _event_row(self, r: DecisionResult) -> dict[str, object]:
         path = r.path and self._clean(r.path)

@@ -183,10 +183,11 @@ class PrFixLoop:
         fork = await ws.fork(run, repo)
         if repo.has_ci is False:
             await self._gate(run, brief, head, fork)
+        missing = False
         if head != self._pr_head:
             report = _MERGED if coder.report is None else json.dumps(coder.report, indent=2)
             decided = [f for f in due if f.source == DECISION and f.id in (fixed or ())]
-            await self._checks(run, brief, fork, head, report, decided, merged=merged)
+            missing = await self._checks(run, brief, fork, head, report, decided, merged=merged)
         # nothing pushed: the head waits for the poll's verdict before a slot takes it again
         fields = {"head_sha": self._pr_head, "verdict_sha": None}
         if fixed is not None and not fixed:
@@ -196,6 +197,8 @@ class PrFixLoop:
             if await ws.push(run, repo) == "pushed":
                 event, in_pr = NewEvent("meridian", "push", head, {"branch": run.branch}), True
                 fields["head_sha"] = head
+                if missing:  # that check runs before a round of its finding; one for each push
+                    fields["check_asked"] = True
                 del fields["verdict_sha"]  # the new head is unjudged: it is not due anyway
             else:  # the owner pushed meanwhile: the next round starts from the PR head
                 event = NewEvent("meridian", "push", head, {"rejected": True})
@@ -254,13 +257,14 @@ class PrFixLoop:
     async def _checks(
         self, run: DevRunRow, brief: Brief, fork: str, head: str, report: str,
         decided: list[FindingRow], *, merged: bool,
-    ) -> None:  # fmt: skip
+    ) -> bool:  # fmt: skip
         """The weakened checks of the run's own change (`fork..head`) that the PR head did not
         hold (the owner's commits on the branch are not the agent's): an open one still in it
         stays, one undone is fixed. The scoped re-review of the reviewers' open findings and the
         owner's open notes, on the round's commits, or on the run's own change when the round holds
         a base merge (the base's diff is not the agent's work). The check of `decided`, the
-        decision findings that the round answered `fixed`, on the run's own change."""
+        decision findings that the round answered `fixed`, on the run's own change: True when it
+        left something with no answer."""
         already = {k for k, _ in keyed(await weakened_findings(self._ws, run, fork, self._pr_head))}
         rows = await self._store.findings(run.id)
         opened = [f for f in rows if f.source == "weakened-check" and f.state == "open"]
@@ -285,13 +289,14 @@ class PrFixLoop:
         since = fork if merged else self._pr_head
         package = await self._ws.package(run, since, head, limit=self._prompt_chars)
         result = await reviewer.re_review(todo, package, report)
+        missing = None
         if decided:  # before the first write of the re-review: no answer here ends the round
             step = DecisionStep(
                 self._store, self._job, run, self._repo, brief=brief.text,
                 instructions=instructions,
             )  # fmt: skip
             whole = await self._ws.package(run, fork, head, limit=self._prompt_chars)
-            await step.of_findings(
+            _, missing = await step.of_findings(
                 decided, whole, head, round=self._n, stage="pr", closing=self._closing
             )
         self._closing += result.addressed
@@ -307,6 +312,7 @@ class PrFixLoop:
             "dropped": len(dropped),
         }  # fmt: skip
         await self._store.add_event(run.id, NewEvent("meridian", "review", head, detail))
+        return missing is not None
 
     async def _end(self, event: NewEvent | None, **fields: object) -> None:
         if not await self._store.change_run(self._run.id, "fixing", "pr_open", event, **fields):

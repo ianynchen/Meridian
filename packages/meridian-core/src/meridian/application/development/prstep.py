@@ -24,11 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class Stop(Exception):
-    """The step fails with this line; `detail` goes into its `failed` event."""
-
-    def __init__(self, reason: str, **detail: object) -> None:
-        super().__init__(reason)
-        self.detail = detail
+    """The step fails with this line."""
 
 
 class PrStep:
@@ -56,6 +52,8 @@ class PrStep:
         self._run, self._read_repo, self._job = run, repo, job
         self._head, self._number = run.head_sha, run.pr_number
         self._ws = job.workspaces
+        #: What the `failed` event of the step also says.
+        self._more: dict[str, object] = {}
         self._hide = hide_of(self._ws.folder(run.id))
         self._prompt_chars = (
             size_for(job.limits, "code-review", "prompt_chars", DEFAULT_PROMPT_CHARS)
@@ -65,27 +63,26 @@ class PrStep:
     async def drive(self) -> None:
         """The step, back to `pr_open`. Raises `RunGone` when another serve changed the run
         (no write); a cancel goes through."""
-        more: dict[str, object] = {}
         try:
             await self._run_step()
             return
         except RunGone:
             raise
         except Stop as stop:
-            reason, more = str(stop), stop.detail
+            reason = str(stop)
         except (GitError, TimeoutError) as error:
             reason = first_line(error)
         except Exception as error:
             logger.exception("the %s of run %s stopped on an error", self.LOG, self._run.id)
             reason = f"The {self.NOUN} stopped on an error: {first_line(error)}"
-        await self._failed(reason, more)
+        await self._failed(reason)
 
     async def _run_step(self) -> None:
         raise NotImplementedError
 
-    async def _failed(self, reason: str, more: dict[str, object]) -> None:
+    async def _failed(self, reason: str) -> None:
         """No result; a `failed` event on the head, which the taker does not take again."""
-        detail = {self.KEY: True, "reason": clean(reason, self._hide)} | more
+        detail = {self.KEY: True, "reason": clean(reason, self._hide), **self._more}
         try:
             await self._end(NewEvent("meridian", "failed", self._head, detail))
         except Exception:

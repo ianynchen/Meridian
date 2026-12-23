@@ -8,7 +8,7 @@ from uuid import UUID
 from meridian.application.decisions.links import LinkedDecision, joined_to
 from meridian.application.development.coding import Job, hide_of
 from meridian.application.development.decisioncheck import CheckAnswer, DecisionCheck
-from meridian.application.development.decisionfindings import DecisionFindings, unsettled
+from meridian.application.development.decisionfindings import DecisionFindings
 from meridian.application.development.findings import lines_at
 from meridian.application.development.ports import DevelopmentStore, DevRunRow, FindingRow
 from meridian.application.development.report import clean
@@ -16,6 +16,8 @@ from meridian.application.development.reviewers import make_judge
 from meridian.application.ports import RepoRow
 
 Stage = Literal["pre_pr", "pr"]
+#: The start of the reason of a check that failed.
+NO_ANSWER = "The decision check gave no answer"
 
 
 async def linked_decisions(job: Job, run: DevRunRow) -> list[LinkedDecision]:
@@ -95,16 +97,14 @@ class DecisionStep:
             await job.deferrals.of_repo(repo.id, ids),
             lambda new: lines_at(job.workspaces, run, new, head),
         )  # fmt: skip
-        await found.apply(
+        unanswered = await found.apply(
             run.id, answer, decisions, head=head, round=round, stage=stage, actor=actor, full=full,
             closing=closing,
         )  # fmt: skip
         for r in answer.results:
             if r.result == "not_checked":
                 return r.note
-        if any(unsettled(f) and answer.earlier[f.id] == "not_checked" for f in earlier):
-            return "no verdict on an earlier finding"
-        return None
+        return next(iter(unanswered.values()), None)
 
     def _findings(self) -> DecisionFindings:
         assert self._job.links is not None  # as `job.decisions`

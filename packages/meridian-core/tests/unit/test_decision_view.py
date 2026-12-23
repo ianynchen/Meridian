@@ -33,14 +33,16 @@ def event(n: int, kind: str, sha: str = "h1", **detail: object) -> DevEventRow:
     return DevEventRow(n, PR.id, NOW, "agent:opus", kind, sha, detail)  # type: ignore[arg-type]
 
 
-def check(n: int, full: bool, **results: str) -> DevEventRow:
+def check(
+    n: int, full: bool, unanswered: dict[str, str] | None = None, **results: str
+) -> DevEventRow:
     """The event of a check: the result by the name of the decision."""
     ids = {"a": A, "b": B, "c": C}
     rows = [
         {"decision_id": str(ids[k]), "result": r, "path": None, "line": None, "note": "n"}
         for k, r in results.items()
     ]
-    return event(n, "decision_check", full=full, results=rows)
+    return event(n, "decision_check", full=full, results=rows, unanswered=unanswered or {})
 
 
 def failed(n: int, sha: str = "h1", **detail: object) -> DevEventRow:
@@ -176,6 +178,14 @@ def test_a_failed_check_is_shown_until_another_one_gives_an_answer() -> None:
     assert failed_check(PR, [unsettled, other], [row]) is None
     # nothing is left to check
     assert failed_check(PR, [unsettled, failed(2)], [finding("fixed")]) is None
+
+
+def test_a_check_that_left_an_unsettled_finding_with_no_answer_failed() -> None:
+    row = finding("dispute_rejected")
+    left = check(1, False, {str(row.id): "wrong quote"}, a="not_checked")
+    assert failed_check(PR, [left], [row]) == "The decision check gave no answer: wrong quote"
+    assert failed_check(PR, [left], [replace(row, state="deferred"), finding()]) is None
+    assert failed_check(PR, [left, check(2, False, a="not_obeyed")], [row]) is None
 
 
 def test_a_failed_full_check_of_the_pr_review_needs_no_finding() -> None:

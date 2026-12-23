@@ -211,8 +211,11 @@ async def test_migration_0035_fills_repo_names_and_rolls_back(
             else:
                 backend.apply_migrations(backend.to_apply(chosen))
 
-    # 0048 is built on the columns of 0035: it goes back first and comes again after the read
-    await asyncio.to_thread(migrate, "rollback", ("0048-modules", "0035-repo-names"))
+    # 0048 is built on the columns of 0035, and 0053 on a table of 0048: they go back first and
+    # come again after the read
+    await asyncio.to_thread(
+        migrate, "rollback", ("0053-decision-check", "0048-modules", "0035-repo-names")
+    )
     a = await meridian_store.create_system("a", None)
     b = await meridian_store.create_system("b", None)
     urls = [
@@ -240,7 +243,7 @@ async def test_migration_0035_fills_repo_names_and_rolls_back(
         names = [(r["system_id"], r["name"]) for r in await cur.fetchall()]
     assert [n for s, n in names if s == a.id] == ["orders", "orders-2", "orders-3"]
     assert [n for s, n in names if s == b.id] == ["orders"]
-    await asyncio.to_thread(migrate, "apply", ("0048-modules",))
+    await asyncio.to_thread(migrate, "apply", ("0048-modules", "0053-decision-check"))
 
 
 async def test_repo_name_unique_among_all_repos_and_changeable(

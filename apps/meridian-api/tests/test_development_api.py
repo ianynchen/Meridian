@@ -585,7 +585,7 @@ async def missed(app: AppDeps, run: DevRunRow) -> tuple[str, str]:
         {"decision_id": i, "result": r, "path": None, "line": None, "note": "n"}
         for i, r in ((decision, "not_obeyed"), (str(uuid4()), "not_touched"))
     ]
-    detail = {"full": True, "results": results}
+    detail = {"full": True, "results": results, "unanswered": {}}
     await store.add_event(run.id, NewEvent("agent:opus", "decision_check", HEAD, detail))
     return str(f.id), decision
 

@@ -4,12 +4,10 @@ whole change of the run. All decisions when the PR review ended with no full che
 
 from meridian.application.development.coding import CodingRun, first_line
 from meridian.application.development.decisionfindings import unsettled
-from meridian.application.development.decisionstep import DecisionStep, full_left
+from meridian.application.development.decisionstep import NO_ANSWER, DecisionStep, full_left
 from meridian.application.development.ports import NewEvent
 from meridian.application.development.prstep import PrStep, Stop
 from meridian.application.development.reviewsession import ReviewFailed
-
-_NO_ANSWER = "The decision check gave no answer"
 
 
 class PrDecisions(PrStep):
@@ -47,9 +45,9 @@ class PrDecisions(PrStep):
                     rows, package, head, round=run.rounds_post, stage="pr"
                 )
         except ReviewFailed as error:
-            raise Stop(f"{_NO_ANSWER}: {first_line(error)}") from error
+            raise Stop(f"{NO_ANSWER}: {first_line(error)}") from error
         if missing:  # after the event of the check, so the owner can ask for another one
-            raise Stop(f"{_NO_ANSWER}: {missing}")
+            raise Stop(f"{NO_ANSWER}: {missing}")
         await self._end(None, **({"decisions_sha": head} if full else {}))  # the event is written
 
     async def _end(self, event: NewEvent | None, **fields: object) -> None:

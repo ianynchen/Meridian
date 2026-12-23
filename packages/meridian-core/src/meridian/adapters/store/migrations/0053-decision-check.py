@@ -1,7 +1,8 @@
 """The check of a change against the decisions (MERIDIAN-223): the run state `pr_decisions`, the
 finding state `deferred`, the columns `dev_run.decisions_sha` (the head of the last full check) and
-`dev_run.check_asked`, and the table `decision_deferral`. The rollback is refused while a run is in
-`pr_decisions` or a finding is `deferred`."""
+`dev_run.check_asked`, and the table `decision_deferral`: its `repo_id` has no
+foreign key, as that of `dev_run`, so a repo with a deferral can be removed. The rollback is refused
+while a run is in `pr_decisions` or a finding is `deferred`."""
 
 from yoyo import step
 
@@ -30,8 +31,8 @@ steps = [
         CREATE TABLE decision_deferral (
             id          uuid PRIMARY KEY,
             decision_id uuid NOT NULL,
-            repo_id     uuid NOT NULL REFERENCES repo(id),
-            module_id   uuid REFERENCES module(id),
+            repo_id     uuid NOT NULL,
+            module_id   uuid REFERENCES module(id) ON DELETE SET NULL,
             path        text NOT NULL,
             line        int NOT NULL,
             quote       text NOT NULL,

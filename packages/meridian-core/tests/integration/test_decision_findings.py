@@ -132,6 +132,7 @@ async def test_the_event_holds_the_results(setup: Setup) -> None:
                 "note": "at <path>/y",
             }
         ],
+        "unanswered": {},
     }  # fmt: skip
 
 
@@ -159,6 +160,8 @@ async def test_not_checked_changes_nothing(setup: Setup) -> None:
     result = DecisionResult(setup.rule, "not_checked", None, None, "the quote does not match")
     await setup.apply(CheckAnswer([result], [], {row.id: "not_checked"}), setup.rule, extra)
     assert await setup.rows() == [row]
+    event = (await setup.world.meridian.dev_events(setup.run_id))[-1]
+    assert event.detail["unanswered"] == {str(row.id): "the quote does not match"}
 
 
 @pytest.mark.parametrize("state", ["dispute_accepted", "deferred", "overruled"])

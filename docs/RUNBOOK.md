@@ -2253,6 +2253,8 @@ You merge it, or you send it back to the agent: see "Merge, add a note or close"
   the finding is `fixed`. A check that gives no answer is not started again for the same state: ask for
   it with "check again" (`POST .../decisions/check`). A check that answers `not_checked` for a decision
   (for example, its quote is not in the file two times) also counts as no answer. The page says why.
+  This is the same for the check of the PR review and of a fix round, when it leaves an open finding with
+  no answer. After a fix round, Meridian runs that check one more time itself.
 - **Red CI.** Each failed job is an Important finding, with the job's link and the last 80
   lines of its log. A failed commit status of another tool is also a finding. When CI is green
   again, the findings are fixed, also the ones that the agent disputed. Example: a job failed
@@ -2449,8 +2451,8 @@ Meridian reviews each PR once, before the first fix round. You do nothing.
   stores no lens finding. It writes
   a `failed` event on the head, and the run goes back to `pr_open`. The verdict reason is "The
   PR review failed: <reason>", first in the list. Meridian tries the review again only on a new
-  head. When the check against the decisions failed, "check again" runs that check on the same head; the
-  lenses do not run again. While CI runs, the verdict is still `checking`. After CI, it is `has_issues`, and a fix
+  head. When the check against the decisions failed, or a lens failed before it ended, "check again"
+  runs that check on the same head; the lenses do not run again. While CI runs, the verdict is still `checking`. After CI, it is `has_issues`, and a fix
   round for red CI can still start. A new head can come from your push or from a fix round.
 - **Your pushes.** Your pushes do not start a new review. The review runs once for each PR. Each
   fix round checks the open lens findings in its own re-review, and marks an addressed finding

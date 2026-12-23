@@ -205,7 +205,12 @@ async def a_project(
     checked = {"decision_id": decision, "result": "obeyed", "path": None, "line": None, "note": "n"}
     await store.add_event(
         run.id,
-        NewEvent("agent:x", "decision_check", None, {"full": True, "results": [checked]}),
+        NewEvent(
+            "agent:x",
+            "decision_check",
+            None,
+            {"full": True, "results": [checked], "unanswered": {}},
+        ),
     )
     frd = (await detail(client, tdd))["parent_id"]
     parts = (await client.get(f"/documents/{tdd}/components")).json()["components"]

@@ -19,6 +19,7 @@ from test_development_service import (  # noqa: F401
     Ask,
     Host,
     Turn,
+    check_answer,
     commit,
     decisions_in,
     engine,
@@ -54,10 +55,34 @@ KEPT = {"decision": "keep", "reason": "only a person permits it"}
 LEFT = "The change does not obey a decision. Close it first."
 
 
+type Answering = Callable[[Ask], Awaitable[dict[str, object] | None]]
+
+
 def holds(ask: Ask) -> dict[str, list[dict[str, object]]]:
     """The change still does not obey the one decision of the one earlier finding."""
     [row] = found_in(part_of(ask.prompt, "The earlier findings"))
     return {str(row["decision_id"]): [difference(ask, row["id"])]}
+
+
+def unclear(verdict: bool = True, sessions: int | None = None) -> Answering:
+    """Checks that leave the one earlier finding with no answer: each quotes a line that is not
+    there, or (`verdict` False) says nothing of the finding. After `sessions` checks: clean ones."""
+    answers: list[tuple[object, dict[str, object]]] = []
+
+    async def turn(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "check":
+            return None
+        if "The earlier findings" not in ask.prompt:  # the retry gets the same answer
+            return answers[-1][1] if answers[-1][0] is not None else None
+        if sessions is not None and len(answers) >= sessions:
+            answers.append((None, {}))
+            return None
+        [(i, [d])] = holds(ask).items()
+        wrong = check_answer(ask, {i: [d | {"quote": "not in the file"}]})
+        answers.append((i, wrong if verdict else check_answer(ask) | {"earlier": []}))
+        return answers[-1][1]
+
+    return turn
 
 
 async def disputes(t: Turn) -> EngineTurn:
@@ -210,6 +235,8 @@ async def test_a_finding_of_a_failed_review_is_not_added_again(
     await dev.wait_idle()
     run = await world.run()
     assert (run.state, run.pr_review_sha) == ("pr_open", None)
+    [failed] = await world.events("failed")
+    assert "decisions" not in failed.detail  # the check ended before the lens failed
     before = await world.findings()
     assert [f.state for f in before] == ["fixed", "open"]
 
@@ -337,6 +364,22 @@ async def test_a_round_whose_check_gives_no_answer_stores_no_finding(
     )
     assert after.head_sha == run.head_sha
     assert await world.findings() == before
+
+
+@pytest.mark.unreviewed
+async def test_a_finding_that_the_check_of_the_round_left_open_costs_no_round(
+    world: World, host: Host
+) -> None:
+    """The agent fixed the code: what is missing is the answer of the check, so that runs again."""
+    dev = await missed_at_the_review(world)
+    asked = len(world.asks("check"))
+    world.engine.reviews[W1] = unclear(sessions=1)
+    run = await poll(world, host, dev)
+    assert len(world.asks("check")) == asked + 3  # an answer, its retry, and the new check
+    assert (run.rounds_post, run.check_asked) == (1, False)
+    found = (await world.findings())[-1]
+    assert (found.state, found.closed_sha) == ("fixed", run.head_sha)
+    assert (await poll(world, host, dev)).verdict == "passes"
 
 
 def push_outside(remotes: Path, folder: Path, branch: str) -> str:
