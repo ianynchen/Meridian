@@ -142,5 +142,42 @@ of 2026-12-22). The open form is matched to its row by the decision
 id, so a poll does not close it. The count reads "1 decision" for one row. The view link in `Views.tsx`
 shows the count of rows.
 
-**Not here.** What a run reads during the transition is
-MERIDIAN-222. A second proposal for a row that has one is not built.
+**Not here.** A second proposal for a row that has one is not built.
+
+## 9. What a run reads (MERIDIAN-222)
+
+Spec: `docs/superpowers/specs/2026-12-22-run-decisions-design.md`. `RunDecisions`
+(`application/decisions/for_run.py`) is the one place that answers "which promoted decisions does
+this run read". `for_document(document_id)` serves the review, the research, the authoring runs
+(revise and its actions, the PRD draft, extract) and `for_work_order(tdd_id, component)` serves the
+coding run. Both read all promoted decisions in force (all pages) through
+`DecisionSweep.promoted_for`, newest first. `decision_line` makes the line of one decision.
+
+| Run | Modules and systems |
+|---|---|
+| Research, authoring, review of a low-level TDD | the module of its component, and each system that lists that module |
+| The same runs of a TDD | its system, and the modules of its components, from its latest revision |
+| Coding run of a work order | the module of the work order's component, and each system that lists it |
+| The same runs of a plan | the scope of its low-level TDD (`of_latest` of its parent) |
+| The same runs of an integration plan | the scope of its TDD (`of_latest` of its parent) |
+| The review of all plans | the scope of the TDD: the promoted decisions in the prompt, in the part that is never shortened |
+| The same runs of a PRD or FRD | the system and modules of the first ratified TDD below it, when one exists |
+
+Each run also gets the not-pinned decisions. The scope of a TDD comes from the placement of its latest revision, draft or ratified
+(`DocumentScopes.of_latest`); the decisions run and the waiting decisions keep the ratified design
+(`DocumentScopes.of`). A low-level TDD takes its component from the ratified parent TDD.
+A TDD also gets the decisions of each other system that lists one of its modules; a low-level TDD
+also gets the decisions of its parent TDD's system.
+
+The runs take the list so: the review and the research have their own parts; an authoring run of any
+type, a plan and an integration plan too, adds the part of `decisions-apply.md`
+(`decisions_part.py`); the review of any type has the decisions part, and only a TDD and a
+low-level TDD have the lines of what the review cannot check; the plan prompts tell the agent to
+raise a finding on the parent with `parent_item` when the design breaks a decision; the
+brief of a coding run has the part "Decisions in force" (`brief_parts`): the lines in a fence, then
+the rule of `decisions-code.md`. A run that cannot obey a decision stops with the status `design_gap`
+and the id of the decision in `gap` (the item goes to the low-level TDD, as any design gap). With
+no decision in force the part says so and has no rule. A fix run after a review reads the same brief
+file but has no `design_gap` status: it can only dispute a finding, with evidence. The code review
+runs get no decisions (MERIDIAN-223). With no Binnacle,
+`RunDecisions` is not wired and no part is added. The coding run finds `RunDecisions` in its `Job`.

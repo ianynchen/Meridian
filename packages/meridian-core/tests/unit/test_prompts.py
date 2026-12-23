@@ -625,3 +625,11 @@ def test_the_pr_review_prompts_fill_each_variable() -> None:
         assert part in review and (part in verify or part == "LENSTEXT")
     assert "FINDINGS" in verify
     assert "<untrusted_pull_request_text>\nPRTEXT\n</untrusted_pull_request_text>" in review
+
+
+def test_the_decisions_apply_part_gives_the_lines_and_the_rule() -> None:
+    part = prompts.decisions_apply_part("- a: b (context: c)")
+    assert part.startswith("Decisions in force that apply to this work:\n- a: b (context: c)\n")
+    assert "The work must obey each decision." in part
+    assert "No promoted decision applies." not in part
+    assert "No promoted decision applies." in prompts.decisions_apply_part("")

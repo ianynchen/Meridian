@@ -1,8 +1,8 @@
 ---
 description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each. It asks the owner its questions first, or writes the whole plan with its clarifications as one suggestion.
-version: 5
-updated: 2026-12-10
-hash: 53b4db64b44d
+version: 6
+updated: 2026-12-22
+hash: 55139204ce6d
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
@@ -95,8 +95,9 @@ A gap is a thing that a work order needs and the low-level TDD does not say. Sor
 - **A question.** The answer changes what a user, an operator or another component gets.
   Ask the owner.
 
-A fault is not a gap: two items of the low-level TDD that do not agree, or a scenario that
-no component can prove. Raise a fault as a finding on the low-level TDD.
+A fault is not a gap: two items of the low-level TDD that do not agree, a scenario that
+no component can prove, or an item that does not obey a decision in force. Raise a fault as
+a finding on the low-level TDD, with `parent_item`.
 
 In an ask run:
 
@@ -204,7 +205,9 @@ for example `LF-LIB3-02`. Meridian puts the finding on that item, and the owner 
 the design there. Give `section` as for an item of this document; Meridian does not use it
 for this finding. Say what is wrong and which work order needs it.
 
-This plan raised these items on the low-level TDD, and they are open. `block` is a block
-of the low-level TDD. Do not raise them again:
+This plan raised these items on the low-level TDD. `block` is a block of the low-level TDD.
+Do not raise an open item again. The owner closed each item whose `state` is `rejected`,
+`deferred` or `overruled`, and `state_reason` gives the owner's reason: raise it again only
+when that reason no longer holds for the current text.
 
 $items

@@ -111,6 +111,7 @@ from meridian.application.authoring import (
     research_refusal,
 )
 from meridian.application.decisions.awaiting import AwaitingDesign
+from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import (
     builder_schema,
@@ -282,6 +283,7 @@ class DraftRunner:
         systems_text: Callable[[], Awaitable[str]] | None = None,
         scopes: DocumentScopes | None = None,
         awaiting: AwaitingDesign | None = None,
+        decisions: RunDecisions | None = None,
     ) -> None:
         self._settings = settings = RunnerSettings() if settings is None else settings
         self._sweep = sweep
@@ -301,20 +303,31 @@ class DraftRunner:
         self._passes = _Passes(service, declaration, engine, settings)
         self._sessions = _Sessions(service, declaration, engine, settings)
         self._review_runs = _ReviewRuns(
-            service, declaration, self._sessions, self._passes, sweep, settings
+            service, declaration, self._sessions, self._passes, sweep, decisions, settings
         )
         self._revise_runs = _ReviseRuns(
-            service, declaration, self._sessions, self._passes, sweep, settings, systems_text
+            service,
+            declaration,
+            self._sessions,
+            self._passes,
+            sweep,
+            settings,
+            systems_text,
+            decisions,
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
-        self._short_runs = _ShortRuns(service, declaration, self._sessions, sweep, scopes, awaiting)
+        self._short_runs = _ShortRuns(
+            service, declaration, self._sessions, sweep, scopes, awaiting, decisions
+        )
         self._research_runs = _ResearchRuns(
-            service, declaration, engine, self._sessions, sweep, settings
+            service, declaration, engine, self._sessions, sweep, decisions, settings
         )
         self._research_checks = _ResearchChecks(
             service, declaration, engine, self._sessions, settings
         )
-        self._system_review_runs = _SystemReviewRuns(service, declaration, self._sessions, settings)
+        self._system_review_runs = _SystemReviewRuns(
+            service, declaration, self._sessions, settings, decisions
+        )
         # The work of each verb, under the names that the API, the tests and the evals call.
         self.run_review = self._review_runs.run_review
         self.run_revise = self._revise_runs.run_revise

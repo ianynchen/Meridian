@@ -26,6 +26,7 @@ from meridian.application.assistants.decision_proposals import (
     waiting_input,
     waiting_records,
 )
+from meridian.application.assistants.decisions_part import decisions_in_force
 from meridian.application.assistants.engine import (
     AgentSession,
     WebScope,
@@ -74,6 +75,7 @@ from meridian.application.authoring import (
 )
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.decisions.awaiting import AwaitingDesign
+from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import output_schema, revise_schema
 from meridian.application.domains.model import name_problem, registered_as
@@ -240,7 +242,9 @@ class _ShortRuns:
         sweep: DecisionSweep | None,
         scopes: DocumentScopes | None = None,
         awaiting: AwaitingDesign | None = None,
+        decisions: RunDecisions | None = None,
     ) -> None:
+        self._run_decisions = decisions
         self._service = service
         self._declaration = declaration
         self._sessions = sessions
@@ -369,6 +373,8 @@ class _ShortRuns:
             view = await self._service.document_view(run.document_id)
             doc = view.document
             prompt = prd_draft_prompt(doc.title, doc.brief_problem or "", doc.brief_proposal or "")
+            if part := await decisions_in_force(self._run_decisions, doc.id):
+                prompt += "\n\n" + part
             # the research before the draft (research.md §4.7): the claims of revision 1
             if view.latest_revision is not None:
                 stored = StoredContent.model_validate(view.latest_revision.content)
@@ -437,7 +443,10 @@ class _ShortRuns:
             assert view.latest_revision is not None
             stored = StoredContent.model_validate(view.latest_revision.content)
             markdown = render_markdown(self._declaration, view.document.title, stored)
-            return extract_prompt(markdown), self._extract
+            prompt = extract_prompt(markdown)
+            if part := await decisions_in_force(self._run_decisions, run.document_id):
+                prompt += "\n\n" + part
+            return prompt, self._extract
 
         async def submit(
             output: Mapping[str, object],

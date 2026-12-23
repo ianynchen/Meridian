@@ -24,6 +24,7 @@ from meridian.application.assistants.actions.content import (
 )
 from meridian.application.assistants.actions.table import limits_for, writing
 from meridian.application.assistants.budget import fit, size_for
+from meridian.application.assistants.decisions_part import decisions_in_force
 from meridian.application.assistants.engine import (
     AgentSession,
 )
@@ -58,6 +59,7 @@ from meridian.application.authoring import (
 from meridian.application.authoring.content import op_anchor
 from meridian.application.authoring.render import quotable_texts
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.docmodel import (
     ItemGraph,
     item_graph,
@@ -286,8 +288,10 @@ class _ReviseRuns:
         sweep: DecisionSweep | None,
         settings: RunnerSettings,
         systems_text: Callable[[], Awaitable[str]] | None = None,
+        decisions: RunDecisions | None = None,
     ) -> None:
         self._systems_text = systems_text
+        self._decisions = decisions
         self._service = service
         self._declaration = declaration
         self._sessions = sessions
@@ -368,6 +372,8 @@ class _ReviseRuns:
                 tail.append("\n\n" + sources.part(review=False))
             if self._systems_text is not None and has_placement(doc_type):
                 tail.append("\n\n" + systems_part(await self._systems_text()))
+            if part := await decisions_in_force(self._decisions, run.document_id):
+                tail.append("\n\n" + part)
             shared: list[str] = []
             if run.item_id is not None or ctx.phase not in ("", "rounds"):
                 ancestors = await self._service.ancestors(run.document_id)

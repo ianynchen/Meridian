@@ -234,6 +234,61 @@ async def test_a_review_of_a_plan_lists_what_the_plan_raised_on_the_low_level_td
     assert "The flow names no module." in prompt
 
 
+async def closed_on_the_design(service: AuthoringService, design: Design) -> UUID:
+    """A plan that raised three findings on its low-level TDD; the owner rejected the blocking
+    one, deferred the second one and accepted the third one."""
+    plan_id = await started(service, design)
+    raised = {"kind": "finding", "section": "work-orders", "class": "missing", "parent_item": FLOW}
+    items = [
+        raised | {"rating": "blocking", "note": "The flow names no module."},
+        raised | {"rating": "advisory", "note": "The flow has no time limit."},
+        raised | {"rating": "advisory", "note": "The flow has a long name."},
+    ]
+    _, runs = runner(service, plan(items=items))
+    await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    bodies = {m.thread_id: m.body for m in await service.thread_messages(design.low[C3])}
+    ids = {bodies[t.id]: t.id for t in await service.raised_on_parent(plan_id)}
+    await service.reject_item(ids[items[0]["note"]], "One module serves all flows.", operator())
+    await service.defer_item(ids[items[1]["note"]], "The proxy sets the limit.", operator())
+    await service.accept_item(ids[items[2]["note"]], operator())
+    return plan_id
+
+
+def shows_the_owners_reasons(prompt: str) -> None:
+    listed = prompt.split("# Findings on the low-level TDD")[1]
+    assert "The flow names no module." in listed
+    assert '"state": "rejected"' in listed and "One module serves all flows." in listed
+    assert "The flow has no time limit." in listed
+    assert '"state": "deferred"' in listed and "The proxy sets the limit." in listed
+    assert "The flow has a long name." not in listed  # accepted: nothing to tell
+    assert "raise it again only when that reason no longer holds" in " ".join(listed.split())
+
+
+async def test_a_plan_run_gets_the_owners_reason_for_a_finding_that_he_rejected_on_the_design(
+    service: AuthoringService, design: Design
+) -> None:
+    plan_id = await closed_on_the_design(service, design)
+    fake, runs = runner(service, GOOD)
+    await runs.start_plan(plan_id)
+    await runs.wait_idle()
+    shows_the_owners_reasons(fake.sessions[0][3].prompts[0])
+
+
+async def test_a_review_of_a_plan_gets_the_owners_reason_and_the_gate_does_not_count_the_item(
+    service: AuthoringService, design: Design
+) -> None:
+    plan_id = await closed_on_the_design(service, design)
+    assert await service.raised_on_parent(plan_id) == []
+    assert not any("from this document" in r for r in (await service.gate(plan_id)).reasons)
+    await service.request_review(plan_id, operator())
+    fake, runs = runner(service, turn(review()))
+    chains = RunCoordinator(runs)
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
+    shows_the_owners_reasons(fake.sessions[0][3].prompts[0])
+
+
 async def test_work_orders_name_each_other_by_label(
     service: AuthoringService, meridian_store: MeridianStore, design: Design
 ) -> None:

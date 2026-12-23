@@ -41,6 +41,7 @@ from meridian.application.authoring.service import AuthoringService
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.discard import Discarder
+from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.page import DecisionPages
 from meridian.application.decisions.pin_pass import PinPass
 from meridian.application.decisions.promoted import PromotedDecisions
@@ -105,6 +106,7 @@ def build_runner(
     scopes: DocumentScopes | None = None,
     awaiting: AwaitingDesign | None = None,
     pin_pass: PinPass | None = None,
+    decisions: RunDecisions | None = None,
 ) -> tuple[DraftRunner, Close]:
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
@@ -136,6 +138,7 @@ def build_runner(
         systems_text=systems.systems_text if systems else None,
         scopes=scopes,
         awaiting=awaiting,
+        decisions=decisions,
     )
     return runner, engine.aclose
 
@@ -194,10 +197,20 @@ async def prepare(
     awaiting = AwaitingDesign(DocumentReads(store), binnacle, store)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
     tickets = _tickets(config, store, service, queue, systems, stack)
+    decisions = RunDecisions(scopes, awaiting, systems, sweep)
     unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
     pin_pass = PinPass(unpinned, None, store, domains, catalog)
     runner, close = build_runner(
-        config, service, declaration, sweep, make_engine, systems, scopes, awaiting, pin_pass
+        config,
+        service,
+        declaration,
+        sweep,
+        make_engine,
+        systems,
+        scopes,
+        awaiting,
+        pin_pass,
+        decisions,
     )
     coordinator = RunCoordinator(runner, close)
     # LIFO: runs finish first, then the engines close, then the store.
@@ -217,13 +230,22 @@ async def prepare(
     stack.push_async_callback(pin_pass.aclose)
 
     development, use_development = _development(
-        config, store, service, tickets, declaration, make_engine, stack
+        config, store, service, tickets, declaration, make_engine, stack, decisions
     )
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(
             *build_runner(
-                new, service, declaration, sweep, make_engine, systems, scopes, awaiting, pin_pass
+                new,
+                service,
+                declaration,
+                sweep,
+                make_engine,
+                systems,
+                scopes,
+                awaiting,
+                pin_pass,
+                decisions,
             )
         )
         use_development(new)
@@ -264,6 +286,7 @@ def _development(
     declaration: Declaration,
     make_engine: MakeEngine,
     stack: AsyncExitStack,
+    decisions: RunDecisions,
 ) -> tuple[DevelopmentService, Callable[[MeridianConfig], None]]:
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
@@ -276,6 +299,7 @@ def _development(
     development = DevelopmentService(
         store, service, tickets, declaration, current, config.development,
         config.limits, hosts=code_hosts(config.trackers, client), portal_origin=config.portal_origin,
+        decisions=decisions,
     )  # fmt: skip
 
     async def close(engine: ClosableEngine) -> None:

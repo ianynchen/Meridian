@@ -152,7 +152,7 @@ class PrFixLoop:
             self._store, self._documents, self._declaration, run, repo, self._job,
             state="fixing",
         )  # fmt: skip
-        brief = await coder.read_brief()
+        brief = await coder.read_brief(decisions=False)
         # a base merge: each commit of the round ends it, so a new head holds a merge commit
         merged = any(f.source == "conflict" for f in due)
         # no conflict now (the base changed again): the merge commit stays, the finding's next

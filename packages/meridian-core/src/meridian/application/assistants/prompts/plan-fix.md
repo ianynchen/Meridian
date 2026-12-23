@@ -1,8 +1,8 @@
 ---
 description: The note of a plan-fix run. After a review of a plan, one run fixes the blocking findings of the review with the smallest change, as one suggestion that Meridian applies.
-version: 5
-updated: 2026-12-06
-hash: 4edb06432bf5
+version: 6
+updated: 2026-12-22
+hash: 40a97891272d
 ---
 Fix the blocking findings that the review raised on this plan. The parent document is the
 $parent_type of the $whole. You are the planner who wrote the plan. You cannot ask
@@ -33,8 +33,10 @@ $findings
    $parent_type that shows it. When each finding is wrong, return no suggestion. The owner
    then decides.
 4. When a finding needs a fact or a choice that the $parent_type does not have, do not
-   invent it. You cannot ask in a fix run. Raise a finding on the $parent_type with `parent_item`: the full id of its item,
-   for example `$example`. Give `section` as for an item of this document.
+   invent it. You cannot ask in a fix run. Raise a finding on the $parent_type with
+   `parent_item`: the full id of its item, for example `$example`. Give `section` as for an
+   item of this document. When an item of the $parent_type does not obey a decision in
+   force, do not work around it: raise a finding on that item in the same way.
 5. $fix_clarifications
 6. Raise no item on the plan, and close no item. The next review reads the plan again and
    closes each finding that the text now answers.
@@ -50,7 +52,9 @@ the `depends_on` of another work order.
 
 $checks
 
-This plan raised these items on the $parent_type, and they are open. Do not raise them
-again:
+This plan raised these items on the $parent_type. Do not raise an open item again. The owner
+closed each item whose `state` is `rejected`, `deferred` or `overruled`, and `state_reason`
+gives the owner's reason: raise it again only when that reason no longer holds for the
+current text.
 
 $items

@@ -435,18 +435,22 @@ class _Sessions:
         return items, parent
 
     async def parent_items(self, document_id: UUID) -> str:
-        """`parent_items_part` with the open items that the document raised on its ancestors."""
+        """`parent_items_part` with the `routed_items` of the document."""
         return parent_items_part(await self.routed_items(document_id))
 
     async def routed_items(self, document_id: UUID) -> str:
-        """The open items that the document raised on its ancestors, as JSON."""
-        routed = await self._service.raised_on_parent(document_id)
-        messages = [
-            m
-            for home in dict.fromkeys(t.document_id for t in routed)
-            for m in await self._service.thread_messages(home)
+        """The items that the document raised on its ancestors, as JSON: the open ones, then
+        those that the owner rejected, deferred or overruled, with the owner's reason."""
+        routed = [
+            *await self._service.raised_on_parent(document_id),
+            *await self._service.refused_on_parent(document_id),
         ]
-        return _json(_items(routed, messages, set()))
+        messages: list[ThreadMessageRow] = []
+        changed: set[UUID] = set()
+        for home in dict.fromkeys(t.document_id for t in routed):
+            messages += await self._service.thread_messages(home)
+            changed |= await self._service.changed_blocks(home)
+        return _json(_items(routed, messages, changed))
 
     async def ancestor_markdowns(
         self, doc: DocumentRow, full: Collection[str] | None = None

@@ -13,7 +13,7 @@ import logging
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import ReadBudget, governed, size_for
@@ -70,6 +70,7 @@ from meridian.application.authoring import (
     only_research,
     render_markdown,
 )
+from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.identity import engine as engine_actor
 from meridian.application.ports import RunRow
 from meridian.application.sweep import DecisionSweep
@@ -199,6 +200,7 @@ class _ResearchRuns:
         engine: AgentEngine,
         sessions: _Sessions,
         sweep: DecisionSweep | None,
+        decisions: RunDecisions | None,
         settings: RunnerSettings,
     ) -> None:
         self._service = service
@@ -206,6 +208,7 @@ class _ResearchRuns:
         self._engine = engine
         self._sessions = sessions
         self._sweep = sweep
+        self._decisions = decisions
         self._settings = settings
         self._join_verb = _built(
             lambda: _Verb(
@@ -270,7 +273,7 @@ class _ResearchRuns:
             _, parents = await self._sessions.fit_first(
                 doc, stored, [document], f"run {run.id}", verb=RESEARCH_VERB, with_items=False
             )
-            decisions = await self._decision_lines() if "decisions" in subjects else ""
+            decisions = await self._decision_lines(doc.id) if "decisions" in subjects else ""
             tokens: dict[str, object] = {}
 
             async def one(subject: str) -> _Found:
@@ -429,15 +432,13 @@ class _ResearchRuns:
                     logger.exception("the research join did not close")
         return claims, questions, {"failed": reason}
 
-    async def _decision_lines(self) -> str:
-        """The recorded decisions for the subject `decisions`, one for each line."""
-        if self._sweep is None:
+    async def _decision_lines(self, document_id: UUID) -> str:
+        """The recorded decisions for the subject `decisions`, one for each line: the promoted
+        ones of the document's scope, then the provisional ones."""
+        if self._sweep is None or self._decisions is None:
             return "Binnacle is not connected: read the decision files of the sources."
-        promoted, provisional = await self._sweep.context()
-        lines = [
-            f"- {d.decision_id}: {d.outcome} (context: {d.scenario})"
-            for d in (*promoted, *provisional)
-        ]
+        promoted = await self._decisions.for_document(document_id)
+        lines = [decision_line(d) for d in (*promoted, *await self._sweep.provisional())]
         return "\n".join(lines) or "Binnacle holds no decision."
 
     async def _problems(

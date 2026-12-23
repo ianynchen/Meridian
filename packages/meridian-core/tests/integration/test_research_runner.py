@@ -8,6 +8,7 @@ code, and Describe after it."""
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -32,11 +33,16 @@ from meridian.application.assistants.engine import (
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
+from meridian.application.authoring.reads import DocumentReads
+from meridian.application.decisions.awaiting import AwaitingDesign
+from meridian.application.decisions.for_run import RunDecisions
+from meridian.application.decisions.scopes import DocumentScopes
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import engine as engine_actor
 from meridian.application.identity import operator
 from meridian.application.sweep import DecisionSweep
+from meridian.application.systems.service import SystemsService
 from meridian.domain.authoring import StoredContent
 
 PAGE = "https://docs.example.com/queue"
@@ -169,6 +175,7 @@ def runner(
     web: bool = True,
     limits: dict[str, Limits] | None = None,
     sweep: DecisionSweep | None = None,
+    decisions: RunDecisions | None = None,
     research_skip: str = "ask",
 ) -> DraftRunner:
     return DraftRunner(
@@ -183,6 +190,7 @@ def runner(
             research_skip=research_skip,
         ),
         sweep=sweep,
+        decisions=decisions,
     )
 
 
@@ -596,11 +604,16 @@ async def test_describe_does_not_follow_when_the_subjects_leave_out_existing(
 
 
 async def test_a_verified_claim_can_cite_a_record_that_binnacle_holds(
-    service: AuthoringService, meridian_store: MeridianStore, store: Binnacle
+    service: AuthoringService, meridian_store: MeridianStore, store: Binnacle, tmp_path: Path
 ) -> None:
     await store.migrate()
     await store.add_domain("architecture", "Design decisions", operator())
     sweep = DecisionSweep(store, DomainsService(meridian_store, store), meridian_store)
+    systems = SystemsService(meridian_store, None, tmp_path / "scratch", 60)
+    reads = DocumentReads(meridian_store)
+    decisions = RunDecisions(
+        DocumentScopes(reads, systems), AwaitingDesign(reads, store, meridian_store), systems, sweep
+    )
     decided = await ratified_tdd(service, meridian_store)
     held = str((await record(service, sweep, decided))[0])
     doc_id = await tdd(service, meridian_store)
@@ -610,7 +623,7 @@ async def test_a_verified_claim_can_cite_a_record_that_binnacle_holds(
                      evidence=[f"binnacle:{record_id}"])  # fmt: skip
 
     fake = SubjectEngine({"decisions": [found(cites("no-such-record")), found(cites(held))]})
-    runs = runner(service, fake, sweep=sweep)
+    runs = runner(service, fake, sweep=sweep, decisions=decisions)
 
     run = await runs.start_research(doc_id, [], ["decisions"])
     await runs.wait_idle()

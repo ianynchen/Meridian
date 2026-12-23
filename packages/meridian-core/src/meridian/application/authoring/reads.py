@@ -9,7 +9,7 @@ from uuid import UUID
 from meridian.application.authoring.content import component_names
 from meridian.application.docmodel import load_declaration
 from meridian.application.docmodel.dependencies import ComponentDocs
-from meridian.application.docmodel.placement import Ratified, has_placement, placement
+from meridian.application.docmodel.placement import Placement, Ratified, has_placement, placement
 from meridian.application.docmodel.queue import Status
 from meridian.application.ports import (
     DocumentNotFound,
@@ -104,6 +104,20 @@ class DocumentReads:
         covers; None when it has no ratification, or its type has no placement under the
         declaration of that revision. Raises `DocumentNotFound`."""
         return await self._ratified(await self.document(document_id))
+
+    async def latest_placement(self, document_id: UUID) -> Placement | None:
+        """The placement of the document's latest revision, under the declaration of that
+        revision; None when it has no revision or its type has no placement. Raises
+        `DocumentNotFound`."""
+        doc = await self.document(document_id)
+        row = await self._store.latest_revision(doc.id)
+        if row is None:
+            return None
+        declaration = load_declaration(row.declaration_version)
+        if not has_placement(declaration.document_type(doc.doc_type)):
+            return None
+        content = StoredContent.model_validate(row.content).as_document_content()
+        return placement(declaration, content)
 
     async def ratified_designs(self) -> list[Ratified]:
         """`ratified_design` of each document that has one."""

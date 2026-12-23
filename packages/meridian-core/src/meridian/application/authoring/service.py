@@ -1728,12 +1728,24 @@ class AuthoringService(DocumentReads, RunRecords):
         a blocking one holds its Ratify (`_gate`). Not the findings of a review of all plans:
         this feeds the document's own review, and `raised_elsewhere` counts those. Raises
         `DocumentNotFound`."""
-        homes = await self._ancestor_latest(await self.document(document_id))
+        return await self._on_ancestors(document_id, ("open",))
+
+    async def refused_on_parent(self, document_id: UUID) -> list[ThreadRow]:
+        """The items that the document raised on any ancestor and that the owner rejected,
+        deferred or overruled (`state_reason` says why): a prompt shows them, so that the
+        document does not raise them again. No gate counts them. Raises `DocumentNotFound`."""
+        return await self._on_ancestors(document_id, ("rejected", "deferred", "overruled"))
+
+    async def _on_ancestors(self, document_id: UUID, states: Collection[str]) -> list[ThreadRow]:
+        """The items in one of `states` that the document raised on any ancestor, the parent's
+        first, with no finding of a review of all plans."""
         return [
             t
-            for home in homes
-            for t in await self._store.open_threads(home)
-            if t.origin_document_id == document_id and not from_system_review(t)
+            for home in await self._ancestor_latest(await self.document(document_id))
+            for t in await self._store.threads(home)
+            if t.state in states
+            and t.origin_document_id == document_id
+            and not from_system_review(t)
         ]
 
     async def _ancestor_latest(self, doc: DocumentRow) -> dict[UUID, RevisionRow]:

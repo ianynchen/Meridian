@@ -159,7 +159,7 @@ class ReviewLoop:
             self._store, self._documents, self._declaration, self._run, self._repo, self._job,
             state=self._state,
         )  # fmt: skip
-        self._brief = await coder.read_brief()
+        self._brief = await coder.read_brief(decisions=False)
         self._instructions = await self._ws.instructions(self._run)
         # after Start again: an open gate finding waits for the gate, which checks it first
         self._waiting = {

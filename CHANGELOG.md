@@ -9,6 +9,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- A review finding on a conflict with a promoted decision stays `blocking` and holds Ratify
+  (MERIDIAN-222). The quote rule set it advisory, because the words of a decision are not in the
+  document or its parents. The rating pass rates no conflict that quotes a decision of the prompt.
+- The prompts of a plan, an integration plan and a low-level TDD show the findings that the
+  document raised on its parents and that the owner rejected, deferred or overruled, with the
+  owner's reason, so that a run does not raise them again (MERIDIAN-222).
 - A module that an agent proposed and no person has confirmed (MERIDIAN-236) shows on a waiting
   decision as `<name> (waits for confirmation in Systems)`, with a disabled checkbox and a link to
   Systems, Modules in the promotion form. Promotion refuses it: "Confirm <name> in Systems
@@ -17,10 +23,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Removed
 - Breaking change, API 0.7.0: the route `POST /decisions/{id}/promote` (use
   `POST /decisions/{id}/promotion`).
+- Core 0.19.0: `DecisionSweep.context` (use `RunDecisions`; `DecisionSweep.provisional` gives the
+  provisional list).
 - Core 0.13.0: `DecisionSweep.promote`.
 - Web 0.13.0: the Entities page.
 
 ### Added
+- A run reads the promoted decisions that apply to it (MERIDIAN-222). `RunDecisions` selects the
+  decisions of the run's modules and systems, and the not-pinned ones, all pages (the limit of 50
+  is gone). The review and the research read them; the authoring prompts (revise and its actions,
+  the PRD draft, extract) and the brief of a coding run get a part "Decisions in force" with the
+  rule to obey them. The text for "no promoted decision" in a review is now: "Binnacle holds no
+  promoted decision that applies to this document." The plan and the integration plan read the
+  decisions of their parent's scope when a run writes, fixes or reviews them, and so does the
+  review of all plans; a design item that does not obey a decision gets a finding on the parent.
+  A coding run that cannot obey a decision stops with a design gap that names it.
+  Core 0.19.0; API 0.11.1; CLI 0.9.12.
 - Discard a decision (MERIDIAN-238). `POST /decisions/{id}/discard` with
   `{"reason": ...}` takes a promoted decision in force out of force with no successor (Binnacle
   `retire`, binnacle-core 0.8.0; final). 204; 409 "Only a promoted decision in force can be

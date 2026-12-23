@@ -175,7 +175,9 @@ repository plus a ref. Only the transport changes, so no stored cite changes.
   sources itself and raises only a real mismatch. A missing cite is the TDD review's
   `verified` finding, not a routed item. (No TDD exists outside today's trial data.)
 - The rounds and the review do not raise again a `parent_item` finding that is open on the
-  TDD (the prompt gets the open items on the TDD that this document raised).
+  TDD. They raise one that the owner rejected, deferred or overruled again only when the owner's
+  reason no longer holds for the current text. (The prompt gets these items, each with its state
+  and `state_reason`.)
 
 ### 2.1 The rating of a routed item, and Defer (owner rulings, 2026-11-26 and 2026-11-29)
 

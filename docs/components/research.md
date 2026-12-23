@@ -498,8 +498,9 @@ choice: the trial of slice 6 can change it.
    its repair turn gives one `nothing-found` claim. That stays for a session with no claim
    that passes, or with no output. Ruling 8 asks that no claim is stored without a checked
    cite; it does not ask that the good claims of the same session are lost.
-4. **The subject `decisions` gets the recorded decisions in its prompt** (the newest 50
-   promoted and 50 provisional ones, as the review of a deciding document gets them), and
+4. **The subject `decisions` gets the recorded decisions in its prompt** (the promoted
+   decisions of the document's scope, all of them, and the newest 50 provisional ones, as the review
+   of a deciding document gets them; see `decisions-pages.md`, "What a run reads"), and
    it can read the decision files of the sources. Binnacle has no search for a session.
    With no source and no Binnacle, the subject is left out.
 5. **The local subjects (`existing`, `decisions`) are two names in the code**

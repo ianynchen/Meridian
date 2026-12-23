@@ -341,10 +341,7 @@ class DecisionSweep:
             if cursor is None:
                 return out
 
-    async def context(self) -> tuple[list[Decision], list[Decision]]:
-        """The promoted and the provisional decisions of all domains, newest 50 each."""
-        promoted = await self._binnacle.relevant(tier="long_term", projection="full", limit=_PAGE)
-        provisional = await self._binnacle.relevant(
-            tier="short_term", projection="full", limit=_PAGE
-        )
-        return promoted.items, provisional.items
+    async def provisional(self) -> list[Decision]:
+        """The provisional decisions of all domains, newest 50."""
+        page = await self._binnacle.relevant(tier="short_term", projection="full", limit=_PAGE)
+        return page.items

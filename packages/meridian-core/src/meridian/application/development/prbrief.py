@@ -140,7 +140,7 @@ class PrBrief(PrStep):
             self._store, self._documents, self._declaration, run, repo, self._job,
             state="pr_brief",
         )  # fmt: skip
-        brief = await coder.read_brief()
+        brief = await coder.read_brief(decisions=False)
         fork = await ws.fork(run, repo)
         package = await ws.package(run, fork, head, limit=self._prompt_chars)
         stat = await ws.numstat(run, fork, head)

@@ -639,8 +639,8 @@ The rulings made while building:
 Recorded, not designed for (low probability):
 
 - A changed item makes a new record, and the old short-term record stays.
-- Records have no subject refs yet, so the review reads the newest 50 of the domain, not the
-  ones about this design.
+- (Done in MERIDIAN-222: the review reads the promoted decisions of the design's system and
+  modules, and the not-pinned ones. See `decisions-pages.md`, "What a run reads".)
 - Promote takes the draft as written. (Superseded by MERIDIAN-231, see
   `docs/components/promotion-flow.md`.)
 - A decision can be left with no promotion request: `record` succeeds, then `recommend`

@@ -24,6 +24,7 @@ from meridian.application.assistants.prompts import (
     code_system,
 )
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
+from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.development.basecheck import RedBase, base_check
 from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
 from meridian.application.development.ports import (
@@ -87,6 +88,7 @@ class Job:
     settings: DevelopmentSettings
     workspaces: Workspaces
     limits: Mapping[str, Limits]
+    decisions: RunDecisions | None = None  # None: no Binnacle, so no decisions part in a brief
 
 
 @dataclass(frozen=True)
@@ -447,9 +449,13 @@ class CodingRun:
         except Exception as error:  # noqa: BLE001 - the outcome stands; the commits stay
             logger.warning("coding run %s: cannot read the clone: %s", self._run.id, error)
 
-    async def read_brief(self, open_findings: Sequence[FindingRow] = ()) -> Brief:
+    async def read_brief(
+        self, open_findings: Sequence[FindingRow] = (), *, decisions: bool = True
+    ) -> Brief:
         """The brief of the run from the record (never from the run folder, which the agent
-        can write), with the work order, its proof part and the plan's checks."""
+        can write), with the work order, its proof part and the plan's checks. `decisions`
+        False leaves the part "Decisions in force" out: only the coder reads it, a review
+        prompt that holds the brief text does not (the code review is unchanged, MERIDIAN-222)."""
         run, repo = self._run, self._repo
         plan = await self._documents.stored_revision(run.plan_revision_id)
         section = work_order_section(self._declaration.document_type(plan.document_type))
@@ -470,6 +476,7 @@ class CodingRun:
             answers=await self._answers(), open_findings=open_findings,
             base_check=self.base_check
             or _checked_before(await self._store.dev_events(run.id)),
+            decisions=await self._decisions() if decisions else None,
         )  # fmt: skip
         checks = [c for i in plan.structured.get("plan-summary", ()) for c in usable_checks(i)]
         return Brief(
@@ -477,6 +484,13 @@ class CodingRun:
             record(self._declaration, titles, ancestors),
             built_sections(self._declaration, order, ancestors),
         )  # fmt: skip
+
+    async def _decisions(self) -> list[str] | None:
+        """The lines of the decisions in force for this work order; None without `RunDecisions`."""
+        if (reader := self._job.decisions) is None:
+            return None
+        found = await reader.for_work_order(self._run.tdd_id, self._run.component)
+        return [decision_line(d) for d in found]
 
     async def _files(self) -> tuple[list[str], str]:
         """`brief.md` (with the findings still open, on Start again after a review) and

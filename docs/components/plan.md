@@ -80,7 +80,10 @@ have, that is a finding on the low-level TDD. It goes there with `parent_item`. 
 routing is general (it uses the document's parent), so it needs no new code. The item
 becomes an open item on the low-level TDD. The low-level TDD keeps its state, and the
 plan cannot be ratified while the item is open; a blocking routed item cannot be
-deferred.
+deferred. The prompts of the plan (its run, its fix and its review) show the open items that the
+plan raised there, and those that the owner rejected, deferred or overruled, with the owner's
+reason. The plan raises such an item again only when the reason no longer holds for the current
+text. The gate counts the open items only (MERIDIAN-222).
 
 **After the first trial (2026-12-01): ids, not names.** The first plan of the Converter
 adapter had the same contract detail and delta item in `builds` of 7 of its 8 work orders,
@@ -123,6 +126,7 @@ Each rule below comes from a problem that a trial showed. The table says which.
 | 10 | "Build each item in full. Do not make an item smaller. Do not write 'first version', 'simplified', 'for now' or 'later' in a goal. When one item is in two work orders, each goal says which part it builds." | Not from a trial. GSD, Compound Engineering and gstack have this rule, and GSD's checker always blocks on it. Our coverage check sees a dropped id, not a weakened item |
 | 11 | Two tests for the size: split when a reviewer could reject one part and approve the other; join when neither part has a scenario that passes alone | Not from a trial. superpowers and GSD have these tests. We have no size number yet (§5.1) |
 | 12 | A goal is a result, not an activity, with a bad example ("Implement the renew flow") | Not from a trial. GSD: a goal is "outcome-shaped, not task-shaped" |
+| 13 | The part "Decisions in force" (`decisions-apply.md`) in the first prompt of a plan run, of its fix and of its review, with the decisions of the low-level TDD's scope. An item of the design that does not obey a decision is a fault: a finding on the low-level TDD with `parent_item` (MERIDIAN-222) | A plan that is built on a design that breaks a decision goes to a coding run |
 
 Rules 10 to 12 come from the comparison, rule by rule, with the planner and plan-check
 prompts of GSD, superpowers, gstack, Compound Engineering and Spec Kit (owner ruling,

@@ -156,10 +156,11 @@ async def test_a_routed_finding_with_no_valid_quote_is_a_repair(
     fake, run = await reviewing(
         service,
         meridian_store,
-        reviewed(answers(), routed(None)),
+        reviewed(answers(), routed(None) | {"class": "conflict"}),
         reviewed(answers(), routed("It does 1.")),
     )
 
     assert (run.state, run.attempts) == ("succeeded", 2)
     assert "review-quote-missing" in fake.sessions[0][3].prompts[1]
+    assert "or a decision that the prompt gives" in fake.sessions[0][3].prompts[1]
     assert await parent_threads(service, run) == [("blocking", "The REQ is wrong.")]
