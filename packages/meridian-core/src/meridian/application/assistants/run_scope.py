@@ -9,11 +9,10 @@ from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 from uuid import UUID
 
-from meridian.application.assistants.agent_span import AGENT_SPANS, AgentSpan, harmless
+from meridian.application.assistants.agent_span import AgentSpan, harmless
 from meridian.application.authoring.reads import DocumentView
 
 __all__ = [
-    "AGENT_SPANS",
     "RUN_ATTRIBUTES",
     "Projects",
     "RunKind",

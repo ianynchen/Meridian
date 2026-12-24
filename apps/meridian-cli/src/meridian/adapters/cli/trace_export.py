@@ -13,7 +13,8 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, Spa
 from meridian.adapters.cli.otlp import OtlpSender, service
 from meridian.adapters.cli.span_text import without_text
 from meridian.adapters.cli.telemetry_settings import Address
-from meridian.application.assistants.run_scope import AGENT_SPANS, RUN_ATTRIBUTES
+from meridian.application.assistants.agent_span import AGENT_SPANS
+from meridian.application.assistants.run_scope import RUN_ATTRIBUTES
 
 logger = logging.getLogger(__name__)
 

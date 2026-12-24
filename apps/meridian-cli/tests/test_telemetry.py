@@ -30,7 +30,8 @@ from tradewind import TEXT_ATTRIBUTES
 from meridian.adapters.cli.serve import _uvicorn_server
 from meridian.adapters.cli.telemetry import Telemetry
 from meridian.adapters.cli.telemetry_settings import TelemetrySettings
-from meridian.application.assistants.run_scope import AGENT_SPANS, RUN_ATTRIBUTES, run_scope
+from meridian.application.assistants.agent_span import AGENT_SPANS
+from meridian.application.assistants.run_scope import RUN_ATTRIBUTES, run_scope
 
 MARKER = "marker-text"
 KEYS = ("graf-k3y", "pk-lf-1", "sk-lf-s3cret", "cGstbGYtMTpzay1sZi1zM2NyZXQ")

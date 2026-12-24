@@ -13,9 +13,9 @@ from opentelemetry.trace import StatusCode, format_trace_id
 from span_recorder import SpanRecorder
 from test_recorded_engine import FakeEngine, FakeStore, bad, good, opened
 
+from meridian.application.assistants.agent_span import AGENT_SPANS
 from meridian.application.assistants.prompts import _load, session_prompts
 from meridian.application.assistants.run_scope import (
-    AGENT_SPANS,
     RUN_ATTRIBUTES,
     RunScope,
     current_run,

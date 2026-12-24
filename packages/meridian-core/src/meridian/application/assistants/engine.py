@@ -153,3 +153,7 @@ class EngineSettings:
 
     def profile_for(self, verb: str | None) -> str:
         return self.verbs.get(verb or "default", self.verbs["default"])
+
+    def profile_of(self, verb: str | None, profile: str | None, workspace: Workspace | None) -> str:
+        """The profile of a session, from what `open_session` gets."""
+        return workspace.profile if workspace else profile or self.profile_for(verb)

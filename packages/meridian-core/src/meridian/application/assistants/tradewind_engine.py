@@ -319,7 +319,7 @@ class TradewindEngine:
         web_options = _web_options(web, self.capabilities(verb or "default")) if web else {}
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
-        profile = profile or self._settings.profile_for(verb)
+        profile = self._settings.profile_of(verb, profile, None)
         broker = AllowOnly({t.name for t in tools}, limit) if tools else None
         if broker is None:
             options = SessionOptions(
@@ -372,7 +372,7 @@ class TradewindEngine:
             system_prompt=system_prompt,
             cwd=workspace.cwd,
             tier=TIER,
-            profile=workspace.profile,
+            profile=self._settings.profile_of(None, None, workspace),
             permission_broker=broker,
             builtin=BuiltinTools(
                 tools=BUILTIN,

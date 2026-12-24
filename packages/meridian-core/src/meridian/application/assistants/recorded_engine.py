@@ -234,7 +234,7 @@ class RecordedEngine:
         prompts = current_session_prompts()
         if prompts is None:
             logger.warning("A session of verb %s opened with no list of its prompt files", verb)
-        used = workspace.profile if workspace else profile or self._settings.profile_for(verb)
+        used = self._settings.profile_of(verb, profile, workspace)
         return _RecordedSession(
             session,
             self._store,
