@@ -25,6 +25,7 @@ dev = [
   "types-pyyaml",
   "pytest-xdist",
   "opentelemetry-sdk>=1.46,<2",
+  "opentelemetry-processor-baggage>=0.67b2,<1",
 ]
 
 [tool.uv.sources]

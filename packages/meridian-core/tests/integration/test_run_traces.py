@@ -75,6 +75,8 @@ from meridian.application.ports import AgentSessionRow
 from meridian.application.systems.git import GitError
 
 MARKER = "MARKER-7731"
+#: What each span below a run has of it.
+ENTRIES = ("meridian.run.id", "meridian.run.kind", "langfuse.session.id", "langfuse.trace.name")
 PROFILES = defaultdict(lambda: AgentProfile("claude", "opus"))
 
 
@@ -115,6 +117,13 @@ async def agree(
         for run in of_run(spans, run_id) for s in spans.sessions(run) if s.attributes
     )  # fmt: skip
     assert sorted((r.trace_id or "", r.session_id, r.step) for r in rows) == told
+    for run in of_run(spans, run_id):
+        of_the_run = dict(run.attributes or {})
+        own = {k: of_the_run[k] for k in ENTRIES if k in of_the_run}
+        assert own["langfuse.trace.name"] == run.name
+        for session in spans.sessions(run):
+            has = session.attributes or {}
+            assert {k: has[k] for k in ENTRIES if k in has} == own
     return rows
 
 

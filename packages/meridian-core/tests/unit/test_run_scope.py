@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from opentelemetry import trace
+from opentelemetry import baggage, trace
 from opentelemetry.sdk.trace import Span
 from opentelemetry.trace import StatusCode, format_trace_id
 from span_recorder import SpanRecorder
@@ -54,6 +54,22 @@ def scope(documents: Documents, run_id: UUID | None = None, **given: Any) -> Any
     return run_scope(documents, "document", run_id or uuid4(), doc, NAME, **given)
 
 
+def probe() -> None:
+    """A span of another library."""
+    with trace.get_tracer("other").start_as_current_span("probe"):
+        pass
+
+
+def entries(run_id: UUID, project: UUID | None, name: str) -> dict[str, str]:
+    """What each span below the run has of it."""
+    group = {} if project is None else {"langfuse.session.id": str(project)}
+    return {
+        "meridian.run.id": str(run_id),
+        "meridian.run.kind": "document",
+        "langfuse.trace.name": name,
+    } | group
+
+
 async def test_the_run_span_names_the_run_and_the_project(spans: SpanRecorder) -> None:
     documents, run_id = Documents("prd", "frd", "tdd"), uuid4()
     async with scope(documents, run_id, attributes={"meridian.extra": "x"}) as run:
@@ -70,7 +86,9 @@ async def test_the_run_span_names_the_run_and_the_project(spans: SpanRecorder) -
         "meridian.extra": "x",
         "meridian.run.state": "succeeded",
         "langfuse.session.id": str(documents.ids[0]),
+        "langfuse.trace.name": "run: draft tdd",
         "langfuse.observation.type": "chain",
+        "gen_ai.operation.name": "invoke_workflow",
     }
     assert span.status.status_code is StatusCode.UNSET
     assert set(RUN_ATTRIBUTES) <= set(span.attributes or {})
@@ -82,6 +100,62 @@ async def test_a_development_run_keeps_its_name(spans: SpanRecorder) -> None:
     async with run_scope(documents, "development", uuid4(), documents.ids[-1], "run: coding WO-1"):
         pass
     assert [s.name for s in spans.ended] == ["run: coding WO-1"]
+
+
+async def test_each_span_below_a_run_has_its_entries(spans: SpanRecorder) -> None:
+    documents, run_id = Documents("prd", "tdd"), uuid4()
+    async with run_scope(documents, "document", run_id, documents.ids[-1], "run: describe"):
+        await asyncio.create_task(asyncio.to_thread(probe))
+    expected = entries(run_id, documents.ids[0], "run: describe tdd")
+    assert dict(spans.one("probe").attributes or {}) == expected
+
+
+@pytest.mark.parametrize("end", ["success", "exception", "cancel"])
+async def test_no_entry_stays_after_the_run(spans: SpanRecorder, end: str) -> None:
+    waiting = asyncio.Event()
+    seen: list[bool] = []
+
+    async def work() -> None:
+        try:
+            async with scope(Documents("prd")):
+                seen.append(bool(baggage.get_all()))
+                if end == "exception":
+                    raise ValueError
+                if end == "cancel":
+                    waiting.set()
+                    await asyncio.Event().wait()
+        finally:  # in the task of the run: its context is not that of the test
+            seen.append(bool(baggage.get_all()))
+            probe()
+
+    task = asyncio.create_task(work())
+    if end == "cancel":
+        await waiting.wait()
+        task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert seen == [True, False] and dict(spans.one("probe").attributes or {}) == {}
+
+
+async def test_a_run_inside_a_run_has_only_its_own_entries(spans: SpanRecorder) -> None:
+    outer, inner = uuid4(), uuid4()
+    async with scope(Documents("prd"), outer):
+        before = dict(baggage.get_all())
+        async with scope(Documents("plan"), inner):  # with no PRD
+            assert dict(baggage.get_all()) == entries(inner, None, "run: draft plan")
+        assert dict(baggage.get_all()) == before
+
+
+async def test_an_error_of_the_baggage_never_breaks_a_run(
+    spans: SpanRecorder, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(*_: object, **__: object) -> None:
+        raise RuntimeError(MARKER)
+
+    monkeypatch.setattr(baggage, "set_baggage", broken)
+    async with scope(Documents("prd")) as run:
+        run.ended("succeeded")
+    assert (spans.one("run: draft prd").attributes or {})["meridian.run.state"] == "succeeded"
+    assert "RuntimeError" in caplog.text and MARKER not in caplog.text
 
 
 async def test_a_run_inside_a_request_starts_its_own_trace_with_a_link(spans: SpanRecorder) -> None:
@@ -106,8 +180,9 @@ async def test_a_root_that_is_no_prd_gives_no_session_group(spans: SpanRecorder)
 async def test_a_failed_read_of_the_documents_is_logged_and_the_run_goes_on(
     spans: SpanRecorder, caplog: pytest.LogCaptureFixture
 ) -> None:
-    worked = False
-    async with scope(Documents("prd", error=RuntimeError(MARKER))):
+    worked, run_id = False, uuid4()
+    async with scope(Documents("prd", error=RuntimeError(MARKER)), run_id):
+        assert dict(baggage.get_all()) == entries(run_id, None, NAME)
         worked = True
     assert worked and [s.name for s in spans.ended] == [NAME]
     [line] = caplog.records
@@ -119,6 +194,7 @@ async def test_with_no_sdk_the_run_works_and_reads_no_document() -> None:
     documents, run_id, store = Documents("prd"), uuid4(), FakeStore()
     async with scope(documents, run_id) as run:
         assert current_run() == RunScope("document", run_id)
+        assert dict(baggage.get_all()) == {}
         session = await opened(FakeEngine(good()), store)
         await session.turn("go")
         await session.close()
@@ -225,7 +301,8 @@ async def test_the_session_span_lies_under_the_run_span(spans: SpanRecorder) -> 
             return await plays(prompt)
 
     inner.session.turn = turn  # type: ignore[method-assign]
-    async with scope(Documents("prd")):
+    documents, run_id = Documents("prd"), uuid4()
+    async with scope(documents, run_id):
         run_span = trace.get_current_span()
         with session_prompts({"review.md": _load("review.md").digest}), run_step("fix 1"):
             session = await opened(inner, store, verb="review", session_id="s-9")
@@ -241,8 +318,9 @@ async def test_the_session_span_lies_under_the_run_span(spans: SpanRecorder) -> 
     turns = [s for s in spans.ended if s.name == "turn"]
     assert [t.parent and t.parent.span_id for t in turns] == [span.context.span_id] * 2
     file = _load("review.md")
-    assert dict(span.attributes or {}) == {
+    assert dict(span.attributes or {}) == entries(run_id, documents.ids[0], "run: draft prd") | {
         "langfuse.observation.type": "agent",
+        "gen_ai.operation.name": "invoke_agent",
         "meridian.session.id": "s-9",
         "meridian.session.verb": "review",
         "meridian.session.step": "fix 1",
@@ -343,8 +421,12 @@ async def test_parallel_runs_and_steps_do_not_mix(spans: SpanRecorder) -> None:
         await session.turn("go")
         await session.close()
 
+    projects: dict[str, UUID] = {}
+
     async def run(run_id: UUID) -> None:
-        async with scope(Documents("prd"), run_id):
+        documents = Documents("prd")
+        projects[str(run_id)] = documents.ids[0]
+        async with scope(documents, run_id):
             await asyncio.gather(one(f"{run_id} a"), one(f"{run_id} b"))
 
     await asyncio.gather(run(uuid4()), run(uuid4()))
@@ -354,6 +436,9 @@ async def test_parallel_runs_and_steps_do_not_mix(spans: SpanRecorder) -> None:
         run_id = (run_span.attributes or {})["meridian.run.id"]
         steps = {(s.attributes or {})["meridian.session.step"] for s in spans.sessions(run_span)}
         assert steps == {f"{run_id} a", f"{run_id} b"}
+        own = entries(UUID(str(run_id)), projects[str(run_id)], "run: draft prd")
+        for session in spans.sessions(run_span):
+            assert own.items() <= dict(session.attributes or {}).items()
         assert {
             r.trace_id for r in store.rows if str(r.run_id) == run_id
         } == {format_trace_id(run_span.context.trace_id)}  # fmt: skip

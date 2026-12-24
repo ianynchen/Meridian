@@ -1,6 +1,7 @@
 """Records the spans of a test, in memory and on a provider of its own."""
 
 from opentelemetry.context import Context
+from opentelemetry.processor.baggage import ALLOW_ALL_BAGGAGE_KEYS, BaggageSpanProcessor
 from opentelemetry.sdk.trace import ReadableSpan, Span, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -12,6 +13,7 @@ class SpanRecorder(SimpleSpanProcessor):
         super().__init__(self._memory)
         self.started: list[str] = []
         self.provider = TracerProvider(shutdown_on_exit=False)
+        self.provider.add_span_processor(BaggageSpanProcessor(ALLOW_ALL_BAGGAGE_KEYS))
         self.provider.add_span_processor(self)
 
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:

@@ -3,11 +3,13 @@ context variable, so a task has the run of the task that started it."""
 
 import logging
 from collections.abc import AsyncIterator, Iterator, Mapping
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 from uuid import UUID
+
+from opentelemetry import baggage, context
 
 from meridian.application.assistants.agent_span import AgentSpan, harmless
 from meridian.application.authoring.reads import DocumentView
@@ -28,6 +30,7 @@ logger = logging.getLogger(__name__)
 type RunKind = Literal["document", "development"]
 
 _RUN_ID, _RUN_KIND, _PROJECT = "meridian.run.id", "meridian.run.kind", "langfuse.session.id"
+_TRACE_NAME = "langfuse.trace.name"
 #: The attributes of a run span that each span below it gets too.
 RUN_ATTRIBUTES = (_RUN_ID, _RUN_KIND, _PROJECT)
 
@@ -67,6 +70,23 @@ def run_step(step: str) -> Iterator[None]:
         yield
 
 
+@contextmanager
+def _baggage(entries: Mapping[str, str]) -> Iterator[None]:
+    """`entries`, and no other ones, are the OpenTelemetry baggage of the block: a span processor
+    of the application copies them to each span that starts in it."""
+    token = None
+    with harmless():
+        own = baggage.clear()  # a run is a trace of its own: nothing of its caller
+        for key, value in entries.items():
+            own = baggage.set_baggage(key, value, own)
+        token = context.attach(own)
+    try:
+        yield
+    finally:
+        if token is not None:
+            context.detach(token)
+
+
 class RunSpan:
     def __init__(self, span: AgentSpan) -> None:
         self._span = span
@@ -87,19 +107,25 @@ class Projects(Protocol):
 
 async def _place(
     span: AgentSpan, documents: Projects, kind: RunKind, document_id: UUID, name: str
-) -> None:
+) -> dict[str, str]:
     """What the span says of the documents of its run: the type of the document in the name of a
-    `document` run, and the PRD at the root, which groups the traces of a project in LangFuse."""
+    `document` run, and the PRD at the root, which groups the traces of a project in LangFuse.
+    It gives the entries that each span below the run gets too: the final name and the PRD."""
+    found = {_TRACE_NAME: name}
     try:
         document = (await documents.document_view(document_id)).document
         if kind == "document":
-            span.rename(f"{name} {document.doc_type}")
+            found[_TRACE_NAME] = f"{name} {document.doc_type}"
+            span.rename(found[_TRACE_NAME])
         while document.parent_id is not None:
             document = (await documents.document_view(document.parent_id)).document
         if document.doc_type == "prd":
-            span.set({_PROJECT: str(document.id)})
+            found[_PROJECT] = str(document.id)
     except Exception as error:  # noqa: BLE001 - the run goes on without them
         logger.warning("A run span has no project: %s", type(error).__name__)
+    with harmless():
+        span.set(found)
+    return found
 
 
 @asynccontextmanager
@@ -114,22 +140,25 @@ async def run_scope(
     """The block is the work of the run: it is the current run, with a trace of its own. `name` and
     `attributes` hold no text of a person. The type of the document follows the `name` of a
     `document` run. With no SDK set up no document is read."""
+    ids = {_RUN_ID: str(run_id), _RUN_KIND: kind}
     span = AgentSpan(
         name,
         {
-            _RUN_ID: str(run_id),
-            _RUN_KIND: kind,
+            **ids,
             "meridian.document.id": str(document_id),
             "langfuse.observation.type": "chain",
+            "gen_ai.operation.name": "invoke_workflow",
             **attributes,
         },
         root=True,
     )
     try:
         with _scope(RunScope(kind, run_id)), span.current():
+            below: AbstractContextManager[None] = nullcontext()
             if span.recording:
-                await _place(span, documents, kind, document_id, name)
-            yield RunSpan(span)
+                below = _baggage(ids | await _place(span, documents, kind, document_id, name))
+            with below:
+                yield RunSpan(span)
     except Exception as error:
         with harmless():
             span.set({"error.type": type(error).__name__})

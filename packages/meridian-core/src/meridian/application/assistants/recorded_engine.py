@@ -76,6 +76,7 @@ class _RecordedSession:
             "session",
             {
                 "langfuse.observation.type": "agent",
+                "gen_ai.operation.name": "invoke_agent",
                 "meridian.session.id": session_id,
                 "meridian.session.verb": verb,
                 "meridian.session.step": run.step if run else None,
