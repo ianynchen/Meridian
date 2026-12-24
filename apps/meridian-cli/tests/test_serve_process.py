@@ -340,9 +340,10 @@ def test_serve_without_an_address_measures_nothing(otlp: Address, tmp_path: Path
     """Also with an address, when the standard variable switches the metrics off."""
     with_address = otlp_env(otlp.url)
     assert run_serve(LOADED, tmp_path, {}) == "False\n"
-    assert (
-        run_serve(LOADED, tmp_path, with_address | {"OTEL_METRICS_EXPORTER": "none"}) == "False\n"
-    )
+    off = with_address | {"OTEL_METRICS_EXPORTER": "none"}
+    assert run_serve(LOADED, tmp_path, off) == "False\n"
+    run_serve(MEASURED, tmp_path, off, str(uuid4()), str(uuid4()))
+    assert otlp.spans()
     assert otlp.metrics() == {}
     assert run_serve(LOADED, tmp_path, with_address) == "True\n"
 
