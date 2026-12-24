@@ -2849,8 +2849,7 @@ quantile_over_time(0.95,
 ) by (meridian_page)
 ```
 
-This query was written from the names of the attributes in the code. It was not run on Grafana Cloud.
-If it shows nothing, open one record in Explore, and look at the names of its structured metadata.
+In Explore, the same query with `[15m]` in place of `[$__range]` shows a line for each page.
 
 ### The limits of the system traces
 
