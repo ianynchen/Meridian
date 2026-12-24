@@ -5,6 +5,7 @@ command's store is configured for: no test loads a model. Each store test gets i
 scratch schema in the database `MERIDIAN_TEST_DSN` names, dropped afterwards.
 """
 
+import logging
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -80,3 +81,10 @@ def binnacle_schema(test_dsn: str) -> Iterator[str]:
     finally:
         with psycopg.connect(test_dsn, autocommit=True) as conn:
             conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(schema)))
+
+
+@pytest.fixture(autouse=True)
+def _own_warnings() -> Iterator[None]:
+    """`serve` sends the warnings of Python to the log; pytest gets them back."""
+    yield
+    logging.captureWarnings(False)

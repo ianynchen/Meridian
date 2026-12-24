@@ -15,6 +15,7 @@ import signal
 from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -24,7 +25,7 @@ from fastapi import FastAPI
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.cli.config import MeridianConfig
-from meridian.adapters.cli.logs import set_up_logs
+from meridian.adapters.cli.logs import set_up_logs, take_over_library_logs
 from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.cli.telemetry import Telemetry
@@ -81,7 +82,7 @@ SHUTDOWN_WAIT_SECONDS = 10.0
 
 def _embedder() -> SentenceTransformerEmbedder:
     # Slice 4 never embeds; a `load` argument skips the library check, so no extra is needed.
-    return SentenceTransformerEmbedder(load_model)
+    return SentenceTransformerEmbedder(partial(load_model, after_import=take_over_library_logs))
 
 
 #: Builds the engine from its settings; `TradewindEngine` by default (a test passes a fake).

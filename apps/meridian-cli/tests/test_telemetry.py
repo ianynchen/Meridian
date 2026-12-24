@@ -485,9 +485,14 @@ async def test_the_lines_go_to_the_otel_address_with_their_run_and_their_trace(
     async with run_scope(SimpleNamespace(), "document", run_id, uuid4(), "draft"):  # type: ignore[arg-type]
         with current(installed[-1].get_tracer("x"), "load"):
             try:
-                raise LookupError("why")
+                raise LookupError("why \ud800")
             except LookupError:
-                extra = {"tokens_input": 7, "id": run_id, "cost_usd": None}
+                extra = {
+                    "tokens_input": 7,
+                    "id": run_id,
+                    "cost_usd": None,
+                    "paths": ["\ud800"],
+                }
                 log.exception("failed %s", "\ud800", extra=extra)
     log.info("outside")
     telemetry.close()
@@ -498,7 +503,10 @@ async def test_the_lines_go_to_the_otel_address_with_their_run_and_their_trace(
     assert failed.span_id == system.spans["load"].span_id
     fields = attributes(failed)
     assert fields["run_id"] == fields["id"] == str(run_id)
-    assert fields["exception.stacktrace"].endswith("LookupError: why\n")
+    assert fields["exception.type"] == "LookupError" and fields["exception.message"] == "why ?"
+    assert fields["exception.stacktrace"].endswith("LookupError: why ?\n")
+    [paths] = [a.value.array_value.values for a in failed.attributes if a.key == "paths"]
+    assert [path.string_value for path in paths] == ["?"]
     assert {a.key: a.value.int_value for a in failed.attributes}["tokens_input"] == 7
     assert "cost_usd" not in fields
     assert (outside.body.string_value, outside.severity_number) == ("outside", 9)

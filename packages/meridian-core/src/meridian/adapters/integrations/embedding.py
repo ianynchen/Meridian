@@ -26,11 +26,14 @@ INSTALL_COMMAND: Final = "uv sync --all-packages --extra embeddings"
 type Encode = Callable[[list[str]], list[list[float]]]
 
 
-def load_model() -> Encode:
+def load_model(after_import: Callable[[], None] = lambda: None) -> Encode:
     """Load the pinned model on the CPU and return its encode function.
 
     The only function that imports `sentence_transformers`; it is not unit
     tested because a test would download the model (about 2.3 GB).
+
+    Args:
+        after_import: Called between the import of the library and the load of the model.
 
     Returns:
         A function mapping texts to one vector of plain floats per text.
@@ -41,6 +44,7 @@ def load_model() -> Encode:
     """
     from sentence_transformers import SentenceTransformer
 
+    after_import()
     model = SentenceTransformer(MODEL_NAME, revision=MODEL_REVISION, device="cpu")
 
     def encode(texts: list[str]) -> list[list[float]]:

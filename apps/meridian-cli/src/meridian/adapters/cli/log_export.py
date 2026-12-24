@@ -1,8 +1,10 @@
 """The log lines go to the OTEL address, with the OpenTelemetry SDK. Only `Telemetry` imports this
 module, and only when `OTEL_LOGS_EXPORTER` is `otlp`."""
 
+import json
 import logging
 from collections.abc import Sequence
+from traceback import TracebackException
 from typing import Any
 
 from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
@@ -43,18 +45,28 @@ class LogExport(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             fields = extra_fields(record) | {"run_id": vars(record)["run_id"]}
+            if record.exc_info and record.exc_info[1]:
+                error = TracebackException.from_exception(record.exc_info[1])
+                fields["exception.type"] = error.exc_type_str
+                fields["exception.message"] = str(error)
+                fields["exception.stacktrace"] = "".join(error.format())
+            body, attributes = _encodable([record.getMessage(), fields])
             self._provider.get_logger(record.name).emit(
                 timestamp=int(record.created * 1e9),
                 # 10, 20 ... 50 of `logging` are 5, 9 ... 21 of OpenTelemetry
                 severity_number=SeverityNumber(min(record.levelno // 10, 5) * 4 + 1),
                 severity_text=record.levelname,
-                # a lone surrogate would lose the whole batch
-                body=record.getMessage().encode("utf-8", "replace").decode(),
-                attributes={k: v for k, v in fields.items() if v is not None},  # type: ignore[misc]
-                exception=record.exc_info[1] if record.exc_info else None,
+                body=body,
+                attributes={k: v for k, v in attributes.items() if v is not None},
             )
         except Exception:  # noqa: BLE001 - as each handler of `logging`: a line never breaks a run
             self.handleError(record)
+
+
+def _encodable(plain: Any) -> Any:
+    """`plain`, in the types of JSON, with "?" for each lone surrogate: the exporter would lose the
+    attribute, or for a body the whole batch."""
+    return json.loads(json.dumps(plain, ensure_ascii=False).encode("utf-8", "replace"))
 
 
 def _no_line_of_the_export(record: logging.LogRecord) -> bool:

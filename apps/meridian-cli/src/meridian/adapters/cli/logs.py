@@ -3,6 +3,7 @@
 
 import json
 import logging
+import sys
 from collections.abc import Mapping
 from contextlib import suppress
 from datetime import UTC, datetime
@@ -22,14 +23,29 @@ _NOT_EXTRA = frozenset(vars(logging.makeLogRecord({}))) | {
 
 
 def set_up_logs(env: Mapping[str, str]) -> None:
-    """One handler on the root logger, for the lines of all libraries too."""
+    """One handler on the root logger, for the lines of all libraries and the warnings of Python."""
     name = env.get(_FORMAT, "").strip() or "text"
     handler = logging.StreamHandler()
     handler.addFilter(RunContext())
     handler.setFormatter(_JsonLine() if name == "json" else _TextLine(logging.BASIC_FORMAT))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
+    logging.captureWarnings(True)
     if name not in ("json", "text"):
         logger.warning("%s is not json or text; the format is text", _FORMAT)
+
+
+def take_over_library_logs() -> None:
+    """For after the import of a library that writes its lines to the terminal itself: they go to
+    the root logger, once. The levels stay, and a logger with no such handler stays as it is: a
+    library can keep its lines back on purpose."""
+    for library in list(logging.root.manager.loggerDict.values()):
+        if not isinstance(library, logging.Logger):
+            continue
+        for handler in library.handlers[:]:
+            # not by its class: the one of torch is no StreamHandler
+            if getattr(handler, "stream", None) in (sys.stdout, sys.stderr):
+                library.removeHandler(handler)
+                library.propagate = True
 
 
 class RunContext(logging.Filter):
@@ -63,12 +79,15 @@ def _plain(value: object) -> object:
 class _TextLine(logging.Formatter):
     def formatMessage(self, record: logging.LogRecord) -> str:
         ids = (("run", vars(record)["run_id"]), ("trace", vars(record)["trace_id"]))
-        return super().formatMessage(record) + "".join(f" {k}={v}" for k, v in ids if v)
+        # a warning of Python ends with a line break
+        return super().formatMessage(record).rstrip("\n") + "".join(
+            f" {k}={v}" for k, v in ids if v
+        )
 
 
 class _JsonLine(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        line = extra_fields(record) | {
+        fixed: dict[str, object] = {
             "time": datetime.fromtimestamp(record.created, UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
@@ -76,6 +95,9 @@ class _JsonLine(logging.Formatter):
             "run_id": vars(record)["run_id"],
             "trace_id": vars(record)["trace_id"],
         }
+        line = fixed | extra_fields(record) | fixed
         if record.exc_info:
             line["error"] = self.formatException(record.exc_info)
+        if record.stack_info:
+            line["stack"] = self.formatStack(record.stack_info)
         return json.dumps(line)
