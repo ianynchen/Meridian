@@ -1,12 +1,8 @@
 """The database queries and the calls to GitHub and Plane, on the trace and measured, by the
 standard OpenTelemetry packages. Only `serve` with a system address loads this module."""
 
-import os
 from functools import cache
 from typing import Any, cast
-
-# the packages read this once, so it goes first: the stable names (`db.query.text`, ...)
-os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http,database")
 
 import httpx
 import psycopg
@@ -15,6 +11,9 @@ from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor, Request
 from opentelemetry.instrumentation.httpx.version import __version__
 from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
+from opentelemetry.semconv._incubating.metrics.http_metrics import (
+    create_http_client_request_duration,
+)
 from opentelemetry.semconv.schemas import Schemas
 from opentelemetry.trace import Span
 
@@ -40,11 +39,13 @@ async def _name_only_the_host(span: Span, request: RequestInfo) -> None:
 
 class _Unanswered(SpanProcessor):
     """The package measures a call only when an answer comes. A call that does not connect, or that
-    reaches its time limit, gets no measurement: this records it in the package's histogram."""
+    reaches its time limit, gets no measurement: this records it in the package's histogram (the
+    SDK gives the same instrument for the same name, unit and description, and the package makes it
+    first). With a sampler that drops spans, it counts only the calls that are sampled."""
 
     def __init__(self) -> None:
         meter = metrics.get_meter(_HTTPX, __version__, schema_url=Schemas.V1_21_0.value)
-        self._duration = meter.create_histogram("http.client.request.duration", unit="s")
+        self._duration = create_http_client_request_duration(meter)
 
     def on_end(self, span: ReadableSpan) -> None:
         attributes = span.attributes or {}

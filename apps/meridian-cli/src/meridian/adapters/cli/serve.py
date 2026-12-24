@@ -12,15 +12,15 @@ import logging
 import math
 import os
 import signal
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from types import ModuleType
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
+import psycopg
 import uvicorn
 from fastapi import FastAPI
 
@@ -80,11 +80,17 @@ RESTART_REASON = "Meridian restarted"
 SHUTDOWN_WAIT_SECONDS = 10.0
 
 
-def _system_spans() -> ModuleType:
-    """The module of the instrumentation packages: loaded only when the system address is set."""
-    from meridian.adapters.cli import system_spans
+#: Turns on the spans of the queries of a connection of the pool (`system_spans.trace_connection`).
+TraceConnection = Callable[[psycopg.AsyncConnection[Any]], Awaitable[None]]
+#: Turns on the spans and the measurements of an HTTP client (`system_spans.trace_client`).
+TraceClient = Callable[[httpx.AsyncClient], None]
 
-    return system_spans
+
+def _system_spans() -> tuple[TraceConnection, TraceClient]:
+    """The functions of the instrumentation packages: loaded only when the system address is set."""
+    from meridian.adapters.cli.system_spans import trace_client, trace_connection
+
+    return trace_connection, trace_client
 
 
 def _embedder() -> SentenceTransformerEmbedder:
@@ -179,10 +185,8 @@ async def prepare(
     """
     # First, so a bad path fails before any database write.
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
-    spans = _system_spans() if system else None
-    store = MeridianStore(
-        config.dsn, schema_name, configure=spans.trace_connection if spans else None
-    )
+    trace_connection, trace_client = _system_spans() if system else (None, None)
+    store = MeridianStore(config.dsn, schema_name, configure=trace_connection)
     stack.push_async_callback(store.aclose)
     await store.apply_migrations()
     # yoyo needs its own connection, so only the migrate client takes a DSN (DEC-0004 rule 5).
@@ -218,7 +222,7 @@ async def prepare(
     catalog = ScopeCatalog(systems)
     awaiting = AwaitingDesign(DocumentReads(store), binnacle, store)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
-    tickets = _tickets(config, store, service, queue, systems, stack, spans)
+    tickets = _tickets(config, store, service, queue, systems, stack, trace_client)
     decisions = RunDecisions(DocumentReads(store), scopes, awaiting, systems, sweep)
     links = DecisionLinks(binnacle)
     unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
@@ -257,7 +261,7 @@ async def prepare(
     promoted = PromotedDecisions(binnacle, catalog)
     development, use_development = _development(
         config, store, service, tickets, declaration, make_engine, stack, decisions,
-        links, deferrals, promoted, spans,
+        links, deferrals, promoted, trace_client,
     )  # fmt: skip
 
     async def apply(new: MeridianConfig) -> None:
@@ -321,7 +325,7 @@ def _development(
     links: DecisionLinks,
     deferrals: Deferrals,
     promoted: PromotedDecisions,
-    spans: ModuleType | None,
+    trace_client: TraceClient | None,
 ) -> tuple[DevelopmentService, Callable[[MeridianConfig], None]]:
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
@@ -330,8 +334,8 @@ def _development(
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
     client = httpx.AsyncClient(timeout=30)  # the pull requests of every repo host
-    if spans:
-        spans.trace_client(client)
+    if trace_client:
+        trace_client(client)
     stack.push_async_callback(client.aclose)  # LIFO: after the runs end
     development = DevelopmentService(
         store, service, tickets, declaration, current, config.development,
@@ -375,14 +379,14 @@ def _tickets(
     queue: WorkQueueService,
     systems: SystemsService,
     stack: AsyncExitStack,
-    spans: ModuleType | None,
+    trace_client: TraceClient | None,
 ) -> TicketService:
     """The ticket service, its trackers on one HTTP client. The trackers and their tokens are
     those of the start: a settings save parses without running `token_command`."""
     trackers = config.trackers
     client = httpx.AsyncClient(timeout=30)  # httpx's 5 s default fails a slow create: a failed row
-    if spans:
-        spans.trace_client(client)
+    if trace_client:
+        trace_client(client)
     stack.push_async_callback(client.aclose)  # LIFO: after the runs end, before the store
 
     tickets = TicketService(

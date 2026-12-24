@@ -2,6 +2,7 @@
 says which text goes out and measures the machine."""
 
 import logging
+import os
 from collections.abc import Mapping
 
 from opentelemetry import metrics
@@ -16,6 +17,10 @@ _OTEL_TEXT, _LANGFUSE_TEXT = "MERIDIAN_OTEL_TEXT", "MERIDIAN_LANGFUSE_TEXT"
 
 def start_telemetry(env: Mapping[str, str]) -> Telemetry:
     """Call it after `set_up_logs`; the caller closes what it gives."""
+    if env.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+        # the first package that measures reads this, for the whole process: the stable names
+        # (`db.query.text`, `http.client.request.duration`) of the system spans
+        os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http,database")
     no_metrics = metrics.get_meter_provider()
     httpx_logger = logging.getLogger("httpx")
     httpx_level = httpx_logger.level

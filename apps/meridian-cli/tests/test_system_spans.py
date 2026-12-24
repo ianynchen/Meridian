@@ -14,6 +14,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from opentelemetry import metrics, trace
+from opentelemetry.instrumentation._semconv import HTTP_DURATION_HISTOGRAM_BUCKETS_NEW
 from opentelemetry.sdk.metrics import Histogram, MeterProvider
 from opentelemetry.sdk.metrics.export import AggregationTemporality, InMemoryMetricReader
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
@@ -21,6 +22,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from test_serve_process import (
     Address,
+    attributes,
     langfuse_env,
     otlp_env,
     run_serve,
@@ -35,24 +37,25 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import AgentProfile
 
 SPANS = InMemorySpanExporter()
-READER = InMemoryMetricReader(preferred_temporality={Histogram: AggregationTemporality.DELTA})
-PROVIDER = TracerProvider()
-PROVIDER.add_span_processor(SimpleSpanProcessor(SPANS))
-
-
-@pytest.fixture(autouse=True, scope="module")
-def providers() -> None:
-    """Set once, when this module starts: a provider is set only once in a process, and the other
-    modules must meet none."""
-    trace.set_tracer_provider(PROVIDER)
-    metrics.set_meter_provider(MeterProvider(metric_readers=[READER]))
+READER = InMemoryMetricReader()
 
 
 @pytest.fixture(autouse=True)
-def clean() -> None:
-    assert trace.get_tracer_provider() is PROVIDER, "another test set the tracer provider first"
-    SPANS.clear()
-    READER.get_metrics_data()  # a read starts the next one empty (delta)
+def providers(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Each test has its own providers, in the place of the global ones, which are set once per
+    process: no other test file meets one. The packages read the stable names at their first
+    start, so the start of the telemetry sets this default (see the process test)."""
+    global SPANS, READER
+    SPANS = InMemorySpanExporter()
+    READER = InMemoryMetricReader(preferred_temporality={Histogram: AggregationTemporality.DELTA})
+    tracer_provider = TracerProvider()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(SPANS))
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", tracer_provider)
+    monkeypatch.setattr(
+        metrics._internal, "_METER_PROVIDER", MeterProvider(metric_readers=[READER])
+    )
+    monkeypatch.setenv("OTEL_SEMCONV_STABILITY_OPT_IN", "http,database")
+    yield
 
 
 def measured() -> dict[str, list[Any]]:
@@ -245,10 +248,10 @@ async def test_a_call_that_does_not_connect_is_counted() -> None:
 #: `serve` in a new process with another work: the database query that fails has a marker value.
 FAILING_QUERY = """
 import psycopg
-from meridian.adapters.cli.system_spans import trace_connection
 from meridian.adapters.store import MeridianStore
 
 async def work(*_args, **_options):
+    from meridian.adapters.cli.system_spans import trace_connection
     store = MeridianStore(sys.argv[1], configure=trace_connection)
     try:
         await store.pool.open()
@@ -257,6 +260,45 @@ async def work(*_args, **_options):
     except psycopg.Error:
         pass
     await store.aclose()
+
+serve_with(work)
+"""
+#: A query, an answered call and a refused call, after the start of the telemetry as `serve` does it.
+CALLS = """
+import socket, threading
+import httpx
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from meridian.adapters.store import MeridianStore
+
+class Answer(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *_args): ...
+
+async def work(*_args, **_options):
+    # loaded here, after the start, as `prepare` loads it
+    from meridian.adapters.cli.system_spans import trace_client, trace_connection
+    answering = ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    threading.Thread(target=answering.serve_forever, daemon=True).start()
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        refused = free.getsockname()[1]
+    store = MeridianStore(sys.argv[1], configure=trace_connection)
+    await store.pool.open()
+    async with store.pool.connection() as conn:
+        await conn.execute("SELECT 1")
+    await store.aclose()
+    async with httpx.AsyncClient() as client:
+        trace_client(client)
+        path = "/repos/MARKER?x=MARKER"
+        await client.get(f"http://127.0.0.1:{answering.server_port}{path}")
+        try:
+            await client.get(f"http://127.0.0.1:{refused}{path}")
+        except httpx.ConnectError:
+            pass
+    answering.shutdown()
 
 serve_with(work)
 """
@@ -286,3 +328,42 @@ def test_langfuse_alone_or_no_address_instruments_nothing(
     assert run_serve(STARTED, tmp_path, {})[0] == "False False\n"
     assert run_serve(STARTED, tmp_path, langfuse_env(langfuse.url))[0] == "False False\n"
     assert run_serve(STARTED, tmp_path, otlp_env(otlp.url))[0] == "True False\n"
+
+
+def test_a_real_start_has_the_stable_names_and_counts_a_refused_call(
+    test_dsn: str, otlp: Address, tmp_path: Path
+) -> None:
+    run_serve(CALLS, tmp_path, otlp_env(otlp.url), test_dsn)
+    traces = b"".join(body for path, body in otlp.bodies if path == "/v1/traces")
+    sent = otlp.metrics()
+    everything = traces + b"".join(body for path, body in otlp.bodies if path == "/v1/metrics")
+    assert b"db.query.text" in traces
+    assert b"MARKER" not in everything
+    for old in (b"http.url", b"db.statement"):
+        assert old not in traces
+    assert "http.client.duration" not in sent
+    calls = sent["http.client.request.duration"].histogram.data_points
+    refused = [p for p in calls if attributes(p).get("error.type") == "ConnectError"]
+    assert [p.count for p in refused] == [1]
+    assert sum(p.count for p in calls) == 2
+
+
+async def test_the_refused_calls_have_one_metric_with_the_package_boundaries(local: Local) -> None:
+    async with httpx.AsyncClient() as client:
+        trace_client(client)
+        await client.get(local.url)
+        with pytest.raises(httpx.ConnectError):
+            await client.get(f"http://127.0.0.1:{await free_port()}")
+    data = READER.get_metrics_data()
+    assert data is not None
+    named = [
+        metric
+        for resource in data.resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+        if metric.name == "http.client.request.duration"
+    ]
+    assert len(named) == 1
+    assert {tuple(p.explicit_bounds) for p in named[0].data.data_points} == {
+        tuple(HTTP_DURATION_HISTOGRAM_BUCKETS_NEW)
+    }
