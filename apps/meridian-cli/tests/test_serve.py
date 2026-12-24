@@ -4,7 +4,9 @@ import asyncio
 import dataclasses
 import os
 import signal
+import subprocess
 import sys
+from collections.abc import Iterator
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
@@ -634,9 +636,15 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
 
 
 @pytest.fixture
-def no_telemetry_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_LOGS_EXPORTER", "LANGFUSE_BASE_URL"):
-        monkeypatch.delenv(name, raising=False)
+def no_telemetry_settings() -> Iterator[None]:
+    """`serve` removes variables, so the whole environment is put back."""
+    before = dict(os.environ)
+    for name in before:
+        if name.startswith(("OTEL_", "LANGFUSE_")):
+            del os.environ[name]
+    yield
+    os.environ.clear()
+    os.environ.update(before)
 
 
 @pytest.mark.parametrize("text", ["0", "1"])
@@ -686,3 +694,45 @@ def test_serve_runs_with_a_wrong_telemetry_setting(
     [line] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
     assert line == "Telemetry: off, OTEL_EXPORTER_OTLP_ENDPOINT is not an http or https address"
     assert "s3cret" not in caplog.text
+
+
+@pytest.mark.parametrize("base_url", ["http://127.0.0.1:9", "a wrong address"])
+def test_the_engine_of_a_document_session_gets_no_telemetry_variable(
+    no_telemetry_settings: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    engines: list[dict[str, str]] = []
+
+    def popen(*_args: object, env: dict[str, str], **_options: object) -> None:
+        engines.append(env)
+        raise OSError("no engine in a test")
+
+    async def run(*_args: object, make_engine: Any, **_options: object) -> None:
+        profiles = {"default": AgentProfile("codex", "m")}
+        engine = make_engine(EngineSettings(tmp_path / "scratch", profiles))
+        session = await engine.open_session(
+            session_id=str(uuid4()), system_prompt="s", output_schema={"type": "object"}
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(engine._tw._config.defaults.retry, "max_attempts", 0)  # else 14 s
+            patch.setattr(subprocess, "Popen", popen)
+            await session.turn("p")
+        await session.close()
+        await engine.aclose()
+
+    # the provider stays out of the other tests of this process
+    monkeypatch.setattr("opentelemetry.trace.set_tracer_provider", lambda _provider: None)
+    monkeypatch.setattr(serve_module, "_serve", run)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LANGFUSE_BASE_URL", base_url)
+    for name in (
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+        "OTEL_EXPORTER_OTLP_CLIENT_KEY",
+    ):
+        monkeypatch.setenv(name, "k3y")
+    serve_module.serve(MagicMock(), "127.0.0.1", 0)
+    assert engines
+    for env in engines:
+        assert "PATH" in env
+        assert [n for n in env if n.startswith(("OTEL_EXPORTER_OTLP_", "LANGFUSE_"))] == []

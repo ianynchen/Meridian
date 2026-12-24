@@ -459,10 +459,18 @@ def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None
         return TradewindEngine(replace(engine, trace_text=settings.text))
 
     telemetry = Telemetry.start(settings)
+    _remove_telemetry_variables()
     try:
         asyncio.run(_serve(config, host, port, config_path=config_path, make_engine=make_engine))
     finally:
         telemetry.close()
+
+
+def _remove_telemetry_variables() -> None:
+    """An engine starts with a copy of this environment, and its shell could read the keys."""
+    for name in list(os.environ):
+        if name.startswith(("OTEL_EXPORTER_OTLP_", "LANGFUSE_")):
+            del os.environ[name]
 
 
 def _telemetry_settings(env: Mapping[str, str]) -> TelemetrySettings:

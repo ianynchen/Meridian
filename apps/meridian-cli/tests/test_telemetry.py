@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -17,6 +18,7 @@ from opentelemetry.context import Context
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Link, Status, StatusCode, Tracer
+from requests.adapters import HTTPAdapter
 from tradewind import TEXT_ATTRIBUTES
 
 from meridian.adapters.cli.telemetry import Telemetry
@@ -93,7 +95,7 @@ def collector() -> Iterator[MakeCollector]:
         each.close()
     for thread in threading.enumerate():  # a late line of this test is not one of the next
         if thread.name.startswith("close "):
-            thread.join(10)
+            thread.join(15)
 
 
 @pytest.fixture
@@ -258,6 +260,41 @@ def test_each_address_gets_its_own_headers_only(
     assert to_agents["x-langfuse-ingestion-version"] == "4"
 
 
+def test_the_certificates_of_the_otel_address_are_not_for_langfuse(
+    collector: MakeCollector,
+    installed: list[TracerProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    system, agents = collector(200), collector(200)
+    used: dict[str, tuple[object, object]] = {}
+    send = HTTPAdapter.send
+
+    def record(self: HTTPAdapter, request: Any, *args: Any, **options: Any) -> Any:
+        used[request.url.removesuffix(request.path_url)] = (options["verify"], options["cert"])
+        return send(self, request, *args, **options)
+
+    monkeypatch.setattr(HTTPAdapter, "send", record)
+    for name in ("REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        monkeypatch.delenv(name, raising=False)
+    files = {name: str(tmp_path / name) for name in ("ca", "key", "certificate")}
+    for file in files.values():
+        Path(file).touch()
+    env = environment(
+        monkeypatch,
+        system.url,
+        agents.url,
+        OTEL_EXPORTER_OTLP_CERTIFICATE=files["ca"],
+        OTEL_EXPORTER_OTLP_CLIENT_KEY=files["key"],
+        OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE=files["certificate"],
+    )
+    trace_run(env, installed)
+    assert used == {
+        system.url: (files["ca"], (files["certificate"], files["key"])),
+        agents.url: (True, None),
+    }
+
+
 def lines(caplog: pytest.LogCaptureFixture, level: int = logging.WARNING) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.levelno >= level]
 
@@ -310,6 +347,32 @@ def test_a_failed_batch_is_one_line_and_a_retry_is_none(
     assert len(system.headers) == requests
     [line] = lines(caplog)
     assert line == f"system traces: 7 spans were not sent (HTTP {status})"
+    assert not any(key in caplog.text for key in KEYS)
+
+
+@pytest.mark.parametrize(
+    ("fault", "error"),
+    [("tls", "SSLError"), ("refused", "ConnectionError"), ("encoding", "UnicodeEncodeError")],
+)
+def test_a_failed_batch_with_no_status_names_the_type_of_its_error(
+    collector: MakeCollector,
+    installed: list[TracerProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fault: str,
+    error: str,
+) -> None:
+    url = {
+        "tls": collector(200).url.replace("http:", "https:"),
+        "refused": "http://127.0.0.1:9",
+        "encoding": collector(200).url,
+    }[fault]
+    env = environment(monkeypatch, url + "?key=graf-k3y", OTEL_EXPORTER_OTLP_TIMEOUT="1.5")
+    telemetry = Telemetry.start(TelemetrySettings.from_env(env))
+    name = "graf-k3y \ud800" if fault == "encoding" else "x"
+    installed[-1].get_tracer("x").start_span(name).end()
+    telemetry.close(5)
+    assert lines(caplog) == [f"system traces: 1 spans were not sent ({error})"]
     assert not any(key in caplog.text for key in KEYS)
 
 

@@ -3,10 +3,10 @@ and only when an address is set."""
 
 import logging
 import os
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from threading import Thread
 from typing import Any
 
 import requests
@@ -30,10 +30,8 @@ _NEVER_SENT = "mcp-python-sdk"
 
 class TraceExport:
     def __init__(self, addresses: Sequence[Address]) -> None:
-        # Its lines name no address, are also there for a retry, and can hold a key of the URL.
-        logging.getLogger(OTLPSpanExporter.__module__).setLevel(logging.CRITICAL + 1)
-        with _no_header_variables():
-            exporters = [(address, _Exporter(address)) for address in addresses]
+        logging.getLogger(OTLPSpanExporter.__module__).addFilter(_errors)
+        exporters = [(address, _Exporter(address)) for address in addresses]
         self.provider = TracerProvider(
             resource=Resource.create(
                 {"service.name": os.environ.get("OTEL_SERVICE_NAME") or "meridian"}
@@ -50,7 +48,7 @@ class TraceExport:
         and waits for a dead one. A daemon thread does not hold the end of the process."""
         deadline = time.monotonic() + seconds
         closing = {
-            name: Thread(target=queue.shutdown, name=f"close {name}", daemon=True)
+            name: threading.Thread(target=queue.shutdown, name=f"close {name}", daemon=True)
             for name, queue in self._queues.items()
         }
         for thread in closing.values():
@@ -86,6 +84,23 @@ class _Queue(BatchSpanProcessor):
             super().on_end(span)
 
 
+class _Errors(threading.local, logging.Filter):
+    """Lets no line of the OTLP exporter through: they name no address, come also for a retry, and
+    can hold a key of the URL. It keeps the type of the last error of the thread, which the
+    exporter gives nowhere else. Each address has its own thread."""
+
+    last: str | None = None
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        for value in record.args or ():
+            if isinstance(value, Exception):
+                self.last = type(value).__name__
+        return False
+
+
+_errors = _Errors()
+
+
 class _Exporter(SpanExporter):
     """Sends the batches of one address, with its text or without, and logs each failed one."""
 
@@ -95,20 +110,22 @@ class _Exporter(SpanExporter):
         self._status: int | None = None
         session = requests.Session()
         session.hooks["response"].append(self._answered)
-        self._otlp = OTLPSpanExporter(
-            endpoint=address.url, headers=address.headers, session=session
-        )
+        with _own_variables(address):
+            self._otlp = OTLPSpanExporter(
+                endpoint=address.url, headers=address.headers, session=session
+            )
 
     def _answered(self, response: requests.Response, **_: Any) -> None:
         self._status = response.status_code
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         self._status = None
+        _errors.last = None
         self._otlp.export(spans if self._text else [without_text(span) for span in spans])
         # not the exporter's own result: for it a redirect, which it does not follow, is a success
         if self._status is not None and 200 <= self._status < 300:
             return SpanExportResult.SUCCESS
-        reason = "no answer" if self._status is None else f"HTTP {self._status}"
+        reason = f"HTTP {self._status}" if self._status else _errors.last or "no answer"
         logger.warning("%s: %d spans were not sent (%s)", self._name, len(spans), reason)
         return SpanExportResult.FAILURE
 
@@ -117,11 +134,16 @@ class _Exporter(SpanExporter):
 
 
 @contextmanager
-def _no_header_variables() -> Iterator[None]:
-    """The exporter adds the headers of these variables to its own, so the key of one address
-    would go to the other. An `Address` has all its headers."""
-    names = ("OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS")
-    hidden = {name: os.environ.pop(name) for name in names if name in os.environ}
+def _own_variables(address: Address) -> Iterator[None]:
+    """The exporter also reads the `OTEL_EXPORTER_OTLP_*` variables: certificates, time limit,
+    headers. They belong to the OTEL address only. Its headers are in the `Address`, and the
+    exporter would write a wrong one to the log."""
+    hidden = {
+        name: os.environ.pop(name)
+        for name in list(os.environ)
+        if name.startswith("OTEL_EXPORTER_OTLP_")
+        and (address.agents_only or name.endswith("HEADERS"))
+    }
     try:
         yield
     finally:
