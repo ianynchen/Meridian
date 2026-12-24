@@ -102,6 +102,7 @@ def build_config(settings: EngineSettings) -> TradewindConfig:
         profiles={name: _profile(p) for name, p in settings.profiles.items()},
         default_profile=settings.profile_for(None),
         permission_broker=DenyAll(),
+        trace_text=settings.trace_text,
     )
 
 

@@ -148,6 +148,8 @@ class EngineSettings:
     delete_transcripts: bool = False
     #: Per verb ("default" for none); a verb not listed has its shipped limits.
     limits: Mapping[str, Limits] = field(default_factory=dict)
+    #: The trace has the prompts, the answers and the tool texts.
+    trace_text: bool = False
 
     def profile_for(self, verb: str | None) -> str:
         return self.verbs.get(verb or "default", self.verbs["default"])

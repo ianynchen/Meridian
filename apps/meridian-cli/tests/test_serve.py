@@ -16,8 +16,10 @@ import pytest
 
 from meridian.adapters.api import make_app
 from meridian.adapters.cli import EXIT_USAGE, build_parser, main
+from meridian.adapters.cli import serve as serve_module
 from meridian.adapters.cli.config import MeridianConfig, load_config
 from meridian.adapters.cli.serve import _serve, allowed_hosts, build_runner, prepare
+from meridian.adapters.cli.telemetry_settings import TelemetrySettings
 from meridian.adapters.integrations.github import GitHubTracker
 from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
@@ -629,3 +631,58 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
         getattr(RunnerSettings(), f.name) == getattr(runner.settings, f.name)
         for f in dataclasses.fields(RunnerSettings)
     )
+
+
+@pytest.fixture
+def no_telemetry_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_LOGS_EXPORTER", "LANGFUSE_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.mark.parametrize("text", ["0", "1"])
+def test_serve_has_telemetry_from_its_start_to_its_end(
+    no_telemetry_settings: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    calls: list[object] = []
+
+    class FakeTelemetry:
+        @classmethod
+        def start(cls, settings: TelemetrySettings) -> "FakeTelemetry":
+            calls.append([address.name for address in settings.addresses])
+            return cls()
+
+        def close(self) -> None:
+            calls.append("closed")
+
+    async def run(*_args: object, make_engine: Any, **_options: object) -> None:
+        engine_settings = EngineSettings(tmp_path, {"default": AgentProfile("claude", "m")})
+        calls.append(make_engine(engine_settings))
+        raise RuntimeError("the server ended")
+
+    monkeypatch.setattr(serve_module, "Telemetry", FakeTelemetry)
+    monkeypatch.setattr(serve_module, "TradewindEngine", lambda settings: settings.trace_text)
+    monkeypatch.setattr(serve_module, "_serve", run)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
+    monkeypatch.setenv("MERIDIAN_OTEL_TEXT", text)
+    with pytest.raises(RuntimeError, match="the server ended"):
+        serve_module.serve(MagicMock(), "127.0.0.1", 0)
+    assert calls == [["system traces"], text == "1", "closed"]
+
+
+def test_serve_runs_with_a_wrong_telemetry_setting(
+    no_telemetry_settings: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ran = []
+
+    async def run(*_args: object, **_options: object) -> None:
+        ran.append(True)
+
+    monkeypatch.setattr(serve_module, "_serve", run)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "s3cret")
+    serve_module.serve(MagicMock(), "127.0.0.1", 0)
+    assert ran == [True]
+    [line] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert line == "Telemetry: off, OTEL_EXPORTER_OTLP_ENDPOINT is not an http or https address"
+    assert "s3cret" not in caplog.text

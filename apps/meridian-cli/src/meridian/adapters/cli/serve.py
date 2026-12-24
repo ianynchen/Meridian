@@ -10,9 +10,11 @@ import asyncio
 import contextlib
 import logging
 import math
+import os
 import signal
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AsyncExitStack
+from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
@@ -24,6 +26,8 @@ from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.cli.config import MeridianConfig
 from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
+from meridian.adapters.cli.telemetry import Telemetry
+from meridian.adapters.cli.telemetry_settings import TelemetrySettings
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.integrations.ticket_systems import code_hosts, tracker_factory
 from meridian.adapters.store import MeridianStore
@@ -411,6 +415,7 @@ async def _serve(
     binnacle_schema: str = "binnacle",
     server: _Stoppable | None = None,
     config_path: Path | None = None,
+    make_engine: MakeEngine = TradewindEngine,
 ) -> None:
     """Prepare, serve until SIGINT or SIGTERM, then run the whole unwind.
 
@@ -423,6 +428,7 @@ async def _serve(
             schema_name=schema_name,
             binnacle_schema=binnacle_schema,
             config_path=config_path,
+            make_engine=make_engine,
         )
         if server is None:
             server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
@@ -447,4 +453,22 @@ async def _serve(
 
 def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None = None) -> None:
     logging.basicConfig(level=logging.INFO)
-    asyncio.run(_serve(config, host, port, config_path=config_path))
+    settings = _telemetry_settings(os.environ)
+
+    def make_engine(engine: EngineSettings) -> ClosableEngine:
+        return TradewindEngine(replace(engine, trace_text=settings.text))
+
+    telemetry = Telemetry.start(settings)
+    try:
+        asyncio.run(_serve(config, host, port, config_path=config_path, make_engine=make_engine))
+    finally:
+        telemetry.close()
+
+
+def _telemetry_settings(env: Mapping[str, str]) -> TelemetrySettings:
+    """With a wrong setting `serve` runs without telemetry."""
+    try:
+        return TelemetrySettings.from_env(env)
+    except ValueError as error:
+        logger.warning("Telemetry: off, %s", error)
+        return TelemetrySettings((), logs=False)

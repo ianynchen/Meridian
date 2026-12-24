@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from tradewind.adapters.claude_backend import ClaudeBackend
+from tradewind.application.engine_env import allowlisted_env
 from tradewind.application.ports import TurnContext
 from tradewind.domain.errors import TurnExecutionFailed
 from tradewind.domain.events import Event, TurnCompleted, TurnStarted
@@ -45,6 +46,17 @@ from meridian.application.assistants.workspace import git_rules
 
 SCHEMA: dict[str, object] = {"type": "object"}
 SID = str(uuid.uuid4())
+#: The settings of the telemetry (`meridian-cli`); some are keys.
+TELEMETRY_VARIABLES = (
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "MERIDIAN_OTEL_TEXT",
+    "OTEL_LOGS_EXPORTER",
+    "LANGFUSE_BASE_URL",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "MERIDIAN_LANGFUSE_TEXT",
+)
 
 
 def _settings(tmp_path: Path) -> EngineSettings:
@@ -636,6 +648,27 @@ async def test_a_workspace_session_gets_the_tools_and_the_limits_of_its_run(
     assert options.policy_rules == git_rules("trunk")
     assert options.tools == [] and options.mcp_servers == [] and options.web is None
     assert not (tmp_path / "scratch").exists()
+
+
+@pytest.mark.parametrize("name", TELEMETRY_VARIABLES)
+async def test_a_coding_session_gets_no_telemetry_variable(tmp_path: Path, name: str) -> None:
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    await _coding_session(engine, _workspace(tmp_path))
+    builtin = fake.ensured[0][1].builtin
+    # Tradewind's own rule for the engine's environment; an empty value removes the variable
+    assert allowlisted_env(builtin.env_allow, builtin.env, {name: "k3y", "PATH": "/bin"}) == {
+        name: "",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_text_is_on_the_spans_only_when_an_address_gets_it(tmp_path: Path, on: bool) -> None:
+    settings = dataclasses.replace(_settings(tmp_path), trace_text=on)
+    assert build_config(_settings(tmp_path)).trace_text is False
+    assert build_config(settings).trace_text is on
 
 
 async def test_a_gradle_workspace_gets_local_binding(tmp_path: Path) -> None:
