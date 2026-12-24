@@ -168,6 +168,16 @@ async def test_outcome_rule(
     assert turn.session_lost is isinstance(outcome, TurnExecutionFailed)
 
 
+async def test_each_turn_with_a_result_has_its_cost(tmp_path: Path) -> None:
+    for output in ({"a": 1}, None):
+        result = dataclasses.replace(_result("completed", "end_turn", output), cost_usd=0.25)
+        engine, _ = _engine(tmp_path, result)
+        session = await engine.open_session(
+            session_id=str(uuid.uuid4()), system_prompt="sp", output_schema=SCHEMA
+        )
+        assert (await session.turn("go")).cost_usd == 0.25
+
+
 async def test_a_session_id_that_is_not_a_uuid_is_refused_and_creates_nothing(
     tmp_path: Path,
 ) -> None:

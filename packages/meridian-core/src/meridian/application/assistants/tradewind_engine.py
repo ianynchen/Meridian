@@ -202,9 +202,15 @@ class _TradewindSession:
             reason = "no structured output"
         else:
             return EngineTurn(
-                ok=True, structured_output=result.structured_output, reason=None, usage=usage
+                ok=True,
+                structured_output=result.structured_output,
+                reason=None,
+                usage=usage,
+                cost_usd=result.cost_usd,
             )
-        return EngineTurn(ok=False, structured_output=None, reason=reason, usage=usage)
+        return EngineTurn(
+            ok=False, structured_output=None, reason=reason, usage=usage, cost_usd=result.cost_usd
+        )
 
     async def web_calls(self) -> list[str]:
         """The query or URL of each recorded web action, in history order: an allowed one as

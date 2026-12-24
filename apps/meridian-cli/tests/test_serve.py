@@ -26,6 +26,7 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.assistants.pin_propose import PinProposer
+from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.ports import NewRun
@@ -239,6 +240,12 @@ class RecordingEngine:
         self.closed += 1
 
 
+def _recorded(engine: object) -> object:
+    """The engine of `make_engine` inside the one that writes the session history."""
+    assert isinstance(engine, RecordedEngine) and isinstance(engine._store, MeridianStore)
+    return engine._inner
+
+
 def _config_text(dsn: str, tmp_path: Path) -> str:
     return f"""dsn = "{dsn}"
 operator = "human:tester"
@@ -309,6 +316,7 @@ async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
         )
         async with deps.coordinator.use() as runner:
             assert runner.research_skip == "rule"
+            assert _recorded(runner._engine) is made[2]
             assert deps.systems is not None  # the new runner keeps the Systems list
             assert runner._revise_runs._systems_text == deps.systems.systems_text
         assert len(made) == 4  # the runner's engine and development's, at the start and the save
@@ -350,7 +358,8 @@ async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
         )
         assert deps.systems is not None
         proposer = deps.systems._proposer
-        assert isinstance(proposer, CheckProposer) and proposer._engine is made[2]
+        assert isinstance(proposer, CheckProposer)
+        assert _recorded(proposer._engine) is made[2]
 
 
 async def test_a_settings_save_gives_the_pin_pass_a_proposer_on_the_new_engine(
@@ -362,7 +371,8 @@ async def test_a_settings_save_gives_the_pin_pass_a_proposer_on_the_new_engine(
         )
         assert deps.pin_pass is not None
         proposer = deps.pin_pass._propose
-        assert isinstance(proposer, PinProposer) and proposer._engine is made[2]
+        assert isinstance(proposer, PinProposer)
+        assert _recorded(proposer._engine) is made[2]
 
 
 GITHUB = IssuesTarget("github.com", "acme/api")
@@ -437,7 +447,10 @@ async def test_a_settings_save_gives_development_a_new_engine_and_the_new_settin
         )
         dev = deps.development
         assert dev is not None and dev._job is not None  # set up by the save
-        assert dev._job.engine is made[3] and dev._job.settings.work_dir == tmp_path / "work"
+        assert (
+            _recorded(dev._job.engine) is made[3]
+            and dev._job.settings.work_dir == tmp_path / "work"
+        )
         await dev.wait_idle()
         await asyncio.sleep(0.05)  # the old engine closes when no run goes
         # [runner, development] at the start, then the same pair again; the old pair closes
@@ -597,7 +610,7 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
         research_skip="rule",
     )
     runner, _ = build_runner(
-        config, MagicMock(), load_declaration(), MagicMock(), lambda _: MagicMock()
+        config, MagicMock(), load_declaration(), MagicMock(), MagicMock(), lambda _: MagicMock()
     )
     assert runner.settings == RunnerSettings(
         web_lookups=True,

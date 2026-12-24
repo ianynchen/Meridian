@@ -19,6 +19,8 @@ class EngineTurn:
     #: The turn failed in a way that ends its session, such as an API refusal ("Start a new
     #: session to continue"); the next attempt needs a new session.
     session_lost: bool = False
+    #: The cost of this turn alone; None when the backend reports none.
+    cost_usd: float | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,10 @@ class AgentEngine(Protocol):
         ...
 
     def capabilities(self, verb: str) -> "EngineCapabilities": ...
+
+
+class ClosableEngine(AgentEngine, Protocol):
+    async def aclose(self) -> None: ...
 
 
 DEFAULT_PROFILE = "default"

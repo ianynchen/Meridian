@@ -30,8 +30,9 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.coordinator import Close, RunCoordinator
-from meridian.application.assistants.engine import AgentEngine, EngineSettings
+from meridian.application.assistants.engine import ClosableEngine, EngineSettings
 from meridian.application.assistants.pin_propose import PinProposer
+from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -60,6 +61,7 @@ from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.placement.step import PlacementStep
+from meridian.application.ports import AgentSessionStore
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
@@ -77,27 +79,24 @@ def _embedder() -> SentenceTransformerEmbedder:
     return SentenceTransformerEmbedder(load_model)
 
 
-class ClosableEngine(AgentEngine, Protocol):
-    async def aclose(self) -> None: ...
-
-
 #: Builds the engine from its settings; `TradewindEngine` by default (a test passes a fake).
 MakeEngine = Callable[[EngineSettings], ClosableEngine]
 
 
-def _engine(config: MeridianConfig, make_engine: MakeEngine) -> ClosableEngine:
-    """One engine from the settings of `config`; the runner and development each have one, with
-    the same limits."""
+def _engine(
+    config: MeridianConfig, make_engine: MakeEngine, store: AgentSessionStore
+) -> ClosableEngine:
+    """One engine from the settings of `config`, which writes the session history to `store`;
+    the runner and development each have one, with the same limits."""
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
-    return make_engine(
-        EngineSettings(
-            scratch_dir=config.scratch_dir,
-            profiles=config.profiles,
-            verbs=config.verbs,
-            delete_transcripts=config.delete_transcripts,
-            limits=config.limits,
-        )
+    settings = EngineSettings(
+        scratch_dir=config.scratch_dir,
+        profiles=config.profiles,
+        verbs=config.verbs,
+        delete_transcripts=config.delete_transcripts,
+        limits=config.limits,
     )
+    return RecordedEngine(make_engine(settings), settings, store)
 
 
 def build_runner(
@@ -105,6 +104,7 @@ def build_runner(
     service: AuthoringService,
     declaration: Declaration,
     sweep: DecisionSweep,
+    store: AgentSessionStore,
     make_engine: MakeEngine = TradewindEngine,
     systems: SystemsService | None = None,
     scopes: DocumentScopes | None = None,
@@ -115,7 +115,7 @@ def build_runner(
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
     runs on a TDD get the Systems list of `systems`."""
-    engine = _engine(config, make_engine)
+    engine = _engine(config, make_engine, store)
     if systems is not None:
         systems.set_proposer(CheckProposer(engine))
     if pin_pass is not None:
@@ -210,6 +210,7 @@ async def prepare(
         service,
         declaration,
         sweep,
+        store,
         make_engine,
         systems,
         scopes,
@@ -248,6 +249,7 @@ async def prepare(
                 service,
                 declaration,
                 sweep,
+                store,
                 make_engine,
                 systems,
                 scopes,
@@ -305,7 +307,7 @@ def _development(
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
     Only `serve` starts the service."""
-    current = _engine(config, make_engine)
+    current = _engine(config, make_engine, store)
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
     client = httpx.AsyncClient(timeout=30)  # the pull requests of every repo host
@@ -327,7 +329,7 @@ def _development(
 
     def use(new: MeridianConfig) -> None:
         nonlocal current
-        old, current = current, _engine(new, make_engine)
+        old, current = current, _engine(new, make_engine, store)
         open_engines.append(current)
         development.use_engine(current, new.development, new.limits)
         task = asyncio.create_task(retire(old))
