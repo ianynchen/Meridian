@@ -622,6 +622,43 @@ class DomainProposalRow:
     settled_at: datetime | None
 
 
+type SessionOutcome = Literal["answered", "failed", "stopped"]
+
+
+@dataclass(frozen=True)
+class AgentSessionRow:
+    """One opening of an agent session (migration 0054)."""
+
+    id: UUID
+    session_id: str
+    run_kind: Literal["document", "development"] | None
+    run_id: UUID | None
+    verb: str | None
+    step: str | None
+    backend: str
+    model: str
+    effort: str | None
+    prompts: list[dict[str, object]]
+    turns: int
+    outcome: SessionOutcome
+    reason: str | None
+    usage: dict[str, object]
+    cost_usd: float | None
+    started_at: datetime
+    ended_at: datetime
+    trace_id: str | None
+
+
+class AgentSessionStore(Protocol):
+    """The history of agent sessions. A write is one transaction."""
+
+    async def add_agent_session(self, row: AgentSessionRow) -> None: ...
+
+    async def agent_sessions(self, run_id: UUID) -> list[AgentSessionRow]:
+        """The sessions of a run, by `started_at`, then `id`."""
+        ...
+
+
 class DomainProposalStore(Protocol):
     """Proposals for new decision domains. Each write is one transaction."""
 

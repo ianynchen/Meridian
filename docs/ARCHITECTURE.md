@@ -491,6 +491,13 @@ local path.
   `domain_proposal_decision` joins a proposal to the Binnacle decisions that asked for it; no
   foreign key reaches Binnacle. `application/domains` owns the rules (see
   `docs/components/domains.md`); the domain itself lives in Binnacle's registry, not here.
+- Session history (migration `0054-agent-session`, MERIDIAN-242). `agent_session` has one row for each
+  opening of an agent session: `session_id` (not unique, a coding session opens again for a fix
+  round), `run_kind` (`document` or `development`) with `run_id` (no foreign key: two tables; both
+  NULL for a session outside a run), the verb and step, the profile (`backend`, `model`, `effort`),
+  the `prompts` (title, version, hash), `turns`, `outcome` (`answered`, `failed`, `stopped`),
+  `reason`, the summed `usage` and `cost_usd`, the times and the `trace_id`. The store has
+  `add_agent_session` and `agent_sessions(run_id)`.
 
 ---
 
