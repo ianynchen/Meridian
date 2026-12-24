@@ -273,9 +273,9 @@ Test first, in each task.
   no span whose parent it does not get. A database call in a tool lies under the tool.
 - **`serve` as a real process,** three times: no address, an address that refuses, an address that
   never answers. It answers requests and it stops within a few seconds.
-- **The first step of the build:** two real turns in one Claude session, to see whether the engine's
-  cost of the second turn includes the first. If it does, Tradewind reports the difference, because
-  `TurnResult.cost_usd` is the cost of one turn.
+- **Measured on 2026-12-23:** the cost that Claude reports is the running total of its session, also
+  across processes. Tradewind stores it as the cost of one turn, so the sum of a session counts money
+  twice. MERIDIAN-246 corrects it: `TurnResult.cost_usd` is the cost of one turn.
 - **By hand, before each Meridian PR:** one real run with no address, and one against the owner's Grafana Cloud
   and LangFuse accounts, looked at in both.
 
