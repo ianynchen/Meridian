@@ -488,6 +488,17 @@ def silent() -> Iterator[str]:
         yield f"http://127.0.0.1:{server.getsockname()[1]}"
 
 
+def write_config(tmp_path: Path, test_dsn: str) -> tuple[Path, Path]:
+    """The config of `serve` on the test database, and the file for its log."""
+    config = tmp_path / "meridian.toml"
+    config.write_text(
+        f'dsn = "{test_dsn}"\noperator = "human:tester"\nscratch_dir = "{tmp_path / "scratch"}"\n'
+        '[agents.profiles.default]\nbackend = "claude"\nmodel = "m"\n'
+        '[agents.verbs]\ndefault = "default"\n'
+    )
+    return config, tmp_path / "serve.log"
+
+
 def wait_for_url(process: subprocess.Popen[bytes], log: Path) -> str:
     deadline = time.monotonic() + 60
     while process.poll() is None and time.monotonic() < deadline:
@@ -507,12 +518,7 @@ def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
     silent: str,
     address: str,
 ) -> None:
-    config, log = tmp_path / "meridian.toml", tmp_path / "serve.log"
-    config.write_text(
-        f'dsn = "{test_dsn}"\noperator = "human:tester"\nscratch_dir = "{tmp_path / "scratch"}"\n'
-        '[agents.profiles.default]\nbackend = "claude"\nmodel = "m"\n'
-        '[agents.verbs]\ndefault = "default"\n'
-    )
+    config, log = write_config(tmp_path, test_dsn)
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}  # not the settings of the machine
     url = {"none": "", "refuses": refusing, "never answers": silent}[address]
     if url:
@@ -524,7 +530,11 @@ def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
     with log.open("wb") as out:
         process = subprocess.Popen(command, env=env, cwd=tmp_path, stdout=out, stderr=out)
     try:
-        assert httpx.get(wait_for_url(process, log) + "/health").status_code == 200
+        url_of_serve = wait_for_url(process, log)
+        assert httpx.get(url_of_serve + "/health").status_code == 200
+        assert httpx.get(url_of_serve + "/telemetry").json() == {"on": bool(url)}
+        # a document request: it queries the database, and no dead address holds it back
+        assert httpx.get(f"{url_of_serve}/documents/{uuid4()}", timeout=10).status_code == 404
         started = time.monotonic()
         process.send_signal(signal.SIGTERM)
         assert process.wait(30) == 0
@@ -558,12 +568,7 @@ def test_the_portal_telemetry_goes_through_the_real_serve_to_the_system_address(
     tmp_path: Path,
 ) -> None:
     """The real start order: the key is read before the setup removes it from the environment."""
-    config, log = tmp_path / "meridian.toml", tmp_path / "serve.log"
-    config.write_text(
-        f'dsn = "{test_dsn}"\noperator = "human:tester"\nscratch_dir = "{tmp_path / "scratch"}"\n'
-        '[agents.profiles.default]\nbackend = "claude"\nmodel = "m"\n'
-        '[agents.verbs]\ndefault = "default"\n'
-    )
+    config, log = write_config(tmp_path, test_dsn)
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)} | otlp_env(otlp.url)
     env["OTEL_EXPORTER_OTLP_HEADERS"] = "authorization=Basic%20s3cret-key"
     command = [sys.executable, "-c", SERVE, str(config), scratch_schema, binnacle_schema]
@@ -587,3 +592,42 @@ def test_the_portal_telemetry_goes_through_the_real_serve_to_the_system_address(
     assert ("/v1/traces", batch) in otlp.bodies
     assert ("/v1/traces", "Basic s3cret-key") in otlp.authorizations
     assert "s3cret-key" not in log.read_text()
+
+
+def test_a_query_is_on_the_trace_of_its_request_in_the_real_serve(
+    otlp: Address, test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    config, log = write_config(tmp_path, test_dsn)
+    caller, parent = "0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331"
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)} | otlp_env(otlp.url)
+    command = [sys.executable, "-c", SERVE, str(config), scratch_schema, binnacle_schema]
+    with log.open("wb") as out:
+        process = subprocess.Popen(command, env=env, cwd=tmp_path, stdout=out, stderr=out)
+    try:
+        url = wait_for_url(process, log)
+        asked = httpx.get(
+            f"{url}/documents/{uuid4()}",
+            headers={"traceparent": f"00-{caller}-{parent}-01"},
+            timeout=10,
+        )
+        assert asked.status_code == 404
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(30) == 0
+    finally:
+        process.kill()
+        process.wait()
+    spans = [
+        span
+        for path, body in otlp.bodies
+        if path.endswith("/traces")
+        for resource in ExportTraceServiceRequest.FromString(body).resource_spans
+        for scope in resource.scope_spans
+        for span in scope.spans
+    ]
+    [request] = [s for s in spans if s.name == "GET /documents/{document_id}"]
+    [query] = [
+        s for s in spans if attributes(s).get("db.query.text", "").endswith("WHERE d.id = %s")
+    ]
+    assert request.trace_id.hex() == query.trace_id.hex() == caller
+    assert attributes(query)["db.system.name"] == "postgresql"
+    assert "db.client.operation.duration" in otlp.metrics()
