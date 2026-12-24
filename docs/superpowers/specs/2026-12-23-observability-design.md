@@ -47,7 +47,7 @@ no traces.
 
 - Rating a prompt, changing a prompt, and prompts in the database: MERIDIAN-241 and later.
 - A page in the portal for the sessions. LangFuse shows them; the table is for the evaluator.
-- OTEL metrics.
+- Metrics are in `2026-12-24-metrics-design.md` (MERIDIAN-253). The first version left them out.
 
 ## Approaches
 
