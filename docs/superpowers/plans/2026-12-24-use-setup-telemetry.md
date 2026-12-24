@@ -70,6 +70,43 @@ It starts when Tradewind v0.21.0 is tagged.
 - [ ] **Step 5: Run** both test suites, mypy and ruff. Expected: PASS.
 - [ ] **Step 6: Commit** `refactor: Tradewind sends the telemetry of serve`.
 
+### Task 3: The metrics of the runs, the processor and the memory
+
+It starts when Tradewind v0.22.0 is tagged. Design: `docs/superpowers/specs/2026-12-24-metrics-design.md`, sections "Meridian" and "Processor and memory".
+
+**Files:**
+- Create: `packages/meridian-core/src/meridian/application/assistants/run_metrics.py`, `packages/meridian-core/tests/unit/test_run_metrics.py`
+- Modify: `run_scope.py`, its two callers (`assistants/runner.py`, `development/service.py`), `serve.py`, `tests/test_serve.py`, `tests/test_serve_process.py`, the root `pyproject.toml` (tag `v0.22.0`), `apps/meridian-cli/pyproject.toml` (`opentelemetry-instrumentation-system-metrics>=0.67b2,<1`), `uv.lock`, `docs/RUNBOOK.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`
+
+**Interfaces, produces:**
+- `run_ended(span: trace.Span, seconds: float, *, step: str, kind: RunKind, state: str | None, error_type: str | None) -> None` in `run_metrics.py`. It fills the standard histogram `gen_ai.invoke_agent.duration`, with the standard's buckets and the run span as context.
+- `run_scope(...)` gets the parameter `step: str`: `run.verb` for a document run, `run.state` for a development run. No work order.
+
+| Attribute | Value |
+|---|---|
+| `gen_ai.operation.name` | `invoke_workflow` |
+| `gen_ai.agent.name` | the step, for example `describe`, `review`, `coding` |
+| `meridian.run.kind` | `document` or `development` |
+| `meridian.run.state` | the state that `RunSpan.ended` got; absent when the pass had no outcome of its own |
+| `error.type` | the type of the exception that left the block, else `_OTHER` for the state `failed`; else absent |
+
+- `serve` calls `SystemMetricsInstrumentor(config=…).instrument()` after `setup_telemetry`, only when metrics go out, with `system.cpu.utilization` (idle, user, system), `system.memory.usage` and `system.memory.utilization` (used, free), `process.cpu.utilization`, `process.memory.usage`.
+
+- [ ] **Step 1: Failing tests:**
+  - `test_a_run_counts_once_with_its_step_kind_and_state`: succeeded, failed, stopped, interrupted; only `failed` has `error.type`.
+  - `test_a_run_that_raises_counts_as_an_error`: the exception's type name; a cancelled run counts without `error.type`.
+  - `test_no_id_is_on_a_metric`: run id, document id and work order are not in the metric data.
+  - `test_an_error_of_the_metrics_never_breaks_a_run`.
+  - `test_serve_sends_its_metrics`, in a new process, with a local server as the OTLP address: `http.server.request.duration` with the route pattern, one `invoke_workflow`, and the five numbers of the machine and the process.
+  - `test_serve_without_an_address_measures_nothing`: the package is not loaded.
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Documents:** the table of metrics, and that the load of the agents is in `system.*`, not in `process.*`.
+- [ ] **Step 5: Run** both test suites, mypy and ruff. Expected: PASS.
+- [ ] **Step 6: Commit** `feat: metrics of the runs, the processor and the memory`.
+
+The hand run also shows: a graph of requests, of runs and of memory, and from a point of a graph to its trace and its log lines.
+
 ### Then
 
 1. The final review of the whole change, and the full gate.

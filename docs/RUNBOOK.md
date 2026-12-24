@@ -2641,6 +2641,8 @@ With no address, the rows and the log lines are written as normal, and `trace_id
 also starts with a wrong setting. Look in the log for one of these:
 
 - `telemetry: nothing goes to LangFuse, not set: ...` names the missing variables.
+- `telemetry: no log line goes out: ...`: `OTEL_LOGS_EXPORTER` is `otlp`, but there is no OTLP
+  address.
 - `telemetry: the setup failed (<type>), the program runs without it`: nothing goes out.
 - Lines of `opentelemetry.exporter.otlp...`, several for each batch that failed, for example with
   `401` for a wrong key. The runs go on, and those spans or lines are lost. A wrong address shows

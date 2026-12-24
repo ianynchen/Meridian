@@ -1,16 +1,17 @@
-"""The core uses the OpenTelemetry API only; `meridian-cli` sets up the SDK and the exporters."""
+"""Meridian uses the OpenTelemetry API only; Tradewind sets up the SDK, the exporters and LangFuse."""
 
 import ast
 from pathlib import Path
 
 import pytest
 
-_SRC = Path(__file__).resolve().parents[2] / "src"
-_FORBIDDEN = ("opentelemetry.sdk", "opentelemetry.exporter")
+_ROOT = Path(__file__).resolve().parents[4]
+_SOURCES = ("packages/meridian-core/src", "apps/meridian-api/src", "apps/meridian-cli/src")
+_FORBIDDEN = ("opentelemetry.sdk", "opentelemetry.exporter", "langfuse")
 
 
 def forbidden_imports(source: str) -> list[str]:
-    """The imported names of `source` that reach the SDK or an exporter."""
+    """The imported names of `source` that reach the SDK, an exporter or LangFuse."""
     names: list[str] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
@@ -29,6 +30,7 @@ def forbidden_imports(source: str) -> list[str]:
         "from opentelemetry import sdk",
         "from opentelemetry import exporter",
         "from opentelemetry.exporter.otlp.proto.http import trace_exporter",
+        "from langfuse import Langfuse",
     ],
 )
 def test_the_check_finds_every_form_of_an_sdk_import(source: str) -> None:
@@ -44,9 +46,10 @@ def test_the_check_lets_the_api_through() -> None:
 
 def test_no_module_imports_the_opentelemetry_sdk_or_an_exporter() -> None:
     # import-linter sees an external package by its root only, so it cannot state this.
-    found = {
-        path.name: forbidden_imports(path.read_text())
-        for path in _SRC.rglob("*.py")
-        if forbidden_imports(path.read_text())
-    }
-    assert found == {}
+    for folder in _SOURCES:
+        paths = list((_ROOT / folder).rglob("*.py"))
+        assert paths, folder
+        found = {
+            path.name: names for path in paths if (names := forbidden_imports(path.read_text()))
+        }
+        assert found == {}
