@@ -4,6 +4,7 @@ The first draft of Current Architecture (describe): the draft of a PRD has no to
 import asyncio
 import gzip
 import threading
+from collections import defaultdict
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,7 +32,7 @@ class Collector(ThreadingHTTPServer):
     """A local OTLP server: the body of each request, by path."""
 
     def __init__(self) -> None:
-        self.bodies: dict[str, list[bytes]] = {SYSTEM: [], AGENTS: []}
+        self.bodies: defaultdict[str, list[bytes]] = defaultdict(list)
         super().__init__(("127.0.0.1", 0), _Handler)
 
     def spans(self, path: str) -> list[Any]:
