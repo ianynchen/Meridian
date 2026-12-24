@@ -1390,7 +1390,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.162" },
     { name = "meridian-core", extras = ["agents"], editable = "packages/meridian-core" },
 ]
 

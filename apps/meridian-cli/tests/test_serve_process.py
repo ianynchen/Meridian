@@ -144,6 +144,26 @@ async def work(*_args, **_options):
 
 serve_with(work)
 """
+#: The API's own app: one request that carries the trace of a caller, and one preflight.
+CONTINUED = """
+import asyncio
+import httpx
+from meridian.adapters.api import make_app
+
+async def work(*_args, **_options):
+    server = serve._uvicorn_server(make_app(), "127.0.0.1", 0)
+    serving = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    async with httpx.AsyncClient() as client:
+        await client.get(f"http://127.0.0.1:{port}/health", headers={"traceparent": sys.argv[1]})
+        await client.options(f"http://127.0.0.1:{port}/health")
+    server.should_exit = True
+    await serving
+
+serve_with(work)
+"""
 #: One request of an `httpx` client in a run and one after it; the setup can load LangFuse.
 OUTGOING = """
 import httpx
@@ -365,6 +385,16 @@ def test_serve_sends_its_metrics(otlp: Address, tmp_path: Path) -> None:
     }
     bodies = b"".join(body for path, body in otlp.bodies if path == "/v1/metrics")
     assert run_id.encode() not in bodies and document_id.encode() not in bodies
+
+
+def test_a_request_continues_the_trace_of_its_caller(otlp: Address, tmp_path: Path) -> None:
+    caller, parent = "0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331"
+    run_serve(CONTINUED, tmp_path, otlp_env(otlp.url), f"00-{caller}-{parent}-01")
+    [request] = [s for name, s in otlp.spans().items() if name.startswith(("GET", "OPTIONS"))]
+    assert (request.trace_id.hex(), request.parent_span_id.hex()) == (caller, parent)
+    assert set(otlp.spans()) == {"GET /health"}  # no operation span, no span of the preflight
+    [duration] = otlp.metrics()["http.server.request.duration"].histogram.data_points
+    assert duration.count == 1  # the preflight is not counted
 
 
 def test_serve_without_an_address_measures_nothing(otlp: Address, tmp_path: Path) -> None:

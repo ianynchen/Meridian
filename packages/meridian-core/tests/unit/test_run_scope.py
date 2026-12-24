@@ -188,6 +188,34 @@ async def test_a_run_inside_a_request_starts_its_own_trace_with_a_link(spans: Sp
     assert (run.attributes or {})["meridian.request.trace_id"] == format_trace_id(asked.trace_id)
 
 
+async def test_the_request_that_starts_a_run_has_its_id(spans: SpanRecorder) -> None:
+    run_id = uuid4()
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        async with scope(Documents("prd"), run_id):
+            pass
+    assert (request.attributes or {})["meridian.run.id"] == str(run_id)  # type: ignore[attr-defined]
+
+
+async def test_a_run_inside_a_run_does_not_change_the_outer_span(spans: SpanRecorder) -> None:
+    outer, inner = uuid4(), uuid4()
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        async with scope(Documents("prd"), outer), scope(Documents("prd"), inner):
+            pass
+    assert (request.attributes or {})["meridian.run.id"] == str(outer)  # type: ignore[attr-defined]
+
+
+async def test_a_run_after_the_request_ended_logs_no_warning(
+    spans: SpanRecorder, caplog: pytest.LogCaptureFixture
+) -> None:
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        pass
+    with trace.use_span(request, end_on_exit=False):
+        async with scope(Documents("prd")):
+            pass
+    assert "meridian.run.id" not in (request.attributes or {})  # type: ignore[attr-defined]
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
 async def test_a_root_that_is_no_prd_gives_no_session_group(spans: SpanRecorder) -> None:
     async with scope(Documents("tdd", "plan")):
         pass
