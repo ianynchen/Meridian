@@ -686,7 +686,7 @@ def test_serve_has_telemetry_from_its_start_to_its_end(
         raise RuntimeError("the server ended")
 
     monkeypatch.setattr(serve_module, "set_up_logs", lambda _env: calls.append("logs"))
-    monkeypatch.setattr(serve_module, "setup_telemetry", setup)
+    monkeypatch.setattr("meridian.adapters.cli.telemetry.setup_telemetry", setup)
     monkeypatch.setattr(serve_module, "TradewindEngine", lambda settings: settings.trace_text)
     monkeypatch.setattr(serve_module, "_serve", run)
     for name, value in env.items():

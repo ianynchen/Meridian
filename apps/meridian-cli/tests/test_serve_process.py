@@ -144,6 +144,37 @@ async def work(*_args, **_options):
 
 serve_with(work)
 """
+#: One request of an `httpx` client in a run and one after it; the setup can load LangFuse.
+OUTGOING = """
+import httpx
+from uuid import UUID, uuid4
+from meridian.application.assistants.run_scope import run_scope
+
+async def work(*_args, **_options):
+    answers = httpx.MockTransport(lambda _request: httpx.Response(200))
+    async with httpx.AsyncClient(transport=answers) as client:
+        async with run_scope(
+            SimpleNamespace(), "document", UUID(sys.argv[1]), uuid4(), "run: draft", step="draft"
+        ):
+            await client.get("http://in.test/run")
+        await client.get("http://after.test/run")
+
+serve_with(work)
+"""
+#: The package that measures the machine fails.
+BROKEN_MEASUREMENT = """
+from opentelemetry.instrumentation.system_metrics import SystemMetricsInstrumentor
+
+def broken(*_args, **_options):
+    raise LookupError("MARKER")
+
+SystemMetricsInstrumentor.instrument = broken
+
+async def work(*_args, **_options):
+    print("served")
+
+serve_with(work)
+"""
 #: Is the package that measures the machine loaded while `serve` works?
 LOADED = """
 async def work(*_args, **_options):
@@ -247,15 +278,15 @@ def attributes(sent: Any) -> dict[str, str]:
     return {a.key: a.value.string_value for a in sent.attributes}
 
 
-def run_serve(code: str, tmp_path: Path, env: dict[str, str], *args: str) -> str:
-    """What the code printed."""
+def run_serve(code: str, tmp_path: Path, env: dict[str, str], *args: str) -> tuple[str, str]:
+    """What the code printed, and its log lines."""
     clean = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}  # not the settings of the machine
     done = subprocess.run(
         [sys.executable, "-c", WORK + code, *args],
         check=False, capture_output=True, text=True, timeout=60, cwd=tmp_path, env=clean | env,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
-    return done.stdout
+    return done.stdout, done.stderr
 
 
 def otlp_env(url: str) -> dict[str, str]:
@@ -339,13 +370,71 @@ def test_serve_sends_its_metrics(otlp: Address, tmp_path: Path) -> None:
 def test_serve_without_an_address_measures_nothing(otlp: Address, tmp_path: Path) -> None:
     """Also with an address, when the standard variable switches the metrics off."""
     with_address = otlp_env(otlp.url)
-    assert run_serve(LOADED, tmp_path, {}) == "False\n"
+    assert run_serve(LOADED, tmp_path, {})[0] == "False\n"
     off = with_address | {"OTEL_METRICS_EXPORTER": "none"}
-    assert run_serve(LOADED, tmp_path, off) == "False\n"
+    assert run_serve(LOADED, tmp_path, off)[0] == "False\n"
     run_serve(MEASURED, tmp_path, off, str(uuid4()), str(uuid4()))
     assert otlp.spans()
     assert otlp.metrics() == {}
-    assert run_serve(LOADED, tmp_path, with_address) == "True\n"
+    assert run_serve(LOADED, tmp_path, with_address)[0] == "True\n"
+
+
+def test_an_error_of_the_measurement_never_stops_serve(otlp: Address, tmp_path: Path) -> None:
+    printed, log = run_serve(BROKEN_MEASUREMENT, tmp_path, otlp_env(otlp.url))
+    assert printed == "served\n"
+    [warning] = [line for line in log.splitlines() if line.startswith("WARNING:")]
+    assert "LookupError" in warning
+    assert "MARKER" not in log and "Traceback" not in log
+
+
+@pytest.mark.parametrize("with_otlp", [False, True])
+def test_a_request_of_httpx_has_one_line_also_with_langfuse(
+    otlp: Address, langfuse: Address, tmp_path: Path, with_otlp: bool
+) -> None:
+    run_id = str(uuid4())
+    env = langfuse_env(langfuse.url) | (otlp_env(otlp.url) if with_otlp else {})
+    _, log = run_serve(OUTGOING, tmp_path, env, run_id)
+    inside, after = [line for line in log.splitlines() if "HTTP Request:" in line]
+    assert inside.startswith("INFO:httpx:HTTP Request: GET http://in.test/run")
+    assert f" run={run_id} trace=" in inside
+    assert after.startswith("INFO:httpx:HTTP Request: GET http://after.test/run")
+    assert "run=" not in after
+    sent = [attributes(line)["run_id"] for name, line in otlp.lines() if name == "httpx"]
+    assert sent == ([run_id, ""] if with_otlp else [])
+
+
+@pytest.mark.parametrize(
+    ("switches", "said"),
+    [
+        ({}, []),
+        ({"MERIDIAN_OTEL_TEXT": "0", "MERIDIAN_LANGFUSE_TEXT": ""}, []),
+        ({"MERIDIAN_LANGFUSE_TEXT": "1"}, ["INFO text goes out: MERIDIAN_LANGFUSE_TEXT"]),
+        (
+            {"MERIDIAN_OTEL_TEXT": "1", "MERIDIAN_LANGFUSE_TEXT": "1"},
+            ["INFO text goes out: MERIDIAN_OTEL_TEXT, MERIDIAN_LANGFUSE_TEXT"],
+        ),
+        (
+            {"MERIDIAN_OTEL_TEXT": "s3cret", "MERIDIAN_LANGFUSE_TEXT": "1"},
+            [
+                "WARNING MERIDIAN_OTEL_TEXT is not 1; only 1 switches it on",
+                "INFO text goes out: MERIDIAN_LANGFUSE_TEXT",
+            ],
+        ),
+    ],
+)
+def test_serve_says_which_text_goes_out(
+    otlp: Address, langfuse: Address, tmp_path: Path, switches: dict[str, str], said: list[str]
+) -> None:
+    env = otlp_env(otlp.url) | langfuse_env(langfuse.url) | switches
+    _, log = run_serve(LOADED, tmp_path, env)
+    lines = re.findall(r"^(INFO|WARNING):meridian\.\S*?:(.*)$", log, re.MULTILINE)
+    assert [f"{level} {message}" for level, message in lines] == said
+    assert "s3cret" not in log
+
+
+def test_a_text_switch_with_no_address_says_nothing(tmp_path: Path) -> None:
+    _, log = run_serve(LOADED, tmp_path, {"MERIDIAN_OTEL_TEXT": "1"})
+    assert log == ""
 
 
 def test_a_request_error_goes_out_once(otlp: Address, tmp_path: Path) -> None:

@@ -1,5 +1,8 @@
 # Observability: session history, traces and logs (MERIDIAN-242)
 
+**Changed since:** the sending by `2026-12-24-telemetry-setup-design.md`; metrics are added by
+`2026-12-24-metrics-design.md`.
+
 It covers two repositories: Tradewind (first) and Meridian. It builds on
 `docs/components/prompt-versions.md`: each prompt file has a version and a hash, and a run on a
 document records the files that it used.

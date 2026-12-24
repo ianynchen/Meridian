@@ -2636,6 +2636,16 @@ address there is no line:
 INFO:tradewind.adapters.telemetry_setup:telemetry: on: traces to OTLP, metrics to OTLP, log lines to OTLP, traces to LangFuse
 ```
 
+When text goes to an address, a second line names the switches that are on. With no such line, no
+text goes out as telemetry (the log lines can hold text, see the warning above):
+
+```
+INFO:meridian.adapters.cli.telemetry:text goes out: MERIDIAN_OTEL_TEXT, MERIDIAN_LANGFUSE_TEXT
+```
+
+Only the value `1` switches text on. For another value, for example `true`, `serve` writes
+`MERIDIAN_OTEL_TEXT is not 1; only 1 switches it on`, and that text stays off.
+
 At its start `serve` also removes the `OTEL_EXPORTER_OTLP_*` and `LANGFUSE_*` variables from its
 environment, so the agents and their commands do not get the keys.
 
@@ -2648,7 +2658,12 @@ also starts with a wrong setting. Look in the log for one of these:
 - `telemetry: the setup failed (<type>), the program runs without it`: nothing goes out.
 - Lines of `opentelemetry.exporter.otlp...`, several for each batch that failed, for example with
   `401` for a wrong key. The runs go on, and those spans or lines are lost. A wrong address shows
-  only here, when the first batch goes out, and not at the start.
+  only here, when the first batch goes out, and not at the start. An address that stays dead writes
+  about one line each second into `.run/api.log` (measured: 80 lines in 77 s with both addresses
+  dead), about 25 MB in a day. So correct the address, or take out its variables and start `serve`
+  again.
+- `The machine is not measured: <type>`: the metrics `system.*` and `process.*` are missing. All else
+  goes out.
 
 An address that answers with a redirect loses everything with **no line**, so write `https://` for a
 cloud address.
