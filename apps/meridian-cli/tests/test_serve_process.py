@@ -21,7 +21,7 @@ import sys
 from functools import partial
 from opentelemetry import trace
 from meridian.adapters.cli import main, serve
-from meridian.application.assistants.run_scope import AGENT_SPANS
+from meridian.application.assistants.agent_span import AGENT_SPANS
 
 config, meridian, binnacle = sys.argv[1:]
 real = partial(serve._serve, schema_name=meridian, binnacle_schema=binnacle)
@@ -34,6 +34,13 @@ serve._serve = with_a_span
 sys.exit(main(["serve", "--config", config, "--port", "0"]))
 """
 SYSTEM, AGENTS = "/v1/traces", "/api/public/otel/v1/traces"
+
+
+@pytest.fixture
+def refusing() -> str:
+    """An address where nothing listens: its port was free a moment ago."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        return f"http://127.0.0.1:{server.getsockname()[1]}"
 
 
 @pytest.fixture
@@ -58,6 +65,7 @@ def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
     scratch_schema: str,
     binnacle_schema: str,
     tmp_path: Path,
+    refusing: str,
     silent: str,
     address: str,
 ) -> None:
@@ -68,14 +76,17 @@ def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
         '[agents.verbs]\ndefault = "default"\n'
     )
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}  # not the settings of the machine
-    url = {"none": "", "refuses": "http://127.0.0.1:9", "never answers": silent}[address]
+    url = {"none": "", "refuses": refusing, "never answers": silent}[address]
     if url:
         env |= {
             "OTEL_EXPORTER_OTLP_ENDPOINT": url,
             "LANGFUSE_BASE_URL": url,
             "LANGFUSE_PUBLIC_KEY": "pk-lf-1",
             "LANGFUSE_SECRET_KEY": "sk-lf-s3cret",
+            "OTEL_BSP_SCHEDULE_DELAY": "600000",  # ms: each span waits until the stop
         }
+    if address == "refuses":  # no time for a second try. LangFuse has its own 10 s
+        env["OTEL_EXPORTER_OTLP_TIMEOUT"] = "0.5"
     command = [sys.executable, "-c", SERVE, str(config), scratch_schema, binnacle_schema]
     with log.open("wb") as out:
         process = subprocess.Popen(command, env=env, cwd=tmp_path, stdout=out, stderr=out)
@@ -91,13 +102,22 @@ def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
 
     lines = log.read_text()
     [start] = re.findall(r"Telemetry: (.*)", lines)
-    lost = re.findall(r"((?:system|agent) traces): .*(?:were not sent|before the stop)", lines)
+    # the number of spans of the request is FastAPI's own
+    lost = re.sub(r": \d+ spans", ": N spans", "\n".join(re.findall(r"WARNING:.*", lines)))
     if url:
         assert start == (
             f"system traces to {url}{SYSTEM} (text: no, logs: no);"
             f" agent traces to {url}{AGENTS} (text: no)"
         )
-        assert set(lost) == {"system traces", "agent traces"}  # so a span waited for each
+        # each line says that a span waited for this address
+        late = "not all were sent before the stop"
+        assert set(lost.splitlines()) == {
+            "WARNING:meridian.adapters.cli.trace_export:"
+            "system traces: N spans were not sent (no answer)"
+            if address == "refuses"
+            else f"WARNING:meridian.adapters.cli.telemetry:system traces: {late}",
+            f"WARNING:meridian.adapters.cli.telemetry:agent traces: {late}",
+        }
     else:
-        assert (start, lost) == ("off", [])
+        assert (start, lost) == ("off", "")
     assert "s3cret" not in lines and "Traceback" not in lines

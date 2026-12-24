@@ -2645,7 +2645,8 @@ answer, the runs go on. The log then has, for example, `system traces: 7 spans w
 1. **Grafana Cloud.** Sign in to the Grafana Cloud Portal and select your stack. On the tile
    "OpenTelemetry" select **Configure**, and make a token. The page gives
    `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`. Use the address of your own
-   stack; it is different for each region. `Basic ` and `Basic%20` in the header both work.
+   stack; it is different for each region. Meridian reads the header with its own parser,
+   so `Basic ` with a space and `Basic%20` both work.
    ([Grafana's page](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/))
 2. **LangFuse.** Make an API key in the settings of your project. The address is that of your
    region ([LangFuse's page](https://langfuse.com/integrations/native/opentelemetry)):
@@ -2657,6 +2658,7 @@ answer, the runs go on. The log then has, for example, `system traces: 7 spans w
    | Japan | `https://jp.cloud.langfuse.com` |
    | HIPAA | `https://hipaa.cloud.langfuse.com` |
 
+   Meridian signs in with Basic and both keys, also where the page of LangFuse shows Bearer.
    For an own LangFuse, give its address. It must be v3.22.0 or later.
 3. Start `serve` again and read its `Telemetry:` line.
 

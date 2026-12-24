@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from span_recorder import SpanRecorder
+from test_recorded_engine import FakeStore
 from tradewind.adapters.claude_backend import ClaudeBackend
 from tradewind.application.engine_env import allowlisted_env
 from tradewind.application.ports import TurnContext
@@ -35,6 +37,9 @@ from meridian.application.assistants.engine import (
     WebScope,
     Workspace,
 )
+from meridian.application.assistants.prompts import session_prompts
+from meridian.application.assistants.recorded_engine import RecordedEngine
+from meridian.application.assistants.run_scope import run_scope
 from meridian.application.assistants.tradewind_engine import (
     TOOL_CAP,
     AllowOnly,
@@ -669,6 +674,44 @@ def test_text_is_on_the_spans_only_when_an_address_gets_it(tmp_path: Path, on: b
     settings = dataclasses.replace(_settings(tmp_path), trace_text=on)
     assert build_config(_settings(tmp_path)).trace_text is False
     assert build_config(settings).trace_text is on
+
+
+async def test_the_turn_and_the_tool_of_a_real_tradewind_lie_under_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spans: SpanRecorder
+) -> None:
+    # Tradewind's own turn, tool host and spans; only the engine is replaced
+    async def run(self: ClaudeBackend, ctx: TurnContext) -> AsyncIterator[Event]:
+        yield TurnStarted(ctx.turn_id)
+        assert (await ctx.tools.call("read_items", {})).content == "an item"
+        result = _result("completed", "end_turn", {"a": 1})
+        yield TurnCompleted(dataclasses.replace(result, turn_id=ctx.turn_id))
+
+    async def read_items() -> str:
+        return "an item"
+
+    monkeypatch.setattr(ClaudeBackend, "run", run)
+    settings = _settings(tmp_path)
+    engine = RecordedEngine(TradewindEngine(settings), settings, FakeStore())
+    documents: Any = SimpleNamespace()  # it cannot be read, so the run has no project
+    async with run_scope(documents, "document", uuid.uuid4(), uuid.uuid4(), "run: draft"):
+        with session_prompts():
+            session = await engine.open_session(
+                session_id=SID, system_prompt="sp", output_schema=SCHEMA,
+                tools=[EngineTool("read_items", "Reads.", SCHEMA, read_items)],
+            )  # fmt: skip
+            assert (await session.turn("go")).ok
+            await session.close()
+    await engine.aclose()
+
+    [run_span] = spans.runs()
+    [session_span] = spans.sessions(run_span)
+    turn, tool = spans.one("turn"), spans.one("tool: read_items")
+    assert turn.parent is not None and turn.parent.span_id == session_span.context.span_id
+    assert tool.parent is not None and tool.parent.span_id == turn.context.span_id
+    # LangFuse gets the turns and the tools by this name (`trace_export.py` in meridian-cli)
+    for span in (turn, tool):
+        assert span.instrumentation_scope is not None
+        assert span.instrumentation_scope.name == "tradewind"
 
 
 async def test_a_gradle_workspace_gets_local_binding(tmp_path: Path) -> None:

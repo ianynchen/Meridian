@@ -56,7 +56,7 @@ variables in front). The default model is `claude-haiku-5-5`. To use another one
 | A12 | `test_whole_flow_live.py` | One work order goes from the start of its wave to the merge, on real GitHub: the coding agent, the review, the gate, the push, the PR and its CI, the PR review, the brief, the verdict and "Merge". It also needs the test repo and the token (RUNBOOK, "The live test of the verdict"), without which it is skipped, and an SSH key that can push, without which it fails. It uses Sonnet and Opus. | 7200 s |
 | A13 | `test_traces_live.py` | A describe run writes the row of its session, with tokens, cost, prompts and trace id. Its trace has run, session, turn and tool, and no text. The servers are local. | 2100 s |
 
-- [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8 — [ ] A9 — [ ] A10 — [ ] A11 — [ ] A12
+- [ ] A1 — [ ] A2 — [ ] A3 — [ ] A4 — [ ] A5 — [ ] A6 — [ ] A7 — [ ] A8 — [ ] A9 — [ ] A10 — [ ] A11 — [ ] A12 — [ ] A13
 
 A pass is `N passed` with no `skipped`. When you see `skipped`, the flag
 `MERIDIAN_RUN_AGENT_LIVE=1` is missing, or for A12 the two
