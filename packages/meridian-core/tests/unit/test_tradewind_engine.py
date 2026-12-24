@@ -708,10 +708,9 @@ async def test_the_turn_and_the_tool_of_a_real_tradewind_lie_under_the_session(
     turn, tool = spans.one("turn"), spans.one("tool: read_items")
     assert turn.parent is not None and turn.parent.span_id == session_span.context.span_id
     assert tool.parent is not None and tool.parent.span_id == turn.context.span_id
-    # LangFuse gets the turns and the tools by this name (`trace_export.py` in meridian-cli)
+    # LangFuse's library takes the spans that have a `gen_ai.*` attribute
     for span in (turn, tool):
-        assert span.instrumentation_scope is not None
-        assert span.instrumentation_scope.name == "tradewind"
+        assert "gen_ai.operation.name" in (span.attributes or {})
 
 
 async def test_a_gradle_workspace_gets_local_binding(tmp_path: Path) -> None:

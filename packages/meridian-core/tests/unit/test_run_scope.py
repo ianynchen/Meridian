@@ -16,7 +16,6 @@ from test_recorded_engine import FakeEngine, FakeStore, bad, good, opened
 from meridian.application.assistants.agent_span import AGENT_SPANS
 from meridian.application.assistants.prompts import _load, session_prompts
 from meridian.application.assistants.run_scope import (
-    RUN_ATTRIBUTES,
     RunScope,
     current_run,
     run_scope,
@@ -91,7 +90,6 @@ async def test_the_run_span_names_the_run_and_the_project(spans: SpanRecorder) -
         "gen_ai.operation.name": "invoke_workflow",
     }
     assert span.status.status_code is StatusCode.UNSET
-    assert set(RUN_ATTRIBUTES) <= set(span.attributes or {})
     assert current_run() is None
 
 
@@ -134,6 +132,23 @@ async def test_no_entry_stays_after_the_run(spans: SpanRecorder, end: str) -> No
         task.cancel()
     await asyncio.gather(task, return_exceptions=True)
     assert seen == [True, False] and dict(spans.one("probe").attributes or {}) == {}
+
+
+async def test_a_task_keeps_the_entries_of_the_run_that_started_it(spans: SpanRecorder) -> None:
+    documents, first = Documents("prd"), uuid4()
+    go_on = asyncio.Event()
+
+    async def late() -> None:
+        await go_on.wait()
+        probe()
+
+    async with scope(documents, first):
+        task = asyncio.create_task(late())
+    async with scope(Documents("prd"), uuid4()):
+        go_on.set()
+        await task
+    expected = entries(first, documents.ids[0], "run: draft prd")
+    assert dict(spans.one("probe").attributes or {}) == expected
 
 
 async def test_a_run_inside_a_run_has_only_its_own_entries(spans: SpanRecorder) -> None:

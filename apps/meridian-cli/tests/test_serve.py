@@ -9,6 +9,7 @@ import sys
 from collections.abc import Iterator
 from contextlib import AsyncExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -21,7 +22,6 @@ from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli import serve as serve_module
 from meridian.adapters.cli.config import MeridianConfig, load_config
 from meridian.adapters.cli.serve import _serve, allowed_hosts, build_runner, prepare
-from meridian.adapters.cli.telemetry_settings import TelemetrySettings
 from meridian.adapters.integrations.github import GitHubTracker
 from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
@@ -636,51 +636,81 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
 
 
 @pytest.fixture
-def no_telemetry_settings() -> Iterator[None]:
-    """`serve` removes variables, so the whole environment is put back."""
+def no_telemetry_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """`serve` removes variables, so the whole environment is put back. The provider and the
+    propagator are global, so they stay out of the other tests of this process."""
+    monkeypatch.setattr("opentelemetry.trace.set_tracer_provider", lambda _provider: None)
+    monkeypatch.setattr("opentelemetry.propagate.set_global_textmap", lambda _propagator: None)
     before = dict(os.environ)
     for name in before:
-        if name.startswith(("OTEL_", "LANGFUSE_")):
+        if name.startswith(("OTEL_", "LANGFUSE_", "MERIDIAN_OTEL_", "MERIDIAN_LANGFUSE_")):
             del os.environ[name]
     yield
     os.environ.clear()
     os.environ.update(before)
 
 
-@pytest.mark.parametrize("text", ["0", "1"])
+@pytest.mark.parametrize(
+    ("env", "given"),
+    [
+        ({}, ("meridian", False, False)),
+        ({"OTEL_SERVICE_NAME": ""}, ("meridian", False, False)),
+        ({"OTEL_SERVICE_NAME": "mine", "MERIDIAN_OTEL_TEXT": "1"}, ("mine", True, False)),
+        ({"MERIDIAN_LANGFUSE_TEXT": "1"}, ("meridian", False, True)),
+        ({"MERIDIAN_OTEL_TEXT": "", "MERIDIAN_LANGFUSE_TEXT": "0"}, ("meridian", False, False)),
+        (
+            {"MERIDIAN_OTEL_TEXT": "true", "MERIDIAN_LANGFUSE_TEXT": "yes"},
+            ("meridian", False, False),
+        ),
+    ],
+)
+@pytest.mark.parametrize("text", [False, True])
 def test_serve_has_telemetry_from_its_start_to_its_end(
-    no_telemetry_settings: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+    no_telemetry_settings: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+    given: tuple[str, bool, bool],
+    text: bool,
 ) -> None:
     calls: list[object] = []
 
-    class FakeTelemetry:
-        @classmethod
-        def start(cls, settings: TelemetrySettings) -> "FakeTelemetry":
-            calls.append([address.name for address in settings.addresses])
-            return cls()
-
-        def close(self) -> None:
-            calls.append("closed")
+    def setup(*, service_name: str, otel_text: bool, langfuse_text: bool) -> SimpleNamespace:
+        calls.append((service_name, otel_text, langfuse_text))
+        return SimpleNamespace(text=text, close=lambda: calls.append("closed"))
 
     async def run(*_args: object, make_engine: Any, **_options: object) -> None:
         engine_settings = EngineSettings(tmp_path, {"default": AgentProfile("claude", "m")})
         calls.append(make_engine(engine_settings))
         raise RuntimeError("the server ended")
 
-    monkeypatch.setattr(serve_module, "Telemetry", FakeTelemetry)
+    monkeypatch.setattr(serve_module, "set_up_logs", lambda _env: calls.append("logs"))
+    monkeypatch.setattr(serve_module, "setup_telemetry", setup)
     monkeypatch.setattr(serve_module, "TradewindEngine", lambda settings: settings.trace_text)
     monkeypatch.setattr(serve_module, "_serve", run)
-    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
-    monkeypatch.setenv("MERIDIAN_OTEL_TEXT", text)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
     with pytest.raises(RuntimeError, match="the server ended"):
         serve_module.serve(MagicMock(), "127.0.0.1", 0)
-    assert calls == [["system traces"], text == "1", "closed"]
+    assert calls == ["logs", given, text, "closed"]
 
 
+@pytest.mark.parametrize(
+    ("wrong", "warnings"),
+    [
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", []),  # the SDK looks at the address when it sends
+        (
+            "LANGFUSE_SAMPLE_RATE",
+            ["telemetry: the setup failed (ValueError), the program runs without it"],
+        ),
+    ],
+)
 def test_serve_runs_with_a_wrong_telemetry_setting(
     no_telemetry_settings: None,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    wrong: str,
+    warnings: list[str],
 ) -> None:
     ran = []
 
@@ -688,12 +718,14 @@ def test_serve_runs_with_a_wrong_telemetry_setting(
         ran.append(True)
 
     monkeypatch.setattr(serve_module, "_serve", run)
-    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "s3cret")
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "k3y")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "k3y")
+    monkeypatch.setenv(wrong, "s3cret")
     serve_module.serve(MagicMock(), "127.0.0.1", 0)
     assert ran == [True]
-    [line] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert line == "Telemetry: off, OTEL_EXPORTER_OTLP_ENDPOINT is not an http or https address"
-    assert "s3cret" not in caplog.text
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == warnings
+    assert "s3cret" not in caplog.text and "k3y" not in caplog.text
 
 
 @pytest.mark.parametrize("base_url", ["http://127.0.0.1:9", "a wrong address"])
@@ -719,8 +751,6 @@ def test_the_engine_of_a_document_session_gets_no_telemetry_variable(
         await session.close()
         await engine.aclose()
 
-    # the provider stays out of the other tests of this process
-    monkeypatch.setattr("opentelemetry.trace.set_tracer_provider", lambda _provider: None)
     monkeypatch.setattr(serve_module, "_serve", run)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("LANGFUSE_BASE_URL", base_url)

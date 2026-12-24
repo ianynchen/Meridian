@@ -15,7 +15,6 @@ from meridian.application.assistants.agent_span import AgentSpan, harmless
 from meridian.application.authoring.reads import DocumentView
 
 __all__ = [
-    "RUN_ATTRIBUTES",
     "Projects",
     "RunKind",
     "RunScope",
@@ -31,8 +30,6 @@ type RunKind = Literal["document", "development"]
 
 _RUN_ID, _RUN_KIND, _PROJECT = "meridian.run.id", "meridian.run.kind", "langfuse.session.id"
 _TRACE_NAME = "langfuse.trace.name"
-#: The attributes of a run span that each span below it gets too.
-RUN_ATTRIBUTES = (_RUN_ID, _RUN_KIND, _PROJECT)
 
 
 @dataclass(frozen=True)

@@ -139,6 +139,15 @@ wheels = [
 ]
 
 [[package]]
+name = "backoff"
+version = "2.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/d7/5bbeb12c44d7c4f2fb5b56abce497eb5ed9f34d85701de869acedd602619/backoff-2.2.1.tar.gz", hash = "sha256:03f829f5bb1923180821643f8753b0502c3b682293992485b0eef2807afa5cba", size = 17001, upload-time = "2022-10-05T19:19:32.061Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/df/73/b6e24bd22e6720ca8ee9a85a0c4a2971af8497d8f3193fa05390cbd46e09/backoff-2.2.1-py3-none-any.whl", hash = "sha256:63579f9a0628e06278f7e47b7d7d5b6ce20dc65c5e96a6f3ca99a6adca0396e8", size = 15148, upload-time = "2022-10-05T19:19:30.546Z" },
+]
+
+[[package]]
 name = "binnacle-core"
 version = "0.8.0"
 source = { git = "https://github.com/ianynchen/Binnacle.git?subdirectory=packages%2Fbinnacle-core&rev=749cbfffdc48191730e585d9d997ca407507b226#749cbfffdc48191730e585d9d997ca407507b226" }
@@ -1078,6 +1087,26 @@ wheels = [
 ]
 
 [[package]]
+name = "langfuse"
+version = "5.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "backoff" },
+    { name = "httpx" },
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "packaging" },
+    { name = "pydantic" },
+    { name = "typing-extensions" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bf/34/09a0cecfa40ccd932ec8047f23d1ffefdba38f774b9fd484b71c336a6729/langfuse-5.3.0.tar.gz", hash = "sha256:be20e84c01e4b1fd9a38116160ec5fe1c925f8e79d79006913575a84e08af669", size = 410152, upload-time = "2026-12-02T09:07:02.366Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7c/6a/0c9bc8f9d07b1172203076036728b38e2d605e4e0985b419aec18d366368/langfuse-5.3.0-py3-none-any.whl", hash = "sha256:06a9c8971116227394d44f4d616b3c4c21508213b72d4802f0eaa8da96badbce", size = 713944, upload-time = "2026-12-02T09:07:04.268Z" },
+]
+
+[[package]]
 name = "langsmith"
 version = "0.14.17"
 source = { registry = "https://pypi.org/simple" }
@@ -1378,11 +1407,9 @@ dependencies = [
     { name = "meridian-api" },
     { name = "meridian-core" },
     { name = "opentelemetry-api" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
     { name = "psycopg", extra = ["binary", "pool"] },
-    { name = "requests" },
     { name = "tomlkit" },
+    { name = "tradewind", extra = ["telemetry"] },
     { name = "uvicorn" },
 ]
 
@@ -1393,11 +1420,9 @@ requires-dist = [
     { name = "meridian-api", editable = "apps/meridian-api" },
     { name = "meridian-core", editable = "packages/meridian-core" },
     { name = "opentelemetry-api", specifier = ">=1.46,<2" },
-    { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.46,<2" },
-    { name = "opentelemetry-sdk", specifier = ">=1.46,<2" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
-    { name = "requests", specifier = ">=2.32" },
     { name = "tomlkit", specifier = ">=0.13" },
+    { name = "tradewind", extras = ["telemetry"], git = "https://github.com/ianynchen/Tradewind.git?tag=v0.21.0" },
     { name = "uvicorn", specifier = ">=0.32" },
 ]
 
@@ -1432,7 +1457,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "sentence-transformers", marker = "extra == 'embeddings'", specifier = "==6.2.0" },
-    { name = "tradewind", marker = "extra == 'agents'", git = "https://github.com/ianynchen/Tradewind.git?tag=v0.20.0" },
+    { name = "tradewind", marker = "extra == 'agents'", git = "https://github.com/ianynchen/Tradewind.git?tag=v0.21.0" },
     { name = "yoyo-migrations", specifier = "==9.0.0" },
 ]
 provides-extras = ["embeddings", "agents"]
@@ -1881,6 +1906,35 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/b4/c3/4368ba3a0da31085a49d818cab9576049b6d1977f99f6268018a44addb4a/opentelemetry_exporter_otlp_proto_http-1.46.2.tar.gz", hash = "sha256:3fcceba18abd20c227250ec025c7f611f1db401a1f30707e6cabc903af8c9b6d", size = 29879, upload-time = "2026-12-17T10:11:22.913Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a4/a7/83c2c21df190b4b543d47f3cfa70e33692632a6c08aa225f1f4d13c942a9/opentelemetry_exporter_otlp_proto_http-1.46.2-py3-none-any.whl", hash = "sha256:3a1d6fe871a6977a0a1cef5c2d55015b6e3cea62b0ef8e761bd55ed25a999b13", size = 22870, upload-time = "2026-12-17T10:11:05.004Z" },
+]
+
+[[package]]
+name = "opentelemetry-instrumentation"
+version = "0.67b2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-semantic-conventions" },
+    { name = "packaging" },
+    { name = "wrapt" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4d/fe/e2c28e4d8a0b6240390aecd3713215136159caf5e2a7235d826da24fdbcc/opentelemetry_instrumentation-0.67b2.tar.gz", hash = "sha256:8fc455d16876dedab0289262dcc98af304641fcffcbd76065f8aafa396fe9cd8", size = 46851, upload-time = "2026-12-17T10:13:44.292Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1c/62/ac4c72132b5b2b1e53ec51bc7bcdf5eb54684c73e73f4de011e69ffd13b1/opentelemetry_instrumentation-0.67b2-py3-none-any.whl", hash = "sha256:f4662fc4766db45abb49317c165540718f841610ce05fcdd96e5d0e91f68a656", size = 38082, upload-time = "2026-12-17T10:12:58.162Z" },
+]
+
+[[package]]
+name = "opentelemetry-instrumentation-logging"
+version = "0.67b2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-instrumentation" },
+    { name = "opentelemetry-semantic-conventions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f5/41/54d51832dda2e8c3fe0a869b92e115d07aabae6d513653f1746f0633d452/opentelemetry_instrumentation_logging-0.67b2.tar.gz", hash = "sha256:8735dc09f8e82decc7c02a84ea10d6492544ae9e9c102fd270c57614d56a08dc", size = 23894, upload-time = "2026-12-17T10:13:58.779Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7f/e6/b48cc615933b8f40853c1448baa39d8c6d07e24a006feeae8493fb57b1e8/opentelemetry_instrumentation_logging-0.67b2-py3-none-any.whl", hash = "sha256:577bb56e3ecd180300a548ee3865f00cea8688ff22f01263615ab129a38076dc", size = 17011, upload-time = "2026-12-17T10:13:18.817Z" },
 ]
 
 [[package]]
@@ -2959,8 +3013,8 @@ wheels = [
 
 [[package]]
 name = "tradewind"
-version = "0.20.0"
-source = { git = "https://github.com/ianynchen/Tradewind.git?tag=v0.20.0#aaf3627bcaa8599ae5a950016aa7d3407b32f96c" }
+version = "0.21.0"
+source = { git = "https://github.com/ianynchen/Tradewind.git?tag=v0.21.0#85f1fa6d6184de61af4fe2d513f40b5d46f224d4" }
 dependencies = [
     { name = "anyio" },
     { name = "certifi" },
@@ -2974,6 +3028,15 @@ dependencies = [
     { name = "opentelemetry-api" },
     { name = "pydantic" },
     { name = "yoyo-migrations" },
+]
+
+[package.optional-dependencies]
+telemetry = [
+    { name = "langfuse" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-instrumentation-logging" },
+    { name = "opentelemetry-processor-baggage" },
+    { name = "opentelemetry-sdk" },
 ]
 
 [[package]]

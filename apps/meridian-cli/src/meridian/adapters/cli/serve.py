@@ -12,7 +12,7 @@ import logging
 import math
 import os
 import signal
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import replace
 from functools import partial
@@ -22,14 +22,13 @@ from typing import Protocol
 import httpx
 import uvicorn
 from fastapi import FastAPI
+from tradewind import setup_telemetry
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.cli.config import MeridianConfig
 from meridian.adapters.cli.logs import set_up_logs, take_over_library_logs
 from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
-from meridian.adapters.cli.telemetry import Telemetry
-from meridian.adapters.cli.telemetry_settings import TelemetrySettings
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.integrations.ticket_systems import code_hosts, tracker_factory
 from meridian.adapters.store import MeridianStore
@@ -458,30 +457,16 @@ async def _serve(
 
 def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None = None) -> None:
     set_up_logs(os.environ)
-    settings = _telemetry_settings(os.environ)
+    telemetry = setup_telemetry(
+        service_name=os.environ.get("OTEL_SERVICE_NAME") or "meridian",
+        otel_text=os.environ.get("MERIDIAN_OTEL_TEXT") == "1",
+        langfuse_text=os.environ.get("MERIDIAN_LANGFUSE_TEXT") == "1",
+    )
 
     def make_engine(engine: EngineSettings) -> ClosableEngine:
-        return TradewindEngine(replace(engine, trace_text=settings.text))
+        return TradewindEngine(replace(engine, trace_text=telemetry.text))
 
-    telemetry = Telemetry.start(settings)
-    _remove_telemetry_variables()
     try:
         asyncio.run(_serve(config, host, port, config_path=config_path, make_engine=make_engine))
     finally:
         telemetry.close()
-
-
-def _remove_telemetry_variables() -> None:
-    """An engine starts with a copy of this environment, and its shell could read the keys."""
-    for name in list(os.environ):
-        if name.startswith(("OTEL_EXPORTER_OTLP_", "LANGFUSE_")):
-            del os.environ[name]
-
-
-def _telemetry_settings(env: Mapping[str, str]) -> TelemetrySettings:
-    """With a wrong setting `serve` runs without telemetry."""
-    try:
-        return TelemetrySettings.from_env(env)
-    except ValueError as error:
-        logger.warning("Telemetry: off, %s", error)
-        return TelemetrySettings((), logs=None)

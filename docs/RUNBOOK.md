@@ -2610,12 +2610,14 @@ traces off.
 | Variable | Meaning |
 | --- | --- |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The address for all spans: Grafana Cloud, or any server that accepts OTLP over HTTP. `serve` adds `/v1/traces` and `/v1/logs` |
-| `OTEL_EXPORTER_OTLP_HEADERS` | The headers for it, with its key: `name=value,name=value` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | The headers for it, with its key: `name=value,name=value`. Each value is URL-encoded: `Basic%20<key>`, with no space |
 | `MERIDIAN_OTEL_TEXT=1` | This address gets the text too. Default: no |
 | `OTEL_LOGS_EXPORTER=otlp` | This address gets the log lines too. Default: no |
-| `LANGFUSE_BASE_URL` | The address of LangFuse, which gets the agent spans only: run, session, turn and tool |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | The two keys of the LangFuse project. Both are necessary with the address |
+| `LANGFUSE_BASE_URL` | The address of LangFuse, which gets the agent spans only: run, session, turn and tool. All three `LANGFUSE_*` variables are necessary |
+| `LANGFUSE_PUBLIC_KEY` | The **project ID** of the LangFuse project (or its public key, when it has one) |
+| `LANGFUSE_SECRET_KEY` | A secret key of the project |
 | `MERIDIAN_LANGFUSE_TEXT=1` | LangFuse gets the text too. Default: no |
+| `OTEL_SERVICE_NAME` | The name of the service on the spans and the lines. Default: `meridian` |
 | `MERIDIAN_LOG_FORMAT` | `text` (default) or `json` |
 
 **Warning: text and logs go to the servers of the address.** "Text" is the prompts, the answers,
@@ -2625,30 +2627,46 @@ with the text switch off: they can hold check messages, web queries, the URLs of
 their query, and stack traces. The span of a request has the query of its URL also with both off.
 With an address in the cloud, all this leaves your machine.
 
-At its start `serve` writes one line that says what goes where. It never has a key:
+At its start `serve` writes one line that says what is on, with no address and no key. With no
+address there is no line:
 
 ```
-Telemetry: system traces to <address>/v1/traces (text: no, logs: no); agent traces to <address>/api/public/otel/v1/traces (text: no)
-Telemetry: off
+INFO:tradewind.adapters.telemetry_setup:telemetry: on: traces to OTLP, log lines to OTLP, traces to LangFuse
 ```
 
-After this line `serve` removes the `OTEL_EXPORTER_OTLP_*` and `LANGFUSE_*` variables from its
+At its start `serve` also removes the `OTEL_EXPORTER_OTLP_*` and `LANGFUSE_*` variables from its
 environment, so the agents and their commands do not get the keys.
 
-With no address, the rows and the log lines are written as normal, and `trace_id` is NULL. With a
-wrong setting, `serve` starts without traces and writes one warning. When an address does not
-answer, the runs go on. The log then has, for example, `system traces: 7 spans were not sent
-(HTTP 401)`. The stop of `serve` waits 2 seconds at most for spans that are not sent yet.
+With no address, the rows and the log lines are written as normal, and `trace_id` is NULL. `serve`
+also starts with a wrong setting. Look in the log for one of these:
+
+- `telemetry: nothing goes to LangFuse, not set: ...` names the missing variables.
+- `telemetry: the setup failed (<type>), the program runs without it`: nothing goes out.
+- Lines of `opentelemetry.exporter.otlp...`, several for each batch that failed, for example with
+  `401` for a wrong key. The runs go on, and those spans or lines are lost. A wrong address shows
+  only here, when the first batch goes out, and not at the start.
+
+An address that answers with a redirect loses everything with **no line**, so write `https://` for a
+cloud address.
+
+**Warning: a wrong setting can put a key in the local log.** The OTEL library writes a header of
+`OTEL_EXPORTER_OTLP_HEADERS` with a wrong format, and an address that fails, as they are. So put no
+key in an address. After a wrong header, do not share `.run/api.log`.
+
+The stop of `serve` waits 2 seconds at most for what is not sent yet. The rest is lost, with no line.
 
 ### Grafana Cloud and LangFuse
 
 1. **Grafana Cloud.** Sign in to the Grafana Cloud Portal and select your stack. On the tile
    "OpenTelemetry" select **Configure**, and make a token. The page gives
    `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`. Use the address of your own
-   stack; it is different for each region. Meridian reads the header with its own parser,
-   so `Basic ` with a space and `Basic%20` both work.
+   stack; it is different for each region. Write `Basic%20` in the header, not `Basic ` with a
+   space.
    ([Grafana's page](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/))
-2. **LangFuse.** Make an API key in the settings of your project. The address is that of your
+2. **LangFuse.** Make an API key in the settings of your project: the permission "Application" is
+   enough. The key is `LANGFUSE_SECRET_KEY`. LangFuse gives only a secret key, so
+   `LANGFUSE_PUBLIC_KEY` is the project ID: it is in the address of the project page,
+   `https://cloud.langfuse.com/project/<project ID>`. The address is that of your
    region ([LangFuse's page](https://langfuse.com/integrations/native/opentelemetry)):
 
    | Region | `LANGFUSE_BASE_URL` |
@@ -2660,7 +2678,7 @@ answer, the runs go on. The log then has, for example, `system traces: 7 spans w
 
    Meridian signs in with Basic and both keys, also where the page of LangFuse shows Bearer.
    For an own LangFuse, give its address. It must be v3.22.0 or later.
-3. Start `serve` again and read its `Telemetry:` line.
+3. Start `serve` again and read its `telemetry: on:` line.
 
 Each address is optional. Both get the same trace id, so to go from one to the other, search for
 the trace id. The id is also in `agent_session.trace_id` and in the log lines. In LangFuse, the

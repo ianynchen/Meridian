@@ -2,6 +2,7 @@
 The first draft of Current Architecture (describe): the draft of a PRD has no tool."""
 
 import asyncio
+import gzip
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,10 +13,8 @@ import pytest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from source_repo import make_repo
 from test_describe_live import DESCRIBE_TIME_CAP_SECONDS, ratified_frd
-from tradewind import TEXT_ATTRIBUTES
+from tradewind import TEXT_ATTRIBUTES, setup_telemetry
 
-from meridian.adapters.cli.telemetry import Telemetry
-from meridian.adapters.cli.telemetry_settings import TelemetrySettings
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile, EngineSettings
 from meridian.application.assistants.recorded_engine import RecordedEngine
@@ -50,6 +49,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.headers["Content-Encoding"] == "gzip":
+            body = gzip.decompress(body)
         self.server.bodies[self.path].append(body)
         self.send_response(200)
         self.send_header("Content-Length", "0")
@@ -72,18 +73,14 @@ async def test_a_real_run_has_its_row_and_its_trace_with_no_text(
     scratch_dir: Path,
     live_model: str,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     url = f"http://127.0.0.1:{collector.server_port}"
-    telemetry = Telemetry.start(
-        TelemetrySettings.from_env(
-            {
-                "OTEL_EXPORTER_OTLP_ENDPOINT": url,
-                "LANGFUSE_BASE_URL": url,
-                "LANGFUSE_PUBLIC_KEY": "pk-lf-1",
-                "LANGFUSE_SECRET_KEY": "sk-lf-1",
-            }
-        )
-    )
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", url)
+    monkeypatch.setenv("LANGFUSE_BASE_URL", url)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-1")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-1")
+    telemetry = setup_telemetry(service_name="meridian")
     settings = EngineSettings(
         scratch_dir=scratch_dir,
         profiles={DEFAULT_PROFILE: AgentProfile("claude", live_model)},
@@ -122,6 +119,10 @@ async def test_a_real_run_has_its_row_and_its_trace_with_no_text(
         root = by_id[session.parent_span_id]
         assert (turn.name, session.name, root.name) == ("turn", "session", "run: describe tdd")
         assert root.parent_span_id == b""
+        names = {a.key for a in turn.attributes}
+        assert "langfuse.observation.cost_details" in names
+        # with this name LangFuse ignores the cost
+        assert ("gen_ai.operation.name" in names) is (path == SYSTEM)
         assert not {a.key for span in spans for a in span.attributes} & TEXT_ATTRIBUTES
         sent = b"".join(collector.bodies[path])
         for text in (b"Order Tracker", b"Clerks", b"sqlite3", b"all_orders"):

@@ -23,7 +23,8 @@ _NOT_EXTRA = frozenset(vars(logging.makeLogRecord({}))) | {
 
 
 def set_up_logs(env: Mapping[str, str]) -> None:
-    """One handler on the root logger, for the lines of all libraries and the warnings of Python."""
+    """One handler on the root logger, for the lines of all libraries and the warnings of Python.
+    `setup_telemetry` adds its handler after it, so the lines that go out have the run id too."""
     name = env.get(_FORMAT, "").strip() or "text"
     handler = logging.StreamHandler()
     handler.addFilter(RunContext())
