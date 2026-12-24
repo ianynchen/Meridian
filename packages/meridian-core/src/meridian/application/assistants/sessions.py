@@ -38,6 +38,7 @@ from meridian.application.assistants.groups import (
 )
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
+    NextPrompt,
     _json,
     current_session_prompts,
     open_prompt_record,
@@ -512,7 +513,7 @@ class _Sessions:
             record.update(verb.prompts)
             listed.update(verb.prompts)
             first_files = dict(listed)
-            asked: dict[str, str] = {}  # the files of the next turn's prompt
+            following = NextPrompt()
 
             async def open_session(session_id: str) -> AgentSession:
                 return await self._engine.open_session(
@@ -532,11 +533,11 @@ class _Sessions:
                 async with cap:
                     for attempt in attempt_numbers(limits.max_attempts):
                         if lost:  # opened only when an attempt follows; `finally` closes once
-                            listed = open_session_prompts(first_files)
+                            open_session_prompts(first_files)
                             fresh = await open_session(str(uuid4()))
                             await session.close()
                             session, lost = fresh, False
-                        listed.update(asked)  # here, so a prompt that is never sent is not listed
+                        following.sent()
                         turn = await session.turn(prompt)
                         add_usage(usage, turn.usage)
                         if web is not None:  # every query and URL is recorded with the run
@@ -553,7 +554,7 @@ class _Sessions:
                                 reason = f"The {run.verb} stopped at its token cap: {over}"
                                 break
                             # The model may have lost its task: send the whole input again.
-                            with session_prompts() as asked:
+                            with following.read():
                                 prompt = verb.retry(reason) + "\n\n" + first
                             continue
                         try:
@@ -572,7 +573,7 @@ class _Sessions:
                             if (over := over_token_cap(usage, limits)) is not None:
                                 reason = f"The {run.verb} stopped at its token cap: {over}"
                                 break
-                            with session_prompts() as asked:
+                            with following.read():
                                 prompt = verb.repair(findings)
                             continue
                         done = await self._service.get_run(run.id)

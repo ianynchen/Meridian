@@ -69,6 +69,25 @@ def current_session_prompts() -> dict[str, str] | None:
     return _session.get()
 
 
+class NextPrompt:
+    """The files of the next prompt of the open session. They go to its list when the prompt is
+    sent, because a run can end between: a prompt that is never sent is not listed."""
+
+    def __init__(self) -> None:
+        self._files: dict[str, str] = {}
+
+    @contextmanager
+    def read(self) -> Iterator[None]:
+        """The block makes the prompt; its files take the place of those of the prompt before."""
+        with session_prompts() as self._files:
+            yield
+
+    def sent(self) -> None:
+        """Call it immediately before the turn."""
+        if (listed := _session.get()) is not None:
+            listed.update(self._files)
+
+
 def named_prompts(files: Mapping[str, str]) -> list[dict[str, object]]:
     """The files of a list as `{title, version, hash}`, sorted by title."""
     return [

@@ -7,7 +7,9 @@ files again in the texts that the fake session got, so a list cannot agree with 
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -58,8 +60,17 @@ from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.pin_propose import PinProposer
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
+from meridian.application.assistants.sources import SourceReads
 from meridian.application.authoring import AuthoringService
 from meridian.application.decisions.model import UnpinnedRow
+from meridian.application.development.coding import _brief_prompts
+from meridian.application.development.ports import (
+    DECISION,
+    RED_PROOF,
+    DevEventRow,
+    FindingRow,
+)
+from meridian.application.development.review import Reviewer
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ports import RepoRow
@@ -336,6 +347,20 @@ CHECK = {"decision-check-system.md", "decision-check.md"}
 RE_REVIEW = {"code-review-system.md", "re-review.md"}
 
 
+class ProfileEngine(FakeEngine):
+    """The document engine for a session with a profile."""
+
+    async def open_session(self, *, profile: str, **kw: Any) -> Any:
+        return await super().open_session(**kw)
+
+
+def reviewer(fake: ProfileEngine, root: Path) -> Reviewer:
+    reads = SourceReads({"repo": (root, "abc123")}, {"repo": "https://example.com/r.git"})
+    return Reviewer(
+        fake, "opus", reads, brief="B", instructions="I", limits=Limits(), runs=lambda: None
+    )  # type: ignore[arg-type,return-value]
+
+
 def open_for(rounds: int) -> Callable[[Ask], Awaitable[dict[str, object] | None]]:
     """A review with one finding that `rounds` re-reviews do not see fixed."""
     left = [rounds]
@@ -406,6 +431,71 @@ async def test_a_fresh_round_lists_the_files_of_the_brief_that_it_reads(world: A
         [h for h in heard if h.wo == W1 and h.verb == "code"],
         CODE - {"decisions-code.md"}, RESUMED, RESUMED, FRESH,
     )  # fmt: skip
+
+
+async def test_a_fresh_round_lists_the_hash_that_the_brief_was_written_with(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deploy changes the rule file after the start; the agent still reads the old text."""
+    await world.decide("Retry 3 times")
+    world.engine.reviews[W1] = open_for(2)
+    rule, load = "decisions-code.md", prompts._load
+    written = load(rule).digest
+
+    def deployed(name: str) -> prompts.PromptFile:
+        return prompts.PromptFile("Obey.", "000000000000", 99) if name == rule else load(name)
+
+    async def script(t: Turn) -> EngineTurn:
+        if "Fix round 1" in t.prompt:
+            monkeypatch.setattr(prompts, "_load", deployed)
+        return await good(t)
+
+    world.engine.scripts[W1] = script
+    heard = listen(world.engine)
+    await world.drive()
+    assert (await world.run()).rounds_pre == 3
+    last = [h for h in heard if h.wo == W1 and h.verb == "code"][-1]
+    assert heard_files(last) == FRESH | {rule}
+    assert last.listed == {name: load(name).digest for name in FRESH} | {rule: written}
+
+
+def test_the_files_of_the_brief_are_those_of_the_newest_start() -> None:
+    def event(n: int, detail: dict[str, object]) -> DevEventRow:
+        return DevEventRow(n, uuid4(), datetime.now(UTC), "meridian", "started", None, detail)
+
+    old, rule, fix = event(1, {"session": "s"}), {"decisions-code.md": "x"}, {"round": 1}
+    assert _brief_prompts([old]) == {}  # a run from before the event had the key
+    assert _brief_prompts([event(1, {"brief_prompts": rule}), event(2, fix)]) == rule
+    assert (
+        _brief_prompts([event(1, {"brief_prompts": rule}), event(2, {"brief_prompts": {}})]) == {}
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("reviewer", {"code-review-system.md", "dispute-answer.md"}),
+        ("reviewer:data", {"pr-review-system.md", "dispute-answer.md", "pr-lens-data.md"}),
+        (RED_PROOF, {"code-review-system.md", "dispute-red-proof.md"}),
+        (DECISION, {"code-review-system.md", "dispute-decision.md"}),
+    ],
+)
+async def test_the_answer_to_a_dispute(tmp_path: Path, source: str, expected: set[str]) -> None:
+    fake = ProfileEngine([turn({"decision": "keep", "reason": "r"})])
+    heard = listen(fake)
+    row = FindingRow(
+        uuid4(), uuid4(), "pre_pr", 1, source, "important", "a.py", 3, "x = 1", "it breaks", "",
+        {"decision": "Retry 3 times"}, "disputed", None, None, "it holds", None,
+    )  # fmt: skip
+    assert await reviewer(fake, tmp_path).answer(row, "it holds") == (False, "r")
+    check(heard, expected)
+
+
+async def test_the_verifier(tmp_path: Path) -> None:
+    fake = ProfileEngine([turn({"entries": [], "duplicates": []})])
+    heard = listen(fake)
+    await reviewer(fake, tmp_path).verify("the change", "[]")
+    check(heard, {"verify-system.md", "verify.md"})
 
 
 async def test_a_pr_review_gives_each_lens_its_own_list(pr_world: PrWorld) -> None:

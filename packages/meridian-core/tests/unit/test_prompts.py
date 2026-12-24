@@ -489,6 +489,22 @@ def test_a_nested_list_gives_the_outer_one_back() -> None:
     contextvars.copy_context().run(read)
 
 
+def test_the_files_of_the_next_prompt_are_listed_when_it_is_sent() -> None:
+    def read() -> None:
+        with prompts.session_prompts() as files:
+            following = prompts.NextPrompt()
+            following.sent()  # the first prompt: its files are in the list
+            with following.read():
+                prompts.review_system()
+            assert files == {}
+            with following.read():  # it takes the place of the prompt that was not sent
+                prompts.ste_system()
+            following.sent()
+            assert set(files) == {"ste.md"}
+
+    contextvars.copy_context().run(read)
+
+
 async def test_parallel_tasks_have_their_own_lists() -> None:
     shared = {"a.md": "x"}
 
