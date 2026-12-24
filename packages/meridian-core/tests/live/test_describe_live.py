@@ -17,7 +17,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.actions.content import DESCRIBE_SECTION
 from meridian.application.assistants.engine import EngineTool
 from meridian.application.assistants.runner import DraftRunner
-from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
+from meridian.application.assistants.sources import SourceReads
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -148,10 +148,8 @@ async def test_the_tools_cannot_read_outside_the_source(
             return handler
 
         tools = [
-            EngineTool(
-                s.name, s.description, s.input_schema, recorded(s.name, getattr(reads, s.method))
-            )
-            for s in TOOL_SPECS
+            EngineTool(t.name, t.description, t.input_schema, recorded(t.name, t.handler))
+            for t in reads.tools()
         ]
         schema = {
             "type": "object",

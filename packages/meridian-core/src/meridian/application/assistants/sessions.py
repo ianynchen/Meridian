@@ -57,7 +57,6 @@ from meridian.application.assistants.prompts import (
 )
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import (
-    TOOL_SPECS,
     SourceReads,
 )
 from meridian.application.authoring import (
@@ -145,10 +144,7 @@ class _Sources:
 
     def tools(self) -> tuple[EngineTool, ...]:
         """The three read tools over `reads` (none without `reads`)."""
-        return tuple(
-            EngineTool(s.name, s.description, s.input_schema, getattr(self.reads, s.method))
-            for s in (TOOL_SPECS if self.reads is not None else ())
-        )
+        return () if self.reads is None else self.reads.tools()
 
     def part(self, *, review: bool) -> str:
         """The `sources_part` of the run's first prompt."""

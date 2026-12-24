@@ -1430,7 +1430,7 @@ requires-dist = [
 
 [[package]]
 name = "meridian-core"
-version = "0.22.0"
+version = "0.22.1"
 source = { editable = "packages/meridian-core" }
 dependencies = [
     { name = "binnacle-core" },

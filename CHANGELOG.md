@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- The read tools of a run list the names of its sources in their input schema (MERIDIAN-254). Before,
+  an agent could give `name@commit`, the text of the prompt, as the name, and the call was refused.
+  Core 0.22.1.
 - Tradewind v0.20.0 (MERIDIAN-249, MERIDIAN-246). The tokens and the cost of a turn are those of the
   turn. Before, Codex gave the total of its thread for each turn, so a run on Codex with more than
   one turn saved too many tokens and could stop at its token cap too early. Tokens already saved are

@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
+from meridian.application.assistants.engine import EngineTool
 from meridian.application.docmodel.evidence import Evidence, evidence_in, parse_cite
 from meridian.domain.docmodel import DocFinding
 
@@ -136,6 +137,20 @@ class SourceReads:
     def budget_reached(self) -> bool:
         return self.budget.reached
 
+    def tools(self) -> tuple[EngineTool, ...]:
+        """The three read tools. Their schema lists the names of the run's sources: a prompt shows
+        a source as `name@commit`, and an agent gave that text as the name."""
+        source: dict[str, object] = {"type": "string", "enum": sorted(self.sources)}
+        return tuple(
+            EngineTool(
+                s.name,
+                s.description,
+                _schema(source=source, **s.parameters),
+                getattr(self, s.method),
+            )
+            for s in TOOL_SPECS
+        )
+
     def _charge(self, text: str) -> bool:
         return self.budget.charge(text)
 
@@ -221,7 +236,7 @@ class SourceReads:
 class ToolSpec:
     name: str
     description: str
-    input_schema: dict[str, object]
+    parameters: dict[str, dict[str, object]]  # those next to `source`
     method: str
 
 
@@ -243,20 +258,20 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
         "list_files",
         "List the files and folders directly inside a folder of a source at the recorded commit."
         + _OLDER,
-        _schema(source=_STR, folder=_STR, commit=_STR),
+        {"folder": _STR, "commit": _STR},
         "list_files",
     ),
     ToolSpec(
         "read_file",
         "Read up to 400 lines of one file of a source at the recorded commit." + _OLDER,
-        _schema(source=_STR, path=_STR, first_line=_INT, line_count=_INT, commit=_STR),
+        {"path": _STR, "first_line": _INT, "line_count": _INT, "commit": _STR},
         "read_file",
     ),
     ToolSpec(
         "search",
         "Search the files of a source at the recorded commit for a pattern, "
         "returning path:line:text." + _OLDER,
-        _schema(source=_STR, pattern=_STR, paths=_STR, commit=_STR),
+        {"pattern": _STR, "paths": _STR, "commit": _STR},
         "search",
     ),
 )
