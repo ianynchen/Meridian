@@ -43,4 +43,33 @@ describe("startTelemetry", () => {
       "/documents/[id]",
     );
   });
+
+  it("traces the calls to the API, not the relay or the prefetches", async () => {
+    const cfg = await config();
+    const [, fetches, vitals] = cfg.instrumentations.map(
+      (i: { _config: unknown }) => i._config,
+    );
+    const hit = (patterns: RegExp[], url: string) =>
+      patterns.some((p) => p.test(url));
+    const api = "http://meridian.test";
+    expect(
+      hit(fetches.propagateTraceHeaderCorsUrls, `${api}/documents/abc`),
+    ).toBe(true);
+    expect(
+      hit(fetches.propagateTraceHeaderCorsUrls, "http://other.test/x"),
+    ).toBe(false);
+    expect(hit(fetches.ignoreUrls, `${api}/telemetry/v1/traces`)).toBe(true);
+    expect(hit(fetches.ignoreUrls, "/settings?_rsc=1x")).toBe(true);
+    expect(hit(fetches.ignoreUrls, `${api}/documents/abc`)).toBe(false);
+
+    const setAttribute = vi.fn();
+    fetches.requestHook({ setAttribute });
+    expect(setAttribute).toHaveBeenCalledWith(
+      "meridian.page",
+      "/documents/[id]",
+    );
+    expect(vitals.sanitizeUrl("http://portal.test/documents/abc?x=1")).toBe(
+      "/documents/[id]",
+    );
+  });
 });

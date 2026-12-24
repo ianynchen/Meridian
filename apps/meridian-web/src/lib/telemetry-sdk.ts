@@ -13,6 +13,7 @@ const NAVIGATION_URL = "browser.web_vital.navigation_url";
 
 export function startTelemetry(apiUrl: string): void {
   const loadedPage = pagePattern(window.location.pathname);
+  // A string here matches only the whole URL, so the prefix needs a pattern.
   const apiOrigin = new RegExp(
     `^${apiUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
   );
