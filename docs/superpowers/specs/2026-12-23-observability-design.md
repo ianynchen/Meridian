@@ -24,14 +24,14 @@ no traces.
 1. **Tradewind gets logging, OTEL and LangFuse too.**
 2. **Both programs run correctly with no OTEL or LangFuse collector.**
 3. **Each session names its prompts, each with its version.** The text (prompt, answer, tool input,
-   tool result) goes to LangFuse only, and only when a setting is on. The setting is off by default.
+   tool result) is on a trace only when a setting is on. The setting is off by default.
 4. **Prompts stay in code for now.**
 5. **The history of each agent session is saved in Meridian's database, and is also on the trace.**
    An evaluator must not need LangFuse.
-6. **Both kinds of spans are in one trace.** Grafana gets the full trace, without the text; LangFuse
-   gets the agent part. Both have the same trace id.
-7. **The address of each is a setting:** the cloud today, the owner's own Grafana or LangFuse later,
-   with no code change.
+6. **Both kinds of spans are in one trace.** Grafana gets the full trace, LangFuse the agent part, with
+   the same trace id.
+7. **Where the data goes, and what goes there, are settings, not code.** Today: the cloud accounts,
+   separate and with no text. Later: the owner's own setup, with everything in one place.
 
 ## Goals
 
@@ -47,8 +47,7 @@ no traces.
 
 - Rating a prompt, changing a prompt, and prompts in the database: MERIDIAN-241 and later.
 - A page in the portal for the sessions. LangFuse shows them; the table is for the evaluator.
-- OTEL metrics, and logs sent through OTEL. Today's log lines can hold check messages and web queries,
-  so they stay on the machine. A line has the trace id, so it can be found from a trace.
+- OTEL metrics.
 
 ## Approaches
 
@@ -111,8 +110,8 @@ span. The name of such a span is the kind, never the command, the path or the qu
   turn ends is ended with the turn.
 - **The text is a setting of Tradewind, off by default** (`TradewindConfig`). When it is on, the turn
   span has the prompt and the answer, and the tool span its input and its result.
-- **No error text** in any case, because it can quote a prompt or a path. The span has the end
-  reason; a failed turn has none, so its span has `error`.
+- **The error text counts as text**, because it can quote a prompt or a path. Without the setting the
+  span has only the end reason; a failed turn has none, so its span has `error`.
 - `execute()` is a generator. A span is made with an explicit parent and is never the "current" span
   across a `yield`; else it can leak into the caller's context.
 - An error in `TurnTrace` never breaks a turn: it is logged, as for the `on_event` tap.
@@ -191,15 +190,25 @@ when its address is set. With neither there is no SDK, no thread and no network 
 |---|---|---|
 | Settings | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` |
 | Gets | Every span | Agent spans only |
-| Text | Never: removed in the exporter | Only with `MERIDIAN_TRACE_TEXT=1` |
+| Text (default: no) | `MERIDIAN_OTEL_TEXT=1` | `MERIDIAN_LANGFUSE_TEXT=1` |
+| Logs (default: no) | `OTEL_LOGS_EXPORTER=otlp` | LangFuse takes no logs |
+
+"Text" is the prompts, the answers, the tool inputs and results, and the messages and stack traces of
+errors. Each address has its own switch; the exporter of an address removes the text when its switch
+is off.
+
+**Everything in one place**, for example an own Grafana with Tempo for traces and Loki for logs: set
+the OTEL address, `MERIDIAN_OTEL_TEXT=1` and `OTEL_LOGS_EXPORTER=otlp`, and leave the LangFuse
+settings empty.
 
 - These are the standard names of the two products, in the environment, so no key is in
   `meridian.toml`. The address is any server that accepts OTLP over HTTP: Grafana Cloud, an own
   Grafana with Tempo, or an OTEL collector; LangFuse in the cloud or an own one. A change needs a new
   start of `serve`.
-- **With the text setting on and LangFuse in the cloud, prompts, documents and code go to its
-  servers.** The runbook says so next to the setting. `serve` writes one line at its start: which
-  addresses are on, and whether text is on. Never a key.
+- **With a text switch or the logs on and the address in the cloud, prompts, documents and code go to
+  its servers.** Today's log lines can hold check messages and web queries. The runbook says so next to
+  the settings. `serve` writes one line at its start: which
+  addresses are on, and whether text and logs go there. Never a key.
 - **The spans of `mcp` are not sent.** We do not control what is in them.
 - **A dead collector:** spans go out from a background thread with a bounded queue, and are dropped
   when it is full. Measured on 2026-12-23: 1,000 spans take less than 0.3 s with a collector that
@@ -213,8 +222,8 @@ A database span has the SQL text with its placeholders, never the values. Checke
 the async pool: the database span lies under the tool span that was current.
 Our own code adds one kind of system span: `load document`, with the type and the id.
 
-An exception on a system span keeps its type. Its message and its stack trace are removed, because
-they can quote a document; the log line with the same trace id has them.
+An exception on a system span always keeps its type. Its message and stack trace are text, because they
+can quote a document. Without the switch, the log line with the same trace id has them.
 
 **The portal** makes a span for each page load and each API call, and sends `traceparent`, so the
 request in the API is part of the same trace. The browser must not have the key, so it sends its spans
@@ -253,13 +262,14 @@ Test first, in each task.
 - **Tradewind:** the in-memory exporter of the OTEL SDK (a development dependency). For each way that a
   turn ends: the spans, their parents and their attributes. A marker text in the prompt, the answer,
   the tool input, the tool result and the error is in no span and in no log line; with the text setting on
-  it is in the text attributes only, and the error text in none. All tests also pass
+  it is in the text attributes only. All tests also pass
   with no SDK set up.
 - **Meridian:** one row for each session of a document run, a coding run and a review with parallel
   lenses. Exact prompt lists: for each lens, for a review with its rating session, and for a fix round
   followed by a re-review. `usage["prompts"]` has the same files as before. A failing store does not
   fail a run. The marker text
-  reaches the LangFuse exporter only with the setting on, and the Grafana exporter never. LangFuse gets
+  reaches an exporter only with the switch of that address on: all four combinations of the two
+  switches. Logs go out only with their setting on. LangFuse gets
   no span whose parent it does not get. A database call in a tool lies under the tool.
 - **`serve` as a real process,** three times: no address, an address that refuses, an address that
   never answers. It answers requests and it stops within a few seconds.
