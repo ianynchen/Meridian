@@ -21,6 +21,9 @@ from uuid import uuid4
 import httpx
 import pytest
 from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
+from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
+    ExportMetricsServiceRequest,
+)
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 #: The real command, with two changes: the schemas of the test, because `serve` has fixed names,
@@ -90,7 +93,7 @@ ClaudeBackend.run = answer
 async def work(*_args, make_engine, **_options):
     settings = EngineSettings(Path("scratch"), {"default": AgentProfile("claude", "m")})
     engine = RecordedEngine(make_engine(settings), settings, Store())
-    async with run_scope(Documents(), "document", run_id, tdd, "run: draft") as run:
+    async with run_scope(Documents(), "document", run_id, tdd, "run: draft", step="draft") as run:
         logging.getLogger("meridian.x").info("in the run")
         with session_prompts():
             session = await engine.open_session(
@@ -101,6 +104,50 @@ async def work(*_args, make_engine, **_options):
         run.ended("succeeded")
     logging.getLogger("meridian.x").info("after the run")
     await engine.aclose()
+
+serve_with(work)
+"""
+#: One run and one request with an id in its path, to the server as `serve` makes it.
+MEASURED = """
+import asyncio
+from uuid import UUID, uuid4
+import httpx
+from fastapi import FastAPI
+from meridian.application.assistants.run_scope import run_scope
+
+run_id, document_id = map(UUID, sys.argv[1:])
+app = FastAPI()
+
+@app.get("/documents/{document_id}")
+async def page(document_id: UUID): ...
+
+class Documents:
+    async def document_view(self, document_id):
+        return SimpleNamespace(
+            document=SimpleNamespace(id=document_id, doc_type="prd", parent_id=None)
+        )
+
+async def work(*_args, **_options):
+    async with run_scope(
+        Documents(), "document", run_id, document_id, "run: draft", step="draft"
+    ) as run:
+        run.ended("succeeded")
+    server = serve._uvicorn_server(app, "127.0.0.1", 0)
+    serving = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    async with httpx.AsyncClient() as client:
+        await client.get(f"http://127.0.0.1:{port}/documents/{document_id}")
+    server.should_exit = True
+    await serving
+
+serve_with(work)
+"""
+#: Is the package that measures the machine loaded while `serve` works?
+LOADED = """
+async def work(*_args, **_options):
+    print("opentelemetry.instrumentation.system_metrics" in sys.modules)
 
 serve_with(work)
 """
@@ -162,6 +209,16 @@ class Address:
             for span in scope.spans
         }
 
+    def metrics(self) -> dict[str, Any]:
+        return {
+            metric.name: metric
+            for path, body in self.bodies
+            if path == "/v1/metrics"
+            for resource in ExportMetricsServiceRequest.FromString(body).resource_metrics
+            for scope in resource.scope_metrics
+            for metric in scope.metrics
+        }
+
     def lines(self) -> list[tuple[str, Any]]:
         """Each log line, with the name of its logger."""
         return [
@@ -190,13 +247,15 @@ def attributes(sent: Any) -> dict[str, str]:
     return {a.key: a.value.string_value for a in sent.attributes}
 
 
-def run_serve(code: str, tmp_path: Path, env: dict[str, str], *args: str) -> None:
+def run_serve(code: str, tmp_path: Path, env: dict[str, str], *args: str) -> str:
+    """What the code printed."""
     clean = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}  # not the settings of the machine
     done = subprocess.run(
         [sys.executable, "-c", WORK + code, *args],
         check=False, capture_output=True, text=True, timeout=60, cwd=tmp_path, env=clean | env,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
+    return done.stdout
 
 
 def otlp_env(url: str) -> dict[str, str]:
@@ -241,6 +300,51 @@ def test_a_run_reaches_both_addresses(otlp: Address, langfuse: Address, tmp_path
     assert inside.trace_id == otlp.spans()["run: draft tdd"].trace_id
     assert (attributes(after)["run_id"], after.trace_id) == ("", b"")
     assert {path for path, _ in langfuse.bodies} == {"/api/public/otel/v1/traces"}
+
+
+def test_serve_sends_its_metrics(otlp: Address, tmp_path: Path) -> None:
+    run_id, document_id = str(uuid4()), str(uuid4())
+    run_serve(MEASURED, tmp_path, otlp_env(otlp.url), run_id, document_id)
+    sent = otlp.metrics()
+    [request] = sent["http.server.request.duration"].histogram.data_points
+    assert request.count == 1
+    assert attributes(request)["http.route"] == "/documents/{document_id}"
+    [run] = sent["gen_ai.invoke_agent.duration"].histogram.data_points
+    assert run.count == 1
+    assert attributes(run) == {
+        "gen_ai.operation.name": "invoke_workflow",
+        "gen_ai.agent.name": "draft",
+        "meridian.run.kind": "document",
+        "meridian.run.state": "succeeded",
+    }
+    [example] = run.exemplars
+    assert example.trace_id == otlp.spans()["run: draft prd"].trace_id
+
+    load = {name: m for name, m in sent.items() if name.startswith(("system.", "process."))}
+    parts = {
+        name: {attributes(p).get("state") for p in m.gauge.data_points or m.sum.data_points}
+        for name, m in load.items()
+    }
+    assert parts == {
+        "system.cpu.utilization": {"idle", "user", "system"},
+        "system.memory.usage": {"used", "free"},
+        "system.memory.utilization": {"used", "free"},
+        "process.cpu.utilization": {None},
+        "process.memory.usage": {None},
+    }
+    bodies = b"".join(body for path, body in otlp.bodies if path == "/v1/metrics")
+    assert run_id.encode() not in bodies and document_id.encode() not in bodies
+
+
+def test_serve_without_an_address_measures_nothing(otlp: Address, tmp_path: Path) -> None:
+    """Also with an address, when the standard variable switches the metrics off."""
+    with_address = otlp_env(otlp.url)
+    assert run_serve(LOADED, tmp_path, {}) == "False\n"
+    assert (
+        run_serve(LOADED, tmp_path, with_address | {"OTEL_METRICS_EXPORTER": "none"}) == "False\n"
+    )
+    assert otlp.metrics() == {}
+    assert run_serve(LOADED, tmp_path, with_address) == "True\n"
 
 
 def test_a_request_error_goes_out_once(otlp: Address, tmp_path: Path) -> None:
@@ -317,7 +421,9 @@ def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
     lines = log.read_text()
     start = re.findall(r"telemetry: (.*)", lines)
     if url:
-        assert start == ["on: traces to OTLP, log lines to OTLP, traces to LangFuse"]
+        assert start == [
+            "on: traces to OTLP, metrics to OTLP, log lines to OTLP, traces to LangFuse"
+        ]
     else:
         assert (start, "WARNING:" in lines) == ([], False)
     if address == "refuses":

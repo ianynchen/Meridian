@@ -2598,21 +2598,23 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 ## Session history, traces and logs
 
 Meridian saves one row for each agent session in the table `agent_session`. This needs no set-up.
-It can also send traces and log lines to servers of your choice (MERIDIAN-247).
+It can also send traces, metrics (MERIDIAN-253) and log lines to servers of your choice
+(MERIDIAN-247).
 
 ### The settings
 
 They are variables in the environment of `meridian serve`, not keys of `meridian.toml`. `serve`
 reads them at its start only: **each change needs a new start of `serve`**. Export them in the
 shell before `scripts/service.sh restart api`. A restart from a shell without them turns the
-traces off.
+sending off.
 
 | Variable | Meaning |
 | --- | --- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | The address for all spans: Grafana Cloud, or any server that accepts OTLP over HTTP. `serve` adds `/v1/traces` and `/v1/logs` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The address for all spans and metrics: Grafana Cloud, or any server that accepts OTLP over HTTP. `serve` adds `/v1/traces`, `/v1/metrics` and `/v1/logs` |
 | `OTEL_EXPORTER_OTLP_HEADERS` | The headers for it, with its key: `name=value,name=value`. Each value is URL-encoded: `Basic%20<key>`, with no space |
 | `MERIDIAN_OTEL_TEXT=1` | This address gets the text too. Default: no |
 | `OTEL_LOGS_EXPORTER=otlp` | This address gets the log lines too. Default: no |
+| `OTEL_METRICS_EXPORTER=none` | This address gets no metrics, and `serve` does not measure the machine. Default: it gets them |
 | `LANGFUSE_BASE_URL` | The address of LangFuse, which gets the agent spans only: run, session, turn and tool. All three `LANGFUSE_*` variables are necessary |
 | `LANGFUSE_PUBLIC_KEY` | The **project ID** of the LangFuse project (or its public key, when it has one) |
 | `LANGFUSE_SECRET_KEY` | A secret key of the project |
@@ -2631,7 +2633,7 @@ At its start `serve` writes one line that says what is on, with no address and n
 address there is no line:
 
 ```
-INFO:tradewind.adapters.telemetry_setup:telemetry: on: traces to OTLP, log lines to OTLP, traces to LangFuse
+INFO:tradewind.adapters.telemetry_setup:telemetry: on: traces to OTLP, metrics to OTLP, log lines to OTLP, traces to LangFuse
 ```
 
 At its start `serve` also removes the `OTEL_EXPORTER_OTLP_*` and `LANGFUSE_*` variables from its
@@ -2689,9 +2691,54 @@ session is the PRD: it has the traces of all runs below that PRD.
 One trace is one run on a document, or one pass of a coding run (the coding, the review loop, a PR
 review, a fix of the PR). The passes of one coding run have the same `meridian.run.id`.
 
+### Metrics
+
+With the OTLP address set, `serve` sends these metrics to it, once a minute and at its stop.
+LangFuse gets none. The names are those of OpenTelemetry.
+
+| Metric | Question | Attributes |
+| --- | --- | --- |
+| `http.server.request.duration` | How many requests, how slow, how many fail? | `http.route` (the pattern, for example `/documents/{document_id}`), `http.request.method`, `http.response.status_code`, `error.type` |
+| `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
+| `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.0/docs/RUNBOOK.md#metrics) |
+| `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
+| `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
+| `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
+| `process.cpu.utilization` | How much of the whole machine does `serve` itself use? | None |
+| `process.memory.usage` (bytes) | How much memory does `serve` itself use? | None |
+
+FastAPI also sends `http.server.active_requests`, the requests that are open now.
+
+A run is one run on a document, or one pass of a coding run, as for the traces:
+
+| Attribute of a run | Value |
+| --- | --- |
+| `gen_ai.agent.name` | The step, for example `describe`, `review`, `coding`, `pr_review` |
+| `meridian.run.kind` | `document` or `development` |
+| `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Not there when the pass ended with no outcome of its own |
+| `error.type` | Only on a run that failed: `_OTHER`, or the type of an exception that ended it |
+
+Each duration is a histogram in seconds: it gives how many, how slow, and how many failed. **The
+count of the errors is the count of the measurements that have `error.type`.**
+
+- **The load of the agents is in `system.*`, not in `process.*`.** The agents and their builds are
+  other processes. Example: `system.cpu.utilization` shows a machine that is 95% busy, and
+  `process.cpu.utilization` is 2%: the agents or their builds use the processor, not Meridian. No
+  metric shows which agent it is. Other programs on the machine are in `system.*` too.
+- **The processor has one series for each core.** For the load of the machine, take 1 minus the
+  average of `state` = `idle` over all values of `cpu`.
+- **Little free memory is normal.** The operating system uses memory as a cache, and that part is
+  not in `free`. Look at `used`.
+- **A run with no `meridian.run.state` is not an error.** It is a step on an open pull request that
+  ended well, a run that another act ended (for example, its work order left the plan), or a run that
+  the stop of Meridian cancelled. A run that a crash of Meridian ended is not counted.
+- **From a number to its cause.** The histograms carry the trace id of examples. Open the trace, and
+  search for its id in the log lines. The id of a run or of a document is on the trace only, never on
+  a metric.
+
 ### Everything in one place
 
-With your own servers, one address can get all: the traces with the text, and the logs.
+With your own servers, one address can get all: the traces with the text, the metrics, and the logs.
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # your OTEL collector
@@ -2699,9 +2746,9 @@ export MERIDIAN_OTEL_TEXT=1
 export OTEL_LOGS_EXPORTER=otlp
 ```
 
-Leave the LangFuse variables empty. Traces and logs go to the same address. Tempo and Loki are two
-servers, so put an OTEL collector before them, which sends the traces to Tempo and the logs to
-Loki.
+Leave the LangFuse variables empty. Traces, metrics and logs go to the same address. Tempo, Mimir
+and Loki are three servers, so put an OTEL collector before them, which sends the traces to Tempo,
+the metrics to Mimir and the logs to Loki.
 
 ### The log format
 

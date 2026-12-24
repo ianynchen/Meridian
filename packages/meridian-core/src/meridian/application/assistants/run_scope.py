@@ -2,6 +2,7 @@
 context variable, so a task has the run of the task that started it."""
 
 import logging
+import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -12,6 +13,7 @@ from uuid import UUID
 from opentelemetry import baggage, context
 
 from meridian.application.assistants.agent_span import AgentSpan, harmless
+from meridian.application.assistants.run_metrics import run_ended
 from meridian.application.authoring.reads import DocumentView
 
 __all__ = [
@@ -87,9 +89,11 @@ def _baggage(entries: Mapping[str, str]) -> Iterator[None]:
 class RunSpan:
     def __init__(self, span: AgentSpan) -> None:
         self._span = span
+        self.state: str | None = None  #: None until the run has an outcome of its own
 
     def ended(self, state: str) -> None:
         """The state of the run; `failed` gives the span the error status, with no text."""
+        self.state = state
         with harmless():
             self._span.set({"meridian.run.state": state})
             if state == "failed":
@@ -133,10 +137,14 @@ async def run_scope(
     document_id: UUID,
     name: str,
     attributes: Mapping[str, str] = {},
+    *,
+    step: str,
 ) -> AsyncIterator[RunSpan]:
     """The block is the work of the run: it is the current run, with a trace of its own. `name` and
     `attributes` hold no text of a person. The type of the document follows the `name` of a
-    `document` run. With no SDK set up no document is read."""
+    `document` run. `step` is the step of the run on its metric, with no id. With no SDK set up no
+    document is read."""
+    started = time.perf_counter()
     ids = {_RUN_ID: str(run_id), _RUN_KIND: kind}
     span = AgentSpan(
         name,
@@ -149,17 +157,21 @@ async def run_scope(
         },
         root=True,
     )
+    run, error_type = RunSpan(span), None
     try:
         with _scope(RunScope(kind, run_id)), span.current():
             below: AbstractContextManager[None] = nullcontext()
             if span.recording:
                 below = _baggage(ids | await _place(span, documents, kind, document_id, name))
             with below:
-                yield RunSpan(span)
+                yield run
     except Exception as error:
+        error_type = type(error).__name__
         with harmless():
-            span.set({"error.type": type(error).__name__})
+            span.set({"error.type": error_type})
             span.fail()
         raise
     finally:
+        seconds = time.perf_counter() - started
+        run_ended(span.otel, seconds, step=step, kind=kind, state=run.state, error_type=error_type)
         span.end()

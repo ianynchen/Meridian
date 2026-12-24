@@ -693,7 +693,9 @@ async def test_the_turn_and_the_tool_of_a_real_tradewind_lie_under_the_session(
     settings = _settings(tmp_path)
     engine = RecordedEngine(TradewindEngine(settings), settings, FakeStore())
     documents: Any = SimpleNamespace()  # it cannot be read, so the run has no project
-    async with run_scope(documents, "document", uuid.uuid4(), uuid.uuid4(), "run: draft"):
+    async with run_scope(
+        documents, "document", uuid.uuid4(), uuid.uuid4(), "run: draft", step="draft"
+    ):
         with session_prompts():
             session = await engine.open_session(
                 session_id=SID, system_prompt="sp", output_schema=SCHEMA,

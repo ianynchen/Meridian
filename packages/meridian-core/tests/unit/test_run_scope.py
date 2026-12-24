@@ -50,7 +50,7 @@ class Documents:
 
 def scope(documents: Documents, run_id: UUID | None = None, **given: Any) -> Any:
     doc = documents.ids[-1]
-    return run_scope(documents, "document", run_id or uuid4(), doc, NAME, **given)
+    return run_scope(documents, "document", run_id or uuid4(), doc, NAME, step="draft", **given)
 
 
 def probe() -> None:
@@ -95,14 +95,18 @@ async def test_the_run_span_names_the_run_and_the_project(spans: SpanRecorder) -
 
 async def test_a_development_run_keeps_its_name(spans: SpanRecorder) -> None:
     documents = Documents("prd", "tdd")
-    async with run_scope(documents, "development", uuid4(), documents.ids[-1], "run: coding WO-1"):
+    async with run_scope(
+        documents, "development", uuid4(), documents.ids[-1], "run: coding WO-1", step="coding"
+    ):
         pass
     assert [s.name for s in spans.ended] == ["run: coding WO-1"]
 
 
 async def test_each_span_below_a_run_has_its_entries(spans: SpanRecorder) -> None:
     documents, run_id = Documents("prd", "tdd"), uuid4()
-    async with run_scope(documents, "document", run_id, documents.ids[-1], "run: describe"):
+    async with run_scope(
+        documents, "document", run_id, documents.ids[-1], "run: describe", step="describe"
+    ):
         await asyncio.create_task(asyncio.to_thread(probe))
     expected = entries(run_id, documents.ids[0], "run: describe tdd")
     assert dict(spans.one("probe").attributes or {}) == expected

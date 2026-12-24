@@ -59,6 +59,10 @@ class AgentSpan:
                 self.set({"meridian.request.trace_id": format_trace_id(caller.trace_id)})
 
     @property
+    def otel(self) -> Span:
+        return self._span
+
+    @property
     def recording(self) -> bool:
         return self._span.is_recording()
 

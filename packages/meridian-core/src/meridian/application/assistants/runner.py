@@ -1320,7 +1320,7 @@ class DraftRunner:
     ) -> R:
         """The `work` of `run`, in its scope and its trace."""
         async with run_scope(
-            self._service, "document", run.id, run.document_id, f"run: {run.verb}"
+            self._service, "document", run.id, run.document_id, f"run: {run.verb}", step=run.verb
         ) as span:
             done = await work()
             if isinstance(done, RunRow):

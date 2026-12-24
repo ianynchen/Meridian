@@ -22,6 +22,7 @@ from typing import Protocol
 import httpx
 import uvicorn
 from fastapi import FastAPI
+from opentelemetry import metrics
 from tradewind import setup_telemetry
 
 from meridian.adapters.api import AppDeps, make_app
@@ -455,8 +456,26 @@ async def _serve(
                 loop.remove_signal_handler(sig)
 
 
+def _measure_the_machine() -> None:
+    """The load of the machine, which has that of the agents, and of this process."""
+    # imported here: it loads only when metrics go out
+    from opentelemetry.instrumentation.system_metrics import SystemMetricsInstrumentor
+
+    memory = ["used", "free"]
+    SystemMetricsInstrumentor(
+        config={
+            "system.cpu.utilization": ["idle", "user", "system"],
+            "system.memory.usage": memory,
+            "system.memory.utilization": memory,
+            "process.cpu.utilization": None,
+            "process.memory.usage": None,
+        }
+    ).instrument()
+
+
 def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None = None) -> None:
     set_up_logs(os.environ)
+    no_metrics = metrics.get_meter_provider()
     telemetry = setup_telemetry(
         service_name=os.environ.get("OTEL_SERVICE_NAME") or "meridian",
         otel_text=os.environ.get("MERIDIAN_OTEL_TEXT") == "1",
@@ -467,6 +486,8 @@ def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None
         return TradewindEngine(replace(engine, trace_text=telemetry.text))
 
     try:
+        if metrics.get_meter_provider() is not no_metrics:  # the setup set one: metrics go out
+            _measure_the_machine()
         asyncio.run(_serve(config, host, port, config_path=config_path, make_engine=make_engine))
     finally:
         telemetry.close()

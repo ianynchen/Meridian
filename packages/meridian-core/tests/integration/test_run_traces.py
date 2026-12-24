@@ -5,13 +5,14 @@ the other tests, behind the real `RecordedEngine`."""
 # ruff: noqa: F811 (a test names the fixture that it imports)
 
 import asyncio
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
+from metric_recorder import MetricRecorder
 from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import StatusCode, format_trace_id
@@ -292,7 +293,10 @@ async def test_two_document_runs_at_the_same_time(
 
 
 async def test_a_document_run_at_its_time_cap(
-    service: AuthoringService, meridian_store: MeridianStore, spans: SpanRecorder
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    spans: SpanRecorder,
+    measured: MetricRecorder,
 ) -> None:
     fake = FakeEngine([], asyncio.Event())
     limits = {"draft": Limits(time_cap_seconds=0.3)}
@@ -308,6 +312,7 @@ async def test_a_document_run_at_its_time_cap(
     [span] = spans.runs()
     assert (span.status.status_code, span.status.description) == (StatusCode.ERROR, None)
     assert (span.attributes or {})["meridian.run.state"] == "failed"
+    assert measured.counts() == {("document", "draft", "failed", "_OTHER"): 1}
 
 
 async def test_the_pin_proposal_is_outside_a_run(
@@ -337,7 +342,11 @@ async def test_the_pin_proposal_is_outside_a_run(
 @pytest.mark.unreviewed
 @pytest.mark.unbriefed
 async def test_each_pass_of_a_development_run_is_one_trace(
-    world: Any, host: Host, meridian_store: MeridianStore, spans: SpanRecorder
+    world: Any,
+    host: Host,
+    meridian_store: MeridianStore,
+    spans: SpanRecorder,
+    measured: MetricRecorder,
 ) -> None:
     await world.decide("Retry 3 times")
 
@@ -400,6 +409,11 @@ async def test_each_pass_of_a_development_run_is_one_trace(
     assert {r.verb for r in rows if r.step not in (None, "fix 1")} == {"code-review"}
     states = [(s.attributes or {}).get("meridian.run.state") for s in passes]
     assert states == ["coded", "pr_open", None, None]
+    # the passes of all three runs of the wave
+    assert measured.counts() == Counter(
+        ("development", s.name.split()[1], (s.attributes or {}).get("meridian.run.state"), None)
+        for s in spans.runs()
+    )
     for s in passes:
         attributes = s.attributes or {}
         assert attributes["meridian.work_order"] == W1

@@ -637,8 +637,9 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
 
 @pytest.fixture
 def no_telemetry_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """`serve` removes variables, so the whole environment is put back. The provider and the
+    """`serve` removes variables, so the whole environment is put back. The providers and the
     propagator are global, so they stay out of the other tests of this process."""
+    monkeypatch.setattr("opentelemetry.metrics.set_meter_provider", lambda _provider: None)
     monkeypatch.setattr("opentelemetry.trace.set_tracer_provider", lambda _provider: None)
     monkeypatch.setattr("opentelemetry.propagate.set_global_textmap", lambda _propagator: None)
     before = dict(os.environ)

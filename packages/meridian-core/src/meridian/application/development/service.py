@@ -1269,6 +1269,7 @@ class DevelopmentService:
             async with run_scope(
                 self._documents, "development", run.id, run.tdd_id,
                 f"run: {run.state} {run.work_order}", {"meridian.work_order": run.work_order},
+                step=run.state,
             ) as span:  # fmt: skip
                 if (state := await self._pass(run, job)) is not None:
                     span.ended(state)

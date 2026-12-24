@@ -56,7 +56,7 @@ def json_line(stderr: io.StringIO) -> dict[str, object]:
 
 
 async def log_in_a_run(run_id: UUID) -> None:
-    async with run_scope(SimpleNamespace(), "document", run_id, uuid4(), "draft"):  # type: ignore[arg-type]
+    async with run_scope(SimpleNamespace(), "document", run_id, uuid4(), "draft", step="draft"):  # type: ignore[arg-type]
         logging.getLogger("meridian.x").info("hello")
 
 
@@ -81,7 +81,7 @@ async def test_a_text_line_ends_with_its_run_and_its_trace(env: dict[str, str]) 
 async def test_a_line_in_a_traced_run_has_both() -> None:
     with lines_of_serve({}) as stderr:
         run_id = uuid4()
-        async with run_scope(SimpleNamespace(), "document", run_id, uuid4(), "draft"):  # type: ignore[arg-type]
+        async with run_scope(SimpleNamespace(), "document", run_id, uuid4(), "draft", step="draft"):  # type: ignore[arg-type]
             with TracerProvider().get_tracer("t").start_as_current_span("s") as span:
                 logging.getLogger("meridian.x").info("hello")
         trace_id = format_trace_id(span.get_span_context().trace_id)
@@ -93,7 +93,7 @@ async def test_a_json_line_has_the_run_and_the_fields_of_the_turn_line() -> None
         before = datetime.now(UTC)
         run_id = uuid4()
         extra = {"session_id": "s1", "duration_s": 1.5, "tokens_input": 7, "cost_usd": None}
-        async with run_scope(SimpleNamespace(), "document", run_id, uuid4(), "draft"):  # type: ignore[arg-type]
+        async with run_scope(SimpleNamespace(), "document", run_id, uuid4(), "draft", step="draft"):  # type: ignore[arg-type]
             with TracerProvider().get_tracer("t").start_as_current_span("s") as span:
                 logging.getLogger("tradewind").info("turn %s\nended", "t1", extra=extra)
         line = json_line(stderr)

@@ -44,9 +44,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   for each run to a server that accepts OTLP (such as Grafana Cloud) and its agent part to LangFuse,
   and its log lines to the first. Each is on only when its address is set. Text (prompts, answers,
   tool inputs and results, error messages) goes to an address only with its switch:
-  `MERIDIAN_OTEL_TEXT=1`, `MERIDIAN_LANGFUSE_TEXT=1`. Tradewind 0.21.0 sends them
+  `MERIDIAN_OTEL_TEXT=1`, `MERIDIAN_LANGFUSE_TEXT=1`. Tradewind 0.22.0 sends them
   (`setup_telemetry`). See `docs/RUNBOOK.md`, "Session history, traces
   and logs". Core 0.22.0; CLI 0.10.0.
+- Metrics (MERIDIAN-253): with the OTLP address set, `meridian serve` also sends how many requests,
+  runs, agent turns and tool calls there are, how long they take and which fail, and the load of the
+  processor and the memory, of the machine and of `serve`. `OTEL_METRICS_EXPORTER=none` switches
+  them off. See `docs/RUNBOOK.md`, "Metrics".
 - Principles, readers and "New decision" (MERIDIAN-239). A decision can apply to "Everything", and it
   names who reads it: design, code, or both. Research, documents and their reviews read the decisions
   for design; coding runs and the check of the code against the decisions read those for code; plans
