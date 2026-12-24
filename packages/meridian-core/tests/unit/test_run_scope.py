@@ -41,11 +41,14 @@ class Documents:
         self._error = error
         self.reads = 0
 
-    async def document_view(self, document_id: UUID) -> Any:
+    async def document(self, document_id: UUID) -> Any:
         self.reads += 1
         if self._error is not None:
             raise self._error
-        return SimpleNamespace(document=self._docs[document_id])
+        return self._docs[document_id]
+
+    async def document_view(self, document_id: UUID) -> Any:
+        raise AssertionError("the place of a run needs the row, not the view")
 
 
 def scope(documents: Documents, run_id: UUID | None = None, **given: Any) -> Any:
@@ -237,6 +240,14 @@ async def test_a_failed_read_of_the_documents_is_logged_and_the_run_goes_on(
     assert MARKER not in caplog.text
 
 
+async def test_the_place_of_a_run_loads_no_view(spans: SpanRecorder) -> None:
+    documents = Documents("prd", "frd", "tdd")
+    async with scope(documents):
+        pass
+    assert documents.reads == 3  # one query for each document of the chain
+    assert [s.name for s in spans.ended] == ["run: draft tdd"]
+
+
 async def test_with_no_sdk_the_run_works_and_reads_no_document() -> None:
     documents, run_id, store = Documents("prd"), uuid4(), FakeStore()
     async with scope(documents, run_id) as run:
@@ -294,7 +305,7 @@ async def test_a_cancelled_run_ends_its_span_with_no_error(
         await asyncio.Event().wait()
 
     if reading:
-        documents.document_view = forever  # type: ignore[method-assign]
+        documents.document = forever  # type: ignore[method-assign]
 
     async def work() -> None:
         async with scope(documents):

@@ -1373,9 +1373,7 @@ class DevelopmentService:
     async def _link(self, run: DevRunRow) -> str:
         """The Plans page of the run's project: the root document above its TDD."""
         project = run.tdd_id
-        while (
-            parent := (await self._documents.document_view(project)).document.parent_id
-        ) is not None:
+        while (parent := (await self._documents.document(project)).parent_id) is not None:
             project = parent
         return f"{self._origin}/projects/{project}/plans"
 

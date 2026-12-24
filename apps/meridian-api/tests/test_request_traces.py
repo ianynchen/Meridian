@@ -51,8 +51,9 @@ async def test_a_request_continues_the_trace_of_the_portal(
 
     assert (await client.get(f"/documents/{doc_id}", headers=TRACEPARENT)).status_code == 200
 
-    [span] = recorded.spans()
-    assert span.name == "GET /documents/{document_id}"
+    span = recorded.one("GET /documents/{document_id}")
+    load = recorded.one("load document: prd")  # the request loads the document: a child span
+    assert load.parent is not None and load.parent.span_id == span.context.span_id
     assert format(span.context.trace_id, "032x") == TRACE_ID
     assert span.parent is not None and format(span.parent.span_id, "016x") == PARENT_ID
 

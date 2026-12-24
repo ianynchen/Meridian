@@ -14,7 +14,7 @@ from opentelemetry import baggage, context
 
 from meridian.application.assistants.agent_span import AgentSpan, harmless, mark_current_span
 from meridian.application.assistants.run_metrics import run_ended
-from meridian.application.authoring.reads import DocumentView
+from meridian.application.ports import DocumentRow
 
 __all__ = [
     "Projects",
@@ -103,7 +103,7 @@ class RunSpan:
 class Projects(Protocol):
     """The documents, to find the project of a run."""
 
-    async def document_view(self, document_id: UUID) -> DocumentView: ...
+    async def document(self, document_id: UUID) -> DocumentRow: ...
 
 
 async def _place(
@@ -114,12 +114,12 @@ async def _place(
     It gives the entries that each span below the run gets too: the final name and the PRD."""
     found = {_TRACE_NAME: name}
     try:
-        document = (await documents.document_view(document_id)).document
+        document = await documents.document(document_id)
         if kind == "document":
             found[_TRACE_NAME] = f"{name} {document.doc_type}"
             span.rename(found[_TRACE_NAME])
         while document.parent_id is not None:
-            document = (await documents.document_view(document.parent_id)).document
+            document = await documents.document(document.parent_id)
         if document.doc_type == "prd":
             found[_PROJECT] = str(document.id)
     except Exception as error:  # noqa: BLE001 - the run goes on without them

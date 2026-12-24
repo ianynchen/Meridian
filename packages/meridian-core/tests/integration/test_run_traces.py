@@ -187,6 +187,47 @@ async def test_a_review_with_its_side_sessions_and_then_a_consistency_pass(
     ] * 2
 
 
+async def test_a_run_shows_each_document_that_it_loads(
+    service: AuthoringService, meridian_store: MeridianStore, spans: SpanRecorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The package that makes database spans is not a dependency of core: a read of the store
+    opens the span `query` here, to show whose child a query is."""
+    doc_id = await low(service, meridian_store)
+    for name in ("get_document", "get_revision", "latest_revision"):
+        monkeypatch.setattr(meridian_store, name, queried(getattr(meridian_store, name)))
+    chains = RunCoordinator(
+        DraftRunner(
+            service, load_declaration(), recorded(FakeEngine([built(), reviewed()]), meridian_store)
+        )
+    )
+    await service.request_review(doc_id, operator())
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
+    loads = [s for s in spans.ended if s.name.startswith("load document: ")]
+    types = {s.name.removeprefix("load document: ") for s in loads}
+    assert {"low-level-tdd", "tdd", "frd", "prd"} <= types
+    under = {s.context.span_id: s for s in loads}
+    for load in loads:
+        own = set(load.attributes or {}) - set(ENTRIES)  # the run's entries come on each span
+        assert own == {"meridian.document.id", "meridian.document.type"}
+        assert load.parent is None or load.parent.span_id not in under
+    asked = {q.parent.span_id for q in spans.ended if q.name == "query" and q.parent}
+    assert {l.name for l in loads if l.context.span_id in asked} >= {
+        f"load document: {t}" for t in types
+    }
+    assert {s.name for s in spans.ended if s.parent and s.parent.span_id in under} == {"query"}
+    assert MARKER not in spans.text()
+
+
+def queried(read: Any) -> Any:
+    async def traced(*given: Any) -> Any:
+        with trace.get_tracer("db").start_as_current_span("query"):
+            return await read(*given)
+
+    return traced
+
+
 async def test_a_review_a_fix_and_the_next_review_are_three_runs(
     service: AuthoringService, meridian_store: MeridianStore, one_design: Design,
     spans: SpanRecorder,

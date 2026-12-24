@@ -514,10 +514,10 @@ class CodingRun:
             raise LookupError(f"The plan revision has no work order {run.work_order}")
         ancestors = await self._documents.ancestors(run.plan_id)
         titles: dict[str, str] = {}
-        doc = (await self._documents.document_view(run.plan_id)).document
+        doc = await self._documents.document(run.plan_id)
         for doc_type in ancestors:  # parent first
             assert doc.parent_id is not None
-            doc = (await self._documents.document_view(doc.parent_id)).document
+            doc = await self._documents.document(doc.parent_id)
             titles[doc_type] = doc.title
         in_force = await self._in_force() if decisions else None
         with session_prompts() as files:

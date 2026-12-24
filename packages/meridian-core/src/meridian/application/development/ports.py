@@ -13,7 +13,13 @@ from binnacle_core import Actor
 from meridian.application.authoring import DocumentView
 from meridian.application.decisions.ports import NewDeferral
 from meridian.application.docmodel.queue import Tier
-from meridian.application.ports import Json, RatificationRow, ThreadMessageRow, ThreadRow
+from meridian.application.ports import (
+    DocumentRow,
+    Json,
+    RatificationRow,
+    ThreadMessageRow,
+    ThreadRow,
+)
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import ReviewItem
 
@@ -179,6 +185,10 @@ class DevQueueRow:
 
 class DevelopmentDocuments(Protocol):
     """What the development stage needs of the documents. Only `raise_items` writes."""
+
+    async def document(self, document_id: UUID) -> DocumentRow:
+        """The document's row, to find the project of a run."""
+        ...
 
     async def document_view(self, document_id: UUID) -> DocumentView:
         """The document with its latest revision, live proposal and open threads."""
