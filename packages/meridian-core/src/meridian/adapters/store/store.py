@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -32,6 +33,7 @@ from meridian.application.development.ports import (
     RunState,
 )
 from meridian.application.ports import (
+    AgentSessionRow,
     ChildExists,
     DecisionProposalRow,
     DocumentInfo,
@@ -2926,6 +2928,34 @@ class MeridianStore:
             )
             return {r["decision_id"]: _decision_proposal(r) for r in await cur.fetchall()}
 
+    async def add_agent_session(self, row: AgentSessionRow) -> None:
+        async with self._tx() as conn:
+            await conn.execute(
+                self._q(
+                    f"INSERT INTO {{s}}.agent_session ({_SESSION_COLS})"
+                    f" VALUES ({', '.join(['%s'] * len(_SESSION_FIELDS))})"
+                ),
+                [
+                    Jsonb(getattr(row, f)) if f in ("prompts", "usage") else getattr(row, f)
+                    for f in _SESSION_FIELDS
+                ],
+            )
+
+    @cached_read
+    async def agent_sessions(self, run_id: UUID) -> list[AgentSessionRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_SESSION_COLS} FROM {{s}}.agent_session WHERE run_id = %s"
+                    " ORDER BY started_at, id"
+                ),
+                (run_id,),
+            )
+            return [AgentSessionRow(**r) for r in await cur.fetchall()]
+
+
+_SESSION_FIELDS = tuple(f.name for f in fields(AgentSessionRow))
+_SESSION_COLS = ", ".join(_SESSION_FIELDS)
 
 _TICKET_COLS = (
     "tdd_id, plan_id, work_order, target, dedupe_key, tracker_host, external_id, number, url,"

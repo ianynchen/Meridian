@@ -11,7 +11,8 @@ nothing is stored. A verb module: it uses `sessions` and nothing after it.
 import asyncio
 import json
 import logging
-from collections.abc import Coroutine, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from functools import partial
 from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
@@ -146,9 +147,9 @@ class _SystemReviewRuns:
             return 0, 0
         return len(review.dependencies), len(review.scenarios)
 
-    async def prepare(self, tdd_id: UUID) -> tuple[RunRow, Coroutine[object, object, RunRow]]:
+    async def prepare(self, tdd_id: UUID) -> tuple[RunRow, Callable[[], Awaitable[RunRow]]]:
         """Start the run on the integration plan, with what it read (`sources`), and return it
-        with its work, not yet scheduled. Raises `ValueError` (a cycle of the work orders'
+        with its work, not yet started. Raises `ValueError` (a cycle of the work orders'
         needs), `RunInProgress`."""
         plan = await self._service.integration_plan_of(tdd_id)
         assert plan is not None  # the start rule
@@ -187,7 +188,7 @@ class _SystemReviewRuns:
                 "scenarios": len(review.scenarios),
             },
         )
-        return run, self.run(run, tdd_id, review, names, labels, items)
+        return run, partial(self.run, run, tdd_id, review, names, labels, items)
 
     async def run(
         self,

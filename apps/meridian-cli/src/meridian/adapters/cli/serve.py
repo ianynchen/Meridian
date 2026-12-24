@@ -10,9 +10,12 @@ import asyncio
 import contextlib
 import logging
 import math
+import os
 import signal
 from collections.abc import Callable
 from contextlib import AsyncExitStack
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Protocol
 
@@ -22,16 +25,19 @@ from fastapi import FastAPI
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.cli.config import MeridianConfig
+from meridian.adapters.cli.logs import set_up_logs, take_over_library_logs
 from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
+from meridian.adapters.cli.telemetry import start_telemetry
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.integrations.ticket_systems import code_hosts, tracker_factory
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.coordinator import Close, RunCoordinator
-from meridian.application.assistants.engine import AgentEngine, EngineSettings
+from meridian.application.assistants.engine import ClosableEngine, EngineSettings
 from meridian.application.assistants.pin_propose import PinProposer
+from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -60,6 +66,7 @@ from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.placement.step import PlacementStep
+from meridian.application.ports import AgentSessionStore
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
@@ -74,30 +81,27 @@ SHUTDOWN_WAIT_SECONDS = 10.0
 
 def _embedder() -> SentenceTransformerEmbedder:
     # Slice 4 never embeds; a `load` argument skips the library check, so no extra is needed.
-    return SentenceTransformerEmbedder(load_model)
-
-
-class ClosableEngine(AgentEngine, Protocol):
-    async def aclose(self) -> None: ...
+    return SentenceTransformerEmbedder(partial(load_model, after_import=take_over_library_logs))
 
 
 #: Builds the engine from its settings; `TradewindEngine` by default (a test passes a fake).
 MakeEngine = Callable[[EngineSettings], ClosableEngine]
 
 
-def _engine(config: MeridianConfig, make_engine: MakeEngine) -> ClosableEngine:
-    """One engine from the settings of `config`; the runner and development each have one, with
-    the same limits."""
+def _engine(
+    config: MeridianConfig, make_engine: MakeEngine, store: AgentSessionStore
+) -> ClosableEngine:
+    """One engine from the settings of `config`, which writes the session history to `store`;
+    the runner and development each have one, with the same limits."""
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
-    return make_engine(
-        EngineSettings(
-            scratch_dir=config.scratch_dir,
-            profiles=config.profiles,
-            verbs=config.verbs,
-            delete_transcripts=config.delete_transcripts,
-            limits=config.limits,
-        )
+    settings = EngineSettings(
+        scratch_dir=config.scratch_dir,
+        profiles=config.profiles,
+        verbs=config.verbs,
+        delete_transcripts=config.delete_transcripts,
+        limits=config.limits,
     )
+    return RecordedEngine(make_engine(settings), settings, store)
 
 
 def build_runner(
@@ -105,6 +109,7 @@ def build_runner(
     service: AuthoringService,
     declaration: Declaration,
     sweep: DecisionSweep,
+    store: AgentSessionStore,
     make_engine: MakeEngine = TradewindEngine,
     systems: SystemsService | None = None,
     scopes: DocumentScopes | None = None,
@@ -115,7 +120,7 @@ def build_runner(
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
     runs on a TDD get the Systems list of `systems`."""
-    engine = _engine(config, make_engine)
+    engine = _engine(config, make_engine, store)
     if systems is not None:
         systems.set_proposer(CheckProposer(engine))
     if pin_pass is not None:
@@ -210,6 +215,7 @@ async def prepare(
         service,
         declaration,
         sweep,
+        store,
         make_engine,
         systems,
         scopes,
@@ -248,6 +254,7 @@ async def prepare(
                 service,
                 declaration,
                 sweep,
+                store,
                 make_engine,
                 systems,
                 scopes,
@@ -305,7 +312,7 @@ def _development(
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
     Only `serve` starts the service."""
-    current = _engine(config, make_engine)
+    current = _engine(config, make_engine, store)
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
     client = httpx.AsyncClient(timeout=30)  # the pull requests of every repo host
@@ -327,7 +334,7 @@ def _development(
 
     def use(new: MeridianConfig) -> None:
         nonlocal current
-        old, current = current, _engine(new, make_engine)
+        old, current = current, _engine(new, make_engine, store)
         open_engines.append(current)
         development.use_engine(current, new.development, new.limits)
         task = asyncio.create_task(retire(old))
@@ -393,7 +400,10 @@ def allowed_hosts(host: str) -> list[str]:
 
 
 def _uvicorn_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
-    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, workers=1, reload=False))
+    # log_config=None: its lines go to the handler of `set_up_logs`
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=host, port=port, workers=1, reload=False, log_config=None)
+    )
     # uvicorn would re-raise the captured signal after serve() returns, and asyncio.run
     # would then cancel the unwind below. Our own handlers (in `_serve`) replace it.
     server.capture_signals = contextlib.nullcontext  # type: ignore[method-assign,assignment]
@@ -409,6 +419,7 @@ async def _serve(
     binnacle_schema: str = "binnacle",
     server: _Stoppable | None = None,
     config_path: Path | None = None,
+    make_engine: MakeEngine = TradewindEngine,
 ) -> None:
     """Prepare, serve until SIGINT or SIGTERM, then run the whole unwind.
 
@@ -421,6 +432,7 @@ async def _serve(
             schema_name=schema_name,
             binnacle_schema=binnacle_schema,
             config_path=config_path,
+            make_engine=make_engine,
         )
         if server is None:
             server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
@@ -444,5 +456,13 @@ async def _serve(
 
 
 def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None = None) -> None:
-    logging.basicConfig(level=logging.INFO)
-    asyncio.run(_serve(config, host, port, config_path=config_path))
+    set_up_logs(os.environ)
+    telemetry = start_telemetry(os.environ)
+
+    def make_engine(engine: EngineSettings) -> ClosableEngine:
+        return TradewindEngine(replace(engine, trace_text=telemetry.text))
+
+    try:
+        asyncio.run(_serve(config, host, port, config_path=config_path, make_engine=make_engine))
+    finally:
+        telemetry.close()

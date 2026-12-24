@@ -11,7 +11,7 @@ import shutil
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 from uuid import UUID, uuid4
 
 from meridian.application.assistants.actions.table import limits_for
@@ -22,7 +22,9 @@ from meridian.application.assistants.prompts import (
     code_fresh_prompt,
     code_prompt,
     code_system,
+    session_prompts,
 )
+from meridian.application.assistants.run_scope import run_step
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.decisions.deferrals import Deferrals, deferral_line
 from meridian.application.decisions.for_run import RunDecisions, decision_line
@@ -120,6 +122,7 @@ class Brief:
     checks: list[str]
     files: dict[str, str]
     builds: dict[str, str] = field(default_factory=dict)  # built id -> its TDD section
+    prompts: Mapping[str, str] = field(default_factory=dict)  # the files read for `text`
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,15 @@ def repair_prompt(problems: Sequence[str]) -> str:
     )
 
 
+class FirstPrompt(NamedTuple):
+    """The first prompt of a session, with the prompt files that it gives to the agent."""
+
+    text: str
+    files: dict[str, str]
+
+
+#: Opens the session; a str is the new first prompt, for a session that has no history.
+type Opening = Callable[[], Awaitable[str | None]]
 type Check = Callable[[Mapping[str, object], CloneState], Awaitable[list[str]]]
 
 
@@ -176,8 +188,6 @@ class CodingRun:
         self._actor = f"agent:{self._profile}"
         self._state: RunState = state  # the state that `change_run` expects
         self._session: AgentSession | None = None
-        # opens the session; a str is the new first prompt, for a session that has no history
-        self._reopen: Callable[[], Awaitable[str | None]] = self._open_code
         self._shas: set[str] = set()  # the commits that have an event
         self._refused = 0  # the refusals of the session that have an event
         #: None when a session opened before this start, or the repo has no check command.
@@ -206,16 +216,22 @@ class CodingRun:
             if red is not None:
                 return Outcome("failed", red.reason, None, red_base=red)
             self.base_check = "passed"
-        proof, first = await self._files()
+        proof, in_brief, first = await self._files()
+
+        async def opening() -> None:  # the first prompt stands
+            await self._open_code(first.files, in_brief)
+
         self._shas = {e.sha for e in events if e.kind == "commit" and e.sha}
-        reason = await self._guarded(first, lambda r, st: self._problems(r, st, proof))
+        reason = await self._guarded(
+            first.text, opening, lambda r, st: self._problems(r, st, proof)
+        )
         if reason is not None:
             return self._failed(reason)
         assert self.report is not None
         gap = gap_of(self.report) if self.report.get("status") == "design_gap" else None
         return Outcome("stopped" if gap else "coded", None, self.report, gap)
 
-    async def _guarded(self, first: str, check: Check) -> str | None:
+    async def _guarded(self, first: str, opening: Opening, check: Check) -> str | None:
         """The turns of the session under the limits of the verb `code`: None when the agent
         gave a report that `check` accepts (it is `self.report`), else the reason. Raises on an
         error that is not the agent's; the session is closed in each case."""
@@ -224,7 +240,7 @@ class CodingRun:
         cap = asyncio.timeout(limits.time_cap_seconds)
         try:
             async with cap:
-                return await self._turns(first, limits, check)
+                return await self._turns(first, opening, limits, check)
         except RunGone:
             raise  # the run is not this session's now: no write
         except Exception as error:
@@ -238,10 +254,12 @@ class CodingRun:
                 self._session = None  # a next round opens its own
             logger.info("coding run %s: usage %s", self._run.id, self.usage)
 
-    async def _turns(self, first: str, limits: Limits, check: Check) -> str | None:
+    async def _turns(
+        self, first: str, opening: Opening, limits: Limits, check: Check
+    ) -> str | None:
         prompt, reason = first, "The session gave no report."
         for _ in attempt_numbers(limits.max_attempts):
-            if self._session is None and (fresh := await self._reopen()) is not None:
+            if self._session is None and (fresh := await opening()) is not None:
                 first = prompt = fresh
             session = self._session
             assert session is not None
@@ -277,18 +295,26 @@ class CodingRun:
     def _failed(self, reason: str) -> Outcome:
         return Outcome("failed", clean(reason, self._hide), self.report)
 
-    async def _open_code(self) -> None:  # the first prompt stands
+    async def _open_code(self, files: Mapping[str, str], in_brief: Mapping[str, str]) -> None:
+        """`in_brief`: the prompt files in `brief.md`, kept in the event for a later session."""
         run = self._run
         session_id = str(uuid4())
-        detail = {"session": session_id, "tier": run.tier_now, "profile": self._profile}
+        detail: dict[str, object] = {
+            "session": session_id, "tier": run.tier_now, "profile": self._profile,
+            "brief_prompts": dict(in_brief),
+        }  # fmt: skip
         if self.base_check is not None:
             detail["base_check"] = self.base_check
         started = NewEvent("meridian", "started", sha=run.base_sha, detail=detail)
-        await self._open(session_id, SCHEMA, started, base_sha=run.base_sha, session_id=session_id)
+        await self._open(
+            session_id, SCHEMA, files, started, base_sha=run.base_sha, session_id=session_id
+        )
 
     async def _open(
-        self, sid: str, schema: dict[str, object], event: NewEvent, **fields: object
-    ) -> None:
+        self, sid: str, schema: dict[str, object], files: Mapping[str, str], event: NewEvent,
+        **fields: object,
+    ) -> None:  # fmt: skip
+        """`files`: the prompt files of the session's first prompt."""
         run, folder, ws = self._run, self._folder, self._job.workspaces
         if not await self._store.change_run(run.id, self._state, self._state, event, **fields):
             raise RunGone
@@ -303,13 +329,14 @@ class CodingRun:
             base_branch=run.base_ref,
             local_binding=await ws.uses_gradle(run),
         )
-        self._session = await self._job.engine.open_session(
-            session_id=sid,
-            system_prompt=code_system(),
-            output_schema=schema,
-            verb=VERB,
-            workspace=workspace,
-        )
+        with session_prompts(files):  # `repair_prompt` is no file: nothing comes later
+            self._session = await self._job.engine.open_session(
+                session_id=sid,
+                system_prompt=code_system(),
+                output_schema=schema,
+                verb=VERB,
+                workspace=workspace,
+            )
         self._refused = 0
 
     async def fix(
@@ -342,14 +369,23 @@ class CodingRun:
         }  # fmt: skip
         sid = run.session_id
         cap = max(CAP, round)  # an asked round past the cap is its own limit
-        fresh = code_fresh_prompt(
-            round, round, cap, str(folder.brief), str(folder.report), base or run.base_sha or "",
-            text, exceptions,
-        )  # fmt: skip
-        prompt = fresh
+        first_base = base or run.base_sha or ""
+
+        async def fresh() -> FirstPrompt:
+            """The first prompt of a session with no history: it tells the agent to read the brief."""
+            in_brief = _brief_prompts(await self._store.dev_events(run.id))
+            with session_prompts(in_brief) as files:
+                fresh_text = code_fresh_prompt(
+                    round, round, cap, str(folder.brief), str(folder.report), first_base, text,
+                    exceptions,
+                )  # fmt: skip
+            return FirstPrompt(fresh_text, files)
+
         if round <= RESUMED:
-            prompt = code_fix_prompt(round, cap, text, exceptions)
+            with session_prompts() as files:
+                prompt = FirstPrompt(code_fix_prompt(round, cap, text, exceptions), files)
         else:
+            prompt = await fresh()
             sid = str(uuid4())  # written with the session's `started` event
             old = run.tier_now
             new = max(next_tier(base_tier or run.tier_start), old, key=TIERS.index)
@@ -374,6 +410,7 @@ class CodingRun:
             nonlocal current, opened
             again, opened = opened, True
             new_sid = again or round > RESUMED
+            first = await fresh() if again else prompt
             if again:
                 current = str(uuid4())
                 self._run = replace(self._run, session_id=current)
@@ -385,11 +422,10 @@ class CodingRun:
             }
             event = NewEvent("meridian", "started", detail=detail)
             await self._open(
-                current, FIX_SCHEMA, event, **({"session_id": current} if new_sid else {})
-            )
-            return fresh if again else None
-
-        self._reopen = reopen
+                current, FIX_SCHEMA, first.files, event,
+                **({"session_id": current} if new_sid else {}),
+            )  # fmt: skip
+            return first.text if again else None
 
         async def check(answer: Mapping[str, object], state: CloneState) -> list[str]:
             shas = [c for c, _ in state.commits]
@@ -401,7 +437,8 @@ class CodingRun:
                 answer, scenarios, known, state, proof, found, clone, refused=refused
             )
 
-        reason = await self._guarded(prompt, check)
+        with run_step(f"fix {round}"):
+            reason = await self._guarded(prompt.text, reopen, check)
         if reason is not None or self.report is None:
             return FixOutcome({}, clean(reason or "The session gave no report.", self._hide))
         answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]] = {}
@@ -483,19 +520,20 @@ class CodingRun:
             doc = (await self._documents.document_view(doc.parent_id)).document
             titles[doc_type] = doc.title
         in_force = await self._in_force() if decisions else None
-        parts = brief_parts(
-            self._declaration, order, plan, ancestors,
-            base_branch=run.base_ref, check_command=repo.check_command,
-            answers=await self._answers(), open_findings=open_findings,
-            base_check=self.base_check
-            or _checked_before(await self._store.dev_events(run.id)),
-            decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
-        )  # fmt: skip
+        with session_prompts() as files:
+            parts = brief_parts(
+                self._declaration, order, plan, ancestors,
+                base_branch=run.base_ref, check_command=repo.check_command,
+                answers=await self._answers(), open_findings=open_findings,
+                base_check=self.base_check
+                or _checked_before(await self._store.dev_events(run.id)),
+                decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
+            )  # fmt: skip
         checks = [c for i in plan.structured.get("plan-summary", ()) for c in usable_checks(i)]
         return Brief(
             order, render_brief(order, parts), "\n\n".join(parts["Proof"]), checks,
             record(self._declaration, titles, ancestors),
-            built_sections(self._declaration, order, ancestors),
+            built_sections(self._declaration, order, ancestors), files,
         )  # fmt: skip
 
     async def _in_force(self) -> tuple[list[str], list[str]] | None:
@@ -508,20 +546,21 @@ class CodingRun:
         open_ = await job.deferrals.of_repo(run.repo_id, {d.decision_id for d in found})
         return [decision_line(d) for d in found], [deferral_line(d) for d in open_]
 
-    async def _files(self) -> tuple[list[str], str]:
+    async def _files(self) -> tuple[list[str], dict[str, str], FirstPrompt]:
         """`brief.md` (with the findings still open, on Start again after a review) and
         `record/` (again at each start) and an empty `report.md` (only when there is none); the
-        proof ids and the first prompt."""
+        proof ids, the prompt files in `brief.md` and the first prompt."""
         run, repo, folder = self._run, self._repo, self._folder
         left = [
             f for f in await self._store.findings(run.id) if f.state in ("open", "dispute_rejected")
         ]
         made = await self.read_brief(left)
         await asyncio.to_thread(_write, folder, made.text, made.files)
-        prompt = code_prompt(
-            repo.name, run.branch, run.base_ref, str(folder.brief), str(folder.report)
-        )
-        return refs(made.order, "proof"), prompt
+        with session_prompts(made.prompts) as files:
+            prompt = code_prompt(
+                repo.name, run.branch, run.base_ref, str(folder.brief), str(folder.report)
+            )
+        return refs(made.order, "proof"), dict(made.prompts), FirstPrompt(prompt, files)
 
     async def _answers(self) -> list[tuple[str, str]]:
         """The question and the owner's answer of each design gap of the run whose item is
@@ -562,6 +601,15 @@ def _checked_before(events: Sequence[DevEventRow]) -> Literal["passed", "skipped
         if e.kind == "started" and "base_check" in e.detail:
             return "skipped" if e.detail["base_check"] == "skipped" else "passed"
     return None
+
+
+def _brief_prompts(events: Sequence[DevEventRow]) -> dict[str, str]:
+    """The prompt files in the `brief.md` of the run's newest start; none for a run that started
+    before the event had them."""
+    for e in reversed(events):
+        if e.kind == "started" and isinstance(files := e.detail.get("brief_prompts"), Mapping):
+            return dict(files)
+    return {}
 
 
 def _clear(path: Path) -> None:

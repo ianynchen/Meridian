@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from meridian.application.assistants.engine import AgentEngine, AgentSession
 from meridian.application.assistants.prompts import (
+    open_session_prompts,
     pin_propose_prompt,
     pin_propose_system,
     ste_system,
@@ -90,6 +91,7 @@ class PinProposer:
     ) -> dict[UUID, tuple[ScopeProposal, NewDomain | None]]:
         """The proposal of each decision of `batch`. A bad answer gets one repair turn that
         names its problems. Raises when the second turn fails too, or at the time cap."""
+        open_session_prompts()
         first = pin_propose_prompt(
             [
                 {

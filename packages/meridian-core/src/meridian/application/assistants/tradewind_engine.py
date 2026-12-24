@@ -102,6 +102,7 @@ def build_config(settings: EngineSettings) -> TradewindConfig:
         profiles={name: _profile(p) for name, p in settings.profiles.items()},
         default_profile=settings.profile_for(None),
         permission_broker=DenyAll(),
+        trace_text=settings.trace_text,
     )
 
 
@@ -202,9 +203,15 @@ class _TradewindSession:
             reason = "no structured output"
         else:
             return EngineTurn(
-                ok=True, structured_output=result.structured_output, reason=None, usage=usage
+                ok=True,
+                structured_output=result.structured_output,
+                reason=None,
+                usage=usage,
+                cost_usd=result.cost_usd,
             )
-        return EngineTurn(ok=False, structured_output=None, reason=reason, usage=usage)
+        return EngineTurn(
+            ok=False, structured_output=None, reason=reason, usage=usage, cost_usd=result.cost_usd
+        )
 
     async def web_calls(self) -> list[str]:
         """The query or URL of each recorded web action, in history order: an allowed one as
@@ -312,7 +319,7 @@ class TradewindEngine:
         web_options = _web_options(web, self.capabilities(verb or "default")) if web else {}
         folder = self._settings.scratch_dir / session_id
         folder.mkdir(parents=True)
-        profile = profile or self._settings.profile_for(verb)
+        profile = self._settings.profile_of(verb, profile, None)
         broker = AllowOnly({t.name for t in tools}, limit) if tools else None
         if broker is None:
             options = SessionOptions(
@@ -365,7 +372,7 @@ class TradewindEngine:
             system_prompt=system_prompt,
             cwd=workspace.cwd,
             tier=TIER,
-            profile=workspace.profile,
+            profile=self._settings.profile_of(None, None, workspace),
             permission_broker=broker,
             builtin=BuiltinTools(
                 tools=BUILTIN,

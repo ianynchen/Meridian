@@ -18,6 +18,7 @@ from meridian.application.assistants.budget import ReadBudget, governed, size_fo
 from meridian.application.assistants.engine import AgentEngine, AgentSession
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
+    open_session_prompts,
     prompt_record,
     research_brief_part,
     research_skip_prompt,
@@ -133,6 +134,7 @@ class _ResearchChecks:
         no output or with verdicts that code refuses gets one more turn; after it the run
         fails with the reason. Does not raise."""
         usage: dict[str, object] = {"prompts": prompt_record()}
+        open_session_prompts()  # each file is for the one session of the run
         attempts = 0
         try:
             view = await self._service.document_view(run.document_id)

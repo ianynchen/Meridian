@@ -98,12 +98,12 @@ class PrFixLoop:
         """The pass that runs only the gate on a new head: no session, and not a round."""
         return self._round_no is None
 
-    async def drive(self) -> None:
-        """The round, back to `pr_open`. Raises `RunGone` when another serve changed the run
-        (no write); a cancel goes through."""
+    async def drive(self) -> bool:
+        """The round, back to `pr_open`; False when it failed. Raises `RunGone` when another
+        serve changed the run (no write); a cancel goes through."""
         try:
             await self._round()
-            return
+            return True
         except RunGone:
             raise
         except _Stop as stop:
@@ -116,6 +116,7 @@ class PrFixLoop:
             logger.exception("fix round %d of run %s stopped on an error", self._n, self._run.id)
             reason = f"The round stopped on an error: {first_line(error)}"
         await self._failed(reason)
+        return False
 
     async def _failed(self, reason: str) -> None:
         """The failure end: the merge aborted, the run back at the PR head; the round counts."""

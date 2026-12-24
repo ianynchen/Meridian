@@ -47,6 +47,20 @@ so the record starts now.
      run, on success or failure, lists each file used, retry and repair prompts included.
      Example: `{"ste.md": "a1b2c3d4e5f6", "design.md": "9f3c…", "repair.md": "77e0…"}`.
    - A change to the frontmatter only does not change the hash.
+4. **Each agent session records its own list** (MERIDIAN-247), in the column `prompts` of the
+   table `agent_session`. Coding runs and code reviews have their lists only there.
+   - An entry has the title (the file name without `.md`), the version and the hash. Example:
+     `{"title": "design", "version": 3, "hash": "9f3c0a1b2c3d"}`. The hash says which text was
+     used. The version is a label.
+   - The list has exactly the files whose text the session received. Each place that opens a
+     session starts a new list. A file that was read earlier for a part of the prompt is given to
+     the list by name. A prompt that was never sent is not in the list.
+   - **One row is one opening.** A fix round that opens a coding session again has a row of its
+     own, which lists only what that opening received. The earlier texts are in the rows with the
+     same `session_id`.
+   - `usage["prompts"]` of the run stays as it was: all files that the run read, so it can have
+     more files than the lists of its sessions.
+   - The SQL examples are in `docs/RUNBOOK.md`, "Session history, traces and logs".
 
 ## Not built now (the later design)
 

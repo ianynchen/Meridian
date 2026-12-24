@@ -19,6 +19,8 @@ class EngineTurn:
     #: The turn failed in a way that ends its session, such as an API refusal ("Start a new
     #: session to continue"); the next attempt needs a new session.
     session_lost: bool = False
+    #: The cost of this turn alone; None when the backend reports none.
+    cost_usd: float | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,10 @@ class AgentEngine(Protocol):
     def capabilities(self, verb: str) -> "EngineCapabilities": ...
 
 
+class ClosableEngine(AgentEngine, Protocol):
+    async def aclose(self) -> None: ...
+
+
 DEFAULT_PROFILE = "default"
 
 
@@ -142,6 +148,12 @@ class EngineSettings:
     delete_transcripts: bool = False
     #: Per verb ("default" for none); a verb not listed has its shipped limits.
     limits: Mapping[str, Limits] = field(default_factory=dict)
+    #: The trace has the prompts, the answers and the tool texts.
+    trace_text: bool = False
 
     def profile_for(self, verb: str | None) -> str:
         return self.verbs.get(verb or "default", self.verbs["default"])
+
+    def profile_of(self, verb: str | None, profile: str | None, workspace: Workspace | None) -> str:
+        """The profile of a session, from what `open_session` gets."""
+        return workspace.profile if workspace else profile or self.profile_for(verb)
