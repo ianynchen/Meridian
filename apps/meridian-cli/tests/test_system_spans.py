@@ -373,3 +373,17 @@ async def test_the_refused_calls_have_one_metric_with_the_package_boundaries(loc
     assert {tuple(p.explicit_bounds) for p in named[0].data.data_points} == {
         tuple(HTTP_DURATION_HISTOGRAM_BUCKETS_NEW)
     }
+
+
+async def test_a_refused_call_through_a_proxy_is_counted_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{await free_port()}")
+    async with httpx.AsyncClient() as client:
+        trace_client(client)
+        with pytest.raises(httpx.TransportError) as refused:
+            await client.get("https://github.test/x")
+    [call] = measured()["http.client.request.duration"]
+    assert (call.count, attributes_of(call)["error.type"]) == (1, type(refused.value).__qualname__)
+    [span] = SPANS.get_finished_spans()
+    assert (span.attributes or {})["error.type"] == type(refused.value).__qualname__
