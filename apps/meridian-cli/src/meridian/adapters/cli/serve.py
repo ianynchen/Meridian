@@ -17,6 +17,7 @@ from contextlib import AsyncExitStack
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from types import ModuleType
 from typing import Protocol
 
 import httpx
@@ -77,6 +78,13 @@ logger = logging.getLogger(__name__)
 RESTART_REASON = "Meridian restarted"
 #: Seconds a shutdown waits for running drafts; the next start sweeps any left running.
 SHUTDOWN_WAIT_SECONDS = 10.0
+
+
+def _system_spans() -> ModuleType:
+    """The module of the instrumentation packages: loaded only when the system address is set."""
+    from meridian.adapters.cli import system_spans
+
+    return system_spans
 
 
 def _embedder() -> SentenceTransformerEmbedder:
@@ -160,16 +168,21 @@ async def prepare(
     binnacle_schema: str = "binnacle",
     config_path: Path | None = None,
     make_engine: MakeEngine = TradewindEngine,
+    system: bool = False,
 ) -> AppDeps:
     """Everything before the server: migrate, fail runs a restart interrupted, build deps.
 
     The store, the coordinator's runs and its engines are registered on `stack`, so closing
     the stack waits for running drafts and then closes the engines and the store.
-    `schema_name` and `binnacle_schema` are for tests.
+    `schema_name` and `binnacle_schema` are for tests. With `system`, the queries and the calls to
+    GitHub and Plane are on the trace and measured.
     """
     # First, so a bad path fails before any database write.
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
-    store = MeridianStore(config.dsn, schema_name)
+    spans = _system_spans() if system else None
+    store = MeridianStore(
+        config.dsn, schema_name, configure=spans.trace_connection if spans else None
+    )
     stack.push_async_callback(store.aclose)
     await store.apply_migrations()
     # yoyo needs its own connection, so only the migrate client takes a DSN (DEC-0004 rule 5).
@@ -205,7 +218,7 @@ async def prepare(
     catalog = ScopeCatalog(systems)
     awaiting = AwaitingDesign(DocumentReads(store), binnacle, store)
     queue = WorkQueueService(DocumentReads(store), store, declaration)
-    tickets = _tickets(config, store, service, queue, systems, stack)
+    tickets = _tickets(config, store, service, queue, systems, stack, spans)
     decisions = RunDecisions(DocumentReads(store), scopes, awaiting, systems, sweep)
     links = DecisionLinks(binnacle)
     unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
@@ -244,7 +257,7 @@ async def prepare(
     promoted = PromotedDecisions(binnacle, catalog)
     development, use_development = _development(
         config, store, service, tickets, declaration, make_engine, stack, decisions,
-        links, deferrals, promoted,
+        links, deferrals, promoted, spans,
     )  # fmt: skip
 
     async def apply(new: MeridianConfig) -> None:
@@ -308,6 +321,7 @@ def _development(
     links: DecisionLinks,
     deferrals: Deferrals,
     promoted: PromotedDecisions,
+    spans: ModuleType | None,
 ) -> tuple[DevelopmentService, Callable[[MeridianConfig], None]]:
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
@@ -316,6 +330,8 @@ def _development(
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
     client = httpx.AsyncClient(timeout=30)  # the pull requests of every repo host
+    if spans:
+        spans.trace_client(client)
     stack.push_async_callback(client.aclose)  # LIFO: after the runs end
     development = DevelopmentService(
         store, service, tickets, declaration, current, config.development,
@@ -359,11 +375,14 @@ def _tickets(
     queue: WorkQueueService,
     systems: SystemsService,
     stack: AsyncExitStack,
+    spans: ModuleType | None,
 ) -> TicketService:
     """The ticket service, its trackers on one HTTP client. The trackers and their tokens are
     those of the start: a settings save parses without running `token_command`."""
     trackers = config.trackers
     client = httpx.AsyncClient(timeout=30)  # httpx's 5 s default fails a slow create: a failed row
+    if spans:
+        spans.trace_client(client)
     stack.push_async_callback(client.aclose)  # LIFO: after the runs end, before the store
 
     tickets = TicketService(
@@ -420,6 +439,7 @@ async def _serve(
     server: _Stoppable | None = None,
     config_path: Path | None = None,
     make_engine: MakeEngine = TradewindEngine,
+    system: bool = False,
 ) -> None:
     """Prepare, serve until SIGINT or SIGTERM, then run the whole unwind.
 
@@ -433,6 +453,7 @@ async def _serve(
             binnacle_schema=binnacle_schema,
             config_path=config_path,
             make_engine=make_engine,
+            system=system,
         )
         if server is None:
             server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
@@ -457,12 +478,17 @@ async def _serve(
 
 def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None = None) -> None:
     set_up_logs(os.environ)
+    system = bool(os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"))  # the setup removes it
     telemetry = start_telemetry(os.environ)
 
     def make_engine(engine: EngineSettings) -> ClosableEngine:
         return TradewindEngine(replace(engine, trace_text=telemetry.text))
 
     try:
-        asyncio.run(_serve(config, host, port, config_path=config_path, make_engine=make_engine))
+        asyncio.run(
+            _serve(
+                config, host, port, config_path=config_path, make_engine=make_engine, system=system
+            )
+        )
     finally:
         telemetry.close()

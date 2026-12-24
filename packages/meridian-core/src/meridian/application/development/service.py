@@ -25,6 +25,7 @@ from typing import Any
 from uuid import UUID
 
 from binnacle_core import Actor
+from opentelemetry import trace
 
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
@@ -966,7 +967,12 @@ class DevelopmentService:
         """One poll: for each started queue, a run whose work order left the plan stops; then
         each PR is watched; then, for each queue that is not paused, the lowest wave that is not
         complete starts when it can (so a merge starts the next wave in the same poll); then the
-        free slots are filled. A failure of one TDD or one PR stops no other."""
+        free slots are filled. A failure of one TDD or one PR stops no other. The queries and calls
+        of one poll are one trace."""
+        with trace.get_tracer(__name__).start_as_current_span("development poll"):
+            await self._poll_queues()
+
+    async def _poll_queues(self) -> None:
         try:
             queues = await self._store.started_queues()
         except Exception:
