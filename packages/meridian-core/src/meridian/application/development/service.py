@@ -27,6 +27,7 @@ from binnacle_core import Actor
 
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
+from meridian.application.assistants.run_scope import run_scope
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.links import DecisionLinks
@@ -1263,17 +1264,28 @@ class DevelopmentService:
         `pr_brief` through their step on the open PR, `coding` through the coding session. Each
         end frees the slot."""
         try:
-            if run.state == "fixing" and run.pr_number is not None:
-                await self._fix(run, job)
-            elif run.state == "review":
-                if (end := await self._review(run, job)) is not None:
-                    await _whole(self._close(run, job, end))
-            elif run.state in ("pr_review", "pr_decisions", "pr_brief"):
-                await self._pr_step(run, job)
-            elif (outcome := await self._code(run, job)) is not None:
-                await _whole(self._settle(run, job, outcome))
+            async with run_scope(
+                self._documents, "development", run.id, run.tdd_id,
+                f"run: {run.state} {run.work_order}", {"meridian.work_order": run.work_order},
+            ) as span:  # fmt: skip
+                if (state := await self._pass(run, job)) is not None:
+                    span.ended(state)
         finally:
-            self._fill_soon()
+            self._fill_soon()  # outside the scope: the next run is not a part of this one
+
+    async def _pass(self, run: DevRunRow, job: Job) -> RunState | None:
+        """The state that the pass gave the run; None when the pass has no outcome of its own."""
+        if run.state == "fixing" and run.pr_number is not None:
+            await self._fix(run, job)
+        elif run.state == "review":
+            if (end := await self._review(run, job)) is not None:
+                await _whole(self._close(run, job, end))
+                return end.state
+        elif run.state in ("pr_review", "pr_decisions", "pr_brief"):
+            await self._pr_step(run, job)
+        elif (outcome := await self._code(run, job)) is not None:
+            return await _whole(self._settle(run, job, outcome))
+        return None
 
     async def _review(self, run: DevRunRow, job: Job) -> LoopOutcome | None:
         """The outcome to write; None when another serve changed the run."""
@@ -1383,9 +1395,10 @@ class DevelopmentService:
             report = None if coding is None else coding.report
             return Outcome("failed", f"The run stopped on an error: {line}", report)
 
-    async def _settle(self, run: DevRunRow, job: Job, outcome: Outcome) -> None:
+    async def _settle(self, run: DevRunRow, job: Job, outcome: Outcome) -> RunState:
         """The outcome's one state change and its event; a design gap is raised first. The
-        write is tried again at each poll time until it lands or Meridian stops."""
+        write is tried again at each poll time until it lands or Meridian stops. Returns the
+        state."""
         hide = hide_of(job.workspaces.folder(run.id))
         fields: dict[str, object] = {"report": outcome.report, "ended_at": _now()}
         state: RunState = outcome.state
@@ -1410,6 +1423,7 @@ class DevelopmentService:
             event = NewEvent("meridian", "failed", detail=detail)
             fields["error"] = outcome.reason
         await self._write(run, "coding", state, event, fields)
+        return state
 
     async def _write(
         self, run: DevRunRow, expect: RunState, state: RunState, event: NewEvent,

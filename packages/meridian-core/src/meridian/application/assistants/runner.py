@@ -30,7 +30,7 @@ from collections.abc import (
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Concatenate, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -82,6 +82,7 @@ from meridian.application.assistants.review import (
     _ReviewRuns,
 )
 from meridian.application.assistants.revise import _ReviseRuns
+from meridian.application.assistants.run_scope import run_scope
 from meridian.application.assistants.sessions import (
     _built,
     _has_describe_section,
@@ -330,15 +331,17 @@ class DraftRunner:
             service, declaration, self._sessions, settings, decisions
         )
         # The work of each verb, under the names that the API, the tests and the evals call.
-        self.run_review = self._review_runs.run_review
-        self.run_revise = self._revise_runs.run_revise
-        self.run_consistency = self._consistency_runs.run_consistency
-        self.run_prd_draft = self._short_runs.run_prd_draft
-        self.run_extract = self._short_runs.run_extract
-        self.run_decisions = self._short_runs.run_decisions
-        self.run_lookup = self._short_runs.run_lookup
-        self.run_research = self._research_runs.run_research
-        self.run_research_check = self._research_checks.run_research_check
+        self.run_review = self._traced(self._review_runs.run_review)
+        self.run_revise = self._traced(self._revise_runs.run_revise)
+        self.run_consistency = self._traced(self._consistency_runs.run_consistency)
+        self.run_prd_draft = self._traced(self._short_runs.run_prd_draft)
+        self.run_extract = self._traced(self._short_runs.run_extract)
+        self.run_decisions = self._traced(self._short_runs.run_decisions)
+        self.run_lookup = self._traced(self._short_runs.run_lookup)
+        self.run_research = self._traced(self._research_runs.run_research)
+        self.run_research_check = self._traced(self._research_checks.run_research_check)
+        self.run_builder = self._traced(self._builder_work)
+        self.run_executor = self._traced(self._executor_work)
         self._tasks: set[asyncio.Task[RunRow]] = set()
 
     @property
@@ -821,7 +824,7 @@ class DraftRunner:
         if reason := await self.system_review_refusal(tdd_id):
             raise ValueError(reason)
         run, work = await self._system_review_runs.prepare(tdd_id)
-        self._schedule(work)
+        self._schedule(self._in_scope(run, work))
         return run
 
     async def _start_revise(
@@ -1085,7 +1088,7 @@ class DraftRunner:
             return PreparedReview(run, "review-fix", sources)
         return PreparedReview(run, "review", sources, built)
 
-    async def run_executor(self, run: RunRow) -> RunRow:
+    async def _executor_work(self, run: RunRow) -> RunRow:
         """Do the work of builder run `run` on a plan: the executor pass (plan §5.3), one
         session for each work order (`_Passes.executor_pass_on`). Its questions are stored
         in `usage["builder"]`, as a builder run's, with the work orders whose session
@@ -1258,7 +1261,7 @@ class DraftRunner:
         self._schedule(self.run_lookup(run, row, fact, scope, mode))
         return run
 
-    async def run_builder(self, run: RunRow, sources: _Sources | None) -> RunRow:
+    async def _builder_work(self, run: RunRow, sources: _Sources | None) -> RunRow:
         """Do the work of builder run `run` (design-review-loop §5), as `run_extract` does. A
         fresh planner session: attempt 1 sends the low-level TDD with its block markers and its
         ancestors under the size rule (`_Sessions.fit_first`, with no item threads), and the read
@@ -1311,6 +1314,28 @@ class DraftRunner:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         task.add_done_callback(_log_escaped)
+
+    async def _in_scope[R: RunRow | list[Stale] | None](
+        self, run: RunRow, work: Callable[[], Awaitable[R]]
+    ) -> R:
+        """The `work` of `run`, in its scope and its trace."""
+        async with run_scope(
+            self._service, "document", run.id, run.document_id, f"run: {run.verb}"
+        ) as span:
+            done = await work()
+            if isinstance(done, RunRow):
+                span.ended(done.state)
+            else:  # a consistency run gives its stale blocks, None when it failed
+                span.ended("failed" if done is None else "succeeded")
+            return done
+
+    def _traced[**P, R: RunRow | list[Stale] | None](
+        self, work: Callable[Concatenate[RunRow, P], Awaitable[R]]
+    ) -> Callable[Concatenate[RunRow, P], Coroutine[object, object, R]]:
+        async def traced(run: RunRow, /, *args: P.args, **kwargs: P.kwargs) -> R:
+            return await self._in_scope(run, lambda: work(run, *args, **kwargs))
+
+        return traced
 
     async def wait_idle(self) -> None:
         """Wait until every run this instance started has ended (tests, shutdown)."""

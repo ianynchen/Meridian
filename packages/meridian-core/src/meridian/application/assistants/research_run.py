@@ -54,6 +54,7 @@ from meridian.application.assistants.research import (
     check_join,
     join,
 )
+from meridian.application.assistants.run_scope import run_step
 from meridian.application.assistants.sessions import (
     _TEXT,
     _built,
@@ -282,7 +283,8 @@ class _ResearchRuns:
 
             async def one(subject: str) -> _Found:
                 try:
-                    return await prepared(subject)
+                    with run_step(f"subject: {subject}"):
+                        return await prepared(subject)
                 except Exception as exc:  # one subject does not fail the run
                     logger.exception("the research session of %s did not start", subject)
                     web = (
@@ -343,7 +345,8 @@ class _ResearchRuns:
             }
             claims = join({f.subject: f.claims for f in found}, replaced)
             asked = [{**q, "subject": f.subject} for f in found for q in f.open_questions]
-            claims, asked, joined = await self._join(claims, asked, tokens)
+            with run_step("join"):
+                claims, asked, joined = await self._join(claims, asked, tokens)
             usage |= tokens
             usage["research"]["join"] = joined  # type: ignore[index]
             await self._service.research.store_research(

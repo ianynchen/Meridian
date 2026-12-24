@@ -1,5 +1,5 @@
 """The agent engine that writes the session history (MERIDIAN-247): one row for each session
-that opens through it, written when the session closes."""
+that opens through it, written when the session closes, and its span."""
 
 import asyncio
 import logging
@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from meridian.application.assistants.agent_span import AgentSpan, fail_current_span, harmless
 from meridian.application.assistants.engine import (
     AgentProfile,
     AgentSession,
@@ -41,7 +42,7 @@ def _clean(value: Any) -> Any:
 
 
 class _RecordedSession:
-    """One session: it adds up the turns, and `close` writes the row."""
+    """One session: it adds up the turns, and `close` ends the span and writes the row."""
 
     def __init__(
         self,
@@ -55,7 +56,8 @@ class _RecordedSession:
         prompts: Mapping[str, str],
         started_at: datetime,
     ) -> None:
-        """`prompts` is the live list: the files of later turns come into it."""
+        """`prompts` is the live list: the files of later turns come into it. The session is open
+        now; its span starts at `started_at`, before the open."""
         self._inner = inner
         self._store = store
         self._session_id = session_id
@@ -70,6 +72,21 @@ class _RecordedSession:
         self._usage: dict[str, object] = {}
         self._cost: float | None = None
         self._written = False
+        self._span = AgentSpan(
+            "session",
+            {
+                "langfuse.observation.type": "agent",
+                "meridian.session.id": session_id,
+                "meridian.session.verb": verb,
+                "meridian.session.step": run.step if run else None,
+                "meridian.session.backend": profile.backend,
+                "meridian.session.model": profile.model,
+                "meridian.session.effort": profile.effort,
+            },
+            root=run is None,  # a request is no agent span: LangFuse would miss the parent
+            started_at=started_at,
+        )
+        self._trace_id = self._span.trace_id
 
     @property
     def tool_limit_reached(self) -> bool:
@@ -77,7 +94,8 @@ class _RecordedSession:
 
     async def turn(self, prompt: str) -> EngineTurn:
         try:
-            turn = await self._inner.turn(prompt)
+            with self._span.current():
+                turn = await self._inner.turn(prompt)
         except asyncio.CancelledError:
             self._outcome, self._reason = "stopped", None
             raise
@@ -107,7 +125,25 @@ class _RecordedSession:
         finally:
             if not self._written:
                 self._written = True
+                self._end_span()
                 await self._write_through()
+
+    def _end_span(self) -> None:
+        with harmless():
+            self._span.set(
+                {
+                    "meridian.session.outcome": self._outcome,
+                    "meridian.session.turns": self._turns,
+                    "meridian.session.cost_usd": self._cost,
+                    "meridian.session.prompts": [
+                        f"{p['title']} v{p['version']} {p['hash']}"
+                        for p in named_prompts(self._prompts)
+                    ],
+                }
+            )
+            if self._outcome == "failed":
+                self._span.fail()
+        self._span.end()
 
     async def _write_through(self) -> None:
         """The write ends before a cancel goes on, also when more than one comes."""
@@ -151,12 +187,13 @@ class _RecordedSession:
             cost_usd=self._cost,
             started_at=self._started_at,
             ended_at=datetime.now(UTC),
-            trace_id=None,
+            trace_id=self._trace_id,
         )
 
 
 class RecordedEngine:
-    """`inner`, with a row in `store` for each session. `settings` are those of `inner`."""
+    """`inner`, with a row in `store` and a span for each session. `settings` are those of
+    `inner`."""
 
     def __init__(
         self, inner: ClosableEngine, settings: EngineSettings, store: AgentSessionStore
@@ -178,16 +215,22 @@ class RecordedEngine:
         profile: str | None = None,
     ) -> AgentSession:
         started_at = datetime.now(UTC)
-        session = await self._inner.open_session(
-            session_id=session_id,
-            system_prompt=system_prompt,
-            output_schema=output_schema,
-            tools=tools,
-            verb=verb,
-            web=web,
-            workspace=workspace,
-            profile=profile,
-        )
+        run = current_run()
+        try:
+            session = await self._inner.open_session(
+                session_id=session_id,
+                system_prompt=system_prompt,
+                output_schema=output_schema,
+                tools=tools,
+                verb=verb,
+                web=web,
+                workspace=workspace,
+                profile=profile,
+            )
+        except Exception:
+            if run is not None:
+                fail_current_span()  # the span of the run: no session was made
+            raise
         prompts = current_session_prompts()
         if prompts is None:
             logger.warning("A session of verb %s opened with no list of its prompt files", verb)
@@ -197,7 +240,7 @@ class RecordedEngine:
             self._store,
             session_id=session_id,
             verb=verb,
-            run=current_run(),
+            run=run,
             profile=self._settings.profiles[used],
             prompts={} if prompts is None else prompts,
             started_at=started_at,

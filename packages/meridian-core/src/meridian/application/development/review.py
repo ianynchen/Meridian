@@ -202,13 +202,14 @@ class Reviewer:
 
     async def _ask(
         self,
+        step: str,
         system: Callable[[], str],
         prompt: Callable[[], str],
         schema: dict[str, object],
         runs: Runs | None,
     ) -> dict[str, object]:
         """`system` and `prompt` are read inside the session, so its list has their files."""
-        async with self._sessions.open(system, schema, runs) as session:
+        async with self._sessions.open(step, system, schema, runs) as session:
             return await session.ask(prompt())
 
     @property
@@ -218,6 +219,7 @@ class Reviewer:
     async def review(self, report: str, known: Sequence[FindingRow], package: str) -> Review:
         runs = self._runs()
         out = await self._ask(
+            "review",
             code_review_system,
             lambda: code_review_prompt(
                 self._sources,
@@ -241,6 +243,7 @@ class Reviewer:
     ) -> ReReview:
         runs = self._runs()
         out = await self._ask(
+            "re-review",
             code_review_system,
             lambda: re_review_prompt(
                 self._sources,
@@ -273,6 +276,7 @@ class Reviewer:
         """One lens of the pull request review."""
         runs = self._runs()
         out = await self._ask(
+            f"lens: {name}",
             pr_review_system,
             lambda: pr_review_prompt(
                 pr_lens(name), self._sources, self._brief, self._instructions, package, pr_text
@@ -288,6 +292,7 @@ class Reviewer:
     ) -> tuple[dict[str, VerifyEntry], list[list[str]]]:
         """The verifier's entries by finding id, then its groups of duplicate ids."""
         out = await self._ask(
+            "verify",
             verify_system,
             lambda: verify_prompt(
                 self._sources, self._brief, self._instructions, package, findings
@@ -312,6 +317,7 @@ class Reviewer:
     ) -> dict[str, object]:
         """The review brief of one pull request head, as the schema shapes it."""
         return await self._ask(
+            "brief",
             review_brief_system,
             lambda: review_brief_prompt(
                 work_order, self._sources, package, findings, gate, calls, tests
@@ -344,5 +350,5 @@ class Reviewer:
             )
 
         system = pr_review_system if lens else code_review_system
-        out = await self._ask(system, prompt, DISPUTE_SCHEMA, self._runs())
+        out = await self._ask("answer", system, prompt, DISPUTE_SCHEMA, self._runs())
         return out["decision"] == "accept", str(out["reason"])

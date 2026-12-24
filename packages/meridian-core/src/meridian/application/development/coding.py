@@ -24,6 +24,7 @@ from meridian.application.assistants.prompts import (
     code_system,
     session_prompts,
 )
+from meridian.application.assistants.run_scope import run_step
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.decisions.deferrals import Deferrals, deferral_line
 from meridian.application.decisions.for_run import RunDecisions, decision_line
@@ -436,7 +437,8 @@ class CodingRun:
                 answer, scenarios, known, state, proof, found, clone, refused=refused
             )
 
-        reason = await self._guarded(prompt.text, reopen, check)
+        with run_step(f"fix {round}"):
+            reason = await self._guarded(prompt.text, reopen, check)
         if reason is not None or self.report is None:
             return FixOutcome({}, clean(reason or "The session gave no report.", self._hide))
         answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]] = {}
