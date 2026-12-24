@@ -57,8 +57,9 @@ exemplar). A click on it in Grafana opens the trace, and the trace id leads to t
 
 - `run_scope` records each run when it ends: operation `invoke_workflow`, the name of the step (`describe`,
   `review`, `coding`; no work order id), the kind of run and its end state.
-- `error.type` is there only for a run that **failed**. A run that a person stopped, or that a restart of
-  Meridian interrupted, is not an error; its state shows it.
+- `error.type` is there only for a run that **failed**, or whose code raised an exception. A run that a
+  restart of Meridian cancels is not an error: it counts with no state, because the state `interrupted` is
+  written later, at the next start. `stopped` is a coding agent that found a gap in the design.
 
 **No id is ever an attribute of a metric.** Each different value makes a new series in Grafana, so run
 and document ids stay on the traces. The baggage does not go on metrics.
