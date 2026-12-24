@@ -135,7 +135,7 @@ Then a new minor version. The tag needs the owner's word.
 | `id` | The row. A coding session can be opened again for a fix round, so `session_id` is not unique. |
 | `session_id` | The id that Tradewind and the engine have. |
 | `run_kind`, `run_id` | `document` with an `agent_run`, `development` with a `dev_run`, or both NULL (a session outside a run, such as the pin proposals). No foreign key: two tables. |
-| `verb`, `step` | The verb of the session, and its part of the run: `lens:spec`, `verify`, `fix 2`. `step` is NULL when the verb says it all. |
+| `verb`, `step` | The verb of the session, and its part of the run: `lens: <name>`, `verify`, `fix 2`, `work order: <id>`. `step` is NULL when the verb says it all. |
 | `backend`, `model`, `effort` | Of the profile. |
 | `prompts` | A list of `{title, version, hash}`. |
 | `turns`, `outcome` | `answered`: the last turn gave an output. `failed`: it did not. `stopped`: the session was cancelled, for example by the time cap. |
@@ -183,7 +183,9 @@ them. That is a known gap of `prompt-versions.md`; MERIDIAN-241 decides it.
 ## Meridian: traces and logs
 
 **`Telemetry`**, a component of `meridian-cli`, sets up the OTEL SDK at the start of `serve` and
-closes it at the end. The rest of Meridian uses only the OTEL API. It has two exporters, each on only
+closes it at the end (`telemetry.py`). Its parts are files beside it: `telemetry_settings.py`,
+`trace_export.py`, `span_text.py`, `otlp.py` and `log_export.py`; `logs.py` has the log format. The
+rest of Meridian uses only the OTEL API. It has two exporters, each on only
 when its address is set. With neither there is no SDK, no thread and no network call.
 
 | | System traces (Grafana) | Agent traces (LangFuse) |

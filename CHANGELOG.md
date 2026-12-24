@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- Each log line of `meridian serve` has its run id and its trace id, and all lines go to stderr;
+  uvicorn's lines for each request were on stdout. `MERIDIAN_LOG_FORMAT=json` writes one JSON object
+  for each line (MERIDIAN-247). CLI 0.10.0.
 - The document page no longer has Promote or Decline for a decision; it lists the decisions
   and links to Decisions, "Waits on you".
 
@@ -35,6 +38,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- Session history, traces and logs (MERIDIAN-247). The table `agent_session` has one row for each
+  agent session of each run, coding and code review included: its prompt files with version and
+  hash, turns, outcome, tokens, cost and trace id. Migration 0054. `meridian serve` can send one trace
+  for each run to a server that accepts OTLP (such as Grafana Cloud) and its agent part to LangFuse,
+  and its log lines to the first. Each is on only when its address is set. Text (prompts, answers,
+  tool inputs and results, error messages) goes to an address only with its switch:
+  `MERIDIAN_OTEL_TEXT=1`, `MERIDIAN_LANGFUSE_TEXT=1`. See `docs/RUNBOOK.md`, "Session history, traces
+  and logs". Core 0.22.0; CLI 0.10.0.
 - Principles, readers and "New decision" (MERIDIAN-239). A decision can apply to "Everything", and it
   names who reads it: design, code, or both. Research, documents and their reviews read the decisions
   for design; coding runs and the check of the code against the decisions read those for code; plans

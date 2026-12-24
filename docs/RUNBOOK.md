@@ -2595,6 +2595,132 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 - Meridian must not run with `CLAUDE_CONFIG_DIR` set. The agent does not get the variable, so
   its transcripts land in the clone. This is not supported.
 
+## Session history, traces and logs
+
+Meridian saves one row for each agent session in the table `agent_session`. This needs no set-up.
+It can also send traces and log lines to servers of your choice (MERIDIAN-247).
+
+### The settings
+
+They are variables in the environment of `meridian serve`, not keys of `meridian.toml`. `serve`
+reads them at its start only: **each change needs a new start of `serve`**. Export them in the
+shell before `scripts/service.sh restart api`. A restart from a shell without them turns the
+traces off.
+
+| Variable | Meaning |
+| --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The address for all spans: Grafana Cloud, or any server that accepts OTLP over HTTP. `serve` adds `/v1/traces` and `/v1/logs` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | The headers for it, with its key: `name=value,name=value` |
+| `MERIDIAN_OTEL_TEXT=1` | This address gets the text too. Default: no |
+| `OTEL_LOGS_EXPORTER=otlp` | This address gets the log lines too. Default: no |
+| `LANGFUSE_BASE_URL` | The address of LangFuse, which gets the agent spans only: run, session, turn and tool |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | The two keys of the LangFuse project. Both are necessary with the address |
+| `MERIDIAN_LANGFUSE_TEXT=1` | LangFuse gets the text too. Default: no |
+| `MERIDIAN_LOG_FORMAT` | `text` (default) or `json` |
+
+**Warning: text and logs go to the servers of the address.** "Text" is the prompts, the answers,
+the inputs and results of the tools, and the messages and stack traces of errors. With a text
+switch on, prompts, documents and code go there. With the logs on, all log lines go there, also
+with the text switch off: they can hold check messages, web queries, the URLs of requests with
+their query, and stack traces. The span of a request has the query of its URL also with both off.
+With an address in the cloud, all this leaves your machine.
+
+At its start `serve` writes one line that says what goes where. It never has a key:
+
+```
+Telemetry: system traces to <address>/v1/traces (text: no, logs: no); agent traces to <address>/api/public/otel/v1/traces (text: no)
+Telemetry: off
+```
+
+After this line `serve` removes the `OTEL_EXPORTER_OTLP_*` and `LANGFUSE_*` variables from its
+environment, so the agents and their commands do not get the keys.
+
+With no address, the rows and the log lines are written as normal, and `trace_id` is NULL. With a
+wrong setting, `serve` starts without traces and writes one warning. When an address does not
+answer, the runs go on. The log then has, for example, `system traces: 7 spans were not sent
+(HTTP 401)`. The stop of `serve` waits 2 seconds at most for spans that are not sent yet.
+
+### Grafana Cloud and LangFuse
+
+1. **Grafana Cloud.** Sign in to the Grafana Cloud Portal and select your stack. On the tile
+   "OpenTelemetry" select **Configure**, and make a token. The page gives
+   `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`. Use the address of your own
+   stack; it is different for each region. `Basic ` and `Basic%20` in the header both work.
+   ([Grafana's page](https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/))
+2. **LangFuse.** Make an API key in the settings of your project. The address is that of your
+   region ([LangFuse's page](https://langfuse.com/integrations/native/opentelemetry)):
+
+   | Region | `LANGFUSE_BASE_URL` |
+   | --- | --- |
+   | EU | `https://cloud.langfuse.com` |
+   | US | `https://us.cloud.langfuse.com` |
+   | Japan | `https://jp.cloud.langfuse.com` |
+   | HIPAA | `https://hipaa.cloud.langfuse.com` |
+
+   For an own LangFuse, give its address. It must be v3.22.0 or later.
+3. Start `serve` again and read its `Telemetry:` line.
+
+Each address is optional. Both get the same trace id, so to go from one to the other, search for
+the trace id. The id is also in `agent_session.trace_id` and in the log lines. In LangFuse, the
+session is the PRD: it has the traces of all runs below that PRD.
+
+One trace is one run on a document, or one pass of a coding run (the coding, the review loop, a PR
+review, a fix of the PR). The passes of one coding run have the same `meridian.run.id`.
+
+### Everything in one place
+
+With your own servers, one address can get all: the traces with the text, and the logs.
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318   # your OTEL collector
+export MERIDIAN_OTEL_TEXT=1
+export OTEL_LOGS_EXPORTER=otlp
+```
+
+Leave the LangFuse variables empty. Traces and logs go to the same address. Tempo and Loki are two
+servers, so put an OTEL collector before them, which sends the traces to Tempo and the logs to
+Loki.
+
+### The log format
+
+`serve` writes its log lines to stderr, uvicorn's lines for each request too (they were on stdout
+before). `scripts/service.sh` puts both in `.run/api.log`. A line has the run id and the trace id,
+when there are any:
+
+```
+INFO:<logger>:<message> run=<run id> trace=<trace id>
+```
+
+With `MERIDIAN_LOG_FORMAT=json` each line is one JSON object: `time`, `level`, `logger`, `message`,
+`run_id`, `trace_id`, the extra fields of the line, and `error` and `stack` when there are any.
+
+### Questions to the session history
+
+One row is one opening of a session. A coding session that a fix round opens again has two rows
+with the same `session_id`.
+
+The sessions of a run (the id is in the log lines and in `agent_run` or `dev_run`):
+
+```sql
+SELECT verb, step, model, turns, outcome, cost_usd, prompts, trace_id
+FROM meridian.agent_session
+WHERE run_id = '<run id>'
+ORDER BY started_at;
+```
+
+The sessions that used version 3 of `design.md`:
+
+```sql
+SELECT run_kind, run_id, verb, step, outcome, cost_usd, started_at
+FROM meridian.agent_session
+WHERE prompts @> '[{"title": "design", "version": 3}]'
+ORDER BY started_at;
+```
+
+The version is a label that a person can forget to change. For the exact text use the hash:
+`'[{"title": "design", "hash": "<hash>"}]'`. `outcome` says that the agent answered, not that the
+answer was good.
+
 ## Document storage
 
 The authoring store is `meridian.adapters.store.MeridianStore`, one PostgreSQL schema
@@ -2705,13 +2831,16 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   agent and Opus for the reviewers: the first test has at least four sessions, the second four of
   Opus. Each test stops after 3600 seconds. Add `-s` to read each finding and its proof; the same
   text is in `proven-findings.json` in the test's temporary folder.
+- `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,
+  prompts, trace id) and sends its trace to both addresses with no text. The addresses are a local
+  server. The test stops after 2100 seconds.
 - `test_base_check_live.py` calls no model. It proves with the real `srt` that a red test on `main` stops
   a run before the coding, and that "Start again" opens the session after the repair. It needs `srt`.
 
 Run them only with the owner's approval, each time. They use the owner's Claude
 subscription, so they cost real usage. Each test stops after 300 seconds; only the
-describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the two
-design tests and the decisions test stop after 2100; the options test after 900, the
+describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the traces test, the
+two design tests and the decisions test stop after 2100; the options test after 900, the
 low-level design test after 2100 times the rounds (4 at most), and the two tests of the proven
 findings after 3600. The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
