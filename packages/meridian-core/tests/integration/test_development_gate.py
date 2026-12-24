@@ -141,6 +141,13 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     if gradle:
         commit(origin, {"gradlew": "x\n"})
     monkeypatch.setenv("TW_SECRET", "x")
+    telemetry = (
+        "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS", "MERIDIAN_OTEL_TEXT",
+        "OTEL_LOGS_EXPORTER", "LANGFUSE_BASE_URL", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
+        "MERIDIAN_LANGFUSE_TEXT",
+    )  # fmt: skip
+    for name in telemetry:
+        monkeypatch.setenv(name, "k3y")
     run = await start(ws, origin)
     folder = ws.folder(run.id)
     result = await gate(ws, run, "true")
@@ -161,6 +168,7 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     )
     shell = {"PWD", "SHLVL", "_", "OLDPWD", "__CF_USER_TEXT_ENCODING"}  # the fake's own sh
     assert "TW_SECRET" not in env
+    assert not env.keys() & set(telemetry)
     assert all(
         k in folder.env or any(fnmatchcase(k, p) for p in ENV_ALLOW) for k in env.keys() - shell
     )

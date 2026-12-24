@@ -18,6 +18,7 @@ import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping, Sequence
+from contextvars import Context
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -27,6 +28,7 @@ from binnacle_core import Actor
 
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
+from meridian.application.assistants.run_scope import run_scope
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.links import DecisionLinks
@@ -1233,8 +1235,9 @@ class DevelopmentService:
         await self._store.start_development(tdd_id, wave, new, event)
         logger.info("development of %s: wave %d started by %s", tdd_id, wave, actor)
 
-    def _spawn(self, step: Awaitable[None]) -> None:
-        task = asyncio.ensure_future(step)
+    def _spawn(self, step: Coroutine[Any, Any, None], context: Context | None = None) -> None:
+        """`context`: None gives the task that of the caller."""
+        task = asyncio.create_task(step, context=context)
         self._tasks.add(task)
         task.add_done_callback(self._ended)
 
@@ -1243,9 +1246,9 @@ class DevelopmentService:
         if not task.cancelled() and (error := task.exception()) is not None:
             logger.error("a development task failed", exc_info=error)
 
-    def _fill_soon(self) -> None:
+    def _fill_soon(self, context: Context | None = None) -> None:
         if not self._closed.is_set():
-            self._spawn(self._fill())
+            self._spawn(self._fill(), context)
 
     async def _fill(self) -> None:
         """Start a coded or waiting run in each free slot. The store's `take_waiting` keeps the
@@ -1263,17 +1266,31 @@ class DevelopmentService:
         `pr_brief` through their step on the open PR, `coding` through the coding session. Each
         end frees the slot."""
         try:
-            if run.state == "fixing" and run.pr_number is not None:
-                await self._fix(run, job)
-            elif run.state == "review":
-                if (end := await self._review(run, job)) is not None:
-                    await _whole(self._close(run, job, end))
-            elif run.state in ("pr_review", "pr_decisions", "pr_brief"):
-                await self._pr_step(run, job)
-            elif (outcome := await self._code(run, job)) is not None:
-                await _whole(self._settle(run, job, outcome))
+            async with run_scope(
+                self._documents, "development", run.id, run.tdd_id,
+                f"run: {run.state} {run.work_order}", {"meridian.work_order": run.work_order},
+                step=run.state,
+            ) as span:  # fmt: skip
+                if (state := await self._pass(run, job)) is not None:
+                    span.ended(state)
         finally:
-            self._fill_soon()
+            # outside the scope, and with no request: no press started the next run
+            self._fill_soon(Context())
+
+    async def _pass(self, run: DevRunRow, job: Job) -> RunState | None:
+        """The state that the pass gave the run; None when the pass has no outcome of its own.
+        A fix round or a step that failed is `failed`, also when the run is `pr_open` again."""
+        if run.state == "fixing" and run.pr_number is not None:
+            return None if await self._fix(run, job) else "failed"
+        elif run.state == "review":
+            if (end := await self._review(run, job)) is not None:
+                await _whole(self._close(run, job, end))
+                return end.state
+        elif run.state in ("pr_review", "pr_decisions", "pr_brief"):
+            return None if await self._pr_step(run, job) else "failed"
+        elif (outcome := await self._code(run, job)) is not None:
+            return await _whole(self._settle(run, job, outcome))
+        return None
 
     async def _review(self, run: DevRunRow, job: Job) -> LoopOutcome | None:
         """The outcome to write; None when another serve changed the run."""
@@ -1296,9 +1313,9 @@ class DevelopmentService:
             line = clean(first_line(error), hide_of(job.workspaces.folder(run.id)))
             return LoopOutcome("failed", f"The run stopped on an error: {line}", "review")
 
-    async def _fix(self, run: DevRunRow, job: Job) -> None:
+    async def _fix(self, run: DevRunRow, job: Job) -> bool:
         """One fix round after the PR; each of its ends, also a failure, puts the run back in
-        `pr_open`."""
+        `pr_open`. False when it failed."""
 
         async def repo() -> RepoRow:
             return _repo_of(await self._tickets.read(run.tdd_id), run)
@@ -1309,9 +1326,10 @@ class DevelopmentService:
         )
         self._fixes[run.id] = loop
         try:
-            await loop.drive()
+            return await loop.drive()
         except RunGone:
             logger.warning("fix run %s changed state: it ends here", run.id)
+            return True
         finally:
             del self._fixes[run.id]
 
@@ -1319,9 +1337,9 @@ class DevelopmentService:
         """Not read from the findings: a note that the owner adds meanwhile is for the next round."""
         return (loop := self._fixes.get(run.id)) is not None and loop.gate_only
 
-    async def _pr_step(self, run: DevRunRow, job: Job) -> None:
+    async def _pr_step(self, run: DevRunRow, job: Job) -> bool:
         """The step of the run's state on its open PR; each of its ends, also a failure, puts the
-        run back in `pr_open`."""
+        run back in `pr_open`. False when it failed."""
 
         async def repo() -> RepoRow:
             return _repo_of(await self._tickets.read(run.tdd_id), run)
@@ -1333,11 +1351,12 @@ class DevelopmentService:
         else:
             step = PrDecisions(*given) if run.state == "pr_decisions" else PrBrief(*given)
         try:
-            await step.drive()
+            return await step.drive()
         except RunGone:
             logger.warning(
                 "the %s of run %s: the run changed state: it ends here", step.LOG, run.id
             )
+            return True
 
     async def _link(self, run: DevRunRow) -> str:
         """The Plans page of the run's project: the root document above its TDD."""
@@ -1383,9 +1402,10 @@ class DevelopmentService:
             report = None if coding is None else coding.report
             return Outcome("failed", f"The run stopped on an error: {line}", report)
 
-    async def _settle(self, run: DevRunRow, job: Job, outcome: Outcome) -> None:
+    async def _settle(self, run: DevRunRow, job: Job, outcome: Outcome) -> RunState:
         """The outcome's one state change and its event; a design gap is raised first. The
-        write is tried again at each poll time until it lands or Meridian stops."""
+        write is tried again at each poll time until it lands or Meridian stops. Returns the
+        state."""
         hide = hide_of(job.workspaces.folder(run.id))
         fields: dict[str, object] = {"report": outcome.report, "ended_at": _now()}
         state: RunState = outcome.state
@@ -1410,6 +1430,7 @@ class DevelopmentService:
             event = NewEvent("meridian", "failed", detail=detail)
             fields["error"] = outcome.reason
         await self._write(run, "coding", state, event, fields)
+        return state
 
     async def _write(
         self, run: DevRunRow, expect: RunState, state: RunState, event: NewEvent,

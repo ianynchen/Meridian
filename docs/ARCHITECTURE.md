@@ -164,6 +164,7 @@ driver and no module. The **architectural test framework is import-linter**
 | one attestation site | only `meridian.application.identity` may construct `Actor` (enforced by a grep-based test; import-linter cannot express it) |
 | no private name across packages | no module imports a name with a leading underscore from another layer, or from another package of `meridian.application` or `meridian.adapters` (an AST test) |
 | no decision on the name of an action | no Python code outside `assistants/actions/` compares a run's `verb` or an `action` with the name of an action, or looks a value up by it; a question about a past run uses `RunRow.is_a` (an AST test, DEC-0028) |
+| Meridian uses the OTEL API; Tradewind sets up the SDK | no module of `meridian-core` or `meridian-api` imports `opentelemetry.sdk` or `opentelemetry.exporter`; they use `opentelemetry-api` only. `meridian-cli` imports neither the SDK nor `langfuse` itself: `start_telemetry` calls Tradewind's `setup_telemetry`, which loads them only when an address is set (an AST test). It also turns on the standard package that measures the machine (`opentelemetry-instrumentation-system-metrics`), only when metrics go out |
 | no question which ticket system is used | no Python code outside `adapters/integrations/ticket_systems.py` compares with a system's `kind`, looks a value up by it in a table of its own, tests a text for a system's name, or imports an adapter; no text literal of the portal is a `kind` or starts with a system's name (§5.5, an AST test and a text test) |
 
 A second architecture test asserts the **schema boundary** (DEC-0004 rule 1,
@@ -206,6 +207,21 @@ The first prompt of a review is the base prompt and then the parts of the table
 a `_ReviewPart`: it reads a `_ReviewContext` and gives its text, or None when this
 prompt does not have it. The size rule weighs all parts. A new part is one class
 and one entry in the table (MERIDIAN-214).
+
+### Session history, traces and logs
+
+Four components (MERIDIAN-247, MERIDIAN-253). The set-up is in `docs/RUNBOOK.md`, "Session history, traces and
+logs".
+
+| Component | Has |
+|---|---|
+| `RecordedEngine` (`assistants/recorded_engine.py`) | an `AgentEngine` around the real one. Each agent session opens through it. It makes the session span, adds up the turns and writes one row to `agent_session` when the session closes. A row that cannot be written is logged, and the run goes on |
+| `RunScope` (`assistants/run_scope.py`) | a context variable with the current run and its step. `run_scope` is set at one place for each kind of run (`DraftRunner`, `DevelopmentService`) and makes the run span; `run_step` sets the step. The session row, the spans and the log lines read the run there |
+| `run_ended` (`assistants/run_metrics.py`) | the metric of a run: `run_scope` calls it once at the end of each run, with the time, the step, the kind, the state and the error. No id is on it: each value would be a new series |
+| `Telemetry` (Tradewind, `setup_telemetry`) | the sending: traces to the OTLP address and to LangFuse, metrics and log lines to the OTLP address, and the text switch of each. `start_telemetry` (`adapters/cli/telemetry.py`) reads the switches of Meridian, makes it, says which text goes out, and turns on the metrics of the machine. `serve` calls it once, after the log set-up, and closes it last; the stop waits 2 s at most. `run_scope` puts the entries of the run in the OTEL baggage, and Tradewind copies them to each span |
+
+`logs.py` has the format of each log line, with its run id and trace id. Tradewind makes the turn
+and tool spans. With no address no SDK is loaded by our code, and each span call does nothing.
 
 ### The parts of `authoring`
 
@@ -491,6 +507,13 @@ local path.
   `domain_proposal_decision` joins a proposal to the Binnacle decisions that asked for it; no
   foreign key reaches Binnacle. `application/domains` owns the rules (see
   `docs/components/domains.md`); the domain itself lives in Binnacle's registry, not here.
+- Session history (migration `0054-agent-session`, MERIDIAN-242). `agent_session` has one row for each
+  opening of an agent session: `session_id` (not unique, a coding session opens again for a fix
+  round), `run_kind` (`document` or `development`) with `run_id` (no foreign key: two tables; both
+  NULL for a session outside a run), the verb and step, the profile (`backend`, `model`, `effort`),
+  the `prompts` (title, version, hash), `turns`, `outcome` (`answered`, `failed`, `stopped`),
+  `reason`, the summed `usage` and `cost_usd`, the times and the `trace_id`. The store has
+  `add_agent_session` and `agent_sessions(run_id)`.
 
 ---
 

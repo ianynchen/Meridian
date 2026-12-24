@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-cli"
-version = "0.9.14"
+version = "0.10.0"
 description = "The `meridian` command: the MVP surface (DEC-0008), an adapter over the application layer."
 requires-python = ">=3.13"
 dependencies = [
@@ -15,6 +15,9 @@ dependencies = [
   "uvicorn>=0.32",
   "psycopg[binary,pool]==3.3.5",
   "tomlkit>=0.13",
+  "opentelemetry-api>=1.46,<2",
+  "opentelemetry-instrumentation-system-metrics>=0.67b2,<1",
+  "tradewind[telemetry]",
 ]
 
 [project.scripts]
@@ -38,6 +41,11 @@ explicit_package_bases = true
 # install it, so mypy must not fail on its absence (narrow override for one
 # dependency, not a relaxation of strict mode).
 module = "sentence_transformers.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# tradewind ships no py.typed marker (the same narrow override as in meridian-core).
+module = "tradewind.*"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

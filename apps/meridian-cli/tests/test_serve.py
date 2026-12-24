@@ -4,9 +4,12 @@ import asyncio
 import dataclasses
 import os
 import signal
+import subprocess
 import sys
+from collections.abc import Iterator
 from contextlib import AsyncExitStack
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -16,6 +19,7 @@ import pytest
 
 from meridian.adapters.api import make_app
 from meridian.adapters.cli import EXIT_USAGE, build_parser, main
+from meridian.adapters.cli import serve as serve_module
 from meridian.adapters.cli.config import MeridianConfig, load_config
 from meridian.adapters.cli.serve import _serve, allowed_hosts, build_runner, prepare
 from meridian.adapters.integrations.github import GitHubTracker
@@ -26,6 +30,7 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.assistants.pin_propose import PinProposer
+from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.ports import NewRun
@@ -239,6 +244,12 @@ class RecordingEngine:
         self.closed += 1
 
 
+def _recorded(engine: object) -> object:
+    """The engine of `make_engine` inside the one that writes the session history."""
+    assert isinstance(engine, RecordedEngine) and isinstance(engine._store, MeridianStore)
+    return engine._inner
+
+
 def _config_text(dsn: str, tmp_path: Path) -> str:
     return f"""dsn = "{dsn}"
 operator = "human:tester"
@@ -309,6 +320,7 @@ async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
         )
         async with deps.coordinator.use() as runner:
             assert runner.research_skip == "rule"
+            assert _recorded(runner._engine) is made[2]
             assert deps.systems is not None  # the new runner keeps the Systems list
             assert runner._revise_runs._systems_text == deps.systems.systems_text
         assert len(made) == 4  # the runner's engine and development's, at the start and the save
@@ -350,7 +362,8 @@ async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
         )
         assert deps.systems is not None
         proposer = deps.systems._proposer
-        assert isinstance(proposer, CheckProposer) and proposer._engine is made[2]
+        assert isinstance(proposer, CheckProposer)
+        assert _recorded(proposer._engine) is made[2]
 
 
 async def test_a_settings_save_gives_the_pin_pass_a_proposer_on_the_new_engine(
@@ -362,7 +375,8 @@ async def test_a_settings_save_gives_the_pin_pass_a_proposer_on_the_new_engine(
         )
         assert deps.pin_pass is not None
         proposer = deps.pin_pass._propose
-        assert isinstance(proposer, PinProposer) and proposer._engine is made[2]
+        assert isinstance(proposer, PinProposer)
+        assert _recorded(proposer._engine) is made[2]
 
 
 GITHUB = IssuesTarget("github.com", "acme/api")
@@ -437,7 +451,10 @@ async def test_a_settings_save_gives_development_a_new_engine_and_the_new_settin
         )
         dev = deps.development
         assert dev is not None and dev._job is not None  # set up by the save
-        assert dev._job.engine is made[3] and dev._job.settings.work_dir == tmp_path / "work"
+        assert (
+            _recorded(dev._job.engine) is made[3]
+            and dev._job.settings.work_dir == tmp_path / "work"
+        )
         await dev.wait_idle()
         await asyncio.sleep(0.05)  # the old engine closes when no run goes
         # [runner, development] at the start, then the same pair again; the old pair closes
@@ -597,7 +614,7 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
         research_skip="rule",
     )
     runner, _ = build_runner(
-        config, MagicMock(), load_declaration(), MagicMock(), lambda _: MagicMock()
+        config, MagicMock(), load_declaration(), MagicMock(), MagicMock(), lambda _: MagicMock()
     )
     assert runner.settings == RunnerSettings(
         web_lookups=True,
@@ -616,3 +633,137 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
         getattr(RunnerSettings(), f.name) == getattr(runner.settings, f.name)
         for f in dataclasses.fields(RunnerSettings)
     )
+
+
+@pytest.fixture
+def no_telemetry_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """`serve` removes variables, so the whole environment is put back. The providers and the
+    propagator are global, so they stay out of the other tests of this process."""
+    monkeypatch.setattr("opentelemetry.metrics.set_meter_provider", lambda _provider: None)
+    monkeypatch.setattr("opentelemetry.trace.set_tracer_provider", lambda _provider: None)
+    monkeypatch.setattr("opentelemetry.propagate.set_global_textmap", lambda _propagator: None)
+    before = dict(os.environ)
+    for name in before:
+        if name.startswith(("OTEL_", "LANGFUSE_", "MERIDIAN_OTEL_", "MERIDIAN_LANGFUSE_")):
+            del os.environ[name]
+    yield
+    os.environ.clear()
+    os.environ.update(before)
+
+
+@pytest.mark.parametrize(
+    ("env", "given"),
+    [
+        ({}, ("meridian", False, False)),
+        ({"OTEL_SERVICE_NAME": ""}, ("meridian", False, False)),
+        ({"OTEL_SERVICE_NAME": "mine", "MERIDIAN_OTEL_TEXT": "1"}, ("mine", True, False)),
+        ({"MERIDIAN_LANGFUSE_TEXT": "1"}, ("meridian", False, True)),
+        ({"MERIDIAN_OTEL_TEXT": "", "MERIDIAN_LANGFUSE_TEXT": "0"}, ("meridian", False, False)),
+        (
+            {"MERIDIAN_OTEL_TEXT": "true", "MERIDIAN_LANGFUSE_TEXT": "yes"},
+            ("meridian", False, False),
+        ),
+    ],
+)
+@pytest.mark.parametrize("text", [False, True])
+def test_serve_has_telemetry_from_its_start_to_its_end(
+    no_telemetry_settings: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    env: dict[str, str],
+    given: tuple[str, bool, bool],
+    text: bool,
+) -> None:
+    calls: list[object] = []
+
+    def setup(*, service_name: str, otel_text: bool, langfuse_text: bool) -> SimpleNamespace:
+        calls.append((service_name, otel_text, langfuse_text))
+        return SimpleNamespace(text=text, close=lambda: calls.append("closed"))
+
+    async def run(*_args: object, make_engine: Any, **_options: object) -> None:
+        engine_settings = EngineSettings(tmp_path, {"default": AgentProfile("claude", "m")})
+        calls.append(make_engine(engine_settings))
+        raise RuntimeError("the server ended")
+
+    monkeypatch.setattr(serve_module, "set_up_logs", lambda _env: calls.append("logs"))
+    monkeypatch.setattr("meridian.adapters.cli.telemetry.setup_telemetry", setup)
+    monkeypatch.setattr(serve_module, "TradewindEngine", lambda settings: settings.trace_text)
+    monkeypatch.setattr(serve_module, "_serve", run)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(RuntimeError, match="the server ended"):
+        serve_module.serve(MagicMock(), "127.0.0.1", 0)
+    assert calls == ["logs", given, text, "closed"]
+
+
+@pytest.mark.parametrize(
+    ("wrong", "warnings"),
+    [
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", []),  # the SDK looks at the address when it sends
+        (
+            "LANGFUSE_SAMPLE_RATE",
+            ["telemetry: the setup failed (ValueError), the program runs without it"],
+        ),
+    ],
+)
+def test_serve_runs_with_a_wrong_telemetry_setting(
+    no_telemetry_settings: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    wrong: str,
+    warnings: list[str],
+) -> None:
+    ran = []
+
+    async def run(*_args: object, **_options: object) -> None:
+        ran.append(True)
+
+    monkeypatch.setattr(serve_module, "_serve", run)
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "k3y")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "k3y")
+    monkeypatch.setenv(wrong, "s3cret")
+    serve_module.serve(MagicMock(), "127.0.0.1", 0)
+    assert ran == [True]
+    assert [r.getMessage() for r in caplog.records if r.levelname == "WARNING"] == warnings
+    assert "s3cret" not in caplog.text and "k3y" not in caplog.text
+
+
+@pytest.mark.parametrize("base_url", ["http://127.0.0.1:9", "a wrong address"])
+def test_the_engine_of_a_document_session_gets_no_telemetry_variable(
+    no_telemetry_settings: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base_url: str
+) -> None:
+    engines: list[dict[str, str]] = []
+
+    def popen(*_args: object, env: dict[str, str], **_options: object) -> None:
+        engines.append(env)
+        raise OSError("no engine in a test")
+
+    async def run(*_args: object, make_engine: Any, **_options: object) -> None:
+        profiles = {"default": AgentProfile("codex", "m")}
+        engine = make_engine(EngineSettings(tmp_path / "scratch", profiles))
+        session = await engine.open_session(
+            session_id=str(uuid4()), system_prompt="s", output_schema={"type": "object"}
+        )
+        with monkeypatch.context() as patch:
+            patch.setattr(engine._tw._config.defaults.retry, "max_attempts", 0)  # else 14 s
+            patch.setattr(subprocess, "Popen", popen)
+            await session.turn("p")
+        await session.close()
+        await engine.aclose()
+
+    monkeypatch.setattr(serve_module, "_serve", run)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LANGFUSE_BASE_URL", base_url)
+    for name in (
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+        "OTEL_EXPORTER_OTLP_CLIENT_KEY",
+    ):
+        monkeypatch.setenv(name, "k3y")
+    serve_module.serve(MagicMock(), "127.0.0.1", 0)
+    assert engines
+    for env in engines:
+        assert "PATH" in env
+        assert [n for n in env if n.startswith(("OTEL_EXPORTER_OTLP_", "LANGFUSE_"))] == []

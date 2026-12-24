@@ -254,6 +254,32 @@ async def test_a_run_without_tools_has_the_time_cap(
         assert delays[-1] == expected
 
 
+async def test_a_cancel_while_a_lost_session_closes_still_closes_the_new_one(
+    service: AuthoringService,
+):
+    closing = asyncio.Event()
+
+    async def lost(session: FakeSession) -> EngineTurn:
+        async def close() -> None:
+            first, session.closed = not session.closed, True
+            closing.set()
+            if first:
+                await asyncio.Event().wait()
+
+        session.close = close  # type: ignore[method-assign]
+        return EngineTurn(False, None, "API refusal", {}, session_lost=True)
+
+    engine = FakeEngine([lost, good()])
+    run = await service.start_run(await new_prd(service), "draft", None)
+    task = asyncio.create_task(runner(service, engine).run_prd_draft(run))
+    await closing.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert [s.closed for *_, s in engine.sessions] == [True, True]
+
+
 async def test_no_attempt_limit_repairs_until_the_turn_passes(service: AuthoringService):
     doc_id = await new_prd(service)
     engine = FakeEngine([bad(), nothing(), bad(), nothing(), bad(), good()])  # 5 bad turns

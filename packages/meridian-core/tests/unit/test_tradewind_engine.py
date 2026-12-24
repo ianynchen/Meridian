@@ -10,7 +10,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from span_recorder import SpanRecorder
+from test_recorded_engine import FakeStore
 from tradewind.adapters.claude_backend import ClaudeBackend
+from tradewind.application.engine_env import allowlisted_env
 from tradewind.application.ports import TurnContext
 from tradewind.domain.errors import TurnExecutionFailed
 from tradewind.domain.events import Event, TurnCompleted, TurnStarted
@@ -34,6 +37,9 @@ from meridian.application.assistants.engine import (
     WebScope,
     Workspace,
 )
+from meridian.application.assistants.prompts import session_prompts
+from meridian.application.assistants.recorded_engine import RecordedEngine
+from meridian.application.assistants.run_scope import run_scope
 from meridian.application.assistants.tradewind_engine import (
     TOOL_CAP,
     AllowOnly,
@@ -45,6 +51,17 @@ from meridian.application.assistants.workspace import git_rules
 
 SCHEMA: dict[str, object] = {"type": "object"}
 SID = str(uuid.uuid4())
+#: The settings of the telemetry (`meridian-cli`); some are keys.
+TELEMETRY_VARIABLES = (
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "MERIDIAN_OTEL_TEXT",
+    "OTEL_LOGS_EXPORTER",
+    "LANGFUSE_BASE_URL",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "MERIDIAN_LANGFUSE_TEXT",
+)
 
 
 def _settings(tmp_path: Path) -> EngineSettings:
@@ -166,6 +183,16 @@ async def test_outcome_rule(
         assert turn.reason is not None and reason is not None and reason in turn.reason
     # MERIDIAN-86: only a failed turn (an API error such as a refusal) loses the session.
     assert turn.session_lost is isinstance(outcome, TurnExecutionFailed)
+
+
+async def test_each_turn_with_a_result_has_its_cost(tmp_path: Path) -> None:
+    for output in ({"a": 1}, None):
+        result = dataclasses.replace(_result("completed", "end_turn", output), cost_usd=0.25)
+        engine, _ = _engine(tmp_path, result)
+        session = await engine.open_session(
+            session_id=str(uuid.uuid4()), system_prompt="sp", output_schema=SCHEMA
+        )
+        assert (await session.turn("go")).cost_usd == 0.25
 
 
 async def test_a_session_id_that_is_not_a_uuid_is_refused_and_creates_nothing(
@@ -626,6 +653,66 @@ async def test_a_workspace_session_gets_the_tools_and_the_limits_of_its_run(
     assert options.policy_rules == git_rules("trunk")
     assert options.tools == [] and options.mcp_servers == [] and options.web is None
     assert not (tmp_path / "scratch").exists()
+
+
+@pytest.mark.parametrize("name", TELEMETRY_VARIABLES)
+async def test_a_coding_session_gets_no_telemetry_variable(tmp_path: Path, name: str) -> None:
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    await _coding_session(engine, _workspace(tmp_path))
+    builtin = fake.ensured[0][1].builtin
+    # Tradewind's own rule for the engine's environment; an empty value removes the variable
+    assert allowlisted_env(builtin.env_allow, builtin.env, {name: "k3y", "PATH": "/bin"}) == {
+        name: "",
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_text_is_on_the_spans_only_when_an_address_gets_it(tmp_path: Path, on: bool) -> None:
+    settings = dataclasses.replace(_settings(tmp_path), trace_text=on)
+    assert build_config(_settings(tmp_path)).trace_text is False
+    assert build_config(settings).trace_text is on
+
+
+async def test_the_turn_and_the_tool_of_a_real_tradewind_lie_under_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spans: SpanRecorder
+) -> None:
+    # Tradewind's own turn, tool host and spans; only the engine is replaced
+    async def run(self: ClaudeBackend, ctx: TurnContext) -> AsyncIterator[Event]:
+        yield TurnStarted(ctx.turn_id)
+        assert (await ctx.tools.call("read_items", {})).content == "an item"
+        result = _result("completed", "end_turn", {"a": 1})
+        yield TurnCompleted(dataclasses.replace(result, turn_id=ctx.turn_id))
+
+    async def read_items() -> str:
+        return "an item"
+
+    monkeypatch.setattr(ClaudeBackend, "run", run)
+    settings = _settings(tmp_path)
+    engine = RecordedEngine(TradewindEngine(settings), settings, FakeStore())
+    documents: Any = SimpleNamespace()  # it cannot be read, so the run has no project
+    async with run_scope(
+        documents, "document", uuid.uuid4(), uuid.uuid4(), "run: draft", step="draft"
+    ):
+        with session_prompts():
+            session = await engine.open_session(
+                session_id=SID, system_prompt="sp", output_schema=SCHEMA,
+                tools=[EngineTool("read_items", "Reads.", SCHEMA, read_items)],
+            )  # fmt: skip
+            assert (await session.turn("go")).ok
+            await session.close()
+    await engine.aclose()
+
+    [run_span] = spans.runs()
+    [session_span] = spans.sessions(run_span)
+    turn, tool = spans.one("turn"), spans.one("tool: read_items")
+    assert turn.parent is not None and turn.parent.span_id == session_span.context.span_id
+    assert tool.parent is not None and tool.parent.span_id == turn.context.span_id
+    # LangFuse's library takes the spans that have a `gen_ai.*` attribute
+    for span in (turn, tool):
+        assert "gen_ai.operation.name" in (span.attributes or {})
 
 
 async def test_a_gradle_workspace_gets_local_binding(tmp_path: Path) -> None:
