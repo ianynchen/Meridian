@@ -6,8 +6,12 @@ document records the files that it used.
 
 ## Intent
 
-The owner wants to see what a run did, how long it took and what it cost, in OpenTelemetry (OTEL) and
-in LangFuse. The larger goal is a system that improves its own prompts: agents change a prompt, rate
+There are two concerns. One is the system: which call was slow, which one failed, from the portal to
+the database. The other is the agent: the prompt, the tool calls, their results, the answer. The owner
+wants both, and wants to go from one to the other: "I see a slow database call, I can relate it to
+loading the FRD in the agent flow".
+
+The larger goal is a system that improves its own prompts: agents change a prompt, rate
 the versions and keep the better one. That is not built now, but this work must lead to it. A rating
 needs history: which prompt versions each agent session used, and what came out.
 
@@ -19,35 +23,44 @@ no traces.
 
 1. **Tradewind gets logging, OTEL and LangFuse too.**
 2. **Both programs run correctly with no OTEL or LangFuse collector.**
-3. **A trace names the prompts, each with its version, and holds no text:** no prompt, answer, tool
-   input or tool result.
+3. **Each session names its prompts, each with its version.** The text (prompt, answer, tool input,
+   tool result) goes to LangFuse only, and only when a setting is on. The setting is off by default.
 4. **Prompts stay in code for now.**
 5. **The history of each agent session is saved in Meridian's database, and is also on the trace.**
    An evaluator must not need LangFuse.
+6. **Both kinds of spans are in one trace.** Grafana gets the full trace, without the text; LangFuse
+   gets the agent part. Both have the same trace id.
+7. **The address of each is a setting:** the cloud today, the owner's own Grafana or LangFuse later,
+   with no code change.
 
 ## Goals
 
 1. One row for each agent session of each run, coding and code review included.
-2. One trace for each run: run, session, turn, tool. For development, one trace for each pass (below).
+2. One trace for each run, with its agent spans and its system spans. For development, one trace for
+   each pass (below).
 3. A log line can be matched to its run and its trace.
-4. No collector, a collector that refuses, and a collector that never answers: the run ends as it
+4. A trace from the portal through the API to the database for each request.
+5. No collector, a collector that refuses, and a collector that never answers: the run ends as it
    does today, and `meridian serve` stops without a long wait.
 
 ## Not in this work
 
 - Rating a prompt, changing a prompt, and prompts in the database: MERIDIAN-241 and later.
 - A page in the portal for the sessions. LangFuse shows them; the table is for the evaluator.
-- **Spans for HTTP requests of the API.** The ticket names the API. The portal polls, so these spans
-  would bury the runs in LangFuse. A run has its own trace, whichever request started it.
-- OTEL metrics, and logs sent through OTEL.
+- OTEL metrics, and logs sent through OTEL. Today's log lines can hold check messages and web queries,
+  so they stay on the machine. A line has the trace id, so it can be found from a trace.
 
 ## Approaches
 
 | | Trade-off |
 |---|---|
-| **OTEL API in both libraries, the OTEL SDK only in `meridian serve`** (chosen) | The API package does nothing when no SDK is set up. LangFuse accepts OTEL traces directly, so one exporter serves each collector. |
-| The LangFuse library | It ties both projects to one product, and gives nothing that we need. |
-| The telemetry of each engine (Claude, Codex, Cursor) | Each has its own format, and none knows a Meridian run or prompt. |
+| **One set of spans, two exporters** (chosen) | Each span is made once. A database span lies under the agent step that caused it. Each address is optional. |
+| Two separate sets of traces, with links | A slow database call has only a run id, not the step that caused it. |
+| Everything to Grafana only | One account, but not the prompt and conversation tools of LangFuse. |
+| Everything to LangFuse only | Database and HTTP spans bury the agent data and use up the limit of the account. |
+
+LangFuse accepts OTEL traces directly, so its library is not needed. The telemetry of each engine
+(Claude, Codex, Cursor) has its own format and knows no Meridian run or prompt.
 
 For the history: saved in the database (chosen); only on the trace (no collector, no history); or
 later in MERIDIAN-241 (the coding and review sessions until then are lost).
@@ -55,13 +68,26 @@ later in MERIDIAN-241 (the coding and review sessions until then are lost).
 ## What a trace looks like
 
 ```
-meridian.run      code review of WO-3                       6 min
-├─ meridian.session   lens: spec    prompts: pr-lens-spec v1 adb6fd65a175, …
-│  └─ tradewind.turn      claude, <model>    82k tokens   $0.40   end_turn
-│     ├─ tradewind.tool       read_file      0.2 s
-│     └─ tradewind.tool       run            41 s   error
-└─ meridian.session   lens: security …
+run: draft TDD-4          PRD-12                                          both
+├─ load document: FRD-3                                4.1 s              Grafana
+│  └─ SELECT                                           4.0 s              Grafana
+└─ session                prompts: design v3 9f3c0a1b2c3d, …              both
+   └─ turn                claude, <model>, 82k tokens, $0.40, end_turn    both
+      ├─ tool: read_items                              0.9 s              both
+      │  └─ SELECT                                     0.8 s              Grafana
+      └─ tool: read_file                               0.2 s              both
 ```
+
+The agent spans are run, session, turn and tool. The parent of each is an agent span, so the part that
+LangFuse gets has no gap.
+
+**A request is its own trace:** portal, API, database. A request that starts a run ends in
+milliseconds and the run goes on for minutes, so the run starts a new trace with a link to the
+request. The run also has the request's trace id as an attribute, and the request has the run id.
+
+**The PRD is the LangFuse session**, a group of traces: each run is one trace of it, with the ids of
+its own document and work order. One trace for a whole PRD would not work: it can take weeks, and OTEL
+sends a span only when it ends. A run with no PRD above it, such as a system review, has no session.
 
 An attempt of a run is a turn: the second attempt is the second turn of the session, or the first
 turn of a new session. There is no separate span for it.
@@ -78,15 +104,20 @@ span. The name of such a span is the kind, never the command, the path or the qu
 - **Turn span:** backend, model, session id, status, end reason, token counts and cost, with the names
   of the OTEL conventions for generative AI. `langfuse.observation.type` is `generation`, because
   LangFuse shows tokens and cost only on that type.
-- **Tool span:** the tool's name, and whether the result is an error. A tool with no result when the
+- **Tool span:** the tool's name, and whether the result is an error. There is one span for each call.
+  For a caller's tool, `ToolHost` makes it around the handler, so the time is real and the spans that
+  the handler makes, such as a database call, lie under it. For an engine's own tool it comes from the
+  items. A tool with no result when the
   turn ends is ended with the turn.
-- **No text:** no `error` text either, because it can quote a prompt or a path. The span has the end
+- **The text is a setting of Tradewind, off by default** (`TradewindConfig`). When it is on, the turn
+  span has the prompt and the answer, and the tool span its input and its result.
+- **No error text** in any case, because it can quote a prompt or a path. The span has the end
   reason; a failed turn has none, so its span has `error`.
 - `execute()` is a generator. A span is made with an explicit parent and is never the "current" span
   across a `yield`; else it can leak into the caller's context.
 - An error in `TurnTrace` never breaks a turn: it is logged, as for the `on_event` tap.
-- Codex and Cursor report a call and its result together, so such a span has no real duration. That
-  is accepted.
+- Codex and Cursor report an engine tool's call and its result together, so such a span has no real
+  duration. That is accepted.
 
 **Dependency:** `opentelemetry-api` becomes a direct one. It is installed today through `mcp`.
 Tradewind never sets up an SDK, an exporter or a log handler; that is the application's work.
@@ -130,8 +161,8 @@ for each kind of run, where the run's row is known and its work starts, and it m
 The parts of a run set only their step.
 
 **Development works in passes.** One `dev_run` goes through coding, the review loop, the PR review, a
-PR fix and the brief, with waits for the owner and restarts between them. Each pass is one trace.
-Each trace has the run's id, also as its LangFuse session, so LangFuse shows the passes together.
+PR fix and the brief, with waits for the owner and restarts between them. Each pass is one trace, with
+the run's id.
 
 **The prompts of a session.** The record of `prompts/__init__.py` stays the source.
 
@@ -153,26 +184,48 @@ them. That is a known gap of `prompt-versions.md`; MERIDIAN-241 decides it.
 ## Meridian: traces and logs
 
 **`Telemetry`**, a component of `meridian-cli`, sets up the OTEL SDK at the start of `serve` and
-closes it at the end. The rest of Meridian uses only the OTEL API.
+closes it at the end. The rest of Meridian uses only the OTEL API. It has two exporters, each on only
+when its address is set. With neither there is no SDK, no thread and no network call.
 
-- **On only with an address:** when `OTEL_EXPORTER_OTLP_ENDPOINT` or
-  `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set. The exporter reads the standard OTEL variables itself,
-  so there is no new table in `meridian.toml`, and no key in that file. LangFuse gives these lines to
-  copy. Without an address there is no SDK, no thread and no network call.
-- HTTP/protobuf only. LangFuse does not accept gRPC.
-- **Only the spans of `meridian` and `tradewind` are sent.** The `mcp` package makes OTEL spans too,
-  and we do not control what is in them.
+| | System traces (Grafana) | Agent traces (LangFuse) |
+|---|---|---|
+| Settings | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS` | `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` |
+| Gets | Every span | Agent spans only |
+| Text | Never: removed in the exporter | Only with `MERIDIAN_TRACE_TEXT=1` |
+
+- These are the standard names of the two products, in the environment, so no key is in
+  `meridian.toml`. The address is any server that accepts OTLP over HTTP: Grafana Cloud, an own
+  Grafana with Tempo, or an OTEL collector; LangFuse in the cloud or an own one. A change needs a new
+  start of `serve`.
+- **With the text setting on and LangFuse in the cloud, prompts, documents and code go to its
+  servers.** The runbook says so next to the setting. `serve` writes one line at its start: which
+  addresses are on, and whether text is on. Never a key.
+- **The spans of `mcp` are not sent.** We do not control what is in them.
 - **A dead collector:** spans go out from a background thread with a bounded queue, and are dropped
   when it is full. Measured on 2026-12-23: 1,000 spans take less than 0.3 s with a collector that
   refuses and with one that never answers, but the SDK needs 7 s and 19 s to close. So `Telemetry`
   waits at most 2 s, then lets the process end. The exporter logs only its failed batches, not each
-  retry.
+  retry. One dead collector does not hold back the other.
+
+**System spans** come from the OTEL instrumentation packages, not from our code: FastAPI (requests),
+psycopg (database calls, which include Binnacle's, as it uses the same pool) and httpx (GitHub, Plane).
+A database span has the SQL text with its placeholders, never the values. Checked on 2026-12-23 with
+the async pool: the database span lies under the tool span that was current.
+Our own code adds one kind of system span: `load document`, with the type and the id.
+
+An exception on a system span keeps its type. Its message and its stack trace are removed, because
+they can quote a document; the log line with the same trace id has them.
+
+**The portal** makes a span for each page load and each API call, and sends `traceparent`, so the
+request in the API is part of the same trace. The browser must not have the key, so it sends its spans
+to the Meridian API, which passes them on to the Grafana address. The OTEL code of the portal loads
+only when the API says that system traces are on. The polling of the portal makes many small traces;
+they go to Grafana only.
 
 **Logs.** `serve` sets one formatter for all lines. Each line has the run id, and the trace id when
 there is a trace. `MERIDIAN_LOG_FORMAT=json` writes one JSON object for each line, with the `extra`
-fields; the default stays text for a person at a terminal. No new package. The rule "no text" is for
-traces, which can leave the machine. The log lines of today can hold check messages and web queries,
-and they stay; the new lines hold none.
+fields; the default stays text for a person at a terminal. No new package. The new
+lines hold no text of a prompt, an answer or a document; today's lines stay as they are.
 
 ## What leads to prompts that improve themselves
 
@@ -187,8 +240,8 @@ and they stay; the new lines hold none.
 
 | Case | Behaviour |
 |---|---|
-| No address set | No SDK. Rows and logs as normal; `trace_id` is NULL. |
-| The address refuses, never answers, or gives 401 | Runs as normal. The log says that a batch failed. The stop waits at most 2 s. |
+| No address set | No SDK, and no OTEL code in the portal. Rows and logs as normal; `trace_id` is NULL. |
+| One address refuses, never answers, or gives 401 | Runs as normal. The log says that a batch failed. The stop waits at most 2 s. |
 | A setting of the exporter is wrong, so the SDK cannot start | `serve` starts without traces and logs one warning. |
 | A session is cancelled at the time cap | Its row has `stopped`, with the turns that ended. Its spans end. |
 | `open_session` raises | No row: no session was made. The run span has the error status, with no text. |
@@ -199,23 +252,36 @@ Test first, in each task.
 
 - **Tradewind:** the in-memory exporter of the OTEL SDK (a development dependency). For each way that a
   turn ends: the spans, their parents and their attributes. A marker text in the prompt, the answer,
-  the tool input, the tool result and the error is in no span and in no log line. All tests also pass
+  the tool input, the tool result and the error is in no span and in no log line; with the text setting on
+  it is in the text attributes only, and the error text in none. All tests also pass
   with no SDK set up.
 - **Meridian:** one row for each session of a document run, a coding run and a review with parallel
   lenses. Exact prompt lists: for each lens, for a review with its rating session, and for a fix round
   followed by a re-review. `usage["prompts"]` has the same files as before. A failing store does not
-  fail a run. The marker text is in no span.
+  fail a run. The marker text
+  reaches the LangFuse exporter only with the setting on, and the Grafana exporter never. LangFuse gets
+  no span whose parent it does not get. A database call in a tool lies under the tool.
 - **`serve` as a real process,** three times: no address, an address that refuses, an address that
   never answers. It answers requests and it stops within a few seconds.
 - **The first step of the build:** two real turns in one Claude session, to see whether the engine's
   cost of the second turn includes the first. If it does, Tradewind reports the difference, because
   `TurnResult.cost_usd` is the cost of one turn.
-- **By hand, before the PR:** one real run against a LangFuse on this machine, and one with none.
+- **By hand, before each Meridian PR:** one real run with no address, and one against the owner's Grafana Cloud
+  and LangFuse accounts, looked at in both.
+
+## Order of the work
+
+Three PRs, each useful alone, each to main:
+
+1. **Tradewind:** the turn and tool spans, the text setting, the log line. Then the tag.
+2. **Meridian, agents:** the table, the run and session spans, the two exporters, the log format.
+3. **Meridian, system:** requests, database, outgoing calls, `load document`, the portal. It needs the
+   exporters of 2.
 
 ## Documentation
 
-`docs/RUNBOOK.md`: how to send traces to LangFuse, what a trace holds and does not hold, and the log
-format. `docs/components/prompt-versions.md`: the session history. Tradewind's `ARCHITECTURE.md` and
+`docs/RUNBOOK.md`: how to send traces to Grafana and LangFuse (cloud or own), what each one gets,
+how to go from one to the other, and the log format. `docs/components/prompt-versions.md`: the session history. Tradewind's `ARCHITECTURE.md` and
 `RUNBOOK.md`.
 
 ## Left to the builder
