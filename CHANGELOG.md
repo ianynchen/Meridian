@@ -9,6 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- Tradewind v0.20.0 (MERIDIAN-249, MERIDIAN-246). The tokens and the cost of a turn are those of the
+  turn. Before, Codex gave the total of its thread for each turn, so a run on Codex with more than
+  one turn saved too many tokens and could stop at its token cap too early. Tokens already saved are
+  not corrected.
 - A review finding on a conflict with a promoted decision stays `blocking` and holds Ratify
   (MERIDIAN-222). The quote rule set it advisory, because the words of a decision are not in the
   document or its parents. The rating pass rates no conflict that quotes a decision of the prompt.
