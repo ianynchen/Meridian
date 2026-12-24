@@ -41,11 +41,12 @@ from test_development_service import (  # noqa: F401
     remotes,
     reviewed_prs,
     run_of,
+    tickets_done,
     tools,
 )
 from test_draft_runner import FakeEngine, new_prd, ready_prd
 from test_draft_runner import good as drafted
-from test_integration_plan_checks import Integration, design  # noqa: F401
+from test_integration_plan_checks import W1B, Integration, design  # noqa: F401
 from test_low_level_sources import low
 from test_low_level_state import Design, service  # noqa: F401
 from test_low_level_state import design as one_design  # noqa: F401
@@ -69,6 +70,7 @@ from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.decisions.model import UnpinnedRow
+from meridian.application.development.ports import NewEvent
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -507,6 +509,60 @@ async def test_a_run_in_a_freed_slot_has_no_link_to_the_press_before(
     assert len(others) == 5  # three work orders, each with its coding and its review
     for span in others:
         assert span.links == () and "meridian.request.trace_id" not in (span.attributes or {})
+
+
+async def test_the_wave_request_has_the_ids_of_its_runs_and_no_run_id(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    spans: SpanRecorder,
+) -> None:  # fmt: skip
+    dev = make(engine=recorded(engine, meridian_store), parallel=1)
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        await dev.start_wave(ready.tdd, 1, operator())
+        await asyncio.sleep(0.2)  # the first run began, in the request's context
+    await dev.wait_idle()
+    attributes = request.attributes or {}  # type: ignore[attr-defined]
+    runs = await meridian_store.dev_runs(ready.tdd)
+    assert set(attributes["meridian.run.ids"]) == {str(r.id) for r in runs}
+    assert "meridian.run.id" not in attributes
+    first = spans.runs()[0]
+    assert [x.context for x in first.links] == [request.get_span_context()]
+
+
+async def test_start_again_names_its_run_on_the_request(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    spans: SpanRecorder,
+) -> None:  # fmt: skip
+    dev = make(engine=recorded(engine, meridian_store), parallel=1)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert await meridian_store.change_run(
+        run.id, run.state, "failed", NewEvent("meridian", "failed", detail={}), pr_number=None
+    )
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        await dev.start_again(run.id, operator())
+        await asyncio.sleep(0.2)
+    await dev.wait_idle()
+    attributes = request.attributes or {}  # type: ignore[attr-defined]
+    assert attributes["meridian.run.id"] == str(run.id)
+    assert "meridian.run.ids" not in attributes
+
+
+async def test_the_poll_span_has_no_run_id_after_a_poll_that_starts_a_run(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    tickets: Any, hub: Any, spans: SpanRecorder,
+) -> None:  # fmt: skip
+    dev = make(engine=recorded(engine, meridian_store), parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    await tickets_done(tickets, hub, ready.tdd, W1, W1B, W3)
+    before = len(spans.runs())
+    await dev.poll_once()
+    await dev.wait_idle()
+    assert len(spans.runs()) > before  # the poll started a run
+    [poll] = [x for x in spans.ended if x.name == "development poll"]
+    assert not {"meridian.run.id", "meridian.run.ids"} & set(poll.attributes or {})
+    assert any(x.links and x.links[0].context == poll.context for x in spans.runs())
 
 
 async def test_a_development_run_at_its_time_cap(

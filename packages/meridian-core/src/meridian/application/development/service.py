@@ -18,17 +18,16 @@ import hashlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping, Sequence
-from contextvars import Context, copy_context
+from contextvars import Context
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from binnacle_core import Actor
-from opentelemetry import context as otel_context
 from opentelemetry import trace
 
-from meridian.application.assistants.agent_span import harmless
+from meridian.application.assistants.agent_span import mark_current_span
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
 from meridian.application.assistants.run_scope import run_scope
@@ -126,20 +125,6 @@ from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, ReviewItem
 
 logger = logging.getLogger(__name__)
-
-
-def _unmarked() -> Context:
-    """The context of the caller, with its span as a span that records nothing: the run keeps
-    the link to the request or the poll, and puts no run id on it."""
-    context = copy_context()
-    context.run(
-        otel_context.attach,
-        trace.set_span_in_context(
-            trace.NonRecordingSpan(trace.get_current_span().get_span_context())
-        ),
-    )
-    return context
-
 
 STOPPED = "Meridian stopped"
 LEFT = "The work order left the plan"
@@ -634,11 +619,9 @@ class DevelopmentService:
         if (why := self._why(read, wave)) is not None:
             raise DevelopmentRefused(why)
         started = await self._start(read, wave, actor.as_str())
-        with harmless():  # the ids go on the request, never on the poll that starts a wave
-            if (request := trace.get_current_span()).is_recording():
-                request.set_attribute(
-                    "meridian.run.ids", [str(r.id) for r in started if r.state == "waiting"]
-                )
+        mark_current_span(
+            {"meridian.run.ids": [str(r.id) for r in started if r.state == "waiting"]}
+        )
         self._fill_soon()
 
     async def pause(self, tdd_id: UUID, actor: Actor) -> None:
@@ -687,6 +670,7 @@ class DevelopmentService:
         )  # fmt: skip
         if not changed:
             raise DevelopmentRefused("The run changed: read the page again")
+        mark_current_span({"meridian.run.id": str(run.id)})
         self._fill_soon()
 
     # -- the presses on an open PR
@@ -1286,7 +1270,7 @@ class DevelopmentService:
                 run = await self._store.take_waiting(job.settings.parallel)
             if run is None:
                 return
-            self._spawn(self._run(run, job), _unmarked())
+            self._spawn(self._run(run, job))
 
     async def _run(self, run: DevRunRow, job: Job) -> None:
         """By the state that `take_waiting` gave: `review` goes through the review loop,

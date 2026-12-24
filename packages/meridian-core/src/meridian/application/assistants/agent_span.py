@@ -27,6 +27,13 @@ def harmless() -> Iterator[None]:
         logger.warning("A span is not complete: %s", type(error).__name__)
 
 
+def mark_current_span(attributes: Mapping[str, AttributeValue]) -> None:
+    """`attributes` on the span that is current (the request that makes the work), when it records."""
+    with harmless():
+        if (span := trace.get_current_span()).is_recording():
+            span.set_attributes(attributes)
+
+
 def fail_current_span() -> None:
     """The error status, with no text, for the span that is current."""
     with harmless():

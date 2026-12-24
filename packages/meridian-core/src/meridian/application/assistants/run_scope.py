@@ -10,9 +10,9 @@ from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 from uuid import UUID
 
-from opentelemetry import baggage, context, trace
+from opentelemetry import baggage, context
 
-from meridian.application.assistants.agent_span import AgentSpan, harmless
+from meridian.application.assistants.agent_span import AgentSpan, harmless, mark_current_span
 from meridian.application.assistants.run_metrics import run_ended
 from meridian.application.authoring.reads import DocumentView
 
@@ -146,10 +146,8 @@ async def run_scope(
     document is read."""
     started = time.perf_counter()
     ids = {_RUN_ID: str(run_id), _RUN_KIND: kind}
-    if _current.get() is None:  # the span that is current is the request that starts the run
-        with harmless():
-            if (request := trace.get_current_span()).is_recording():
-                request.set_attribute(_RUN_ID, ids[_RUN_ID])
+    if kind == "document" and _current.get() is None:  # a development run is named by its press
+        mark_current_span({_RUN_ID: ids[_RUN_ID]})
     span = AgentSpan(
         name,
         {
