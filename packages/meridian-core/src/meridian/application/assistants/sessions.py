@@ -534,9 +534,9 @@ class _Sessions:
                     for attempt in attempt_numbers(limits.max_attempts):
                         if lost:  # opened only when an attempt follows; `finally` closes once
                             open_session_prompts(first_files)
-                            fresh = await open_session(str(uuid4()))
-                            await session.close()
-                            session, lost = fresh, False
+                            old, session = session, await open_session(str(uuid4()))
+                            lost = False
+                            await old.close()  # a cancel here: `finally` closes the new one
                         following.sent()
                         turn = await session.turn(prompt)
                         add_usage(usage, turn.usage)

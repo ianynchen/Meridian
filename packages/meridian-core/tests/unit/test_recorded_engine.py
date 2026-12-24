@@ -280,6 +280,53 @@ async def test_an_inner_close_that_fails_still_gives_the_row() -> None:
     assert len(store.rows) == 1
 
 
+class SlowStore(FakeStore):
+    """Its write ends when `go` is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.writing, self.go = asyncio.Event(), asyncio.Event()
+
+    async def add_agent_session(self, row: AgentSessionRow) -> None:
+        self.writing.set()
+        await self.go.wait()
+        await super().add_agent_session(row)
+
+
+@pytest.mark.parametrize("cancels", [1, 2])
+async def test_a_cancel_during_the_write_waits_for_the_row_and_goes_on(cancels: int) -> None:
+    store = SlowStore()
+    session = await opened(FakeEngine(good()), store)
+    await session.turn("go")
+    task = asyncio.create_task(session.close())
+    await store.writing.wait()
+    for _ in range(cancels):
+        task.cancel()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+    assert not task.done()
+    store.go.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert [r.outcome for r in store.rows] == ["answered"]
+
+
+async def test_a_time_cap_during_the_write_is_still_a_timeout() -> None:
+    store = SlowStore()
+    session = await opened(FakeEngine(), store)
+    asyncio.get_running_loop().call_later(0.05, store.go.set)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.01):
+            await session.close()
+    await session.close()  # as the `finally` of the caller
+    assert len(store.rows) == 1
+
+
+async def test_the_reason_has_no_credentials_of_a_url() -> None:
+    row = await row_of(bad("clone of https://user:secret@host/ failed"))
+    assert row.reason == "clone of https://host/ failed"
+
+
 async def test_two_closes_make_one_row() -> None:
     store = FakeStore()
     session = await opened(FakeEngine(good()), store)

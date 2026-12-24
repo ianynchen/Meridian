@@ -24,6 +24,7 @@ from meridian.application.assistants.run_scope import RunScope, current_run
 from meridian.application.assistants.sessions import add_usage
 from meridian.application.authoring.content import CONTROL_CHARS
 from meridian.application.ports import AgentSessionRow, AgentSessionStore, SessionOutcome
+from meridian.application.systems.model import strip_userinfo
 
 logger = logging.getLogger(__name__)
 
@@ -106,16 +107,30 @@ class _RecordedSession:
         finally:
             if not self._written:
                 self._written = True
-                await self._write()
+                await self._write_through()
+
+    async def _write_through(self) -> None:
+        """The write ends before a cancel goes on, also when more than one comes."""
+        write = asyncio.create_task(self._write())
+        cancelled: asyncio.CancelledError | None = None
+        while not write.done():
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError as error:
+                cancelled = error
+        if cancelled is not None:
+            raise cancelled
 
     async def _write(self) -> None:
         try:
             await self._store.add_agent_session(self._row())
-        except Exception as error:  # noqa: BLE001 - the run goes on without the row
+        except (Exception, asyncio.CancelledError) as error:
             # Only the type: Postgres quotes the refused row, with its text, in the message.
             logger.error(
                 "The row of agent session %s is lost: %s", self._session_id, type(error).__name__
             )
+            if isinstance(error, asyncio.CancelledError):  # the event loop stops
+                raise
 
     def _row(self) -> AgentSessionRow:
         return AgentSessionRow(
@@ -131,7 +146,7 @@ class _RecordedSession:
             prompts=_clean(named_prompts(self._prompts)),
             turns=self._turns,
             outcome=self._outcome,
-            reason=_clean(self._reason),
+            reason=None if self._reason is None else strip_userinfo(_clean(self._reason)),
             usage=_clean(self._usage),
             cost_usd=self._cost,
             started_at=self._started_at,
