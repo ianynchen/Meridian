@@ -48,6 +48,7 @@ from meridian.application.assistants.prompts import (
     rate_repair_prompt,
     rate_system,
     repair_prompt,
+    session_prompts,
     ste_system,
 )
 from meridian.application.assistants.sessions import (
@@ -748,50 +749,51 @@ class _Passes:
                 return f"{left:.0f} seconds left of the run's time cap"
             seconds = min(seconds, left - _RATE_MARGIN)
         prompt_record().update(spec.prompts)  # the run's record: only the review's so far
-        first_prompt = first()
-        cap = asyncio.timeout(seconds)
-        session: AgentSession | None = None
-        reason = "no turn"
-        try:
-            async with cap:
-                session = await self._engine.open_session(
-                    session_id=str(uuid4()),
-                    system_prompt=ste_system() + "\n\n" + spec.system,
-                    output_schema=spec.schema,
-                    tools=tuple(governed(tools, limits_for(self._settings.limits, verb), verb)),
-                    verb=verb,
-                )
-                prompt = first_prompt
-                for _ in range(2):
-                    turn = await session.turn(prompt)
-                    add_usage(tokens, turn.usage)
-                    if not turn.ok or turn.structured_output is None:
-                        reason = turn.reason or "no structured output"
-                        prompt = spec.retry(reason) + "\n\n" + first_prompt
-                        continue
-                    given = turn.structured_output[key]
-                    assert isinstance(given, list)  # the schema's shape
-                    if problems := check(given):
-                        reason = "; ".join(problems[:3])
-                        prompt = spec.retry("\n".join(f"- {p}" for p in problems))
-                        continue
-                    return given
-        except Exception as exc:  # any engine error too: the review is not failed (§3.6)
-            if isinstance(exc, TimeoutError) and cap.expired():
-                reason = f"the {who} stopped at its time cap of {seconds:g} seconds"
-            elif isinstance(exc, ToolNotAllowed):  # a configuration fact, not a fault
-                logger.warning("the %s session did not start: %s", verb, exc)
-                reason = str(exc)
-            else:  # the engine's own timeout (an SDK or socket one) is an engine error
-                logger.exception("the %s session failed", verb)
-                reason = f"{type(exc).__name__}: {exc}"
-        finally:
-            if session is not None:
-                try:  # a close error never fails the review
-                    await session.close()
-                except Exception:
-                    logger.exception("the %s session did not close", verb)
-        return reason
+        with session_prompts(spec.prompts):
+            first_prompt = first()
+            cap = asyncio.timeout(seconds)
+            session: AgentSession | None = None
+            reason = "no turn"
+            try:
+                async with cap:
+                    session = await self._engine.open_session(
+                        session_id=str(uuid4()),
+                        system_prompt=ste_system() + "\n\n" + spec.system,
+                        output_schema=spec.schema,
+                        tools=tuple(governed(tools, limits_for(self._settings.limits, verb), verb)),
+                        verb=verb,
+                    )
+                    prompt = first_prompt
+                    for _ in range(2):
+                        turn = await session.turn(prompt)
+                        add_usage(tokens, turn.usage)
+                        if not turn.ok or turn.structured_output is None:
+                            reason = turn.reason or "no structured output"
+                            prompt = spec.retry(reason) + "\n\n" + first_prompt
+                            continue
+                        given = turn.structured_output[key]
+                        assert isinstance(given, list)  # the schema's shape
+                        if problems := check(given):
+                            reason = "; ".join(problems[:3])
+                            prompt = spec.retry("\n".join(f"- {p}" for p in problems))
+                            continue
+                        return given
+            except Exception as exc:  # any engine error too: the review is not failed (§3.6)
+                if isinstance(exc, TimeoutError) and cap.expired():
+                    reason = f"the {who} stopped at its time cap of {seconds:g} seconds"
+                elif isinstance(exc, ToolNotAllowed):  # a configuration fact, not a fault
+                    logger.warning("the %s session did not start: %s", verb, exc)
+                    reason = str(exc)
+                else:  # the engine's own timeout (an SDK or socket one) is an engine error
+                    logger.exception("the %s session failed", verb)
+                    reason = f"{type(exc).__name__}: {exc}"
+            finally:
+                if session is not None:
+                    try:  # a close error never fails the review
+                        await session.close()
+                    except Exception:
+                        logger.exception("the %s session did not close", verb)
+            return reason
 
     async def rating_pass_on(
         self,

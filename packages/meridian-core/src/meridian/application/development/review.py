@@ -201,10 +201,15 @@ class Reviewer:
         self._brief, self._instructions, self._runs = brief, instructions, runs
 
     async def _ask(
-        self, system: str, prompt: str, schema: dict[str, object], runs: Runs | None
+        self,
+        system: Callable[[], str],
+        prompt: Callable[[], str],
+        schema: dict[str, object],
+        runs: Runs | None,
     ) -> dict[str, object]:
+        """`system` and `prompt` are read inside the session, so its list has their files."""
         async with self._sessions.open(system, schema, runs) as session:
-            return await session.ask(prompt)
+            return await session.ask(prompt())
 
     @property
     def _sources(self) -> str:
@@ -213,8 +218,8 @@ class Reviewer:
     async def review(self, report: str, known: Sequence[FindingRow], package: str) -> Review:
         runs = self._runs()
         out = await self._ask(
-            code_review_system(),
-            code_review_prompt(
+            code_review_system,
+            lambda: code_review_prompt(
                 self._sources,
                 self._brief,
                 report,
@@ -236,8 +241,8 @@ class Reviewer:
     ) -> ReReview:
         runs = self._runs()
         out = await self._ask(
-            code_review_system(),
-            re_review_prompt(
+            code_review_system,
+            lambda: re_review_prompt(
                 self._sources,
                 self._brief,
                 self._instructions,
@@ -268,8 +273,8 @@ class Reviewer:
         """One lens of the pull request review."""
         runs = self._runs()
         out = await self._ask(
-            pr_review_system(),
-            pr_review_prompt(
+            pr_review_system,
+            lambda: pr_review_prompt(
                 pr_lens(name), self._sources, self._brief, self._instructions, package, pr_text
             ),
             LENS_SCHEMA,
@@ -283,8 +288,10 @@ class Reviewer:
     ) -> tuple[dict[str, VerifyEntry], list[list[str]]]:
         """The verifier's entries by finding id, then its groups of duplicate ids."""
         out = await self._ask(
-            verify_system(),
-            verify_prompt(self._sources, self._brief, self._instructions, package, findings),
+            verify_system,
+            lambda: verify_prompt(
+                self._sources, self._brief, self._instructions, package, findings
+            ),
             VERIFY_SCHEMA,
             self._runs(),
         )
@@ -305,8 +312,10 @@ class Reviewer:
     ) -> dict[str, object]:
         """The review brief of one pull request head, as the schema shapes it."""
         return await self._ask(
-            review_brief_system(),
-            review_brief_prompt(work_order, self._sources, package, findings, gate, calls, tests),
+            review_brief_system,
+            lambda: review_brief_prompt(
+                work_order, self._sources, package, findings, gate, calls, tests
+            ),
             BRIEF_SCHEMA,
             None,  # it judges nothing
         )
@@ -318,21 +327,22 @@ class Reviewer:
         reviewer's own finding has an empty lens. A red proof finding is judged by the brief and
         the `package` of the run's own change, a decision finding by the text of its decision."""
         text = findings_text([finding])
-        if finding.source == RED_PROOF:
-            system = code_review_system()
-            prompt = dispute_red_proof_prompt(
-                self._sources, self._brief, self._instructions, package, text, dispute
-            )
-        elif finding.source == DECISION:
-            system = code_review_system()
-            prompt = dispute_decision_prompt(
-                self._sources, self._brief, self._instructions, text, dispute
-            )
-        else:
-            lens = finding.source.removeprefix("reviewer:") if ":" in finding.source else ""
-            system = pr_review_system() if lens else code_review_system()
-            prompt = dispute_answer_prompt(
+        own = finding.source in (RED_PROOF, DECISION) or ":" not in finding.source
+        lens = "" if own else finding.source.removeprefix("reviewer:")
+
+        def prompt() -> str:
+            if finding.source == RED_PROOF:
+                return dispute_red_proof_prompt(
+                    self._sources, self._brief, self._instructions, package, text, dispute
+                )
+            if finding.source == DECISION:
+                return dispute_decision_prompt(
+                    self._sources, self._brief, self._instructions, text, dispute
+                )
+            return dispute_answer_prompt(
                 pr_lens(lens) if lens else "", self._sources, self._instructions, text, dispute
             )
+
+        system = pr_review_system if lens else code_review_system
         out = await self._ask(system, prompt, DISPUTE_SCHEMA, self._runs())
         return out["decision"] == "accept", str(out["reason"])

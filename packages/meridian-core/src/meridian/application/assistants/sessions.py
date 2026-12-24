@@ -39,7 +39,9 @@ from meridian.application.assistants.groups import (
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
     _json,
+    current_session_prompts,
     open_prompt_record,
+    open_session_prompts,
     parent_items_part,
     prompt_record,
     review_repair_prompt,
@@ -48,6 +50,7 @@ from meridian.application.assistants.prompts import (
     revise_repair_prompt,
     revise_retry_prompt,
     revise_system,
+    session_prompts,
     sources_part,
     ste_system,
 )
@@ -493,6 +496,10 @@ class _Sessions:
             extra_tools = (*extra_tools, sources.items.tool())
         tools = (*tools, *extra_tools)
         record = prompt_record()  # opened by `start_*`; the live dict, so later reads land in it
+        # `start_*` read the files of the note; a run started inside another one (`start_fix`)
+        # has that one's record, so it opens a list of its own for them
+        started = current_session_prompts()
+        listed = open_session_prompts(record if started is None else started)
         usage: dict[str, object] = {"prompts": record}
         attempt = 0
         reason = ""
@@ -503,6 +510,9 @@ class _Sessions:
             prompt, verb = await first_prompt()
             first = prompt
             record.update(verb.prompts)
+            listed.update(verb.prompts)
+            first_files = dict(listed)
+            asked: dict[str, str] = {}  # the files of the next turn's prompt
 
             async def open_session(session_id: str) -> AgentSession:
                 return await self._engine.open_session(
@@ -522,9 +532,11 @@ class _Sessions:
                 async with cap:
                     for attempt in attempt_numbers(limits.max_attempts):
                         if lost:  # opened only when an attempt follows; `finally` closes once
+                            listed = open_session_prompts(first_files)
                             fresh = await open_session(str(uuid4()))
                             await session.close()
                             session, lost = fresh, False
+                        listed.update(asked)  # here, so a prompt that is never sent is not listed
                         turn = await session.turn(prompt)
                         add_usage(usage, turn.usage)
                         if web is not None:  # every query and URL is recorded with the run
@@ -541,10 +553,12 @@ class _Sessions:
                                 reason = f"The {run.verb} stopped at its token cap: {over}"
                                 break
                             # The model may have lost its task: send the whole input again.
-                            prompt = verb.retry(reason) + "\n\n" + first
+                            with session_prompts() as asked:
+                                prompt = verb.retry(reason) + "\n\n" + first
                             continue
                         try:
-                            await submit(turn.structured_output, attempt, usage, session)
+                            with session_prompts():  # its side sessions have their own lists
+                                await submit(turn.structured_output, attempt, usage, session)
                         except (ChecksFailed, UnknownBlock, IllegalOp) as exc:
                             findings = _findings(exc)
                             reason = (
@@ -558,7 +572,8 @@ class _Sessions:
                             if (over := over_token_cap(usage, limits)) is not None:
                                 reason = f"The {run.verb} stopped at its token cap: {over}"
                                 break
-                            prompt = verb.repair(findings)
+                            with session_prompts() as asked:
+                                prompt = verb.repair(findings)
                             continue
                         done = await self._service.get_run(run.id)
                         _log_outcome(done)

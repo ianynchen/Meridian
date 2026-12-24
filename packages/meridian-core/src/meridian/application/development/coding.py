@@ -22,6 +22,8 @@ from meridian.application.assistants.prompts import (
     code_fresh_prompt,
     code_prompt,
     code_system,
+    decisions_code_rule,
+    session_prompts,
 )
 from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.decisions.deferrals import Deferrals, deferral_line
@@ -120,6 +122,7 @@ class Brief:
     checks: list[str]
     files: dict[str, str]
     builds: dict[str, str] = field(default_factory=dict)  # built id -> its TDD section
+    prompts: Mapping[str, str] = field(default_factory=dict)  # the files read for `text`
 
 
 @dataclass(frozen=True)
@@ -176,6 +179,7 @@ class CodingRun:
         self._actor = f"agent:{self._profile}"
         self._state: RunState = state  # the state that `change_run` expects
         self._session: AgentSession | None = None
+        self._first_files: dict[str, str] = {}  # the prompt files of the next session's first turn
         # opens the session; a str is the new first prompt, for a session that has no history
         self._reopen: Callable[[], Awaitable[str | None]] = self._open_code
         self._shas: set[str] = set()  # the commits that have an event
@@ -303,13 +307,14 @@ class CodingRun:
             base_branch=run.base_ref,
             local_binding=await ws.uses_gradle(run),
         )
-        self._session = await self._job.engine.open_session(
-            session_id=sid,
-            system_prompt=code_system(),
-            output_schema=schema,
-            verb=VERB,
-            workspace=workspace,
-        )
+        with session_prompts(self._first_files):  # `repair_prompt` is no file: nothing comes later
+            self._session = await self._job.engine.open_session(
+                session_id=sid,
+                system_prompt=code_system(),
+                output_schema=schema,
+                verb=VERB,
+                workspace=workspace,
+            )
         self._refused = 0
 
     async def fix(
@@ -342,14 +347,21 @@ class CodingRun:
         }  # fmt: skip
         sid = run.session_id
         cap = max(CAP, round)  # an asked round past the cap is its own limit
-        fresh = code_fresh_prompt(
-            round, round, cap, str(folder.brief), str(folder.report), base or run.base_sha or "",
-            text, exceptions,
-        )  # fmt: skip
-        prompt = fresh
+        first_base = base or run.base_sha or ""
+
+        async def fresh() -> str:
+            """The first prompt of a session with no history: it tells the agent to read the brief."""
+            with session_prompts(await self._brief_files()) as self._first_files:
+                return code_fresh_prompt(
+                    round, round, cap, str(folder.brief), str(folder.report), first_base, text,
+                    exceptions,
+                )  # fmt: skip
+
         if round <= RESUMED:
-            prompt = code_fix_prompt(round, cap, text, exceptions)
+            with session_prompts() as self._first_files:
+                prompt = code_fix_prompt(round, cap, text, exceptions)
         else:
+            prompt = await fresh()
             sid = str(uuid4())  # written with the session's `started` event
             old = run.tier_now
             new = max(next_tier(base_tier or run.tier_start), old, key=TIERS.index)
@@ -374,7 +386,9 @@ class CodingRun:
             nonlocal current, opened
             again, opened = opened, True
             new_sid = again or round > RESUMED
+            first = None
             if again:
+                first = await fresh()
                 current = str(uuid4())
                 self._run = replace(self._run, session_id=current)
             detail = {
@@ -387,7 +401,7 @@ class CodingRun:
             await self._open(
                 current, FIX_SCHEMA, event, **({"session_id": current} if new_sid else {})
             )
-            return fresh if again else None
+            return first
 
         self._reopen = reopen
 
@@ -483,20 +497,32 @@ class CodingRun:
             doc = (await self._documents.document_view(doc.parent_id)).document
             titles[doc_type] = doc.title
         in_force = await self._in_force() if decisions else None
-        parts = brief_parts(
-            self._declaration, order, plan, ancestors,
-            base_branch=run.base_ref, check_command=repo.check_command,
-            answers=await self._answers(), open_findings=open_findings,
-            base_check=self.base_check
-            or _checked_before(await self._store.dev_events(run.id)),
-            decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
-        )  # fmt: skip
+        with session_prompts() as files:
+            parts = brief_parts(
+                self._declaration, order, plan, ancestors,
+                base_branch=run.base_ref, check_command=repo.check_command,
+                answers=await self._answers(), open_findings=open_findings,
+                base_check=self.base_check
+                or _checked_before(await self._store.dev_events(run.id)),
+                decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
+            )  # fmt: skip
         checks = [c for i in plan.structured.get("plan-summary", ()) for c in usable_checks(i)]
         return Brief(
             order, render_brief(order, parts), "\n\n".join(parts["Proof"]), checks,
             record(self._declaration, titles, ancestors),
-            built_sections(self._declaration, order, ancestors),
+            built_sections(self._declaration, order, ancestors), files,
         )  # fmt: skip
+
+    async def _brief_files(self) -> dict[str, str]:
+        """The prompt files in the `brief.md` that the agent reads. The run's last start wrote it,
+        so the decisions in force now do not say whether it has their rule."""
+        try:
+            text = await asyncio.to_thread(self._folder.brief.read_text)
+        except (OSError, UnicodeDecodeError):  # the agent can write the run folder
+            return {}
+        with session_prompts() as files:
+            rule = decisions_code_rule("")
+        return files if rule in text else {}
 
     async def _in_force(self) -> tuple[list[str], list[str]] | None:
         """The lines of the decisions in force for this work order, and those of their open
@@ -518,9 +544,10 @@ class CodingRun:
         ]
         made = await self.read_brief(left)
         await asyncio.to_thread(_write, folder, made.text, made.files)
-        prompt = code_prompt(
-            repo.name, run.branch, run.base_ref, str(folder.brief), str(folder.report)
-        )
+        with session_prompts(made.prompts) as self._first_files:
+            prompt = code_prompt(
+                repo.name, run.branch, run.base_ref, str(folder.brief), str(folder.report)
+            )
         return refs(made.order, "proof"), prompt
 
     async def _answers(self) -> list[tuple[str, str]]:

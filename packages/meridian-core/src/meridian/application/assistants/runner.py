@@ -72,6 +72,7 @@ from meridian.application.assistants.prompts import (
     plan_fix_note,
     prompt_record,
     repair_prompt,
+    session_prompts,
 )
 from meridian.application.assistants.research_check import _ResearchChecks
 from meridian.application.assistants.research_run import LOCAL_SUBJECTS, _ResearchRuns
@@ -1181,14 +1182,15 @@ class DraftRunner:
         records = "\n\n".join(
             f"BLOCK: {s.label} (mdid:{s.block_id})\nTEXT: {s.text}\nWHY: {s.why}" for s in stale
         )
-        return await self._start_revise(
-            document_id,
-            consistency_fix_note(records),
-            "revise",
-            sources,
-            fix=frozenset(s.block_id for s in stale),
-            pass_run=pass_run.id,
-        )
+        with session_prompts():  # the record is the pass's: the session gets only the note's file
+            return await self._start_revise(
+                document_id,
+                consistency_fix_note(records),
+                "revise",
+                sources,
+                fix=frozenset(s.block_id for s in stale),
+                pass_run=pass_run.id,
+            )
 
     async def start_lookup(
         self,
@@ -1269,10 +1271,12 @@ class DraftRunner:
             stored = StoredContent.model_validate(view.latest_revision.content)
             document = render_markdown(self._declaration, view.document.title, stored)
             tail = "" if sources is None else "\n\n" + sources.part(review=False)
+            with session_prompts():  # the template is only weighed here
+                template = builder_prompt("", None)
             _, parent = await self._sessions.fit_first(
                 view.document,
                 stored,
-                [document, builder_prompt("", None), tail],
+                [document, template, tail],
                 f"run {run.id}",
                 verb="builder",
                 with_items=False,

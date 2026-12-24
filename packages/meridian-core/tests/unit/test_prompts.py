@@ -1,5 +1,6 @@
 """The prompts load from their Markdown files and fill their placeholders verbatim."""
 
+import asyncio
 import contextvars
 import hashlib
 from collections.abc import Callable
@@ -17,6 +18,7 @@ from meridian.application.assistants.prompts import (
     extract_system,
     prd_draft_prompt,
     prd_draft_system,
+    repair_prompt,
     review_prompt,
     review_system,
     revise_prompt,
@@ -24,6 +26,7 @@ from meridian.application.assistants.prompts import (
     sources_part,
     ste_system,
 )
+from meridian.application.assistants.sessions import _built, _Verb
 
 
 def test_the_system_prompt_says_who_decides() -> None:
@@ -430,16 +433,19 @@ def test_each_prompt_file_has_its_frontmatter_and_the_model_does_not_see_it(name
     assert isinstance(meta["updated"], date)
     expected = hashlib.sha256(body.rstrip("\n").encode()).hexdigest()[:12]
     # The loader's value: YAML would read a hash of 12 digits as a number.
-    _, stored = prompts._parse(name, raw)
-    assert stored == expected, f"{name}: the body changed; set `hash: {expected}`"
+    stored = prompts._parse(name, raw)
+    assert stored.version == meta["version"]
+    assert stored.digest == expected, f"{name}: the body changed; set `hash: {expected}`"
     assert prompts._text(name) == body.rstrip("\n")
 
 
 def test_the_loader_reads_the_hash_from_the_frontmatter() -> None:
     raw = "---\ndescription: A.\nversion: 1\nupdated: 2026-11-01\nhash: 0123456789ab\n---\nBody.\n"
-    assert prompts._parse("a.md", raw) == ("Body.", "0123456789ab")
+    assert prompts._parse("a.md", raw) == ("Body.", "0123456789ab", 1)
     with pytest.raises(ValueError, match="^prompt file b.md has no `hash:` in its frontmatter$"):
         prompts._parse("b.md", "---\ndescription: A.\nversion: 1\n---\nBody.\n")
+    with pytest.raises(ValueError, match="^prompt file c.md has no `version:` in its frontmatter$"):
+        prompts._parse("c.md", "---\ndescription: A.\nhash: 0123456789ab\n---\nBody.\n")
 
 
 def test_each_read_records_the_file_and_its_hash_cached_or_not() -> None:
@@ -452,9 +458,71 @@ def test_each_read_records_the_file_and_its_hash_cached_or_not() -> None:
         return records
 
     first, second = contextvars.copy_context().run(read_twice)
-    expected = {name: prompts._parse(name, files(prompts).joinpath(name).read_text())[1]
+    expected = {name: prompts._parse(name, files(prompts).joinpath(name).read_text()).digest
                 for name in ("design.md", "research-use.md", "ste.md")}  # fmt: skip
     assert first == second == expected
+
+
+def test_a_session_list_has_only_what_was_read_for_it() -> None:
+    def read() -> tuple[dict[str, str], dict[str, str]]:
+        record = prompts.open_prompt_record()
+        prompts.design_note()
+        with prompts.session_prompts({"a.md": "x"}) as files:
+            assert prompts.current_session_prompts() is files  # the live list
+            prompts.ste_system()
+        return record, files
+
+    record, files = contextvars.copy_context().run(read)
+    assert files == {"a.md": "x", "ste.md": prompts._load("ste.md").digest}
+    assert set(record) == {"design.md", "research-use.md", "ste.md"}
+
+
+def test_a_nested_list_gives_the_outer_one_back() -> None:
+    def read() -> None:
+        with prompts.session_prompts() as outer:
+            with prompts.session_prompts() as inner:
+                prompts.review_system()
+            prompts.ste_system()
+        assert set(inner) == {"review-system.md"} and set(outer) == {"ste.md"}
+        assert prompts.current_session_prompts() is None
+
+    contextvars.copy_context().run(read)
+
+
+async def test_parallel_tasks_have_their_own_lists() -> None:
+    shared = {"a.md": "x"}
+
+    async def one(read: Callable[[], str]) -> set[str]:
+        files = prompts.open_session_prompts(shared)
+        await asyncio.sleep(0)  # the other task opens its list
+        read()
+        return set(files)
+
+    got = await asyncio.gather(one(ste_system), one(review_system))
+    assert got == [{"a.md", "ste.md"}, {"a.md", "review-system.md"}]
+    assert shared == {"a.md": "x"}
+
+
+def test_a_new_record_and_building_a_verb_add_nothing_to_an_open_list() -> None:
+    def read() -> None:
+        with prompts.session_prompts() as files:
+            verb = _built(lambda: _Verb(review_system(), {}, prompts.retry_prompt, repair_prompt))
+            assert set(verb.prompts) == {"review-system.md"}
+            assert prompts.current_session_prompts() is files and files == {}
+            prompts.open_prompt_record()
+            assert prompts.current_session_prompts() is None
+            ste_system()
+        assert files == {}
+
+    contextvars.copy_context().run(read)
+
+
+def test_named_prompts_have_title_version_and_hash() -> None:
+    raw = files(prompts).joinpath("design.md").read_text(encoding="utf-8")
+    meta = yaml.safe_load(raw.removeprefix("---\n").partition("\n---\n")[0])
+    named = prompts.named_prompts({"ste.md": "y", "design.md": str(meta["hash"])})
+    assert named[0] == {"title": "design", "version": meta["version"], "hash": str(meta["hash"])}
+    assert [n["title"] for n in named] == ["design", "ste"]
 
 
 @pytest.mark.parametrize(

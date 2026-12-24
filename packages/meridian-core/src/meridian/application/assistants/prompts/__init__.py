@@ -4,24 +4,38 @@ owner can read and edit it without reading Python; this module only loads and fi
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cache
 from importlib.resources import files
 from string import Template
+from typing import NamedTuple
 
 from meridian.application.systems.model import strip_userinfo
 from meridian.domain.docmodel import DocFinding, type_name
 
 #: The prompt files of the current run, `{file: hash}` (prompt-versions §3); None outside a run.
 _record: ContextVar[dict[str, str] | None] = ContextVar("prompt_record", default=None)
+#: The prompt files whose text the open agent session receives, `{file: hash}`; None: no session.
+_session: ContextVar[dict[str, str] | None] = ContextVar("session_prompts", default=None)
+
+
+class PromptFile(NamedTuple):
+    """A prompt file: its text without the frontmatter, the hash of that text, its version."""
+
+    body: str
+    digest: str
+    version: int
 
 
 def open_prompt_record() -> dict[str, str]:
     """Open a new, empty record in the current context and return it; each prompt file
-    read after this in the context (and in the tasks it starts) is added to it."""
+    read after this in the context (and in the tasks it starts) is added to it. It closes
+    the open session list: a new run never writes to the list of another run's session."""
     record: dict[str, str] = {}
     _record.set(record)
+    _session.set(None)
     return record
 
 
@@ -31,26 +45,63 @@ def prompt_record() -> dict[str, str]:
     return open_prompt_record() if record is None else record
 
 
-def _parse(name: str, raw: str) -> tuple[str, str]:
-    """Prompt file `name`'s body, without its frontmatter, and the frontmatter's `hash` (the
-    body's sha256, first 12 hex characters; a test checks it against the body)."""
+def open_session_prompts(*parts: Mapping[str, str]) -> dict[str, str]:
+    """Start the list of the next session in the current context, with the files of `parts`
+    (read earlier for a part of its prompt); each file read after this is added to it."""
+    listed = {name: digest for part in parts for name, digest in part.items()}
+    _session.set(listed)
+    return listed
+
+
+@contextmanager
+def session_prompts(*parts: Mapping[str, str]) -> Iterator[dict[str, str]]:
+    """`open_session_prompts` for the block; the list that was open before is open again after
+    it."""
+    before = _session.get()
+    try:
+        yield open_session_prompts(*parts)
+    finally:
+        _session.set(before)
+
+
+def current_session_prompts() -> dict[str, str] | None:
+    """The live list, or None when no place opened one."""
+    return _session.get()
+
+
+def named_prompts(files: Mapping[str, str]) -> list[dict[str, object]]:
+    """The files of a list as `{title, version, hash}`, sorted by title."""
+    return [
+        {"title": name.removesuffix(".md"), "version": _load(name).version, "hash": digest}
+        for name, digest in sorted(files.items())
+    ]
+
+
+def _parse(name: str, raw: str) -> PromptFile:
+    """Prompt file `name`: its body, without its frontmatter, and the frontmatter's `hash` (the
+    body's sha256, first 12 hex characters; a test checks it against the body) and `version`."""
     head, _, body = raw.partition("\n---\n") if raw.startswith("---\n") else ("", "", raw)
-    digest = next((line[6:] for line in head.splitlines() if line.startswith("hash: ")), None)
-    if digest is None:
-        raise ValueError(f"prompt file {name} has no `hash:` in its frontmatter")
-    return body.rstrip("\n"), digest
+
+    def value(key: str) -> str:
+        for line in head.splitlines():
+            if line.startswith(f"{key}: "):
+                return line.removeprefix(f"{key}: ")
+        raise ValueError(f"prompt file {name} has no `{key}:` in its frontmatter")
+
+    return PromptFile(body.rstrip("\n"), value("hash"), int(value("version")))
 
 
 @cache
-def _load(name: str) -> tuple[str, str]:
+def _load(name: str) -> PromptFile:
     return _parse(name, files(__package__).joinpath(name).read_text(encoding="utf-8"))
 
 
 def _text(name: str) -> str:
-    body, digest = _load(name)
-    if (record := _record.get()) is not None:
-        record[name] = digest
-    return body
+    file = _load(name)
+    for listed in (_record.get(), _session.get()):
+        if listed is not None:
+            listed[name] = file.digest
+    return file.body
 
 
 def _json(value: object) -> str:

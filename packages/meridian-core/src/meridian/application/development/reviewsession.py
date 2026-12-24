@@ -1,13 +1,13 @@
 """One fresh agent session that judges a change: it reads the clone through the source tools and
 runs commands at its head (MERIDIAN-170). The reviewer and the decision check use it."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
-from meridian.application.assistants.prompts import retry_prompt
+from meridian.application.assistants.prompts import retry_prompt, session_prompts
 from meridian.application.assistants.sessions import attempt_numbers, source_lines
 from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
 from meridian.application.development.runs import Runs
@@ -54,31 +54,32 @@ class ReviewSessions:
 
     @asynccontextmanager
     async def open(
-        self, system: str, schema: dict[str, object], runs: Runs | None
+        self, system: Callable[[], str], schema: dict[str, object], runs: Runs | None
     ) -> AsyncIterator[ReviewSession]:
-        """A session, with the tool `run` when it has `runs`. After it, no command runs and the
-        clone is at its head."""
-        session = await self._engine.open_session(
-            session_id=str(uuid4()),
-            system_prompt=system,
-            output_schema=schema,
-            tools=[
-                *(
-                    EngineTool(
-                        s.name, s.description, s.input_schema, getattr(self._reads, s.method)
-                    )
-                    for s in TOOL_SPECS
-                ),
-                *([runs.tool] if runs else []),
-            ],
-            verb=VERB,
-            profile=self._profile,
-        )
-        try:
-            yield ReviewSession(session, self._limits.max_attempts)
-        finally:
+        """A session, with the tool `run` when it has `runs`. Its list has the prompt files that
+        `system` and the block read. After it, no command runs and the clone is at its head."""
+        with session_prompts():
+            session = await self._engine.open_session(
+                session_id=str(uuid4()),
+                system_prompt=system(),
+                output_schema=schema,
+                tools=[
+                    *(
+                        EngineTool(
+                            s.name, s.description, s.input_schema, getattr(self._reads, s.method)
+                        )
+                        for s in TOOL_SPECS
+                    ),
+                    *([runs.tool] if runs else []),
+                ],
+                verb=VERB,
+                profile=self._profile,
+            )
             try:
-                if runs:
-                    await runs.close()
+                yield ReviewSession(session, self._limits.max_attempts)
             finally:
-                await session.close()
+                try:
+                    if runs:
+                        await runs.close()
+                finally:
+                    await session.close()

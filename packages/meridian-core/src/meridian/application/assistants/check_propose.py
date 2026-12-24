@@ -9,6 +9,7 @@ from meridian.application.assistants.engine import AgentEngine, AgentSession
 from meridian.application.assistants.prompts import (
     check_propose_prompt,
     check_propose_system,
+    open_session_prompts,
     ste_system,
 )
 from meridian.application.assistants.sessions import _TEXT
@@ -40,6 +41,7 @@ class CheckProposer:
     async def __call__(self, repo: RepoRow, files: Sequence[tuple[str, str]]) -> dict[str, object]:
         """The proposal `{command, has_ci, why, unsure}`. A command of several lines gets one
         repair turn. Raises when the second turn fails too, or at the time cap."""
+        open_session_prompts()
         first = check_propose_prompt(repo.name, repo.url, repo.branch, files)
         session: AgentSession | None = None
         try:

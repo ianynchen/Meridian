@@ -26,6 +26,7 @@ from meridian.application.assistants.engine import (
 from meridian.application.assistants.item_reads import ItemReads
 from meridian.application.assistants.prompts import (
     _json,
+    open_session_prompts,
     prompt_record,
     repair_prompt,
     research_brief_part,
@@ -40,6 +41,7 @@ from meridian.application.assistants.prompts import (
     research_subject_part,
     research_system,
     research_web_part,
+    session_prompts,
     ste_system,
 )
 from meridian.application.assistants.research import (
@@ -266,10 +268,11 @@ class _ResearchRuns:
                 update={"structured": {**stored.structured, RESEARCH_SECTION: others}}
             )
             document = render_markdown(self._declaration, doc.title, shown)
-            if only_research(stored) and (doc.brief_problem or doc.brief_proposal):
-                document += "\n\n" + research_brief_part(
-                    doc.brief_problem or "", doc.brief_proposal or ""
-                )
+            with session_prompts() as shared:  # the files of the part that each subject gets
+                if only_research(stored) and (doc.brief_problem or doc.brief_proposal):
+                    document += "\n\n" + research_brief_part(
+                        doc.brief_problem or "", doc.brief_proposal or ""
+                    )
             _, parents = await self._sessions.fit_first(
                 doc, stored, [document], f"run {run.id}", verb=RESEARCH_VERB, with_items=False
             )
@@ -289,6 +292,7 @@ class _ResearchRuns:
                     return _failed(subject, f"{type(exc).__name__}: {exc}", _web_mode(web))
 
             async def prepared(subject: str) -> _Found:
+                listed = open_session_prompts(shared, self._verb.prompts)
                 budget = ReadBudget(
                     size_for(
                         self._settings.limits,
@@ -312,7 +316,9 @@ class _ResearchRuns:
                     document,
                     parents,
                 )
-                return await self._session(subject, first, _Sources(own, items=items), web, tokens)
+                return await self._session(
+                    subject, first, _Sources(own, items=items), web, tokens, listed
+                )
 
             found = await asyncio.gather(*(one(subject) for subject in subjects))
             # the record first: a failed store still keeps each query and URL (DEC-0024)
@@ -389,6 +395,8 @@ class _ResearchRuns:
             # nothing to join: no two questions, and no recorded decision and another claim
             return claims, questions, {"skipped": "no two questions and no decision to check"}
         limits = limits_for(self._settings.limits, RESEARCH_VERB)
+        listed = open_session_prompts(self._join_verb.prompts)
+        asked: dict[str, str] = {}  # the files of the next turn's prompt
         first = research_join_prompt(
             _json([{"number": n, **c} for n, c in enumerate(claims, 1)]),
             _json([{"number": n, **q} for n, q in enumerate(questions, 1)]),
@@ -406,16 +414,19 @@ class _ResearchRuns:
                 )
                 prompt = first
                 for _ in range(2):  # the first turn and one repair
+                    listed.update(asked)  # here, so a prompt that is never sent is not listed
                     turn = await session.turn(prompt)
                     add_usage(tokens, turn.usage)
                     if not turn.ok or turn.structured_output is None:
                         reason = turn.reason or "no structured output"
-                        prompt = research_join_retry_prompt(reason) + "\n\n" + first
+                        with session_prompts() as asked:
+                            prompt = research_join_retry_prompt(reason) + "\n\n" + first
                         continue
                     verdict = turn.structured_output
                     if problems := check_join(verdict, claims, questions):  # type: ignore[arg-type]
                         reason = "; ".join(problems[:3])
-                        prompt = research_join_repair_prompt(problems)
+                        with session_prompts() as asked:
+                            prompt = research_join_repair_prompt(problems)
                         continue
                     return apply_join(verdict, claims, questions)  # type: ignore[arg-type]
         except Exception as exc:  # the join is a check of the run: its failure fails nothing
@@ -478,13 +489,15 @@ class _ResearchRuns:
         sources: _Sources,
         web: WebScope | None,
         tokens: dict[str, object],
+        listed: dict[str, str],
     ) -> _Found:
         """One subject session: the first prompt `first`, then at most one more turn (a
         repair of the refused claims, or a retry after no output). After the last turn, each
         claim that passes the checks stays and each other one is left out with its reason;
         with no claim left, the subject gets one `nothing-found` claim that says why. The
         time of the session is the time cap of the verb `research`; the tokens are added to
-        `tokens`. It never raises; the session is closed."""
+        `tokens`; `listed` is the open list of the session's prompt files. It never raises;
+        the session is closed."""
         limits = limits_for(self._settings.limits, RESEARCH_VERB)
         mode = _web_mode(web)
         session: AgentSession | None = None
@@ -495,6 +508,7 @@ class _ResearchRuns:
         calls: list[str] = []
         gaps: list[str] = []
         stopped: str | None = None
+        asked_files: dict[str, str] = {}  # the files of the next turn's prompt
         cap = asyncio.timeout(limits.time_cap_seconds)
         try:
             tools = governed((*sources.tools(), sources.items.tool()), limits, RESEARCH_VERB)  # type: ignore[union-attr]
@@ -509,11 +523,13 @@ class _ResearchRuns:
                 )
                 prompt = first
                 for _ in range(2):  # the first turn and one more (§4.3)
+                    listed.update(asked_files)  # here, so a prompt never sent is not listed
                     turn = await session.turn(prompt)
                     add_usage(tokens, turn.usage)
                     if not turn.ok or turn.structured_output is None:
                         reason = turn.reason or "no structured output"
-                        prompt = research_retry_prompt(reason) + "\n\n" + first
+                        with session_prompts() as asked_files:
+                            prompt = research_retry_prompt(reason) + "\n\n" + first
                         continue
                     output = turn.structured_output
                     given = output["claims"]
@@ -536,7 +552,8 @@ class _ResearchRuns:
                         ]
                     if not problems:
                         break
-                    prompt = research_repair_prompt(problems)
+                    with session_prompts() as asked_files:
+                        prompt = research_repair_prompt(problems)
         except Exception as exc:  # any engine error too: one subject does not fail the run
             if isinstance(exc, TimeoutError) and cap.expired():
                 reason = (

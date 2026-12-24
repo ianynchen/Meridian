@@ -280,7 +280,7 @@ class DecisionCheck:
             str(i): (d.decision_id, d.id) for d in deferrals for i in (d.id, d.finding_id)
         }
         async with self._sessions.open(
-            decision_check_system(), CHECK_SCHEMA, self._runs()
+            decision_check_system, CHECK_SCHEMA, self._runs()
         ) as session:
             out = await session.ask(
                 decision_check_prompt(
