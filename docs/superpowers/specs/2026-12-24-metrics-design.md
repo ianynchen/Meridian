@@ -19,8 +19,11 @@ represent the whole. Metrics count everything.
 | Which tool of the agents is slow or fails? | `gen_ai.execute_tool.duration`, for each tool | Tradewind |
 | How slow is the database, and does it fail? | `db.client.operation.duration` | the psycopg package, MERIDIAN-248 |
 | How slow are GitHub and Plane, and do they fail? | `http.client.request.duration` | the httpx package, MERIDIAN-248 |
+| Is the machine at its limit? | `system.cpu.utilization`, `system.memory.usage`, `system.memory.utilization` | the system-metrics package |
+| Does `serve` itself use too much processor or memory? | `process.cpu.utilization`, `process.memory.usage` | the system-metrics package |
+| How long does a page take to load for the person? | `browser.web_vital` (an event, see below) | the web-vitals package, MERIDIAN-248 |
 
-Each one is a histogram. It gives three numbers at once: how many, how many with `error.type` (the
+Each duration is a histogram. It gives three numbers at once: how many, how many with `error.type` (the
 errors), and the latency (for example, 95 of 100 requests are faster than 0.4 s).
 
 **From a number to its cause.** The OTEL SDK puts the id of an example trace on a histogram (an
@@ -43,8 +46,11 @@ exemplar). A click on it in Grafana opens the trace, and the trace id leads to t
 - `TurnTrace` records the turn and each tool call where it ends their spans, with the same duration and
   with the span as context, so that the example trace is the right one. It uses `opentelemetry-api` only;
   with no SDK it does nothing.
-- Attributes of a turn: operation, provider, model, and `error.type` when it failed. Of a tool call: the
-  tool's name, and `error.type` when it failed or was refused.
+- Attributes of a turn: operation, provider, model, `tradewind.end_reason` (seven values), and
+  `error.type` when it failed. A turn that reached its time limit is not `failed`; its end reason
+  `timeout` shows it. Of a tool call: the tool's name, and `error.type` when it failed or was refused.
+- **Limit:** Codex reports its own tools (command, file change, web search) only when they end. They count,
+  but their duration is 0, as on their spans.
 - `close` also sends the last metrics, in its own thread, within the same time.
 
 ## Meridian (in #196)
@@ -57,19 +63,49 @@ exemplar). A click on it in Grafana opens the trace, and the trace id leads to t
 **No id is ever an attribute of a metric.** Each different value makes a new series in Grafana, so run
 and document ids stay on the traces. The baggage does not go on metrics.
 
+## Processor and memory (in #196; added by the owner, 2026-12-24)
+
+- `serve` turns on the standard package `opentelemetry-instrumentation-system-metrics` (beta, as the other
+  OTEL packages of this kind) with the five metrics of the table. Its other metrics (disk, network,
+  garbage collection) stay off: nobody asked for them, and each one is more series.
+- **The agents are other processes.** Their load is in the numbers of the machine, not in those of `serve`.
+  Example: `system.cpu.utilization` is 95% and `process.cpu.utilization` is 2%: the agents or their builds
+  use the processor, not Meridian. Which agent it is, no metric shows.
+
+## Load time of a page (in MERIDIAN-248; added by the owner, 2026-12-24)
+
+- The portal uses the standard `WebVitalsInstrumentation` of `@opentelemetry/browser-instrumentation`,
+  which uses Google's `web-vitals` library. For each page view it gives, among others: **LCP**, the time
+  until the main content is visible (this is "the load time"), and **TTFB**, the time until the first
+  byte arrives. LCP minus TTFB is thus the part of the browser and of the data calls.
+- **The standard makes this an event, not a metric.** It arrives in Grafana as a log line with a number.
+  Grafana draws the same graph from it: the 95% value for each page. The browser sends each page view, with
+  no sampling, so the graph represents all of them.
+- Each event has the page as a pattern (`/documents/[id]`), never with the id.
+- It goes through the API of Meridian, as the traces of 248 do. The browser never gets the key.
+- A click on a link in the portal does not load a new document. Chrome and Edge measure these too
+  (`reportSoftNavs`); Safari and Firefox measure only the first page of a visit.
+- The OTEL package is experimental: its names can change with a new version. The version is pinned.
+
+| Other ways | Why not |
+|---|---|
+| A histogram in the browser (`sdk-metrics`) | OTEL's browser SDK leaves metrics out. Each open tab would be its own set of series, and we would write the measurement and its name ourselves. |
+| The spans of 248 | They show one page view in detail. A graph over them has the limits of the table "Approaches". |
+| Grafana Faro | It works, but only with Grafana. |
+
 ## MERIDIAN-248 and MERIDIAN-252
 
 - 248 turns on the httpx and psycopg packages as planned, and with them their metrics, in the stable names.
 - 252 makes the dashboards from these metrics: requests, runs, agent turns and tools, database, outgoing
-  calls. Each panel leads to the trace and the log lines. **No cost panel:** the subscription is fixed.
+  calls, processor and memory, page load. Each panel leads to the trace and the log lines. **No cost
+  panel:** the subscription is fixed. The alerts are also in 252.
 
 ## Not in this work
 
 | Left out | Effect |
 |---|---|
-| CPU and memory of the server | Grafana does not show if the machine is the cause. A standard package exists. |
-| Measurements in the browser | The load time of a page as a person sees it is only on the traces of 248. |
-| Alerts | Nobody gets a message when errors go up; a person must look. |
+| Processor and memory of each agent | Grafana shows that the machine is full, not which agent fills it. |
+| Disk and network of the machine | A slow disk shows only as slow requests and runs. The same package can give it later. |
 
 ## Tests
 
@@ -78,12 +114,15 @@ and document ids stay on the traces. The baggage does not go on metrics.
   the turn's; `none` sends no metric; a dead address does not hold `close`; no text and no id in an attribute.
 - **Meridian:** a run that succeeds, fails, is stopped; a request to the API arrives as a metric with its
   route; no id in an attribute.
-- **By hand, in the owner's Grafana:** one graph for requests and one for runs, and the way from a point to
+- **`serve`:** the five numbers arrive at a local OTLP server; with no address the package is not on.
+- **Portal (248):** a page view in a real browser gives an LCP event with the page's pattern and no id.
+- **By hand, in the owner's Grafana:** one graph each for requests, runs and memory, and the way from a point to
   its trace and to the log lines. This proves the example traces in Grafana Cloud.
 
 ## Order
 
-1. Tradewind MERIDIAN-251: PR, merge.
-2. Tradewind metrics (this design): PR, merge. Then one tag, v0.21.0, for both.
-3. #196 uses the tag and adds the metrics of the runs. One run by hand for all of it, then the merge.
-4. MERIDIAN-248, then MERIDIAN-252.
+1. Tradewind MERIDIAN-251: merged, v0.21.0 (2026-12-24).
+2. Tradewind metrics (this design): PR, merge, then a tag (v0.22.0) at the owner's word.
+3. #196 uses `setup_telemetry` now, and gets the metrics of the runs, the processor and the memory with
+   the second tag. One run by hand for all of it, then the merge.
+4. MERIDIAN-248 with the page load, then MERIDIAN-252.
