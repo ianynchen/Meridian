@@ -14,7 +14,10 @@ from uuid import uuid4
 import httpx
 import pytest
 from opentelemetry import metrics, trace
-from opentelemetry.instrumentation._semconv import HTTP_DURATION_HISTOGRAM_BUCKETS_NEW
+from opentelemetry.instrumentation._semconv import (
+    HTTP_DURATION_HISTOGRAM_BUCKETS_NEW,
+    _OpenTelemetrySemanticConventionStability,
+)
 from opentelemetry.sdk.metrics import Histogram, MeterProvider
 from opentelemetry.sdk.metrics.export import AggregationTemporality, InMemoryMetricReader
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
@@ -55,6 +58,8 @@ def providers(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         metrics._internal, "_METER_PROVIDER", MeterProvider(metric_readers=[READER])
     )
     monkeypatch.setenv("OTEL_SEMCONV_STABILITY_OPT_IN", "http,database")
+    # the package reads the variable once: an earlier test may have done it
+    monkeypatch.setattr(_OpenTelemetrySemanticConventionStability, "_initialized", False)
     yield
 
 
@@ -333,7 +338,8 @@ def test_langfuse_alone_or_no_address_instruments_nothing(
 def test_a_real_start_has_the_stable_names_and_counts_a_refused_call(
     test_dsn: str, otlp: Address, tmp_path: Path
 ) -> None:
-    run_serve(CALLS, tmp_path, otlp_env(otlp.url), test_dsn)
+    _, log = run_serve(CALLS, tmp_path, otlp_env(otlp.url), test_dsn)
+    assert "WARNING" not in log
     traces = b"".join(body for path, body in otlp.bodies if path == "/v1/traces")
     sent = otlp.metrics()
     everything = traces + b"".join(body for path, body in otlp.bodies if path == "/v1/metrics")

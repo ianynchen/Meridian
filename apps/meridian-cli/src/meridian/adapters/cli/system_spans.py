@@ -7,13 +7,12 @@ from typing import Any, cast
 import httpx
 import psycopg
 from opentelemetry import metrics, trace
+from opentelemetry.instrumentation._semconv import HTTP_DURATION_HISTOGRAM_BUCKETS_NEW
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor, RequestInfo
 from opentelemetry.instrumentation.httpx.version import __version__
 from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
-from opentelemetry.semconv._incubating.metrics.http_metrics import (
-    create_http_client_request_duration,
-)
+from opentelemetry.semconv.metrics.http_metrics import HTTP_CLIENT_REQUEST_DURATION
 from opentelemetry.semconv.schemas import Schemas
 from opentelemetry.trace import Span
 
@@ -40,12 +39,17 @@ async def _name_only_the_host(span: Span, request: RequestInfo) -> None:
 class _Unanswered(SpanProcessor):
     """The package measures a call only when an answer comes. A call that does not connect, or that
     reaches its time limit, gets no measurement: this records it in the package's histogram (the
-    SDK gives the same instrument for the same name, unit and description, and the package makes it
-    first). With a sampler that drops spans, it counts only the calls that are sampled."""
+    same name, unit, description and boundaries as the package's, so it is the same instrument
+    whichever is made first). With a sampler that drops spans, it counts only the calls that are sampled."""
 
     def __init__(self) -> None:
         meter = metrics.get_meter(_HTTPX, __version__, schema_url=Schemas.V1_21_0.value)
-        self._duration = create_http_client_request_duration(meter)
+        self._duration = meter.create_histogram(
+            HTTP_CLIENT_REQUEST_DURATION,
+            unit="s",
+            description="Duration of HTTP client requests.",
+            explicit_bucket_boundaries_advisory=HTTP_DURATION_HISTOGRAM_BUCKETS_NEW,
+        )
 
     def on_end(self, span: ReadableSpan) -> None:
         attributes = span.attributes or {}
