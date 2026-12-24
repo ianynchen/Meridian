@@ -1,6 +1,7 @@
 """The traces go to the two addresses, here local servers that decode OTLP. No test sets the
 global tracer provider of this process: `start` gives its provider to `installed`."""
 
+import asyncio
 import logging
 import subprocess
 import sys
@@ -10,20 +11,26 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from opentelemetry import trace
 from opentelemetry.context import Context
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.trace import Link, Status, StatusCode, Tracer
 from requests.adapters import HTTPAdapter
 from tradewind import TEXT_ATTRIBUTES
 
+from meridian.adapters.cli.serve import _uvicorn_server
 from meridian.adapters.cli.telemetry import Telemetry
 from meridian.adapters.cli.telemetry_settings import TelemetrySettings
-from meridian.application.assistants.run_scope import AGENT_SPANS, RUN_ATTRIBUTES
+from meridian.application.assistants.run_scope import AGENT_SPANS, RUN_ATTRIBUTES, run_scope
 
 MARKER = "marker-text"
 KEYS = ("graf-k3y", "pk-lf-1", "sk-lf-s3cret", "cGstbGYtMTpzay1sZi1zM2NyZXQ")
@@ -36,6 +43,7 @@ class Collector:
     def __init__(self, status: int | None) -> None:
         self.spans: dict[str, Any] = {}
         self.scopes: set[str] = set()
+        self.logs: list[Any] = []
         self.resource: dict[str, str] = {}
         self.headers: list[dict[str, str]] = []
         self.paths: set[str] = set()
@@ -52,7 +60,8 @@ class Collector:
                     collector._release.wait(30)
                     return
                 if status == 200:
-                    collector._keep(body)
+                    keep = collector._keep_logs if "/logs" in self.path else collector._keep
+                    keep(body)
                 self.send_response(status)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -72,6 +81,12 @@ class Collector:
             for scope in resource.scope_spans:
                 self.scopes.add(scope.scope.name)
                 self.spans |= {span.name: span for span in scope.spans}
+
+    def _keep_logs(self, body: bytes) -> None:
+        for resource in ExportLogsServiceRequest.FromString(body).resource_logs:
+            self.resource = {a.key: a.value.string_value for a in resource.resource.attributes}
+            for scope in resource.scope_logs:
+                self.logs += [(scope.scope.name, record) for record in scope.log_records]
 
     def close(self) -> None:
         self._release.set()
@@ -313,7 +328,7 @@ def test_a_dead_address_holds_back_neither_the_other_nor_the_stop(
     closed = "http://127.0.0.1:9"  # the discard port: nothing listens
     url = closed if answers == "refuses" else collector(None).url
     urls = {"system": alive.url, "agents": alive.url, dead: url}
-    # longer than the stop waits, and short for the end of the test
+    # longer than the stop waits. Only for the OTEL address: a dead LangFuse has its own 10 s
     env = environment(monkeypatch, **urls, OTEL_EXPORTER_OTLP_TIMEOUT="2.5")
     telemetry = Telemetry.start(TelemetrySettings.from_env(env))
     a_run(installed[-1])
@@ -442,3 +457,171 @@ def test_the_start_sets_the_provider_that_the_api_uses(collector: MakeCollector)
         "telemetry.close()\n"
     )
     assert set(system.spans) == {"hello"}
+
+
+@pytest.fixture
+def info_lines() -> Iterator[None]:
+    """The level that `serve` sets. A test that fails leaves no exporter on the root logger."""
+    root = logging.getLogger()
+    level = root.level
+    root.setLevel(logging.INFO)
+    yield
+    root.setLevel(level)
+    for handler in root.handlers[:]:
+        if type(handler).__name__ == "LogExport":
+            root.removeHandler(handler)
+
+
+async def test_the_lines_go_to_the_otel_address_with_their_run_and_their_trace(
+    collector: MakeCollector,
+    installed: list[TracerProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    info_lines: None,
+) -> None:
+    system, agents = collector(200), collector(200)
+    env = environment(monkeypatch, system.url, agents.url, OTEL_LOGS_EXPORTER="otlp")
+    telemetry = Telemetry.start(TelemetrySettings.from_env(env))
+    log, run_id = logging.getLogger("x"), uuid4()
+    async with run_scope(SimpleNamespace(), "document", run_id, uuid4(), "draft"):  # type: ignore[arg-type]
+        with current(installed[-1].get_tracer("x"), "load"):
+            try:
+                raise LookupError("why")
+            except LookupError:
+                extra = {"tokens_input": 7, "id": run_id, "cost_usd": None}
+                log.exception("failed %s", "\ud800", extra=extra)
+    log.info("outside")
+    telemetry.close()
+    log.info("after the stop")
+    failed, outside = [record for name, record in system.logs if name == "x"]
+    assert failed.body.string_value == "failed ?" and failed.severity_number == 17
+    assert failed.trace_id == system.spans["load"].trace_id
+    assert failed.span_id == system.spans["load"].span_id
+    fields = attributes(failed)
+    assert fields["run_id"] == fields["id"] == str(run_id)
+    assert fields["exception.stacktrace"].endswith("LookupError: why\n")
+    assert {a.key: a.value.int_value for a in failed.attributes}["tokens_input"] == 7
+    assert "cost_usd" not in fields
+    assert (outside.body.string_value, outside.severity_number) == ("outside", 9)
+    assert outside.trace_id == b"" and "run_id" not in attributes(outside)
+    assert system.resource["service.name"] == "meridian"
+    assert system.paths == {"/v1/traces", "/v1/logs"}
+    assert all(headers["x-scope-orgid"] == "graf-k3y" for headers in system.headers)
+    assert agents.paths <= {"/api/public/otel/v1/traces"}
+
+
+def test_with_no_setting_no_line_goes_out(
+    collector: MakeCollector,
+    installed: list[TracerProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    info_lines: None,
+) -> None:
+    system = collector(200)
+    env = environment(monkeypatch, system.url)
+    telemetry = Telemetry.start(TelemetrySettings.from_env(env))
+    logging.getLogger("x").warning("hello")
+    a_run(installed[-1])
+    telemetry.close()
+    assert system.paths == {"/v1/traces"}
+
+
+async def test_an_error_of_a_request_goes_out_once(
+    collector: MakeCollector,
+    installed: list[TracerProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    info_lines: None,
+) -> None:
+    app = FastAPI()
+
+    @app.get("/broken")
+    async def broken() -> None:
+        raise LookupError("why")
+
+    for name in ("uvicorn", "uvicorn.access"):  # another test can leave uvicorn's own set-up
+        monkeypatch.setattr(logging.getLogger(name), "propagate", True)
+    system = collector(200)
+    env = environment(monkeypatch, system.url, OTEL_LOGS_EXPORTER="otlp")
+    telemetry = Telemetry.start(TelemetrySettings.from_env(env))
+    server = _uvicorn_server(app, "127.0.0.1", 0)
+    serving = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    async with httpx.AsyncClient() as client:
+        await client.get(f"http://127.0.0.1:{port}/broken")
+    server.should_exit = True
+    await serving
+    telemetry.close()
+    assert [name for name, record in system.logs if record.severity_number == 17] == [
+        "uvicorn.error"
+    ]
+    assert [name for name, _ in system.logs].count("uvicorn.access") == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "reason"), [(401, "HTTP 401"), (301, "HTTP 301"), (0, "ConnectionError")]
+)
+def test_a_failed_export_of_lines_is_one_line_and_no_new_export(
+    collector: MakeCollector,
+    installed: list[TracerProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    info_lines: None,
+    status: int,
+    reason: str,
+) -> None:
+    monkeypatch.setenv("OTEL_BLRP_SCHEDULE_DELAY", "50")
+    system = collector(status)
+    url = system.url if status else "http://127.0.0.1:9"
+    env = environment(monkeypatch, url, OTEL_LOGS_EXPORTER="otlp", OTEL_EXPORTER_OTLP_TIMEOUT="1.5")
+    telemetry = Telemetry.start(TelemetrySettings.from_env(env))
+    logging.getLogger("opentelemetry.x").warning("not for the exporter")
+    deadline = time.monotonic() + 10
+    while not any("not sent" in line for line in lines(caplog)):
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    time.sleep(0.5)  # ten more times of the queue
+    telemetry.close()
+    sent = [line for line in lines(caplog) if "not sent" in line]
+    assert sent == [f"logs: 1 lines were not sent ({reason})"]  # the line of the start
+    assert len(system.headers) == (1 if status else 0)
+    assert not any(key in caplog.text for key in KEYS)
+
+
+def test_a_dead_address_of_the_lines_does_not_hold_the_stop(
+    collector: MakeCollector,
+    installed: list[TracerProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    info_lines: None,
+) -> None:
+    env = environment(
+        monkeypatch,
+        collector(None).url,
+        OTEL_LOGS_EXPORTER="otlp",
+        OTEL_EXPORTER_OTLP_TIMEOUT="2.5",
+    )
+    telemetry = Telemetry.start(TelemetrySettings.from_env(env))
+    a_run(installed[-1])
+    started = time.monotonic()
+    telemetry.close()
+    assert time.monotonic() - started < 3
+    assert sorted(line.partition(":")[0] for line in lines(caplog)) == ["logs", "system traces"]
+
+
+def test_a_line_that_cannot_be_sent_does_not_reach_the_caller(
+    collector: MakeCollector,
+    installed: list[TracerProvider],
+    monkeypatch: pytest.MonkeyPatch,
+    info_lines: None,
+) -> None:
+    class Bad:
+        def __str__(self) -> str:
+            raise RuntimeError
+
+    system = collector(200)
+    env = environment(monkeypatch, system.url, OTEL_LOGS_EXPORTER="otlp")
+    telemetry = Telemetry.start(TelemetrySettings.from_env(env))
+    logging.getLogger("x").info("bad", extra={"bad": Bad()})
+    logging.getLogger("x").info("good")
+    telemetry.close()
+    assert [record.body.string_value for name, record in system.logs if name == "x"] == ["good"]

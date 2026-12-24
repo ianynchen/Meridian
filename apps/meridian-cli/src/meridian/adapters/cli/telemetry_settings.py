@@ -1,5 +1,5 @@
-"""Where the traces go, from the environment (MERIDIAN-247). The names of the variables are the
-standard ones of OpenTelemetry and LangFuse. An error names the variable, never its value."""
+"""Where the traces and the logs go, from the environment (MERIDIAN-247). The names of the variables
+are the standard ones of OpenTelemetry and LangFuse. An error names the variable, never its value."""
 
 import base64
 import re
@@ -13,7 +13,7 @@ _HEADER_NAME = re.compile(r"[\w.-]+", re.ASCII)
 
 @dataclass(frozen=True)
 class Address:
-    name: Literal["system traces", "agent traces"]
+    name: Literal["system traces", "agent traces", "logs"]
     #: Can hold a password or a key; `place` is the form for a person.
     url: str = field(repr=False)
     headers: Mapping[str, str] = field(repr=False)
@@ -29,8 +29,9 @@ class Address:
 
 @dataclass(frozen=True)
 class TelemetrySettings:
+    #: Of the traces.
     addresses: tuple[Address, ...]
-    logs: bool
+    logs: Address | None
 
     @property
     def text(self) -> bool:
@@ -41,19 +42,23 @@ class TelemetrySettings:
     def from_env(cls, env: Mapping[str, str]) -> "TelemetrySettings":
         """`ValueError`: a wrong setting."""
         values = {name: value.strip() for name, value in env.items()}
-        system, agents = _system(values), _agents(values)
-        logs = values.get("OTEL_LOGS_EXPORTER") == "otlp"
-        if logs and system is None:
-            raise ValueError("OTEL_LOGS_EXPORTER=otlp needs OTEL_EXPORTER_OTLP_ENDPOINT")
+        system, agents = _otel(values, "system traces", "/v1/traces"), _agents(values)
+        logs = None
+        if values.get("OTEL_LOGS_EXPORTER") == "otlp":
+            logs = _otel(values, "logs", "/v1/logs")
+            if logs is None:
+                raise ValueError("OTEL_LOGS_EXPORTER=otlp needs OTEL_EXPORTER_OTLP_ENDPOINT")
         return cls(tuple(a for a in (system, agents) if a is not None), logs)
 
 
-def _system(env: Mapping[str, str]) -> Address | None:
+def _otel(
+    env: Mapping[str, str], name: Literal["system traces", "logs"], path: str
+) -> Address | None:
     if not env.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
         return None
     return Address(
-        name="system traces",
-        url=_url(env, "OTEL_EXPORTER_OTLP_ENDPOINT", "/v1/traces").geturl(),
+        name=name,
+        url=_url(env, "OTEL_EXPORTER_OTLP_ENDPOINT", path).geturl(),
         headers=_headers(env, "OTEL_EXPORTER_OTLP_HEADERS"),
         text=env.get("MERIDIAN_OTEL_TEXT") == "1",
         agents_only=False,

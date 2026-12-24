@@ -49,7 +49,7 @@ AGENTS = Address(
 def test_each_address_is_on_only_when_it_is_set(
     env: dict[str, str], addresses: tuple[Address, ...]
 ) -> None:
-    assert TelemetrySettings.from_env(env) == TelemetrySettings(addresses, logs=False)
+    assert TelemetrySettings.from_env(env) == TelemetrySettings(addresses, logs=None)
 
 
 @pytest.mark.parametrize(
@@ -84,9 +84,21 @@ def test_no_address_gets_text_by_default() -> None:
     assert not TelemetrySettings.from_env({"MERIDIAN_OTEL_TEXT": "1"}).text
 
 
-@pytest.mark.parametrize(("value", "on"), [("otlp", True), ("none", False), ("", False)])
-def test_the_logs_are_on_only_with_otlp(value: str, on: bool) -> None:
-    assert TelemetrySettings.from_env(OTEL | {"OTEL_LOGS_EXPORTER": value}).logs is on
+@pytest.mark.parametrize("value", ["none", ""])
+def test_the_logs_are_off_with_another_value_than_otlp(value: str) -> None:
+    assert TelemetrySettings.from_env(OTEL | {"OTEL_LOGS_EXPORTER": value}).logs is None
+
+
+def test_the_logs_go_to_the_otel_address_only() -> None:
+    settings = TelemetrySettings.from_env(OTEL | LANGFUSE | {"OTEL_LOGS_EXPORTER": "otlp"})
+    assert settings.logs == Address(
+        name="logs",
+        url="https://otlp.example/otlp/v1/logs",
+        headers=SYSTEM.headers,
+        text=False,
+        agents_only=False,
+    )
+    assert settings.addresses == (SYSTEM, AGENTS)
 
 
 @pytest.mark.parametrize(

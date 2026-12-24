@@ -24,6 +24,7 @@ from fastapi import FastAPI
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.cli.config import MeridianConfig
+from meridian.adapters.cli.logs import set_up_logs
 from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.cli.telemetry import Telemetry
@@ -399,7 +400,10 @@ def allowed_hosts(host: str) -> list[str]:
 
 
 def _uvicorn_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
-    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, workers=1, reload=False))
+    # log_config=None: its lines go to the handler of `set_up_logs`
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=host, port=port, workers=1, reload=False, log_config=None)
+    )
     # uvicorn would re-raise the captured signal after serve() returns, and asyncio.run
     # would then cancel the unwind below. Our own handlers (in `_serve`) replace it.
     server.capture_signals = contextlib.nullcontext  # type: ignore[method-assign,assignment]
@@ -452,7 +456,7 @@ async def _serve(
 
 
 def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None = None) -> None:
-    logging.basicConfig(level=logging.INFO)
+    set_up_logs(os.environ)
     settings = _telemetry_settings(os.environ)
 
     def make_engine(engine: EngineSettings) -> ClosableEngine:
@@ -479,4 +483,4 @@ def _telemetry_settings(env: Mapping[str, str]) -> TelemetrySettings:
         return TelemetrySettings.from_env(env)
     except ValueError as error:
         logger.warning("Telemetry: off, %s", error)
-        return TelemetrySettings((), logs=False)
+        return TelemetrySettings((), logs=None)
