@@ -51,6 +51,7 @@ from meridian.application.assistants.prompts import (
     session_prompts,
     ste_system,
 )
+from meridian.application.assistants.run_scope import run_step
 from meridian.application.assistants.sessions import (
     _built,
     _Verb,
@@ -667,7 +668,9 @@ class _Passes:
 
         async def one(order: Mapping[str, object]) -> list[Mapping[str, object]] | str:
             try:
-                return await session_of(order)
+                # the id comes from code; the block id is there when it is missing
+                with run_step(f"work order: {order.get('id') or order['block_id']}"):
+                    return await session_of(order)
             except Exception as exc:
                 logger.exception("the executor session of %s did not start", order.get("id"))
                 return f"{type(exc).__name__}: {exc}"

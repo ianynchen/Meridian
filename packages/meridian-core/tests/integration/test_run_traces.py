@@ -35,6 +35,7 @@ from test_development_service import (  # noqa: F401
     host,
     important,
     make,
+    make_due,
     ready,
     remotes,
     reviewed_prs,
@@ -67,10 +68,13 @@ from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.decisions.model import UnpinnedRow
+from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 from meridian.application.ports import AgentSessionRow
+from meridian.application.systems.git import GitError
 
+MARKER = "MARKER-7731"
 PROFILES = defaultdict(lambda: AgentProfile("claude", "opus"))
 
 
@@ -190,10 +194,39 @@ async def test_a_review_a_fix_and_the_next_review_are_three_runs(
     assert [r.verb for r in runs] == ["builder", "review", "plan-fix", "review"]
     for run, verb in zip(runs, ("executor", "review", "plan-fix", "review"), strict=True):
         [row] = await agree(spans, meridian_store, run.id, "document")
-        assert (row.verb, row.step) == (verb, None)
+        step = "work order: WO-ACME3-01" if verb == "executor" else None
+        assert (row.verb, row.step) == (verb, step)
     mine = spans.runs()[spans_before:]
     assert run_ids(spans)[spans_before:] == [str(r.id) for r in runs]
     assert len({s.context.trace_id for s in mine}) == 4
+
+
+async def test_the_executor_sessions_name_their_work_orders(
+    service: AuthoringService, meridian_store: MeridianStore, one_design: Design,
+    spans: SpanRecorder,
+) -> None:  # fmt: skip
+    plan_id = await written(service, one_design)
+    second = {
+        "title": "Set up",
+        "goal": "The web starts.",
+        "builds": ["LF-ACME3-01"],
+        "no_proof": "Set-up.",
+    }
+    await add(service, meridian_store, plan_id, "work-orders", second)
+    fake = FakeEngine([NO_QUESTION, NO_QUESTION, turn(review())])
+    chains = RunCoordinator(
+        DraftRunner(service, load_declaration(), recorded(fake, meridian_store))
+    )
+    await service.request_review(plan_id, operator())
+    await chains.start_review(plan_id)
+    await chains.wait_idle()
+    run = next(r for r in await service.runs_for(plan_id) if r.verb == "builder")
+    rows = await agree(spans, meridian_store, run.id, "document")
+    told = {i: session.prompts[0] for i, _, _, session in fake.sessions}
+    assert {r.step for r in rows} == {"work order: WO-ACME3-01", "work order: WO-ACME3-02"}
+    for row in rows:  # the first `title` of the prompt is that of the session's own work order
+        own = "Serve a page" if row.step == "work order: WO-ACME3-01" else "Set up"
+        assert told[row.session_id].split('"title": "', 1)[1].startswith(own)
 
 
 async def test_research_with_two_subjects_and_the_join(
@@ -391,6 +424,66 @@ async def test_two_development_runs_at_the_same_time(
             f"run: coding {run.work_order}", f"run: review {run.work_order}",
         ]  # fmt: skip
         assert all(s.parent is None for s in passes)
+
+
+async def test_a_failed_fix_round_after_the_pr_has_the_error_status(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    spans: SpanRecorder, monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    dev = make(engine=recorded(engine, meridian_store))
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    await make_due(meridian_store, run)
+
+    async def broken(*_: object) -> None:
+        raise GitError(MARKER)
+
+    monkeypatch.setattr(Workspaces, "reset", broken)
+    await dev.poll_once()
+    await dev.wait_idle()
+    last = (await meridian_store.dev_events(run.id))[-1]
+    assert (last.kind, last.detail["reason"]) == ("failed", MARKER)
+    span = of_run(spans, run.id)[-1]
+    assert span.name == f"run: fixing {W1}"
+    assert (span.attributes or {})["meridian.run.state"] == "failed"
+    assert (span.status.status_code, span.status.description) == (StatusCode.ERROR, None)
+    assert MARKER not in spans.text()
+
+
+@pytest.mark.unreviewed
+async def test_a_failed_pr_review_has_the_error_status(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    spans: SpanRecorder,
+) -> None:  # fmt: skip
+    async def no_lens(ask: Ask) -> EngineTurn | None:
+        return EngineTurn(False, None, MARKER, {}) if ask.kind == "lens" else None
+
+    engine.reviews[W1] = no_lens
+    dev = make(engine=recorded(engine, meridian_store))
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    span = of_run(spans, run.id)[-1]
+    assert span.name == f"run: pr_review {W1}"
+    assert (span.attributes or {})["meridian.run.state"] == "failed"
+    assert (span.status.status_code, span.status.description) == (StatusCode.ERROR, None)
+    assert MARKER not in spans.text()
+
+
+async def test_a_run_in_a_freed_slot_has_no_link_to_the_press_before(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    spans: SpanRecorder,
+) -> None:  # fmt: skip
+    dev = make(engine=recorded(engine, meridian_store), parallel=1)
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    first, *others = spans.runs()
+    assert [x.context for x in first.links] == [request.get_span_context()]
+    assert len(others) == 5  # three work orders, each with its coding and its review
+    for span in others:
+        assert span.links == () and "meridian.request.trace_id" not in (span.attributes or {})
 
 
 async def test_a_development_run_at_its_time_cap(

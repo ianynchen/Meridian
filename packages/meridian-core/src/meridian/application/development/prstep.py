@@ -60,12 +60,12 @@ class PrStep:
             or DEFAULT_PROMPT_CHARS
         )
 
-    async def drive(self) -> None:
-        """The step, back to `pr_open`. Raises `RunGone` when another serve changed the run
-        (no write); a cancel goes through."""
+    async def drive(self) -> bool:
+        """The step, back to `pr_open`; False when it failed. Raises `RunGone` when another
+        serve changed the run (no write); a cancel goes through."""
         try:
             await self._run_step()
-            return
+            return True
         except RunGone:
             raise
         except Stop as stop:
@@ -76,6 +76,7 @@ class PrStep:
             logger.exception("the %s of run %s stopped on an error", self.LOG, self._run.id)
             reason = f"The {self.NOUN} stopped on an error: {first_line(error)}"
         await self._failed(reason)
+        return False
 
     async def _run_step(self) -> None:
         raise NotImplementedError
