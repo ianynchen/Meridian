@@ -27,6 +27,7 @@ from fastapi import FastAPI
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.cli.config import MeridianConfig
 from meridian.adapters.cli.logs import set_up_logs, take_over_library_logs
+from meridian.adapters.cli.portal_relay import PortalRelay, portal_relay
 from meridian.adapters.cli.settings import SettingsFile
 from meridian.adapters.cli.store import open_store
 from meridian.adapters.cli.telemetry import start_telemetry
@@ -174,18 +175,21 @@ async def prepare(
     binnacle_schema: str = "binnacle",
     config_path: Path | None = None,
     make_engine: MakeEngine = TradewindEngine,
-    system: bool = False,
+    portal: PortalRelay | None = None,
 ) -> AppDeps:
     """Everything before the server: migrate, fail runs a restart interrupted, build deps.
 
     The store, the coordinator's runs and its engines are registered on `stack`, so closing
     the stack waits for running drafts and then closes the engines and the store.
-    `schema_name` and `binnacle_schema` are for tests. With `system`, the queries and the calls to
-    GitHub and Plane are on the trace and measured.
+    `schema_name` and `binnacle_schema` are for tests. With a `portal` (the system address is set),
+    the queries and the calls to GitHub and Plane are on the trace and measured, and the API passes
+    the portal's telemetry on through it.
     """
     # First, so a bad path fails before any database write.
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
-    trace_connection, trace_client = _system_spans() if system else (None, None)
+    trace_connection, trace_client = _system_spans() if portal else (None, None)
+    if portal:
+        stack.push_async_callback(portal.aclose)
     store = MeridianStore(config.dsn, schema_name, configure=trace_connection)
     stack.push_async_callback(store.aclose)
     await store.apply_migrations()
@@ -310,6 +314,7 @@ async def prepare(
         discarder=Discarder(binnacle),
         pin_pass=pin_pass,
         deferrals=deferrals,
+        portal_telemetry=portal,
     )
 
 
@@ -443,7 +448,7 @@ async def _serve(
     server: _Stoppable | None = None,
     config_path: Path | None = None,
     make_engine: MakeEngine = TradewindEngine,
-    system: bool = False,
+    portal: PortalRelay | None = None,
 ) -> None:
     """Prepare, serve until SIGINT or SIGTERM, then run the whole unwind.
 
@@ -457,7 +462,7 @@ async def _serve(
             binnacle_schema=binnacle_schema,
             config_path=config_path,
             make_engine=make_engine,
-            system=system,
+            portal=portal,
         )
         if server is None:
             server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
@@ -482,7 +487,7 @@ async def _serve(
 
 def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None = None) -> None:
     set_up_logs(os.environ)
-    system = bool(os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"))  # the setup removes it
+    portal = portal_relay(os.environ)  # before the setup, which removes the address and the key
     telemetry = start_telemetry(os.environ)
 
     def make_engine(engine: EngineSettings) -> ClosableEngine:
@@ -491,7 +496,7 @@ def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None
     try:
         asyncio.run(
             _serve(
-                config, host, port, config_path=config_path, make_engine=make_engine, system=system
+                config, host, port, config_path=config_path, make_engine=make_engine, portal=portal
             )
         )
     finally:

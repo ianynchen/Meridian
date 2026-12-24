@@ -34,6 +34,7 @@ from test_serve_process import langfuse as _langfuse  # noqa: F401 - fixtures of
 from test_serve_process import otlp as _otlp  # noqa: F401
 
 from meridian.adapters.cli.config import MeridianConfig
+from meridian.adapters.cli.portal_relay import PortalRelay
 from meridian.adapters.cli.serve import prepare
 from meridian.adapters.cli.system_spans import trace_client, trace_connection
 from meridian.adapters.store import MeridianStore
@@ -140,7 +141,7 @@ async def test_binnacle_on_the_same_pool_is_traced(
             stack,
             schema_name=scratch_schema,
             binnacle_schema=binnacle_schema,
-            system=True,
+            portal=PortalRelay("http://in.test", {}, httpx.AsyncClient()),
         )
         SPANS.clear()
         with trace.get_tracer("test").start_as_current_span("tool"):
@@ -171,7 +172,7 @@ async def test_the_queries_of_a_poll_are_one_trace(
             stack,
             schema_name=scratch_schema,
             binnacle_schema=binnacle_schema,
-            system=True,
+            portal=PortalRelay("http://in.test", {}, httpx.AsyncClient()),
         )
         SPANS.clear()
         assert deps.development is not None
@@ -309,8 +310,8 @@ serve_with(work)
 """
 #: What `serve` hands to `_serve`, and which packages it loaded.
 STARTED = """
-async def work(*_args, system, **_options):
-    print(system, "opentelemetry.instrumentation.psycopg" in sys.modules)
+async def work(*_args, portal, **_options):
+    print(portal is not None, "opentelemetry.instrumentation.psycopg" in sys.modules)
 
 serve_with(work)
 """

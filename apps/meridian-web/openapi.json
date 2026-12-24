@@ -6737,6 +6737,19 @@
         "title": "TargetCountOut",
         "type": "object"
       },
+      "TelemetryOut": {
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "TelemetryOut",
+        "type": "object"
+      },
       "TicketsOut": {
         "properties": {
           "counts": {
@@ -15878,6 +15891,65 @@
         "summary": "Remove a module",
         "tags": [
           "systems"
+        ]
+      }
+    },
+    "/telemetry": {
+      "get": {
+        "operationId": "get_telemetry_telemetry_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Whether the portal sends its telemetry through this API",
+        "tags": [
+          "telemetry"
+        ]
+      }
+    },
+    "/telemetry/v1/logs": {
+      "post": {
+        "operationId": "post_logs_telemetry_v1_logs_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pass a batch of the portal's log lines on",
+        "tags": [
+          "telemetry"
+        ]
+      }
+    },
+    "/telemetry/v1/traces": {
+      "post": {
+        "operationId": "post_traces_telemetry_v1_traces_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pass a batch of the portal's spans on",
+        "tags": [
+          "telemetry"
         ]
       }
     }

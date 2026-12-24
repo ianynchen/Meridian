@@ -220,6 +220,9 @@ def test_the_paths(deps: AppDeps) -> None:
     assert set(make_app(deps).openapi()["paths"]) == {
         "/health",
         "/settings",
+        "/telemetry",
+        "/telemetry/v1/traces",
+        "/telemetry/v1/logs",
         "/documents",
         "/documents/{document_id}",
         "/documents/{document_id}/suggestion/accept",

@@ -72,11 +72,9 @@ run_id, prd, tdd = map(UUID, sys.argv[1:])
 types = {prd: ("prd", None), tdd: ("tdd", prd)}
 
 class Documents:
-    async def document_view(self, document_id):
+    async def document(self, document_id):
         doc_type, parent = types[document_id]
-        return SimpleNamespace(
-            document=SimpleNamespace(id=document_id, doc_type=doc_type, parent_id=parent)
-        )
+        return SimpleNamespace(id=document_id, doc_type=doc_type, parent_id=parent)
 
 class Store:
     async def add_agent_session(self, row): ...
@@ -122,10 +120,8 @@ app = FastAPI()
 async def page(document_id: UUID): ...
 
 class Documents:
-    async def document_view(self, document_id):
-        return SimpleNamespace(
-            document=SimpleNamespace(id=document_id, doc_type="prd", parent_id=None)
-        )
+    async def document(self, document_id):
+        return SimpleNamespace(id=document_id, doc_type="prd", parent_id=None)
 
 async def work(*_args, **_options):
     async with run_scope(
@@ -234,7 +230,8 @@ class Address:
 
     def __init__(self) -> None:
         self.bodies: list[tuple[str, bytes]] = []
-        bodies = self.bodies
+        self.authorizations: list[tuple[str, str | None]] = []  # of each body, with its path
+        bodies, authorizations = self.bodies, self.authorizations
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
@@ -242,6 +239,7 @@ class Address:
                 if self.headers["Content-Encoding"] == "gzip":
                     body = gzip.decompress(body)
                 bodies.append((self.path, body))
+                authorizations.append((self.path, self.headers["Authorization"]))
                 self.send_response(200)
                 self.end_headers()
 
@@ -550,3 +548,42 @@ def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
         # a span waited for this address: the SDK's own line for the failed batch
         assert "http.trace_exporter:" in lines
     assert "s3cret" not in lines and "Traceback" not in lines
+
+
+def test_the_portal_telemetry_goes_through_the_real_serve_to_the_system_address(
+    otlp: Address,
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+) -> None:
+    """The real start order: the key is read before the setup removes it from the environment."""
+    config, log = tmp_path / "meridian.toml", tmp_path / "serve.log"
+    config.write_text(
+        f'dsn = "{test_dsn}"\noperator = "human:tester"\nscratch_dir = "{tmp_path / "scratch"}"\n'
+        '[agents.profiles.default]\nbackend = "claude"\nmodel = "m"\n'
+        '[agents.verbs]\ndefault = "default"\n'
+    )
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)} | otlp_env(otlp.url)
+    env["OTEL_EXPORTER_OTLP_HEADERS"] = "authorization=Basic%20s3cret-key"
+    command = [sys.executable, "-c", SERVE, str(config), scratch_schema, binnacle_schema]
+    batch = b'{"resourceSpans": [{"scopeSpans": []}]}'
+    with log.open("wb") as out:
+        process = subprocess.Popen(command, env=env, cwd=tmp_path, stdout=out, stderr=out)
+    try:
+        url = wait_for_url(process, log)
+        assert httpx.get(url + "/telemetry").json() == {"on": True}
+        sent = httpx.post(
+            url + "/telemetry/v1/traces",
+            content=batch,
+            headers={"content-type": "application/json"},
+        )
+        assert sent.status_code == 200
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(30) == 0
+    finally:
+        process.kill()
+        process.wait()
+    assert ("/v1/traces", batch) in otlp.bodies
+    assert ("/v1/traces", "Basic s3cret-key") in otlp.authorizations
+    assert "s3cret-key" not in log.read_text()

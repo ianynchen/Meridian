@@ -21,6 +21,7 @@ from meridian.adapters.api.settings import (
     settings_router,
 )
 from meridian.adapters.api.systems import systems_router
+from meridian.adapters.api.telemetry import telemetry_router
 from meridian.adapters.api.tickets import tickets_router
 from meridian.application.development.service import DevelopmentRefused
 from meridian.application.ports import ScanActive
@@ -149,6 +150,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         app.include_router(systems_router(deps.systems, deps.service))
         app.include_router(tickets_router(deps.tickets))
         app.include_router(development_router(deps.development, deps.operator))
+        app.include_router(telemetry_router(deps.portal_telemetry))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     # Added last, so it is the outermost: an error closes the cache too.

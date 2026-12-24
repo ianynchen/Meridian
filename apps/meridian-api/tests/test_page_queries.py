@@ -51,12 +51,13 @@ C4 = "COMP-ACME-04"
 MORE = (("C2", "Store"), ("C3", "Web"), ("C4", "Mobile"))
 
 #: These pages read nothing from Meridian's schema.
-NO_QUERY = {"/health", "/settings"}
+NO_QUERY = {"/health", "/settings", "/telemetry"}
 
 #: The route of each page -> its URLs on the project of `a_project`.
 PAGES = {
     "/health": ["/health"],
     "/settings": ["/settings"],
+    "/telemetry": ["/telemetry"],
     "/documents": ["/documents"],
     "/documents/{document_id}": [
         "/documents/{prd}",
