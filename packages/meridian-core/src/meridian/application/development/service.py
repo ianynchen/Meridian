@@ -30,7 +30,7 @@ from opentelemetry import trace
 from meridian.application.assistants.agent_span import mark_current_span
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
-from meridian.application.assistants.run_scope import run_scope
+from meridian.application.assistants.run_scope import RUN_ID, run_scope
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.links import DecisionLinks
@@ -670,7 +670,7 @@ class DevelopmentService:
         )  # fmt: skip
         if not changed:
             raise DevelopmentRefused("The run changed: read the page again")
-        mark_current_span({"meridian.run.id": str(run.id)})
+        mark_current_span({RUN_ID: str(run.id)})
         self._fill_soon()
 
     # -- the presses on an open PR

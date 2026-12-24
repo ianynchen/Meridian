@@ -175,19 +175,20 @@ async def prepare(
     binnacle_schema: str = "binnacle",
     config_path: Path | None = None,
     make_engine: MakeEngine = TradewindEngine,
+    system: bool = False,
     portal: PortalRelay | None = None,
 ) -> AppDeps:
     """Everything before the server: migrate, fail runs a restart interrupted, build deps.
 
     The store, the coordinator's runs and its engines are registered on `stack`, so closing
     the stack waits for running drafts and then closes the engines and the store.
-    `schema_name` and `binnacle_schema` are for tests. With a `portal` (the system address is set),
-    the queries and the calls to GitHub and Plane are on the trace and measured, and the API passes
-    the portal's telemetry on through it.
+    `schema_name` and `binnacle_schema` are for tests. With `system` the queries and the calls to
+    GitHub and Plane are on the trace and measured. With a `portal` the API passes the portal's
+    telemetry on through it.
     """
     # First, so a bad path fails before any database write.
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
-    trace_connection, trace_client = _system_spans() if portal else (None, None)
+    trace_connection, trace_client = _system_spans() if system else (None, None)
     if portal:
         stack.push_async_callback(portal.aclose)
     store = MeridianStore(config.dsn, schema_name, configure=trace_connection)
@@ -448,6 +449,7 @@ async def _serve(
     server: _Stoppable | None = None,
     config_path: Path | None = None,
     make_engine: MakeEngine = TradewindEngine,
+    system: bool = False,
     portal: PortalRelay | None = None,
 ) -> None:
     """Prepare, serve until SIGINT or SIGTERM, then run the whole unwind.
@@ -462,6 +464,7 @@ async def _serve(
             binnacle_schema=binnacle_schema,
             config_path=config_path,
             make_engine=make_engine,
+            system=system,
             portal=portal,
         )
         if server is None:
@@ -496,7 +499,13 @@ def serve(config: MeridianConfig, host: str, port: int, config_path: Path | None
     try:
         asyncio.run(
             _serve(
-                config, host, port, config_path=config_path, make_engine=make_engine, portal=portal
+                config,
+                host,
+                port,
+                config_path=config_path,
+                make_engine=make_engine,
+                system=portal is not None,
+                portal=portal,
             )
         )
     finally:

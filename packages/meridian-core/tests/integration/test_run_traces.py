@@ -213,7 +213,7 @@ async def test_a_run_shows_each_document_that_it_loads(
         assert own == {"meridian.document.id", "meridian.document.type"}
         assert load.parent is None or load.parent.span_id not in under
     asked = {q.parent.span_id for q in spans.ended if q.name == "query" and q.parent}
-    assert {l.name for l in loads if l.context.span_id in asked} >= {
+    assert {load.name for load in loads if load.context.span_id in asked} >= {
         f"load document: {t}" for t in types
     }
     assert {s.name for s in spans.ended if s.parent and s.parent.span_id in under} == {"query"}
@@ -556,10 +556,12 @@ async def test_the_wave_request_has_the_ids_of_its_runs_and_no_run_id(
     make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
     spans: SpanRecorder,
 ) -> None:  # fmt: skip
+    gate = engine.hold(W1)
     dev = make(engine=recorded(engine, meridian_store), parallel=1)
     with trace.get_tracer("web").start_as_current_span("request") as request:
         await dev.start_wave(ready.tdd, 1, operator())
-        await asyncio.sleep(0.2)  # the first run began, in the request's context
+        await engine.started(W1)  # the first run began, in the request's context
+    gate.set()
     await dev.wait_idle()
     attributes = request.attributes or {}  # type: ignore[attr-defined]
     runs = await meridian_store.dev_runs(ready.tdd)
@@ -580,9 +582,12 @@ async def test_start_again_names_its_run_on_the_request(
     assert await meridian_store.change_run(
         run.id, run.state, "failed", NewEvent("meridian", "failed", detail={}), pr_number=None
     )
+    engine.entered.pop(W1)  # of the first pass: wait for the next one's
+    gate = engine.hold(W1)
     with trace.get_tracer("web").start_as_current_span("request") as request:
         await dev.start_again(run.id, operator())
-        await asyncio.sleep(0.2)
+        await engine.started(W1)
+    gate.set()
     await dev.wait_idle()
     attributes = request.attributes or {}  # type: ignore[attr-defined]
     assert attributes["meridian.run.id"] == str(run.id)

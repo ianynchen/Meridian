@@ -100,13 +100,13 @@ async def test_the_request_that_starts_a_wave_has_the_ids_of_its_runs(
     dev_deps: AppDeps,
     recorded: Recorded,
 ) -> None:
-    tdd_id, ids = await ready(client, engine, dev_deps)
+    tdd_id, _ = await ready(client, engine, dev_deps)
     recorded.memory.clear()
 
     started = await client.post(f"/documents/{tdd_id}/development/start", json={"wave": 1})
     assert started.status_code == 200, started.text
     wanted = {r["run_id"] for r in started.json()["runs"] if r["run_id"]}
-    assert len(wanted) == 2 and ids
+    assert len(wanted) == 2
 
     request = recorded.one("POST /documents/{document_id}/development/start")
     attributes = request.attributes or {}

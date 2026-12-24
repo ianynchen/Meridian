@@ -508,6 +508,18 @@ def wait_for_url(process: subprocess.Popen[bytes], log: Path) -> str:
     pytest.fail(f"serve did not start:\n{log.read_text()}")
 
 
+def post_and_do_not_wait(url: str) -> socket.socket:
+    """A batch of the portal, sent to `serve`; the answer is not read."""
+    host, port = url.removeprefix("http://").split(":")
+    portal = socket.create_connection((host, int(port)), timeout=5)
+    batch = b'{"resourceSpans": []}'
+    portal.sendall(
+        b"POST /telemetry/v1/traces HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        b"Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s" % (len(batch), batch)
+    )
+    return portal
+
+
 @pytest.mark.parametrize("address", ["none", "refuses", "never answers"])
 def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
     test_dsn: str,
@@ -535,13 +547,21 @@ def test_serve_answers_and_stops_with_no_address_and_with_a_dead_one(
         assert httpx.get(url_of_serve + "/telemetry").json() == {"on": bool(url)}
         # a document request: it queries the database, and no dead address holds it back
         assert httpx.get(f"{url_of_serve}/documents/{uuid4()}", timeout=10).status_code == 404
+        if address == "never answers":
+            portal = post_and_do_not_wait(url_of_serve)
+            # the server took this later request, so it works on the batch
+            assert httpx.get(url_of_serve + "/health").status_code == 200
         started = time.monotonic()
         process.send_signal(signal.SIGTERM)
         assert process.wait(30) == 0
         stopped_in = time.monotonic() - started
-        assert stopped_in < 5
         if address == "never answers":
-            assert stopped_in >= 2  # something waited, and `close` gave it its 2 s
+            # the batch in flight got its 3 s, then `close` gave the rest its 2 s: 5.7 s measured
+            assert 4 < stopped_in < 7
+            with portal:
+                assert portal.recv(100).startswith(b"HTTP/1.1 502")
+        else:
+            assert stopped_in < 5
     finally:
         process.kill()
         process.wait()

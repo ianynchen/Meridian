@@ -34,7 +34,6 @@ from test_serve_process import langfuse as _langfuse  # noqa: F401 - fixtures of
 from test_serve_process import otlp as _otlp  # noqa: F401
 
 from meridian.adapters.cli.config import MeridianConfig
-from meridian.adapters.cli.portal_relay import PortalRelay
 from meridian.adapters.cli.serve import prepare
 from meridian.adapters.cli.system_spans import trace_client, trace_connection
 from meridian.adapters.store import MeridianStore
@@ -141,7 +140,7 @@ async def test_binnacle_on_the_same_pool_is_traced(
             stack,
             schema_name=scratch_schema,
             binnacle_schema=binnacle_schema,
-            portal=PortalRelay("http://in.test", {}, httpx.AsyncClient()),
+            system=True,
         )
         SPANS.clear()
         with trace.get_tracer("test").start_as_current_span("tool"):
@@ -172,7 +171,7 @@ async def test_the_queries_of_a_poll_are_one_trace(
             stack,
             schema_name=scratch_schema,
             binnacle_schema=binnacle_schema,
-            portal=PortalRelay("http://in.test", {}, httpx.AsyncClient()),
+            system=True,
         )
         SPANS.clear()
         assert deps.development is not None
@@ -251,6 +250,16 @@ async def test_a_call_that_does_not_connect_is_counted() -> None:
     assert call.count == 1
 
 
+async def test_a_call_that_reaches_its_time_limit_is_counted_once() -> None:
+    with socket.create_server(("127.0.0.1", 0)) as silent:  # it accepts and never answers
+        async with httpx.AsyncClient(timeout=0.2) as client:
+            trace_client(client)
+            with pytest.raises(httpx.ReadTimeout):
+                await client.get(f"http://127.0.0.1:{silent.getsockname()[1]}/x")
+    [call] = measured()["http.client.request.duration"]
+    assert (call.count, attributes_of(call)["error.type"]) == (1, "ReadTimeout")
+
+
 #: `serve` in a new process with another work: the database query that fails has a marker value.
 FAILING_QUERY = """
 import psycopg
@@ -310,8 +319,8 @@ serve_with(work)
 """
 #: What `serve` hands to `_serve`, and which packages it loaded.
 STARTED = """
-async def work(*_args, portal, **_options):
-    print(portal is not None, "opentelemetry.instrumentation.psycopg" in sys.modules)
+async def work(*_args, system, portal, **_options):
+    print(system, portal is not None, "opentelemetry.instrumentation.psycopg" in sys.modules)
 
 serve_with(work)
 """
@@ -331,9 +340,9 @@ def test_the_text_of_a_database_error_goes_out_only_with_the_switch(
 def test_langfuse_alone_or_no_address_instruments_nothing(
     otlp: Address, langfuse: Address, tmp_path: Path
 ) -> None:
-    assert run_serve(STARTED, tmp_path, {})[0] == "False False\n"
-    assert run_serve(STARTED, tmp_path, langfuse_env(langfuse.url))[0] == "False False\n"
-    assert run_serve(STARTED, tmp_path, otlp_env(otlp.url))[0] == "True False\n"
+    assert run_serve(STARTED, tmp_path, {})[0] == "False False False\n"
+    assert run_serve(STARTED, tmp_path, langfuse_env(langfuse.url))[0] == "False False False\n"
+    assert run_serve(STARTED, tmp_path, otlp_env(otlp.url))[0] == "True True False\n"
 
 
 def test_a_real_start_has_the_stable_names_and_counts_a_refused_call(

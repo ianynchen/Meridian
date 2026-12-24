@@ -187,7 +187,7 @@ class DevelopmentDocuments(Protocol):
     """What the development stage needs of the documents. Only `raise_items` writes."""
 
     async def document(self, document_id: UUID) -> DocumentRow:
-        """The document's row, to find the project of a run."""
+        """The document's row, for the parents and the titles."""
         ...
 
     async def document_view(self, document_id: UUID) -> DocumentView:
