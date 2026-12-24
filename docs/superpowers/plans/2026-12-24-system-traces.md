@@ -145,9 +145,9 @@ class PortalRelay:                      # implements PortalTelemetry
   - `GET /telemetry` gives `{"on": true}` only with the system address; both `POST` paths give 404 without it.
   - A batch in OTLP/JSON, the format of the browser SDK, arrives at `<endpoint>/v1/traces` or `<endpoint>/v1/logs` byte for byte, with the headers of the system address, also when a header value is written with `%20`.
   - 415 for a content type other than `application/json` (this type forces a preflight, so CORS keeps other web pages out); 413 over 1 MiB, also without `content-length`; 400 when the body is no JSON object with the list `resourceSpans` or `resourceLogs`. The collector gets none of them.
-  - A collector that refuses: 502, one warning, no key in the log. One that gives 401 or 429: the same status to the portal. A redirect: 502, and it is not followed.
+  - A collector that refuses: 502, one warning, no key in the log. One that gives 401 or 429: the same status to the portal. A redirect: 502, and it is not followed. Each of these is one warning too. An address or a header value that httpx cannot use: 502 and one warning.
 - [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** `serve` reads the endpoint and the headers before `setup_telemetry`, which removes them from the environment. The headers are read with `parse_env_headers` of `opentelemetry-api`. The relay has a client of its own, not instrumented, with a time limit of 10 s; it closes with the stack in `serve.py`.
+- [ ] **Step 3: Implement.** `serve` reads the endpoint and the headers before `setup_telemetry`, which removes them from the environment. The headers are read with `parse_env_headers` of `opentelemetry-api`. The relay has a client of its own, not instrumented, with a time limit of 3 s (the stop of `serve` waits for a batch in flight); it closes with the stack in `serve.py`.
 - [ ] **Step 4: Generate** `openapi.json` and `api.d.ts` as the repository does it. Run the tests and `./scripts/check.sh web`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: the API passes the portal's telemetry on`.
 
