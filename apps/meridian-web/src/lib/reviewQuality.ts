@@ -88,10 +88,10 @@ export function answerText(a: Answers): string {
 /** The agent's answer in words. */
 export const agentText = (r: Result) => answerText(agent(r));
 
-/** What to send for a changed answer. The form hides two fields when nothing more is needed:
- * they keep the values from before. */
-export const change = (before: Answers, after: Answers): Answers =>
-  needsNoMore(after.need) ? { ...before, need: after.need } : after;
+/** What to send for a changed answer. The form hides the document and the form when nothing more
+ * is needed: the agent's own go with it, so only the need can differ. */
+export const change = (r: Result, after: Answers): Answers =>
+  needsNoMore(after.need) ? { ...agent(r), need: after.need } : after;
 
 // -- the lists
 
@@ -101,6 +101,7 @@ export const FILTERS = [
   { value: "wrong_document", label: "Wrong document" },
   { value: "bad_question", label: "Bad question" },
   { value: "nothing", label: "Nothing needed" },
+  { value: "not-clear", label: "Not clear" },
   { value: "missed", label: "Missed" },
 ];
 
@@ -109,7 +110,8 @@ function groups(r: Result): string[] {
   const a = answers(r);
   if (r.view === "missed") return a.missed === "missed" ? ["missed"] : [];
   if (a.need === "nothing") return ["nothing"];
-  if (needsNoMore(a.need) || !a.form) return [];
+  if (a.need === "not-decided") return ["not-clear"];
+  if (!a.form) return [];
   if (a.form === "good") return ["useful"];
   return [
     a.form,
@@ -126,6 +128,20 @@ export const resultsOf = (results: Result[], filter: string): Result[] =>
 /** The results that the agent is not sure of and that the owner did not answer. */
 export const notSure = (results: Result[]): Result[] =>
   results.filter((r) => !r.sure && r.corrected === null);
+
+/** The document type and the filter of a URL query; PRD and All for what is not there. */
+export function viewOf(query: { get(name: string): string | null }) {
+  const type = TYPES.find((t) => t === query.get("type")) ?? TYPES[0];
+  const filter = query.get("filter") ?? "";
+  const known = [...FILTERS, ...FORMS.filter((f) => f.value !== "good")];
+  return {
+    type,
+    filter: known.some((f) => f.value === filter) ? filter : "all",
+  };
+}
+
+export const viewQuery = (type: string, filter: string): string =>
+  `?${new URLSearchParams({ type, filter })}`;
 
 export const isEmpty = (q: Quality): boolean =>
   [q.rows, q.results, q.not_asked, q.later_text].every((l) => l.length === 0);
@@ -159,11 +175,16 @@ export const itemHref = (r: Result): string =>
 
 const EXCERPT = 220;
 
-/** The start of an item's text on one line, without its evidence markers. */
+/** An item's text without its evidence markers. */
+export const fullNote = (note: string): string =>
+  note.replace(/\s*\[evidence:[^\]]*\]/g, "").trim();
+
+/** The start of an item's text on one line. */
 export function excerpt(note: string): string {
-  const text = note
-    .replace(/\s*\[evidence:[^\]]*\]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const text = fullNote(note).replace(/\s+/g, " ");
   return text.length > EXCERPT ? `${text.slice(0, EXCERPT).trimEnd()}…` : text;
 }
+
+/** The name of a result: the problem in one sentence. */
+export const resultName = (r: Result): string =>
+  r.view === "later-text" ? `“${r.quote}”` : r.topic || excerpt(r.note ?? "");

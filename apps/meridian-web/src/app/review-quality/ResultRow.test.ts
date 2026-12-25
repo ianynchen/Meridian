@@ -35,16 +35,22 @@ const html = (over: Partial<Result> = {}, parts = {}) =>
   );
 
 describe("ResultRow", () => {
-  it("shows the note as a link, the answer, the reason, the quote and the document", () => {
+  it("shows the problem as a link, the answer, the reason, the quote and the document", () => {
     const out = html();
-    expect(out).toContain('<a href="/documents/prd1#item-t1">Who may pay?</a>');
+    expect(out).toContain('<a href="/documents/prd1#item-t1">The payer</a>');
     expect(out).toContain(
       "A decision is needed in the FRD. Raised in the wrong document.",
     );
     expect(out).toContain("Reason: The PRD names no payer.");
     expect(out).toContain("“A customer pays”");
     expect(out).toContain("From Shop checkout");
-    expect(out).toContain('Change<span class="sr-only">: Who may pay?</span>');
+    expect(out).toContain('Change<span class="sr-only">: The payer</span>');
+  });
+
+  it("has the full item on request, closed at the start", () => {
+    const out = html({ note: "Who may pay?\n\n- A clerk [evidence: a:1]" });
+    expect(out).toMatch(/<details><summary>The item<span class="sr-only">/);
+    expect(out).toMatch(/<p[^>]*>Who may pay\?\n\n- A clerk<\/p>/);
   });
 
   it("shows your answer first and the agent's after it", () => {
@@ -82,9 +88,10 @@ describe("ResultRow", () => {
     expect(out).toContain("Must the mark stay?");
     expect(out).toContain('From <a href="/documents/frd1">Shop checkout</a>');
     expect(out).toContain(
-      'Items that touch a part of it: <a href="/documents/prd1#item-t1">Who may pay?</a>',
+      'Items that touch a part of it: <a href="/documents/prd1#item-t1">The payer</a>',
     );
     expect(out).not.toContain("is needed");
+    expect(out).not.toContain("<details>");
   });
 
   it("a text for a later document: the quote and the type that owns it", () => {

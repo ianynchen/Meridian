@@ -2989,6 +2989,18 @@ form.queue-box > :first-child {
   max-width: 44rem;
 }
 
+/* The full item, closed until the owner asks for it: a line of the row, with no rules. */
+.quality-page .dec details {
+  grid-column: 1;
+  border: 0;
+}
+
+.quality-page .dec summary {
+  width: fit-content;
+  padding: 0.15rem 0;
+  font-size: var(--step--1);
+}
+
 .quality-page .dec :is(.what, .sys-meta) {
   overflow-wrap: anywhere;
 }

@@ -1,20 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
-  type Answers,
   agreementText,
   answerText,
   change,
   excerpt,
   formText,
+  fullNote,
   isEmpty,
   itemHref,
   notSure,
   promptText,
   type Quality,
   type Result,
+  resultName,
   resultsOf,
   typeLabel,
   usefulText,
+  viewOf,
+  viewQuery,
 } from "./reviewQuality";
 
 const result = (over: Partial<Result> = {}): Result => ({
@@ -136,6 +139,7 @@ describe("resultsOf", () => {
     expect(ids("bad_question")).toEqual(["correction", "person", "corrected"]);
     expect(ids("nothing")).toEqual(["nothing"]);
     expect(ids("missed")).toEqual(["missed"]);
+    expect(ids("not-clear")).toEqual(["undecided"]);
   });
   it("shows the items of one form by the owner's answer, where something is needed", () =>
     expect(ids("no-options")).toEqual(["corrected"]));
@@ -153,25 +157,42 @@ describe("notSure", () => {
 });
 
 describe("change", () => {
-  const before: Answers = {
-    need: "decision",
-    document: "prd",
-    form: "no-options",
-  };
+  const r = result({ form: "no-options" });
   it("sends the three answers of an item", () =>
-    expect(change(before, { ...before, form: "good" })).toEqual({
-      need: "decision",
-      document: "prd",
-      form: "good",
-    }));
-  it("keeps the answers that the form hides", () =>
     expect(
-      change(before, { need: "nothing", document: "frd", form: "good" }),
-    ).toEqual({ ...before, need: "nothing" }));
+      change(r, { need: "correction", document: "frd", form: "good" }),
+    ).toEqual({ need: "correction", document: "frd", form: "good" }));
+  it.each(["nothing", "not-decided"])(
+    "sends the agent's document and form when the need is %s",
+    (need) => {
+      const corrected = { need: "decision", document: "tdd", form: "good" };
+      expect(
+        change({ ...r, corrected }, { need, document: "frd", form: "good" }),
+      ).toEqual({ need, document: "prd", form: "no-options" });
+    },
+  );
   it("sends the one answer of a missed result", () =>
-    expect(change({ missed: "missed" }, { missed: "came-later" })).toEqual({
+    expect(change(missed("missed"), { missed: "came-later" })).toEqual({
       missed: "came-later",
     }));
+});
+
+describe("the view in the URL", () => {
+  const view = (query: string) => viewOf(new URLSearchParams(query));
+  it("comes back from its own query", () => {
+    expect(viewQuery("tdd", "not-clear")).toBe("?type=tdd&filter=not-clear");
+    expect(view("type=tdd&filter=not-clear")).toEqual({
+      type: "tdd",
+      filter: "not-clear",
+    });
+    expect(view("type=frd&filter=no-options").filter).toBe("no-options");
+  });
+  it("is PRD and All without a query, or with values that do not exist", () => {
+    const start = { type: "prd", filter: "all" };
+    expect(view("")).toEqual(start);
+    expect(view("type=memo&filter=bad")).toEqual(start);
+    expect(view("filter=good")).toEqual(start);
+  });
 });
 
 describe("the texts of a result", () => {
@@ -186,6 +207,18 @@ describe("the texts of a result", () => {
     expect(excerpt("word ".repeat(100))).toMatch(/^word .*word…$/);
     expect(excerpt("word ".repeat(100)).length).toBeLessThanOrEqual(221);
   });
+  it("names a result by its problem, else by the start of its item", () => {
+    const topic = "The PRD does not say who pays.";
+    expect(resultName(result({ topic }))).toBe(topic);
+    expect(resultName(result())).toBe("Who may pay?");
+    expect(
+      resultName(result({ view: "later-text", note: null, quote: "A line" })),
+    ).toBe("“A line”");
+  });
+  it("keeps the lines of the full item, without its evidence markers", () =>
+    expect(fullNote("One [evidence: repo:a.py:1].\n\n- **Two**\n")).toBe(
+      "One.\n\n- **Two**",
+    ));
   it("names a type and a form at the start of a line", () => {
     expect(typeLabel("low-level-tdd")).toBe("Low-level TDD");
     expect(typeLabel("prd")).toBe("PRD");

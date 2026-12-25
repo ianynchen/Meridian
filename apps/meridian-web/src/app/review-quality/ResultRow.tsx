@@ -5,10 +5,12 @@ import {
   agentText,
   answers,
   answerText,
-  excerpt,
+  fullNote,
   itemHref,
   type Result,
+  resultName,
 } from "../../lib/reviewQuality";
+import { ItemText } from "../documents/[id]/ItemParts";
 
 export type Act = { label: string; run: (from: HTMLElement) => void };
 
@@ -36,9 +38,10 @@ function Answer({ r }: { r: Result }) {
   );
 }
 
-/** One result: the item as a link (or the question, or the text), the answer, the reason with
- * its quote, the document, and its acts. A form goes in `children`, under the row; a refusal
- * shows at the row. `touched` are the items that touch a part of a question that was not asked. */
+/** One result: its problem as a link to the item (or the question, or the text), the answer, the
+ * reason with its quote, the document, the full item on request, and its acts. A form goes in
+ * `children`, under the row; a refusal shows at the row. `touched` are the items that touch a
+ * part of a question that was not asked. */
 export function ResultRow({
   r,
   touched,
@@ -54,30 +57,25 @@ export function ResultRow({
   error: string;
   children?: React.ReactNode;
 }) {
-  const isQuote = r.view === "later-text";
-  const name = r.note !== null ? excerpt(r.note) : isQuote ? r.quote : r.topic;
+  const name = resultName(r);
   return (
     <li>
       <div className="dec">
         <p className="what">
-          {r.thread_id ? (
-            <Link href={itemHref(r)}>{name}</Link>
-          ) : isQuote ? (
-            `“${name}”`
-          ) : (
-            name
-          )}
+          {r.thread_id ? <Link href={itemHref(r)}>{name}</Link> : name}
         </p>
         <Answer r={r} />
         {r.reason && <p className="sys-meta">Reason: {r.reason}</p>}
-        {r.quote && !isQuote && <p className="sys-meta">“{r.quote}”</p>}
+        {r.quote && r.view !== "later-text" && (
+          <p className="sys-meta">“{r.quote}”</p>
+        )}
         {touched.length > 0 && (
           <p className="sys-meta">
             Items that touch a part of it:{" "}
             {touched.map((t, i) => (
               <Fragment key={t.id}>
                 {i > 0 && " · "}
-                <Link href={itemHref(t)}>{excerpt(t.note ?? "")}</Link>
+                <Link href={itemHref(t)}>{resultName(t)}</Link>
               </Fragment>
             ))}
           </p>
@@ -86,6 +84,16 @@ export function ResultRow({
           From{" "}
           {r.thread_id ? r.title : <Link href={itemHref(r)}>{r.title}</Link>}
         </p>
+        {r.note !== null && (
+          <details>
+            <summary>
+              The item<span className="sr-only">: {name}</span>
+            </summary>
+            <ItemText
+              item={{ text: fullNote(r.note), item_class: null, state: "" }}
+            />
+          </details>
+        )}
         {error && <p role="alert">{error}</p>}
         <div className="acts">
           {acts.map((a) => (
