@@ -8,6 +8,7 @@
  * what it said, and makes no decision about what the answer means.
  */
 import createClient from "openapi-fetch";
+import { telemetryReady } from "../telemetry";
 import type { paths } from "./api";
 
 /** Where `meridian-api` listens. Deployment binds it to local-only
@@ -18,11 +19,17 @@ export function apiBaseUrl(): string {
   return process.env.NEXT_PUBLIC_MERIDIAN_API_URL ?? DEFAULT_BASE_URL;
 }
 
+/** The platform `fetch`, read at call time because the telemetry SDK replaces it. */
+const readyFetch: typeof fetch = async (...args) => {
+  await telemetryReady();
+  return globalThis.fetch(...args);
+};
+
 /** @param fetchImpl injectable for tests; defaults to the platform `fetch`. */
 export function createApi(fetchImpl?: typeof fetch) {
   return createClient<paths>({
     baseUrl: apiBaseUrl(),
-    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    fetch: fetchImpl ?? readyFetch,
   });
 }
 

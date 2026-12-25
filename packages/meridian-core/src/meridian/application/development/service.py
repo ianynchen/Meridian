@@ -25,10 +25,12 @@ from typing import Any
 from uuid import UUID
 
 from binnacle_core import Actor
+from opentelemetry import trace
 
+from meridian.application.assistants.agent_span import mark_current_span
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine
-from meridian.application.assistants.run_scope import run_scope
+from meridian.application.assistants.run_scope import RUN_ID, run_scope
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.links import DecisionLinks
@@ -616,7 +618,10 @@ class DevelopmentService:
             raise DevelopmentRefused(NO_QUEUE)
         if (why := self._why(read, wave)) is not None:
             raise DevelopmentRefused(why)
-        await self._start(read, wave, actor.as_str())
+        started = await self._start(read, wave, actor.as_str())
+        mark_current_span(
+            {"meridian.run.ids": [str(r.id) for r in started if r.state == "waiting"]}
+        )
         self._fill_soon()
 
     async def pause(self, tdd_id: UUID, actor: Actor) -> None:
@@ -665,6 +670,7 @@ class DevelopmentService:
         )  # fmt: skip
         if not changed:
             raise DevelopmentRefused("The run changed: read the page again")
+        mark_current_span({RUN_ID: str(run.id)})
         self._fill_soon()
 
     # -- the presses on an open PR
@@ -966,7 +972,12 @@ class DevelopmentService:
         """One poll: for each started queue, a run whose work order left the plan stops; then
         each PR is watched; then, for each queue that is not paused, the lowest wave that is not
         complete starts when it can (so a merge starts the next wave in the same poll); then the
-        free slots are filled. A failure of one TDD or one PR stops no other."""
+        free slots are filled. A failure of one TDD or one PR stops no other. The queries and calls
+        of one poll are one trace."""
+        with trace.get_tracer(__name__).start_as_current_span("development poll"):
+            await self._poll_queues()
+
+    async def _poll_queues(self) -> None:
         try:
             queues = await self._store.started_queues()
         except Exception:
@@ -1213,7 +1224,7 @@ class DevelopmentService:
 
     # -- the runs
 
-    async def _start(self, read: _Read, wave: int, actor: str) -> None:
+    async def _start(self, read: _Read, wave: int, actor: str) -> list[DevRunRow]:
         revisions: dict[UUID, UUID] = {}
         new = []
         for order in to_start(read.orders, wave):
@@ -1232,8 +1243,9 @@ class DevelopmentService:
             )  # fmt: skip
         tdd_id = read.queue.queue.tdd_id
         event = NewEvent(actor, "started", detail={"wave": wave})
-        await self._store.start_development(tdd_id, wave, new, event)
+        started = await self._store.start_development(tdd_id, wave, new, event)
         logger.info("development of %s: wave %d started by %s", tdd_id, wave, actor)
+        return started
 
     def _spawn(self, step: Coroutine[Any, Any, None], context: Context | None = None) -> None:
         """`context`: None gives the task that of the caller."""
@@ -1361,9 +1373,7 @@ class DevelopmentService:
     async def _link(self, run: DevRunRow) -> str:
         """The Plans page of the run's project: the root document above its TDD."""
         project = run.tdd_id
-        while (
-            parent := (await self._documents.document_view(project)).document.parent_id
-        ) is not None:
+        while (parent := (await self._documents.document(project)).parent_id) is not None:
             project = parent
         return f"{self._origin}/projects/{project}/plans"
 

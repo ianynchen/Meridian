@@ -1,9 +1,9 @@
 """The FastAPI application factory."""
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, MutableMapping, Sequence
 from importlib.metadata import version
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +21,7 @@ from meridian.adapters.api.settings import (
     settings_router,
 )
 from meridian.adapters.api.systems import systems_router
+from meridian.adapters.api.telemetry import telemetry_router
 from meridian.adapters.api.tickets import tickets_router
 from meridian.application.development.service import DevelopmentRefused
 from meridian.application.ports import ScanActive
@@ -44,6 +45,14 @@ class Health(BaseModel):
 _log = logging.getLogger(__name__)
 
 
+def _no_span(scope: MutableMapping[str, Any]) -> bool:
+    """A preflight, and the portal's own telemetry relay, are not work of the system."""
+    path = scope.get("path", "")
+    return (
+        scope.get("method") == "OPTIONS" or path == "/telemetry" or path.startswith("/telemetry/")
+    )
+
+
 def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",)) -> FastAPI:
     """Build Meridian's HTTP application.
 
@@ -56,7 +65,12 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
     `allowed_hosts` are the Host headers the app answers; `serve` gives the loopback names
     when it binds to 127.0.0.1, so a page that rebinds its domain to it gets a 400.
     """
-    app = FastAPI(title="Meridian", version=version("meridian-api"))
+    app = FastAPI(
+        title="Meridian",
+        version=version("meridian-api"),
+        # one span for each request, from FastAPI itself; the operations below it are not wanted
+        telemetry={"operation_spans": False, "exclude": _no_span},
+    )
 
     @app.get("/health", summary="Liveness check")
     async def health() -> Health:
@@ -89,7 +103,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
             CORSMiddleware,
             allow_origins=[deps.portal_origin],
             allow_methods=["GET", "POST", "PUT", "DELETE"],
-            allow_headers=["content-type"],
+            allow_headers=["content-type", "traceparent"],
         )
         install_error_handlers(app)
 
@@ -136,6 +150,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         app.include_router(systems_router(deps.systems, deps.service))
         app.include_router(tickets_router(deps.tickets))
         app.include_router(development_router(deps.development, deps.operator))
+        app.include_router(telemetry_router(deps.portal_telemetry))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     # Added last, so it is the outermost: an error closes the cache too.

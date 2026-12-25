@@ -248,7 +248,12 @@ class MeridianStore:
     """Implements `DocumentStore`. Each write is one transaction on one pooled connection; each
     read is a cached read with no transaction."""
 
-    def __init__(self, dsn: str, schema_name: str = "meridian") -> None:
+    def __init__(
+        self,
+        dsn: str,
+        schema_name: str = "meridian",
+        configure: Callable[[Conn], Awaitable[None]] | None = None,
+    ) -> None:
         self._dsn = dsn
         self.schema_name = schema_name
         self._pool: AsyncConnectionPool[Conn] = AsyncConnectionPool(
@@ -256,6 +261,7 @@ class MeridianStore:
             open=False,
             connection_class=psycopg.AsyncConnection[DictRow],
             kwargs={"row_factory": dict_row},
+            configure=configure,
         )
         self._schema = sql.Identifier(schema_name)
 

@@ -2,9 +2,13 @@
 writes."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
+
+from opentelemetry import trace
+from opentelemetry.trace import Span
 
 from meridian.application.authoring.content import component_names
 from meridian.application.docmodel import load_declaration
@@ -24,6 +28,22 @@ from meridian.application.ports import (
 from meridian.domain.authoring import StoredContent
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _loading(document_id: UUID) -> Iterator[Span]:
+    """A system span (no LangFuse): the queries of the block lie under it. It has the id; the type
+    follows with `_loaded`. Never a title or a text."""
+    with trace.get_tracer(__name__).start_as_current_span(
+        "load document", attributes={"meridian.document.id": str(document_id)}
+    ) as span:
+        yield span
+
+
+def _loaded(span: Span, doc: DocumentRow) -> DocumentRow:
+    span.update_name(f"load document: {doc.doc_type}")
+    span.set_attribute("meridian.document.type", doc.doc_type)
+    return doc
 
 
 @dataclass(frozen=True)
@@ -76,12 +96,13 @@ class DocumentReads:
     async def document_view(self, document_id: UUID) -> DocumentView:
         """The document with its derived state, latest revision, live proposal and open
         threads. Raises `DocumentNotFound`."""
-        return DocumentView(
-            document=await self.document(document_id),
-            latest_revision=await self._store.latest_revision(document_id),
-            live_proposal=await self._store.live_proposal(document_id),
-            open_threads=tuple(await self._store.open_threads(document_id)),
-        )
+        with _loading(document_id) as span:
+            return DocumentView(
+                document=_loaded(span, await self.document(document_id)),
+                latest_revision=await self._store.latest_revision(document_id),
+                live_proposal=await self._store.live_proposal(document_id),
+                open_threads=tuple(await self._store.open_threads(document_id)),
+            )
 
     async def latest_ratification(self, document_id: UUID) -> RatificationRow | None:
         """The document's latest ratification, or None. Raises `DocumentNotFound`."""
@@ -255,17 +276,22 @@ class DocumentReads:
         found: dict[str, StoredContent] = {}
         ratification = await self.parent_ratification(doc)
         while ratification is not None and doc.parent_id is not None:
-            doc = await self.document(doc.parent_id)
-            if (content := await self.ratified_content(ratification)) is None:
-                break
-            found[doc.doc_type] = content
-            pinned = ratification.parent_ratification_id
-            ratification = None
-            if doc.parent_id is not None and pinned is not None:
-                ratification = next(
-                    (r for r in await self._store.ratifications(doc.parent_id) if r.id == pinned),
-                    None,
-                )
+            with _loading(doc.parent_id) as span:
+                doc = _loaded(span, await self.document(doc.parent_id))
+                if (content := await self.ratified_content(ratification)) is None:
+                    break
+                found[doc.doc_type] = content
+                pinned = ratification.parent_ratification_id
+                ratification = None
+                if doc.parent_id is not None and pinned is not None:
+                    ratification = next(
+                        (
+                            r
+                            for r in await self._store.ratifications(doc.parent_id)
+                            if r.id == pinned
+                        ),
+                        None,
+                    )
         return found
 
     async def ancestors(self, document_id: UUID) -> dict[str, StoredContent]:

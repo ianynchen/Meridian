@@ -89,6 +89,7 @@ from meridian.adapters.api.schemas import (
     WaveOut,
 )
 from meridian.adapters.api.settings import SettingsPort
+from meridian.adapters.api.telemetry import PortalTelemetry
 from meridian.application.assistants.actions.content import (
     DESCRIBE_SECTION,
     can_research,
@@ -206,6 +207,7 @@ class AppDeps:
     discarder: Discarder | None = None
     pin_pass: PinPass | None = None
     deferrals: Deferrals | None = None
+    portal_telemetry: PortalTelemetry | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
