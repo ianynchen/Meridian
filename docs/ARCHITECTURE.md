@@ -499,6 +499,8 @@ local path.
   `docs/components/promotion-flow.md`. Document model v30 (MERIDIAN-233): the PRD and the FRD
   decide as the TDD does (section Decisions); a decision of a PRD or FRD waits for a design
   (`AwaitingDesign`) until the decisions run of the ratified TDD proposes its scope.
+  Document model v31 (MERIDIAN-256): each document type says what it owns (`owns`) and who
+  writes next from it (`next_writer`); only the appraisal reads the two keys.
 - Pin proposals (migration `0052-pin-proposals`, MERIDIAN-234). `decision_proposal` gets the columns
   `domain` and `reason`: the one-time pass (`application/decisions/pin_pass.py`, action
   `pin-propose`) proposes what an old decision applies to, and stores it here. "Not pinned" = a

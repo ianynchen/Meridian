@@ -4,10 +4,6 @@ from meridian.application.docmodel import load_declaration, settle_section
 from meridian.application.sweep import is_deciding
 
 
-def test_v30_is_the_default() -> None:
-    assert load_declaration().version == 30
-
-
 def test_prd_and_frd_decide_in_v30() -> None:
     decl = load_declaration(30)
     for type_id, pattern in (("prd", "PD-{prefix}-NN"), ("frd", "FD-{prefix}-NN")):
