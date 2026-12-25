@@ -2044,7 +2044,7 @@
             "showHeader": true,
             "cellHeight": "sm"
           },
-          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page."
+          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
         }
       ]
     },
@@ -2535,7 +2535,7 @@
             "showHeader": true,
             "cellHeight": "sm"
           },
-          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page."
+          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
         },
         {
           "id": 36,
@@ -2654,7 +2654,7 @@
             "showHeader": true,
             "cellHeight": "sm"
           },
-          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page."
+          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
         }
       ]
     },
@@ -3043,7 +3043,7 @@
             "showHeader": true,
             "cellHeight": "sm"
           },
-          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page."
+          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
         },
         {
           "id": 42,
@@ -3158,7 +3158,7 @@
             "showHeader": true,
             "cellHeight": "sm"
           },
-          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page."
+          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
         }
       ]
     },
