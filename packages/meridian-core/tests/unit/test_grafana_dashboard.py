@@ -31,6 +31,20 @@ def test_the_file_fits_each_grafana() -> None:
     assert not re.search(r"grafana\.net|https?://", json.dumps(BOARD))
 
 
+def test_the_trace_id_column_is_hidden() -> None:
+    """The table ignores `custom.hideFrom` without `.viz`, and shows the column."""
+    lists = [p for p in panels() if "traceIdHidden" in json.dumps(p) and p["type"] == "table"]
+    assert lists
+    for panel in lists:
+        hidden = {
+            override["matcher"]["options"]: prop["value"]
+            for override in panel["fieldConfig"]["overrides"]
+            for prop in override["properties"]
+            if prop["id"] == "custom.hideFrom.viz"
+        }
+        assert hidden.get("/traceIdHidden/") is True, panel["title"]
+
+
 def test_each_metric_is_in_the_runbook() -> None:
     runbook = (DOCS / "RUNBOOK.md").read_text(encoding="utf-8")
     documented = {n.replace(".", "_") for n in re.findall(r"`([a-z_]+(?:\.[a-z_]+)+)`", runbook)}

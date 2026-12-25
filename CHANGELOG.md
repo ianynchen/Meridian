@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- The Grafana dashboard selects the data sources of a Grafana Cloud stack by itself, hides the column
+  with the trace id in the lists, and shows the number in "Runs: count for each end state"
+  (MERIDIAN-252). Import the file again to get this.
 - Tradewind v0.22.1 (MERIDIAN-255). The duration of a database query has the buckets of the standard,
   0.001 to 10 s. Before, each query was in the bucket 0 to 5 s, so its 95% time showed as 4.75 s. The
   counts were right. Times from before the update stay wrong. Core 0.23.2.

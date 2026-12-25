@@ -2835,8 +2835,9 @@ alerts.
 
 1. In Grafana, open **Dashboards**, then **New**, then **Import dashboard**.
 2. Give it the file `grafana/meridian.json`, and click **Import**.
-3. At the top of the page, select the data sources. In Grafana Cloud there are several of each kind; take
-   those of your stack: **Metrics** ends with `-prom`, **Traces** with `-traces`, **Logs** with `-logs`.
+3. At the top of the page, look at the data sources. In Grafana Cloud the page selects those of your stack:
+   **Metrics** ends with `-prom`, **Traces** with `-traces`, **Logs** with `-logs`. In a Grafana with several
+   of a kind, select yours.
 4. Make a bookmark of the page. The address holds your data sources and the time range.
 
 **After a change of the file,** import it again and click **Import (Overwrite)**. Changes that you made in
