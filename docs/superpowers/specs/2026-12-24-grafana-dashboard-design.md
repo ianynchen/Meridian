@@ -31,8 +31,8 @@ database, and calls to GitHub and Plane, over the time range of the page.
 |---|---|
 | Runs (open) | Successes and errors over time; 95% time for each step; count for each end state; **failed runs** |
 | Agent turns and tools | Turns: successes and errors, 95% time for each model, count for each end reason. Tools: errors and 95% time for each tool |
-| Requests | Successes and errors over time; the 10 slowest routes; errors for each route and status; **failed requests** |
-| Database | Successes and errors, and 95% time, for each operation; **slowest queries** |
+| Requests | Successes and errors over time; the 10 slowest routes; errors for each route and status; **failed requests**; **requests of more than 1 s** |
+| Database | Successes and errors, and 95% time, for each operation; **queries of more than 100 ms**; **failed queries** |
 | GitHub and Plane | Successes and errors, and 95% time, for each host; errors for each status or error type |
 | Page load | 95% LCP and TTFB for each page |
 | Processor and memory | The machine, and `serve` itself |
@@ -65,7 +65,7 @@ It is correct because one counter never goes back to 0: a new start is a new cou
 
 ## Parts
 
-- `docs/grafana/meridian.json`: the dashboard. The data sources are three variables of the page (metrics,
+- `grafana/meridian.json`: the dashboard. The data sources are three variables of the page (metrics,
   traces, logs), so the file has no address, no account name and no fixed id, and works in another Grafana.
 - `docs/RUNBOOK.md`: how to import it, how to update it, and how to go from an error to its log lines.
 

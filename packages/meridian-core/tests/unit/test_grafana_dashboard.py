@@ -1,4 +1,4 @@
-"""The dashboard file (docs/grafana/meridian.json): portable, and each metric that it reads is documented."""
+"""The dashboard file (grafana/meridian.json): portable, and each metric that it reads is documented."""
 
 import json
 import re
@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any
 
 DOCS = Path(__file__).resolve().parents[4] / "docs"
-BOARD: dict[str, Any] = json.loads((DOCS / "grafana/meridian.json").read_text(encoding="utf-8"))
+BOARD: dict[str, Any] = json.loads(
+    (DOCS.parent / "grafana/meridian.json").read_text(encoding="utf-8")
+)
 UNITS = r"(?:_seconds|_bytes|_ratio)?(?:_count|_bucket)?"
 
 
@@ -36,6 +38,17 @@ def test_each_metric_is_in_the_runbook() -> None:
     assert used
     unknown = {m for m in used if not any(re.fullmatch(d + UNITS, m) for d in documented)}
     assert unknown == set()
+
+
+def test_each_attribute_is_in_the_runbook() -> None:
+    runbook = (DOCS / "RUNBOOK.md").read_text(encoding="utf-8")
+    # Those of a turn and a tool call are in the runbook of Tradewind.
+    tradewind = {"gen_ai_request_model", "gen_ai_tool_name", "tradewind_end_reason"}
+    documented = {n.replace(".", "_") for n in re.findall(r"`([a-z_]+(?:\.[a-z_]+)+)`", runbook)}
+    metrics = [query for _, query in queries() if 'job="meridian"' in query]
+    used = {name for q in metrics for name in re.findall(r"(\w+)(?:=~|!~|!=|=)\"", q)}
+    used |= {n for q in metrics for by in re.findall(r"by \(([^)]*)\)", q) for n in by.split(", ")}
+    assert used - documented - tradewind - {"job", "le", "state"} == set()
 
 
 def test_a_counter_is_read_from_its_start() -> None:

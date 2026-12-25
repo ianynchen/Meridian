@@ -1305,7 +1305,7 @@
             "type": "prometheus",
             "uid": "${metrics}"
           },
-          "expr": "sum by (gen_ai_agent_name, meridian_run_state) ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) * 0)))",
+          "expr": "sum by (gen_ai_agent_name, meridian_run_state, error_type) ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) * 0))) > 0",
           "legendFormat": "__auto",
           "instant": true,
           "range": false,
@@ -1347,11 +1347,13 @@
             "indexByName": {
               "gen_ai_agent_name": 0,
               "meridian_run_state": 1,
-              "Value": 2
+              "error_type": 2,
+              "Value": 3
             },
             "renameByName": {
               "gen_ai_agent_name": "Step",
               "meridian_run_state": "End state",
+              "error_type": "Error",
               "Value": "Count"
             }
           }
@@ -1372,7 +1374,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "description": "`stopped`: the coding agent found a gap in the design; it is not an error. No state: a step on an open pull request that ended well, or a run that was cancelled."
+      "description": "`stopped`: the coding agent found a gap in the design; it is not an error. No state and no error: a step on an open pull request that ended well, or a run that was cancelled."
     },
     {
       "id": 22,
@@ -1396,9 +1398,10 @@
             "uid": "${traces}"
           },
           "queryType": "traceql",
-          "query": "{resource.service.name=\"meridian\" && name=~\"run: .*\" && status=error}",
+          "query": "{resource.service.name=\"meridian\" && name=~\"run: .*\" && status=error} with (most_recent=true)",
           "tableType": "spans",
-          "limit": 20
+          "limit": 20,
+          "spss": 100
         }
       ],
       "fieldConfig": {
@@ -1485,7 +1488,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page."
+      "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
     },
     {
       "id": 30,
@@ -1690,7 +1693,7 @@
                 "type": "prometheus",
                 "uid": "${metrics}"
               },
-              "expr": "sum by (tradewind_end_reason) ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_agent\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_agent\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_agent\"}[$__range]) * 0)))",
+              "expr": "sum by (tradewind_end_reason) ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_agent\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_agent\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_agent\"}[$__range]) * 0))) > 0",
               "legendFormat": "__auto",
               "instant": true,
               "range": false,
@@ -1865,7 +1868,7 @@
                 "type": "prometheus",
                 "uid": "${metrics}"
               },
-              "expr": "topk(10, histogram_quantile(0.95, sum by (le, gen_ai_tool_name) ((last_over_time(gen_ai_execute_tool_duration_seconds_bucket{job=\"meridian\"}[$__range]) - (last_over_time(gen_ai_execute_tool_duration_seconds_bucket{job=\"meridian\"}[7d] offset $__range) or last_over_time(gen_ai_execute_tool_duration_seconds_bucket{job=\"meridian\"}[$__range]) * 0)))))",
+              "expr": "topk(10, histogram_quantile(0.95, sum by (le, gen_ai_tool_name) ((last_over_time(gen_ai_execute_tool_duration_seconds_bucket{job=\"meridian\"}[$__range]) - (last_over_time(gen_ai_execute_tool_duration_seconds_bucket{job=\"meridian\"}[7d] offset $__range) or last_over_time(gen_ai_execute_tool_duration_seconds_bucket{job=\"meridian\"}[$__range]) * 0)))) >= 0)",
               "legendFormat": "__auto",
               "instant": true,
               "range": false,
@@ -1950,9 +1953,10 @@
                 "uid": "${traces}"
               },
               "queryType": "traceql",
-              "query": "{resource.service.name=\"meridian\" && span.gen_ai.tool.name != nil && status=error}",
+              "query": "{resource.service.name=\"meridian\" && span.gen_ai.tool.name != nil && status=error} with (most_recent=true)",
               "tableType": "spans",
-              "limit": 20
+              "limit": 20,
+              "spss": 100
             }
           ],
           "fieldConfig": {
@@ -2259,7 +2263,7 @@
                 "type": "prometheus",
                 "uid": "${metrics}"
               },
-              "expr": "topk(10, histogram_quantile(0.95, sum by (le, http_request_method, http_route) ((last_over_time(http_server_request_duration_seconds_bucket{job=\"meridian\"}[$__range]) - (last_over_time(http_server_request_duration_seconds_bucket{job=\"meridian\"}[7d] offset $__range) or last_over_time(http_server_request_duration_seconds_bucket{job=\"meridian\"}[$__range]) * 0)))))",
+              "expr": "topk(10, histogram_quantile(0.95, sum by (le, http_request_method, http_route) ((last_over_time(http_server_request_duration_seconds_bucket{job=\"meridian\"}[$__range]) - (last_over_time(http_server_request_duration_seconds_bucket{job=\"meridian\"}[7d] offset $__range) or last_over_time(http_server_request_duration_seconds_bucket{job=\"meridian\"}[$__range]) * 0)))) >= 0)",
               "legendFormat": "__auto",
               "instant": true,
               "range": false,
@@ -2344,7 +2348,7 @@
                 "type": "prometheus",
                 "uid": "${metrics}"
               },
-              "expr": "sum by (http_request_method, http_route, http_response_status_code) ((last_over_time(http_server_request_duration_seconds_count{job=\"meridian\",http_response_status_code=~\"[45]..\"}[$__range]) - (last_over_time(http_server_request_duration_seconds_count{job=\"meridian\",http_response_status_code=~\"[45]..\"}[7d] offset $__range) or last_over_time(http_server_request_duration_seconds_count{job=\"meridian\",http_response_status_code=~\"[45]..\"}[$__range]) * 0))) > 0",
+              "expr": "sum by (http_request_method, http_route, http_response_status_code) ((last_over_time(http_server_request_duration_seconds_count{job=\"meridian\",http_response_status_code!~\"[123]..\"}[$__range]) - (last_over_time(http_server_request_duration_seconds_count{job=\"meridian\",http_response_status_code!~\"[123]..\"}[7d] offset $__range) or last_over_time(http_server_request_duration_seconds_count{job=\"meridian\",http_response_status_code!~\"[123]..\"}[$__range]) * 0))) > 0",
               "legendFormat": "__auto",
               "instant": true,
               "range": false,
@@ -2436,9 +2440,10 @@
                 "uid": "${traces}"
               },
               "queryType": "traceql",
-              "query": "{resource.service.name=\"meridian\" && kind=server && status=error} | select(span.http.request.method,span.http.route,span.http.response.status_code)",
+              "query": "{resource.service.name=\"meridian\" && kind=server && status=error} | select(span.http.request.method,span.http.route,span.http.response.status_code) with (most_recent=true)",
               "tableType": "spans",
-              "limit": 20
+              "limit": 20,
+              "spss": 100
             }
           ],
           "fieldConfig": {
@@ -2554,9 +2559,10 @@
                 "uid": "${traces}"
               },
               "queryType": "traceql",
-              "query": "{resource.service.name=\"meridian\" && kind=server && duration>1s} | select(span.http.request.method,span.http.route,span.http.response.status_code)",
+              "query": "{resource.service.name=\"meridian\" && kind=server && duration>1s} | select(span.http.request.method,span.http.route,span.http.response.status_code) with (most_recent=true)",
               "tableType": "spans",
-              "limit": 20
+              "limit": 20,
+              "spss": 100
             }
           ],
           "fieldConfig": {
@@ -2855,7 +2861,7 @@
                 "type": "prometheus",
                 "uid": "${metrics}"
               },
-              "expr": "sum by (db_operation_name) ((last_over_time(db_client_operation_duration_seconds_count{job=\"meridian\"}[$__range]) - (last_over_time(db_client_operation_duration_seconds_count{job=\"meridian\"}[7d] offset $__range) or last_over_time(db_client_operation_duration_seconds_count{job=\"meridian\"}[$__range]) * 0)))",
+              "expr": "sum by (db_operation_name, error_type) ((last_over_time(db_client_operation_duration_seconds_count{job=\"meridian\"}[$__range]) - (last_over_time(db_client_operation_duration_seconds_count{job=\"meridian\"}[7d] offset $__range) or last_over_time(db_client_operation_duration_seconds_count{job=\"meridian\"}[$__range]) * 0))) > 0",
               "legendFormat": "__auto",
               "instant": true,
               "range": false,
@@ -2896,10 +2902,12 @@
                 },
                 "indexByName": {
                   "db_operation_name": 0,
-                  "Value": 1
+                  "error_type": 1,
+                  "Value": 2
                 },
                 "renameByName": {
                   "db_operation_name": "Operation",
+                  "error_type": "Error",
                   "Value": "Count"
                 }
               }
@@ -2919,7 +2927,8 @@
           "options": {
             "showHeader": true,
             "cellHeight": "sm"
-          }
+          },
+          "description": "A line with no error is the count of the successes."
         },
         {
           "id": 41,
@@ -2943,9 +2952,10 @@
                 "uid": "${traces}"
               },
               "queryType": "traceql",
-              "query": "{resource.service.name=\"meridian\" && span.db.system.name=\"postgresql\" && duration>100ms} | select(span.db.query.text)",
+              "query": "{resource.service.name=\"meridian\" && span.db.system.name=\"postgresql\" && duration>100ms} | select(span.db.query.text) with (most_recent=true)",
               "tableType": "spans",
-              "limit": 20
+              "limit": 20,
+              "spss": 100
             }
           ],
           "fieldConfig": {
@@ -3057,9 +3067,10 @@
                 "uid": "${traces}"
               },
               "queryType": "traceql",
-              "query": "{resource.service.name=\"meridian\" && span.db.system.name=\"postgresql\" && status=error} | select(span.db.query.text)",
+              "query": "{resource.service.name=\"meridian\" && span.db.system.name=\"postgresql\" && status=error} | select(span.db.query.text) with (most_recent=true)",
               "tableType": "spans",
-              "limit": 20
+              "limit": 20,
+              "spss": 100
             }
           ],
           "fieldConfig": {
@@ -3336,7 +3347,7 @@
         {
           "id": 46,
           "type": "table",
-          "title": "Calls: errors for each host",
+          "title": "Calls: count for each host",
           "datasource": {
             "type": "prometheus",
             "uid": "${metrics}"
@@ -3354,7 +3365,7 @@
                 "type": "prometheus",
                 "uid": "${metrics}"
               },
-              "expr": "sum by (server_address, error_type) ((last_over_time(http_client_request_duration_seconds_count{job=\"meridian\",error_type!=\"\"}[$__range]) - (last_over_time(http_client_request_duration_seconds_count{job=\"meridian\",error_type!=\"\"}[7d] offset $__range) or last_over_time(http_client_request_duration_seconds_count{job=\"meridian\",error_type!=\"\"}[$__range]) * 0))) > 0",
+              "expr": "sum by (server_address, error_type) ((last_over_time(http_client_request_duration_seconds_count{job=\"meridian\"}[$__range]) - (last_over_time(http_client_request_duration_seconds_count{job=\"meridian\"}[7d] offset $__range) or last_over_time(http_client_request_duration_seconds_count{job=\"meridian\"}[$__range]) * 0))) > 0",
               "legendFormat": "__auto",
               "instant": true,
               "range": false,
@@ -3421,7 +3432,7 @@
             "showHeader": true,
             "cellHeight": "sm"
           },
-          "description": "The status, or the type of the error when there was no answer, for example ConnectError."
+          "description": "A line with no error is the count of the successes. The error is the status, or the type of the error when there was no answer, for example ConnectError."
         }
       ]
     },

@@ -24,12 +24,12 @@
 - No measurements at all: a count of errors shows 0 when there are successes, and "No data" is not a broken panel (screenshot with no data).
 - The machine sleeps at the start of the time range: the count must not add what came before it (live test, a gap).
 - Two starts of `serve` in one range: the counts add up (live test).
-- The trace field is empty: the trace and log panels are empty, not in error (live test).
+- The trace field is empty: the log panel is empty; the trace panel has Grafana's red mark, which the runbook explains (by eye).
 
 ### Task 1: the dashboard file and its tests
 
 **Files:**
-- Create: `docs/grafana/meridian.json`
+- Create: `grafana/meridian.json`
 - Test: `packages/meridian-core/tests/unit/test_grafana_dashboard.py`, `packages/meridian-core/tests/live/test_grafana_live.py`
 
 - [ ] Write the unit test: valid JSON; panel ids unique; each data source is `${metrics}`, `${traces}` or `${logs}`; each metric name in a query comes from a metric of the runbook's table; no `increase(` or `rate(`; each `_count` or `_bucket` is read with the query above. See it fail (no file).

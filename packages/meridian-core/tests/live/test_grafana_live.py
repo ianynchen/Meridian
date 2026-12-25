@@ -11,6 +11,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.skipif(
     os.environ.get("MERIDIAN_GRAFANA_LIVE") != "1", reason="set MERIDIAN_GRAFANA_LIVE=1"
 )
 IMAGE = "grafana/otel-lgtm:0.44.0"
-FILE = Path(__file__).resolve().parents[4] / "docs/grafana/meridian.json"
+FILE = Path(__file__).resolve().parents[4] / "grafana/meridian.json"
 NOW = int(time.time())
 TRACE = "0ab67368bee37e0affbae04a1b125cea"  # the store of the traces gives it without its first 0
 AREAS: dict[str, tuple[str, dict[str, str]]] = {
@@ -91,9 +92,8 @@ def failed_run() -> tuple[dict[str, Any], dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def grafana() -> Iterator[httpx.Client]:
-    name = "meridian-grafana-test"
+    name = f"meridian-grafana-test-{uuid4().hex[:8]}"
     ports = ("-p", "127.0.0.1::3000", "-p", "127.0.0.1::4318")
-    subprocess.run(["docker", "run", "-d", "--rm", "--name", name, *ports, IMAGE], check=True)
 
     def url(port: int) -> str:
         shown = subprocess.run(
@@ -102,6 +102,7 @@ def grafana() -> Iterator[httpx.Client]:
         return "http://" + shown.stdout.split()[0]
 
     try:
+        subprocess.run(["docker", "run", "-d", "--rm", "--name", name, *ports, IMAGE], check=True)
         with httpx.Client(base_url=url(3000), timeout=30) as client:
             wait_for(lambda: client.get("/api/health").status_code == 200)
             otlp = url(4318)
@@ -147,12 +148,14 @@ def panels(client: httpx.Client) -> list[dict[str, Any]]:
     return [q for p in board["panels"] for q in [p, *p.get("panels", [])] if q.get("targets")]
 
 
-def ask(client: httpx.Client, panel: dict[str, Any], minutes: int, trace: str = TRACE) -> Any:
+def ask(
+    client: httpx.Client, panel: dict[str, Any], minutes: int, trace: str = TRACE, step: int = 60
+) -> Any:
     """The answers of Grafana to the queries of a panel over the last minutes, as the page asks them."""
     text = json.dumps(panel["targets"]).replace("${trace}", trace)
     for variable, uid in (("metrics", "prometheus"), ("traces", "tempo"), ("logs", "loki")):
         text = text.replace("${" + variable + "}", uid)
-    queries = [q | {"intervalMs": 60000, "maxDataPoints": 400} for q in json.loads(text)]
+    queries = [q | {"intervalMs": step * 1000, "maxDataPoints": 400} for q in json.loads(text)]
     body = {"from": str((NOW - minutes * 60) * 1000), "to": str(NOW * 1000), "queries": queries}
     answer = client.post("/api/ds/query", json=body)
     results = answer.json()["results"]
@@ -186,9 +189,10 @@ def test_no_panel_is_in_error(grafana: httpx.Client) -> None:
         ask(grafana, panel, 120)
 
 
-def test_a_graph_adds_up_to_the_number(grafana: httpx.Client) -> None:
+@pytest.mark.parametrize("step", [60, 300])
+def test_a_graph_adds_up_to_the_number(grafana: httpx.Client, step: int) -> None:
     [graph] = [p for p in panels(grafana) if p["title"] == "Runs: successes and errors"]
-    results = ask(grafana, graph, 120)
+    results = ask(grafana, graph, 120, step=step)
     sums = {r: sum(v or 0 for v in results[r]["frames"][0]["data"]["values"][1]) for r in "AB"}
     assert sums == {"A": 3, "B": 2}
 
