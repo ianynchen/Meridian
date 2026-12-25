@@ -26,7 +26,7 @@
         "label": "Metrics",
         "type": "datasource",
         "query": "prometheus",
-        "regex": "",
+        "regex": "/^(?!grafanacloud-usage$)/",
         "hide": 0,
         "includeAll": false,
         "multi": false,
@@ -52,7 +52,7 @@
         "label": "Logs",
         "type": "datasource",
         "query": "loki",
-        "regex": "",
+        "regex": "/^(?!.*-(alert-state-history|usage-insights)$)/",
         "hide": 0,
         "includeAll": false,
         "multi": false,
@@ -1295,7 +1295,7 @@
       "gridPos": {
         "x": 0,
         "y": 18,
-        "w": 8,
+        "w": 9,
         "h": 8
       },
       "targets": [
@@ -1327,7 +1327,7 @@
               },
               {
                 "id": "custom.width",
-                "value": 110
+                "value": 80
               },
               {
                 "id": "decimals",
@@ -1385,9 +1385,9 @@
         "uid": "${traces}"
       },
       "gridPos": {
-        "x": 8,
+        "x": 9,
         "y": 18,
-        "w": 16,
+        "w": 15,
         "h": 8
       },
       "targets": [
@@ -1407,6 +1407,18 @@
       "fieldConfig": {
         "defaults": {},
         "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/traceIdHidden/"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom.viz",
+                "value": true
+              }
+            ]
+          },
           {
             "matcher": {
               "id": "byName",
@@ -1447,12 +1459,8 @@
             },
             "properties": [
               {
-                "id": "custom.hideFrom",
-                "value": {
-                  "viz": false,
-                  "legend": false,
-                  "tooltip": false
-                }
+                "id": "custom.hideFrom.viz",
+                "value": false
               }
             ]
           }
@@ -1715,7 +1723,7 @@
                   },
                   {
                     "id": "custom.width",
-                    "value": 110
+                    "value": 80
                   },
                   {
                     "id": "decimals",
@@ -1802,7 +1810,7 @@
                   },
                   {
                     "id": "custom.width",
-                    "value": 110
+                    "value": 80
                   },
                   {
                     "id": "decimals",
@@ -1964,6 +1972,18 @@
             "overrides": [
               {
                 "matcher": {
+                  "id": "byRegexp",
+                  "options": "/traceIdHidden/"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hideFrom.viz",
+                    "value": true
+                  }
+                ]
+              },
+              {
+                "matcher": {
                   "id": "byName",
                   "options": "Start time"
                 },
@@ -2002,12 +2022,8 @@
                 },
                 "properties": [
                   {
-                    "id": "custom.hideFrom",
-                    "value": {
-                      "viz": false,
-                      "legend": false,
-                      "tooltip": false
-                    }
+                    "id": "custom.hideFrom.viz",
+                    "value": false
                   }
                 ]
               }
@@ -2370,7 +2386,7 @@
                   },
                   {
                     "id": "custom.width",
-                    "value": 110
+                    "value": 80
                   },
                   {
                     "id": "decimals",
@@ -2451,6 +2467,18 @@
             "overrides": [
               {
                 "matcher": {
+                  "id": "byRegexp",
+                  "options": "/traceIdHidden/"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hideFrom.viz",
+                    "value": true
+                  }
+                ]
+              },
+              {
+                "matcher": {
                   "id": "byName",
                   "options": "Start time"
                 },
@@ -2489,12 +2517,8 @@
                 },
                 "properties": [
                   {
-                    "id": "custom.hideFrom",
-                    "value": {
-                      "viz": false,
-                      "legend": false,
-                      "tooltip": false
-                    }
+                    "id": "custom.hideFrom.viz",
+                    "value": false
                   }
                 ]
               }
@@ -2570,6 +2594,18 @@
             "overrides": [
               {
                 "matcher": {
+                  "id": "byRegexp",
+                  "options": "/traceIdHidden/"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hideFrom.viz",
+                    "value": true
+                  }
+                ]
+              },
+              {
+                "matcher": {
                   "id": "byName",
                   "options": "Start time"
                 },
@@ -2608,12 +2644,8 @@
                 },
                 "properties": [
                   {
-                    "id": "custom.hideFrom",
-                    "value": {
-                      "viz": false,
-                      "legend": false,
-                      "tooltip": false
-                    }
+                    "id": "custom.hideFrom.viz",
+                    "value": false
                   }
                 ]
               }
@@ -2883,7 +2915,7 @@
                   },
                   {
                     "id": "custom.width",
-                    "value": 110
+                    "value": 80
                   },
                   {
                     "id": "decimals",
@@ -2963,6 +2995,18 @@
             "overrides": [
               {
                 "matcher": {
+                  "id": "byRegexp",
+                  "options": "/traceIdHidden/"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hideFrom.viz",
+                    "value": true
+                  }
+                ]
+              },
+              {
+                "matcher": {
                   "id": "byName",
                   "options": "Start time"
                 },
@@ -3001,12 +3045,8 @@
                 },
                 "properties": [
                   {
-                    "id": "custom.hideFrom",
-                    "value": {
-                      "viz": false,
-                      "legend": false,
-                      "tooltip": false
-                    }
+                    "id": "custom.hideFrom.viz",
+                    "value": false
                   }
                 ]
               }
@@ -3078,6 +3118,18 @@
             "overrides": [
               {
                 "matcher": {
+                  "id": "byRegexp",
+                  "options": "/traceIdHidden/"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hideFrom.viz",
+                    "value": true
+                  }
+                ]
+              },
+              {
+                "matcher": {
                   "id": "byName",
                   "options": "Start time"
                 },
@@ -3116,12 +3168,8 @@
                 },
                 "properties": [
                   {
-                    "id": "custom.hideFrom",
-                    "value": {
-                      "viz": false,
-                      "legend": false,
-                      "tooltip": false
-                    }
+                    "id": "custom.hideFrom.viz",
+                    "value": false
                   }
                 ]
               }
@@ -3387,7 +3435,7 @@
                   },
                   {
                     "id": "custom.width",
-                    "value": 110
+                    "value": 80
                   },
                   {
                     "id": "decimals",
