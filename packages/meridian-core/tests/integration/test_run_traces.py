@@ -96,7 +96,8 @@ def recorded(fake: Any, store: MeridianStore) -> Any:
         def capabilities(self, verb: str) -> Any:
             return fake.capabilities(verb)
 
-    return RecordedEngine(Inner(), EngineSettings(Path("scratch"), PROFILES), store)  # type: ignore[arg-type]
+    settings = EngineSettings(Path("scratch"), PROFILES)
+    return RecordedEngine(Inner(), settings, store, load_declaration().version)  # type: ignore[arg-type]
 
 
 def run_ids(spans: SpanRecorder) -> list[str]:

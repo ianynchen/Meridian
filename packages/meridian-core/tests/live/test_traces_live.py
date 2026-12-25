@@ -87,10 +87,10 @@ async def test_a_real_run_has_its_row_and_its_trace_with_no_text(
         profiles={DEFAULT_PROFILE: AgentProfile("claude", live_model)},
         delete_transcripts=True,
     )
-    engine = RecordedEngine(TradewindEngine(settings), settings, live_store)
+    declaration = load_declaration()
+    engine = RecordedEngine(TradewindEngine(settings), settings, live_store, declaration.version)
     try:
         async with asyncio.timeout(DESCRIBE_TIME_CAP_SECONDS):
-            declaration = load_declaration()
             service = AuthoringService(live_store, declaration)
             repo, _, _ = make_repo(tmp_path)
             runner = DraftRunner(service, declaration, engine, sources={"shop": repo})

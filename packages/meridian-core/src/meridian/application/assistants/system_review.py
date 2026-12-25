@@ -365,6 +365,7 @@ def _review_item(finding: Mapping[str, object]) -> ReviewItem:
             "section": "",
             "item": finding["item"],
             "note": note,
+            "session": finding.get("session"),
         }
     )
 

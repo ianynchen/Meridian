@@ -43,6 +43,9 @@ class ReviewItem(BaseModel):
     `quote` and `quote_other` are exact words of the document (a review's finding;
     `quote_other` of a `conflict`, from the document or the parent), checked by code
     (design-review-loop §3, §6).
+
+    `session` is the agent session that wrote the item: code sets it, never the agent
+    (None: code wrote the item).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
@@ -56,6 +59,7 @@ class ReviewItem(BaseModel):
     parent_item: str | None = None
     quote: str | None = None
     quote_other: str | None = None
+    session: str | None = None
 
 
 class DocumentContent(BaseModel):

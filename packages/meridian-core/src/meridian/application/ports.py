@@ -236,6 +236,7 @@ class NewThread:
     raised_on_revision: UUID | None = None
     anchor_meta: Json = None
     origin_document_id: UUID | None = None  # the descendant that raised it on this ancestor
+    session_id: str | None = None  # the agent session that wrote it; None: code or a person
 
 
 @dataclass(frozen=True)
@@ -258,6 +259,7 @@ class ThreadRow:
     reopened_reason: str | None  # the operator's reason that reopen challenged
     origin_document_id: UUID | None = None  # the descendant that raised it (design-evidence §2)
     explanation: Json | None = None  # the explain session's four parts (readable-items §3.5)
+    session_id: str | None = None  # the agent session that wrote it; None: code or a person
 
 
 @dataclass(frozen=True)
@@ -627,7 +629,7 @@ type SessionOutcome = Literal["answered", "failed", "stopped"]
 
 @dataclass(frozen=True)
 class AgentSessionRow:
-    """One opening of an agent session (migration 0054)."""
+    """One opening of an agent session (migrations 0054 and 0055)."""
 
     id: UUID
     session_id: str
@@ -647,6 +649,7 @@ class AgentSessionRow:
     started_at: datetime
     ended_at: datetime
     trace_id: str | None
+    declaration: int | None  # the version that it used; None: a row older than migration 0055
 
 
 class AgentSessionStore(Protocol):

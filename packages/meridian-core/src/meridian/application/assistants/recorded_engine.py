@@ -55,6 +55,7 @@ class _RecordedSession:
         profile: AgentProfile,
         prompts: Mapping[str, str],
         started_at: datetime,
+        declaration: int,
     ) -> None:
         """`prompts` is the live list: the files of later turns come into it. The session is open
         now; its span starts at `started_at`, before the open."""
@@ -66,6 +67,7 @@ class _RecordedSession:
         self._profile = profile
         self._prompts = prompts
         self._started_at = started_at
+        self._declaration = declaration
         self._turns = 0
         self._outcome: SessionOutcome = "stopped"  # until a turn ends
         self._reason: str | None = None
@@ -189,19 +191,25 @@ class _RecordedSession:
             started_at=self._started_at,
             ended_at=datetime.now(UTC),
             trace_id=self._trace_id,
+            declaration=self._declaration,
         )
 
 
 class RecordedEngine:
     """`inner`, with a row in `store` and a span for each session. `settings` are those of
-    `inner`."""
+    `inner`; `declaration` is the version of the declaration that the sessions use."""
 
     def __init__(
-        self, inner: ClosableEngine, settings: EngineSettings, store: AgentSessionStore
+        self,
+        inner: ClosableEngine,
+        settings: EngineSettings,
+        store: AgentSessionStore,
+        declaration: int,
     ) -> None:
         self._inner = inner
         self._settings = settings
         self._store = store
+        self._declaration = declaration
 
     async def open_session(
         self,
@@ -245,6 +253,7 @@ class RecordedEngine:
             profile=self._settings.profiles[used],
             prompts={} if prompts is None else prompts,
             started_at=started_at,
+            declaration=self._declaration,
         )
 
     def capabilities(self, verb: str) -> EngineCapabilities:

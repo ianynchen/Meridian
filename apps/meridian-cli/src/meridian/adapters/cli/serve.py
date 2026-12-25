@@ -104,10 +104,14 @@ MakeEngine = Callable[[EngineSettings], ClosableEngine]
 
 
 def _engine(
-    config: MeridianConfig, make_engine: MakeEngine, store: AgentSessionStore
+    config: MeridianConfig,
+    make_engine: MakeEngine,
+    store: AgentSessionStore,
+    declaration: Declaration,
 ) -> ClosableEngine:
-    """One engine from the settings of `config`, which writes the session history to `store`;
-    the runner and development each have one, with the same limits."""
+    """One engine from the settings of `config`, which writes the session history, with the
+    version of `declaration`, to `store`; the runner and development each have one, with the
+    same limits."""
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
     settings = EngineSettings(
         scratch_dir=config.scratch_dir,
@@ -116,7 +120,7 @@ def _engine(
         delete_transcripts=config.delete_transcripts,
         limits=config.limits,
     )
-    return RecordedEngine(make_engine(settings), settings, store)
+    return RecordedEngine(make_engine(settings), settings, store, declaration.version)
 
 
 def build_runner(
@@ -135,7 +139,7 @@ def build_runner(
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
     runs on a TDD get the Systems list of `systems`."""
-    engine = _engine(config, make_engine, store)
+    engine = _engine(config, make_engine, store, declaration)
     if systems is not None:
         systems.set_proposer(CheckProposer(engine))
     if pin_pass is not None:
@@ -336,7 +340,7 @@ def _development(
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
     Only `serve` starts the service."""
-    current = _engine(config, make_engine, store)
+    current = _engine(config, make_engine, store, declaration)
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
     client = httpx.AsyncClient(timeout=30)  # the pull requests of every repo host
@@ -360,7 +364,7 @@ def _development(
 
     def use(new: MeridianConfig) -> None:
         nonlocal current
-        old, current = current, _engine(new, make_engine, store)
+        old, current = current, _engine(new, make_engine, store, declaration)
         open_engines.append(current)
         development.use_engine(current, new.development, new.limits)
         task = asyncio.create_task(retire(old))

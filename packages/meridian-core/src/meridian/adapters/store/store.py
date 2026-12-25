@@ -108,7 +108,8 @@ _PROPOSAL = (
 _THREAD = (
     "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
     " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
-    " created_at, reopened_at, reopened_reason, origin_document_id, explanation"
+    " created_at, reopened_at, reopened_reason, origin_document_id, explanation,"
+    " session_id"
 )
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
@@ -737,8 +738,8 @@ class MeridianStore:
             self._q(
                 "INSERT INTO {s}.thread (id, document_id, block_id, kind, severity,"
                 " class, raised_against, raised_on_proposal, raised_on_revision,"
-                " anchor_meta, origin_document_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " anchor_meta, origin_document_id, session_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 f" RETURNING {_THREAD}"
             ),
             (
@@ -753,6 +754,7 @@ class MeridianStore:
                 t.raised_on_revision,
                 _json(t.anchor_meta),
                 t.origin_document_id,
+                t.session_id,
             ),
         )
         return ThreadRow(**await _one(cur))

@@ -247,6 +247,7 @@ class RecordingEngine:
 def _recorded(engine: object) -> object:
     """The engine of `make_engine` inside the one that writes the session history."""
     assert isinstance(engine, RecordedEngine) and isinstance(engine._store, MeridianStore)
+    assert engine._declaration == load_declaration().version
     return engine._inner
 
 
