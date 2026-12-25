@@ -12,11 +12,12 @@ from uuid import UUID
 
 from opentelemetry import baggage, context
 
-from meridian.application.assistants.agent_span import AgentSpan, harmless
+from meridian.application.assistants.agent_span import AgentSpan, harmless, mark_current_span
 from meridian.application.assistants.run_metrics import run_ended
-from meridian.application.authoring.reads import DocumentView
+from meridian.application.ports import DocumentRow
 
 __all__ = [
+    "RUN_ID",
     "Projects",
     "RunKind",
     "RunScope",
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 type RunKind = Literal["document", "development"]
 
-_RUN_ID, _RUN_KIND, _PROJECT = "meridian.run.id", "meridian.run.kind", "langfuse.session.id"
+RUN_ID, _RUN_KIND, _PROJECT = "meridian.run.id", "meridian.run.kind", "langfuse.session.id"
 _TRACE_NAME = "langfuse.trace.name"
 
 
@@ -103,7 +104,7 @@ class RunSpan:
 class Projects(Protocol):
     """The documents, to find the project of a run."""
 
-    async def document_view(self, document_id: UUID) -> DocumentView: ...
+    async def document(self, document_id: UUID) -> DocumentRow: ...
 
 
 async def _place(
@@ -114,12 +115,12 @@ async def _place(
     It gives the entries that each span below the run gets too: the final name and the PRD."""
     found = {_TRACE_NAME: name}
     try:
-        document = (await documents.document_view(document_id)).document
+        document = await documents.document(document_id)
         if kind == "document":
             found[_TRACE_NAME] = f"{name} {document.doc_type}"
             span.rename(found[_TRACE_NAME])
         while document.parent_id is not None:
-            document = (await documents.document_view(document.parent_id)).document
+            document = await documents.document(document.parent_id)
         if document.doc_type == "prd":
             found[_PROJECT] = str(document.id)
     except Exception as error:  # noqa: BLE001 - the run goes on without them
@@ -142,10 +143,12 @@ async def run_scope(
 ) -> AsyncIterator[RunSpan]:
     """The block is the work of the run: it is the current run, with a trace of its own. `name` and
     `attributes` hold no text of a person. The type of the document follows the `name` of a
-    `document` run. `step` is the step of the run on its metric, with no id. With no SDK set up no
-    document is read."""
+    `document` run. `step` is the step of the run on its metric, with no id. The span of the
+    request that starts a document run gets the run id. With no SDK set up no document is read."""
     started = time.perf_counter()
-    ids = {_RUN_ID: str(run_id), _RUN_KIND: kind}
+    ids = {RUN_ID: str(run_id), _RUN_KIND: kind}
+    if kind == "document" and _current.get() is None:  # a development run is named by its press
+        mark_current_span({RUN_ID: ids[RUN_ID]})
     span = AgentSpan(
         name,
         {

@@ -41,11 +41,14 @@ class Documents:
         self._error = error
         self.reads = 0
 
-    async def document_view(self, document_id: UUID) -> Any:
+    async def document(self, document_id: UUID) -> Any:
         self.reads += 1
         if self._error is not None:
             raise self._error
-        return SimpleNamespace(document=self._docs[document_id])
+        return self._docs[document_id]
+
+    async def document_view(self, document_id: UUID) -> Any:
+        raise AssertionError("the place of a run needs the row, not the view")
 
 
 def scope(documents: Documents, run_id: UUID | None = None, **given: Any) -> Any:
@@ -188,6 +191,34 @@ async def test_a_run_inside_a_request_starts_its_own_trace_with_a_link(spans: Sp
     assert (run.attributes or {})["meridian.request.trace_id"] == format_trace_id(asked.trace_id)
 
 
+async def test_the_request_that_starts_a_run_has_its_id(spans: SpanRecorder) -> None:
+    run_id = uuid4()
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        async with scope(Documents("prd"), run_id):
+            pass
+    assert (request.attributes or {})["meridian.run.id"] == str(run_id)  # type: ignore[attr-defined]
+
+
+async def test_a_run_inside_a_run_does_not_change_the_outer_span(spans: SpanRecorder) -> None:
+    outer, inner = uuid4(), uuid4()
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        async with scope(Documents("prd"), outer), scope(Documents("prd"), inner):
+            pass
+    assert (request.attributes or {})["meridian.run.id"] == str(outer)  # type: ignore[attr-defined]
+
+
+async def test_a_run_after_the_request_ended_logs_no_warning(
+    spans: SpanRecorder, caplog: pytest.LogCaptureFixture
+) -> None:
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        pass
+    with trace.use_span(request, end_on_exit=False):
+        async with scope(Documents("prd")):
+            pass
+    assert "meridian.run.id" not in (request.attributes or {})  # type: ignore[attr-defined]
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
 async def test_a_root_that_is_no_prd_gives_no_session_group(spans: SpanRecorder) -> None:
     async with scope(Documents("tdd", "plan")):
         pass
@@ -207,6 +238,14 @@ async def test_a_failed_read_of_the_documents_is_logged_and_the_run_goes_on(
     [line] = caplog.records
     assert line.levelno == logging.WARNING and "RuntimeError" in line.getMessage()
     assert MARKER not in caplog.text
+
+
+async def test_the_place_of_a_run_loads_no_view(spans: SpanRecorder) -> None:
+    documents = Documents("prd", "frd", "tdd")
+    async with scope(documents):
+        pass
+    assert documents.reads == 3  # one query for each document of the chain
+    assert [s.name for s in spans.ended] == ["run: draft tdd"]
 
 
 async def test_with_no_sdk_the_run_works_and_reads_no_document() -> None:
@@ -266,7 +305,7 @@ async def test_a_cancelled_run_ends_its_span_with_no_error(
         await asyncio.Event().wait()
 
     if reading:
-        documents.document_view = forever  # type: ignore[method-assign]
+        documents.document = forever  # type: ignore[method-assign]
 
     async def work() -> None:
         async with scope(documents):

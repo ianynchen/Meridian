@@ -41,11 +41,12 @@ from test_development_service import (  # noqa: F401
     remotes,
     reviewed_prs,
     run_of,
+    tickets_done,
     tools,
 )
 from test_draft_runner import FakeEngine, new_prd, ready_prd
 from test_draft_runner import good as drafted
-from test_integration_plan_checks import Integration, design  # noqa: F401
+from test_integration_plan_checks import W1B, Integration, design  # noqa: F401
 from test_low_level_sources import low
 from test_low_level_state import Design, service  # noqa: F401
 from test_low_level_state import design as one_design  # noqa: F401
@@ -69,6 +70,7 @@ from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.decisions.model import UnpinnedRow
+from meridian.application.development.ports import NewEvent
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -183,6 +185,47 @@ async def test_a_review_with_its_side_sessions_and_then_a_consistency_pass(
     assert [[x.context for x in s.links] for s in (first, second)] == [
         [request.get_span_context()]
     ] * 2
+
+
+async def test_a_run_shows_each_document_that_it_loads(
+    service: AuthoringService, meridian_store: MeridianStore, spans: SpanRecorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The package that makes database spans is not a dependency of core: a read of the store
+    opens the span `query` here, to show whose child a query is."""
+    doc_id = await low(service, meridian_store)
+    for name in ("get_document", "get_revision", "latest_revision"):
+        monkeypatch.setattr(meridian_store, name, queried(getattr(meridian_store, name)))
+    chains = RunCoordinator(
+        DraftRunner(
+            service, load_declaration(), recorded(FakeEngine([built(), reviewed()]), meridian_store)
+        )
+    )
+    await service.request_review(doc_id, operator())
+    await chains.start_review(doc_id)
+    await chains.wait_idle()
+    loads = [s for s in spans.ended if s.name.startswith("load document: ")]
+    types = {s.name.removeprefix("load document: ") for s in loads}
+    assert {"low-level-tdd", "tdd", "frd", "prd"} <= types
+    under = {s.context.span_id: s for s in loads}
+    for load in loads:
+        own = set(load.attributes or {}) - set(ENTRIES)  # the run's entries come on each span
+        assert own == {"meridian.document.id", "meridian.document.type"}
+        assert load.parent is None or load.parent.span_id not in under
+    asked = {q.parent.span_id for q in spans.ended if q.name == "query" and q.parent}
+    assert {load.name for load in loads if load.context.span_id in asked} >= {
+        f"load document: {t}" for t in types
+    }
+    assert {s.name for s in spans.ended if s.parent and s.parent.span_id in under} == {"query"}
+    assert MARKER not in spans.text()
+
+
+def queried(read: Any) -> Any:
+    async def traced(*given: Any) -> Any:
+        with trace.get_tracer("db").start_as_current_span("query"):
+            return await read(*given)
+
+    return traced
 
 
 async def test_a_review_a_fix_and_the_next_review_are_three_runs(
@@ -507,6 +550,65 @@ async def test_a_run_in_a_freed_slot_has_no_link_to_the_press_before(
     assert len(others) == 5  # three work orders, each with its coding and its review
     for span in others:
         assert span.links == () and "meridian.request.trace_id" not in (span.attributes or {})
+
+
+async def test_the_wave_request_has_the_ids_of_its_runs_and_no_run_id(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    spans: SpanRecorder,
+) -> None:  # fmt: skip
+    gate = engine.hold(W1)
+    dev = make(engine=recorded(engine, meridian_store), parallel=1)
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        await dev.start_wave(ready.tdd, 1, operator())
+        await engine.started(W1)  # the first run began, in the request's context
+    gate.set()
+    await dev.wait_idle()
+    attributes = request.attributes or {}  # type: ignore[attr-defined]
+    runs = await meridian_store.dev_runs(ready.tdd)
+    assert set(attributes["meridian.run.ids"]) == {str(r.id) for r in runs}
+    assert "meridian.run.id" not in attributes
+    first = spans.runs()[0]
+    assert [x.context for x in first.links] == [request.get_span_context()]
+
+
+async def test_start_again_names_its_run_on_the_request(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    spans: SpanRecorder,
+) -> None:  # fmt: skip
+    dev = make(engine=recorded(engine, meridian_store), parallel=1)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert await meridian_store.change_run(
+        run.id, run.state, "failed", NewEvent("meridian", "failed", detail={}), pr_number=None
+    )
+    engine.entered.pop(W1)  # of the first pass: wait for the next one's
+    gate = engine.hold(W1)
+    with trace.get_tracer("web").start_as_current_span("request") as request:
+        await dev.start_again(run.id, operator())
+        await engine.started(W1)
+    gate.set()
+    await dev.wait_idle()
+    attributes = request.attributes or {}  # type: ignore[attr-defined]
+    assert attributes["meridian.run.id"] == str(run.id)
+    assert "meridian.run.ids" not in attributes
+
+
+async def test_the_poll_span_has_no_run_id_after_a_poll_that_starts_a_run(
+    make: Make, ready: Integration, engine: Any, meridian_store: MeridianStore,
+    tickets: Any, hub: Any, spans: SpanRecorder,
+) -> None:  # fmt: skip
+    dev = make(engine=recorded(engine, meridian_store), parallel=3)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    await tickets_done(tickets, hub, ready.tdd, W1, W1B, W3)
+    before = len(spans.runs())
+    await dev.poll_once()
+    await dev.wait_idle()
+    assert len(spans.runs()) > before  # the poll started a run
+    [poll] = [x for x in spans.ended if x.name == "development poll"]
+    assert not {"meridian.run.id", "meridian.run.ids"} & set(poll.attributes or {})
+    assert any(x.links and x.links[0].context == poll.context for x in spans.runs())
 
 
 async def test_a_development_run_at_its_time_cap(

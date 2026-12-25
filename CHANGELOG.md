@@ -14,7 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Fixed
 - The read tools of a run list the names of its sources in their input schema (MERIDIAN-254). Before,
   an agent could give `name@commit`, the text of the prompt, as the name, and the call was refused.
-  Core 0.22.1.
+  Core 0.23.1.
 - Tradewind v0.20.0 (MERIDIAN-249, MERIDIAN-246). The tokens and the cost of a turn are those of the
   turn. Before, Codex gave the total of its thread for each turn, so a run on Codex with more than
   one turn saved too many tokens and could stop at its token cap too early. Tokens already saved are
@@ -50,6 +50,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   `MERIDIAN_OTEL_TEXT=1`, `MERIDIAN_LANGFUSE_TEXT=1`. Tradewind 0.22.0 sends them
   (`setup_telemetry`). See `docs/RUNBOOK.md`, "Session history, traces
   and logs". Core 0.22.0; CLI 0.10.0.
+- System traces (MERIDIAN-248). With the OTLP address set, `meridian serve` also sends the spans of
+  each request (it continues the trace of the portal), of each database query, of each call to GitHub
+  and Plane, and of each loaded document; a request that starts a run names its run id. The
+  portal sends its page load, its `fetch` calls and its page-load events (LCP and the others)
+  through `POST /telemetry/v1/traces` and `/v1/logs`; the API passes them on with the key of
+  `serve`. New metrics: `db.client.operation.duration`, `http.client.request.duration` (also for a
+  call with no answer, with `error.type`). LangFuse gets none of these. See `docs/RUNBOOK.md`, "What
+  each address gets". Core 0.23.0; API 0.14.0: `GET /telemetry`, `POST /telemetry/v1/traces`,
+  `POST /telemetry/v1/logs`; CLI 0.11.0; Web 0.20.0.
 - Metrics (MERIDIAN-253): with the OTLP address set, `meridian serve` also sends how many requests,
   runs, agent turns and tool calls there are, how long they take and which fail, and the load of the
   processor and the memory, of the machine and of `serve`. `OTEL_METRICS_EXPORTER=none` switches

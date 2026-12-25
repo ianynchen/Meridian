@@ -1,6 +1,6 @@
 {
   "name": "meridian-web",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "private": true,
   "description": "Meridian's presentation tier (DEC-0009): renders and routes, holds no application logic and no data access.",
   "type": "module",
@@ -15,6 +15,8 @@
     "gen:api": "openapi-typescript openapi.json -o src/lib/generated/api.d.ts"
   },
   "dependencies": {
+    "@opentelemetry/browser-instrumentation": "0.15.0",
+    "@opentelemetry/browser-sdk": "0.11.0",
     "mermaid": "12.3.0",
     "next": "16.4.5",
     "openapi-fetch": "0.17.0",

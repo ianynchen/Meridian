@@ -2610,12 +2610,12 @@ sending off.
 
 | Variable | Meaning |
 | --- | --- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | The address for all spans and metrics: Grafana Cloud, or any server that accepts OTLP over HTTP. `serve` adds `/v1/traces`, `/v1/metrics` and `/v1/logs` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | The address for all spans and metrics, and for the telemetry of the portal: Grafana Cloud, or any server that accepts OTLP over HTTP. `serve` adds `/v1/traces`, `/v1/metrics` and `/v1/logs` |
 | `OTEL_EXPORTER_OTLP_HEADERS` | The headers for it, with its key: `name=value,name=value`. Each value is URL-encoded: `Basic%20<key>`, with no space |
 | `MERIDIAN_OTEL_TEXT=1` | This address gets the text too. Default: no |
 | `OTEL_LOGS_EXPORTER=otlp` | This address gets the log lines too. Default: no |
 | `OTEL_METRICS_EXPORTER=none` | This address gets no metrics, and `serve` does not measure the machine. Default: it gets them |
-| `LANGFUSE_BASE_URL` | The address of LangFuse, which gets the agent spans only: run, session, turn and tool. All three `LANGFUSE_*` variables are necessary |
+| `LANGFUSE_BASE_URL` | The address of LangFuse, which gets the agent spans only: run, session, turn and tool. It gets no system span (see "What each address gets"). All three `LANGFUSE_*` variables are necessary |
 | `LANGFUSE_PUBLIC_KEY` | The **project ID** of the LangFuse project (or its public key, when it has one) |
 | `LANGFUSE_SECRET_KEY` | A secret key of the project |
 | `MERIDIAN_LANGFUSE_TEXT=1` | LangFuse gets the text too. Default: no |
@@ -2627,6 +2627,9 @@ the inputs and results of the tools, and the messages and stack traces of errors
 switch on, prompts, documents and code go there. With the logs on, all log lines go there, also
 with the text switch off: they can hold check messages, web queries, the URLs of requests with
 their query, and stack traces. The span of a request has the query of its URL also with both off.
+The span of a database query has the text of the SQL, with `%s` in place of each value, also with both
+off. The two kinds of span of the portal (the page load and a fetch call) have the full URL, with
+the id of the document.
 With an address in the cloud, all this leaves your machine.
 
 At its start `serve` writes one line that says what is on, with no address and no key. With no
@@ -2655,7 +2658,8 @@ also starts with a wrong setting. Look in the log for one of these:
 - `telemetry: nothing goes to LangFuse, not set: ...` names the missing variables.
 - `telemetry: no log line goes out: ...`: `OTEL_LOGS_EXPORTER` is `otlp`, but there is no OTLP
   address.
-- `telemetry: the setup failed (<type>), the program runs without it`: nothing goes out.
+- `telemetry: the setup failed (<type>), the program runs without it`: nothing of
+  `serve` itself goes out. The portal still sends its spans and events through `serve`.
 - Lines of `opentelemetry.exporter.otlp...`, several for each batch that failed, for example with
   `401` for a wrong key. The runs go on, and those spans or lines are lost. A wrong address shows
   only here, when the first batch goes out, and not at the start. An address that stays dead writes
@@ -2665,14 +2669,17 @@ also starts with a wrong setting. Look in the log for one of these:
 - `The machine is not measured: <type>`: the metrics `system.*` and `process.*` are missing. All else
   goes out.
 
-An address that answers with a redirect loses everything with **no line**, so write `https://` for a
-cloud address.
+An address that answers with a redirect loses everything of `serve` itself with **no line** (a batch
+of the portal has a line), so write `https://` for a cloud address.
 
 **Warning: a wrong setting can put a key in the local log.** The OTEL library writes a header of
 `OTEL_EXPORTER_OTLP_HEADERS` with a wrong format, and an address that fails, as they are. So put no
 key in an address. After a wrong header, do not share `.run/api.log`.
 
 The stop of `serve` waits 2 seconds at most for what is not sent yet. The rest is lost, with no line.
+Before that, it waits for a batch of the portal that is on its way, 3 seconds at most. So a stop with an
+address that never answers takes about 6 seconds (measured: 5.7), and about 3 seconds with no such
+batch or with an address that refuses. Agent runs that still work add their own time.
 
 ### Grafana Cloud and LangFuse
 
@@ -2706,14 +2713,77 @@ session is the PRD: it has the traces of all runs below that PRD.
 One trace is one run on a document, or one pass of a coding run (the coding, the review loop, a PR
 review, a fix of the PR). The passes of one coding run have the same `meridian.run.id`.
 
+### What each address gets
+
+The OTLP address (for example Grafana Cloud) gets all the spans. LangFuse gets the agent spans only.
+
+| Span | Name | OTLP address | LangFuse |
+| --- | --- | --- | --- |
+| A run, a session, a turn, a tool call | `run: <step> <type>`, `session`, `turn`, tool name | Yes | Yes |
+| A request to the API | The method and the route, for example `GET /documents/{document_id}` | Yes | No |
+| A database query | The operation: `SELECT`, `INSERT`, `UPDATE` | Yes | No |
+| A call to GitHub or Plane | The method, for example `GET`. `url.full` has the host only | Yes | No |
+| A document that a request or a run loads | `load document: <type>` | Yes | No |
+| A poll of the open pull requests and the queues of development | `development poll`. It is a trace of its own, each minute, also when development is not set up. Its queries and calls are its children | Yes | No |
+| The portal: a load or a reload of the page in the browser (not a link inside the portal) | `documentLoad`. `url.full` is the full address of the page, with the id of the document | Yes | No |
+| The portal: a `fetch` call to the API | The method: `GET`, `POST`, `PUT` or `DELETE`. `url.full` is the full URL | Yes | No |
+
+The API makes no span for `/telemetry` and for a preflight (`OPTIONS`).
+
+The portal sends its spans and its page-load events to the API, and the API passes them on to the
+OTLP address with the key of `serve`. The browser never has the key. This works with
+`OTEL_EXPORTER_OTLP_ENDPOINT` set, and it needs no other setting. With no address, the portal
+sends nothing. The relay sends the page-load events also when `OTEL_LOGS_EXPORTER` is not set, and it
+does not look at `MERIDIAN_OTEL_TEXT`.
+
+Each time that the address does not take a batch of the portal, the log has one warning, with the host
+of the address and the reason: the type of the error, `a redirect` or the status. It has no key and no
+part of the batch. Example:
+
+```
+WARNING:meridian.adapters.cli.portal_relay:The system address 127.0.0.1 took no batch: status 401
+```
+
+After a 429, 502, 503 or 504 the browser sends the batch again, for some seconds, so one batch can
+give several lines. `serve` answers 502 when it cannot reach the address or gets a redirect. After the
+last try, or at once after another status, the batch is lost.
+
+**One trace from the portal to the database.** The portal sends `traceparent` with each call to the
+API. The span of the request is a child of the span of the portal, and the queries are its children.
+Open a slow request in Grafana, and its queries are in the same trace.
+
+**From a slow query to its run, and back.**
+
+1. In Grafana, open the slow query span. It is on the trace of a request or of a run.
+2. A span in a run has `meridian.run.id`. Copy it. A query in a request has none.
+3. A request that starts a run has `meridian.run.id` on its span. A request that starts a wave of
+   runs has `meridian.run.ids`, a list. The trace of a run is a new trace: its run span has a
+   link to the span of the request.
+4. To go back from a run to its request, open the link of the run span. To find the spans of a run, search
+   the traces: `{ span.meridian.run.id = "<run id>" }`.
+
+**The log lines of a run.** In Grafana Cloud, in Explore with Loki, use:
+
+```
+{service_name="meridian"} | run_id="<run id>"
+```
+
+`run_id` is structured metadata of the line, not text of the line. This query shows all lines of the
+run. A text search for the id finds only the lines that name the id.
+
 ### Metrics
 
 With the OTLP address set, `serve` sends these metrics to it, once a minute and at its stop.
-LangFuse gets none. The names are those of OpenTelemetry.
+LangFuse gets none. The names are those of OpenTelemetry. In Grafana Cloud the names have `_` in place
+of `.`, and a unit suffix: `http.server.request.duration` is `http_server_request_duration_seconds_count`
+(and `_sum`, `_bucket`).
 
 | Metric | Question | Attributes |
 | --- | --- | --- |
 | `http.server.request.duration` | How many requests, how slow, how many fail? | `http.route` (the pattern, for example `/documents/{document_id}`), `http.request.method`, `http.response.status_code`, `error.type` |
+| `db.client.operation.duration` | How many database queries, how slow, how many fail? | `db.system.name` (`postgresql`), `db.operation.name` (`SELECT`, `INSERT`, ...), `error.type` (only when the query fails: the type of the error) |
+| `db.client.response.returned_rows` | How many rows do the queries return? | `db.system.name`, `db.operation.name` |
+| `http.client.request.duration` | The same for the calls to GitHub and Plane | `http.request.method`, `server.address` (the host), `server.port` (only when it is not the port of the scheme), `http.response.status_code`, `error.type` |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.0/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
@@ -2723,6 +2793,10 @@ LangFuse gets none. The names are those of OpenTelemetry.
 | `process.memory.usage` (bytes) | How much memory does `serve` itself use? | None |
 
 FastAPI also sends `http.server.active_requests`, the requests that are open now.
+
+A call to GitHub or Plane that gets no answer is counted in `http.client.request.duration` too. It
+has `error.type`, for example `ConnectError` or `ReadTimeout`, and has no `http.response.status_code`.
+Its span has the same `error.type`. The calls that fail are the measurements with `error.type`.
 
 A run is one run on a document, or one pass of a coding run, as for the traces:
 
@@ -2750,6 +2824,45 @@ count of the errors is the count of the measurements that have `error.type`.**
 - **From a number to its cause.** The histograms carry the trace id of examples. Open the trace, and
   search for its id in the log lines. The id of a run or of a document is on the trace only, never on
   a metric.
+
+### The page-load events of the portal
+
+The portal measures each page with the standard web-vitals package. A measurement is a **log
+record**, not a metric. Each record has the event name `browser.web_vital` and these attributes:
+
+| Attribute | Value |
+| --- | --- |
+| `browser.web_vital.name` | `lcp`, `fcp`, `ttfb`, `cls` or `inp` |
+| `browser.web_vital.value` | The value. `lcp`, `fcp`, `ttfb` and `inp` are in milliseconds; `cls` has no unit |
+| `browser.web_vital.rating` | `good`, `needs-improvement` or `poor` |
+| `browser.web_vital.navigation_type` | For example `navigate` or `reload` |
+| `meridian.page` | The page as its route, for example `/documents/[id]`. A path with no page is `other`. An id is never in it |
+
+The resource of the records has `service.name` = `meridian-web`. In Loki the dots of an attribute
+are `_`. The 95% value of `lcp` for each page, over the time range of the panel:
+
+```
+quantile_over_time(0.95,
+  {service_name="meridian-web"}
+    | browser_web_vital_name="lcp"
+    | unwrap browser_web_vital_value [$__range]
+) by (meridian_page)
+```
+
+In Explore, the same query with `[15m]` in place of `[$__range]` shows a line for each page.
+
+### The limits of the system traces
+
+- The relay does not use `OTEL_EXPORTER_OTLP_CERTIFICATE`. An own collector with a private
+  certificate gets nothing from the portal. The spans, metrics and lines of `serve` itself use it.
+- A database span has no server address and no database name: the package that makes it does not
+  have them for a connection that is instrumented one by one.
+- The page-load events of a page that a link opens (a soft navigation) are measured only in
+  Chromium 151 and later. In other browsers the events of the first load of the portal come as usual.
+- The fetch span and the `documentLoad` span of the portal have the full URL, with the id of the
+  document.
+- The portal asks `GET /telemetry` once for each page load. A change of the settings of `serve` needs a
+  new start of `serve` and a new load of the page.
 
 ### Everything in one place
 
