@@ -32,7 +32,13 @@ from meridian.application.authoring.render import folded
 from meridian.application.authoring.service import quoted
 from meridian.application.docmodel import review_criteria_part
 from meridian.application.docmodel.evidence import without_markers
-from meridian.application.ports import AppraisalRow, AppraisalStore
+from meridian.application.ports import (
+    APPRAISAL_FORMS,
+    APPRAISAL_MISSED,
+    APPRAISAL_NEEDS,
+    AppraisalRow,
+    AppraisalStore,
+)
 from meridian.domain.docmodel import Declaration, Normalization
 
 __all__ = ["Appraiser", "Group", "RaisedItem"]
@@ -112,14 +118,12 @@ def _schema(declaration: Declaration, view: str) -> dict[str, Any]:
     answer first rarely changes it."""
     document = _enum(*(t.id for t in declaration.document_types))
     answers: dict[str, object] = (
-        {"missed": _enum("missed", "came-later", "nothing")}
+        {"missed": _enum(*APPRAISAL_MISSED)}
         if view == "missed"
         else {
-            "need": _enum("decision", "correction", "nothing", "not-decided"),
+            "need": _enum(*APPRAISAL_NEEDS),
             "document": document,
-            "form": _enum(
-                "good", "wrong-document", "question-for-a-correction", "wrong-person", "no-options"
-            ),
+            "form": _enum(*APPRAISAL_FORMS),
         }
     )
     item = {"n": _NUMBER, "topic": _TEXT, "reason": _TEXT, "quote": _TEXT, **answers,

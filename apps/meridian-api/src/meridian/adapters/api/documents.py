@@ -167,6 +167,7 @@ from meridian.application.ports import (
     SuggestionOutOfDate,
     ThreadRow,
 )
+from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep, DomainOpen, NoOpenRequest
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
@@ -208,6 +209,7 @@ class AppDeps:
     pin_pass: PinPass | None = None
     deferrals: Deferrals | None = None
     portal_telemetry: PortalTelemetry | None = None
+    review_quality: ReviewQuality | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}

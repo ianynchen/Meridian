@@ -112,7 +112,7 @@ layers = [
   "development",
   "tickets | assistants | placement",
   "decisions",
-  "authoring | systems | domains",
+  "authoring | systems | domains | review_quality",
   "sweep",
   "ingestion",
   "docmodel | decision_lint",

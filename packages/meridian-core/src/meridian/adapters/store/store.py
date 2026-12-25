@@ -957,6 +957,28 @@ class MeridianStore:
             row = await cur.fetchone()
             return ThreadRow(**row) if row is not None else None
 
+    @cached_read
+    async def threads_by_id(self, thread_ids: Sequence[UUID]) -> dict[UUID, ThreadRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_THREAD} FROM {{s}}.thread WHERE id = ANY(%s)"),
+                (list(thread_ids),),
+            )
+            return {r["id"]: ThreadRow(**r) for r in await cur.fetchall()}
+
+    @cached_read
+    async def first_messages(self, thread_ids: Sequence[UUID]) -> dict[UUID, ThreadMessageRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT DISTINCT ON (thread_id) id, thread_id, body, author, created_at"
+                    " FROM {s}.thread_message WHERE thread_id = ANY(%s)"
+                    " ORDER BY thread_id, created_at, id"
+                ),
+                (list(thread_ids),),
+            )
+            return {r["thread_id"]: ThreadMessageRow(**r) for r in await cur.fetchall()}
+
     # -- ratification ------------------------------------------------------
 
     async def record_ratification(
@@ -1308,6 +1330,18 @@ class MeridianStore:
                     " WHERE document_id = %s ORDER BY started_at DESC, id"
                 ),
                 (document_id,),
+            )
+            return [RunRow(**r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def runs_of(self, document_ids: Sequence[UUID]) -> list[RunRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_RUN} FROM {{s}}.agent_run"
+                    " WHERE document_id = ANY(%s) ORDER BY started_at, id"
+                ),
+                (list(document_ids),),
             )
             return [RunRow(**r) for r in await cur.fetchall()]
 
@@ -3015,6 +3049,16 @@ class MeridianStore:
                 (list(document_ids),),
             )
             return [_appraisal(r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def appraisal(self, appraisal_id: UUID) -> AppraisalRow | None:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_APPRAISAL_COLS} FROM {{s}}.appraisal WHERE id = %s"),
+                (appraisal_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else _appraisal(found)
 
     async def correct_appraisal(
         self, appraisal_id: UUID, corrected: dict[str, str], actor: str

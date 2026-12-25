@@ -74,6 +74,8 @@ async def test_prepare_migrates_and_fails_running_runs(
         )
         assert deps.operator.id == "tester"
         assert deps.portal_origin == "http://localhost:3000"
+        assert deps.review_quality is not None
+        assert (await deps.review_quality.report("prd")).rows == ()
         # Binnacle serves on the store's pool: one record and its listing prove it
         assert deps.sweep is not None
         doc_id, item = uuid4(), SweepItem("OPT-1", "b1", {"name": "x"}, ())

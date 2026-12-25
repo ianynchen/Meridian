@@ -1481,6 +1481,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/review-quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the reviews of one document type were worth */
+        get: operations["report_review_quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review-quality/{appraisal_id}/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put the owner's answer in place of the agent's */
+        put: operations["correct_review_quality__appraisal_id__correction_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -1924,6 +1958,29 @@ export interface components {
             problems: components["schemas"]["ProblemOut"][];
             system_review: components["schemas"]["SystemReviewOut"] | null;
             system_review_ready: components["schemas"]["ReadyOut"];
+        };
+        /**
+         * CorrectionIn
+         * @description `{"right": true}` says that the agent's answers are correct. Else a `raised` result takes
+         *     `need` (decision, correction, nothing, not-decided), `document` (a document type) and `form`
+         *     (good, wrong-document, question-for-a-correction, wrong-person, no-options), all three; a
+         *     `missed` one takes `missed` (missed, came-later, nothing); a `not-asked` or `later-text` one
+         *     takes only `need`: nothing.
+         */
+        CorrectionIn: {
+            /** Document */
+            document?: string | null;
+            /** Form */
+            form?: string | null;
+            /** Missed */
+            missed?: string | null;
+            /** Need */
+            need?: string | null;
+            /**
+             * Right
+             * @default false
+             */
+            right: boolean;
         };
         /** CoverageOut */
         CoverageOut: {
@@ -3152,6 +3209,143 @@ export interface components {
             /** Outcome */
             outcome: string;
         };
+        /**
+         * QualityAgreementOut
+         * @description `corrections` counts the `raised` and `missed` results that the owner answered, "right"
+         *     included; `same` counts those where the owner's answer is the agent's.
+         */
+        QualityAgreementOut: {
+            /** Corrections */
+            corrections: number;
+            /** Same */
+            same: number;
+        };
+        /**
+         * QualityFormOut
+         * @description `count` is the number of items with this fault, of the items where something is needed.
+         */
+        QualityFormOut: {
+            /** Count */
+            count: number;
+            /** Form */
+            form: string;
+        };
+        /**
+         * QualityPromptOut
+         * @description The items of the sessions with this verb, system prompt, declaration and model. An item whose
+         *     session is not in the history is in no prompt. `useful_percent` is `useful` of `items`; it is
+         *     null when there are fewer than 20 items. `prompt`, `version` and `hash` are null when the
+         *     session recorded no prompt.
+         */
+        QualityPromptOut: {
+            /** Bad Question */
+            bad_question: number;
+            /** Declaration */
+            declaration: number | null;
+            /** Hash */
+            hash: string | null;
+            /** Items */
+            items: number;
+            /** Model */
+            model: string;
+            /** Not Decided */
+            not_decided: number;
+            /** Nothing */
+            nothing: number;
+            /** Prompt */
+            prompt: string | null;
+            /** Useful */
+            useful: number;
+            /** Useful Percent */
+            useful_percent: number | null;
+            /** Verb */
+            verb: string | null;
+            /** Version */
+            version: number | null;
+            /** Wrong Document */
+            wrong_document: number;
+        };
+        /**
+         * QualityResultOut
+         * @description One result. `need`, `document`, `form` and `missed` are the agent's answers; `corrected` has
+         *     the owner's, which count in their place. `document` is the type where the item belongs.
+         *
+         *     `document_id` and `title` are of the document whose review or draft is judged; the item itself
+         *     is on `thread_document_id`, which can be a parent. `thread_id`, `thread_document_id` and `note`
+         *     (the text of the item) are null for `not-asked` and `later-text`. For `not-asked`, `topic` is
+         *     the question and `threads` are the items that touch a part of it.
+         */
+        QualityResultOut: {
+            /** Corrected */
+            corrected: {
+                [key: string]: string;
+            } | null;
+            /** Document */
+            document: string | null;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Form */
+            form: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Missed */
+            missed: string | null;
+            /** Need */
+            need: string | null;
+            /** Note */
+            note: string | null;
+            /** Quote */
+            quote: string;
+            /** Reason */
+            reason: string;
+            /** Sure */
+            sure: boolean;
+            /** Thread Document Id */
+            thread_document_id: string | null;
+            /** Thread Id */
+            thread_id: string | null;
+            /** Threads */
+            threads: string[];
+            /** Title */
+            title: string;
+            /** Topic */
+            topic: string;
+            /**
+             * View
+             * @enum {string}
+             */
+            view: "raised" | "missed" | "not-asked" | "later-text";
+        };
+        /**
+         * QualityRowOut
+         * @description `Drafting` has the items that no review raised. `Review N` adds up the N-th succeeded review
+         *     of each document. A number with no result has no row. `missed` counts the problems that somebody
+         *     else found and that this review could have seen; it is null for `Drafting`.
+         */
+        QualityRowOut: {
+            /** Bad Question */
+            bad_question: number;
+            /** Items */
+            items: number;
+            /** Missed */
+            missed: number | null;
+            /** Name */
+            name: string;
+            /** Not Decided */
+            not_decided: number;
+            /** Nothing */
+            nothing: number;
+            /** Useful */
+            useful: number;
+            /** Wrong Document */
+            wrong_document: number;
+        };
         /** QueueEntryOut */
         QueueEntryOut: {
             /** Component */
@@ -3499,6 +3693,30 @@ export interface components {
              * @default false
              */
             full: boolean;
+        };
+        /**
+         * ReviewQualityOut
+         * @description What the appraiser said about the reviews of one document type. Each list of results is
+         *     newest first, and `prompts` begins with the prompt of the newest item. `results` has the views
+         *     `raised` and `missed`, also those that no row counts. A `not_asked` or `later_text` result that
+         *     the owner corrected to `nothing` is not listed. `most_frequent` is the most frequent form that
+         *     is not `good`. `verified` is false until the check of the appraiser passes.
+         */
+        ReviewQualityOut: {
+            agreement: components["schemas"]["QualityAgreementOut"];
+            /** Later Text */
+            later_text: components["schemas"]["QualityResultOut"][];
+            most_frequent: components["schemas"]["QualityFormOut"] | null;
+            /** Not Asked */
+            not_asked: components["schemas"]["QualityResultOut"][];
+            /** Prompts */
+            prompts: components["schemas"]["QualityPromptOut"][];
+            /** Results */
+            results: components["schemas"]["QualityResultOut"][];
+            /** Rows */
+            rows: components["schemas"]["QualityRowOut"][];
+            /** Verified */
+            verified: boolean;
         };
         /** ReviseIn */
         ReviseIn: {
@@ -10028,6 +10246,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    report_review_quality_get: {
+        parameters: {
+            query: {
+                doc_type: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQualityOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    correct_review_quality__appraisal_id__correction_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appraisal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Service Unavailable */

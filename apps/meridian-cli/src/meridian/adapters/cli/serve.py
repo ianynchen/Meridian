@@ -69,6 +69,7 @@ from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import AgentSessionStore
+from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
@@ -323,6 +324,7 @@ async def prepare(
         pin_pass=pin_pass,
         deferrals=deferrals,
         portal_telemetry=portal,
+        review_quality=ReviewQuality(store, store),
     )
 
 

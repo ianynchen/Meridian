@@ -295,6 +295,8 @@ def test_the_paths(deps: AppDeps) -> None:
         "/repos/{repo_id}",
         "/repos/{repo_id}/check",
         "/repos/{repo_id}/documents/{doc_id}",
+        "/review-quality",
+        "/review-quality/{appraisal_id}/correction",
         "/domains",
         "/domains/proposals/{proposal_id}/approve",
         "/domains/proposals/{proposal_id}/use-existing",

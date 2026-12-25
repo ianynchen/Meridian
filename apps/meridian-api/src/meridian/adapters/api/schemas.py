@@ -1442,3 +1442,122 @@ class UseExistingIn(BaseModel):
 
 class RedefineIn(BaseModel):
     definition: str
+
+
+# -- the review quality (MERIDIAN-256)
+
+
+class QualityCountsOut(BaseModel):
+    """Each item is in one count, by the owner's correction when there is one, else by the
+    agent's answer: `not_decided` (two careful people would disagree), else `nothing` (nothing was
+    needed), else by its form: `useful` (raised in a good way), `wrong_document` (it belongs in
+    another document) or `bad_question` (a question where a correction is enough, for the wrong
+    person, or with no options). `items` is their sum without `not_decided`."""
+
+    items: int
+    useful: int
+    wrong_document: int
+    bad_question: int
+    nothing: int
+    not_decided: int
+
+
+class QualityRowOut(QualityCountsOut):
+    """`Drafting` has the items that no review raised. `Review N` adds up the N-th succeeded review
+    of each document. A number with no result has no row. `missed` counts the problems that somebody
+    else found and that this review could have seen; it is null for `Drafting`."""
+
+    name: str
+    missed: int | None
+
+
+class QualityPromptOut(QualityCountsOut):
+    """The items of the sessions with this verb, system prompt, declaration and model. An item whose
+    session is not in the history is in no prompt. `useful_percent` is `useful` of `items`; it is
+    null when there are fewer than 20 items. `prompt`, `version` and `hash` are null when the
+    session recorded no prompt."""
+
+    verb: str | None
+    prompt: str | None
+    version: int | None
+    hash: str | None
+    declaration: int | None
+    model: str
+    useful_percent: int | None
+
+
+class QualityFormOut(BaseModel):
+    """`count` is the number of items with this fault, of the items where something is needed."""
+
+    model_config = ConfigDict(from_attributes=True)
+    form: str
+    count: int
+
+
+class QualityResultOut(BaseModel):
+    """One result. `need`, `document`, `form` and `missed` are the agent's answers; `corrected` has
+    the owner's, which count in their place. `document` is the type where the item belongs.
+
+    `document_id` and `title` are of the document whose review or draft is judged; the item itself
+    is on `thread_document_id`, which can be a parent. `thread_id`, `thread_document_id` and `note`
+    (the text of the item) are null for `not-asked` and `later-text`. For `not-asked`, `topic` is
+    the question and `threads` are the items that touch a part of it."""
+
+    id: UUID
+    view: Literal["raised", "missed", "not-asked", "later-text"]
+    document_id: UUID
+    title: str
+    thread_id: UUID | None
+    thread_document_id: UUID | None
+    note: str | None
+    topic: str
+    reason: str
+    quote: str
+    need: str | None
+    document: str | None
+    form: str | None
+    missed: str | None
+    threads: list[UUID]
+    sure: bool
+    corrected: dict[str, str] | None
+
+
+class QualityAgreementOut(BaseModel):
+    """`corrections` counts the `raised` and `missed` results that the owner answered, "right"
+    included; `same` counts those where the owner's answer is the agent's."""
+
+    model_config = ConfigDict(from_attributes=True)
+    corrections: int
+    same: int
+
+
+class ReviewQualityOut(BaseModel):
+    """What the appraiser said about the reviews of one document type. Each list of results is
+    newest first, and `prompts` begins with the prompt of the newest item. `results` has the views
+    `raised` and `missed`, also those that no row counts. A `not_asked` or `later_text` result that
+    the owner corrected to `nothing` is not listed. `most_frequent` is the most frequent form that
+    is not `good`. `verified` is false until the check of the appraiser passes."""
+
+    rows: list[QualityRowOut]
+    prompts: list[QualityPromptOut]
+    most_frequent: QualityFormOut | None
+    not_asked: list[QualityResultOut]
+    later_text: list[QualityResultOut]
+    results: list[QualityResultOut]
+    agreement: QualityAgreementOut
+    verified: bool
+
+
+class CorrectionIn(BaseModel):
+    """`{"right": true}` says that the agent's answers are correct. Else a `raised` result takes
+    `need` (decision, correction, nothing, not-decided), `document` (a document type) and `form`
+    (good, wrong-document, question-for-a-correction, wrong-person, no-options), all three; a
+    `missed` one takes `missed` (missed, came-later, nothing); a `not-asked` or `later-text` one
+    takes only `need`: nothing."""
+
+    model_config = ConfigDict(extra="forbid")
+    right: bool = False
+    need: str | None = None
+    document: str | None = None
+    form: str | None = None
+    missed: str | None = None
