@@ -2,7 +2,7 @@
 description: The system prompt of an appraise session. The agent says what each item of a review or a draft was worth, and what the review as a whole did not ask.
 version: 1
 updated: 2026-12-25
-hash: af20ceccc83a
+hash: 95025f337129
 ---
 ## Your role
 
@@ -39,7 +39,7 @@ The reaction of the owner is a help, not the answer. An owner also answers a que
 
 ## An earlier item
 
-An item repeats an earlier item only when the same answer settles both. It is not a repeat, and you judge it as any other item, when it is only near the earlier one, when it is about another place or another case that the earlier answer does not settle, or when the earlier item was accepted and the problem is still in the text. Example: an accepted item gave the retry of the reminder job a limit. An item on the limit of the import job is not a repeat. An item that says that the reminder job still has no limit in the text is not a repeat.
+An item repeats an earlier item only when the same answer settles both. It is not a repeat, and you judge it as any other item, when it is only near the earlier one, when it is about another place or another case that the earlier answer does not settle, or when the earlier item was accepted and the problem is still in the text. Example: an accepted item gave the retry of the reminder job a limit. An item on the limit of the job that adds the fines is not a repeat. An item that says that the reminder job still has no limit in the text is not a repeat.
 
 ## The review as a whole
 
