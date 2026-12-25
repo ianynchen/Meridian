@@ -2825,6 +2825,45 @@ count of the errors is the count of the measurements that have `error.type`.**
   search for its id in the log lines. The id of a run or of a document is on the trace only, never on
   a metric.
 
+### The dashboard
+
+[`docs/grafana/meridian.json`](grafana/meridian.json) is a standard Grafana dashboard. It shows the
+successes, the errors and the 95% time of each area, and leads to the trace and its log lines. It has no
+alerts.
+
+**Import it.** The names are those of Grafana 13.
+
+1. In Grafana, open **Dashboards**, then **New**, then **Import dashboard**.
+2. Give it the file `docs/grafana/meridian.json`, and click **Import**.
+3. At the top of the page, select the data sources. In Grafana Cloud there are several of each kind; take
+   those of your stack: **Metrics** ends with `-prom`, **Traces** with `-traces`, **Logs** with `-logs`.
+4. Make a bookmark of the page. The address holds your data sources and the time range.
+
+**After a change of the file,** import it again and click **Import (Overwrite)**. Changes that you made in
+Grafana are then lost. To keep one, export the dashboard as JSON and put it in the file.
+
+**From an error to its cause.** Open the row of the area. Its lists have the failed runs, tool calls,
+requests and queries. Click the start time of a line. The trace and its log lines are then in the row
+**One trace**, at the end of the page. With no trace id, the panel of the trace has a red mark; that is no
+error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
+
+**How to read the numbers**
+
+- An error is a measurement with `error.type`. All others are successes, a 4xx answer of the API too; the
+  row "Requests to the API" shows those in orange.
+- Do not use `increase()` or `rate()` in a new panel. Each start of `serve` makes new counters, and a new
+  counter has no 0 before its first value, so these functions miss the first minute after a start: an
+  error there shows as 0. Copy the query of a panel, which counts from the start of the counter.
+- A 95% time is an estimate inside a bucket of the histogram.
+- A gap in a graph can be a stop of `serve` or a machine that slept.
+
+**Test it after a change.** It needs Docker and calls no model. It starts Grafana's own image for tests,
+sends measurements with known counts, and asks each panel:
+
+```bash
+cd packages/meridian-core && MERIDIAN_GRAFANA_LIVE=1 uv run pytest tests/live/test_grafana_live.py
+```
+
 ### The page-load events of the portal
 
 The portal measures each page with the standard web-vitals package. A measurement is a **log
