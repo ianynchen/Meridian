@@ -1025,3 +1025,33 @@ def _entry_line(name: str, kind: str, systems: Sequence[str]) -> str:
     if not systems:
         return f"- {name} (module, of no system)"
     return f"- {name} (module, of the system{'s' if len(systems) > 1 else ''} {', '.join(systems)})"
+
+
+def appraise_system() -> str:
+    """The appraise verb's system prompt for the items that agents raised (MERIDIAN-256): what is
+    needed, where, how the item was raised, and what the review as a whole did not ask."""
+    return _text("appraise-system.md")
+
+
+def appraise_missed_system() -> str:
+    """The appraise verb's system prompt for the problems that somebody else found."""
+    return _text("appraise-missed-system.md")
+
+
+def appraise_prompt(
+    chain: str, criteria: str, parents: str | None, doc_type: str, document: str, items: str,
+    *, no_review: bool,
+) -> str:  # fmt: skip
+    """The first prompt of an appraise session: the document types (`chain`), the criteria of
+    `doc_type`, the parents (`None`: `no-parent.md`), the document and the items (JSON).
+    `no_review`: the items are of a draft, so there is no review to judge as a whole."""
+    whole = " The items are not from a review: give empty lists in `not_asked` and `later_text`."
+    return Template(_text("appraise.md")).substitute(
+        chain=chain, criteria=criteria, parents=_parent(parents), doc_type=doc_type,
+        document=document, items=items, whole=whole if no_review else "",
+    )  # fmt: skip
+
+
+def appraise_repair_prompt(problems: str) -> str:
+    """An appraise session's repair turn: what is wrong with its last answer, one line each."""
+    return Template(_text("appraise-repair.md")).substitute(problems=problems)

@@ -168,7 +168,7 @@ tool_calls = 150
 [agents.types.editor]        # revise, plan-fix
 profile = "sonnet"
 
-[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete
+[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete, appraise
 profile = "opus"             # another model than the writer: a real second opinion
 time_cap_seconds = 900
 max_attempts = 2
@@ -227,6 +227,7 @@ executor = "sonnet"          # the coding agent of the executor pass: the model 
 # rate = "opus"
 # explain = "sonnet"
 # complete = "opus"
+# appraise = "sonnet"         # after a round: what each item was worth
 # owner_brief = "sonnet"
 # check-propose = "sonnet"
 # pin-propose = "sonnet"

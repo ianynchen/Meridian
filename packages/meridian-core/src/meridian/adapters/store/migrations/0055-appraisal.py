@@ -42,7 +42,8 @@ steps = [
             corrected    jsonb,
             corrected_by text,
             corrected_at timestamptz,
-            CHECK ((view IN ('raised','missed')) = (thread_id IS NOT NULL))
+            CHECK ((view IN ('raised','missed')) = (thread_id IS NOT NULL)),
+            CHECK (view <> 'round' OR run_id IS NOT NULL)
         );
         CREATE UNIQUE INDEX appraisal_item ON appraisal (thread_id, view);
         CREATE UNIQUE INDEX appraisal_round ON appraisal (run_id) WHERE view = 'round';

@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from psycopg.errors import CheckViolation
+from psycopg.errors import CheckViolation, ForeignKeyViolation
 from test_store_agent_sessions import session
 from test_store_ratify import blocking, recommendation, revision_one
 
@@ -110,17 +110,23 @@ async def test_a_thread_has_one_result_for_each_view(
 
 @pytest.mark.parametrize(
     "bad",
-    [{"view": "other"}, {"view": "raised"}, {"view": "round", "thread_id": True}],
+    [
+        {"view": "other"},
+        {"view": "raised"},
+        {"view": "later-text", "document_id": uuid4()},
+        {"view": "round", "run_id": None},
+        {"view": "round", "thread_id": True},
+    ],
 )
 async def test_a_bad_row_leaves_none_of_its_group(
     service: AuthoringService, meridian_store: MeridianStore, bad: dict[str, object]
 ) -> None:
-    doc_id, _, items = await reviewed_round(service, meridian_store)
+    doc_id, run_id, items = await reviewed_round(service, meridian_store)
     if bad.get("thread_id"):
         bad = {**bad, "thread_id": items[0]}
-    good = row(doc_id, "raised", thread_id=items[1])
-    with pytest.raises(CheckViolation):
-        await meridian_store.add_appraisals([good, replace(row(doc_id, "later-text"), **bad)])
+    good = row(doc_id, "round", run_id=run_id)  # the store writes the round row first
+    with pytest.raises((CheckViolation, ForeignKeyViolation)):
+        await meridian_store.add_appraisals([good, replace(good, id=uuid4(), **bad)])
     assert await meridian_store.appraisals([doc_id]) == []
 
 

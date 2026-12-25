@@ -1150,6 +1150,8 @@ class DocumentStore(Protocol):
 
     async def live_proposal(self, document_id: UUID) -> ProposalRow | None: ...
 
+    async def get_proposal(self, proposal_id: UUID) -> ProposalRow | None: ...
+
     async def save_revision(
         self,
         revision: NewRevision,

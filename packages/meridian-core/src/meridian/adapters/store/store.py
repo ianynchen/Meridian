@@ -545,6 +545,15 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else ProposalRow(**found)
 
+    @cached_read
+    async def get_proposal(self, proposal_id: UUID) -> ProposalRow | None:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_PROPOSAL} FROM {{s}}.proposal WHERE id = %s"), (proposal_id,)
+            )
+            found = await cur.fetchone()
+            return None if found is None else ProposalRow(**found)
+
     # -- revisions ---------------------------------------------------------
 
     async def save_revision(

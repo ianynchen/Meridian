@@ -169,6 +169,14 @@ class DocumentReads:
             raise LookupError(f"no revision {revision_id}")
         return StoredContent.model_validate(row.content)
 
+    async def revisions(self, document_id: UUID) -> list[RevisionRow]:
+        """Every revision of the document, oldest first."""
+        return await self._store.revisions(document_id)
+
+    async def proposal(self, proposal_id: UUID) -> ProposalRow | None:
+        """The proposal, in any state, or None."""
+        return await self._store.get_proposal(proposal_id)
+
     async def component_children(self, tdd_id: UUID) -> list[DocumentRow]:
         """The TDD's low-level TDDs (its children without the integration plan), oldest
         first."""
