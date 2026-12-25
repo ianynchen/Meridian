@@ -26,6 +26,7 @@ def test_the_defaults_are_the_defaults_of_today():
         False,
         False,
     )
+    assert s.appraisal is True
     assert (s.prompt_chars, s.read_chars) == (DEFAULT_PROMPT_CHARS, DEFAULT_READ_CHARS)
     assert (dict(s.source_refs), dict(s.limits)) == ({}, {})
 
@@ -49,6 +50,7 @@ def test_the_runner_has_no_switch_or_limit_as_a_parameter():
         "scopes",
         "awaiting",
         "decisions",
+        "appraisals",
     ]
 
 

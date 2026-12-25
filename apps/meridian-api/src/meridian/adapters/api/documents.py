@@ -1761,6 +1761,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def ratify(document_id: UUID, body: RatifyIn) -> Ratified:
         row = await service.ratify(document_id, revision_seq=body.revision_seq, actor=deps.operator)
+        deps.coordinator.appraise(document_id)
         # The ratification stands whatever the run does; "Record the decisions" retries.
         try:
             if deps.placement is not None:  # the run reads the system and modules that it makes

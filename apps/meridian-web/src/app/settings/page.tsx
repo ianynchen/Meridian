@@ -39,6 +39,7 @@ const PASSES: [keyof Switches, string][] = [
   ["explain_pass", "Explain"],
   ["completeness_pass", "Completeness"],
   ["owner_brief_pass", "Owner brief"],
+  ["appraisal", "Appraisal"],
 ];
 
 const BACKENDS = ["claude", "codex", "langchain"];

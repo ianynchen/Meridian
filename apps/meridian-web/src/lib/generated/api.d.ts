@@ -3834,6 +3834,8 @@ export interface components {
         };
         /** SwitchesBody */
         SwitchesBody: {
+            /** Appraisal */
+            appraisal: boolean;
             /** Completeness Pass */
             completeness_pass: boolean;
             /** Consistency Pass */

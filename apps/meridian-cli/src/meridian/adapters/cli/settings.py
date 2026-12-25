@@ -313,6 +313,7 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
             explain_pass=cfg.explain_pass,
             completeness_pass=cfg.completeness_pass,
             owner_brief_pass=cfg.owner_brief_pass,
+            appraisal=cfg.appraisal,
             delete_transcripts=cfg.delete_transcripts,
         ),
         shared_limits=_limits(agents),

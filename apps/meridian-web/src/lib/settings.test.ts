@@ -32,6 +32,7 @@ const sample: components["schemas"]["SettingsOut"] = {
     explain_pass: true,
     completeness_pass: true,
     owner_brief_pass: true,
+    appraisal: true,
     delete_transcripts: false,
   },
   shared_limits: {},

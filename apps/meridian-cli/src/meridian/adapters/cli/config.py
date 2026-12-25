@@ -36,7 +36,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 AGENTS_KEYS = frozenset(
     {
         "profiles", "verbs", "types", "web_lookups", "research_skip", "delete_transcripts", "consistency_pass",
-        "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass",
+        "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass", "appraisal",
         "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
         "input_tokens", "output_tokens", "allowed_tools", "tools",
     }
@@ -85,6 +85,7 @@ class MeridianConfig:
     explain_pass: bool = False
     completeness_pass: bool = False
     owner_brief_pass: bool = True
+    appraisal: bool = True
     research_skip: str = "ask"
     sextant: SextantSettings | None = None
     trackers: dict[str, TrackerSettings] = field(default_factory=dict)  # by host
@@ -562,6 +563,9 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
     owner_brief_pass = table.get("owner_brief_pass", True)
     if not isinstance(owner_brief_pass, bool):
         raise ConfigError("[agents] owner_brief_pass: true or false is required")
+    appraisal = table.get("appraisal", True)
+    if not isinstance(appraisal, bool):
+        raise ConfigError("[agents] appraisal: true or false is required")
     prompt_chars = _limit(
         table.get("prompt_chars", DEFAULT_PROMPT_CHARS), "prompt_chars", "[agents]"
     )
@@ -599,6 +603,7 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
         explain_pass,
         completeness_pass,
         owner_brief_pass,
+        appraisal,
         research_skip,
         sextant,
         trackers,

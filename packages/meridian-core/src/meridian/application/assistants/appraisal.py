@@ -246,6 +246,10 @@ class Appraiser:
         self._declaration = declaration
         self._settings = settings
 
+    async def ratified_documents(self) -> list[UUID]:
+        """The ratified documents: a start of Meridian takes what a failure after Ratify left."""
+        return await self._store.ratified_documents()
+
     async def groups(self, document_id: UUID) -> list[Group]:
         """What has no result yet. Raises `DocumentNotFound`."""
         document = await self._service.document(document_id)

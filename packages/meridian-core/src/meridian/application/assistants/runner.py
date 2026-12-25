@@ -40,6 +40,7 @@ from meridian.application.assistants.actions.base import StartContext
 from meridian.application.assistants.actions.content import DESCRIBE_SECTION, research_waits
 from meridian.application.assistants.actions.plans import suggestion_waits
 from meridian.application.assistants.actions.table import is_run, limits_for, writing
+from meridian.application.assistants.appraisal import Appraiser
 from meridian.application.assistants.budget import (
     ReadBudget,
     ToolNotAllowed,
@@ -120,6 +121,7 @@ from meridian.application.docmodel import (
     describe_checks,
 )
 from meridian.application.ports import (
+    AppraisalStore,
     DocumentRow,
     RatificationRow,
     RunInProgress,
@@ -286,6 +288,7 @@ class DraftRunner:
         scopes: DocumentScopes | None = None,
         awaiting: AwaitingDesign | None = None,
         decisions: RunDecisions | None = None,
+        appraisals: AppraisalStore | None = None,
     ) -> None:
         self._settings = settings = RunnerSettings() if settings is None else settings
         self._sweep = sweep
@@ -329,6 +332,11 @@ class DraftRunner:
         )
         self._system_review_runs = _SystemReviewRuns(
             service, declaration, self._sessions, settings, decisions
+        )
+        self._appraiser = (
+            Appraiser(service, appraisals, engine, declaration, settings)
+            if appraisals is not None and settings.appraisal
+            else None
         )
         # The work of each verb, under the names that the API, the tests and the evals call.
         self.run_review = self._traced(self._review_runs.run_review)
@@ -1149,14 +1157,15 @@ class DraftRunner:
         *,
         after: str,
         follows: str | None,
+        started: Callable[[], None] | None = None,
     ) -> RunRow | None:
         """A review of the latest revision, to its end, with its own record of prompt files and
         a fresh read budget: the review step of the loop (the applied fix opened its request,
         `follows` is the loop's mark, `PENDING`; None when no loop follows), and the review
         after a builder, consistency or executor pass (`built`: the builder run that it sorts).
-        `after` names the step before it, for the log ("the builder pass", "the fix"). The
-        lock first: no other run starts in the gap. None when it cannot start, as
-        `run_fix_step`."""
+        `after` names the step before it, for the log ("the builder pass", "the fix"); `started`
+        is called when the run has started, before its work. The lock first: no other run starts
+        in the gap. None when it cannot start, as `run_fix_step`."""
         open_prompt_record()  # the review's own record of prompt files
         try:
             latest = (await self._service.document_view(document_id)).latest_revision
@@ -1165,6 +1174,8 @@ class DraftRunner:
         except Exception:
             logger.exception("document %s: the review after %s did not start", document_id, after)
             return None
+        if started is not None:
+            started()
         try:
             sources = await self._sources_for(document_id, "review")
         except Exception as exc:  # noqa: BLE001 - as the reads of `run_review`
@@ -1336,6 +1347,16 @@ class DraftRunner:
             return await self._in_scope(run, lambda: work(run, *args, **kwargs))
 
         return traced
+
+    async def appraise(self, document_id: UUID) -> None:
+        """Appraise what has no result yet on the document (`Appraiser.appraise`): never raises.
+        Nothing with no store or with the switch off."""
+        if self._appraiser is not None:
+            await self._appraiser.appraise(document_id)
+
+    async def ratified_documents(self) -> list[UUID]:
+        """The documents that a start of Meridian appraises; none when `appraise` does nothing."""
+        return [] if self._appraiser is None else await self._appraiser.ratified_documents()
 
     async def wait_idle(self) -> None:
         """Wait until every run this instance started has ended (tests, shutdown)."""

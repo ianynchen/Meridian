@@ -128,7 +128,7 @@ def build_runner(
     service: AuthoringService,
     declaration: Declaration,
     sweep: DecisionSweep,
-    store: AgentSessionStore,
+    store: MeridianStore,
     make_engine: MakeEngine = TradewindEngine,
     systems: SystemsService | None = None,
     scopes: DocumentScopes | None = None,
@@ -157,6 +157,7 @@ def build_runner(
             explain_pass=config.explain_pass,
             completeness_pass=config.completeness_pass,
             owner_brief_pass=config.owner_brief_pass,
+            appraisal=config.appraisal,
             research_skip=config.research_skip,
             source_refs=config.source_refs,
             prompt_chars=config.prompt_chars,
@@ -167,6 +168,7 @@ def build_runner(
         scopes=scopes,
         awaiting=awaiting,
         decisions=decisions,
+        appraisals=store,
     )
     return runner, engine.aclose
 
@@ -478,6 +480,7 @@ async def _serve(
             await deps.placement.start()  # each ratified TDD in state A gets a try
         if deps.development is not None:
             await deps.development.start()  # only serve starts the runs
+        deps.coordinator.appraise_left()  # what a failure after a Ratify left
 
         def stop() -> None:
             stopper.should_exit = True

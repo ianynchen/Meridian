@@ -32,6 +32,7 @@ class SwitchesBody(BaseModel):
     explain_pass: bool
     completeness_pass: bool
     owner_brief_pass: bool
+    appraisal: bool
     delete_transcripts: bool
 
 

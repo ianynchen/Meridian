@@ -14,6 +14,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import asynccontextmanager
+from contextvars import Context
 from uuid import UUID
 
 from binnacle_core import Actor
@@ -96,9 +97,34 @@ class RunCoordinator:
         self._hold(task)
         self._owners[task] = owner
 
+    def appraise(self, document_id: UUID) -> None:
+        """Appraise the document in the background, on the runner current when it begins. It
+        holds up nothing, and it never raises."""
+        self._beside(self._appraise(document_id))
+
+    def appraise_left(self) -> None:
+        """At a start of Meridian: appraise the ratified documents that have items left, one
+        after the other in the background, each on the runner current at its turn."""
+        self._beside(self._appraise_left())
+
+    def _beside(self, work: Coroutine[object, object, None]) -> None:
+        """Hold a task of `work` in a context of its own: a copy of the caller's one would make
+        its sessions count as sessions of the caller's run, and read from a request's cache."""
+        self._hold(asyncio.create_task(work, context=Context()))
+
+    async def _appraise(self, document_id: UUID) -> None:
+        async with self.use() as runner:
+            await runner.appraise(document_id)
+
+    async def _appraise_left(self) -> None:
+        async with self.use() as runner:
+            documents = await runner.ratified_documents()
+        for document_id in documents:
+            await self._appraise(document_id)
+
     async def wait_idle(self) -> None:
-        """Wait until the chain work, the retiring runners and the current runner are idle.
-        One `gather` for all, so a cancel (a shutdown's timeout) reaches each of them."""
+        """Wait until the chain work, the appraisals, the retiring runners and the current
+        runner are idle. One `gather` for all, so a cancel (a shutdown's timeout) reaches each of them."""
         while True:
             chains = bool(self._tasks)
             await asyncio.gather(self._runner.wait_idle(), *self._tasks, return_exceptions=True)
@@ -142,9 +168,15 @@ class RunCoordinator:
             return await runner.run_fix_step(document_id, findings)
 
     async def _review_step(self, document_id: UUID) -> RunRow | None:
-        """The review step of the loop, on the runner current at the step."""
+        """The review step of the loop, on the runner current at the step. The appraisal of the
+        round before begins with it, not after it: the items of this review have no answer yet."""
         async with self.use() as runner:
-            return await runner.run_next_review(document_id, after="the fix", follows=PENDING)
+            return await runner.run_next_review(
+                document_id,
+                after="the fix",
+                follows=PENDING,
+                started=lambda: self.appraise(document_id),
+            )
 
     async def start_prd(self, document_id: UUID, sources: Sequence[str]) -> RunRow:
         """The start of a new PRD (research.md §4.7): its research run, with the chosen
@@ -292,8 +324,8 @@ class RunCoordinator:
         (`_build_then_review`), the consistency pass then the review or the fix of its stale
         blocks (`_consistency_then`), the executor pass then the review and the review-fix loop
         (`_execute_then_review`), a plan's review then the loop (`_review_then_fix`), or a
-        review alone. Returns the first run. Raises as `prepare_review`; nothing is started
-        then."""
+        review alone. An appraisal of the rounds before starts beside it. Returns the first run.
+        Raises as `prepare_review`; nothing is started then."""
         async with self.use() as runner:
             prepared = await runner.prepare_review(document_id)
             run, sources = prepared.run, prepared.sources
@@ -308,6 +340,7 @@ class RunCoordinator:
             else:
                 work = runner.run_review(run, sources, prepared.built)
             self.schedule(work, runner)
+            self.appraise(document_id)
             return run
 
     async def start_system_review(self, tdd_id: UUID) -> RunRow:

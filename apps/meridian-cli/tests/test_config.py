@@ -464,6 +464,15 @@ def test_owner_brief_pass_defaults_to_true_and_reads_false(tmp_path: Path) -> No
         load(tmp_path, '[agents]\nowner_brief_pass = "yes"\n' + one)
 
 
+def test_appraisal_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
+    """On by default: without data there is no improvement (MERIDIAN-256)."""
+    one = '[agents.profiles.only]\nbackend = "codex"\nmodel = "m"\n'
+    assert load(tmp_path, one).appraisal is True
+    assert load(tmp_path, "[agents]\nappraisal = false\n" + one).appraisal is False
+    with pytest.raises(ConfigError, match=r"\[agents\] appraisal"):
+        load(tmp_path, '[agents]\nappraisal = "yes"\n' + one)
+
+
 def test_owner_brief_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     """`owner_brief` is a session verb of the review run (owner-brief §3.1): a profile only."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nowner_brief = "codex"\n')
@@ -606,8 +615,8 @@ def test_the_example_file_loads(tmp_path: Path) -> None:
     # the switches and the two sizes in the example are the defaults: a copy changes nothing
     plain = load(tmp_path, ONE)
     for key in ("web_lookups", "delete_transcripts", "consistency_pass", "rating_pass",
-                "explain_pass", "completeness_pass", "owner_brief_pass", "prompt_chars",
-                "read_chars", "portal_origin"):  # fmt: skip
+                "explain_pass", "completeness_pass", "owner_brief_pass", "appraisal",
+                "prompt_chars", "read_chars", "portal_origin"):  # fmt: skip
         assert getattr(cfg, key) == getattr(plain, key), key
     for key in CONFIG_LIMIT_KEYS:
         assert getattr(cfg.limits["code"], key) == getattr(plain.limits["code"], key), key
@@ -616,6 +625,9 @@ def test_the_example_file_loads(tmp_path: Path) -> None:
     )
     # the type tables are in use: the example does not override them verb by verb
     assert cfg.verbs["review"] == cfg.verbs["rate"] != cfg.verbs["draft"]
+    # a model can favour its own work, so the appraisal has another one than the review
+    judge, reviewer = (cfg.profiles[cfg.verbs[v]] for v in ("appraise", "review"))
+    assert judge.model != reviewer.model
 
 
 def test_parse_config_reads_text_as_load_config_reads_the_file(tmp_path: Path) -> None:
@@ -640,8 +652,8 @@ def test_the_example_file_names_each_setting_that_the_code_knows(tmp_path: Path)
         assert f"[agents.types.{kind}]" in text, f"the example does not show the type {kind}"
     for key in (*CONFIG_LIMIT_KEYS, "prompt_chars", "read_chars", "web_lookups",
                 "delete_transcripts", "consistency_pass", "rating_pass", "explain_pass",
-                "completeness_pass", "owner_brief_pass", "portal_origin", "api_key_file",
-                "ref"):  # fmt: skip
+                "completeness_pass", "owner_brief_pass", "appraisal", "portal_origin",
+                "api_key_file", "ref"):  # fmt: skip
         assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not set {key}"
     assert "[[sources]]" in text
     for key in ("work_dir", "parallel", "allowed_domains", *TIERS):

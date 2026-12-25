@@ -520,7 +520,7 @@ entry wins over its type: the profile of a verb is its entry in `[agents.verbs]`
 profile of its type, else `default`. A limit is used in this order: the verb table, the type
 table, `[agents]`, the shipped default. Example: with the tables above,
 `[agents.verbs]` `builder = "sonnet"` keeps the builder pass on Sonnet, and its time cap is
-still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, and `executor`: the
+still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, `appraise`, and `executor`: the
 sessions of the builder run on a plan) take the profile and the limits of their type; they
 have no table of their own. One limit in a type table gives all verbs of the type the same value.
 Example: `tool_calls = 100` in `[agents.types.designer]` lowers `design` from its shipped 150
@@ -557,12 +557,12 @@ start.
   tool has a `tools` table;
 - `[agents]` or a profile has a key that Meridian does not know (a wrong spelling, for
   example `efort` or `explain_pas`);
-- `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]` or
-  `[agents.verbs.owner_brief]` is a table: `rate`, `explain`, `complete` and `owner_brief` take a
-  profile name only;
+- `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]`,
+  `[agents.verbs.owner_brief]` or `[agents.verbs.appraise]` is a table: `rate`, `explain`,
+  `complete`, `owner_brief` and `appraise` take a profile name only;
 - `[agents] web_lookups`, `[agents] delete_transcripts`, `[agents] consistency_pass`,
-  `[agents] rating_pass`, `[agents] explain_pass`, `[agents] completeness_pass` or
-  `[agents] owner_brief_pass` is not `true` or `false`;
+  `[agents] rating_pass`, `[agents] explain_pass`, `[agents] completeness_pass`,
+  `[agents] owner_brief_pass` or `[agents] appraisal` is not `true` or `false`;
 - a limit key (`time_cap_seconds`, `tool_calls`, `max_attempts`, `prompt_chars`, `read_chars`) is
   not a positive integer or `"none"`, or a verb table has a key that is not a limit key or `profile`.
 
@@ -691,6 +691,20 @@ out `-n`.
   gaps, the tokens and the state. When the state is `failed`, the review stored only its own
   items; the review is not affected. The session has at most 300 seconds, and it leaves time
   for the rating pass.
+
+### Appraisal
+
+- `[agents] appraisal = true` is the default (MERIDIAN-256); `false` turns it off. After a round,
+  an agent says what each item was worth, what the review did not ask, and which problems it
+  missed. The results are in the table `appraisal`.
+- It starts when the next review of the document starts, when you ratify the document, and when
+  Meridian starts (for the ratified documents that have items left). It works in the background:
+  it takes no run lock, and no step waits for it. The cost is about one session for each review.
+- `[agents.verbs] appraise = "<profile>"` names its profile. Give it another model than `review`,
+  because a model can favour its own work. Without it the session uses the profile of its agent
+  type (`reviewer`), else the default profile.
+- When it fails, the log has "a group was not appraised", the document is not affected, and the
+  next appraisal takes the same items.
 
 ### Web lookups
 
