@@ -205,6 +205,18 @@ async def test_right_counts_as_agreement(saved: Saved, quality: ReviewQuality) -
     assert table(report) == [("Review 1", 2, 0, 0, 1, 1, 0, 1)]
 
 
+async def test_the_form_has_no_part_in_the_agreement_when_nothing_is_needed(
+    saved: Saved, quality: ReviewQuality
+) -> None:
+    doc = await saved.document()
+    [same, other, needed] = await saved.items(doc, "raised", None, [NOTHING, NOTHING, NO_OPTIONS])
+    await quality.correct(same.id, Correction(**{**NOTHING, "form": "good"}), operator())
+    await quality.correct(other.id, Correction(**{**NOTHING, "document": "frd"}), operator())
+    await quality.correct(needed.id, Correction(**{**NO_OPTIONS, "form": "good"}), operator())
+    agreement = (await quality.report("prd")).agreement
+    assert (agreement.corrections, agreement.same) == (3, 1)
+
+
 async def test_fewer_than_20_items_give_no_percentage(saved: Saved, quality: ReviewQuality) -> None:
     doc = await saved.document()
     await saved.session()

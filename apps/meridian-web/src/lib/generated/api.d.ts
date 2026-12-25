@@ -3212,7 +3212,8 @@ export interface components {
         /**
          * QualityAgreementOut
          * @description `corrections` counts the `raised` and `missed` results that the owner answered, "right"
-         *     included; `same` counts those where the owner's answer is the agent's.
+         *     included; `same` counts those where the owner's answer is the agent's. The form is left out when
+         *     both say that nothing is needed.
          */
         QualityAgreementOut: {
             /** Corrections */
@@ -3700,7 +3701,8 @@ export interface components {
          *     newest first, and `prompts` begins with the prompt of the newest item. `results` has the views
          *     `raised` and `missed`, also those that no row counts. A `not_asked` or `later_text` result that
          *     the owner corrected to `nothing` is not listed. `most_frequent` is the most frequent form that
-         *     is not `good`. `verified` is false until the check of the appraiser passes.
+         *     is not `good`, of the items where something is needed. `verified` is false until the
+         *     check of the appraiser passes.
          */
         ReviewQualityOut: {
             agreement: components["schemas"]["QualityAgreementOut"];

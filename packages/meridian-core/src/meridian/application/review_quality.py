@@ -259,9 +259,16 @@ def _most_frequent(raised: Iterable[AppraisalRow]) -> FormCount | None:
     return FormCount(form, found[form]) if found[form] else None
 
 
+def _same(corrected: _Answers, own: _Answers) -> bool:
+    """The form says nothing of an item where nothing is needed, so it has no part there."""
+    if corrected.get("need") == own.get("need") == "nothing":
+        return corrected["document"] == own["document"]
+    return corrected == own
+
+
 def _agreement(judged: Iterable[AppraisalRow]) -> Agreement:
-    answered = [row for row in judged if row.corrected is not None]
-    return Agreement(len(answered), sum(row.corrected == _own(row) for row in answered))
+    same = [_same(row.corrected, _own(row)) for row in judged if row.corrected is not None]
+    return Agreement(len(same), sum(same))
 
 
 # -- the service --------------------------------------------------------------

@@ -7,6 +7,7 @@ const PARTS = [
   ["/projects", "Projects"],
   ["/systems", "Systems"],
   ["/decisions", "Decisions"],
+  ["/review-quality", "Review quality"],
   ["/settings", "Settings"],
 ] as const;
 

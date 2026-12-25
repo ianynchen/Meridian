@@ -163,7 +163,7 @@ padding: "0.75rem 1rem"
 
 A project is a map, not a folder. The documents of a project are one chain: product brief, PRD, FRD, TDD. After the TDD, the work is one line for each component. The page draws that chain as a line of dots, and each dot shows the state of its stage. The owner reads the line, sees what waits, and opens that document.
 
-The system is quiet and dense. One technical owner uses it at a desk, for long sessions, on long documents. A dark blue bar at the top holds the four parts of the product. Under it, the ground is a pale blue-tinted grey with dark ink. White panels and thin rules divide the page. Colour is rare, and each state colour has one meaning. The faces are the system stacks of the device, on purpose. Each surface so far is for one of two visitor modes: Operate (the project pages) or Read (the document page).
+The system is quiet and dense. One technical owner uses it at a desk, for long sessions, on long documents. A dark blue bar at the top holds the five parts of the product. Under it, the ground is a pale blue-tinted grey with dark ink. White panels and thin rules divide the page. Colour is rare, and each state colour has one meaning. The faces are the system stacks of the device, on purpose. Each surface so far is for one of two visitor modes: Operate (the project pages) or Read (the document page).
 
 The system does not show a part of the product as built when it is not. Such a part gets a hatched grey mark and the words "not built yet". It gets no invented data.
 
@@ -390,7 +390,7 @@ Full column width. Each row has a `line` rule under it; the head has a `line-str
 
 ### Navigation
 
-- **Shell bar:** a `shell` bar across the window. The brand name (650, 1rem, `shell-ink`) is first, then the four parts of the product at 0.875rem with a 1.75rem gap. The parts wrap on a narrow window; there is no menu button.
+- **Shell bar:** a `shell` bar across the window. The brand name (650, 1rem, `shell-ink`) is first, then the five parts of the product at 0.875rem with a 1.75rem gap. The parts wrap on a narrow window; there is no menu button.
 - **States:** a part is `shell-dim`; on hover and when current it is `shell-ink`; the current part has a 2px line under it. A document page marks Projects as current.
 - **Crumb:** a muted line (0.875rem) above the page title, with links back: "Projects / the project / the type of document".
 - **Links:** `accent` with a 1px underline. On hover: `accent-strong` and a 2px underline. Links in the shell bar have no underline.
