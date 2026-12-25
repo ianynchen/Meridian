@@ -44,7 +44,8 @@ The full loop has four steps. **This design is step 1 only.**
 - Any change to a review prompt (step 2). The first scores are the starting point to compare with.
 - Severity. An agent judge agreed with the owner on 11 of 20 ratings at best (`review-severity.md` §7).
 - The findings of code reviews (`dev_finding`). They have their own states; they come after the documents.
-- Items that code raises (`engine:` as the author). No prompt can improve them.
+- Items that code writes, for example "the fix did not land". No prompt can improve them. The author does not show
+  this (a review stores all its items as `agent:`), so an item with no agent session counts as written by code.
 - Sending the scores to LangFuse or Grafana.
 - Planted defects. We add them only when real use shows too few misses.
 
@@ -76,20 +77,34 @@ seen it in the text of that time. There are two sources: a comment that the owne
 later document raises on this one. Example of `came-later`: the TDD decides "no sign-in", and then an FRD
 criterion about a second user cannot be tested.
 
+An item that an FRD review raises on the PRD gets two results: one as an item of the FRD review (was it useful?),
+and one as a problem on the PRD (did the PRD review miss it?).
+
+A miss counts against the last **full** review of the document before the item was raised. A narrow re-check reads
+only the changed blocks, so it never gets a miss. A question that a coding run raises on a low-level TDD is also a
+problem that a later step found.
+
 **A known limit:** of 1,811 trial items, only one was a comment that a person started. Most misses will come
 from later documents, so the count of misses is late and too low. The page says so.
 
 ## How it works
 
 **When.** The owner does nothing. The coordinator starts an appraisal when the next review of the document
-starts, and when the document is ratified. By then the answers of the round are there. It takes each item
-with no outcome yet: the items that agents raised on this document, the owner's comments on it, and the items
-that this document raised on its parents.
+starts, and when the document is ratified. Most answers of the round are there by then. It takes each item with no
+result yet: the items that agents raised on this document, the owner's comments on it, and the items that this
+document raised on its parents. An item that is still open is judged with no answer, and is not judged again
+later: the four questions are about the item, and the answer is only a help. When Meridian starts, it appraises
+the ratified documents that have items left, so a failure after Ratify is not lost.
+
+**What a round is.** One review run is one round, with the sessions that work for it (the builder, the executor and
+the completeness pass). Items from drafting and design steps are not in a round: the page has them in one row,
+"Drafting".
 
 **No lock.** An appraisal does not take the document's run lock, so it never stops the owner's next step. Its
 failure changes nothing for the document: it is logged, and the next appraisal takes the same items.
 
-**What the agent gets.** The item with its replies and the owner's answer, the revision that it was raised on,
+**What the agent gets.** The item with its replies and the owner's answer, the text that it was raised on
+(a revision, or the proposal for a first draft),
 the parents, and the standard of the document type: its lane, its review criteria and its next writer. The
 prompt says that an accepted item can still be in the wrong document. For each item the agent gives, in this
 order: the reason with a quote, the outcome, and whether it is sure. The reason comes first because a model
@@ -108,8 +123,9 @@ Each part has one job:
 | Part | Job |
 |---|---|
 | Declaration v31: `next_writer` for each document type | Who writes the next document. In this step only the appraisal reads it |
-| `thread.run_id` (migration) | The run that raised the item, so its prompts and model are known. Old items have none and are not counted by prompt |
-| Table `appraisal` (migration) | One row for each item: outcome, right type, reason, sure or not, the prompt and model of the appraiser, and the owner's correction |
+| `thread.session_id` (migration) | The agent session that wrote the item. `agent_session` already has its verb, prompts, model and run. A run is not sufficient: one review run stores items of several sessions. Old items have none and are not counted by prompt |
+| `agent_session.declaration` (migration) | The declaration version that the session used. A revision has only the version of its save |
+| Table `appraisal` (migration) | One row for each item and view (as raised, as missed): outcome, right type, reason, sure or not, the prompt and model of the appraiser, and the owner's correction |
 | `assistants/appraisal.py` | Selects the items, runs the session, checks and saves |
 | `prompts/appraise-system.md`, `appraise.md` | The questions above |
 | `RunCoordinator` | The two starts |
@@ -121,8 +137,9 @@ Each part has one job:
 Review quality                                     Document type [PRD v]
 
               Items  Useful  Wrong doc  Settled  Not true  No effect  Missed
-Round 1          12       8          3        1         0          0       1
-Round 2           4       4          0        0         0          0       0
+Drafting          5       4          0        1         0          0       -
+Review 1         12       8          3        1         0          0       1
+Review 2          4       4          0        0         0          0       0
 
 By prompt      review v10, declaration 31, sonnet       16 items   75% useful
 Most frequent  Wrong document: belongs in the FRD (3)              Show items
@@ -136,6 +153,13 @@ Not sure (2)
 - Fewer than 20 items for a prompt: the page shows the counts and no percentage.
 - The owner can correct any outcome. The correction counts in place of the agent's outcome. The page shows how
   often the owner and the agent agree. Nothing asks the owner to do this.
+
+## Test run before the build
+
+With throwaway scripts, on the trial data, before any of this is built: an agent sorts the 54 PRD findings, names
+the weak point of the prompt and proposes a change. Then the old and the new prompt review the same saved PRD
+three times each. If the appraisal does not find the problem that is known (16 of the 54 belong in the FRD), this
+design changes first. The result goes here.
 
 ## Verify the appraisal, one time
 
@@ -155,14 +179,14 @@ This check is a script in `packages/meridian-core/evals/`. It uses the product's
 
 ## Errors
 
-- The agent fails or stops at its time limit: the items stay with no outcome, and the next appraisal takes them.
-- The owner answers an item again after its appraisal: the item is appraised again.
+- The agent fails or stops at its time limit: the items stay with no result, and the next appraisal or the next
+  start of Meridian takes them.
 - The server stops during an appraisal: nothing is saved in part, because the rows of one appraisal are
   written in one transaction.
 
 ## Tests
 
-- The choice of items, the two starts, "no lock", a failure, a repeat after a new answer, and the counts with
+- The choice of items, the two starts, "no lock", a failure, an item with two results, items of several sessions in one run, the items left at a start, and the counts with
   an owner's correction: with a recorded engine and a real test database.
 - The page: unit tests and a check of the rendered page.
 - The quality of the outcomes: only the check with the owner's 40 labels. It uses a real model, so it is not in CI.
