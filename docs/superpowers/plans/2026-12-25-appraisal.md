@@ -8,6 +8,8 @@
 
 **Tech Stack:** Python 3.13, PostgreSQL with yoyo migrations, FastAPI, Next.js.
 
+**Status:** approved by the owner on 2026-12-25; built with subagents.
+
 **Spec:** `docs/superpowers/specs/2026-12-25-appraisal-design.md`
 
 `C` = `packages/meridian-core/src/meridian`. `T` = `packages/meridian-core/tests`.
