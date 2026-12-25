@@ -39,13 +39,15 @@ version 10) in the wrong document. It also named larger decisions that no review
 
 ## What changes in the review prompt
 
-Only `review-system.md`, which all document types use. Its examples stay in the library product.
+`review-system.md`, which all document types use. Its examples stay in the library product. One small code change goes
+with it: the review gets the list that the appraiser already gets, which says what each document type decides and who reads
+it next. Without the list, rules 1 and 2 have nothing to work with. The current prompt runs without it.
 
 1. **The document.** A finding belongs in the highest document where a decision is missing or the text is wrong. When
    this document has the principle and only a case is missing, the case belongs in the next document: do not raise it here.
 2. **Worth raising.** The three reasons of step 1 replace "a builder who follows the text builds the wrong thing" as the
    test for raising a finding. Nobody builds from a PRD: its reader is the writer of the FRD. The rating test uses the
-   same reader.
+   same reader. For a low-level TDD or a plan the reader is a coding agent, so the builder test stays there.
 3. **Decision or correction.** For a decision, the note has the options and a recommendation. For a correction, it has the
    finished text. It never asks a question that has one sensible answer.
 4. **A question that the owner can answer.** Not "can the converter read scans?", but "must the import read scans?"
@@ -54,33 +56,50 @@ Only `review-system.md`, which all document types use. Its examples stay in the 
 6. **Two things that no review noticed.** A choice that serves the user badly (example: a failure shows only in one tab),
    and content that no requirement asks for (example: a stored value in a TDD that nothing uses).
 7. **A decided decision** may be questioned one time, and only with the requirement, the probable harm and a better choice.
-   Today the prompt forbids this. The owner's own input stays protected as today.
+   Today the prompt permits this only in a few cases. The owner's own input stays protected as today.
 
 These rules replace text where they can. The prompt has 2,200 words now, and it must not get longer than 2,500.
 
 ## The comparison
 
-- **Models:** Sonnet 5.6 reviews and Opus 5.6 appraises, as in the real run. The appraiser does not know which prompt it judges.
-- **Runs:** five for each prompt on each document. The old and the new prompt run on the same day.
-- **Bad findings:** the count of the appraiser. **Known defects:** the count of the judge that the script has.
+- **Models:** Sonnet 5.6 reviews. Opus 5.6 is the appraiser and also the judge of the known defects, so no model grades its
+  own findings. Neither knows which prompt it judges.
+- **Same conditions:** both prompts run on the same day, with the same script, and with no source code and no web. A run that
+  fails is repeated; it never counts as zero.
+- **Bad findings:** the count of the appraiser. A result "not decided" is left out, and its number is shown.
+- **Known defects:** the count of the judge. It reads the findings that a review put on the parent document too, and one
+  finding can report several defects.
 
 | Document | Known defects | Used for |
 |---|---|---|
-| Import PRD (fixture) | 4 | writing the prompt |
-| Import FRD (fixture) | 6 | writing the prompt |
-| Order Tracker PRD (fixture) | 5 | the final check only |
-| A trial TDD of the Import product | none, only bad findings | the final check only |
+| Import PRD (fixture) | 4 | writing the prompt; the check for lost defects |
+| Import FRD (fixture) | 6 | writing the prompt; the check for lost defects |
+| Order Tracker PRD (fixture) | 5 | the final check |
+| A trial TDD of the Import product | none, only bad findings | the final check |
 
-The prompt is never changed to fit the last two documents. So they show if the prompt works in general, and not only on
-the texts that it was written with. They also show if it hurts a type other than the PRD.
+**Writing the prompt:** three runs of each version on the first two documents.
 
-**The numbers.** For each prompt, one run is the sum over the documents. "Larger than the normal difference" is a
-permutation test on the runs (one-sided, 5%), the usual test for few runs. With five runs each, it passes when the runs
-hardly overlap.
+**The final check:** ten runs of each prompt on all four documents.
+
+- **Bad findings** are decided on the last two documents only. The prompt is never changed to fit them, so they show if it
+  works in general. The TDD is of the same product as the first two, so it shows only if the prompt works for another type.
+- **Known defects** are decided on all three documents that have them, 15 in total.
+
+**Larger than the normal difference** is a permutation test, the usual test for few runs (one-sided, 5%). It mixes the old and
+the new runs only inside one document, so a document with many findings does not decide alone.
+
+**Why ten runs.** A simulation with 12 bad findings in each run gives the chance that a better prompt passes:
+
+| Real reduction | Five runs | Ten runs |
+|---|---|---|
+| one third | 41% | 53% |
+| 40% | 64% | 79% |
+| one half | 86% | 97% |
+
+A real gain near the limit can still be missed. So the report says "not shown", never "there is no gain".
 
 **My change to rule 3.2.** Two equal prompts never find exactly the same number of defects, so "at least as many" would
-fail an equal prompt half of the time. I read it as: the average is not lower, or it is lower by less than one defect
-in a run over all documents.
+fail an equal prompt half of the time. I read it as: the average is not lower by one defect or more, of the 15.
 
 **Also shown, with no limit:** useful findings, decisions not asked, all findings, and the numbers for each document.
 A prompt that wins because it says almost nothing shows here: the useful findings fall too.
@@ -93,7 +112,7 @@ At most three versions of the new prompt on the first two documents. The best on
 |---|---|
 | Clearly better | A PR with the new prompt and the numbers |
 | Better, but not by one third; the difference is real and no defects are lost | I show you the numbers and my advice. You take it or leave it |
-| No real difference, or defects are lost | The current prompt stays. The report says what we learned, and we decide about step 3 |
+| No gain shown, or defects are lost | The current prompt stays. The report says what we learned, and we decide about step 3 |
 
 All three are a good end of this ticket. We do not continue until the number is right.
 
@@ -107,11 +126,13 @@ All three are a good end of this ticket. We do not continue until the number is 
 
 ## Also in this change
 
-- `VERIFIED` and the text "Not verified yet" go from the page "Review quality". The page keeps the share of results that
+- `VERIFIED`, its field in the API and the text "Not verified yet" go from the page "Review quality". The page keeps the share of results that
   the owner's corrections agree with.
-- `appraisal_eval.py` loses `choose` and the limit of 21. `run` stays, to check a change of the appraiser against the 11 joint answers.
+- `appraisal_eval.py` loses `choose` and the limit of 21. `run` stays, to check a change of the appraiser against the 11 joint answers,
+  and it skips a finding that has no answer.
 
 ## Left to the builder
 
-How the script gets the old prompt (a worktree at the commit before the prompt change is enough), how it loads the trial
-TDD, and the wording of the prompt.
+How the script gets the old prompt (commit the script first; then a worktree at that commit has the old prompt), how the
+trial TDD and its ratified parents become a fixture, and the wording of the prompt. The tests that hold exact sentences of
+the current prompt change with it.
