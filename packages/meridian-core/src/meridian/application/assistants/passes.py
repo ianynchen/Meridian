@@ -624,7 +624,8 @@ class _Passes:
         the run: `questions` (each with `block`, the block of its work order, `work_order`,
         `about`, the design item that the session named, and `session`, the id of that
         session), `failed` (the work orders whose session gave no list, with the reason) and
-        `tokens`. It never raises for a failed session: that work order has no questions and is in `failed`."""
+        `tokens`. It never raises for a failed session: that work order has no questions and is
+        in `failed`."""
         doc_type = self._declaration.document_type(plan.document_type)
         section = work_order_section(doc_type) or integration_work_order_section(doc_type)
         orders: list[Mapping[str, object]] = []

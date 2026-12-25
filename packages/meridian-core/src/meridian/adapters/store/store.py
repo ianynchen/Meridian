@@ -34,6 +34,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.ports import (
     AgentSessionRow,
+    AppraisalRow,
     ChildExists,
     DecisionProposalRow,
     DocumentInfo,
@@ -2960,6 +2961,91 @@ class MeridianStore:
                 (run_id,),
             )
             return [AgentSessionRow(**r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def sessions_by_id(self, session_ids: Sequence[str]) -> dict[str, AgentSessionRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT DISTINCT ON (session_id) {_SESSION_COLS} FROM {{s}}.agent_session"
+                    " WHERE session_id = ANY(%s) ORDER BY session_id, started_at DESC, id DESC"
+                ),
+                (list(session_ids),),
+            )
+            return {r["session_id"]: AgentSessionRow(**r) for r in await cur.fetchall()}
+
+    # -- appraisals (MERIDIAN-256) ------------------------------------------
+
+    async def add_appraisals(self, rows: Sequence[AppraisalRow]) -> None:
+        insert = self._q(
+            f"INSERT INTO {{s}}.appraisal ({_APPRAISAL_COLS})"
+            f" VALUES ({', '.join(['%s'] * len(_APPRAISAL_FIELDS))})"
+            " ON CONFLICT DO NOTHING"
+        )
+        # The round row goes first: it decides for the rows of the round as a whole. A second
+        # writer of the round waits on it. One order of the items: two writers cannot deadlock.
+        ordered = sorted(rows, key=lambda r: (r.view != "round", str(r.thread_id), r.view))
+        judged = False
+        async with self._tx() as conn:
+            for row in ordered:
+                if judged and row.view in ("not-asked", "later-text"):
+                    continue
+                cur = await conn.execute(insert, _appraisal_values(row))
+                if row.view == "round" and cur.rowcount == 0:
+                    judged = True
+
+    @cached_read
+    async def appraisals(self, document_ids: Sequence[UUID]) -> list[AppraisalRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_APPRAISAL_COLS} FROM {{s}}.appraisal WHERE document_id = ANY(%s)"
+                    " ORDER BY created_at, id"
+                ),
+                (list(document_ids),),
+            )
+            return [_appraisal(r) for r in await cur.fetchall()]
+
+    async def correct_appraisal(
+        self, appraisal_id: UUID, corrected: dict[str, str], actor: str
+    ) -> AppraisalRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.appraisal SET corrected = %s, corrected_by = %s,"
+                    f" corrected_at = now() WHERE id = %s RETURNING {_APPRAISAL_COLS}"
+                ),
+                (Jsonb(corrected), actor, appraisal_id),
+            )
+            if (found := await cur.fetchone()) is None:
+                raise LookupError(f"no appraisal {appraisal_id}")
+            return _appraisal(found)
+
+    @cached_read
+    async def ratified_documents(self) -> list[UUID]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT document_id FROM {s}.document_state WHERE state = 'ratified'"
+                    " ORDER BY document_id"
+                )
+            )
+            return [r["document_id"] for r in await cur.fetchall()]
+
+
+_APPRAISAL_FIELDS = tuple(f.name for f in fields(AppraisalRow))
+_APPRAISAL_COLS = ", ".join(_APPRAISAL_FIELDS)
+
+
+def _appraisal_values(row: AppraisalRow) -> list[object]:
+    values = {f: getattr(row, f) for f in _APPRAISAL_FIELDS}
+    values["threads"] = list(row.threads)
+    values["corrected"] = None if row.corrected is None else Jsonb(row.corrected)
+    return list(values.values())
+
+
+def _appraisal(found: DictRow) -> AppraisalRow:
+    return AppraisalRow(**{**found, "threads": tuple(found["threads"])})
 
 
 _SESSION_FIELDS = tuple(f.name for f in fields(AgentSessionRow))

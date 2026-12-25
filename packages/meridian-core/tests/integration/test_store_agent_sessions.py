@@ -1,4 +1,5 @@
-"""The table `agent_session` (migrations 0054 and 0055): one row for each opening of an agent session."""
+"""The table `agent_session` (migrations 0054 and 0055): one row for each opening of an agent
+session."""
 
 import asyncio
 from dataclasses import replace

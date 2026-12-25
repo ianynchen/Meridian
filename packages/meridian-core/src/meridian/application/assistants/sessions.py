@@ -297,7 +297,8 @@ def _suggestions(
     )
 
 
-#: The lists of an output whose objects are items, or questions that become items.
+#: The lists of an output whose objects are items, or questions that become items. A new output
+#: list whose objects become items must be added here.
 _ITEM_LISTS = frozenset({"review_items", "new_items", "findings", "questions"})
 
 
