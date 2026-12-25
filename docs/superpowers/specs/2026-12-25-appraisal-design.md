@@ -196,6 +196,8 @@ Throwaway scripts on the trial data; nothing in Meridian changed. The owner and 
   the life of the mark, and "is 'nothing is lost' a promise or a best effort?". The view of one item never did.
 - **Limits.** The questions were written after the joint answers, so these numbers are too good. Nearly all findings are
   about one product. The line between the PRD and the FRD is the weakest place.
+- **Items and round in one session** (tested after the approval, two runs): need and document on the PRD 16 and 14 of 19, correct
+  document on the other types 8 of 8, two times, and no wrong quote. So one session for each round is enough.
 - **Not run:** an old and a new review prompt on the same PRD. That is the first test of step 2.
 
 ## Verify the appraisal, one time
