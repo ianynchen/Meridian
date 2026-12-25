@@ -163,7 +163,7 @@ What you can set:
 | The soft token caps | `input_tokens`, `output_tokens`, in the same three places | `output_tokens = 20000` |
 | The tools that an agent can use | `allowed_tools`, in the same three places | `allowed_tools = ["read_items", "read_file"]` |
 | The limits of one tool | `[agents.types.<type>.tools.<tool>]`: `max_calls`, `result_chars`, `timeout_seconds` | `max_calls = 40` |
-| The passes of a review | `[agents]`: `consistency_pass`, `rating_pass`, `explain_pass`, `completeness_pass`, `owner_brief_pass` | `explain_pass = true` |
+| The passes of a review | `[agents]`: `consistency_pass`, `rating_pass`, `explain_pass`, `completeness_pass`, `owner_brief_pass`; `appraisal` (after a round, what each item was worth) | `explain_pass = true` |
 | The source repositories | `[[sources]]`: `name`, `path`, `ref` | `path = "~/code/my-service"` |
 | The architecture scans | `[sextant]`: `command`, `profile` | `profile = "sonnet"` |
 | The coding runs | `[development]`: `work_dir`, `parallel`, `allowed_domains`, and `[development.coder]`, a profile for each tier | `parallel = 2` |

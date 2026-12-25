@@ -34,6 +34,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.ports import (
     AgentSessionRow,
+    AppraisalRow,
     ChildExists,
     DecisionProposalRow,
     DocumentInfo,
@@ -108,7 +109,8 @@ _PROPOSAL = (
 _THREAD = (
     "id, document_id, block_id, kind, severity, class AS class_, raised_against, state,"
     " state_reason, raised_on_proposal, raised_on_revision, decided_on_revision, anchor_meta,"
-    " created_at, reopened_at, reopened_reason, origin_document_id, explanation"
+    " created_at, reopened_at, reopened_reason, origin_document_id, explanation,"
+    " session_id"
 )
 _RATIFICATION = (
     "id, document_id, revision_id, content_hash, ratified_by, ratified_at, items_snapshot,"
@@ -543,6 +545,15 @@ class MeridianStore:
             found = await cur.fetchone()
             return None if found is None else ProposalRow(**found)
 
+    @cached_read
+    async def get_proposal(self, proposal_id: UUID) -> ProposalRow | None:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_PROPOSAL} FROM {{s}}.proposal WHERE id = %s"), (proposal_id,)
+            )
+            found = await cur.fetchone()
+            return None if found is None else ProposalRow(**found)
+
     # -- revisions ---------------------------------------------------------
 
     async def save_revision(
@@ -737,8 +748,8 @@ class MeridianStore:
             self._q(
                 "INSERT INTO {s}.thread (id, document_id, block_id, kind, severity,"
                 " class, raised_against, raised_on_proposal, raised_on_revision,"
-                " anchor_meta, origin_document_id)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " anchor_meta, origin_document_id, session_id)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 f" RETURNING {_THREAD}"
             ),
             (
@@ -753,6 +764,7 @@ class MeridianStore:
                 t.raised_on_revision,
                 _json(t.anchor_meta),
                 t.origin_document_id,
+                t.session_id,
             ),
         )
         return ThreadRow(**await _one(cur))
@@ -944,6 +956,28 @@ class MeridianStore:
             )
             row = await cur.fetchone()
             return ThreadRow(**row) if row is not None else None
+
+    @cached_read
+    async def threads_by_id(self, thread_ids: Sequence[UUID]) -> dict[UUID, ThreadRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_THREAD} FROM {{s}}.thread WHERE id = ANY(%s)"),
+                (list(thread_ids),),
+            )
+            return {r["id"]: ThreadRow(**r) for r in await cur.fetchall()}
+
+    @cached_read
+    async def first_messages(self, thread_ids: Sequence[UUID]) -> dict[UUID, ThreadMessageRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT DISTINCT ON (thread_id) id, thread_id, body, author, created_at"
+                    " FROM {s}.thread_message WHERE thread_id = ANY(%s)"
+                    " ORDER BY thread_id, created_at, id"
+                ),
+                (list(thread_ids),),
+            )
+            return {r["thread_id"]: ThreadMessageRow(**r) for r in await cur.fetchall()}
 
     # -- ratification ------------------------------------------------------
 
@@ -1261,11 +1295,12 @@ class MeridianStore:
         attempts: int,
         usage: dict[str, object] | None,
     ) -> None:
-        """Mark the run `succeeded`; `ValueError` when it is not running on the document."""
+        """Mark the run `succeeded`; `ValueError` when it is not running on the document. Call it
+        after the inserts: `clock_timestamp()` puts the end after each item that the run stored."""
         cur = await conn.execute(
             self._q(
                 "UPDATE {s}.agent_run SET state = 'succeeded', attempts = %s,"
-                " usage = %s, ended_at = now()"
+                " usage = %s, ended_at = clock_timestamp()"
                 " WHERE id = %s AND document_id = %s AND state = 'running'"
             ),
             (attempts, _json(usage), run_id, document_id),
@@ -1295,6 +1330,18 @@ class MeridianStore:
                     " WHERE document_id = %s ORDER BY started_at DESC, id"
                 ),
                 (document_id,),
+            )
+            return [RunRow(**r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def runs_of(self, document_ids: Sequence[UUID]) -> list[RunRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_RUN} FROM {{s}}.agent_run"
+                    " WHERE document_id = ANY(%s) ORDER BY started_at, id"
+                ),
+                (list(document_ids),),
             )
             return [RunRow(**r) for r in await cur.fetchall()]
 
@@ -2958,6 +3005,101 @@ class MeridianStore:
                 (run_id,),
             )
             return [AgentSessionRow(**r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def sessions_by_id(self, session_ids: Sequence[str]) -> dict[str, AgentSessionRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT DISTINCT ON (session_id) {_SESSION_COLS} FROM {{s}}.agent_session"
+                    " WHERE session_id = ANY(%s) ORDER BY session_id, started_at DESC, id DESC"
+                ),
+                (list(session_ids),),
+            )
+            return {r["session_id"]: AgentSessionRow(**r) for r in await cur.fetchall()}
+
+    # -- appraisals (MERIDIAN-256) ------------------------------------------
+
+    async def add_appraisals(self, rows: Sequence[AppraisalRow]) -> None:
+        insert = self._q(
+            f"INSERT INTO {{s}}.appraisal ({_APPRAISAL_COLS})"
+            f" VALUES ({', '.join(['%s'] * len(_APPRAISAL_FIELDS))})"
+            " ON CONFLICT DO NOTHING"
+        )
+        # The round row goes first: it decides for the rows of the round as a whole. A second
+        # writer of the round waits on it. One order of the items: two writers cannot deadlock.
+        ordered = sorted(rows, key=lambda r: (r.view != "round", str(r.thread_id), r.view))
+        judged = False
+        async with self._tx() as conn:
+            for row in ordered:
+                if judged and row.view in ("not-asked", "later-text"):
+                    continue
+                cur = await conn.execute(insert, _appraisal_values(row))
+                if row.view == "round" and cur.rowcount == 0:
+                    judged = True
+
+    @cached_read
+    async def appraisals(self, document_ids: Sequence[UUID]) -> list[AppraisalRow]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    f"SELECT {_APPRAISAL_COLS} FROM {{s}}.appraisal WHERE document_id = ANY(%s)"
+                    " ORDER BY created_at, id"
+                ),
+                (list(document_ids),),
+            )
+            return [_appraisal(r) for r in await cur.fetchall()]
+
+    @cached_read
+    async def appraisal(self, appraisal_id: UUID) -> AppraisalRow | None:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(f"SELECT {_APPRAISAL_COLS} FROM {{s}}.appraisal WHERE id = %s"),
+                (appraisal_id,),
+            )
+            found = await cur.fetchone()
+            return None if found is None else _appraisal(found)
+
+    async def correct_appraisal(
+        self, appraisal_id: UUID, corrected: dict[str, str], actor: str
+    ) -> AppraisalRow:
+        async with self._tx() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "UPDATE {s}.appraisal SET corrected = %s, corrected_by = %s,"
+                    f" corrected_at = now() WHERE id = %s RETURNING {_APPRAISAL_COLS}"
+                ),
+                (Jsonb(corrected), actor, appraisal_id),
+            )
+            if (found := await cur.fetchone()) is None:
+                raise LookupError(f"no appraisal {appraisal_id}")
+            return _appraisal(found)
+
+    @cached_read
+    async def ratified_documents(self) -> list[UUID]:
+        async with self._read() as conn:
+            cur = await conn.execute(
+                self._q(
+                    "SELECT document_id FROM {s}.document_state WHERE state = 'ratified'"
+                    " ORDER BY document_id"
+                )
+            )
+            return [r["document_id"] for r in await cur.fetchall()]
+
+
+_APPRAISAL_FIELDS = tuple(f.name for f in fields(AppraisalRow))
+_APPRAISAL_COLS = ", ".join(_APPRAISAL_FIELDS)
+
+
+def _appraisal_values(row: AppraisalRow) -> list[object]:
+    values = {f: getattr(row, f) for f in _APPRAISAL_FIELDS}
+    values["threads"] = list(row.threads)
+    values["corrected"] = None if row.corrected is None else Jsonb(row.corrected)
+    return list(values.values())
+
+
+def _appraisal(found: DictRow) -> AppraisalRow:
+    return AppraisalRow(**{**found, "threads": tuple(found["threads"])})
 
 
 _SESSION_FIELDS = tuple(f.name for f in fields(AgentSessionRow))

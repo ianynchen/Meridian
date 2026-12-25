@@ -167,6 +167,7 @@ from meridian.application.ports import (
     SuggestionOutOfDate,
     ThreadRow,
 )
+from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep, DomainOpen, NoOpenRequest
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
@@ -208,6 +209,7 @@ class AppDeps:
     pin_pass: PinPass | None = None
     deferrals: Deferrals | None = None
     portal_telemetry: PortalTelemetry | None = None
+    review_quality: ReviewQuality | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -1761,6 +1763,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
     )
     async def ratify(document_id: UUID, body: RatifyIn) -> Ratified:
         row = await service.ratify(document_id, revision_seq=body.revision_seq, actor=deps.operator)
+        deps.coordinator.appraise(document_id)
         # The ratification stands whatever the run does; "Record the decisions" retries.
         try:
             if deps.placement is not None:  # the run reads the system and modules that it makes

@@ -362,6 +362,9 @@ class DocumentType(BaseModel):
     lane: Lane
     sections: tuple[Section, ...]
     review_criteria: tuple[ReviewCriterion, ...] = ()
+    # Read only by the appraisal (MERIDIAN-256): what this type decides, and who builds on it.
+    owns: str | None = None
+    next_writer: str | None = None
 
     @model_validator(mode="after")
     def _unique_section_ids(self) -> "DocumentType":

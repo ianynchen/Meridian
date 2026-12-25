@@ -12,7 +12,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from uuid import UUID, uuid4
 
 from meridian.application.assistants.actions.table import limits_for
@@ -176,6 +176,8 @@ class _Found:
     #: The gaps of the session's own reading (a page that gave an error, so it read another
     #: copy): for the record, not questions for the owner.
     gaps: Sequence[str] = ()
+    #: The id of the session, which signs its questions; None: it did not start.
+    session: str | None = None
 
     def record(self) -> dict[str, object]:
         """The record of the session in the run's `usage["research"]`."""
@@ -319,7 +321,11 @@ class _ResearchRuns:
                     document,
                     parents,
                 )
-                return await self._session(subject, first, _Sources(own, items=items), web, tokens)
+                session_id = str(uuid4())
+                gave = await self._session(
+                    subject, first, _Sources(own, items=items), web, tokens, session_id
+                )
+                return replace(gave, session=session_id)
 
             found = await asyncio.gather(*(one(subject) for subject in subjects))
             # the record first: a failed store still keeps each query and URL (DEC-0024)
@@ -344,7 +350,11 @@ class _ResearchRuns:
                 "left_out": dict(left_out),
             }
             claims = join({f.subject: f.claims for f in found}, replaced)
-            asked = [{**q, "subject": f.subject} for f in found for q in f.open_questions]
+            asked = [
+                {**q, "subject": f.subject, "session": f.session}
+                for f in found
+                for q in f.open_questions
+            ]
             with run_step("join"):
                 claims, asked, joined = await self._join(claims, asked, tokens)
             usage |= tokens
@@ -361,6 +371,7 @@ class _ResearchRuns:
                     section=RESEARCH_SECTION,
                     item=None,
                     note=str(question["question"]),
+                    session=question["session"],  # type: ignore[arg-type]
                     **{"class": None},
                 )
                 try:  # one at a time: a text that the door refuses loses only its question
@@ -401,7 +412,12 @@ class _ResearchRuns:
         following = NextPrompt()
         first = research_join_prompt(
             _json([{"number": n, **c} for n, c in enumerate(claims, 1)]),
-            _json([{"number": n, **q} for n, q in enumerate(questions, 1)]),
+            _json(
+                [
+                    {"number": n, **{k: v for k, v in q.items() if k != "session"}}  # no id
+                    for n, q in enumerate(questions, 1)
+                ]
+            ),
         )
         session: AgentSession | None = None
         reason = "no turn"
@@ -491,9 +507,10 @@ class _ResearchRuns:
         sources: _Sources,
         web: WebScope | None,
         tokens: dict[str, object],
+        session_id: str,
     ) -> _Found:
-        """One subject session: the first prompt `first`, then at most one more turn (a
-        repair of the refused claims, or a retry after no output). After the last turn, each
+        """One subject session, `session_id`: the first prompt `first`, then at most one more
+        turn (a repair of the refused claims, or a retry after no output). After the last turn, each
         claim that passes the checks stays and each other one is left out with its reason;
         with no claim left, the subject gets one `nothing-found` claim that says why. The
         time of the session is the time cap of the verb `research`; the tokens are added to
@@ -515,7 +532,7 @@ class _ResearchRuns:
             tools = governed((*sources.tools(), sources.items.tool()), limits, RESEARCH_VERB)  # type: ignore[union-attr]
             async with cap:
                 session = await self._engine.open_session(
-                    session_id=str(uuid4()),
+                    session_id=session_id,
                     system_prompt=ste_system() + "\n\n" + self._verb.system,
                     output_schema=self._verb.schema,
                     tools=tuple(tools),

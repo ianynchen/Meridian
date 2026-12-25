@@ -1,4 +1,5 @@
-"""The table `agent_session` (migration 0054): one row for each opening of an agent session."""
+"""The table `agent_session` (migrations 0054 and 0055): one row for each opening of an agent
+session."""
 
 import asyncio
 from dataclasses import replace
@@ -28,6 +29,7 @@ def session(run_id: UUID | None = None, **over: object) -> AgentSessionRow:
         verb=None, step=None, backend="claude", model="opus", effort=None, prompts=[], turns=1,
         outcome="answered", reason=None, usage={}, cost_usd=None, started_at=T0,
         ended_at=T0 + timedelta(seconds=5), trace_id=None,
+        declaration=None,
     )  # fmt: skip
     return replace(base, **over)
 
@@ -47,6 +49,7 @@ async def test_a_row_with_all_fields_comes_back_equal(meridian_store: MeridianSt
         prompts=[{"title": "review", "version": 3, "hash": "ab12"}], turns=4, outcome="failed",
         reason="refused: no output", usage={"input_tokens": 10, "prompts": {"a.md": "h"}},
         cost_usd=0.25, trace_id="0af7651916cd43dd8448eb211c80319c",
+        declaration=56,
     )  # fmt: skip
     await meridian_store.add_agent_session(row)
     assert await meridian_store.agent_sessions(run_id) == [row]
@@ -96,7 +99,7 @@ async def test_a_session_whose_values_hold_nul_still_has_its_row(
     settings = EngineSettings(Path("scratch"), {"default": AgentProfile("claude", "opus")})
     run = RunScope("document", uuid4())
     with _scope(run), session_prompts({"ste.md": "ab\x00c"}):
-        session = await RecordedEngine(inner, settings, meridian_store).open_session(
+        session = await RecordedEngine(inner, settings, meridian_store, 56).open_session(
             session_id="s-1", system_prompt="sp", output_schema={}
         )
     await session.turn("go")
@@ -111,7 +114,9 @@ async def test_a_session_whose_values_hold_nul_still_has_its_row(
 async def test_the_migration_goes_down_and_up_again(meridian_store: MeridianStore) -> None:
     def run(action: str) -> None:
         backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
-        last = read_migrations(str(MIGRATIONS_DIR)).filter(lambda m: m.id == "0054-agent-session")
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(
+            lambda m: m.id in ("0054-agent-session", "0055-appraisal")
+        )
         with backend.lock():
             if action == "rollback":
                 backend.rollback_migrations(backend.to_rollback(last))

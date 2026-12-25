@@ -15,6 +15,7 @@ from meridian.adapters.api.decisions import decisions_router
 from meridian.adapters.api.development import development_router
 from meridian.adapters.api.documents import AppDeps, documents_router, install_error_handlers
 from meridian.adapters.api.domains import domains_router
+from meridian.adapters.api.review_quality import review_quality_router
 from meridian.adapters.api.settings import (
     SettingsConflict,
     SettingsRefused,
@@ -150,6 +151,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         app.include_router(systems_router(deps.systems, deps.service))
         app.include_router(tickets_router(deps.tickets))
         app.include_router(development_router(deps.development, deps.operator))
+        app.include_router(review_quality_router(deps.review_quality, deps.operator))
         app.include_router(telemetry_router(deps.portal_telemetry))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 

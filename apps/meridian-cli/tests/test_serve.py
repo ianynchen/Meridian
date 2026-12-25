@@ -40,7 +40,7 @@ from meridian.application.development.service import (
     DevelopmentService,
 )
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import operator
+from meridian.application.identity import agent, operator
 from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
@@ -74,6 +74,8 @@ async def test_prepare_migrates_and_fails_running_runs(
         )
         assert deps.operator.id == "tester"
         assert deps.portal_origin == "http://localhost:3000"
+        assert deps.review_quality is not None
+        assert (await deps.review_quality.report("prd")).rows == ()
         # Binnacle serves on the store's pool: one record and its listing prove it
         assert deps.sweep is not None
         doc_id, item = uuid4(), SweepItem("OPT-1", "b1", {"name": "x"}, ())
@@ -247,6 +249,7 @@ class RecordingEngine:
 def _recorded(engine: object) -> object:
     """The engine of `make_engine` inside the one that writes the session history."""
     assert isinstance(engine, RecordedEngine) and isinstance(engine._store, MeridianStore)
+    assert engine._declaration == load_declaration().version
     return engine._inner
 
 
@@ -526,6 +529,99 @@ async def test_a_stop_during_a_run_ends_at_once_and_leaves_the_run_interrupted(
         await store.aclose()
 
 
+async def _ratified_with_an_item(test_dsn: str, scratch_schema: str) -> None:
+    """A ratified PRD with one item that no appraisal has judged."""
+    store = MeridianStore(test_dsn, scratch_schema)
+    try:
+        await store.apply_migrations()
+        service = AuthoringService(store, load_declaration())
+        doc = await service.create_document(
+            doc_type="prd", title="Acme", prefix="ACME", brief_problem="p",
+            brief_proposal="q", actor=operator(),
+        )  # fmt: skip
+        item = {"kind": "question", "rating": "advisory", "section": "goals", "item": None,
+                "note": "Who?", "session": "s-draft"}  # fmt: skip
+        content = {
+            "narrative": {"business-problem": ["Orders get lost."], "product-description": ["T."]},
+            "structured": {
+                "personas": [{"name": "Clerk", "description": "Packs orders."}],
+                "goals": [{"label": "G1", "outcome": "No lost orders", "success_metric": "0"}],
+            },
+            "review_items": [item],
+        }
+        draft = await service.submit_draft(doc.id, content, agent())
+        await service.save(doc.id, base_seq=None, proposal_id=draft.id, actor=operator())
+        latest = (await service.document_view(doc.id)).latest_revision
+        assert latest is not None
+        run = await service.start_run(doc.id, "review", latest.id)
+        nothing = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+        await service.apply_review(
+            doc.id, nothing, agent(), run_id=run.id, attempts=1, usage={}, started_at=run.started_at
+        )
+        await service.ratify(doc.id, revision_seq=latest.seq, actor=operator())
+    finally:
+        await store.aclose()
+
+
+class AppraisingEngine:
+    """Its one session, of the appraisal, never answers. `calls`: what it was asked."""
+
+    def __init__(self, calls: list[str], turning: asyncio.Event) -> None:
+        self._calls, self._turning = calls, turning
+
+    async def open_session(self, *, verb: str, **_: object) -> "AppraisingEngine":
+        self._calls.append(verb)
+        return self
+
+    async def turn(self, _prompt: str) -> None:
+        self._turning.set()
+        await asyncio.Event().wait()
+
+    async def close(self) -> None:
+        self._calls.append("session closed")
+
+    async def aclose(self) -> None:
+        self._calls.append("engine closed")
+
+
+async def test_a_start_appraises_what_is_left_and_a_stop_does_not_wait_for_it(
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(serve_module, "SHUTDOWN_WAIT_SECONDS", 1.0)
+    await _ratified_with_an_item(test_dsn, scratch_schema)
+    calls: list[str] = []
+    turning = asyncio.Event()
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+    )
+    server = StubServer(asyncio.Event())
+    task = asyncio.create_task(
+        _serve(
+            config, "127.0.0.1", 0, schema_name=scratch_schema, binnacle_schema=binnacle_schema,
+            server=server,
+            make_engine=lambda _: AppraisingEngine(calls, turning),  # type: ignore[arg-type,return-value]
+        )
+    )  # fmt: skip
+    try:
+        await asyncio.wait_for(turning.wait(), 20)
+    finally:
+        server.should_exit = True
+        await asyncio.wait_for(task, 20)
+    # development's engine closes first; the session closes before its own engine
+    assert calls == ["appraise", "engine closed", "session closed", "engine closed"]
+    assert "Runs still working" not in caplog.text
+    assert [r for r in caplog.records if r.levelname == "ERROR"] == []
+
+
 async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
     test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
 ) -> None:
@@ -611,6 +707,7 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
         explain_pass=True,
         completeness_pass=True,
         owner_brief_pass=True,
+        appraisal=False,
         research_skip="rule",
     )
     runner, _ = build_runner(
@@ -627,6 +724,7 @@ def test_build_runner_gives_each_configuration_value_to_the_settings(tmp_path: P
         explain_pass=True,
         completeness_pass=True,
         owner_brief_pass=True,
+        appraisal=False,
         research_skip="rule",
     )
     assert RunnerSettings() != runner.settings and not any(

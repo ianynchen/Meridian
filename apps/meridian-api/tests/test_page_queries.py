@@ -44,6 +44,7 @@ from meridian.application.development.decisionview import DecisionSection
 from meridian.application.development.ports import NewEvent, NewFinding
 from meridian.application.domains.service import DomainsService
 from meridian.application.placement.step import PlacementStep
+from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, decision_id
 from meridian.application.systems.service import SystemsService
 
@@ -84,6 +85,7 @@ PAGES = {
     "/repos/{repo_id}/documents/{doc_id}": ["/repos/{repo}/documents/{scanned}"],
     "/modules": ["/modules"],
     "/domains": ["/domains"],
+    "/review-quality": ["/review-quality?doc_type=prd"],
     "/decisions/waiting": ["/decisions/waiting"],
     "/decisions/scopes": ["/decisions/scopes"],
     "/decisions/all": ["/decisions/all"],
@@ -155,6 +157,7 @@ def app_deps(
             catalog,
         ),
         placement=PlacementStep(dev_deps.service, systems),
+        review_quality=ReviewQuality(meridian_store, meridian_store),
     )
 
 

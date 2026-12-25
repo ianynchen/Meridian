@@ -68,6 +68,8 @@ _ENTRIES = (
         doing="checking which research is needed",
         noun="research check",
     ),
+    # after a round: what the agents' items were worth (MERIDIAN-256)
+    Action(name="appraise", agent_type="reviewer", kind="session"),
     # the check command that a scan proposes (MERIDIAN-151)
     Action(name="check-propose", agent_type="researcher", kind="session"),
     # the one-time pass over the not-pinned decisions (MERIDIAN-234)

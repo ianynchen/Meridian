@@ -3,11 +3,13 @@
 import { useEffect, useId, useRef } from "react";
 
 /** A question in the page before a costly or one-way act (a scan, a delete): its heading
- * takes the focus when it opens; the act and Cancel are default buttons. */
+ * takes the focus when it opens; the act and Cancel are default buttons. With `holdsFocus`, the
+ * act keeps the focus while it is busy, for a refusal, and Cancel is off then. */
 export function Ask({
   title,
   act,
   busy,
+  holdsFocus = false,
   error,
   onAct,
   onCancel,
@@ -16,6 +18,7 @@ export function Ask({
   title: string;
   act: string;
   busy: boolean;
+  holdsFocus?: boolean;
   error: string;
   onAct: () => void;
   onCancel: () => void;
@@ -23,6 +26,7 @@ export function Ask({
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
+  const held = busy && holdsFocus;
   useEffect(() => heading.current?.focus(), []);
   return (
     <section className="queue-box" aria-labelledby={id}>
@@ -32,10 +36,17 @@ export function Ask({
       {children}
       {error && <p role="alert">{error}</p>}
       <div className="acts">
-        <button type="button" disabled={busy} onClick={onAct}>
+        <button
+          type="button"
+          disabled={busy && !held}
+          aria-disabled={held || undefined}
+          onClick={() => {
+            if (!held) onAct();
+          }}
+        >
           {act}
         </button>
-        <button type="button" onClick={onCancel}>
+        <button type="button" disabled={held} onClick={onCancel}>
           Cancel
         </button>
       </div>

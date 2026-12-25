@@ -502,7 +502,7 @@ async def test_a_v27_plan_saves_ratifies_and_queues_under_v28(
     await edit(service, meridian_store, plan, "work-orders", 0, goal="It serves all.")
     await ratify(service, meridian_store, plan)
     row = await meridian_store.latest_revision(plan)
-    assert row is not None and row.declaration_version == 30
+    assert row is not None and row.declaration_version == 31
     assert "tier" not in (await latest(meridian_store, plan)).structured["work-orders"][0]
     assert tier_of(await queue.build(design.tdd, operator()), W3) == (
         "standard",

@@ -297,6 +297,21 @@ def _suggestions(
     )
 
 
+#: The lists of an output whose objects are items, or questions that become items. A new output
+#: list whose objects become items must be added here.
+_ITEM_LISTS = frozenset({"review_items", "new_items", "findings", "questions"})
+
+
+def signed(output: Mapping[str, object], session_id: str) -> dict[str, object]:
+    """A copy of `output` in which each item says the agent session that wrote it."""
+    return {
+        key: [{**i, "session": session_id} if isinstance(i, Mapping) else i for i in value]
+        if key in _ITEM_LISTS and isinstance(value, list)
+        else value
+        for key, value in output.items()
+    }
+
+
 #: A text field of a verb's output schema.
 _TEXT: dict[str, object] = {"type": "string", "minLength": 1}
 
@@ -483,7 +498,8 @@ class _Sessions:
         """The repair loop of every verb (journey §2): up to the verb's `max_attempts` turns
         (None: until a turn passes) in one session, the reason or the findings of a failed turn
         sent back; after a turn that loses its session (an API refusal) the next attempt runs
-        in a new session; see `run_prd_draft`. The turns stop at the verb's `time_cap_seconds`,
+        in a new session; see `run_prd_draft`. `submit` gets the output `signed` with the session
+        that gave the turn. The turns stop at the verb's `time_cap_seconds`,
         which fails the run. With read tools in `sources` the session gets them. With `web` the
         usage holds the sessions' `web_calls`, on a failed run too."""
         tools = () if sources is None else sources.tools()
@@ -521,7 +537,8 @@ class _Sessions:
                     web=web,
                 )
 
-            session = await open_session(str(run.id))
+            session_id = str(run.id)  # of `session`: it signs the items of its turns
+            session = await open_session(session_id)
             earlier_calls: list[str] = []  # the web calls of sessions that were lost
             lost = False  # the last turn lost its session (an API refusal)
             cap = asyncio.timeout(time_cap)
@@ -530,7 +547,8 @@ class _Sessions:
                     for attempt in attempt_numbers(limits.max_attempts):
                         if lost:  # opened only when an attempt follows; `finally` closes once
                             open_session_prompts(first_files)
-                            old, session = session, await open_session(str(uuid4()))
+                            session_id = str(uuid4())
+                            old, session = session, await open_session(session_id)
                             lost = False
                             await old.close()  # a cancel here: `finally` closes the new one
                         following.sent()
@@ -555,7 +573,8 @@ class _Sessions:
                             continue
                         try:
                             with session_prompts():  # its side sessions have their own lists
-                                await submit(turn.structured_output, attempt, usage, session)
+                                output = signed(turn.structured_output, session_id)
+                                await submit(output, attempt, usage, session)
                         except (ChecksFailed, UnknownBlock, IllegalOp) as exc:
                             findings = _findings(exc)
                             reason = (

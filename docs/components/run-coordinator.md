@@ -17,6 +17,19 @@ Chains it owns: the PRD start, the research start and its steps, the choice of r
 the review start, the review after a fix, the decisions callback, and the hooks of the
 fix loop.
 
+It also starts each appraisal (`DraftRunner.appraise`, MERIDIAN-256), in the background. There
+are three starts:
+
+- **The next review.** `start_review`, and the review step of the fix loop, when the run has
+  started. The appraisal takes the rounds before; the review that runs now waits for the next.
+- **Ratify.** The route calls `deps.coordinator.appraise(document_id)`. The answer does not
+  wait, and the decisions run can fail or not start.
+- **A start of Meridian.** `serve` calls `appraise_left()` just before it serves: the ratified
+  documents that have items left, one after the other.
+
+An appraisal is not a run and takes no run lock. It gets a new context, not a copy of the
+caller's, so its session belongs to no run and it does not read from the cache of a request.
+
 A test (`tests/architecture/test_chains_in_coordinator.py`) fails when a chain is
 outside the coordinator.
 
@@ -31,8 +44,15 @@ entry that scheduled the chain). After a swap, the old engine closes when nothin
 the old runner and its runs have ended. A chain's next step holds the new runner, so it
 does not keep the old engine open.
 
-Shutdown: a caller waits first with `wait_idle`, as `serve.py` does (a timeout cancels
-the chains and the runs together); `aclose` then closes each engine once.
+An appraisal is one `use()` block, so the old engine closes after it. `appraise_left` has one
+block for each document: a swap waits only for the document that it works on. A document has
+one appraisal at a time: a second one waits at a lock, holds no engine while it waits, and
+then takes only what is left.
+
+Shutdown, as `serve.py` does it: first `stop_appraisals` cancels the appraisals and closes
+their sessions (a stopped one saves nothing of the group that it works on, and a later one
+takes it). Then the caller waits with `wait_idle` (a timeout cancels the chains and the runs
+together); `aclose` then closes each engine once.
 
 The caller of `swap` is the settings save in `serve.py`
 (`apps/meridian-cli/src/meridian/adapters/cli/serve.py`): it builds the new runner from the

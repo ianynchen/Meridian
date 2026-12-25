@@ -238,7 +238,7 @@ block-diff revision format are piece 3.
 - A ratified document is never re-checked against a later version. A draft is
   checked against the latest version at its next revision. A ratified document
   moves to the latest version only when it is amended.
-- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v28.yaml`). The latest is the
+- Each version is its own file (`v1.yaml`, `v2.yaml`, `v3.yaml`, `v4.yaml`, up to `v31.yaml`). The latest is the
   highest number. Older files stay, so a stored revision can always be read
   with the rules it was written under.
 - `v1.yaml` may change freely until the storage piece ships, because no

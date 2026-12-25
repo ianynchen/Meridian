@@ -4,6 +4,7 @@ service to wire its checks to."""
 
 import asyncio
 from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -191,3 +192,83 @@ async def test_aclose_closes_the_other_engines_when_one_close_fails() -> None:
     await coordinator.aclose()
     assert after.calls == 1
     await coordinator.wait_idle()
+
+
+# -- the starts of an appraisal (MERIDIAN-256)
+
+
+class Appraising(FakeRunner):
+    """A runner whose appraisals wait at `gate`; `ratified` are the documents of a start."""
+
+    def __init__(self, *ratified: UUID) -> None:
+        super().__init__()
+        self.ratified = list(ratified)
+        self.gate = asyncio.Event()
+        self.began: list[UUID] = []
+
+    async def ratified_documents(self) -> list[UUID]:
+        return self.ratified
+
+    async def appraise(self, document_id: UUID) -> None:
+        self.began.append(document_id)
+        await self.gate.wait()
+
+
+async def test_a_swap_waits_for_the_appraisal() -> None:
+    old, new = Appraising(), Appraising()
+    close = FakeClose()
+    coordinator = RunCoordinator(old, close)  # type: ignore[arg-type]
+    coordinator.appraise(uuid4())
+    await spin()
+    coordinator.swap(new, FakeClose())  # type: ignore[arg-type]
+    await spin()
+    assert len(old.began) == 1 and close.calls == 0
+    old.gate.set()
+    await coordinator.wait_idle()
+    assert close.calls == 1
+
+
+async def test_a_swap_does_not_wait_for_each_document_of_a_start() -> None:
+    a, b = uuid4(), uuid4()
+    old, new = Appraising(a, b), Appraising()
+    close = FakeClose()
+    coordinator = RunCoordinator(old, close)  # type: ignore[arg-type]
+    coordinator.appraise_left()
+    await spin()
+    coordinator.swap(new, FakeClose())  # type: ignore[arg-type]
+    old.gate.set()
+    await spin()
+    assert (old.began, new.began, close.calls) == ([a], [b], 1)
+    new.gate.set()
+    await coordinator.wait_idle()
+
+
+async def test_a_second_appraisal_of_a_document_waits_and_holds_no_engine() -> None:
+    a, b = uuid4(), uuid4()
+    old, new = Appraising(), Appraising()
+    close = FakeClose()
+    coordinator = RunCoordinator(old, close)  # type: ignore[arg-type]
+    for document_id in (a, a, b):
+        coordinator.appraise(document_id)
+    await spin()
+    assert old.began == [a, b]  # another document does not wait
+    coordinator.swap(new, FakeClose())  # type: ignore[arg-type]
+    old.gate.set()
+    await spin()
+    assert (new.began, close.calls) == ([a], 1)
+    new.gate.set()
+    await coordinator.wait_idle()
+    assert not coordinator._appraising  # no lock is left
+
+
+async def test_a_start_that_cannot_read_the_documents_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Broken(Appraising):
+        async def ratified_documents(self) -> list[UUID]:
+            raise RuntimeError("the store is down")
+
+    coordinator = RunCoordinator(Broken())  # type: ignore[arg-type]
+    coordinator.appraise_left()
+    await coordinator.wait_idle()
+    assert "agent run task error" in caplog.text

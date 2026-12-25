@@ -245,6 +245,7 @@ def _builder_sort(
                 "item": item,
                 "note": note + (f"\n\nHome: {e['home']}" if asks else ""),
                 **({"parent_item": parent_item} if pile == "parent" else {}),
+                "session": q.get("session"),  # who asked, not the review that sorted
             }
         )
     if calls:
@@ -965,7 +966,12 @@ class _QuestionsPart(_ReviewPart):
         asked, plan_parent = self._context.review.asked, self._context.plan_parent
         if not asked:
             return None
-        listed = _json([{"n": n, **q} for n, q in enumerate(asked, 1)])
+        listed = _json(
+            [
+                {"n": n, **{k: v for k, v in q.items() if k != "session"}}  # no id in a prompt
+                for n, q in enumerate(asked, 1)
+            ]
+        )
         if plan_parent is not None:  # a plan's questions come from the executor pass (plan §5.3)
             return review_executor_part(listed, plan_parent)
         return review_builder_part(listed)

@@ -117,7 +117,7 @@ class FakeStore:
 
 
 async def opened(inner: FakeEngine, store: FakeStore, **given: Any) -> Any:
-    engine = RecordedEngine(inner, SETTINGS, store)
+    engine = RecordedEngine(inner, SETTINGS, store, 56)
     return await engine.open_session(
         **{"session_id": "s-1", "system_prompt": "sp", "output_schema": {}, "verb": "draft"} | given
     )
@@ -134,6 +134,10 @@ async def row_of(*turns: EngineTurn | BaseException) -> AgentSessionRow:
     await session.close()
     (row,) = store.rows
     return row
+
+
+async def test_the_row_has_the_declaration_version() -> None:
+    assert (await row_of(good())).declaration == 56
 
 
 async def test_two_good_turns_make_one_row_at_the_close() -> None:
@@ -350,7 +354,7 @@ async def test_the_other_members_go_to_the_inner_engine_and_session() -> None:
     assert await session.web_calls() == ["a query"]
     assert await session.refusals() == ["rm"]
     assert await session.pages() == {"https://a.example": "text"}
-    engine = RecordedEngine(inner, SETTINGS, FakeStore())
+    engine = RecordedEngine(inner, SETTINGS, FakeStore(), 56)
     assert engine.capabilities("review").web_search == "review"
     await engine.aclose()
     assert inner.closed == 1

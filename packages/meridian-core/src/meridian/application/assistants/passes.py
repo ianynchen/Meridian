@@ -621,10 +621,11 @@ class _Passes:
         questions that a coding agent would have to guess. An integration plan's work order
         (integration plan spec, "The review") gets the scenarios of its `proof`, which are
         in the plan, and its design is the TDD. Returns the `builder` record of
-        the run: `questions` (each with `block`, the block of its work order, `work_order`
-        and `about`, the design item that the session named), `failed` (the work orders
-        whose session gave no list, with the reason) and `tokens`. It never raises for a
-        failed session: that work order has no questions and is in `failed`."""
+        the run: `questions` (each with `block`, the block of its work order, `work_order`,
+        `about`, the design item that the session named, and `session`, the id of that
+        session), `failed` (the work orders whose session gave no list, with the reason) and
+        `tokens`. It never raises for a failed session: that work order has no questions and is
+        in `failed`."""
         doc_type = self._declaration.document_type(plan.document_type)
         section = work_order_section(doc_type) or integration_work_order_section(doc_type)
         orders: list[Mapping[str, object]] = []
@@ -666,16 +667,20 @@ class _Passes:
         assert parent is not None  # a plan's parent: its low-level TDD, or the TDD
         design_title = f"{title}: the {type_name(parent)}"
 
-        async def one(order: Mapping[str, object]) -> list[Mapping[str, object]] | str:
+        async def one(
+            order: Mapping[str, object], session_id: str
+        ) -> list[Mapping[str, object]] | str:
             try:
                 # the id comes from code; the block id is there when it is missing
                 with run_step(f"work order: {order.get('id') or order['block_id']}"):
-                    return await session_of(order)
+                    return await session_of(order, session_id)
             except Exception as exc:
                 logger.exception("the executor session of %s did not start", order.get("id"))
                 return f"{type(exc).__name__}: {exc}"
 
-        async def session_of(order: Mapping[str, object]) -> list[Mapping[str, object]] | str:
+        async def session_of(
+            order: Mapping[str, object], session_id: str
+        ) -> list[Mapping[str, object]] | str:
             named = named_ids(order, items, ("builds", "follows", "proof"))
             full = {blocks[i] for i in named if i in blocks}
             before = [
@@ -703,12 +708,14 @@ class _Passes:
                 deadline,
                 tokens,
                 (reads.tool(),),
+                session_id=session_id,
             )
 
-        results = await asyncio.gather(*(one(order) for order in orders))
+        ids = [str(uuid4()) for _ in orders]
+        results = await asyncio.gather(*map(one, orders, ids))
         questions: list[dict[str, object]] = []
         failed: list[dict[str, object]] = []
-        for order, given in zip(orders, results, strict=True):
+        for order, session_id, given in zip(orders, ids, results, strict=True):
             if isinstance(given, str):
                 failed.append({"work_order": order.get("id"), "reason": given})
                 continue
@@ -719,6 +726,7 @@ class _Passes:
                     "block": order["block_id"],  # the review raises its item on the work order
                     "work_order": order.get("id"),
                     "about": q.get("block"),
+                    "session": session_id,
                 }
                 for q in given
             ]
@@ -736,6 +744,7 @@ class _Passes:
         tokens: dict[str, object],
         tools: Sequence[EngineTool] = (),
         seconds: float | None = None,
+        session_id: str | None = None,
     ) -> list[Mapping[str, object]] | str:
         """A second session of a review run, `who` (rating-pass §3.6, readable-items §3.6): a
         `verb` session of `spec` with `tools`, whose first prompt is `first()` and whose output's
@@ -743,8 +752,8 @@ class _Passes:
         the second a repair; the tokens are added to `tokens`. Its time is the smaller of
         `seconds` (None: `_RATE_SECONDS`) and the time to `deadline` (loop time; None: no cap) less
         `_RATE_MARGIN`; with less than `_RATE_LEAST` left it does not run. Returns the list, or
-        the reason it failed: both turns failed, the time ended or the engine failed. It never
-        raises; the session is closed."""
+        the reason it failed: both turns failed, the time ended or the engine failed. A caller whose
+        results become items gives the `session_id`. It never raises; the session is closed."""
         seconds = _RATE_SECONDS if seconds is None else seconds
         if deadline is not None:
             left = deadline - asyncio.get_running_loop().time()
@@ -760,7 +769,7 @@ class _Passes:
             try:
                 async with cap:
                     session = await self._engine.open_session(
-                        session_id=str(uuid4()),
+                        session_id=session_id or str(uuid4()),
                         system_prompt=ste_system() + "\n\n" + spec.system,
                         output_schema=spec.schema,
                         tools=tuple(governed(tools, limits_for(self._settings.limits, verb), verb)),
@@ -906,6 +915,7 @@ class _Passes:
             repaired = True
             return [f"gap {n}: {m}" for n, ms in failures(given).items() for m in ms]
 
+        session_id = str(uuid4())
         try:
             title = (await self._service.document_view(run.document_id)).document.title
             ancestors = await self._service.ancestors(run.document_id)
@@ -932,6 +942,7 @@ class _Passes:
                 tokens,
                 (reads.tool(),),
                 seconds=_COMPLETE_SECONDS,
+                session_id=session_id,
             )
         except Exception as exc:  # the review goes on with its own items (§3.1)
             logger.exception("run %s: the completeness pass failed", run.id)
@@ -947,7 +958,7 @@ class _Passes:
         for g in kept:
             check_name = m.group(1) if (m := _COMPLETE_CHECK.match(str(g["note"]))) else "none"
             by_check[check_name] = by_check.get(check_name, 0) + 1
-        gaps = gap_items(kept)
+        gaps = [{**g, "session": session_id} for g in gap_items(kept)]
         return gaps, {**record, "gaps": len(gaps), "by_check": by_check, "state": "ok"}
 
     async def explain_pass_on(

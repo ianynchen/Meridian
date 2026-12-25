@@ -5,6 +5,7 @@ import logging
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from opentelemetry import trace
@@ -169,6 +170,14 @@ class DocumentReads:
             raise LookupError(f"no revision {revision_id}")
         return StoredContent.model_validate(row.content)
 
+    async def revisions(self, document_id: UUID) -> list[RevisionRow]:
+        """Every revision of the document, oldest first."""
+        return await self._store.revisions(document_id)
+
+    async def proposal(self, proposal_id: UUID) -> ProposalRow | None:
+        """The proposal, in any state, or None."""
+        return await self._store.get_proposal(proposal_id)
+
     async def component_children(self, tdd_id: UUID) -> list[DocumentRow]:
         """The TDD's low-level TDDs (its children without the integration plan), oldest
         first."""
@@ -258,29 +267,35 @@ class DocumentReads:
         assert row is not None  # a ratification names a revision
         return StoredContent.model_validate(row.content)
 
-    async def parent_ratification(self, doc: DocumentRow) -> RatificationRow | None:
-        """The parent's latest ratification, or None (no parent, or none ratified)."""
+    async def parent_ratification(
+        self, doc: DocumentRow, at: datetime | None = None
+    ) -> RatificationRow | None:
+        """The parent's latest ratification (at the time `at`), or None (no parent, or none
+        ratified)."""
         if doc.parent_id is None:
             return None
         ratified = await self._store.ratifications(doc.parent_id)
-        return ratified[-1] if ratified else None
+        return next((r for r in reversed(ratified) if at is None or r.ratified_at <= at), None)
 
     async def parent_of(self, doc: DocumentRow) -> StoredContent | None:
         """What the document reads of its parent: its latest ratified revision."""
         return await self.ratified_content(await self.parent_ratification(doc))
 
-    async def ancestors_of(self, doc: DocumentRow) -> dict[str, StoredContent]:
-        """What the document reads of its ancestors, by type id, parent first: the parent's
-        latest ratified revision, then each higher one as the ratification below pins it.
-        Stops at a document without a parent, or a pinned ratification that is missing."""
-        found: dict[str, StoredContent] = {}
-        ratification = await self.parent_ratification(doc)
+    async def ancestor_revisions(
+        self, doc: DocumentRow, at: datetime | None = None
+    ) -> list[tuple[DocumentRow, RevisionRow]]:
+        """What the document reads (with `at`: read at that time) of its ancestors, parent first:
+        the parent's latest ratified revision, then each higher one as the ratification below
+        pins it. Stops at a document without a parent, or a pinned ratification that is
+        missing."""
+        found: list[tuple[DocumentRow, RevisionRow]] = []
+        ratification = await self.parent_ratification(doc, at)
         while ratification is not None and doc.parent_id is not None:
             with _loading(doc.parent_id) as span:
                 doc = _loaded(span, await self.document(doc.parent_id))
-                if (content := await self.ratified_content(ratification)) is None:
-                    break
-                found[doc.doc_type] = content
+                row = await self._store.get_revision(ratification.revision_id)
+                assert row is not None  # a ratification names a revision
+                found.append((doc, row))
                 pinned = ratification.parent_ratification_id
                 ratification = None
                 if doc.parent_id is not None and pinned is not None:
@@ -293,6 +308,13 @@ class DocumentReads:
                         None,
                     )
         return found
+
+    async def ancestors_of(self, doc: DocumentRow) -> dict[str, StoredContent]:
+        """The contents of `ancestor_revisions`, by type id, parent first."""
+        return {
+            above.doc_type: StoredContent.model_validate(row.content)
+            for above, row in await self.ancestor_revisions(doc)
+        }
 
     async def ancestors(self, document_id: UUID) -> dict[str, StoredContent]:
         """The ratified ancestors the document is checked against, by type id, parent

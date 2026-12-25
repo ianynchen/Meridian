@@ -107,7 +107,7 @@ async def test_first_review_of_a_low_level_tdd_runs_the_builder_first(
     assert "<!-- mdid:" in builder.prompts[0]  # the document
     assert "# The items on the document" not in builder.prompts[0]  # no item threads
     assert done["builder"].usage["builder"]["questions"] == [
-        {"question": "Question 1?", "why": WHY, "block": block}
+        {"question": "Question 1?", "why": WHY, "block": block, "session": fake.sessions[0][0]}
     ]
     assert "The planner's questions" in reviewer.prompts[0]
     assert "Question 1?" in reviewer.prompts[0]

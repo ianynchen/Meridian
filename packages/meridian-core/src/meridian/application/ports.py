@@ -236,6 +236,7 @@ class NewThread:
     raised_on_revision: UUID | None = None
     anchor_meta: Json = None
     origin_document_id: UUID | None = None  # the descendant that raised it on this ancestor
+    session_id: str | None = None  # the agent session that wrote it; None: code or a person
 
 
 @dataclass(frozen=True)
@@ -258,6 +259,7 @@ class ThreadRow:
     reopened_reason: str | None  # the operator's reason that reopen challenged
     origin_document_id: UUID | None = None  # the descendant that raised it (design-evidence §2)
     explanation: Json | None = None  # the explain session's four parts (readable-items §3.5)
+    session_id: str | None = None  # the agent session that wrote it; None: code or a person
 
 
 @dataclass(frozen=True)
@@ -627,7 +629,7 @@ type SessionOutcome = Literal["answered", "failed", "stopped"]
 
 @dataclass(frozen=True)
 class AgentSessionRow:
-    """One opening of an agent session (migration 0054)."""
+    """One opening of an agent session (migrations 0054 and 0055)."""
 
     id: UUID
     session_id: str
@@ -647,6 +649,7 @@ class AgentSessionRow:
     started_at: datetime
     ended_at: datetime
     trace_id: str | None
+    declaration: int | None  # the version that it used; None: a row older than migration 0055
 
 
 class AgentSessionStore(Protocol):
@@ -656,6 +659,75 @@ class AgentSessionStore(Protocol):
 
     async def agent_sessions(self, run_id: UUID) -> list[AgentSessionRow]:
         """The sessions of a run, by `started_at`, then `id`."""
+        ...
+
+
+type AppraisalView = Literal["raised", "missed", "round", "not-asked", "later-text"]
+
+#: The values of `need`, `form` and `missed` of an `AppraisalRow`.
+APPRAISAL_NEEDS = ("decision", "correction", "nothing", "not-decided")
+APPRAISAL_FORMS = (
+    "good",
+    "wrong-document",
+    "question-for-a-correction",
+    "wrong-person",
+    "no-options",
+)
+APPRAISAL_MISSED = ("missed", "came-later", "nothing")
+
+
+@dataclass(frozen=True)
+class AppraisalRow:
+    """One result of the appraiser (migration 0055)."""
+
+    id: UUID
+    document_id: UUID  # the document whose review or draft is judged
+    view: AppraisalView
+    run_id: UUID | None  # the review run of the round; None: not in a review
+    thread_id: UUID | None  # "raised" and "missed" only
+    session_id: str  # the appraiser's session: agent_session has its prompts and model
+    topic: str
+    reason: str
+    quote: str  # "" when no document says anything
+    need: str | None  # one of `APPRAISAL_NEEDS`
+    document: str | None  # the document type where it belongs
+    form: str | None  # one of `APPRAISAL_FORMS`
+    missed: str | None  # "missed" view: one of `APPRAISAL_MISSED`
+    threads: tuple[UUID, ...]  # "not-asked": the items that touch a part of it
+    sure: bool
+    created_at: datetime
+    corrected: dict[str, str] | None = None  # the owner's need, document and form, or missed
+    corrected_by: str | None = None
+    corrected_at: datetime | None = None
+
+
+class AppraisalStore(AgentSessionStore, Protocol):
+    """The results of the appraiser. A write is one transaction."""
+
+    async def add_appraisals(self, rows: Sequence[AppraisalRow]) -> None:
+        """Write one group of rows. A `round` row says that a review run was judged as a
+        whole. When the run has one already, the group's round, not-asked and later-text rows
+        are left out. A thread that already has a row of the same view is left out."""
+        ...
+
+    async def appraisals(self, document_ids: Sequence[UUID]) -> list[AppraisalRow]:
+        """The rows of the documents, by `created_at`, then `id`."""
+        ...
+
+    async def appraisal(self, appraisal_id: UUID) -> AppraisalRow | None: ...
+
+    async def correct_appraisal(
+        self, appraisal_id: UUID, corrected: dict[str, str], actor: str
+    ) -> AppraisalRow:
+        """Put the owner's correction beside the agent's answers. `LookupError`: unknown id."""
+        ...
+
+    async def ratified_documents(self) -> list[UUID]:
+        """The documents in the state `ratified`."""
+        ...
+
+    async def sessions_by_id(self, session_ids: Sequence[str]) -> dict[str, AgentSessionRow]:
+        """The latest row of each session id; an unknown id has no entry."""
         ...
 
 
@@ -1091,6 +1163,8 @@ class DocumentStore(Protocol):
 
     async def live_proposal(self, document_id: UUID) -> ProposalRow | None: ...
 
+    async def get_proposal(self, proposal_id: UUID) -> ProposalRow | None: ...
+
     async def save_revision(
         self,
         revision: NewRevision,
@@ -1192,6 +1266,14 @@ class DocumentStore(Protocol):
         ...
 
     async def get_thread(self, thread_id: UUID) -> ThreadRow | None: ...
+
+    async def threads_by_id(self, thread_ids: Sequence[UUID]) -> dict[UUID, ThreadRow]:
+        """The threads of these ids; an unknown id has no entry."""
+        ...
+
+    async def first_messages(self, thread_ids: Sequence[UUID]) -> dict[UUID, ThreadMessageRow]:
+        """The first message of each thread, by thread id: the note of an item."""
+        ...
 
     async def thread_messages(self, document_id: UUID) -> list[ThreadMessageRow]:
         """Every message of every thread of the document, oldest first."""
@@ -1314,6 +1396,10 @@ class DocumentStore(Protocol):
 
     async def runs_for(self, document_id: UUID) -> list[RunRow]:
         """Every run of the document, newest first."""
+        ...
+
+    async def runs_of(self, document_ids: Sequence[UUID]) -> list[RunRow]:
+        """Every run of the documents, oldest first."""
         ...
 
     async def running_runs(self) -> list[RunRow]:

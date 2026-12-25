@@ -90,7 +90,7 @@ ClaudeBackend.run = answer
 
 async def work(*_args, make_engine, **_options):
     settings = EngineSettings(Path("scratch"), {"default": AgentProfile("claude", "m")})
-    engine = RecordedEngine(make_engine(settings), settings, Store())
+    engine = RecordedEngine(make_engine(settings), settings, Store(), 56)
     async with run_scope(Documents(), "document", run_id, tdd, "run: draft", step="draft") as run:
         logging.getLogger("meridian.x").info("in the run")
         with session_prompts():

@@ -304,6 +304,7 @@ def item_threads(
             class_=item.class_,
             raised_on_proposal=proposal.id if proposal is not None else None,
             raised_on_revision=(revision.id if proposal is None and revision is not None else None),
+            session_id=item.session,
         )
         message = NewThreadMessage(
             id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()

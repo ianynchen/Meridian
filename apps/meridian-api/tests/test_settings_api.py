@@ -25,6 +25,7 @@ SWITCHES = SwitchesBody(
     explain_pass=False,
     completeness_pass=True,
     owner_brief_pass=False,
+    appraisal=True,
     delete_transcripts=False,
 )
 OUT = SettingsOut(

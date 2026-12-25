@@ -759,6 +759,63 @@
         "title": "ComponentsOut",
         "type": "object"
       },
+      "CorrectionIn": {
+        "additionalProperties": false,
+        "description": "`{\"right\": true}` says that the agent's answers are correct. Else a `raised` result takes\n`need` (decision, correction, nothing, not-decided), `document` (a document type) and `form`\n(good, wrong-document, question-for-a-correction, wrong-person, no-options), all three; a\n`missed` one takes `missed` (missed, came-later, nothing); a `not-asked` or `later-text` one\ntakes only `need`: nothing.",
+        "properties": {
+          "document": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "missed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "right": {
+            "default": false,
+            "title": "Right",
+            "type": "boolean"
+          }
+        },
+        "title": "CorrectionIn",
+        "type": "object"
+      },
       "CoverageOut": {
         "properties": {
           "claimed_by": {
@@ -4325,6 +4382,383 @@
         "title": "ProposedForOut",
         "type": "object"
       },
+      "QualityAgreementOut": {
+        "description": "`corrections` counts the `raised` and `missed` results that the owner answered, \"right\"\nincluded; `same` counts those where the owner's answer is the agent's. The form is left out when\nboth say that nothing is needed.",
+        "properties": {
+          "corrections": {
+            "title": "Corrections",
+            "type": "integer"
+          },
+          "same": {
+            "title": "Same",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "corrections",
+          "same"
+        ],
+        "title": "QualityAgreementOut",
+        "type": "object"
+      },
+      "QualityFormOut": {
+        "description": "`count` is the number of items with this fault, of the items where something is needed.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "form": {
+            "title": "Form",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "count"
+        ],
+        "title": "QualityFormOut",
+        "type": "object"
+      },
+      "QualityPromptOut": {
+        "description": "The items of the sessions with this verb, system prompt, declaration and model. An item whose\nsession is not in the history is in no prompt. `useful_percent` is `useful` of `items`; it is\nnull when there are fewer than 20 items. `prompt`, `version` and `hash` are null when the\nsession recorded no prompt.",
+        "properties": {
+          "bad_question": {
+            "title": "Bad Question",
+            "type": "integer"
+          },
+          "declaration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declaration"
+          },
+          "hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hash"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "not_decided": {
+            "title": "Not Decided",
+            "type": "integer"
+          },
+          "nothing": {
+            "title": "Nothing",
+            "type": "integer"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "useful": {
+            "title": "Useful",
+            "type": "integer"
+          },
+          "useful_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Useful Percent"
+          },
+          "verb": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verb"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "wrong_document": {
+            "title": "Wrong Document",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "useful",
+          "wrong_document",
+          "bad_question",
+          "nothing",
+          "not_decided",
+          "verb",
+          "prompt",
+          "version",
+          "hash",
+          "declaration",
+          "model",
+          "useful_percent"
+        ],
+        "title": "QualityPromptOut",
+        "type": "object"
+      },
+      "QualityResultOut": {
+        "description": "One result. `need`, `document`, `form` and `missed` are the agent's answers; `corrected` has\nthe owner's, which count in their place. `document` is the type where the item belongs.\n\n`document_id` and `title` are of the document whose review or draft is judged; the item itself\nis on `thread_document_id`, which can be a parent. `thread_id`, `thread_document_id` and `note`\n(the text of the item) are null for `not-asked` and `later-text`. For `not-asked`, `topic` is\nthe question and `threads` are the items that touch a part of it.",
+        "properties": {
+          "corrected": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected"
+          },
+          "document": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "missed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
+          },
+          "need": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Need"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sure": {
+            "title": "Sure",
+            "type": "boolean"
+          },
+          "thread_document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Document Id"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
+          "threads": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Threads",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "raised",
+              "missed",
+              "not-asked",
+              "later-text"
+            ],
+            "title": "View",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "view",
+          "document_id",
+          "title",
+          "thread_id",
+          "thread_document_id",
+          "note",
+          "topic",
+          "reason",
+          "quote",
+          "need",
+          "document",
+          "form",
+          "missed",
+          "threads",
+          "sure",
+          "corrected"
+        ],
+        "title": "QualityResultOut",
+        "type": "object"
+      },
+      "QualityRowOut": {
+        "description": "`Drafting` has the items that no review raised. `Review N` adds up the N-th succeeded review\nof each document. A number with no result has no row. `missed` counts the problems that somebody\nelse found and that this review could have seen; it is null for `Drafting`.",
+        "properties": {
+          "bad_question": {
+            "title": "Bad Question",
+            "type": "integer"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "missed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "not_decided": {
+            "title": "Not Decided",
+            "type": "integer"
+          },
+          "nothing": {
+            "title": "Nothing",
+            "type": "integer"
+          },
+          "useful": {
+            "title": "Useful",
+            "type": "integer"
+          },
+          "wrong_document": {
+            "title": "Wrong Document",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "useful",
+          "wrong_document",
+          "bad_question",
+          "nothing",
+          "not_decided",
+          "name",
+          "missed"
+        ],
+        "title": "QualityRowOut",
+        "type": "object"
+      },
       "QueueEntryOut": {
         "properties": {
           "component": {
@@ -5423,6 +5857,75 @@
         "title": "ReviewIn",
         "type": "object"
       },
+      "ReviewQualityOut": {
+        "description": "What the appraiser said about the reviews of one document type. Each list of results is\nnewest first, and `prompts` begins with the prompt of the newest item. `results` has the views\n`raised` and `missed`, also those that no row counts. A `not_asked` or `later_text` result that\nthe owner corrected to `nothing` is not listed. `most_frequent` is the most frequent form that\nis not `good`, of the items where something is needed. `verified` is false until the\ncheck of the appraiser passes.",
+        "properties": {
+          "agreement": {
+            "$ref": "#/components/schemas/QualityAgreementOut"
+          },
+          "later_text": {
+            "items": {
+              "$ref": "#/components/schemas/QualityResultOut"
+            },
+            "title": "Later Text",
+            "type": "array"
+          },
+          "most_frequent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityFormOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "not_asked": {
+            "items": {
+              "$ref": "#/components/schemas/QualityResultOut"
+            },
+            "title": "Not Asked",
+            "type": "array"
+          },
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/QualityPromptOut"
+            },
+            "title": "Prompts",
+            "type": "array"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/QualityResultOut"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/QualityRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rows",
+          "prompts",
+          "most_frequent",
+          "not_asked",
+          "later_text",
+          "results",
+          "agreement",
+          "verified"
+        ],
+        "title": "ReviewQualityOut",
+        "type": "object"
+      },
       "ReviseIn": {
         "properties": {
           "note": {
@@ -6295,6 +6798,10 @@
       },
       "SwitchesBody": {
         "properties": {
+          "appraisal": {
+            "title": "Appraisal",
+            "type": "boolean"
+          },
           "completeness_pass": {
             "title": "Completeness Pass",
             "type": "boolean"
@@ -6341,6 +6848,7 @@
           "explain_pass",
           "completeness_pass",
           "owner_brief_pass",
+          "appraisal",
           "delete_transcripts"
         ],
         "title": "SwitchesBody",
@@ -7860,7 +8368,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.14.0"
+    "version": "0.15.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -14987,6 +15495,134 @@
         "summary": "One scanned document: its Markdown, commit and Sextant version",
         "tags": [
           "systems"
+        ]
+      }
+    },
+    "/review-quality": {
+      "get": {
+        "operationId": "report_review_quality_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "doc_type",
+            "required": true,
+            "schema": {
+              "title": "Doc Type",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewQualityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "What the reviews of one document type were worth",
+        "tags": [
+          "review quality"
+        ]
+      }
+    },
+    "/review-quality/{appraisal_id}/correction": {
+      "put": {
+        "operationId": "correct_review_quality__appraisal_id__correction_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appraisal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Appraisal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Put the owner's answer in place of the agent's",
+        "tags": [
+          "review quality"
         ]
       }
     },

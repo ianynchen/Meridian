@@ -5,6 +5,7 @@ import dataclasses
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
@@ -13,10 +14,14 @@ from conftest import PORTAL, FakeEngine, good, nothing
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.api.openapi_dump import dump
-from meridian.application.assistants.engine import EngineTurn
-from meridian.application.identity import operator
+from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.engine import AgentProfile, EngineSettings, EngineTurn
+from meridian.application.assistants.recorded_engine import RecordedEngine
+from meridian.application.assistants.runner import DraftRunner
+from meridian.application.identity import agent, operator
 from meridian.application.placement.step import PlacementState
 from meridian.application.ports import EvidenceCheck, ProposalPending
+from meridian.domain.docmodel import ReviewItem
 
 NEW = {
     "title": "Order Tracker",
@@ -290,6 +295,8 @@ def test_the_paths(deps: AppDeps) -> None:
         "/repos/{repo_id}",
         "/repos/{repo_id}/check",
         "/repos/{repo_id}/documents/{doc_id}",
+        "/review-quality",
+        "/review-quality/{appraisal_id}/correction",
         "/domains",
         "/domains/proposals/{proposal_id}/approve",
         "/domains/proposals/{proposal_id}/use-existing",
@@ -316,6 +323,89 @@ def test_the_paths(deps: AppDeps) -> None:
         "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/send-back",
         "/documents/{document_id}/development/work/{work_order}/decisions/{finding_id}/defer",
     }
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_ratify_starts_an_appraisal(
+    client: httpx.AsyncClient,
+    engine: FakeEngine,
+    deps: AppDeps,
+    meridian_store: MeridianStore,
+    fails: bool,
+) -> None:
+    """The answer does not wait for it, and is the same when it, or the decisions run, fails."""
+    from test_slice2 import ready, turn  # it imports this module
+
+    doc_id = await ready(client, engine, deps)
+    nothing_new = {"new_items": [], "replies": [], "answered": [], "judgements": []}
+    engine.script = [turn(nothing_new)]
+    assert (await client.post(f"/documents/{doc_id}/review")).status_code == 202
+    await settle(deps)
+    [item] = await deps.service.raise_items(
+        UUID(doc_id),
+        [ReviewItem.model_validate({
+            "kind": "question", "rating": "advisory", "section": "goals", "note": "Who?",
+            "session": "s-draft",
+        })],
+        agent(),
+    )  # fmt: skip
+    judged = {"n": 1, "topic": "T.", "reason": "R.", "quote": "", "need": "decision",
+              "document": "prd", "form": "good", "sure": True}  # fmt: skip
+    engine.gate = asyncio.Event()
+    engine.verbs.clear()
+    engine.script = (
+        [nothing(), nothing()]
+        if fails
+        else [turn({"items": [judged], "not_asked": [], "later_text": []})]
+    )
+
+    class Inner:  # the fake does not take the two values of a coding run
+        async def open_session(self, *, workspace: None, profile: None, **given: Any) -> Any:
+            return await engine.open_session(**given)
+
+    sessions = RecordedEngine(
+        Inner(),  # type: ignore[arg-type]
+        EngineSettings(Path("scratch"), {"default": AgentProfile("claude", "m")}),
+        meridian_store,
+        deps.declaration.version,
+    )
+    runner = DraftRunner(deps.service, deps.declaration, sessions, appraisals=meridian_store)
+
+    async def no_decisions(_: UUID) -> None:
+        raise RuntimeError("the decisions run did not start")
+
+    runner.start_decisions = no_decisions  # type: ignore[method-assign]
+
+    async def close() -> None: ...
+
+    deps.coordinator.swap(runner, close)
+
+    done = await client.post(f"/documents/{doc_id}/ratify", json={"revision_seq": 1})
+    assert done.status_code == 200, done.text
+    assert done.json().keys() == {"ratification_id", "decisions_run_id"}
+    assert await meridian_store.appraisals([UUID(doc_id)]) == []  # it works, held at the gate
+    engine.gate.set()
+    await settle(deps)
+    assert engine.verbs == ["appraise"]
+    rows = await meridian_store.appraisals([UUID(doc_id)])
+    assert [r.thread_id for r in rows] == ([] if fails else [item.id])
+    if not fails:
+        session = (await meridian_store.sessions_by_id([rows[0].session_id]))[rows[0].session_id]
+        assert (session.verb, session.run_id) == ("appraise", None)
+
+
+async def test_a_refused_ratify_starts_no_appraisal(
+    client: httpx.AsyncClient, deps: AppDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[UUID] = []
+    monkeypatch.setattr(deps.coordinator, "appraise", started.append)
+    doc = await deps.service.create_document(
+        doc_type="prd", title="Acme", prefix="ACME", brief_problem="p", brief_proposal="q",
+        actor=operator(),
+    )  # fmt: skip
+    refused = await client.post(f"/documents/{doc.id}/ratify", json={"revision_seq": 1})
+    assert refused.status_code == 409, refused.text
+    assert started == []
 
 
 def test_the_openapi_file_is_fresh(deps: AppDeps) -> None:

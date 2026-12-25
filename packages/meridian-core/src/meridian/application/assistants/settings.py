@@ -29,5 +29,7 @@ class RunnerSettings:
     explain_pass: bool = False
     completeness_pass: bool = False
     owner_brief_pass: bool = False
+    #: After a round, an agent says what each item was worth (MERIDIAN-256).
+    appraisal: bool = True
     #: The research step's mode: `ask`, `rule` or `assisted` (research-skip spec).
     research_skip: str = "ask"

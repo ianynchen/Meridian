@@ -69,6 +69,7 @@ from meridian.application.identity import operator
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import AgentSessionStore
+from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
 from meridian.application.tickets.service import TicketService
@@ -104,10 +105,14 @@ MakeEngine = Callable[[EngineSettings], ClosableEngine]
 
 
 def _engine(
-    config: MeridianConfig, make_engine: MakeEngine, store: AgentSessionStore
+    config: MeridianConfig,
+    make_engine: MakeEngine,
+    store: AgentSessionStore,
+    declaration: Declaration,
 ) -> ClosableEngine:
-    """One engine from the settings of `config`, which writes the session history to `store`;
-    the runner and development each have one, with the same limits."""
+    """One engine from the settings of `config`, which writes the session history, with the
+    version of `declaration`, to `store`; the runner and development each have one, with the
+    same limits."""
     config.scratch_dir.mkdir(parents=True, exist_ok=True)
     settings = EngineSettings(
         scratch_dir=config.scratch_dir,
@@ -116,7 +121,7 @@ def _engine(
         delete_transcripts=config.delete_transcripts,
         limits=config.limits,
     )
-    return RecordedEngine(make_engine(settings), settings, store)
+    return RecordedEngine(make_engine(settings), settings, store, declaration.version)
 
 
 def build_runner(
@@ -124,7 +129,7 @@ def build_runner(
     service: AuthoringService,
     declaration: Declaration,
     sweep: DecisionSweep,
-    store: AgentSessionStore,
+    store: MeridianStore,
     make_engine: MakeEngine = TradewindEngine,
     systems: SystemsService | None = None,
     scopes: DocumentScopes | None = None,
@@ -135,7 +140,7 @@ def build_runner(
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
     runs on a TDD get the Systems list of `systems`."""
-    engine = _engine(config, make_engine, store)
+    engine = _engine(config, make_engine, store, declaration)
     if systems is not None:
         systems.set_proposer(CheckProposer(engine))
     if pin_pass is not None:
@@ -153,6 +158,7 @@ def build_runner(
             explain_pass=config.explain_pass,
             completeness_pass=config.completeness_pass,
             owner_brief_pass=config.owner_brief_pass,
+            appraisal=config.appraisal,
             research_skip=config.research_skip,
             source_refs=config.source_refs,
             prompt_chars=config.prompt_chars,
@@ -163,6 +169,7 @@ def build_runner(
         scopes=scopes,
         awaiting=awaiting,
         decisions=decisions,
+        appraisals=store,
     )
     return runner, engine.aclose
 
@@ -250,6 +257,7 @@ async def prepare(
     stack.push_async_callback(coordinator.aclose)
 
     async def wait_for_runs() -> None:
+        await coordinator.stop_appraisals()  # a later one takes their items
         try:
             await asyncio.wait_for(coordinator.wait_idle(), SHUTDOWN_WAIT_SECONDS)
         except TimeoutError:
@@ -316,6 +324,7 @@ async def prepare(
         pin_pass=pin_pass,
         deferrals=deferrals,
         portal_telemetry=portal,
+        review_quality=ReviewQuality(store, store),
     )
 
 
@@ -336,7 +345,7 @@ def _development(
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
     Only `serve` starts the service."""
-    current = _engine(config, make_engine, store)
+    current = _engine(config, make_engine, store, declaration)
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
     client = httpx.AsyncClient(timeout=30)  # the pull requests of every repo host
@@ -360,7 +369,7 @@ def _development(
 
     def use(new: MeridianConfig) -> None:
         nonlocal current
-        old, current = current, _engine(new, make_engine, store)
+        old, current = current, _engine(new, make_engine, store, declaration)
         open_engines.append(current)
         development.use_engine(current, new.development, new.limits)
         task = asyncio.create_task(retire(old))
@@ -474,6 +483,7 @@ async def _serve(
             await deps.placement.start()  # each ratified TDD in state A gets a try
         if deps.development is not None:
             await deps.development.start()  # only serve starts the runs
+        deps.coordinator.appraise_left()  # what a failure after a Ratify left
 
         def stop() -> None:
             stopper.should_exit = True

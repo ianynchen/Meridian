@@ -2926,6 +2926,7 @@ class AuthoringService(DocumentReads, RunRecords):
                 severity=stored_severity(item.rating),
                 class_=item.class_,
                 raised_on_proposal=proposal_id,
+                session_id=item.session,
             )
             message = NewThreadMessage(
                 id=uuid4(), thread_id=thread.id, body=item.note, author=author.as_str()

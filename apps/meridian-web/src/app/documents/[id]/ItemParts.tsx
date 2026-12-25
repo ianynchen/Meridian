@@ -268,7 +268,11 @@ export function ReplyAccept({ item, api, act, busy, answerWhy }: Actions) {
 /** The text of an item, in its parts (owner, 2026-12-01): the question, then the proposed
  * call and where the answer is kept, when the executor pass wrote them. The calls of a
  * plan's list are not repeated here: its check boxes show them. */
-export function ItemText({ item }: { item: Item }) {
+export function ItemText({
+  item,
+}: {
+  item: Pick<Item, "text" | "item_class" | "state">;
+}) {
   const { question, call, home } = questionParts(item.text);
   // Only while the list is open, and only the lines that became check boxes: a closed
   // list has no check boxes, so its text is the record of its calls.
