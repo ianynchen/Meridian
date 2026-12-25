@@ -112,10 +112,10 @@ def op_anchor(item: ReviewItem) -> ReviewItem:
 
 def item_anchor(content: StoredContent, item: ReviewItem) -> str:
     """The block id a review item's `(section, item)` anchor names (spec §5)."""
-    if item.section not in content.section_headers:
-        raise ValueError(f"review item names unknown section {item.section!r}")
     if item.item is None:
-        return content.section_headers[item.section]
+        # A revision saved before the declaration had the section holds no header for it: the
+        # item is on the whole document. The callers' checks refuse an undeclared section.
+        return content.section_headers.get(item.section, content.document_header)
     structured = content.structured.get(item.section, ())
     for position, entry in enumerate(structured, 1):
         if item.item in (entry.get("id"), f"#{position}"):
