@@ -1039,16 +1039,22 @@ def appraise_missed_system() -> str:
 
 
 def appraise_prompt(
-    chain: str, criteria: str, parents: str | None, doc_type: str, document: str, items: str,
-    *, no_review: bool,
+    chain: str, criteria: str, parents: str | None, doc_type: str, document: str, earlier: str,
+    items: str, *, no_review: bool, narrow: bool,
 ) -> str:  # fmt: skip
     """The first prompt of an appraise session: the document types (`chain`), the criteria of
-    `doc_type`, the parents (`None`: `no-parent.md`), the document and the items (JSON).
-    `no_review`: the items are of a draft, so there is no review to judge as a whole."""
-    whole = " The items are not from a review: give empty lists in `not_asked` and `later_text`."
+    `doc_type`, the parents (`None`: `no-parent.md`), the document, and the earlier items and the
+    items (JSON). `no_review`: the items are of a draft, so there is no review to judge as a whole;
+    `narrow`: the review read only the changed blocks, so it is not judged as a whole."""
+    why = (
+        "The items are not from a review" if no_review
+        else "The review read only the changed blocks" if narrow
+        else ""
+    )  # fmt: skip
+    whole = f" {why}: give empty lists in `not_asked` and `later_text`." if why else ""
     return Template(_text("appraise.md")).substitute(
         chain=chain, criteria=criteria, parents=_parent(parents), doc_type=doc_type,
-        document=document, items=items, whole=whole if no_review else "",
+        document=document, earlier=earlier, items=items, whole=whole,
     )  # fmt: skip
 
 

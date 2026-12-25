@@ -77,17 +77,34 @@ def _shown(n: int, item: RaisedItem) -> dict[str, object]:
     }
 
 
+def _shown_earlier(old: RaisedItem, items: Sequence[RaisedItem]) -> dict[str, object]:
+    """An earlier item as data for the prompt. `before`: the first of `items` that came after it."""
+    at = old.thread.created_at
+    return {
+        "before": next((n for n, i in enumerate(items, 1) if i.thread.created_at > at), None),
+        "class": old.thread.class_,
+        "block": old.thread.block_id,
+        "note": without_markers(old.messages[0].body),
+        "state": old.thread.state,
+        "state_reason": old.thread.state_reason,
+    }
+
+
 def _first_prompt(
     declaration: Declaration, group: Group, budget: int | None
-) -> tuple[str, list[str]]:
-    """The first prompt, and the parents in it. Over `budget` the parents go, the top one first."""
+) -> tuple[str, list[str], Sequence[RaisedItem]]:
+    """The first prompt, with the parents and the earlier items in it. Over `budget` the earlier
+    items go, the oldest first, then the parents, the top one first."""
     items = _json([_shown(n, item) for n, item in enumerate(group.items, 1)])
 
-    def prompt(parents: Sequence[str]) -> str:
+    def prompt(parents: Sequence[str], earlier: Sequence[RaisedItem]) -> str:
+        cut = len(group.earlier) - len(earlier)
+        note = f"Left out: the {cut} oldest, because the prompt was too long.\n\n" if cut else ""
         return appraise_prompt(
             _chain(declaration), review_criteria_part(declaration, group.doc_type),
-            "\n\n".join(parents) or None, group.doc_type, group.text, items,
-            no_review=group.view == "raised" and group.run_id is None,
+            "\n\n".join(parents) or None, group.doc_type, group.text,
+            note + _json([_shown_earlier(i, group.items) for i in earlier]), items,
+            no_review=group.view == "raised" and group.run_id is None, narrow=not group.full,
         )  # fmt: skip
 
     heads = [f"# The parent document: {doc_type}\n\n" for doc_type, _ in group.parents]
@@ -95,8 +112,11 @@ def _first_prompt(
         (head + text, head + "Left out: the prompt was too long.")
         for head, (_, text) in zip(heads, group.parents, strict=True)
     ]
-    [*parents, _], _ = fit([*parts, (prompt([]), None)], budget)
-    return prompt(parents), parents
+    olds = [(_json([_shown_earlier(i, group.items)]), "") for i in group.earlier]
+    texts, _ = fit([*olds, *parts, (prompt([], ()), None)], budget)
+    kept = group.earlier[texts[: len(olds)].count("") :]
+    parents = texts[len(olds) : -1]
+    return prompt(parents, kept), parents, kept
 
 
 # -- the answer and its checks -----------------------------------------------
@@ -146,13 +166,17 @@ def _schema(declaration: Declaration, view: str) -> dict[str, Any]:
     )
 
 
-def _quotable(group: Group, parents: Sequence[str], rules: Normalization) -> list[str]:
+def _quotable(
+    group: Group, parents: Sequence[str], earlier: Sequence[RaisedItem], rules: Normalization
+) -> list[str]:
     """The texts that the agent got, paragraph by paragraph: normalized, and as they are (the
     normalizer refuses a long one, and can pair the marks of two fields of one item)."""
     texts = [p for text in (group.text, *parents) for p in text.split("\n\n")]
     for item in group.items:
         texts += [str(without_markers(m.body)) for m in item.messages]
         texts.append(item.thread.state_reason or "")
+    for item in earlier:
+        texts += [str(without_markers(item.messages[0].body)), item.thread.state_reason or ""]
     return [form for t in texts for form in (folded(t, rules), " ".join(t.split()))]
 
 
@@ -171,8 +195,8 @@ def _problems(
         problems += [f"item {n} has no answer" for n in numbers if not count[n]]
         problems += [f"item {n} has {c} answers" for n, c in count.items() if c > 1]
         named = [*count]
-        # the lists of the round are not saved for a group with no review
-        for part in schema["properties"] if group.run_id is not None else ("items",):
+        # the lists of the round are not saved for a narrow review or for no review
+        for part in schema["properties"] if group.as_a_whole else ("items",):
             fields = schema["properties"][part]["items"]["properties"]
             for n, entry in enumerate(answer[part], 1):
                 where = f"item {entry['n']}" if part == "items" else f"{part} {n}"
@@ -196,8 +220,8 @@ def _problems(
 
 
 def _rows(group: Group, session_id: str, answer: _Answer) -> list[AppraisalRow]:
-    """The results of one group: a row for each item; of a review also one for the round, and one
-    for each entry of the two lists."""
+    """The results of one group: a row for each item; of a review also one for the round, and of a
+    full one also one for each entry of the two lists."""
     now = datetime.now(UTC)
     rows: list[AppraisalRow] = []
 
@@ -219,6 +243,7 @@ def _rows(group: Group, session_id: str, answer: _Answer) -> list[AppraisalRow]:
         add(group.view, e["topic"], e["reason"], e["quote"], thread_id=thread_id, **answers)
     if group.view == "raised" and group.run_id is not None:
         add("round")
+    if group.as_a_whole:
         for e in answer["not_asked"]:
             threads = tuple(group.items[n - 1].thread.id for n in e["items"])
             add("not-asked", e["question"], e["why"], e["quote"], threads=threads)
@@ -284,9 +309,11 @@ class Appraiser:
         """At most two turns, the second a repair."""
         system = appraise_missed_system() if group.view == "missed" else appraise_system()
         schema = _schema(self._declaration, group.view)
-        first, parents = _first_prompt(self._declaration, group, self._settings.prompt_chars)
+        first, parents, earlier = _first_prompt(
+            self._declaration, group, self._settings.prompt_chars
+        )
         rules = self._declaration.normalization
-        texts = _quotable(group, parents, rules)
+        texts = _quotable(group, parents, earlier, rules)
         seconds = limits_for(self._settings.limits, VERB).time_cap_seconds
         cap = asyncio.timeout(seconds)
         session: AgentSession | None = None

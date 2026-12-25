@@ -40,17 +40,21 @@ const PAGE = 50;
 export function Report({
   docType,
   filter,
+  busy,
   onFilter,
+  onBusy: setBusy,
 }: {
   docType: string;
   filter: string;
+  /** An answer is being saved. The page holds it: another type would hide a refusal. */
+  busy: boolean;
   onFilter: (filter: string) => void;
+  onBusy: (busy: boolean) => void;
 }) {
   const [data, setData] = useState<Quality | null>(null);
   const [readError, setReadError] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const [box, setBox] = useState<Box | null>(null);
-  const [busy, setBusy] = useState(false);
   // a refusal shows where the act was: at its row, or in the open form
   const [failed, setFailed] = useState(NO_FAILURE);
   const opener = useRef<HTMLElement | null>(null);
@@ -142,6 +146,7 @@ export function Report({
                   title="Remove it?"
                   act="Remove"
                   busy={busy}
+                  holdsFocus
                   error={error}
                   onAct={() => save(list, r, { need: "nothing" })}
                   onCancel={() => close(list)}

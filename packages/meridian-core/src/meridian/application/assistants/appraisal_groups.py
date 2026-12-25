@@ -50,6 +50,36 @@ class Group:
     text: str  # markdown, as the agent of that time saw it
     parents: tuple[tuple[str, str], ...]  # (type, markdown), the top document first
     items: tuple[RaisedItem, ...]
+    #: What was raised on the document before them, the oldest first, with the state of today.
+    earlier: tuple[RaisedItem, ...] = ()
+    full: bool = True  # False: a narrow review, which read only the changed blocks
+
+    @property
+    def as_a_whole(self) -> bool:
+        """Whether the session also says what the review as a whole did not ask."""
+        return self.view == "raised" and self.run_id is not None and self.full
+
+
+def judged_items(
+    threads: Sequence[ThreadRow], messages: Sequence[ThreadMessageRow], doc_type: str
+) -> list[RaisedItem]:
+    """The items that can be judged: no confirmation and no list of own calls."""
+    said: dict[UUID, list[ThreadMessageRow]] = {}
+    for message in messages:
+        said.setdefault(message.thread_id, []).append(message)
+    return [
+        RaisedItem(t, tuple(said[t.id]), doc_type)
+        for t in threads
+        if t.kind != "confirmation" and t.class_ != CALLS_CLASS
+    ]
+
+
+def raised_before(items: Sequence[RaisedItem], at: datetime) -> tuple[RaisedItem, ...]:
+    return tuple(i for i in items if i.thread.created_at < at)
+
+
+def is_full(run: RunRow) -> bool:
+    return (run.usage or {}).get("review_scope") == "full"
 
 
 def _during(run: RunRow, item: RaisedItem) -> bool:
@@ -85,6 +115,7 @@ class Selection:
         self._declaration = declaration
         self._doc = document
         self._revisions: list[RevisionRow] = []
+        self._own: list[RaisedItem] = []  # what is on the document, the oldest first
 
     async def groups(self) -> list[Group]:
         """The rounds, then the items of other steps, then the problems found by others."""
@@ -95,7 +126,7 @@ class Selection:
         rows = await self._store.appraisals([self._doc.id])
         rounds = {r.run_id for r in rows if r.view == "round"}
         done = {(r.view, r.thread_id) for r in rows}
-        own = await self._items(self._doc)
+        own = self._own = await self._items(self._doc)
         raised = [i for i in own if i.thread.session_id and not self._from_later(i)]
         above = self._doc
         while above.parent_id is not None:
@@ -124,16 +155,8 @@ class Selection:
         ]
 
     async def _items(self, doc: DocumentRow) -> list[RaisedItem]:
-        """The items on `doc` that can be judged: no confirmation and no list of own calls."""
         threads = await self._service.threads(doc.id)  # first: each one then has its message
-        messages: dict[UUID, list[ThreadMessageRow]] = {}
-        for message in await self._service.thread_messages(doc.id):
-            messages.setdefault(message.thread_id, []).append(message)
-        return [
-            RaisedItem(t, tuple(messages[t.id]), doc.doc_type)
-            for t in threads
-            if t.kind != "confirmation" and t.class_ != CALLS_CLASS
-        ]
+        return judged_items(threads, await self._service.thread_messages(doc.id), doc.doc_type)
 
     def _from_later(self, item: RaisedItem) -> bool:
         return item.thread.origin_document_id not in (None, self._doc.id)
@@ -166,9 +189,16 @@ class Selection:
         text: str,
         parents: _Parents,
         items: Sequence[RaisedItem],
+        before: datetime,
+        full: bool = True,
     ) -> Group:
+        """`before`: the items on the document up to that time are the earlier ones."""
         texts = tuple((doc.doc_type, self._saved(doc.title, row)) for doc, row in parents)
-        return Group(self._doc.id, self._doc.doc_type, view, run_id, text, texts, tuple(items))
+        judged = {i.thread.id for i in items}
+        earlier = raised_before([i for i in self._own if i.thread.id not in judged], before)
+        return Group(
+            self._doc.id, self._doc.doc_type, view, run_id, text, texts, tuple(items), earlier, full
+        )  # fmt: skip
 
     @staticmethod
     def _saved(title: str, row: RevisionRow) -> str:
@@ -177,10 +207,13 @@ class Selection:
     async def _of_review(
         self, run: RunRow, view: Literal["raised", "missed"], items: Sequence[RaisedItem]
     ) -> Group:
-        """`items` against the texts that the review `run` read."""
+        """`items` against the texts that the review `run` read. The earlier items of a round are
+        from before the review; those of missed items go up to the last of them."""
         base = next(r for r in self._revisions if r.id == run.base_revision_id)
         text = self._saved(self._doc.title, base)
-        return self._group(view, run.id, text, await self._parents_at(run.started_at), items)
+        parents = await self._parents_at(run.started_at)
+        before = run.started_at if view == "raised" else items[-1].thread.created_at
+        return self._group(view, run.id, text, parents, items, before, is_full(run))
 
     async def _of_other_steps(self, items: Sequence[RaisedItem]) -> list[Group]:
         """One group for each text; a parent ratified between two items is another text."""
@@ -193,7 +226,8 @@ class Selection:
             key = (text_id, *(row.id for _, row in parents))
             found.setdefault(key, (text, parents, []))[2].append(item)
         return [
-            self._group("raised", None, text, parents, own) for text, parents, own in found.values()
+            self._group("raised", None, text, parents, own, own[0].thread.created_at)
+            for text, parents, own in found.values()
         ]
 
     async def _raised_on(self, item: RaisedItem) -> tuple[UUID, str] | None:
@@ -217,11 +251,7 @@ class Selection:
     ) -> list[Group]:
         """The items by the last full review that ended before them: a narrow one reads only the
         changed blocks. An item after a full review with no declared session is left out."""
-        full = [
-            r
-            for r in reviews
-            if r.state == "succeeded" and (r.usage or {}).get("review_scope") == "full"
-        ]
+        full = [r for r in reviews if r.state == "succeeded" and is_full(r)]
         found: dict[UUID, tuple[RunRow, list[RaisedItem]]] = {}
         for item in items:
             before = [r for r in full if r.ended_at and r.ended_at <= item.thread.created_at]

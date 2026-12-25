@@ -96,7 +96,7 @@ describe("answerText", () => {
   it.each([
     ["missed", "The review missed it."],
     ["came-later", "The problem came later."],
-    ["nothing", "It is not a problem."],
+    ["nothing", "It is not a problem, or it was already raised."],
   ])("a missed result: %s", (word, words) =>
     expect(answerText({ missed: word })).toBe(words),
   );

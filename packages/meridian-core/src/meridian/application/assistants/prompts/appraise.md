@@ -1,8 +1,8 @@
 ---
-description: The first prompt of an appraise session. It gives the chain of documents, the review criteria, the parents, the document and the items.
+description: The first prompt of an appraise session. It gives the chain of documents, the review criteria, the parents, the document, the earlier items and the items.
 version: 1
 updated: 2026-12-25
-hash: a4da2373104f
+hash: bb8262d37db7
 ---
 # The chain of documents, from the top
 
@@ -19,6 +19,12 @@ $parents
 # The document with the items: $doc_type
 
 $document
+
+# The earlier items
+
+These were raised on this document before the items below, the oldest first. Each has its class, its `block`, its `note`, and its `state` and `state_reason` as they are today. `before` is the first `n` of the items below that came after it: for an item with a lower `n` it is not an earlier item. An empty list `[]` means that there is none.
+
+$earlier
 
 # The items
 

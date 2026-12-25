@@ -131,6 +131,10 @@ order: the real problem, the reason with a quote, the three answers, and whether
 that gives its verdict first rarely changes it (arXiv 2611.21678). Code checks that each item has one result
 and that each quote is in the text; the existing repair turn handles a bad output.
 
+The agent also gets the items that were raised on the document before the round, with their state and reason: a
+review is told not to raise them again, so they are not "not asked", and a later finding of the same problem is not
+a miss. A narrow re-check reads only the changed blocks, so the agent judges its items but not the round as a whole.
+
 **The model** is a profile in `[agents.verbs] appraise`, like each other verb. The shipped example sets
 another model than the reviewer, because a model can favour its own work. `[agents] appraisal` turns it off.
 It is on by default, because without data there is no improvement. The cost is about one agent session for

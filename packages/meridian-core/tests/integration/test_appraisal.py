@@ -34,8 +34,9 @@ FULL = {"review_scope": "full"}
 class Answering:
     """An engine whose sessions give an answer for each item that the prompt shows."""
 
-    def __init__(self, *, fails: bool = False, waits: float = 0.0) -> None:
+    def __init__(self, *, fails: bool = False, waits: float = 0.0, lists: bool = False) -> None:
         self.fails = fails
+        self.lists = lists  # an entry in each list of the round, also when nobody asks for it
         self.waits = waits
         self.prompts: list[str] = []
         self.systems: list[str] = []
@@ -61,6 +62,10 @@ class Answering:
             out: dict[str, Any] = {"items": [{"n": i["n"], **entry} for i in shown(prompt)]}
             if "not_asked" in self._schema["properties"]:
                 out |= {"not_asked": [], "later_text": []}
+            if self._engine.lists:
+                quote = "0 per week"
+                out["not_asked"] = [{"question": "Q?", "why": "W.", "quote": quote, "items": []}]
+                out["later_text"] = [{"quote": quote, "document": "tdd", "why": "W."}]
             return EngineTurn(ok=True, structured_output=out, reason=None, usage={})
 
         async def close(self) -> None: ...
@@ -76,6 +81,14 @@ def shown(prompt: str) -> list[dict[str, Any]]:
 
 def notes(prompt: str) -> list[str]:
     return [str(i["note"]) for i in shown(prompt)]
+
+
+def earlier(prompt: str) -> list[dict[str, Any]]:
+    """The earlier items of a prompt."""
+    part = prompt.split("# The earlier items\n")[1].split("\n# The items\n")[0]
+    found = re.search(r"^\[.*\]$", part, re.DOTALL | re.MULTILINE)
+    assert found is not None
+    return json.loads(found[0])  # type: ignore[no-any-return]
 
 
 @pytest.fixture
@@ -184,6 +197,71 @@ async def test_an_item_on_the_prd_from_an_frd_review_gets_two_results(
     [missed] = [r for r in of_prd if r.view == "missed"]
     assert (missed.thread_id, missed.run_id, missed.missed) == (on_prd.id, prd_run.id, "missed")
     assert kinds(of_prd) == ["missed", "round"]
+
+
+async def test_a_round_shows_what_was_raised_before_it_and_not_after(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """A review is told not to raise a settled item again, so the agent must see that item."""
+    doc_id = await revision_one(service)
+    await review(service, meridian_store, doc_id, [finding("Which week?")])
+    [first] = await service.threads(doc_id)
+    await service.reject_item(first.id, "The week is not a promise.", operator())
+    second = await review(service, meridian_store, doc_id, [finding("Who?")])
+    await review(service, meridian_store, doc_id, [finding("Of round three.")])
+    groups = await appraiser(service, meridian_store, Answering()).groups(doc_id)
+    assert [[i.messages[0].body for i in g.earlier] for g in groups] == [
+        [], ["Which week?"], ["Which week?", "Who?"]
+    ]  # fmt: skip
+
+    fake = Answering()
+    await appraiser(service, meridian_store, fake).judge(groups[1])
+    assert groups[1].run_id == second.id
+    [prompt] = fake.prompts
+    assert notes(prompt) == ["Who?"]
+    [old] = earlier(prompt)
+    assert (old["note"], old["state"], old["state_reason"], old["block"], old["before"]) == (
+        "Which week?", "rejected", "The week is not a promise.", first.block_id, 1
+    )  # fmt: skip
+    assert "Of round three." not in prompt and "s-review" not in prompt
+
+
+async def test_a_narrow_review_is_not_judged_as_a_whole(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """It read only the changed blocks. Its items are judged as before."""
+    doc_id = await revision_one(service)
+    run = await review(service, meridian_store, doc_id, [finding("Who?")], scope="narrow")
+    fake = Answering(lists=True)
+    judge = appraiser(service, meridian_store, fake)
+    await judge.appraise(doc_id)
+    rows = await meridian_store.appraisals([doc_id])
+    assert kinds(rows) == ["raised", "round"] and {r.run_id for r in rows} == {run.id}
+    [prompt] = fake.prompts
+    assert "read only the changed blocks" in prompt and "not from a review" not in prompt
+    await judge.appraise(doc_id)
+    assert len(fake.prompts) == 1
+
+
+async def test_a_missed_item_shows_what_was_raised_on_the_document_before_it(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """`before` says which items came after an earlier one: the last one here came too late for
+    the first item."""
+    prd_id, frd_id, _ = await chain(service, meridian_store)
+    await review(service, meridian_store, prd_id, [finding("No limit?")])
+    routed = {"section": "features", "parent_item": "NFR-ACME-001"}
+    await review(service, meridian_store, frd_id, [finding("The limit is open.", **routed)])
+    await review(service, meridian_store, prd_id, [finding("Narrow.")], scope="narrow")
+    await comment(service, prd_id, "You forgot the clerks.")
+    await service.raise_items(prd_id, [finding("Too late.")], agent())
+    fake = Answering()
+    judge = appraiser(service, meridian_store, fake)
+    [missed] = [g for g in await judge.groups(prd_id) if g.view == "missed"]
+    await judge.judge(missed)
+    [prompt] = fake.prompts
+    assert notes(prompt) == ["The limit is open.", "You forgot the clerks."]
+    assert [(i["note"], i["before"]) for i in earlier(prompt)] == [("No limit?", 1), ("Narrow.", 2)]
 
 
 async def test_a_miss_counts_against_the_last_full_review(

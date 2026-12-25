@@ -2,8 +2,9 @@
 appraisal, one time").
 
 `choose` takes 25 findings that nobody has judged from an export of the trial databases, and writes
-`sheet.md` (the owner answers in it, and it shows no other answer) and `chosen.json` (what `run`
-needs, with the texts of that time). The databases are only read. After the owner and Claude agree
+`sheet.md` (the owner answers in it, and it shows no other answer), a file for each finding with the
+whole document and its parents, and `chosen.json` (what `run` needs, with the texts of that time and
+the items that were raised before). The databases are only read. After the owner and Claude agree
 on each answer, `run` gives each finding to the product's appraiser, prints each difference and the
 total, and ends with 1 below 21.
 Usage: `appraisal_eval.py choose --items FILE --judged FILE --out DIR` (DIR must be new), then
@@ -23,14 +24,20 @@ from pathlib import Path
 from typing import Any, cast
 from uuid import UUID
 
+import psycopg
 from common import MODEL, live_engine
 from dsn_guard import require_test_dsn
 from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
 from pydantic import TypeAdapter
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.appraisal import Appraiser, Group, RaisedItem
-from meridian.application.assistants.appraisal_groups import _markdown
+from meridian.application.assistants.appraisal_groups import (
+    _markdown,
+    judged_items,
+    raised_before,
+)
 from meridian.application.assistants.engine import AgentEngine
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.reads import DocumentReads
@@ -147,11 +154,55 @@ def dsn_of(database: str) -> str:
     return str(require_test_dsn(dsn))
 
 
+def round_of(
+    finding: str, doc_type: str, items: Sequence[Mapping[str, Any]], run: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """The fields of the group that come from the round: the review `run` that raised the finding
+    (None when `run` is another step), if it was full, and the earlier of the document's `items`."""
+    threads = [_thread(i) for i in items]
+    messages = [m for i in items for m in _messages(i)]
+    at = next(t.created_at for t in threads if str(t.id) == finding)
+    review = run if run is not None and run["verb"] == "review" else None
+    return {
+        "run_id": review and review["id"],
+        "full": review is None or (review["usage"] or {}).get("review_scope") == "full",
+        "earlier": raised_before(
+            judged_items(threads, messages, doc_type), review["started_at"] if review else at
+        ),
+    }
+
+
+def _thread(item: Mapping[str, Any]) -> ThreadRow:
+    return TypeAdapter(ThreadRow).validate_python({**item, "class_": item["class"]})
+
+
+def _messages(item: Mapping[str, Any]) -> tuple[ThreadMessageRow, ...]:
+    return TypeAdapter(tuple[ThreadMessageRow, ...]).validate_python(item["msgs"])
+
+
+def _round_in_database(item: Mapping[str, Any], doc_type: str) -> dict[str, Any]:
+    """`round_of` from the finding's own database: the export has each item one time, but some
+    databases are copies that went on apart. The store cannot read them: they lack new columns."""
+    with psycopg.connect(dsn_of(item["db"]), row_factory=dict_row) as conn:
+        items = conn.execute(
+            "SELECT t.*, (SELECT json_agg(m ORDER BY m.created_at, m.id)"
+            " FROM meridian.thread_message m WHERE m.thread_id = t.id) AS msgs"
+            " FROM meridian.thread t WHERE t.document_id = %s ORDER BY t.created_at, t.id",
+            (item["document_id"],),
+        ).fetchall()
+        run = conn.execute(
+            "SELECT id, verb, started_at, usage FROM meridian.agent_run"
+            " WHERE document_id = %s AND started_at <= %s ORDER BY started_at DESC LIMIT 1",
+            (item["document_id"], item["created_at"]),
+        ).fetchone()
+    return round_of(item["id"], doc_type, items, run)
+
+
 async def group_of(item: Mapping[str, Any]) -> Group:
-    """The finding alone, with the texts that the agent of that time read. The product's own
-    selection cannot make it: it needs the agent session, which these databases do not have."""
-    thread = TypeAdapter(ThreadRow).validate_python({**item, "class_": item["class"]})
-    messages = TypeAdapter(tuple[ThreadMessageRow, ...]).validate_python(item["msgs"])
+    """The finding alone, with the texts that the agent of that time read and the items before its
+    review. The product's own selection cannot make it: it needs the agent session, which these
+    databases do not have."""
+    thread, messages = _thread(item), _messages(item)
     store = MeridianStore(dsn_of(item["db"]))
     try:
         reads = DocumentReads(store)
@@ -172,7 +223,10 @@ async def group_of(item: Mapping[str, Any]) -> Group:
     finally:
         await store.aclose()
     raised = RaisedItem(thread, messages, document.doc_type)
-    return Group(document.id, document.doc_type, "raised", None, text, parents, (raised,))
+    return Group(
+        document_id=document.id, doc_type=document.doc_type, view="raised", text=text,
+        parents=parents, items=(raised,), **_round_in_database(item, document.doc_type),
+    )  # fmt: skip
 
 
 def block_text(markdown: str, block_id: str) -> str:
@@ -189,7 +243,7 @@ def block_text(markdown: str, block_id: str) -> str:
 def _section(markdown: str) -> str:
     """The section that `markdown` starts with, with no marker, cut at `MAX_SECTION_CHARS`."""
     own = re.split(r"\n\n(?:<!-- mdid:\S+ -->\n)?(?=## )", markdown, maxsplit=1)[0]
-    text = re.sub(r"<!-- mdid:\S+ -->\n", "", own).strip()
+    text = _unmarked(own)
     if "\n" not in text:
         return f"{text}\n\n(the section is empty)"
     if len(text) <= MAX_SECTION_CHARS:
@@ -198,6 +252,10 @@ def _section(markdown: str) -> str:
         f"{text[:MAX_SECTION_CHARS]}\n\n(cut: the section has {len(text)} characters,"
         f" and this is the first {MAX_SECTION_CHARS})"
     )
+
+
+def _unmarked(markdown: str) -> str:
+    return re.sub(r"<!-- mdid:\S+ -->\n", "", markdown).strip()
 
 
 def _quoted(text: str) -> str:
@@ -217,9 +275,24 @@ def sheet(chosen: Sequence[Chosen]) -> str:
             f"## {n}. {_plain(one.group.doc_type)}: {one.title}\n\n"
             f"**The finding**\n\n{_quoted(note)}\n\n"
             f"**The text that it is on**\n\n{_quoted(block)}\n\n"
+            f"[The whole document and its parents]({_file(n)})\n\n"
             f"Needed: {needs}\n\nDocument: {documents}\n"
         )
     return "\n".join(parts)
+
+
+def _file(n: int) -> str:
+    return f"finding-{n:02}.md"
+
+
+def whole_texts(n: int, one: Chosen) -> str:
+    """The file of finding `n`: the document, then its parents, the nearest first. It shows only
+    the texts: no earlier item, state, reply or answer."""
+    parts = [f"> Finding {n}: the document with the finding, {_plain(one.group.doc_type)}",
+             _unmarked(one.group.text)]  # fmt: skip
+    for doc_type, text in reversed(one.group.parents):
+        parts += [f"---\n\n> A parent: {_plain(doc_type)}", _unmarked(text)]
+    return "\n\n".join(parts) + "\n"
 
 
 def _plain(doc_type: str) -> str:
@@ -247,6 +320,8 @@ async def write_choice(items: Path, judged: Path, out: Path) -> None:
     out.mkdir(parents=True)  # a new folder: a second choice never overwrites the answers
     (out / "chosen.json").write_bytes(saved(chosen))
     (out / "sheet.md").write_text(text)
+    for n, one in enumerate(chosen, 1):
+        (out / _file(n)).write_text(whole_texts(n, one))
     print(f"{len(chosen)} findings: {out / 'sheet.md'}, {out / 'chosen.json'}")
 
 
@@ -281,8 +356,7 @@ async def check(chosen: Sequence[Chosen], joint: Sequence[Answer], engine: Agent
 
     async def judged(one: Chosen) -> AppraisalRow:
         async with free:
-            (row,) = await appraiser.judge(one.group)
-            return row
+            return (await appraiser.judge(one.group))[0]  # the item, then what the round gives
 
     rows = await asyncio.gather(*(judged(one) for one in chosen), return_exceptions=True)
     same = 0

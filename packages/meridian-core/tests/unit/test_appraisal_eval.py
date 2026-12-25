@@ -1,8 +1,10 @@
 """The check of the appraisal against the joint answers (MERIDIAN-256): the choice, the sheet of the
 owner and the total. No model and no database."""
 
+import json
 import sys
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -23,8 +25,10 @@ from appraisal_eval import (
     dsn_of,
     judgeable,
     loaded,
+    round_of,
     saved,
     sheet,
+    whole_texts,
 )
 
 
@@ -123,6 +127,53 @@ def test_the_sheet_has_the_finding_and_its_block_and_no_answer() -> None:
         assert hidden not in text
 
 
+def test_the_sheet_links_a_file_with_the_whole_texts_and_no_answer() -> None:
+    raised = item("Which day?", ("human:owner", "REPLY the third day"), state="rejected",
+                  state_reason="REASON not now")  # fmt: skip
+    one = Chosen("My library", group(raised, earlier=(item("EARLIER"),)))
+    assert "](finding-01.md)" in sheet([one]) and "EARLIER" not in sheet([one])
+    text = whole_texts(1, one)
+    assert text.index("GOAL-1") < text.index("The product lends books.")
+    for hidden in ("REPLY", "REASON", "EARLIER", "rejected", "blocking", "mdid"):
+        assert hidden not in text
+
+
+def stored(item_id: str, minute: int, kind: str = "finding") -> dict[str, Any]:
+    """A thread as an old trial database gives it: it has no `session_id`."""
+    at = f"2026-12-01T10:{minute:02}:00Z"
+    message = {"id": str(uuid4()), "thread_id": item_id, "body": f"At {minute}.",
+               "author": "agent:meridian", "created_at": at}  # fmt: skip
+    return {
+        "id": item_id, "document_id": str(uuid4()), "block_id": "b2", "kind": kind,
+        "severity": "blocking", "class": "missing", "raised_against": None, "state": "open",
+        "state_reason": None, "raised_on_proposal": None, "raised_on_revision": str(uuid4()),
+        "decided_on_revision": None, "anchor_meta": None, "created_at": at, "reopened_at": None,
+        "reopened_reason": None, "msgs": [message],
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("verb", "scope", "full", "before"),
+    [
+        ("review", "full", True, ["At 1."]),
+        ("review", "narrow", False, ["At 1."]),
+        ("draft", None, True, ["At 1.", "At 6."]),  # not from a review: up to the finding
+    ],
+)
+def test_a_finding_has_its_review_and_the_items_before_it(
+    verb: str, scope: str | None, full: bool, before: list[str]
+) -> None:
+    run = {"id": uuid4(), "verb": verb, "started_at": datetime(2026, 12, 1, 10, 5, tzinfo=UTC),
+           "usage": {"review_scope": scope} if scope else None}  # fmt: skip
+    found = str(uuid4())
+    items = [stored(str(uuid4()), 1), stored(str(uuid4()), 2, "confirmation"),
+             stored(str(uuid4()), 6), stored(found, 7), stored(str(uuid4()), 8)]  # fmt: skip
+    of_round = round_of(found, "prd", items, run)
+    assert of_round["run_id"] == (run["id"] if verb == "review" else None)
+    assert of_round["full"] is full
+    assert [i.messages[0].body for i in of_round["earlier"]] == before
+
+
 def test_the_text_of_a_block_ends_at_the_next_marker() -> None:
     text = "<!-- mdid:a -->\nOne.\n\nTwo.\n\n<!-- mdid:b -->\nThree.\n"
     assert block_text(text, "a") == "One.\n\nTwo."
@@ -154,6 +205,10 @@ def test_a_long_section_is_cut_with_a_note() -> None:
 def test_the_chosen_findings_come_back_from_the_file() -> None:
     chosen = [Chosen("My library", group(item("Which day?"), run_id=None))]
     assert loaded(saved(chosen)) == chosen
+    old = json.loads(saved(chosen))
+    for field in ("earlier", "full"):  # a file from before these fields
+        del old[0]["group"][field]
+    assert loaded(json.dumps(old).encode()) == chosen
 
 
 @pytest.mark.parametrize(
@@ -181,8 +236,8 @@ class Engines:
 
 
 async def checked(right: int) -> bool:
-    """The check of 25 findings, where the agent gives the joint answer for `right` of them."""
-    chosen = [Chosen("L", group(item(), run_id=None)) for _ in range(25)]
+    """The check of 25 findings of reviews, where the agent gives the joint answer for `right`."""
+    chosen = [Chosen("L", group(item())) for _ in range(25)]
     given = answers_in({str(n): {"need": "decision", "document": "prd"} for n in range(1, 26)}, 25)
     turns = [
         answer(one(document="prd") if n < right else one(need="correction")) for n in range(25)

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { TYPES, typeLabel, viewOf, viewQuery } from "../../lib/reviewQuality";
 import { Report } from "./Report";
 
@@ -9,6 +9,7 @@ import { Report } from "./Report";
  * Back from an item gives the same view. */
 function ReviewQuality() {
   const { type, filter } = viewOf(useSearchParams());
+  const [busy, setBusy] = useState(false);
   const go = (nextType: string, nextFilter: string) =>
     window.history.replaceState(null, "", viewQuery(nextType, nextFilter));
   return (
@@ -20,7 +21,11 @@ function ReviewQuality() {
         <div className="act">
           <label>
             Document type
-            <select value={type} onChange={(e) => go(e.target.value, "all")}>
+            <select
+              value={type}
+              disabled={busy}
+              onChange={(e) => go(e.target.value, "all")}
+            >
               {TYPES.map((t) => (
                 <option key={t} value={t}>
                   {typeLabel(t)}
@@ -39,6 +44,8 @@ function ReviewQuality() {
         key={type}
         docType={type}
         filter={filter}
+        busy={busy}
+        onBusy={setBusy}
         onFilter={(next) => go(type, next)}
       />
     </main>

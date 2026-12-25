@@ -46,16 +46,30 @@ appraisal takes them.
 most three texts that belong in a later document (`later-text`).
 
 **A problem that somebody else found** (view `missed`): a comment of a person, an item that a later
-document raises on this one, or a question of a coding run. The answer is `missed` or `came-later`. It
-counts against the last full review that ended before the item.
+document raises on this one, or a question of a coding run. The answer is `missed`, `came-later` or
+`nothing` (no problem of this document, or a problem that was already raised on it). It counts against
+the last full review that ended before the item.
 
 One review run is one round. The items of drafting and other steps are not in a round; the page shows
 them in the row "Drafting". The agent gets the text and the ratified parents as they were at that time,
 without the Research section and the evidence markers.
 
+**The earlier items.** A review is told not to raise again what is settled or already asked. So the agent
+also gets the items that were raised on the same document before the review started. For a `missed`
+item, these are the items up to the time of that item. Each one has its class, block, note, state and
+reason. Three rules use them: a point in this list was asked, so it is not `not-asked`; an item that
+repeats a settled one with no new fact needs `nothing`; a decided decision can be questioned one time
+only. When the prompt is too long, the oldest earlier items go first, then the parents. The document and
+the items of the round always stay.
+
+**A narrow review** read only the changed blocks. Its items are judged, but the review as a whole is not:
+it gets its row `round`, and no `not-asked` and no `later-text`. A review with no stored scope counts as
+narrow here.
+
 It does not judge:
 
-- an item with no agent session: code wrote it, or it is older than migration 0055;
+- as raised, an item with no agent session: code wrote it, or a person, or it is older than migration
+  0055 (a comment of a person can be judged as missed);
 - a confirmation, and the list of the agent's own calls (a list to accept, not a question);
 - a review that failed, or whose sessions have no declaration version (an old one);
 - the severity, and the findings of code reviews.
@@ -63,7 +77,7 @@ It does not judge:
 ## 5. The table
 
 `appraisal` (migration 0055) has one row for each item and view, one row `round` for each judged review,
-and one row for each entry of the two lists. A row has the answers, the reason, the quote, `sure`, and
+and one row for each entry of the two lists (only of a full review). A row has the answers, the reason, the quote, `sure`, and
 the session of the appraiser. The rows of one group are written in one transaction. An item has one
 result for each view: when two appraisals judge the same item, the first result stays.
 
@@ -92,11 +106,12 @@ See `docs/RUNBOOK.md`, "Appraisal".
 ## 8. The check against joint answers
 
 `packages/meridian-core/evals/appraisal_eval.py` chooses 25 findings that nobody has judged and writes a
-sheet for the owner. After the owner and Claude agree on each answer, it gives the findings to the same
+sheet for the owner, with one file for each finding that has the whole document and its parents. After the owner and Claude agree on each answer, it gives the findings to the same
 `Appraiser`. The check passes when need and document are both as agreed for 21 of the 25. Then
 `VERIFIED` in `review_quality.py` becomes true, and the page no longer says "Not verified yet".
 
-The check gives each finding alone. In use, the agent sees all items of a review together.
+The check gives each finding alone, with the scope of its review and the items that were raised before
+that review. In use, the agent sees all items of a review together.
 
 ## 9. Known limits
 
@@ -105,6 +120,10 @@ The check gives each finding alone. In use, the agent sees all items of a review
   older full review gets no `missed` result.
 - A finding of the review of all plans gets a `missed` result on the document that holds it, but no
   `raised` result for the integration plan: the parents of that plan do not hold the text of the finding.
+- The state and the reason of an earlier item are those of the time of the appraisal, not of the start of
+  the review: Meridian does not store when a state changed.
+- The earlier items are those on the document itself. When an FRD review raises an item on the PRD, its
+  `raised` result does not see what was raised on the PRD before; its `missed` result on the PRD does.
 - Low probability: an appraisal that waits for another one of the same document can judge the next review
   before its answers are there. The first one must then last longer than that whole review.
 - Low probability: a stop of Meridian has no time limit for the end of the appraisals. A database that

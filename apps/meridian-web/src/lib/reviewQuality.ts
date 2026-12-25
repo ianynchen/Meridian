@@ -52,7 +52,7 @@ export const FORMS: Choice[] = [
 export const MISSED: Choice[] = [
   { value: "missed", label: "The review missed it" },
   { value: "came-later", label: "The problem came later" },
-  { value: "nothing", label: "It is not a problem" },
+  { value: "nothing", label: "It is not a problem, or it was already raised" },
 ];
 
 const words = (choices: Choice[], value = "") =>

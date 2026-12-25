@@ -231,6 +231,26 @@ async def test_over_the_budget_the_parents_go_the_top_one_first(
     assert "P" * 20 in repair
 
 
+async def test_over_the_budget_the_oldest_earlier_items_go_first() -> None:
+    old, new = item("O" * 500), item("N" * 500)
+    judged = group(item(), earlier=(old, new))
+    engine = Engine([answer(one())])
+    await appraiser(engine, prompt_chars=None).judge(judged)
+    assert engine.session is not None
+    [whole] = engine.session.prompts
+    assert whole.index("O" * 500) < whole.index("N" * 500) < whole.index("Which day?")
+    assert "secret-session" not in whole
+
+    # a quote of an item that was left out is not in the texts that the agent got
+    engine = Engine([answer(one(quote="O" * 20)), answer(one(quote="N" * 20))])
+    await appraiser(engine, prompt_chars=len(whole) - 100).judge(judged)
+    assert engine.session is not None
+    prompt, repair = engine.session.prompts
+    assert "O" * 500 not in prompt and "Left out: the 1 oldest" in prompt
+    assert "N" * 500 in prompt and TEXT in prompt and "The product lends books." in prompt
+    assert "O" * 20 in repair
+
+
 async def test_the_time_limit_is_the_one_of_the_verb() -> None:
     engine = Engine(["hang"])
     limits = {"appraise": Limits(time_cap_seconds=0.05)}
