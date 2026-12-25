@@ -17,9 +17,11 @@ from appraisal_eval import (
     Chosen,
     answers_in,
     block_text,
+    candidates,
     check,
     choose,
     dsn_of,
+    judgeable,
     loaded,
     saved,
     sheet,
@@ -48,7 +50,7 @@ def export() -> list[dict[str, Any]]:
 def test_the_choice_has_no_judged_item_and_the_number_of_each_type() -> None:
     items = export()
     judged = {i["id"] for i in items[::2]}
-    chosen = choose(items, judged)
+    chosen = choose(candidates(items, judged))
     assert not judged & {i["id"] for i in chosen}
     assert len({i["id"] for i in chosen}) == 25
     assert Counter(i["doc_type"] for i in chosen) == CHOICE
@@ -57,8 +59,8 @@ def test_the_choice_has_no_judged_item_and_the_number_of_each_type() -> None:
 
 def test_the_choice_is_the_same_for_the_same_seed() -> None:
     items = export()
-    assert choose(items, set(), seed=1) == choose(items[::-1], set(), seed=1)
-    assert choose(items, set(), seed=1) != choose(items, set(), seed=2)
+    assert choose(items, seed=1) == choose(items[::-1], seed=1)
+    assert choose(items, seed=1) != choose(items, seed=2)
 
 
 @pytest.mark.parametrize(
@@ -75,12 +77,31 @@ def test_the_choice_is_the_same_for_the_same_seed() -> None:
 )
 def test_the_choice_leaves_out_what_the_check_cannot_use(over: dict[str, Any]) -> None:
     bad = [{**exported("prd", "a_test", "bad"), **over} for _ in range(50)]
-    assert "bad" not in {i["document_id"] for i in choose([*export(), *bad], set())}
+    assert candidates(bad, set()) == []
 
 
 def test_too_few_findings_is_an_error() -> None:
     with pytest.raises(ValueError, match="prd"):
-        choose([i for i in export() if i["doc_type"] != "prd"], set())
+        choose([i for i in export() if i["doc_type"] != "prd"])
+
+
+@pytest.mark.parametrize(
+    ("doc_type", "parents", "length", "good"),
+    [
+        ("prd", [], 3000, True),
+        ("prd", [], 2999, False),
+        ("frd", ["prd"], 3000, True),
+        ("frd", [], 3000, False),
+        ("tdd", ["frd"], 3000, False),
+        ("low-level-tdd", ["prd", "frd", "tdd"], 3000, True),
+        ("low-level-tdd", ["tdd"], 3000, False),
+    ],
+)
+def test_a_finding_needs_the_whole_chain_and_a_text(
+    doc_type: str, parents: list[str], length: int, good: bool
+) -> None:
+    texts = tuple((parent, "Text.") for parent in parents)
+    assert judgeable(group(item(), doc_type=doc_type, parents=texts, text="x" * length)) is good
 
 
 def test_only_a_test_database_is_read_and_only_read() -> None:
@@ -108,6 +129,26 @@ def test_the_text_of_a_block_ends_at_the_next_marker() -> None:
     assert block_text(text, "b") == "Three."
     with pytest.raises(ValueError, match="block"):
         block_text(text, "c")
+
+
+SECTIONS = (
+    "<!-- mdid:t -->\n# Library\n\n<!-- mdid:g -->\n## Goals\n\n<!-- mdid:a -->\n- One.\n\n"
+    "<!-- mdid:b -->\nTwo.\n\n<!-- mdid:e -->\n## Risks\n\n## Later\n\n"
+    "<!-- mdid:l -->\n## Last\n\n<!-- mdid:z -->\n"
+)
+
+
+def test_a_finding_on_a_heading_shows_the_section() -> None:
+    assert block_text(SECTIONS + "End.\n", "g") == "## Goals\n\n- One.\n\nTwo."
+    assert block_text(SECTIONS + "End.\n", "e") == "## Risks\n\n(the section is empty)"
+    assert block_text(SECTIONS + "End.\n", "l") == "## Last\n\nEnd."
+
+
+def test_a_long_section_is_cut_with_a_note() -> None:
+    text = block_text(SECTIONS + "x" * 5000, "l")
+    assert text.startswith("## Last\n\nxxx")
+    assert text.endswith("(cut: the section has 5009 characters, and this is the first 3000)")
+    assert text.count("x") < 3000
 
 
 def test_the_chosen_findings_come_back_from_the_file() -> None:

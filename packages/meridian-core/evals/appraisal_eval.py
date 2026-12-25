@@ -42,6 +42,10 @@ from meridian.application.ports import AppraisalRow, ThreadMessageRow, ThreadRow
 CHOICE = {"prd": 7, "frd": 6, "tdd": 6, "low-level-tdd": 6}
 SEED = 256
 PASS = 21
+#: A shorter document has too little text to judge a finding on it.
+MIN_TEXT_CHARS = 3000
+#: The sheet shows no more of a section.
+MAX_SECTION_CHARS = 3000
 #: The answers of the sheet. The appraiser can also say `not-decided`: that is a difference.
 NEEDS = ("decision", "correction", "nothing")
 #: The start of each finding that code writes: no prompt can improve it.
@@ -98,13 +102,29 @@ def _usable(item: Mapping[str, Any]) -> bool:
     )
 
 
-def choose(
-    items: Sequence[Mapping[str, Any]], judged: Collection[str], seed: int = SEED
+def candidates(
+    items: Sequence[Mapping[str, Any]], judged: Collection[str]
 ) -> list[Mapping[str, Any]]:
-    """The findings of `CHOICE`, none of them in `judged`. Each next one comes from the document,
-    then the database, with the fewest so far: some databases are copies of one document."""
+    """The usable findings of the types of `CHOICE` that nobody has judged."""
+    return [i for i in items if i["doc_type"] in CHOICE and i["id"] not in judged and _usable(i)]
+
+
+def judgeable(group: Group) -> bool:
+    """Whether the text and each parent, up to the PRD, were there when the finding was raised."""
+    declaration = load_declaration()
+    chain: list[str] = []
+    above = declaration.document_type(group.doc_type).parent
+    while above is not None:
+        chain.insert(0, above)
+        above = declaration.document_type(above).parent
+    return [t for t, _ in group.parents] == chain and len(group.text) >= MIN_TEXT_CHARS
+
+
+def choose(items: Sequence[Mapping[str, Any]], seed: int = SEED) -> list[Mapping[str, Any]]:
+    """The number of `CHOICE` for each type. Each next one comes from the document, then the
+    database, with the fewest so far: some databases are copies of one document."""
     rnd = random.Random(seed)
-    pool = sorted((i for i in items if i["id"] not in judged and _usable(i)), key=lambda i: i["id"])
+    pool = sorted(items, key=lambda i: i["id"])
     rnd.shuffle(pool)
     chosen: list[Mapping[str, Any]] = []
     for doc_type, count in CHOICE.items():
@@ -156,12 +176,28 @@ async def group_of(item: Mapping[str, Any]) -> Group:
 
 
 def block_text(markdown: str, block_id: str) -> str:
-    """The text between the marker of the block and the next marker."""
+    """The text between the marker of the block and the next marker; for the heading of a section,
+    the whole section."""
     marker = re.escape(f"<!-- mdid:{block_id} -->\n")
     found = re.search(marker + r"(.*?)(?=\n\n<!-- mdid:|\Z)", markdown, re.DOTALL)
     if found is None:
         raise ValueError(f"block {block_id} is not in the text")
-    return found[1].strip()
+    text = found[1].strip()
+    return _section(markdown[found.start(1) :]) if text.startswith("## ") else text
+
+
+def _section(markdown: str) -> str:
+    """The section that `markdown` starts with, with no marker, cut at `MAX_SECTION_CHARS`."""
+    own = re.split(r"\n\n(?:<!-- mdid:\S+ -->\n)?(?=## )", markdown, maxsplit=1)[0]
+    text = re.sub(r"<!-- mdid:\S+ -->\n", "", own).strip()
+    if "\n" not in text:
+        return f"{text}\n\n(the section is empty)"
+    if len(text) <= MAX_SECTION_CHARS:
+        return text
+    return (
+        f"{text[:MAX_SECTION_CHARS]}\n\n(cut: the section has {len(text)} characters,"
+        f" and this is the first {MAX_SECTION_CHARS})"
+    )
 
 
 def _quoted(text: str) -> str:
@@ -201,7 +237,11 @@ def loaded(content: bytes) -> list[Chosen]:
 
 
 async def write_choice(items: Path, judged: Path, out: Path) -> None:
-    found = choose(json.loads(items.read_text()), set(json.loads(judged.read_text())))
+    found = candidates(json.loads(items.read_text()), set(json.loads(judged.read_text())))
+    pool = [item for item in found if judgeable(await group_of(item))]
+    for name, some in (("not judged", found), ("a person can judge", pool)):
+        print(f"{name}: {dict(Counter(i['doc_type'] for i in some))}")
+    found = choose(pool)
     chosen = [Chosen(item["doc_title"], await group_of(item)) for item in found]
     text = sheet(chosen)
     out.mkdir(parents=True)  # a new folder: a second choice never overwrites the answers
