@@ -16,6 +16,7 @@ from collections.abc import (
 from contextlib import asynccontextmanager
 from contextvars import Context
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from binnacle_core import Actor
 
@@ -41,6 +42,10 @@ class RunCoordinator:
     def __init__(self, runner: DraftRunner, close: Close | None = None) -> None:
         self._runner = runner
         self._tasks: set[asyncio.Task[object]] = set()
+        #: The appraisals, apart from the chain work: a stop cancels them.
+        self._appraisals: set[asyncio.Task[None]] = set()
+        #: The lock of each document in appraisal; one that nobody holds or waits for goes away.
+        self._appraising: WeakValueDictionary[UUID, asyncio.Lock] = WeakValueDictionary()
         #: The closes of the engines not yet closed (the current one and each retiring one).
         self._unclosed: list[Close] = [] if close is None else [close]
         self._close = close
@@ -110,10 +115,23 @@ class RunCoordinator:
     def _beside(self, work: Coroutine[object, object, None]) -> None:
         """Hold a task of `work` in a context of its own: a copy of the caller's one would make
         its sessions count as sessions of the caller's run, and read from a request's cache."""
-        self._hold(asyncio.create_task(work, context=Context()))
+        task = asyncio.create_task(work, context=Context())
+        self._appraisals.add(task)
+        task.add_done_callback(self._appraisals.discard)
+        task.add_done_callback(_log_escaped)
+
+    async def stop_appraisals(self) -> None:
+        """Cancel the appraisals and wait until their sessions are closed: a stop of Meridian
+        does not wait for their work. What they did not save, a later appraisal takes."""
+        for task in self._appraisals:
+            task.cancel()
+        await asyncio.gather(*self._appraisals, return_exceptions=True)
 
     async def _appraise(self, document_id: UUID) -> None:
-        async with self.use() as runner:
+        """One at a time for a document, so the next one finds only what is left. The lock comes
+        before the runner: one that waits holds no engine."""
+        lock = self._appraising.setdefault(document_id, asyncio.Lock())
+        async with lock, self.use() as runner:
             await runner.appraise(document_id)
 
     async def _appraise_left(self) -> None:
@@ -124,14 +142,15 @@ class RunCoordinator:
 
     async def wait_idle(self) -> None:
         """Wait until the chain work, the appraisals, the retiring runners and the current
-        runner are idle. One `gather` for all, so a cancel (a shutdown's timeout) reaches each of them."""
+        runner are idle. One `gather` for all, so a cancel (a shutdown's timeout) reaches each
+        of them."""
         while True:
-            chains = bool(self._tasks)
-            await asyncio.gather(self._runner.wait_idle(), *self._tasks, return_exceptions=True)
+            work = [*self._tasks, *self._appraisals]
+            await asyncio.gather(self._runner.wait_idle(), *work, return_exceptions=True)
             # a finished task leaves the set only when the loop gets a turn
             await asyncio.sleep(0)
             # a chain's last step may have started a run after the runner's wait: wait again
-            if not chains and not self._tasks:
+            if not work and not self._tasks and not self._appraisals:
                 return
 
     async def aclose(self) -> None:

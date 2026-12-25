@@ -243,6 +243,24 @@ async def test_a_swap_does_not_wait_for_each_document_of_a_start() -> None:
     await coordinator.wait_idle()
 
 
+async def test_a_second_appraisal_of_a_document_waits_and_holds_no_engine() -> None:
+    a, b = uuid4(), uuid4()
+    old, new = Appraising(), Appraising()
+    close = FakeClose()
+    coordinator = RunCoordinator(old, close)  # type: ignore[arg-type]
+    for document_id in (a, a, b):
+        coordinator.appraise(document_id)
+    await spin()
+    assert old.began == [a, b]  # another document does not wait
+    coordinator.swap(new, FakeClose())  # type: ignore[arg-type]
+    old.gate.set()
+    await spin()
+    assert (new.began, close.calls) == ([a], 1)
+    new.gate.set()
+    await coordinator.wait_idle()
+    assert not coordinator._appraising  # no lock is left
+
+
 async def test_a_start_that_cannot_read_the_documents_is_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

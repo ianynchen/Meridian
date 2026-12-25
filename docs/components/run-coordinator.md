@@ -45,11 +45,14 @@ the old runner and its runs have ended. A chain's next step holds the new runner
 does not keep the old engine open.
 
 An appraisal is one `use()` block, so the old engine closes after it. `appraise_left` has one
-block for each document: a swap waits only for the document that it works on.
+block for each document: a swap waits only for the document that it works on. A document has
+one appraisal at a time: a second one waits at a lock, holds no engine while it waits, and
+then takes only what is left.
 
-Shutdown: a caller waits first with `wait_idle`, as `serve.py` does (a timeout cancels
-the chains, the appraisals and the runs together; an appraisal that is stopped saves nothing of
-the group that it works on, and a later one takes it); `aclose` then closes each engine once.
+Shutdown, as `serve.py` does it: first `stop_appraisals` cancels the appraisals and closes
+their sessions (a stopped one saves nothing of the group that it works on, and a later one
+takes it). Then the caller waits with `wait_idle` (a timeout cancels the chains and the runs
+together); `aclose` then closes each engine once.
 
 The caller of `swap` is the settings save in `serve.py`
 (`apps/meridian-cli/src/meridian/adapters/cli/serve.py`): it builds the new runner from the

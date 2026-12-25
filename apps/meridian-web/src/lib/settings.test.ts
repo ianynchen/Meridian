@@ -170,6 +170,7 @@ describe("names and help", () => {
   it("gives a verb a sentence-case name and a help line", () => {
     expect(verbInfo("low-level-design").name).toBe("Low-level design");
     expect(verbInfo("owner_brief").name).toBe("Owner brief");
+    expect(verbInfo("appraise").help.length).toBeGreaterThan(0);
     expect(verbInfo("research-skip").help.length).toBeGreaterThan(0);
     expect(verbInfo("check-propose").name).toBe("Check propose");
     expect(verbInfo("check-propose").help.length).toBeGreaterThan(0);

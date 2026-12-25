@@ -174,6 +174,10 @@ const VERB_INFO: Record<string, Info> = {
   },
   rate: { name: "Rate", help: "Rates the findings of a review again." },
   complete: { name: "Complete", help: "Finds gaps in a low-level TDD." },
+  appraise: {
+    name: "Appraise",
+    help: "Judges what each item of a review round was worth, and what the review did not ask.",
+  },
   decisions: {
     name: "Decisions",
     help: "Records the design decisions of a document.",

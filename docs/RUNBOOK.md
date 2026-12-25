@@ -705,6 +705,8 @@ out `-n`.
   type (`reviewer`), else the default profile.
 - When it fails, the log has "a group was not appraised", the document is not affected, and the
   next appraisal takes the same items.
+- A stop of Meridian does not wait for an appraisal: it cancels it. The next review of the
+  document or, for a ratified document, the next start of Meridian takes the items again.
 
 ### Web lookups
 

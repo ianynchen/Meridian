@@ -527,9 +527,8 @@ async def test_a_stop_during_a_run_ends_at_once_and_leaves_the_run_interrupted(
         await store.aclose()
 
 
-async def test_a_start_appraises_a_ratified_document_that_has_items_left(
-    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
-) -> None:
+async def _ratified_with_an_item(test_dsn: str, scratch_schema: str) -> None:
+    """A ratified PRD with one item that no appraisal has judged."""
     store = MeridianStore(test_dsn, scratch_schema)
     try:
         await store.apply_migrations()
@@ -560,17 +559,41 @@ async def test_a_start_appraises_a_ratified_document_that_has_items_left(
         await service.ratify(doc.id, revision_seq=latest.seq, actor=operator())
     finally:
         await store.aclose()
-    verbs: list[object] = []
-    opened = asyncio.Event()
 
-    class Engine:
-        async def open_session(self, *, verb: str, **_: object) -> None:
-            verbs.append(verb)
-            opened.set()
-            raise RuntimeError("the engine is down")
 
-        async def aclose(self) -> None: ...
+class AppraisingEngine:
+    """Its one session, of the appraisal, never answers. `calls`: what it was asked."""
 
+    def __init__(self, calls: list[str], turning: asyncio.Event) -> None:
+        self._calls, self._turning = calls, turning
+
+    async def open_session(self, *, verb: str, **_: object) -> "AppraisingEngine":
+        self._calls.append(verb)
+        return self
+
+    async def turn(self, _prompt: str) -> None:
+        self._turning.set()
+        await asyncio.Event().wait()
+
+    async def close(self) -> None:
+        self._calls.append("session closed")
+
+    async def aclose(self) -> None:
+        self._calls.append("engine closed")
+
+
+async def test_a_start_appraises_what_is_left_and_a_stop_does_not_wait_for_it(
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(serve_module, "SHUTDOWN_WAIT_SECONDS", 1.0)
+    await _ratified_with_an_item(test_dsn, scratch_schema)
+    calls: list[str] = []
+    turning = asyncio.Event()
     config = MeridianConfig(
         dsn=test_dsn,
         operator="human:tester",
@@ -582,15 +605,19 @@ async def test_a_start_appraises_a_ratified_document_that_has_items_left(
     task = asyncio.create_task(
         _serve(
             config, "127.0.0.1", 0, schema_name=scratch_schema, binnacle_schema=binnacle_schema,
-            server=server, make_engine=lambda _: Engine(),  # type: ignore[arg-type,return-value]
+            server=server,
+            make_engine=lambda _: AppraisingEngine(calls, turning),  # type: ignore[arg-type,return-value]
         )
     )  # fmt: skip
     try:
-        await asyncio.wait_for(opened.wait(), 20)
+        await asyncio.wait_for(turning.wait(), 20)
     finally:
         server.should_exit = True
         await asyncio.wait_for(task, 20)
-    assert verbs == ["appraise"]
+    # development's engine closes first; the session closes before its own engine
+    assert calls == ["appraise", "engine closed", "session closed", "engine closed"]
+    assert "Runs still working" not in caplog.text
+    assert [r for r in caplog.records if r.levelname == "ERROR"] == []
 
 
 async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(

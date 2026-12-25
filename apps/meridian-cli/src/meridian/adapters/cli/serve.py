@@ -256,6 +256,7 @@ async def prepare(
     stack.push_async_callback(coordinator.aclose)
 
     async def wait_for_runs() -> None:
+        await coordinator.stop_appraisals()  # a later one takes their items
         try:
             await asyncio.wait_for(coordinator.wait_idle(), SHUTDOWN_WAIT_SECONDS)
         except TimeoutError:

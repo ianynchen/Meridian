@@ -224,16 +224,62 @@ async def test_with_the_switch_off_no_session_opens(
     assert not judge.opened.is_set()
 
 
-async def test_a_shutdown_stops_an_appraisal_and_nothing_is_saved_in_part(
-    service: AuthoringService, meridian_store: MeridianStore, caplog: pytest.LogCaptureFixture
+async def test_two_starts_close_together_judge_an_item_once(
+    service: AuthoringService, meridian_store: MeridianStore
 ) -> None:
+    prd_id, _, _ = await chain(service, meridian_store)
+    await reviewed(service, meridian_store, prd_id, [finding("Who?")])
+    judge, chains = appraising(service, meridian_store)
+    chains.appraise(prd_id)
+    chains.appraise(prd_id)
+    chains.appraise_left()
+    await asyncio.wait_for(judge.opened.wait(), 10)
+    judge.gate.set()
+    await chains.wait_idle()
+    assert len(judge.prompts) == 1
+    assert kinds(await meridian_store.appraisals([prd_id])) == ["raised", "round"]
+
+
+async def test_a_stop_cancels_an_appraisal_and_nothing_is_saved_in_part(
+    service: AuthoringService,
+    meridian_store: MeridianStore,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The session closes, with its row, before the engine closes; a run is not cancelled."""
     doc_id = await revision_one(service)
     await reviewed(service, meridian_store, doc_id, [finding("Who?")])
     judge, chains = appraising(service, meridian_store)
+    judge.gate.set()
+    turning = asyncio.Event()
+    closed: list[bool] = []
+
+    async def turn_(_self: Any, _prompt: str) -> Any:
+        turning.set()
+        await asyncio.Event().wait()
+
+    async def close(_self: Any) -> None:
+        await asyncio.sleep(0.01)
+        closed.append(True)
+
+    monkeypatch.setattr(Answering._Session, "turn", turn_)
+    monkeypatch.setattr(Answering._Session, "close", close)
+    release = asyncio.Event()
+    chain_ended: list[bool] = []
+
+    async def work() -> None:
+        await release.wait()
+        chain_ended.append(True)
+
+    chains.schedule(work(), chains.runner)  # type: ignore[arg-type]
     chains.appraise(doc_id)
-    await asyncio.wait_for(judge.opened.wait(), 10)
-    with caplog.at_level(logging.ERROR), pytest.raises(TimeoutError):
-        await asyncio.wait_for(chains.wait_idle(), 0.05)
-    assert not chains._tasks
+    chains.appraise(doc_id)  # this one waits for the first
+    await asyncio.wait_for(turning.wait(), 10)
+    with caplog.at_level(logging.WARNING):
+        await asyncio.wait_for(chains.stop_appraisals(), 5)
+        assert closed == [True] and chain_ended == []
+        release.set()
+        await chains.wait_idle()
+    assert chain_ended == [True]
     assert await meridian_store.appraisals([doc_id]) == []
     assert caplog.records == []
