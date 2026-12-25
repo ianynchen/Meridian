@@ -28,6 +28,9 @@ from meridian.application.ports import (
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
+#: Each parent with the revision that the agent read, the top document first.
+type _Parents = list[tuple[DocumentRow, RevisionRow]]
+
 
 @dataclass(frozen=True)
 class RaisedItem:
@@ -82,8 +85,6 @@ class Selection:
         self._declaration = declaration
         self._doc = document
         self._revisions: list[RevisionRow] = []
-        #: The parents, the top one first, each with its revisions.
-        self._parents: list[tuple[DocumentRow, list[RevisionRow]]] = []
 
     async def groups(self) -> list[Group]:
         """The rounds, then the items of other steps, then the problems found by others."""
@@ -91,19 +92,17 @@ class Selection:
         runs = await self._service.runs_for(self._doc.id)
         reviews = sorted((r for r in runs if r.is_a("review")), key=lambda r: r.started_at)
         self._revisions = await self._service.revisions(self._doc.id)
-        above = self._doc
-        while above.parent_id is not None:
-            above = await self._service.document(above.parent_id)
-            self._parents.insert(0, (above, await self._service.revisions(above.id)))
         rows = await self._store.appraisals([self._doc.id])
         rounds = {r.run_id for r in rows if r.view == "round"}
         done = {(r.view, r.thread_id) for r in rows}
         own = await self._items(self._doc)
         raised = [i for i in own if i.thread.session_id and not self._from_later(i)]
-        for parent, _ in self._parents:
+        above = self._doc
+        while above.parent_id is not None:
+            above = await self._service.document(above.parent_id)
             raised += [
                 i
-                for i in await self._items(parent)
+                for i in await self._items(above)
                 if i.thread.session_id and i.thread.origin_document_id == self._doc.id
             ]
         raised.sort(key=lambda i: (i.thread.created_at, i.thread.id))
@@ -115,13 +114,13 @@ class Selection:
         found = [i for i in own if ("missed", i.thread.id) not in done and self._found(i)]
         declared = [r for r in reviews if await self._declared(r)]
         return [
-            *(
-                self._of_review(r, "raised", [i for i in raised if _during(r, i)])
+            *[
+                await self._of_review(r, "raised", [i for i in raised if _during(r, i)])
                 for r in declared
                 if r.id not in rounds
-            ),
+            ],
             *await self._of_other_steps(others),
-            *self._missed(found, reviews, declared),
+            *await self._missed(found, reviews, declared),
         ]
 
     async def _items(self, doc: DocumentRow) -> list[RaisedItem]:
@@ -155,17 +154,17 @@ class Selection:
             s.declaration is not None for s in await self._store.agent_sessions(run.id)
         )
 
-    def _parents_at(self, at: datetime) -> list[tuple[DocumentRow, RevisionRow]]:
-        """Each parent at its latest revision at that time."""
-        found = ((doc, _latest_at(revisions, at)) for doc, revisions in self._parents)
-        return [(doc, revision) for doc, revision in found if revision is not None]
+    async def _parents_at(self, at: datetime) -> _Parents:
+        """The ratified revisions of the parents that an agent read at that time, the top
+        document first."""
+        return (await self._service.ancestor_revisions(self._doc, at))[::-1]
 
     def _group(
         self,
         view: Literal["raised", "missed"],
         run_id: UUID | None,
         text: str,
-        parents: Sequence[tuple[DocumentRow, RevisionRow]],
+        parents: _Parents,
         items: Sequence[RaisedItem],
     ) -> Group:
         texts = tuple((doc.doc_type, self._saved(doc.title, row)) for doc, row in parents)
@@ -175,26 +174,26 @@ class Selection:
     def _saved(title: str, row: RevisionRow) -> str:
         return _markdown(load_declaration(row.declaration_version), title, row.content)
 
-    def _of_review(
+    async def _of_review(
         self, run: RunRow, view: Literal["raised", "missed"], items: Sequence[RaisedItem]
     ) -> Group:
         """`items` against the texts that the review `run` read."""
         base = next(r for r in self._revisions if r.id == run.base_revision_id)
         text = self._saved(self._doc.title, base)
-        return self._group(view, run.id, text, self._parents_at(run.started_at), items)
+        return self._group(view, run.id, text, await self._parents_at(run.started_at), items)
 
     async def _of_other_steps(self, items: Sequence[RaisedItem]) -> list[Group]:
-        """One group for each text; a parent that changed between two items is another text."""
-        found: dict[tuple[UUID, ...], tuple[str, list[RaisedItem]]] = {}
+        """One group for each text; a parent ratified between two items is another text."""
+        found: dict[tuple[UUID, ...], tuple[str, _Parents, list[RaisedItem]]] = {}
         for item in items:
             if (on := await self._raised_on(item)) is None:
                 continue
             text_id, text = on
-            parents = (row.id for _, row in self._parents_at(item.thread.created_at))
-            found.setdefault((text_id, *parents), (text, []))[1].append(item)
+            parents = await self._parents_at(item.thread.created_at)
+            key = (text_id, *(row.id for _, row in parents))
+            found.setdefault(key, (text, parents, []))[2].append(item)
         return [
-            self._group("raised", None, text, self._parents_at(own[0].thread.created_at), own)
-            for text, own in found.values()
+            self._group("raised", None, text, parents, own) for text, parents, own in found.values()
         ]
 
     async def _raised_on(self, item: RaisedItem) -> tuple[UUID, str] | None:
@@ -213,7 +212,7 @@ class Selection:
         )
         return None if row is None else (row.id, self._saved(self._doc.title, row))
 
-    def _missed(
+    async def _missed(
         self, items: Sequence[RaisedItem], reviews: Sequence[RunRow], declared: Sequence[RunRow]
     ) -> list[Group]:
         """The items by the last full review that ended before them: a narrow one reads only the
@@ -228,4 +227,4 @@ class Selection:
             before = [r for r in full if r.ended_at and r.ended_at <= item.thread.created_at]
             if before and before[-1] in declared:
                 found.setdefault(before[-1].id, (before[-1], []))[1].append(item)
-        return [self._of_review(run, "missed", own) for run, own in found.values()]
+        return [await self._of_review(run, "missed", own) for run, own in found.values()]

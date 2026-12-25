@@ -15,7 +15,7 @@ from test_narrow_review import hand_edit
 from test_run_traces import recorded
 from test_store_agent_sessions import session
 from test_store_ratify import AGENT, payload, query, revision_one
-from test_tdd_ratify import chain
+from test_tdd_ratify import chain, ratify
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.appraisal import Appraiser
@@ -105,13 +105,19 @@ async def review(
     scope: str = "full",
     declaration: int | None = 31,
 ) -> RunRow:
-    """A succeeded review run that raised `items`, with its session."""
+    """A succeeded review run that raised `items`, stored as the runner stores it, with its
+    session."""
     base = await store.latest_revision(doc_id)
     assert base is not None
     run = await service.start_run(doc_id, "review", base.id)
-    if items:
-        await service.raise_items(doc_id, items, agent(), run_id=run.id)
-    await service.succeed_run(run.id, doc_id, 1, {"review_scope": scope})
+    output = {
+        "new_items": [i.model_dump(by_alias=True) for i in items],
+        "replies": [], "answered": [], "judgements": [],
+    }  # fmt: skip
+    await service.apply_review(
+        doc_id, output, agent(), run_id=run.id, attempts=1, usage={"review_scope": scope},
+        started_at=run.started_at, questions=range(len(items)),
+    )  # fmt: skip
     await store.add_agent_session(
         session(run.id, session_id="s-review", verb="review", declaration=declaration)
     )
@@ -432,6 +438,28 @@ async def test_the_text_is_the_one_of_that_time(
     await judge.appraise(frd_id)
     assert len(fake.prompts) == 3  # the round, the missed one, and the FRD with its parent
     assert all("0 per week" in p and "A later metric" not in p for p in fake.prompts)
+
+
+async def test_a_parent_is_the_ratified_text_that_the_agent_read(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    """An edit of the PRD counts for its FRD after the next ratification. The TDD reads the PRD
+    that the ratified FRD pins, so for the TDD it does not count at all."""
+    prd_id, frd_id, tdd_id = await chain(service, meridian_store)
+    await hand_edit_first_goal(service, meridian_store, prd_id)
+    await review(service, meridian_store, frd_id)
+    await service.raise_items(frd_id, [finding("Of a step.", section="features")], agent())
+    await ratify(service, meridian_store, prd_id)
+    await review(service, meridian_store, frd_id)
+    await review(service, meridian_store, tdd_id)
+    judge = appraiser(service, meridian_store, Answering())
+
+    before, after, step = await judge.groups(frd_id)
+    assert (before.run_id is None, after.run_id is None, step.run_id) == (False, False, None)
+    edited = ["A later metric" in dict(g.parents)["prd"] for g in (before, after, step)]
+    assert edited == [False, True, False]
+    [of_tdd] = await judge.groups(tdd_id)
+    assert "0 per week" in dict(of_tdd.parents)["prd"]
 
 
 async def hand_edit_first_goal(

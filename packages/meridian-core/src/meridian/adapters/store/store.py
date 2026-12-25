@@ -1273,11 +1273,12 @@ class MeridianStore:
         attempts: int,
         usage: dict[str, object] | None,
     ) -> None:
-        """Mark the run `succeeded`; `ValueError` when it is not running on the document."""
+        """Mark the run `succeeded`; `ValueError` when it is not running on the document. Call it
+        after the inserts: `clock_timestamp()` puts the end after each item that the run stored."""
         cur = await conn.execute(
             self._q(
                 "UPDATE {s}.agent_run SET state = 'succeeded', attempts = %s,"
-                " usage = %s, ended_at = now()"
+                " usage = %s, ended_at = clock_timestamp()"
                 " WHERE id = %s AND document_id = %s AND state = 'running'"
             ),
             (attempts, _json(usage), run_id, document_id),
