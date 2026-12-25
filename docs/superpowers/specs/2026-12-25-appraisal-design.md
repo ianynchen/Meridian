@@ -1,6 +1,6 @@
 # Appraisal: Meridian scores what its agents raise (MERIDIAN-241, step 1)
 
-Status: waits for the owner's approval.
+Status: approved by the owner on 2026-12-25.
 
 ## Intent
 
