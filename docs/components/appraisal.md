@@ -122,6 +122,8 @@ that review. In use, the agent sees all items of a review together.
   `raised` result for the integration plan: the parents of that plan do not hold the text of the finding.
 - The state and the reason of an earlier item are those of the time of the appraisal, not of the start of
   the review: Meridian does not store when a state changed.
+- In a prompt that is too long, the earlier items go first. For a very large document (some low-level TDDs) none
+  can be left, and then a point that was asked before can show as "Not asked".
 - The earlier items are those on the document itself. When an FRD review raises an item on the PRD, its
   `raised` result does not see what was raised on the PRD before; its `missed` result on the PRD does.
 - Low probability: an appraisal that waits for another one of the same document can judge the next review

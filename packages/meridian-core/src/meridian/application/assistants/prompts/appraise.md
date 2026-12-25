@@ -2,7 +2,7 @@
 description: The first prompt of an appraise session. It gives the chain of documents, the review criteria, the parents, the document, the earlier items and the items.
 version: 1
 updated: 2026-12-25
-hash: bb8262d37db7
+hash: afe1a40e53ea
 ---
 # The chain of documents, from the top
 
@@ -22,7 +22,7 @@ $document
 
 # The earlier items
 
-These were raised on this document before the items below, the oldest first. Each has its class, its `block`, its `note`, and its `state` and `state_reason` as they are today. `before` is the first `n` of the items below that came after it: for an item with a lower `n` it is not an earlier item. An empty list `[]` means that there is none.
+These were raised on this document before the items below, the oldest first. Each has its class, its `block`, its `note`, and its `state` and `state_reason` as they are today. `before` is the first `n` of the items below that came after it: for an item with a lower `n` it is not an earlier item. An empty list `[]` means that there is none, or that all were left out when a line says so.
 
 $earlier
 
