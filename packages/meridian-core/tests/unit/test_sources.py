@@ -140,6 +140,20 @@ def test_tool_specs_name_the_three_tools() -> None:
     assert all(hasattr(SourceReads, t.method) for t in TOOL_SPECS)
 
 
+def test_each_tool_takes_only_the_source_names_of_the_run(tmp_path: Path) -> None:
+    """The prompt shows `shop@<commit>`; an agent gave that text as the name (MERIDIAN-254)."""
+    reads = SourceReads({"shop": (tmp_path, "a" * 40), "main": (tmp_path, "b" * 40)})
+    tools = reads.tools()
+    assert [t.name for t in tools] == ["list_files", "read_file", "search"]
+    for tool in tools:
+        properties = tool.input_schema["properties"]
+        assert isinstance(properties, dict)
+        assert properties["source"] == {"type": "string", "enum": ["main", "shop"]}
+        assert "source" in tool.input_schema["required"]  # type: ignore[operator]
+    other = SourceReads({"other": (tmp_path, "c" * 40)}).tools()[0].input_schema["properties"]
+    assert other["source"]["enum"] == ["other"]  # type: ignore[index]
+
+
 async def test_read_file_by_oid_and_line_numbers_match_grep(repo: tuple[Path, str]) -> None:
     root, _ = repo
     (root / "a^{}").write_text("one\n")

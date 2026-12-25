@@ -6,11 +6,11 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from meridian.application.assistants.budget import Limits
-from meridian.application.assistants.engine import AgentEngine, AgentSession, EngineTool
+from meridian.application.assistants.engine import AgentEngine, AgentSession
 from meridian.application.assistants.prompts import retry_prompt, session_prompts
 from meridian.application.assistants.run_scope import run_step
 from meridian.application.assistants.sessions import attempt_numbers, source_lines
-from meridian.application.assistants.sources import TOOL_SPECS, SourceReads
+from meridian.application.assistants.sources import SourceReads
 from meridian.application.development.runs import Runs
 
 VERB = "code-review"
@@ -67,15 +67,7 @@ class ReviewSessions:
                     system_prompt=system(),
                     output_schema=schema,
                     tools=[
-                        *(
-                            EngineTool(
-                                s.name,
-                                s.description,
-                                s.input_schema,
-                                getattr(self._reads, s.method),
-                            )
-                            for s in TOOL_SPECS
-                        ),
+                        *self._reads.tools(),
                         *([runs.tool] if runs else []),
                     ],
                     verb=VERB,
