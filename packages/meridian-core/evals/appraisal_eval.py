@@ -45,7 +45,7 @@ PASS = 21
 #: A shorter document has too little text to judge a finding on it.
 MIN_TEXT_CHARS = 3000
 #: The sheet shows no more of a section.
-MAX_SECTION_CHARS = 3000
+MAX_SECTION_CHARS = 7000
 #: The answers of the sheet. The appraiser can also say `not-decided`: that is a difference.
 NEEDS = ("decision", "correction", "nothing")
 #: The start of each finding that code writes: no prompt can improve it.

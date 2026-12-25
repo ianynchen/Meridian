@@ -145,10 +145,10 @@ def test_a_finding_on_a_heading_shows_the_section() -> None:
 
 
 def test_a_long_section_is_cut_with_a_note() -> None:
-    text = block_text(SECTIONS + "x" * 5000, "l")
+    text = block_text(SECTIONS + "x" * 9000, "l")
     assert text.startswith("## Last\n\nxxx")
-    assert text.endswith("(cut: the section has 5009 characters, and this is the first 3000)")
-    assert text.count("x") < 3000
+    assert text.endswith("(cut: the section has 9009 characters, and this is the first 7000)")
+    assert text.count("x") < 7000
 
 
 def test_the_chosen_findings_come_back_from_the_file() -> None:
