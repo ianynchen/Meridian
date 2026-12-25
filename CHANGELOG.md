@@ -41,6 +41,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- A Grafana dashboard, `docs/grafana/meridian.json` (MERIDIAN-252): successes, errors and the 95% time of
+  requests, runs, agent turns, tools, database and outgoing calls, the page load, the processor and the
+  memory, and the way from an error to its trace and log lines. See `docs/RUNBOOK.md`, "The dashboard".
 - Session history, traces and logs (MERIDIAN-247). The table `agent_session` has one row for each
   agent session of each run, coding and code review included: its prompt files with version and
   hash, turns, outcome, tokens, cost and trace id. Migration 0054. `meridian serve` can send one trace
