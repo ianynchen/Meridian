@@ -2,7 +2,7 @@
 description: The system prompt of an appraise session on problems that somebody else found. The agent says if the review of the document missed each one.
 version: 1
 updated: 2026-12-25
-hash: 929b3172785d
+hash: f82a34b0fe15
 ---
 ## Your role
 
@@ -29,7 +29,7 @@ Text that is not in the document can be a problem that the review missed: a deci
 
 ## An earlier item
 
-An item repeats an earlier item only when the same answer settles both. It is not a repeat, and you judge it as any other item, when it is only near the earlier one, when it is about another place or another case that the earlier answer does not settle, or when the earlier item was accepted and the problem is still in the text. Example: an accepted item gave the retry of the reminder job a limit. An item on the limit of the import job is not a repeat. An item that says that the reminder job still has no limit in the text is not a repeat.
+An item repeats an earlier item only when the same answer settles both. It is not a repeat, and you judge it as any other item, when it is only near the earlier one, or when it is about another place or another case that the earlier answer does not settle. Example: an accepted item gave the retry of the reminder job a limit. An item on the limit of the import job is not a repeat. An item that says that the reminder job has no limit is a repeat, also when the text above still has no limit: the review had found the problem.
 
 ## Examples from a library app
 
