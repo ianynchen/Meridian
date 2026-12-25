@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- Tradewind v0.22.1 (MERIDIAN-255). The duration of a database query has the buckets of the standard,
+  0.001 to 10 s. Before, each query was in the bucket 0 to 5 s, so its 95% time showed as 4.75 s. The
+  counts were right. Times from before the update stay wrong. Core 0.23.2.
 - The read tools of a run list the names of its sources in their input schema (MERIDIAN-254). Before,
   an agent could give `name@commit`, the text of the prompt, as the name, and the call was refused.
   Core 0.23.1.
@@ -41,6 +44,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- A Grafana dashboard, `grafana/meridian.json` (MERIDIAN-252): successes, errors and the 95% time of
+  requests, runs, agent turns, tools, database and outgoing calls, the page load, the processor and the
+  memory, and the way from an error to its trace and log lines. See `docs/RUNBOOK.md`, "The dashboard".
 - Session history, traces and logs (MERIDIAN-247). The table `agent_session` has one row for each
   agent session of each run, coding and code review included: its prompt files with version and
   hash, turns, outcome, tokens, cost and trace id. Migration 0054. `meridian serve` can send one trace

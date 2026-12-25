@@ -2785,7 +2785,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `db.client.response.returned_rows` | How many rows do the queries return? | `db.system.name`, `db.operation.name` |
 | `http.client.request.duration` | The same for the calls to GitHub and Plane | `http.request.method`, `server.address` (the host), `server.port` (only when it is not the port of the scheme), `http.response.status_code`, `error.type` |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
-| `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.0/docs/RUNBOOK.md#metrics) |
+| `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.1/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
@@ -2824,6 +2824,51 @@ count of the errors is the count of the measurements that have `error.type`.**
 - **From a number to its cause.** The histograms carry the trace id of examples. Open the trace, and
   search for its id in the log lines. The id of a run or of a document is on the trace only, never on
   a metric.
+
+### The dashboard
+
+[`grafana/meridian.json`](../grafana/meridian.json) is a standard Grafana dashboard. It shows the
+successes, the errors and the 95% time of each area, and leads to the trace and its log lines. It has no
+alerts.
+
+**Import it.** The names are those of Grafana 13.
+
+1. In Grafana, open **Dashboards**, then **New**, then **Import dashboard**.
+2. Give it the file `grafana/meridian.json`, and click **Import**.
+3. At the top of the page, select the data sources. In Grafana Cloud there are several of each kind; take
+   those of your stack: **Metrics** ends with `-prom`, **Traces** with `-traces`, **Logs** with `-logs`.
+4. Make a bookmark of the page. The address holds your data sources and the time range.
+
+**After a change of the file,** import it again and click **Import (Overwrite)**. Changes that you made in
+Grafana are then lost. To keep one, export the dashboard as JSON and put it in the file.
+
+**From an error to its cause.** Open the row of the area. Its lists have the failed runs, tool calls,
+requests and queries. Click the start time of a line. The trace and its log lines are then in the row
+**One trace**, at the end of the page. With no trace id, the panel of the trace has a red mark; that is no
+error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
+
+**How to read the numbers**
+
+- An error is a measurement with `error.type`. All others are successes, a 4xx answer of the API too; the
+  row "Requests to the API" shows those in orange. A 4xx answer *from* GitHub or Plane is an error.
+- Do not use `increase()` or `rate()` in a new panel. Each start of `serve` makes new counters, and a new
+  counter has no 0 before its first value, so these functions miss the first minute after a start: an
+  error there shows as 0. Copy the query of a panel, which counts from the start of the counter.
+- A 95% time is an estimate inside a bucket of the histogram.
+- The lists of traces have the newest 20, and need a time range of 7 days or less. The numbers are not
+  limited in this way.
+- A graph over a long range has long steps and leaves out the last one that is not complete. The numbers at
+  the top are complete.
+- A range that has times from before Tradewind v0.22.1 shows wrong times for the database.
+- The page reads the service name `meridian`. With another `OTEL_SERVICE_NAME` it is empty.
+- A gap in a graph can be a stop of `serve` or a machine that slept.
+
+**Test it after a change.** It needs Docker and calls no model. It starts Grafana's own image for tests,
+sends measurements with known counts, and asks each panel:
+
+```bash
+cd packages/meridian-core && MERIDIAN_GRAFANA_LIVE=1 uv run pytest tests/live/test_grafana_live.py
+```
 
 ### The page-load events of the portal
 
