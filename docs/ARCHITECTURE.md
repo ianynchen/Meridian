@@ -520,7 +520,13 @@ local path.
   NULL for a session outside a run), the verb and step, the profile (`backend`, `model`, `effort`),
   the `prompts` (title, version, hash), `turns`, `outcome` (`answered`, `failed`, `stopped`),
   `reason`, the summed `usage` and `cost_usd`, the times and the `trace_id`. The store has
-  `add_agent_session` and `agent_sessions(run_id)`.
+  `add_agent_session` and `agent_sessions(run_id)`. `declaration` is the declaration version that
+  the session used, and `thread.session_id` is the session that wrote the item (NULL: code or a
+  person wrote it, or it is older); no foreign key (both from migration `0055-appraisal`).
+- Appraisal (migration `0055-appraisal`, MERIDIAN-256). `appraisal` has the results of the
+  appraiser: one row for each item and view (`raised`, `missed`), one `round` row for each judged
+  review, and one for each `not-asked` and `later-text` entry, with the owner's correction beside the
+  agent's answers. See `docs/components/appraisal.md`.
 
 ---
 

@@ -38,6 +38,7 @@ def test_v31_is_the_default() -> None:
 def test_each_type_says_what_it_owns() -> None:
     declared = {t.id: (t.owns, t.next_writer) for t in load_declaration(31).document_types}
     assert declared == OWNS
+    assert {(t.owns, t.next_writer) for t in load_declaration(30).document_types} == {(None, None)}
 
 
 def test_v31_changes_nothing_else() -> None:

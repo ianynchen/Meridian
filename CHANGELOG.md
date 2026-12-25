@@ -12,6 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- The end time of a review run is after the items that it stored (MERIDIAN-256). Before, it was the
+  start of the transaction that stores them, so each item was later than its review. Old rows stay.
 - The Grafana dashboard selects the data sources of a Grafana Cloud stack by itself, hides the column
   with the trace id in the lists, and shows the number in "Runs: count for each end state"
   (MERIDIAN-252). Import the file again to get this.
@@ -47,6 +49,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The appraisal (MERIDIAN-256). After a round, an agent says what each item that an agent raised was
+  worth, what the review did not ask, and which problems it missed. It runs in the background when the
+  next review starts, at Ratify and at a start of Meridian; it takes no run lock and changes no document.
+  The page "Review quality" shows the counts for each review and each prompt, and the owner can correct
+  a result. The results are not compared with the owner's answers yet, and the page says so.
+  `[agents] appraisal` (on by default; also on the Settings page) turns it off, and
+  `[agents.verbs] appraise` sets its profile: give it another model than `review`. The cost is about one
+  session for each review. Declaration v31: `owns` and `next_writer` for each document type.
+  Migration 0055: the table `appraisal`, `thread.session_id`, `agent_session.declaration`.
+  `GET /review-quality`, `PUT /review-quality/{appraisal_id}/correction`. See
+  `docs/components/appraisal.md`. Core 0.24.0; API 0.15.0; CLI 0.12.0; Web 0.21.0.
 - A Grafana dashboard, `grafana/meridian.json` (MERIDIAN-252): successes, errors and the 95% time of
   requests, runs, agent turns, tools, database and outgoing calls, the page load, the processor and the
   memory, and the way from an error to its trace and log lines. See `docs/RUNBOOK.md`, "The dashboard".
