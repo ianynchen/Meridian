@@ -37,17 +37,24 @@ results of real reviews ──► start ──► learn (GEPA) ──► final c
         └───────────────────────────────── next reviews use it ◄────────────────────────────────┘
 ```
 
+### 0. What may change
+
+Only the part of a prompt that the replays test. For the review that is the text on what to look for, what is worth a finding, how to
+rate it and how to write it. The rest stays as it is: coherence groups, narrow re-checks, claims, replies, rejections. A replay
+does not use those rules, so a loop could remove them and nobody would see it. The part that may change moves to its own file.
+
 ### 1. Start
 
 An improvement of a prompt starts when its active version has 20 judged findings since the last improvement, and at least
-5 bad findings or decisions not asked among the results. It also starts with a button. One improvement runs at a time.
+5 bad findings or decisions not asked among the results. It does not start while an offer waits for the owner. It also starts with a button. One improvement runs at a time.
 `[agents] improve_prompts = false` turns the automatic start off.
 
 ### 2. Replay and score one review
 
 **Replay.** Meridian copies one saved revision and its ratified parents into a scratch schema of the same database, runs the
 normal review there with the text under test, and drops the schema. So the review is the real one, with all its checks,
-and nothing on the owner's document or in its scores changes. A replay is always a first, full review: no earlier items,
+and nothing on the owner's document or in its scores changes. It replays the revision of the document's first full review, because
+later ones have points that the owner already settled. A replay is always a first, full review: no earlier items,
 no source code, no web.
 
 **Score.** The appraiser of MERIDIAN-256 judges it. It is not told which version it judges. The score of one review is
@@ -56,38 +63,55 @@ no source code, no web.
 
 This is the F1 score, the usual measure for "finds what matters, and little else". A prompt that says almost nothing gets a low
 score, and a prompt that says everything too. "Bad" is: wrong document, bad question, nothing to do. A review with nothing to find and no finding scores 1.
-An answer that fails the review's checks also after the repair scores 0.
+An answer that fails the review's checks also after the repair scores 0. Any other failure (a usage limit, a time limit, no connection, the
+appraiser) is not the fault of the prompt: it gives no score, see "Errors".
 
 ### 3. Learn
 
-GEPA gets the active version, replays it, and gives the proposer agent the current text with, for each bad result, the finding,
-the fault and the appraiser's reason. The agent returns a new text. GEPA replays it on the same documents, keeps it when the
-score is higher, and goes on from the best versions until the limit.
+GEPA gets the part of the active version that may change, replays it, and gives the proposer agent that text with, for each bad
+result, the finding, the fault and the appraiser's reason. The agent returns a new text. GEPA replays it on the same documents, keeps
+it when the score is higher, and goes on from the best versions until the limit. We use our own instructions for the proposer: those of
+GEPA ask for facts of the domain, and a prompt must hold general rules only.
 
-A new text is refused before any replay when it is more than 25% longer than the file in the repository, or when it has an item id or the
-title of a document. A prompt must hold general rules, not the facts of the documents that it learned from.
+A new text is refused before any replay when it is more than 25% longer than the text in the repository, or when it has an item id or the title of a
+document of this improvement.
+
+**Luck.** With few documents, the version with the highest score is often only lucky: in a simulation where no new text was
+better, the winner still showed a gain of about 0.1. So the best three versions get five more replays on the
+learning documents, and the best average goes to the final check. If that is the active version, the improvement ends as "no gain shown".
 
 ### 4. Final check
 
-The best version and the active version each review the **check documents**, ten times each.
+The best version and the active version each review the check documents and the control documents, ten times each.
 
-- **Bad findings** decide, on documents that the learning never used.
-- **Known defects** decide too, on the control documents. A loss is one defect or more of 15, on average.
-- **Larger than the normal difference** is a permutation test inside each document (one-sided, 5%).
+1. **Bad findings:** compared only on documents that the learning never used.
+2. **Known defects:** counted on all control documents, 15 in total. A loss is one defect or more, on average. A judge matches findings to
+   defects; it moves from the check script into Meridian. 10 of the 15 are on documents of the learning, and the page says so.
+3. **The score** is not lower on the check documents. Else a prompt that only says less could win.
+4. **Not more than 25% more findings.** Else a prompt could win when it splits each finding into two.
+5. **Larger than the normal difference:** a permutation test inside each document (one-sided, 5%).
 
 | Result | What happens |
 |---|---|
-| Clearly better | Offered |
-| Real gain, less than one third, no defects lost | Offered as "smaller gain" |
-| No gain shown, or defects lost | Not offered. The page shows it in the history |
+| All five, and one third fewer bad findings | Offered as clearly better |
+| All five, and less than one third | Offered as "smaller gain" |
+| Else | Not offered. The page shows it in the history, with the reason |
 
-Ten runs, because few runs miss a real gain. In a simulation with 12 bad findings in each run, a prompt with half the bad
-findings passes 97% of the time with ten runs and 86% with five; one with a third fewer passes 53% and 41%.
+**What ten runs can show** depends on the bad findings of the active version in one run over the check documents (simulation):
+
+| Bad findings in one run | Chance to show "one third fewer" | Chance to show "half" |
+|---|---|---|
+| 2 | 27% | 48% |
+| 4 | 44% | 77% |
+| 6 | 61% | 92% |
+
+So the first work is to measure the current prompt on the check documents. The more real documents there are, the better the loop sees a gain. The
+report says "no gain shown", never "there is no gain".
 
 ### 5. The documents
 
 - **Real documents:** each document with a judged full review. A PRD and all documents below it go together, because a review reads
-  the parents. Each such family is for learning or for the check, chosen once and kept, so no text moves from one to the other.
+  the parents. Each such family is for learning or for the check, chosen once and kept, so no text moves from one to the other. The first real family is for the check, which has only one small PRD today.
 - **Control documents:** the test documents that we have. Import PRD (4 known defects) and Import FRD (6) are for learning,
   Order Tracker PRD (5) for the check. They ship with Meridian, so the loop works before there are many real documents.
 
@@ -109,31 +133,33 @@ The page "Review quality" already counts by prompt version, so real use shows if
 | Part | Responsibility |
 |---|---|
 | `PromptStore` | The versions in the database: text, version, hash, state, the version it came from, who decided. |
-| `ActivePrompts` | Which text a prompt name has now, the stored one or the file. The one place that loads a prompt asks it. |
-| `ReviewReplay` | One review of one saved text with one prompt text, in a scratch schema. |
+| `ActivePrompts` | Which text a prompt name has now, the stored one or the file, or the text under test inside a replay. The one place that loads a prompt asks it. |
+| `ReviewReplay` | One review of one saved text with one prompt text, in a scratch schema. It says if a failure is the fault of the prompt. |
 | `ReviewScore` | The counts and the score of one replay. |
 | `PromptLearner` | The GEPA adapter: replay, score, feedback, proposal. It is the only part that imports `gepa`. |
 | `FinalCheck` | The comparison and its result. |
 | `PromptImprover` | Starts, runs and records an improvement. It uses the parts above and knows nothing of reviews. |
 
-Another prompt joins with its own replay and score.
+Another prompt joins with its own replay and score. An improvement has its own engine, as development has, so a change of the settings
+does not wait for it. Its telemetry is marked, so the Grafana numbers of real reviews stay correct.
 
 ## Cost
 
 One review with Sonnet 5.6 took about one minute, and its price at API rates was 0.29 USD in the real run. The judge comes on top.
 Proposed limits, both settings:
 
-| | Reviews | Time, four at a time |
+| | Reviews | Time |
 |---|---|---|
-| Learn | 60 at most | about 30 min |
-| Final check | 20 for each check document | about 10 min for each |
+| Learn | about 60 | about 60 min with two documents (two at a time) |
+| The best three again | 30 | about 10 min |
+| Final check | 20 for each document | about 20 min for the three control documents, and more for each real one |
 
-All of it is on the subscription.
+So a first improvement takes about 1.5 hours beside the normal work. All of it is on the subscription.
 
 ## Errors
 
 - A replay that fails for a reason outside the prompt (no connection, a usage limit) is repeated one time; then the improvement ends as
-  "failed" with the reason, and no version changes.
+  "failed" with the reason, and no version changes. GEPA itself hides such errors, so our adapter keeps the first one and stops it.
 - A stop of Meridian ends the improvement as "stopped". The next start condition begins a new one.
 - A scratch schema that a crash left behind is dropped at the next start. Its name has a fixed prefix.
 
@@ -141,7 +167,7 @@ All of it is on the subscription.
 
 A new release can change the file of a prompt, for example because the output has a new field. An older stored text would
 then not fit the code. So **when the file changes, the file is active again**, the page says so, and the next improvement
-starts from the file and gets the stored text as a proposal to learn from.
+starts from the file and tries the stored text as its first proposal.
 
 ## Not in this work
 
@@ -152,8 +178,9 @@ starts from the file and gets the stored text as a proposal to learn from.
 
 ## Limits
 
-- The loop can only learn what the appraiser sees. The appraiser is weakest on the line between PRD and FRD. The known defects and
-  the owner's corrections are the checks that do not come from it. A corrected result counts in place of the agent's.
+- The loop can only learn what the appraiser sees. The appraiser is weakest on the line between PRD and FRD. The known defects are
+  the one check in the loop that does not come from it. The owner's corrections change what starts an improvement and what the proposer reads;
+  a replay makes new findings, so they cannot correct its score.
 - Today there are no real documents, only trials of one product. The first improvements learn from the control documents.
 - Replays have no source code and no web, so rules about claims on today's system are not tested.
 
@@ -165,12 +192,13 @@ starts from the file and gets the stored text as a proposal to learn from.
 
 The risk is in the learning, so it comes first. Each is one ticket and one PR.
 
-1. Replay, score, and the learner with GEPA; one real improvement of the review prompt, started by hand. **Stop here and look:** does it find a better prompt?
-2. The versions in the database, the final check, approve, refuse and go back, and the page.
+1. The file of the part that may change, replay, score, the learner with GEPA and the final check. Then one real improvement of the review
+   prompt, started by hand. **Stop here and look:** does it find a better prompt?
+2. The versions in the database, approve, refuse and go back, and the page.
 3. The automatic start.
 
 ## Tests
 
 With recorded engines and a real test database: the replay leaves the real schema unchanged and drops its own; the score; the refused
-texts; the four results of the final check; approve, refuse, go back, and a changed file; the start condition. The quality of the
+texts; the results of the final check; a usage limit in the middle; a stop; approve, refuse, go back, and a changed file; the start condition. The quality of the
 loop needs a real model, so it is the real improvement in part 1 and not in CI.
