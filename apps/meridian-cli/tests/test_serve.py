@@ -34,6 +34,13 @@ from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.assistants.pin_propose import PinProposer
+from meridian.application.assistants.prompts import (
+    REVIEW_PARTS,
+    part_texts,
+    review_files,
+    review_prompt_version,
+    use_version,
+)
 from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
@@ -45,11 +52,12 @@ from meridian.application.development.service import (
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
-from meridian.application.improvement.improvements import Improvements, NotReady
+from meridian.application.improvement.improvements import Improvements, NotReady, Order
 from meridian.application.improvement.improver import PromptImprover
 from meridian.application.improvement.ports import Improvement
 from meridian.application.improvement.report import first_report
 from meridian.application.improvement.score import SessionsInMemory
+from meridian.application.improvement.stored_first import StoredFirst
 from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
@@ -85,6 +93,10 @@ async def test_a_restart_migrates_and_fails_running_runs(
         assert deps.portal_origin == "http://localhost:3000"
         assert deps.review_quality is not None
         assert (await deps.review_quality.report("prd")).rows == ()
+        transport = httpx.ASGITransport(app=make_app(deps))
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            reply = await client.get("/prompts/review")
+        assert reply.status_code == 200, reply.text
         # Binnacle serves on the store's pool: one record and its listing prove it
         assert deps.sweep is not None
         doc_id, item = uuid4(), SweepItem("OPT-1", "b1", {"name": "x"}, ())
@@ -189,8 +201,8 @@ async def restart(config: MeridianConfig, schema_name: str, binnacle_schema: str
 def running_improvement() -> Improvement:
     return Improvement(
         id=uuid4(), prompt="review", state="running", rounds=3, started_by="human:tester",
-        started_at=datetime.now(UTC), ended_at=None, start_texts={"a.md": "A"}, best_texts=None,
-        report=first_report({"a.md": "A"}, 3), outcome=None, error=None,
+        started_at=datetime.now(UTC), ended_at=None, start_texts={"a.md": "A"},
+        base_texts={"a.md": "A"}, best_texts=None, report=first_report({"a.md": "A"}, 3), outcome=None, error=None,
     )  # fmt: skip
 
 
@@ -225,6 +237,47 @@ async def test_only_serve_stops_the_improvement_that_a_crash_left(
         assert dropped == [test_dsn]
         [row] = await ImprovementTable(store).all()
         assert (row.state, row.error) == ("stopped", "Meridian restarted")
+    finally:
+        await store.aclose()
+
+
+@pytest.fixture
+def files_in_use() -> Iterator[None]:
+    yield
+    use_version(None)
+
+
+async def test_the_approved_text_is_in_use_after_a_restart(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, files_in_use: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+    )
+    names: dict[str, Any] = {"schema_name": scratch_schema, "binnacle_schema": binnacle_schema}
+    store = MeridianStore(test_dsn, scratch_schema)
+    texts = part_texts(REVIEW_PARTS)
+    row = dataclasses.replace(
+        running_improvement(), state="ended", outcome="clearly-better",
+        ended_at=datetime.now(UTC), start_texts=texts, base_texts=review_files(),
+        best_texts=texts | {"review-find.md": "New."},
+    )  # fmt: skip
+    try:
+        async with AsyncExitStack() as stack:
+            deps = await prepare(config, stack, **names)
+            await ImprovementTable(store).add(row)
+            assert deps.prompt_versions is not None
+            with caplog.at_level("INFO", "meridian"):
+                version = await deps.prompt_versions.approve(row.id, operator())
+            assert f"approved the new text of the review prompt: version {version} " in caplog.text
+        use_version(None)  # a new process
+        async with AsyncExitStack() as stack:
+            await prepare(config, stack, **names)
+            assert review_prompt_version() == version
     finally:
         await store.aclose()
 
@@ -275,6 +328,7 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     monkeypatch.setattr(PlacementStep, "start", recorder("placement-start"))
     monkeypatch.setattr(ScratchSchemas, "drop_left", recorder("drop-left"))
     monkeypatch.setattr(Improvements, "stop_left", recorder("stop-left"))
+    monkeypatch.setattr(Improvements, "watch", lambda _: calls.append("watch"))
     monkeypatch.setattr(Improvements, "aclose", recorder("improvements"))
     monkeypatch.setattr(httpx.AsyncClient, "aclose", recorder("client"))
     started = asyncio.Event()
@@ -299,13 +353,14 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
     # what a crash of an improvement left goes before a request can start a new one
+    # and only then one can start by itself
     # an improvement stops first: it works beside all others
     # the coding runs stop next, then their engine and the pull requests' client close; the
     # ticket runs end before the trackers' client closes, and both before the store
     # the placement step starts first of the serve, and closes before Systems and the store
     # the pin pass is cancelled before the runs' engine closes: its batch uses that engine
     assert calls == [
-        "placement-start", "drop-left", "stop-left", "improvements", "development", "engine", "client", "pin-pass", "runs", "engine",
+        "placement-start", "drop-left", "stop-left", "watch", "improvements", "development", "engine", "client", "pin-pass", "runs", "engine",
         "tickets", "client", "placement", "store",
     ]  # fmt: skip
 
@@ -433,16 +488,20 @@ async def test_an_improvement_has_the_engine_of_the_settings_of_now_and_closes_i
         )
         assert deps.improvements is not None
         before = len(made)  # a save makes no engine for an improvement
-        async with deps.improvements._make_improver(5) as improver:
+        async with deps.improvements._make_improver(Order(5, ["Too long."], None)) as improver:
             [engine] = made[before:]
             assert engine.settings.limits["improve"].time_cap_seconds == 900
             assert improver._limits.rounds == 5
+            assert improver._proposer._refusals == ["Too long."]
             judges = improver._judge._score.__self__._engine_for(SessionsInMemory())
             assert judges._inner is engine
             # the same models and limits as the real reviews of now
             assert engine.settings == made[2].settings
             assert improver._judge._replay.__self__._settings.limits == engine.settings.limits
         assert engine.closed == 1
+        first = {"review-find.md": "Old."}
+        async with deps.improvements._make_improver(Order(5, [], first)) as improver:
+            assert isinstance(improver._proposer, StoredFirst)
 
 
 async def test_saved_settings_are_for_the_next_improvement_and_not_for_the_one_that_runs(
@@ -480,14 +539,15 @@ async def test_saved_settings_are_for_the_next_improvement_and_not_for_the_one_t
         await deps.settings.save(body)
 
         now = await deps.improvements.readiness()
-        assert now.running is not None
+        assert now.running is not None and not now.automatic
         assert (now.running.rounds, now.rounds, now.needed) == (12, 3, 6)
         await deps.improvements.stop(first)
         with pytest.raises(NotReady, match="5 of 6"):
             await deps.improvements.start(operator("human:tester"))
         body = SettingsIn(**{**body.model_dump(), "version": (await deps.settings.read()).version})
-        body.agents.improve_after = 5
+        body.agents.improve_after, body.agents.improve_start = 5, "automatic"
         await deps.settings.save(body)
+        assert (await deps.improvements.readiness()).automatic
         await deps.improvements.start(operator("human:tester"))
         assert [row.rounds for row in await deps.improvements.list()] == [3, 12]
 
@@ -517,6 +577,26 @@ async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
         proposer = deps.systems._proposer
         assert isinstance(proposer, CheckProposer)
         assert _recorded(proposer._engine) is made[2]
+
+
+async def test_the_runner_of_the_start_and_of_a_save_measures_the_real_reviews(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    made_of: list[object] = []
+
+    def measured(store: object) -> object:
+        made_of.append(store)
+        return measured
+
+    monkeypatch.setattr(serve_module, "measured_reviews", measured)
+    async with AsyncExitStack() as stack:
+        deps, _ = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+        )
+        assert [type(store) for store in made_of] == [MeridianStore] * 2
+        appraiser = deps.coordinator._runner._appraiser
+        assert appraiser._on_judged is measured
 
 
 async def test_a_settings_save_gives_the_pin_pass_a_proposer_on_the_new_engine(
@@ -773,8 +853,11 @@ async def test_a_start_appraises_what_is_left_and_a_stop_does_not_wait_for_it(
 
 
 async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
-    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, dropped: list[str]
-) -> None:
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, dropped: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    watched: list[Improvements] = []
+    monkeypatch.setattr(Improvements, "watch", lambda one: watched.append(one))
     config = MeridianConfig(
         dsn=test_dsn,
         operator="human:tester",
@@ -819,6 +902,7 @@ async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
                 20,
             )  # fmt: skip
         assert not second.is_set()  # it never serves
+        assert len(watched) == 1  # only the first one starts an improvement by itself
         after = await store.dev_run(taken.id)
         assert after is not None and after.state == "coding"
         assert dropped == []  # the reviews of the improvement are at work in their schemas

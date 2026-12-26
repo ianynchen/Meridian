@@ -106,6 +106,17 @@ def test_the_runs_of_an_improvement_have_panels_of_their_own() -> None:
     assert 'span.meridian.run.kind != "replay"' in failed
 
 
+def test_the_real_reviews_are_in_one_graph_of_the_score() -> None:
+    """Their `case` is a document type; the other graph is for the control documents."""
+    real = {title: 'meridian_improvement_step!="real"' not in q for title, q in queries()}
+    assert real["Evolution score"] and not real["Evolution score by document"]
+    [panel] = [p for p in panels() if p["title"] == "Evolution score"]
+    [target] = panel["targets"]  # `real: v12` beside `learn: new`
+    legend = "{{meridian_improvement_step}}: {{meridian_improvement_text}}"
+    assert target["legendFormat"] == legend
+    assert "compare it only with itself" in panel["description"]
+
+
 async def test_the_score_and_the_prompts_are_read_by_the_names_that_the_code_makes(
     measured: MetricRecorder,
 ) -> None:

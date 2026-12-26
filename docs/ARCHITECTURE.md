@@ -543,6 +543,11 @@ local path.
   while it runs. Only one row can be `running`. A replay writes no row here: it runs in a
   schema `improve_<12 hex>` of its own, which is dropped at its end; `serve` drops at its start those
   that a crash left, and sets a `running` row to `stopped`.
+- Versions of a prompt (migration `0057-prompt-versions`, MERIDIAN-260). `improvements` also has the
+  prompt files at its start (`base_texts`), the owner's decision (`approved` or `refused`, who, when,
+  the reason) and, only when approved, the `version`. `prompt_choices` has one row for each choice of
+  the text in use: the newest counts, and a NULL `improvement_id` is the file. When a file differs
+  from `base_texts`, the file is in use.
 
 ---
 

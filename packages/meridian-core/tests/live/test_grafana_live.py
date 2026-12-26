@@ -46,7 +46,12 @@ EQUAL: Scores = {
 SCORES: tuple[Scores, Scores, Scores] = (
     EQUAL,
     EQUAL | {("learn", "current", "one"): (3, 1.7), ("repeat", "new", "one"): (1, 1.0)},
-    {("final", "current", "one"): (1, 0.0)},
+    {
+        ("final", "current", "one"): (1, 0.0),
+        ("real", "v12", "prd"): (2, 1.2),
+        ("real", "v12", "frd"): (1, 0.8),
+        ("real", "v13", "prd"): (1, 0.5),
+    },
 )
 
 
@@ -296,7 +301,7 @@ def test_the_score_is_the_average_of_each_step_of_the_graph(grafana: httpx.Clien
     # each document counts the same; no score is no point, and a score of 0 is one
     assert lines("Evolution score") == {
         "learn: current": [0.25, 0.9], "learn: new": [0.25], "repeat: new": [1],
-        "final: current": [0],
+        "final: current": [0], "real: v12": [0.7], "real: v13": [0.5],
     }  # fmt: skip
     assert lines("Evolution score by document") == {
         "one: current": [0.4, 0.9, 0], "two: current": [0.1],

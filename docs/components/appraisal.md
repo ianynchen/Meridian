@@ -19,6 +19,7 @@ metric is asked. The result is: a decision is needed, in the FRD, `wrong-documen
 |---|---|
 | `application/assistants/appraisal_groups.py`: `Selection`, `Group` | Selects the items with no result yet, and puts them in groups on one text |
 | `application/assistants/appraisal.py`: `Appraiser` | One session for each group, the checks of the answer, one repair turn, and the save |
+| `application/assistants/review_score.py` | The metric of the score of each judged full review |
 | `prompts/appraise-system.md`, `appraise-missed-system.md`, `appraise.md`, `appraise-repair.md` | The questions |
 | `RunCoordinator` | The starts and the stop (`run-coordinator.md` §1 and §2) |
 | Declaration v31: `owns` and `next_writer` of each document type | What the type decides, and who writes next. Only the appraisal reads them |
@@ -82,7 +83,8 @@ the session of the appraiser. The rows of one group are written in one transacti
 result for each view: when two appraisals judge the same item, the first result stays.
 
 `thread.session_id` is the agent session that wrote the item. `agent_session` has the prompts, the model
-and the declaration version of that session, so the page can count by prompt.
+and the declaration version of that session, so the page can count by prompt. The review prompt has four
+files: the page groups by the hashes of all of them, and shows the highest version among them.
 
 The owner's correction is in the same row (`corrected`, `corrected_by`, `corrected_at`). It counts in
 place of the agent's answer, which stays.

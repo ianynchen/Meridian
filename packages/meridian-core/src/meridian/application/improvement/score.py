@@ -22,7 +22,7 @@ from meridian.application.ports import (
     AppraisalRow,
     RunRow,
 )
-from meridian.application.review_quality import count_items, fault_of
+from meridian.application.review_quality import count_items, fault_of, score_value
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
@@ -75,9 +75,8 @@ def score_of(
     ]
     not_asked = [Fault(r.topic, "not-asked", r.reason) for r in rows if r.view == "not-asked"]
     not_found = [Fault(t, "defect-not-found", "") for d, t in defects.items() if d not in found]
-    whole = 2 * counts.useful + bad + len(not_asked) + len(not_found)
     return ReviewScore(
-        value=2 * counts.useful / whole if whole else 1.0,
+        value=score_value(counts, len(not_asked), len(not_found)),
         items=counts.items,
         useful=counts.useful,
         bad=bad,

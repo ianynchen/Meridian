@@ -46,11 +46,43 @@ export const stopImprovement = (id: string, fetchImpl?: typeof fetch) =>
     ),
   );
 
+/** Use the text of an improvement from the next review on. Gives the reason of a refusal, as the two below. */
+export const approveText = (id: string, fetchImpl?: typeof fetch) =>
+  send(
+    createApi(fetchImpl).POST(
+      "/prompts/review/improvements/{improvement_id}/approve",
+      { params: { path: { improvement_id: id } } },
+    ),
+  );
+
+/** Refuse it. The next improvement gets the reason. */
+export const refuseText = (
+  id: string,
+  reason: string,
+  fetchImpl?: typeof fetch,
+) =>
+  send(
+    createApi(fetchImpl).POST(
+      "/prompts/review/improvements/{improvement_id}/refuse",
+      { params: { path: { improvement_id: id } }, body: { reason } },
+    ),
+  );
+
+/** Use the version of an approved improvement; null: the file of Meridian. */
+export const chooseVersion = (id: string | null, fetchImpl?: typeof fetch) =>
+  send(
+    createApi(fetchImpl).POST("/prompts/review/version", {
+      body: { improvement_id: id },
+    }),
+  );
+
 /** `work` with one request at a time: a second press gets the answer of the first. */
-export function oneAtATime<T>(work: () => Promise<T>): () => Promise<T> {
+export function oneAtATime<A extends unknown[], T>(
+  work: (...args: A) => Promise<T>,
+): (...args: A) => Promise<T> {
   let going: Promise<T> | null = null;
-  return () => {
-    going ??= work().finally(() => {
+  return (...args) => {
+    going ??= work(...args).finally(() => {
       going = null;
     });
     return going;

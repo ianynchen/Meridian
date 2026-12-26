@@ -11,11 +11,13 @@ from test_store_agent_sessions import session
 from test_store_ratify import revision_one
 
 from meridian.adapters.store import MeridianStore
+from meridian.application.assistants.prompts import review_files
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 from meridian.application.ports import AppraisalRow, AppraisalView
 from meridian.application.review_quality import (
+    REVIEW_PROMPT,
     BadCorrection,
     Correction,
     FormCount,
@@ -243,6 +245,37 @@ async def test_two_prompt_versions_are_two_rows(saved: Saved, quality: ReviewQua
         ("review", "review-system", 10, "ab12", 31, "opus"),
     ]
     assert [p.counts.items for p in prompts] == [2, 1]
+
+
+async def test_a_version_that_changes_one_part_is_a_row_of_its_own(
+    saved: Saved, quality: ReviewQuality
+) -> None:
+    """The file `review-system.md` is the same in both."""
+    doc = await saved.document()
+    files = [
+        {"title": "review-find", "version": 1, "hash": "f1"},
+        {"title": "review-system", "version": 11, "hash": "s11"},
+        {"title": "review-worth", "version": 1, "hash": "w1"},
+        {"title": "review-write", "version": 1, "hash": "t1"},
+        {"title": "ste", "version": 30, "hash": "ste"},
+    ]
+    stored = [{"title": "review-find", "version": 12, "hash": "f12"}, *files[1:]]
+    # an update of Meridian changed a part, and its number is below that of `review-system.md`
+    updated = [{"title": "review-find", "version": 2, "hash": "f2"}, *files[1:]]
+    for by, prompts in (("s-file", files), ("s-new", stored), ("s-updated", updated)):
+        await saved.session(by, prompts=prompts)
+        await saved.items(doc, "raised", None, [USEFUL], by=by)
+    await saved.session("s-too", prompts=[*files[:-1], {**files[-1], "hash": "other"}])
+    await saved.items(doc, "raised", None, [NOTHING], by="s-too")  # `ste` is no part of it
+    prompts_of = (await quality.report("prd")).prompts
+    assert [(p.prompt, p.version, p.counts.items) for p in prompts_of] == [
+        ("review-system", 11, 2), ("review-system", 11, 1), ("review-system", 12, 1),
+    ]  # fmt: skip
+    assert len({p.hash for p in prompts_of}) == 3  # the page tells the rows by it
+
+
+def test_the_review_prompt_has_these_files() -> None:
+    assert {f"{title}.md" for title in REVIEW_PROMPT} == review_files().keys()
 
 
 @pytest.mark.parametrize(

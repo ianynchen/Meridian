@@ -46,7 +46,8 @@ from test_owner_brief_pass import blocks, brief, low_level
 from test_rating_pass import a_quote, finding, rated
 from test_research_runner import SubjectEngine, claim, found, joined
 from test_research_runner import runner as research_runner
-from test_revise_runner import turn
+from test_review_runner import review
+from test_revise_runner import saved_prd, turn
 from test_tdd_ratify import add
 from test_ticket_service import hub, queued, shop, systems, tickets  # noqa: F401
 from test_work_queue_service import W1
@@ -519,3 +520,58 @@ async def test_a_pr_review_gives_each_lens_its_own_list(pr_world: PrWorld) -> No
         lens | {"pr-lens-security.md"},
         lens | {"pr-lens-spec.md"},
     )
+
+
+# -- the version in use of the review prompt
+
+
+def find_versions(heard: list[Heard]) -> list[object]:
+    """The version of `review-find.md` in the list of each review session."""
+    return [
+        p["version"]
+        for h in heard
+        if h.verb == "review"
+        for p in prompts.named_prompts(h.listed or {})
+        if p["title"] == "review-find"
+    ]
+
+
+async def test_the_next_review_of_the_same_runner_uses_the_new_version(
+    service: AuthoringService,
+) -> None:
+    doc_id = await saved_prd(service)
+    fake = FakeEngine([turn(review()), turn(review()), turn(review())])
+    heard = listen(fake)
+    chains = RunCoordinator(DraftRunner(service, load_declaration(), fake))
+    for texts in (None, {"review-find.md": "Alpha."}, None):  # the third uses a cached verb
+        prompts.use_version(texts, 12)
+        await service.request_review(doc_id, operator())
+        await chains.start_review(doc_id)
+        await chains.wait_idle()
+
+    assert find_versions(heard) == [1, 12, 1]
+    assert ["Alpha." in h.texts[0] for h in heard] == [False, True, False]
+
+
+async def test_a_review_at_work_keeps_its_text_also_in_the_repair_turn(
+    service: AuthoringService,
+) -> None:
+    doc_id = await saved_prd(service)
+    (question,) = (await service.document_view(doc_id)).open_threads
+    wrong = turn(review(answered=[{"item": str(question.id), "quote": "not in the text"}]))
+
+    async def approve(session: Any) -> EngineTurn:
+        prompts.use_version({"review-find.md": "Beta."}, 13)
+        return wrong
+
+    prompts.use_version({"review-find.md": "Alpha."}, 12)
+    fake = FakeEngine([approve, LOST, turn(review())])  # a repair turn, then a new session
+    heard = listen(fake)
+    chains = RunCoordinator(DraftRunner(service, load_declaration(), fake))
+    await service.request_review(doc_id, operator())
+    run = await chains.start_review(doc_id)
+    await chains.wait_idle()
+
+    assert (await service.get_run(run.id)).state == "succeeded"
+    assert find_versions(heard) == [12, 12]
+    assert all("Alpha." in h.texts[0] and "Beta." not in "".join(h.texts) for h in heard)

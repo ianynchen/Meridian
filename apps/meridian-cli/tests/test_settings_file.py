@@ -222,10 +222,12 @@ async def test_a_save_writes_the_settings_of_an_improvement(path: Path) -> None:
     applied = Applied()
     e = await edits(path)
     assert (e.agents.improve_after, e.agents.improve_rounds) == (10, 12)
-    e.agents.improve_after = 5
+    assert e.agents.improve_start == "manual"
+    e.agents.improve_after, e.agents.improve_start = 5, "automatic"
     out = await SettingsFile(path, applied).save(e)
     assert (out.agents.improve_after, out.agents.improve_rounds) == (5, 12)
-    assert [c.improve_after for c in applied] == [5]
+    assert [(c.improve_after, c.improve_start) for c in applied] == [(5, "automatic")]
+    assert (await read(path)).agents.improve_start == "automatic"
     text = path.read_text(encoding="utf-8")
     assert "improve_after = 5" in text
     assert "improve_rounds" not in text  # a default that nobody changed stays out of the file

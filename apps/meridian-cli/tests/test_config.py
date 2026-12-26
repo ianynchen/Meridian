@@ -475,11 +475,19 @@ def test_appraisal_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
 
 def test_the_settings_of_an_improvement(tmp_path: Path) -> None:
     cfg = load(tmp_path, ONE)
-    assert (cfg.improve_after, cfg.improve_rounds) == (10, 12)
+    assert (cfg.improve_start, cfg.improve_after, cfg.improve_rounds) == ("manual", 10, 12)
+    text = '[agents]\nimprove_start = "automatic"\n'
+    assert load(tmp_path, text + ONE).improve_start == "automatic"
     for after, rounds in ((1, 1), (1000, 50)):
         text = f"[agents]\nimprove_after = {after}\nimprove_rounds = {rounds}\n"
         cfg = load(tmp_path, text + ONE)
         assert (cfg.improve_after, cfg.improve_rounds) == (after, rounds)
+
+
+def test_an_unknown_start_of_an_improvement_is_refused(tmp_path: Path) -> None:
+    message = r"\[agents\] improve_start: one of manual, automatic is required"
+    with pytest.raises(ConfigError, match=message):
+        load(tmp_path, '[agents]\nimprove_start = "sometimes"\n' + ONE)
 
 
 @pytest.mark.parametrize(

@@ -1,15 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   announcement,
+  automaticHeld,
   caseName,
+  changesByItself,
   comparisonOf,
+  decisionText,
   evolveState,
   type Improvement,
   outcomeText,
+  type PromptVersion,
   partName,
   type Readiness,
   reasonsOf,
   timeText,
+  versionSource,
+  versionsHeld,
 } from "./improvement";
 
 const readiness = (over: Partial<Readiness> = {}): Readiness => ({
@@ -19,6 +25,8 @@ const readiness = (over: Partial<Readiness> = {}): Readiness => ({
   bad: 3,
   rounds: 12,
   running: null,
+  offer: null,
+  automatic: false,
   ...over,
 });
 const at = (step: "learn" | "repeat" | "check", round = 4) =>
@@ -55,6 +63,12 @@ describe("evolveState", () => {
     ["the first reviews", at("learn", 0), "running", "Starting"],
     ["repeating", at("repeat", 12), "running", "Repeat"],
     ["checking", at("check", 12), "running", "Final check"],
+    [
+      "a new text waits, and no review has a bad result",
+      readiness({ reviews: 12, bad: 0, offer: "i1" }),
+      "offer",
+      "Check new prompt",
+    ],
   ])("%s", (_, given, kind, words) =>
     expect(evolveState(given)).toEqual({ kind, words }),
   );
@@ -73,10 +87,22 @@ describe("announcement", () => {
     expect(announcement(running, off)).toBe("The improvement ended.");
     expect(announcement(running, ready)).toBe("The improvement ended.");
   });
+  it("says that a new text waits, also when the improvement just ended", () => {
+    const offer = evolveState(readiness({ offer: "i1" }));
+    expect(announcement(running, offer)).toBe("A new text waits for you.");
+    expect(announcement(off, offer)).toBe("A new text waits for you.");
+    expect(announcement(offer, off)).toBe("Evolve is off: 6 of 10 reviews.");
+  });
   it("does not say each round, or the state of a page that just opened", () => {
     expect(announcement(running, evolveState(at("check")))).toBe("");
     expect(announcement(null, ready)).toBe("");
   });
+});
+
+it("the state changes by itself while one runs, and with an automatic start", () => {
+  expect(changesByItself(readiness())).toBe(false);
+  expect(changesByItself(at("learn"))).toBe(true);
+  expect(changesByItself(readiness({ automatic: true }))).toBe(true);
 });
 
 describe("timeText", () => {
@@ -140,6 +166,10 @@ const improvement = (
   best_texts: null,
   outcome: null,
   error: null,
+  decision: null,
+  decided_at: null,
+  decision_reason: null,
+  version: null,
   report: {
     step: "check",
     round: 12,
@@ -195,6 +225,65 @@ describe("outcomeText", () => {
       "The improvement was stopped. The prompt did not change.",
     );
   });
+});
+
+describe("the owner's decision", () => {
+  const decided_at = "2026-12-27T12:00:00Z";
+  it("is the version of an approved text, or the reason of a refusal", () => {
+    expect(decisionText(improvement())).toBe("");
+    expect(
+      decisionText(
+        improvement({ decision: "approved", decided_at, version: 12 }),
+      ),
+    ).toBe("Approved 27 Dec: version 12.");
+    expect(
+      decisionText(
+        improvement({
+          decision: "refused",
+          decided_at,
+          decision_reason: "It invents a value.",
+        }),
+      ),
+    ).toBe("Refused: It invents a value.");
+  });
+});
+
+describe("the versions", () => {
+  const version = (over: Partial<PromptVersion> = {}): PromptVersion => ({
+    version: 12,
+    improvement_id: "i1",
+    in_use: false,
+    usable: true,
+    decided_by: "human:you",
+    decided_at: "2026-12-27T12:00:00Z",
+    ...over,
+  });
+  it("come from an improvement or from the file", () => {
+    expect(versionSource(version(), [improvement()])).toBe(
+      "improvement of 25 Dec, approved 27 Dec",
+    );
+    expect(
+      versionSource(version({ improvement_id: null, decided_at: null }), []),
+    ).toBe("the file of Meridian");
+  });
+  it("cannot change while an improvement runs or a new text waits", () => {
+    expect(versionsHeld(readiness())).toBe("");
+    expect(versionsHeld(at("learn"))).toContain("when the improvement ends");
+    expect(versionsHeld(readiness({ offer: "i1" }))).toContain(
+      "Approve or refuse",
+    );
+  });
+});
+
+it("an automatic start waits for the owner after one that failed or was stopped", () => {
+  const automatic = readiness({ automatic: true });
+  const failed = improvement({ state: "failed" });
+  expect(automaticHeld(automatic, failed)).toBe(true);
+  expect(automaticHeld(automatic, improvement({ state: "stopped" }))).toBe(
+    true,
+  );
+  expect(automaticHeld(automatic, improvement())).toBe(false);
+  expect(automaticHeld(readiness(), failed)).toBe(false);
 });
 
 describe("reasonsOf", () => {

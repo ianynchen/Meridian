@@ -44,6 +44,10 @@ const view = (over: Partial<Improvement>, report: Partial<Report> = {}) =>
         best_texts: null,
         outcome: null,
         error: null,
+        decision: null,
+        decided_at: null,
+        decision_reason: null,
+        version: null,
         report: {
           step: "learn",
           round: 4,
@@ -130,5 +134,14 @@ describe("ImprovementView", () => {
     expect(view({ state: "stopped" })).toContain(
       "The improvement was stopped.",
     );
+  });
+  it("shows the decision of the owner, and none before it", () => {
+    const refused = view({
+      decision: "refused",
+      decided_at: "2026-12-27T12:00:00Z",
+      decision_reason: "It invents a value.",
+    });
+    expect(refused).toContain("Refused: It invents a value.");
+    expect(view({})).not.toContain("Refused");
   });
 });

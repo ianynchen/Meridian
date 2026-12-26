@@ -34,6 +34,7 @@ class SwitchesBody(BaseModel):
     owner_brief_pass: bool
     appraisal: bool
     delete_transcripts: bool
+    improve_start: Literal["manual", "automatic"]
     improve_after: int
     improve_rounds: int
 

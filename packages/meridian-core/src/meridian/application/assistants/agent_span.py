@@ -34,6 +34,12 @@ def mark_current_span(attributes: Mapping[str, AttributeValue]) -> None:
             span.set_attributes(attributes)
 
 
+def mark_event(name: str, attributes: Mapping[str, AttributeValue]) -> None:
+    """An event on the span that is current."""
+    with harmless():
+        trace.get_current_span().add_event(name, attributes)
+
+
 def fail_current_span() -> None:
     """The error status, with no text, for the span that is current."""
     with harmless():

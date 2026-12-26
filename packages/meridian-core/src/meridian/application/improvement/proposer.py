@@ -125,8 +125,9 @@ def _schema(names: Iterable[str]) -> dict[str, object]:
 class PromptProposer:
     """Writes new texts for the parts of a prompt. `originals`: the parts as they ship with
     Meridian; `cases`: the documents that the texts must not name; `around`: the fixed text of the
-    prompt, with a mark at the place of each part; `limits`: those of the settings, by verb. It
-    keeps no state between calls."""
+    prompt, with a mark at the place of each part; `limits`: those of the settings, by verb;
+    `refusals`: why the owner refused earlier texts, the newest first. It keeps no
+    state between calls."""
 
     def __init__(
         self,
@@ -135,12 +136,14 @@ class PromptProposer:
         cases: Sequence[ReviewCase],
         around: str,
         limits: Mapping[str, Limits] | None = None,
+        refusals: Sequence[str] = (),
     ) -> None:
         self._engine = engine
         self._originals = originals
         self._cases = cases
         self._around = around
         self._limits = limits or {}
+        self._refusals = refusals
 
     async def propose(
         self, texts: Mapping[str, str], faults: Mapping[str, Sequence[Fault]]
@@ -162,7 +165,12 @@ class PromptProposer:
         with session_prompts():
             shown = {case: [asdict(fault) for fault in found] for case, found in faults.items()}
             first = improve_prompt(
-                texts, self._around, shown, now=_length(texts), most=_most(self._originals)
+                texts,
+                self._around,
+                shown,
+                self._refusals,
+                now=_length(texts),
+                most=_most(self._originals),
             )
             session = await _of_engine(
                 self._engine.open_session(

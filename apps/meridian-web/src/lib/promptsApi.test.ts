@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  approveText,
+  chooseVersion,
   oneAtATime,
   readPrompt,
   readReadiness,
+  refuseText,
   startImprovement,
   stopImprovement,
 } from "./promptsApi";
@@ -47,6 +50,35 @@ describe("the calls", () => {
     expect(stopped.calls).toEqual([
       "POST /prompts/review/improvements/i1/stop",
     ]);
+  });
+
+  it("the decisions carry the reason and the version", async () => {
+    const sent: unknown[] = [];
+    const fetchImpl = (async (request: Request) => {
+      const { pathname } = new URL(request.url);
+      sent.push([pathname, await request.text()]);
+      return pathname.endsWith("/approve")
+        ? reply(200, { version: 12 })
+        : reply(204);
+    }) as typeof fetch;
+    expect(await approveText("i1", fetchImpl)).toBe("");
+    expect(await refuseText("i1", "Too long.", fetchImpl)).toBe("");
+    expect(await chooseVersion("i1", fetchImpl)).toBe("");
+    expect(await chooseVersion(null, fetchImpl)).toBe("");
+    expect(sent).toEqual([
+      ["/prompts/review/improvements/i1/approve", ""],
+      ["/prompts/review/improvements/i1/refuse", '{"reason":"Too long."}'],
+      ["/prompts/review/version", '{"improvement_id":"i1"}'],
+      ["/prompts/review/version", '{"improvement_id":null}'],
+    ]);
+  });
+
+  it("a decision that is too late gives the reason", async () => {
+    const detail = "This text has a decision already";
+    const { fetchImpl } = api(() => reply(409, { detail }));
+    expect(await approveText("i1", fetchImpl)).toBe(detail);
+    expect(await refuseText("i1", "x", fetchImpl)).toBe(detail);
+    expect(await chooseVersion(null, fetchImpl)).toBe(detail);
   });
 
   it("give the reason of a refusal, and a lost connection", async () => {

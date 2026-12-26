@@ -24,6 +24,14 @@ _session: ContextVar[dict[str, str] | None] = ContextVar("session_prompts", defa
 _under_test: ContextVar[Mapping[str, str] | None] = ContextVar("texts_under_test", default=None)
 #: The parts of the review prompt that a replayed review tests, so that a loop may change them.
 REVIEW_PARTS: tuple[str, ...] = ("review-find.md", "review-worth.md", "review-write.md")
+#: The files of the review prompt.
+_REVIEW_FILES = ("review-system.md", *REVIEW_PARTS)
+#: The stored version of the review prompt that the process uses, `({file: text}, number)`;
+#: None: the files. Not a context variable: each run starts in its own task.
+_in_use: tuple[Mapping[str, str], int] | None = None
+#: The version of each stored text that was in use, `{(file, hash): number}`: a run that started
+#: before a change keeps its number.
+_versions: dict[tuple[str, str], int] = {}
 
 
 class PromptFile(NamedTuple):
@@ -104,9 +112,16 @@ class NextPrompt:
 def named_prompts(files: Mapping[str, str]) -> list[dict[str, object]]:
     """The files of a list as `{title, version, hash}`, sorted by title."""
     return [
-        {"title": name.removesuffix(".md"), "version": _load(name).version, "hash": digest}
+        {"title": name.removesuffix(".md"), "version": _version(name, digest), "hash": digest}
         for name, digest in sorted(files.items())
     ]
+
+
+def _version(name: str, digest: str) -> int:
+    """The version of the text of file `name` that has `digest`: that of the file, else that of
+    the stored version that had it, else 0 (a text under test)."""
+    file = _load(name)
+    return file.version if digest == file.digest else _versions.get((name, digest), 0)
 
 
 def _parse(name: str, raw: str) -> PromptFile:
@@ -138,17 +153,68 @@ def texts_under_test(texts: Mapping[str, str]) -> Iterator[None]:
         _under_test.reset(token)
 
 
+def use_version(texts: Mapping[str, str] | None, version: int = 0) -> None:
+    """For the process, from now on: each file of `texts` reads as its text, which is version
+    `version` of the review prompt. None: the files."""
+    global _in_use
+    _in_use = None if texts is None else (dict(texts), version)
+    for name, text in (texts or {}).items():
+        if text != _load(name).body:  # an unchanged text is the file, with the file's version
+            _versions[name, _digest(text)] = version
+
+
+def _current(name: str) -> tuple[str, str]:
+    """The text in use of file `name` and its hash; never a text under test."""
+    text = None if _in_use is None else _in_use[0].get(name)
+    if text is None:
+        return _load(name).body, _load(name).digest
+    return text, _digest(text)
+
+
+def _read(name: str) -> tuple[str, str]:
+    """What a prompt gets for file `name`, with its hash."""
+    text = (_under_test.get() or {}).get(name)
+    return _current(name) if text is None else (text, _digest(text))
+
+
+def texts_in_use(names: Sequence[str]) -> dict[str, str]:
+    """The texts in use of the files `names`; never a text under test."""
+    return {name: _current(name)[0] for name in names}
+
+
+def review_files() -> dict[str, str]:
+    """The bodies of the files of the review prompt, as they are on disk."""
+    return part_texts(_REVIEW_FILES)
+
+
+def review_file_version() -> int:
+    """The version of the review prompt on disk."""
+    return _load("review-system.md").version
+
+
+def review_prompt_version() -> int:
+    """The version of the review prompt in use: the stored one, else that of its file."""
+    return review_file_version() if _in_use is None else _in_use[1]
+
+
+def review_key() -> str:
+    """The hash of the texts that `review_system()` reads now; it records no file."""
+    return _digest("".join(_read(name)[1] for name in _REVIEW_FILES))
+
+
 def part_texts(names: Sequence[str]) -> dict[str, str]:
     """The bodies of the files `names`, as they are on disk."""
     return {name: _load(name).body for name in names}
 
 
 def active_prompts() -> list[ActivePrompt]:
-    """The prompts that this process uses: each file, never a text under test."""
+    """The prompts that this process uses: the text in use of each file, never a text under
+    test."""
     names = sorted(f.name for f in files(__package__).iterdir() if f.name.endswith(".md"))
     return [
-        ActivePrompt(name.removesuffix(".md"), _load(name).version, _load(name).digest)
+        ActivePrompt(name.removesuffix(".md"), _version(name, digest), digest)
         for name in names
+        for digest in [_current(name)[1]]
     ]
 
 
@@ -157,11 +223,7 @@ def _digest(body: str) -> str:
 
 
 def _text(name: str) -> str:
-    body = (_under_test.get() or {}).get(name)
-    if body is None:
-        body, digest, _ = _load(name)
-    else:
-        digest = _digest(body)
+    body, digest = _read(name)
     for listed in (_record.get(), _session.get()):
         if listed is not None:
             listed[name] = digest
@@ -1145,19 +1207,21 @@ def improve_prompt(
     parts: Mapping[str, str],
     around: str,
     faults: Mapping[str, Sequence[Mapping[str, object]]],
+    refusals: Sequence[str],
     *,
     now: int,
     most: int,
 ) -> str:
     """The first prompt of an improve session: the current `parts` (`{file: text}`), the fixed
-    text `around` them, what the judge counts, the `faults` of each case, and the characters of all
-    parts together: `now`, and at `most`."""
+    text `around` them, what the judge counts, the `faults` of each case, the reasons of the owner's
+    `refusals`, and the characters of all parts together: `now`, and at `most`."""
     shown = "\n\n".join(f'<part name="{name}">\n{text}\n</part>' for name, text in parts.items())
     return Template(_text("improve.md")).substitute(
         parts=shown,
         around=around,
         judge=appraise_system(),
         faults=_json(faults),
+        refusals=_json([*refusals]),
         now=now,
         most=most,
     )

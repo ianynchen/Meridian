@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from metric_recorder import MetricRecorder
 from test_narrow_review import hand_edit
 from test_run_traces import recorded
 from test_store_agent_sessions import session
@@ -18,9 +19,19 @@ from test_store_ratify import AGENT, payload, query, revision_one
 from test_tdd_ratify import chain, ratify
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.assistants.appraisal import Appraiser
+from meridian.application.assistants.appraisal import Appraiser, Group
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.prompts import (
+    REVIEW_PARTS,
+    named_prompts,
+    part_texts,
+    review_system,
+    session_prompts,
+    use_version,
+)
+from meridian.application.assistants.review_score import measured_reviews
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import CALLS_CLASS, AuthoringService, BlockEdit
 from meridian.application.docmodel import load_declaration
@@ -117,6 +128,7 @@ async def review(
     *,
     scope: str = "full",
     declaration: int | None = 31,
+    prompts: Sequence[dict[str, object]] = (),
 ) -> RunRow:
     """A succeeded review run that raised `items`, stored as the runner stores it, with its
     session."""
@@ -132,8 +144,9 @@ async def review(
         started_at=run.started_at, questions=range(len(items)),
     )  # fmt: skip
     await store.add_agent_session(
-        session(run.id, session_id="s-review", verb="review", declaration=declaration)
-    )
+        session(run.id, session_id="s-review", verb="review", declaration=declaration,
+                prompts=[*prompts])
+    )  # fmt: skip
     return await service.get_run(run.id)
 
 
@@ -572,3 +585,80 @@ async def test_the_text_has_no_research_and_no_evidence_marker(
     [prompt] = fake.prompts
     assert "SECRET" not in prompt and "[evidence:" not in prompt
     assert "outcome: No lost orders.;" in prompt and notes(prompt) == ["Who?"]
+
+
+async def test_only_a_saved_full_review_is_given_on(
+    service: AuthoringService, meridian_store: MeridianStore
+) -> None:
+    doc_id = await revision_one(service)
+    await service.raise_items(doc_id, [finding("Of the draft.")], agent())
+    full = await review(service, meridian_store, doc_id, [finding("Who?")])
+    await review(service, meridian_store, doc_id, [finding("Narrow.")], scope="narrow")
+    await comment(service, doc_id, "You forgot the clerks.")
+    given: list[tuple[Group, Sequence[AppraisalRow]]] = []
+
+    async def on_judged(group: Group, rows: Sequence[AppraisalRow]) -> None:
+        saved = await meridian_store.appraisals([doc_id])
+        assert {r.id for r in rows} <= {r.id for r in saved}
+        given.append((group, rows))
+
+    settings = RunnerSettings()
+    judge = Appraiser(
+        service, meridian_store, Answering(), load_declaration(), settings, on_judged
+    )  # fmt: skip
+    groups = await judge.groups(doc_id)
+    assert len(groups) == 4
+    await judge.judge(groups[0])  # an answer that is not saved
+    assert given == []
+    await judge.appraise(doc_id)
+    [(group, rows)] = given
+    assert (group.run_id, kinds(rows)) == (full.id, ["raised", "round"])
+
+
+async def test_an_error_after_the_save_is_logged_and_breaks_nothing(
+    service: AuthoringService, meridian_store: MeridianStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    doc_id = await revision_one(service)
+    for note in ("Who?", "When?"):
+        await review(service, meridian_store, doc_id, [finding(note)])
+
+    async def fails(*_: object) -> None:
+        raise RuntimeError("no metric")
+
+    settings = RunnerSettings()
+    await Appraiser(
+        service, meridian_store, Answering(), load_declaration(), settings, fails
+    ).appraise(doc_id)
+    assert kinds(await meridian_store.appraisals([doc_id])) == [
+        "raised",
+        "raised",
+        "round",
+        "round",
+    ]
+    assert len(caplog.records) == 2 and "a group was not appraised" not in caplog.text
+
+
+async def test_the_runner_measures_the_review_with_the_version_of_its_text(
+    service: AuthoringService, meridian_store: MeridianStore, measured: MetricRecorder
+) -> None:
+    """The version in use can be another one when the review is judged."""
+    doc_id = await revision_one(service)
+    use_version(part_texts(REVIEW_PARTS) | {"review-find.md": "New."}, 99)
+    with session_prompts() as listed:
+        review_system()
+    await review(
+        service, meridian_store, doc_id, [finding("Who?")], prompts=named_prompts(listed)
+    )  # fmt: skip
+    use_version(None)
+    runner = DraftRunner(
+        service, load_declaration(), Answering(), appraisals=meridian_store,  # type: ignore[arg-type]
+        on_judged=measured_reviews(meridian_store),
+    )  # fmt: skip
+    for _ in range(2):  # the second one has nothing to judge
+        await runner.appraise(doc_id)
+    [point] = measured.metrics()[0]["meridian.evaluation.score"].data.data_points
+    assert (point.count, point.sum) == (1, 1.0)  # type: ignore[union-attr]
+    names = ("step", "text", "case")
+    assert [(point.attributes or {})[f"meridian.improvement.{n}"] for n in names] == [
+        "real", "v99", "prd"
+    ]  # fmt: skip

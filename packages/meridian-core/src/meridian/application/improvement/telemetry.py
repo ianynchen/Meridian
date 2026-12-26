@@ -1,17 +1,15 @@
 """The telemetry of an improvement (MERIDIAN-259): its trace, those of its replays, their
-results and the metric of their scores. Numbers and names only: no text of a person, a document, a
-prompt or an agent."""
+results, the metric of their scores, and the owner's decisions. Numbers and names only: no text of
+a person, a document, a prompt or an agent."""
 
 import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from functools import cache
 from uuid import UUID, uuid4
 
-from opentelemetry import metrics
-
-from meridian.application.assistants.agent_span import AGENT_SPANS
+from meridian.application.assistants.agent_span import mark_event
+from meridian.application.assistants.review_score import count_score
 from meridian.application.assistants.run_scope import (
     LANGFUSE_SESSION,
     TRACE_NAME,
@@ -32,27 +30,16 @@ _ID = "meridian.improvement.id"
 _start_texts: ContextVar[Mapping[str, str]] = ContextVar("start_texts")
 
 
-@cache  # with no provider set, the API keeps each meter that it gives, for ever
-def _scores() -> metrics.Histogram:
-    return metrics.get_meter(AGENT_SPANS).create_histogram(
-        "meridian.evaluation.score",
-        unit="1",
-        description="The score of a replayed review.",
-        explicit_bucket_boundaries_advisory=[n / 10 for n in range(1, 11)],
-    )
-
-
 def _count_score(value: float, case: ReviewCase, texts: Mapping[str, str], step: str) -> None:
-    """One measurement. No hash, no round and no id: each value would be a new series."""
+    """One measurement of a replay. All rounds are one step."""
     try:
         steps = {"repeat": "repeat", "final check": "final"}
-        attributes = {
-            "gen_ai.evaluation.name": "review",
-            "meridian.improvement.step": "learn" if step.startswith("round ") else steps[step],
-            "meridian.improvement.text": "current" if texts == _start_texts.get() else "new",
-            "meridian.improvement.case": case.name,
-        }
-        _scores().record(value, attributes)
+        count_score(
+            value,
+            step="learn" if step.startswith("round ") else steps[step],
+            text="current" if texts == _start_texts.get() else "new",
+            case=case.name,
+        )
     except Exception as error:  # noqa: BLE001 - a metric never breaks an improvement
         logger.warning("A score is not counted: %s", type(error).__name__)
 
@@ -126,3 +113,20 @@ def traced(review: JudgeOfStep) -> JudgeOfStep:
             return score
 
     return one
+
+
+_SAID = {
+    "approved": "The owner approved the new text of the review prompt",
+    "refused": "The owner refused the new text of the review prompt",
+    "chosen": "The owner chose a version of the review prompt",
+}
+
+
+def decided(decision: str, version: int) -> None:
+    """A decision that is saved: a log line, and an event on the span of its request. `version` is
+    the one in use after it; the reason of a refusal goes nowhere."""
+    logger.info("%s: version %d is in use", _SAID[decision], version)
+    mark_event(
+        "meridian.prompt.decision",
+        {"meridian.improvement.decision": decision, "meridian.prompt.version": version},
+    )

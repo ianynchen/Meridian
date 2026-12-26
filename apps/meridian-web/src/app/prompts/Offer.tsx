@@ -1,0 +1,94 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { approveText, oneAtATime, refuseText } from "../../lib/promptsApi";
+import { Ask } from "../systems/Ask";
+import { improvementChanged } from "../useWatched";
+import { RefuseForm } from "./RefuseForm";
+
+/** The two answers of the owner to a new text: "Approve" asks one time, "Refuse" needs a reason. */
+export function Offer({
+  id,
+  onError,
+  onDecided,
+}: {
+  id: string;
+  /** Why the last press was refused; "" when that is over. */
+  onError: (error: string) => void;
+  onDecided: () => void;
+}) {
+  const [open, setOpen] = useState<"approve" | "refuse" | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const approve = useRef<HTMLButtonElement>(null);
+  const refuse = useRef<HTMLButtonElement>(null);
+
+  const [decide] = useState(() =>
+    oneAtATime((why: string | null) =>
+      why === null ? approveText(id) : refuseText(id, why),
+    ),
+  );
+
+  /** `why`: the reason of a refusal; null: approved. */
+  async function send(why: string | null) {
+    setBusy(true);
+    onError("");
+    const refused = await decide(why);
+    onError(refused);
+    if (refused) setBusy(false);
+    else onDecided(); // busy until the new data takes this away
+    improvementChanged(); // also after a refusal: another tab was first
+  }
+
+  function ask(which: "approve" | "refuse") {
+    onError("");
+    setOpen(which);
+  }
+
+  function cancel() {
+    const opener = open === "approve" ? approve : refuse;
+    setOpen(null);
+    onError("");
+    setTimeout(() => opener.current?.focus());
+  }
+
+  if (open === "approve")
+    return (
+      <Ask
+        title="Approve the new text?"
+        act="Approve"
+        busy={busy}
+        holdsFocus
+        error=""
+        onAct={() => send(null)}
+        onCancel={cancel}
+      >
+        <p>The next review uses this text.</p>
+      </Ask>
+    );
+  if (open === "refuse")
+    return (
+      <RefuseForm
+        reason={reason}
+        busy={busy}
+        onReason={setReason}
+        onRefuse={() => send(reason)}
+        onCancel={cancel}
+      />
+    );
+  return (
+    <div className="answers">
+      <button
+        type="button"
+        className="solid"
+        ref={approve}
+        onClick={() => ask("approve")}
+      >
+        Approve
+      </button>
+      <button type="button" ref={refuse} onClick={() => ask("refuse")}>
+        Refuse
+      </button>
+    </div>
+  );
+}

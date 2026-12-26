@@ -399,12 +399,16 @@ Full column width. Each row has a `line` rule under it; the head has a `line-str
 
 The group at the right end of the shell bar (MERIDIAN-259): words, then the button "Evolve". The words are an underlined link to the page "Prompts" ("4 of 10 reviews", "12 new reviews", "Round 4 of 12").
 - **Ready:** the button has a `shell-ink` ground and `shell` text. **Off:** no ground, a dim border and `shell-dim` text; it keeps the focus, and the words are its accessible description. **Running:** the `work` tag "evolving" is in the place of the button. A change of the state is said once in a hidden status line.
+- **A new text waits (MERIDIAN-260):** one link "Check new prompt" is in the place of the words and the button: the waits control (`you` ground), in the size of the button. It stays until the owner decides, also after a read that failed.
 - **Panel:** a press opens a white panel under the button, with a 1px `line-strong` border, no shadow: the question, the facts (new reviews, rounds, time), "Start" and "Change settings". Its heading takes the focus. Escape closes it and gives the focus back; a press outside closes it. The reason of a refusal is an alert line in it.
 - **Narrow window:** the group wraps to the right end of the last line of the bar.
 
 ### Prompts
 
-The page of the improvements. The newest one first: its state tag, the result in one sentence, the reasons as a list, the facts, and "Stop" with the in-page confirmation while it runs. Then the comparison ("4.1 → **2.0**", the new number in weight 600), the changed text, and the texts tried. The earlier ones are folds.
+The page of the improvements and the versions of the prompt. The text that waits for the owner is first ("New text", with the `you` tag "waits for you", then "Approve" as the solid control and "Refuse"); without one, the newest improvement: its state tag, the result in one sentence, the reasons as a list, the facts, and "Stop" with the in-page confirmation while it runs. Then the comparison ("4.1 → **2.0**", the new number in weight 600), the changed text, and the texts tried. Then the versions. The earlier improvements are folds; each fold line says the decision.
+- **Decisions:** "Approve" and "Use this version" ask one time with the in-page confirmation. "Refuse" opens the form in the page with a reason; blank keeps its button off. The reason of a press that came too late is an alert line above the place of the pressed buttons, and the heading takes the focus. After a good press the buttons stay busy until the new data is there.
+- **After an update of Meridian:** a notice under the facts says that its own text is in use again, with the default button "Keep Meridian's text". It asks nothing, because nothing in use changes. After it the notice goes and the page title takes the focus.
+- **Versions:** a table with the number, the grey tag "in use", where the text comes from, and "Use this version" at the right. A version that no longer fits has the reason in the place of the button. While an improvement runs or a new text waits, there is no button, and one line above the table says why.
 - **Changed text:** removed words have a line through them and muted text; new words have a line under them and the `accent-tint` ground. Hidden text says "removed" and "added". No state colour: a change is not a state.
 - **Below 48rem** the tables stack as the work queue's.
 

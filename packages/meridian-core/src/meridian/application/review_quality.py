@@ -1,6 +1,7 @@
 """The review quality (MERIDIAN-256): the results of the appraiser of one document type, counted,
 and the owner's corrections of them. The appraiser writes the results; this module never judges."""
 
+import hashlib
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -25,6 +26,9 @@ VERIFIED = False
 
 #: With fewer items than this, a prompt has counts and no percentage.
 MIN_ITEMS = 20
+
+#: The files of the review prompt, by the titles that a session records.
+REVIEW_PROMPT = frozenset({"review-system", "review-find", "review-worth", "review-write"})
 
 type _Answers = Mapping[str, str]
 
@@ -71,8 +75,8 @@ class PromptCounts:
 
     verb: str | None
     prompt: str | None  # the title of the system prompt; None: the session has no prompt
-    version: int | None
-    hash: str | None
+    version: int | None  # of the review prompt: the highest one of its files
+    hash: str | None  # of all its files
     declaration: int | None
     model: str
     counts: Counts
@@ -207,6 +211,12 @@ def count_items(raised: Iterable[AppraisalRow]) -> Counts:
     )
 
 
+def score_value(counts: Counts, not_asked: int, not_found: int = 0) -> float:
+    """The score of a review, from 0 to 1. `not_found`: the known defects that it did not find."""
+    whole = counts.useful + counts.items + not_asked + not_found
+    return 2 * counts.useful / whole if whole else 1.0
+
+
 def _rounds(rows: Sequence[AppraisalRow], numbers: Mapping[UUID, int]) -> tuple[RoundCounts, ...]:
     """Drafting, then each review number that has a result. `numbers` has the succeeded reviews;
     a result of another run is in no row."""
@@ -235,6 +245,35 @@ def _system_prompt(session: AgentSessionRow) -> Mapping[str, object]:
     return next(iter([*exact, *system, *prompts]), {})
 
 
+def _prompt_files(session: AgentSessionRow) -> Sequence[Mapping[str, object]]:
+    """The files of the system prompt: that of a review has more than one."""
+    main = _system_prompt(session)
+    if main.get("title") == "review-system":
+        return [p for p in session.prompts if p["title"] in REVIEW_PROMPT]
+    return [main] if main else []
+
+
+def _version(files: Iterable[Mapping[str, object]]) -> int:
+    """A stored version changes only some files; the others keep the version of the file."""
+    return max(int(str(p["version"])) for p in files)
+
+
+def review_version(session: AgentSessionRow) -> int | None:
+    """The version of the review prompt that the session had; None when a file or its version (0) is
+    not known."""
+    files = _prompt_files(session)
+    known = {p["title"] for p in files if p["version"]} == REVIEW_PROMPT
+    return _version(files) if known else None
+
+
+def _hash(files: Sequence[Mapping[str, object]]) -> str | None:
+    """One hash for all the files; that of the file when there is one."""
+    if len(files) < 2:
+        return str(files[0]["hash"]) if files else None
+    hashes = sorted(f"{p['title']} {p['hash']}" for p in files)
+    return hashlib.sha256("\n".join(hashes).encode()).hexdigest()[:12]
+
+
 def _by_prompt(
     raised: Iterable[tuple[AppraisalRow, AgentSessionRow | None]],
 ) -> tuple[PromptCounts, ...]:
@@ -243,21 +282,20 @@ def _by_prompt(
     for row, session in raised:
         if session is None:
             continue
-        prompt = _system_prompt(session)
-        key = (session.verb, prompt.get("title"), prompt.get("version"), prompt.get("hash"),
+        key = (session.verb, _system_prompt(session).get("title"), _hash(_prompt_files(session)),
                session.declaration, session.model)  # fmt: skip
         found.setdefault(key, (session, []))[1].append(row)
     return tuple(_prompt_counts(session, count_items(own)) for session, own in found.values())
 
 
 def _prompt_counts(session: AgentSessionRow, counts: Counts) -> PromptCounts:
-    prompt = _system_prompt(session)
+    files = _prompt_files(session)
     enough = counts.items >= MIN_ITEMS
     return PromptCounts(
         verb=session.verb,
-        prompt=str(prompt["title"]) if prompt else None,
-        version=int(str(prompt["version"])) if prompt else None,
-        hash=str(prompt["hash"]) if prompt else None,
+        prompt=str(_system_prompt(session)["title"]) if files else None,
+        version=_version(files) if files else None,
+        hash=_hash(files),
         declaration=session.declaration,
         model=session.model,
         counts=counts,

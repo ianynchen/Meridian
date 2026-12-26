@@ -10,7 +10,11 @@ export function EarlierImprovement({ one }: { one: Improvement }) {
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         {reviewedAt(one.started_at)}{" "}
-        <span className="sys-meta">{outcomeText(one)}</span>
+        <span className="sys-meta">
+          {outcomeText(one)}
+          {one.decision === "approved" && ` Approved: version ${one.version}.`}
+          {one.decision === "refused" && " Refused."}
+        </span>
       </summary>
       {open && <ImprovementView one={one} />}
     </details>

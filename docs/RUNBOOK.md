@@ -716,11 +716,12 @@ The button "Evolve" at the top right of each page starts it (MERIDIAN-259). How 
 
 | Key in `[agents]` | Default | Meaning |
 | --- | --- | --- |
+| `improve_start` | `"manual"` | `"manual"`: you press "Evolve". `"automatic"`: Meridian starts one by itself when it is ready, but not after one that failed or was stopped |
 | `improve_after` | 10 | The judged reviews that a start needs, 1 to 1000 |
 | `improve_rounds` | 12 | The most new texts that one improvement tries, 1 to 50 |
 
-Both are also on the Settings page, "Prompt improvement". A saved value is for the next improvement,
-not for the one that runs. `[agents.verbs] improve = "<profile>"` names the profile that writes the
+The three are also on the Settings page, "Prompt improvement". A saved value
+is for the next improvement, not for the one that runs. `[agents.verbs] improve = "<profile>"` names the profile that writes the
 texts, and `match-defects` and `appraise` those that judge the reviews. The reviews use the profile of
 `review`.
 
@@ -734,7 +735,14 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
    5.6: 2 hours, 204 reviews (64 in the learning, 40 in the repeats and 100 in the final check) and
    95 USD at API prices.
 3. Work as usual. The words show the step. Press them for the page "Prompts".
-4. Read the result there. A better text cannot be used yet.
+4. When the header shows "Check new prompt", read the result there: the numbers and the changed text.
+   Press "Approve": the next review uses the text, with no restart, and the count of new reviews starts
+   again. Or press "Refuse" and give a reason:
+   the next improvement gets it.
+
+**Go back** with "Use this version" in the list "Versions" on that page; the file of Meridian is in it.
+After an update of Meridian that changes a file of this prompt, the file is in use again. The page says
+so, and the next improvement tries your text first.
 
 **Stop it** with "Stop" on the page "Prompts". A stop of `meridian serve` stops it too. The prompt
 does not change, the reviews count again, and a new start begins again from the first round.
@@ -2851,7 +2859,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.1/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
-| `meridian.evaluation.score` | How good are the reviews with the current text of a prompt, and with the new ones? (from 0 to 1) | See the table of a score |
+| `meridian.evaluation.score` | How good are your real reviews with each version of the review prompt, and the replays of an improvement with the current text and the new ones? (from 0 to 1) | See the table of a score |
 | `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
@@ -2874,14 +2882,18 @@ an improvement, as for the traces:
 | `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Improvement: `ended`, `failed`, `stopped` (a person or the stop of Meridian ended it). Replay: `succeeded`, also when the checks refused the answer of the review, because that is a result with the score 0. Not there when the pass ended with no outcome of its own |
 | `error.type` | Only on a run that failed: `_OTHER`, or the type of an exception that ended it |
 
-Each replay with a score is one measurement of `meridian.evaluation.score`. A replay that failed has none:
+Each replay with a score is one measurement of `meridian.evaluation.score`; a replay that failed has none.
+Each full review of your documents is one too, when the appraiser has judged it. A narrow review is not
+measured, nor a review whose sessions do not say the version of each file of the prompt. A correction of the
+owner does not change a measurement. The score of a real review has no part for known defects, so compare
+it only with that of other real reviews:
 
 | Attribute of a score | Value |
 | --- | --- |
 | `gen_ai.evaluation.name` | `review` |
-| `meridian.improvement.step` | `learn` (all rounds), `repeat` or `final` |
-| `meridian.improvement.text` | `current`: the text at the start of the improvement. `new`: each other one |
-| `meridian.improvement.case` | The name of the control document |
+| `meridian.improvement.step` | A replay: `learn` (all rounds), `repeat` or `final`. A real review: `real` |
+| `meridian.improvement.text` | `current`: the text at the start of the improvement. `new`: each other one. A real review: the version of its prompt, for example `v12` |
+| `meridian.improvement.case` | The name of the control document. A real review: the type of the document, for example `prd` |
 
 Each duration is a histogram in seconds: it gives how many, how slow, and how many failed. **The
 count of the errors is the count of the measurements that have `error.type`.**
@@ -2903,6 +2915,10 @@ count of the errors is the count of the measurements that have `error.type`.**
   the session id in LangFuse. The span of a replay has its case, its step and its result in numbers
   (`meridian.review.score`, `.useful`, `.bad`, `.not_asked`, `.defects_found`). The span of the
   improvement has `meridian.improvement.outcome`, `.fewer_bad` and `.p_value`.
+- **A decision of the owner on a text of the review prompt** (approve, refuse, "use this version") is an
+  event `meridian.prompt.decision` on the span of its request, and a log line. It has
+  `meridian.improvement.decision` (`approved`, `refused`, `chosen`) and `meridian.prompt.version`, the
+  version in use after it. The reason of a refusal is only in the database.
 - **A replay is one measurement, for all of it:** the copy of the documents, the review, the appraiser and
   the match. An error in each of these is an error of the replay. The review in it is not counted again.
 - **The turns and the tool calls of an improvement are in those of all agents.** The metrics of Tradewind
@@ -2943,9 +2959,12 @@ error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
   error there shows as 0. Copy the query of a panel, which counts from the start of the counter.
 - The panels with "Runs" have the runs on your documents and the coding runs only. An improvement and its
   replays are in the row "Improvements of the prompts".
-- "Evolution score" has one line for each step and text. Each document counts the same, and a point covers 10
-  minutes or more. Compare only lines of the same step (`final: current` with `final: new`): the final check
-  has more documents than the learning.
+- "Evolution score" has one line for each step and text, and a point covers 10 minutes or more. In the lines
+  of the replays each control document counts the same. Compare only lines of the same step (`final: current`
+  with `final: new`): the final check has more documents than the learning.
+- The `real` lines of "Evolution score" are the reviews of your documents: one line for each version of the
+  review prompt, for example `real: v12`. Each document type counts the same. A real review that failed has no
+  score. Compare these lines only with each other.
 - "Prompts in use" shows the end of the time range. For some minutes after a new start with changed prompts,
   it can show the old and the new version. When `serve` does not run, it is empty.
 - A 95% time is an estimate inside a bucket of the histogram.

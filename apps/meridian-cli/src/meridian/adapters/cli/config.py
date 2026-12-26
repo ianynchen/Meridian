@@ -38,7 +38,7 @@ AGENTS_KEYS = frozenset(
     {
         "profiles", "verbs", "types", "web_lookups", "research_skip", "delete_transcripts", "consistency_pass",
         "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass", "appraisal",
-        "improve_after", "improve_rounds",
+        "improve_start", "improve_after", "improve_rounds",
         "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
         "input_tokens", "output_tokens", "allowed_tools", "tools",
     }
@@ -46,6 +46,7 @@ AGENTS_KEYS = frozenset(
 
 #: The modes of `[agents] research_skip` (docs/components/research.md §4.5).
 RESEARCH_SKIP_MODES = ("ask", "rule", "assisted")
+IMPROVE_STARTS = ("manual", "automatic")
 
 #: The limit keys of `[agents]`, of `[agents.types.<type>]` and of `[agents.verbs.<verb>]`;
 #: each is an integer or "none".
@@ -92,6 +93,7 @@ class MeridianConfig:
     sextant: SextantSettings | None = None
     trackers: dict[str, TrackerSettings] = field(default_factory=dict)  # by host
     development: DevelopmentSettings | None = None
+    improve_start: str = "manual"
     improve_after: int = ImprovementSettings.after
     improve_rounds: int = ImprovementSettings.rounds
 
@@ -577,6 +579,10 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
     appraisal = table.get("appraisal", True)
     if not isinstance(appraisal, bool):
         raise ConfigError("[agents] appraisal: true or false is required")
+    improve_start = table.get("improve_start", "manual")
+    if improve_start not in IMPROVE_STARTS:
+        starts = ", ".join(IMPROVE_STARTS)
+        raise ConfigError(f"[agents] improve_start: one of {starts} is required")
     prompt_chars = _limit(
         table.get("prompt_chars", DEFAULT_PROMPT_CHARS), "prompt_chars", "[agents]"
     )
@@ -619,6 +625,7 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
         sextant,
         trackers,
         development,
+        improve_start=improve_start,
         improve_after=_count(table, "improve_after", ImprovementSettings.after, 1000),
         improve_rounds=_count(table, "improve_rounds", ImprovementSettings.rounds, 50),
     )

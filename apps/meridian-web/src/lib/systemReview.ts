@@ -18,10 +18,16 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
+/** "7 Dec", in the local time. */
+export function dayOf(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
 /** "7 Dec, 14:21", in the local time. */
 export function reviewedAt(iso: string): string {
   const d = new Date(iso);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${dayOf(iso)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 const blocking = (r: Review) => r.open.filter((f) => f.gates).length;
