@@ -96,8 +96,8 @@ async def improvement_run(
 
 
 def traced(review: JudgeOfStep) -> JudgeOfStep:
-    """`review` with a trace and a measurement of the score for each call. The review below it
-    counts on the metric of the runs, as a replay. For the block of `improvement_run`."""
+    """`review` with a trace, a measurement as a run and one of its score for each call. A refused
+    answer is a success: it has a score. For the block of `improvement_run`."""
 
     async def one(case: ReviewCase, texts: Mapping[str, str], step: str) -> ReviewScore:
         improvement = current_run()
@@ -110,7 +110,7 @@ def traced(review: JudgeOfStep) -> JudgeOfStep:
             "meridian.review.case": case.name,
             "meridian.improvement.step": step,
         }
-        async with own_run("replay", uuid4(), name, entries) as run:
+        async with own_run("replay", uuid4(), name, entries, step="replay") as run:
             with marked_runs("replay", entries):
                 score = await review(case, texts, step)
             run.set(

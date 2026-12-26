@@ -3,7 +3,7 @@ knows nothing of how a text is reviewed."""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from statistics import fmean
 from typing import Any
@@ -17,6 +17,7 @@ from meridian.application.improvement.replay import once_more
 from meridian.application.improvement.report import (
     CheckedCase,
     ImprovementReport,
+    Progress,
     TriedText,
     first_report,
     review_counts,
@@ -26,9 +27,6 @@ from meridian.application.improvement.score import Fault, ReviewScore
 logger = logging.getLogger(__name__)
 
 _BEST = 3  # the texts of the search that are repeated
-
-# Gets the report after each change; its error ends the improvement.
-Progress = Callable[[ImprovementReport], Awaitable[None]]
 
 
 @dataclass(frozen=True)

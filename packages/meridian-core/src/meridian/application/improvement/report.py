@@ -1,7 +1,7 @@
 """What one improvement did so far (MERIDIAN-259): the report that the database keeps and the page
 shows."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from statistics import fmean
 from typing import Any, Literal
@@ -73,6 +73,10 @@ class ImprovementReport:
     @property
     def best_texts(self) -> dict[str, str] | None:
         return None if self.best is None else self.tried[self.best].texts
+
+
+# Gets the report after each change; its error ends the improvement.
+type Progress = Callable[[ImprovementReport], Awaitable[None]]
 
 
 def first_report(texts: Mapping[str, str], rounds: int) -> ImprovementReport:

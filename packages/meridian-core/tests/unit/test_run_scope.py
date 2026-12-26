@@ -510,13 +510,14 @@ async def test_marked_runs_are_below_their_caller_with_its_kind_and_entries(
 ) -> None:
     documents, own, run_id = Documents("prd"), uuid4(), uuid4()
     shared = {"langfuse.session.id": "s", "x.case": "one"}
-    async with own_run("replay", own, "replay: one", shared) as outer:
+    async with own_run("replay", own, "replay: one", shared, step="replay") as outer:
         with marked_runs("replay", {"langfuse.trace.name": "replay: one", **shared}):
             async with scope(documents, run_id) as run:
                 assert current_run() == RunScope("document", run_id)  # its rows stay those of a run
                 probe()
-                run.ended("succeeded")
+                run.ended("failed")  # what the caller makes of it counts
         outer.set({"x.score": 0.5})
+        outer.ended("succeeded")
     async with scope(documents):  # after the block all is as before
         pass
     replay, draft, inside = spans.one("replay: one"), spans.runs()[0], spans.one("probe")
@@ -529,9 +530,9 @@ async def test_marked_runs_are_below_their_caller_with_its_kind_and_entries(
     assert (replay.attributes or {})["x.score"] == 0.5
     after = spans.runs()[1]
     assert after.parent is None and (after.attributes or {})["meridian.run.kind"] == "document"
-    # the replay has no step, so only the runs count
+    # the marked run is a part of its caller, so only the caller counts
     assert measured.counts() == {
-        ("replay", "draft", "succeeded", None): 1, ("document", "draft", None, None): 1,
+        ("replay", "replay", "succeeded", None): 1, ("document", "draft", None, None): 1,
     }  # fmt: skip
 
 

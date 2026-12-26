@@ -103,9 +103,10 @@ _mark: ContextVar[_Mark | None] = ContextVar("run_mark", default=None)
 
 @contextmanager
 def marked_runs(kind: RunKind, entries: Mapping[str, str]) -> Iterator[None]:
-    """The runs on a document that start in the block have `kind` in place of their own on their
-    span and their metric, and are below the span that is current. `entries` are on each span of
-    them, in place of those of the run with the same name."""
+    """The runs on a document that start in the block are a part of the caller: their spans are
+    below the one that is current and have `kind` in place of their own, and they do not count on
+    the metric. `entries` are on each span of them, in place of those of the run with the same
+    name."""
     token = _mark.set(_Mark(kind, entries))
     try:
         yield
@@ -189,7 +190,7 @@ async def run_scope(
         place,
         shown=kind if mark is None else mark.kind,
         root=mark is None,
-        step=step,
+        step=step if mark is None else None,
     ) as run:
         yield run
 

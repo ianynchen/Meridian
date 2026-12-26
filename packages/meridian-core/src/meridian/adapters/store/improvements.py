@@ -41,15 +41,15 @@ class ImprovementTable:
         }
         insert = f"INSERT INTO {{s}}.improvements ({_COLS}) VALUES ({_marks(len(_FIELDS))})"
         try:
-            async with self._store._tx() as conn:
-                await conn.execute(self._store._q(insert), list(values.values()))
+            async with self._store.transaction() as conn:
+                await conn.execute(self._store.query(insert), list(values.values()))
         except UniqueViolation as error:
             raise ImprovementRuns("An improvement runs already") from error
 
     async def save_report(self, improvement_id: UUID, report: ImprovementReport) -> None:
-        async with self._store._tx() as conn:
+        async with self._store.transaction() as conn:
             await conn.execute(
-                self._store._q(
+                self._store.query(
                     "UPDATE {s}.improvements SET report = %s, best_texts = %s"
                     " WHERE id = %s AND state = 'running'"
                 ),
@@ -68,9 +68,9 @@ class ImprovementTable:
     ) -> bool:
         saved = None if report is None else Jsonb(report_to_json(report))
         best = None if report is None else _texts(report.best_texts)
-        async with self._store._tx() as conn:
+        async with self._store.transaction() as conn:
             cur = await conn.execute(
-                self._store._q(
+                self._store.query(
                     "UPDATE {s}.improvements SET state = %s, ended_at = %s, outcome = %s,"
                     " error = %s, report = COALESCE(%s, report),"
                     " best_texts = COALESCE(%s, best_texts) WHERE id = %s AND state = 'running'"
@@ -80,9 +80,9 @@ class ImprovementTable:
             return cur.rowcount == 1
 
     async def stop_running(self, at: datetime, error: str) -> int:
-        async with self._store._tx() as conn:
+        async with self._store.transaction() as conn:
             cur = await conn.execute(
-                self._store._q(
+                self._store.query(
                     "UPDATE {s}.improvements SET state = 'stopped', ended_at = %s, error = %s"
                     " WHERE state = 'running'"
                 ),
@@ -91,9 +91,9 @@ class ImprovementTable:
             return cur.rowcount
 
     async def running(self) -> RunningStep | None:
-        async with self._store._read() as conn:
+        async with self._store.reading() as conn:
             cur = await conn.execute(
-                self._store._q(
+                self._store.query(
                     "SELECT report->>'step' AS step, (report->>'round')::int AS round, rounds"
                     " FROM {s}.improvements WHERE state = 'running'"
                 )
@@ -103,9 +103,9 @@ class ImprovementTable:
 
     async def new_reviews(self) -> tuple[int, list[tuple[Mapping[str, str], int]]]:
         """One query: the count of the reviews is the row with no answers."""
-        async with self._store._read() as conn:
+        async with self._store.reading() as conn:
             cur = await conn.execute(
-                self._store._q(
+                self._store.query(
                     "WITH judged AS (SELECT run_id FROM {s}.appraisal WHERE view = 'round'"
                     " AND created_at > COALESCE((SELECT max(ended_at) FROM {s}.improvements"
                     " WHERE state = 'ended'), '-infinity'))"
@@ -121,9 +121,9 @@ class ImprovementTable:
         return reviews, [(row["answers"], row["n"]) for row in rows if row["answers"] is not None]
 
     async def all(self) -> list[Improvement]:
-        async with self._store._read() as conn:
+        async with self._store.reading() as conn:
             cur = await conn.execute(
-                self._store._q(
+                self._store.query(
                     f"SELECT {_COLS} FROM {{s}}.improvements ORDER BY started_at DESC, id"
                 )
             )

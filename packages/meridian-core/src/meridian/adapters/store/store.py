@@ -304,6 +304,9 @@ class MeridianStore:
                 if conn.info.transaction_status == TransactionStatus.IDLE:
                     await conn.set_autocommit(False)
 
+    #: For a table that has a file of its own.
+    query, transaction, reading = _q, _tx, _read
+
     # -- lifecycle ---------------------------------------------------------
 
     async def apply_migrations(self) -> None:

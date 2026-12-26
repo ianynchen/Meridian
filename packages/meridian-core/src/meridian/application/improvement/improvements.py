@@ -3,10 +3,11 @@ time (MERIDIAN-259)."""
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Protocol
 from uuid import UUID, uuid4
 
@@ -14,7 +15,6 @@ from binnacle_core import Actor
 
 from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts
 from meridian.application.improvement.final_check import Verdict
-from meridian.application.improvement.improver import Progress
 from meridian.application.improvement.ports import (
     EndState,
     Improvement,
@@ -23,7 +23,7 @@ from meridian.application.improvement.ports import (
     RunningStep,
 )
 from meridian.application.improvement.replay import ReplayFailed, failure_of
-from meridian.application.improvement.report import ImprovementReport, first_report
+from meridian.application.improvement.report import ImprovementReport, Progress, first_report
 from meridian.application.improvement.telemetry import improvement_run
 from meridian.application.improvement.to_its_end import to_its_end
 from meridian.application.review_quality import is_bad
@@ -32,6 +32,9 @@ from meridian.application.systems.model import strip_userinfo
 logger = logging.getLogger(__name__)
 
 _PROMPT = "review"
+#: Seconds. A restart of PostgreSQL takes less; `scripts/service.sh` kills `serve` 15 s after a stop.
+_END_LIMIT = 6.0
+_END_WAIT = 0.5
 
 type _Rows = list[Improvement]  # in the class, `list` is a method
 
@@ -85,9 +88,12 @@ class Improvements:
         self._make_improver = make_improver
         self._settings = settings
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
+        #: The write of each end that the database does not have yet.
+        self._ends: dict[UUID, Callable[[], Awaitable[object]]] = {}
 
     async def readiness(self) -> Readiness:
         """Cheap: each page asks for it."""
+        await self._write_ends()
         needed = self._settings().after
         reviews, answers = await self._store.new_reviews()
         bad = sum(count for answer, count in answers if is_bad(answer))
@@ -123,7 +129,9 @@ class Improvements:
         if task is not None:
             task.cancel()
             await asyncio.wait([task])
-        # also a task that had no first step, and a row whose end the database did not take
+        if improvement_id in self._ends:  # it ended before, with a state and a reason of its own
+            return await self._write_ends()
+        # also a task that had no first step
         stopped = await self._store.end(improvement_id, "stopped", datetime.now(UTC))
         if task is None and not stopped:
             if all(row.id != improvement_id for row in await self._store.all()):
@@ -135,9 +143,13 @@ class Improvements:
         return await self._store.stop_running(datetime.now(UTC), reason)
 
     async def aclose(self) -> None:
-        """Stop the running one."""
-        for improvement_id in tuple(self._tasks):
-            await self.stop(improvement_id)
+        """Stop the running one. With the database gone it takes not much more than `_END_LIMIT`:
+        `serve` stops the row at its next start."""
+        for improvement_id in tuple(self._ends):
+            await self._write_end(improvement_id)
+        for task in tuple(self._tasks.values()):
+            task.cancel()
+            await asyncio.wait([task])
 
     async def _run(self, row: Improvement) -> None:
         """The whole improvement. Its errors and the first cancel end in the record."""
@@ -180,18 +192,39 @@ class Improvements:
         report: ImprovementReport,
     ) -> None:
         """A cancel goes on only when the write has ended."""
-        outcome = None if found is None else found.outcome
-        end = self._store.end(
-            improvement_id, state, datetime.now(UTC), report=report, outcome=outcome, error=reason
-        )
+        self._ends[improvement_id] = partial(
+            self._store.end, improvement_id, state, datetime.now(UTC),
+            report=report, outcome=None if found is None else found.outcome, error=reason,
+        )  # fmt: skip
+        await to_its_end(self._write_end(improvement_id))
+
+    async def _write_end(self, improvement_id: UUID) -> None:
+        """Try for `_END_LIMIT`: after a restart of PostgreSQL the pool has broken connections. When
+        it fails, `_write_ends` does it later."""
+        failure: Exception | None = None
         try:
-            await to_its_end(end)
-        except Exception as error:  # noqa: BLE001 - `stop` and the next start repair the row
-            logger.error("The end of the improvement is not recorded: %s", _reason(error))
+            async with asyncio.timeout(_END_LIMIT):
+                while improvement_id in self._ends:
+                    try:
+                        await self._write_ends()
+                    except Exception as error:  # noqa: BLE001 - each one is tried again
+                        failure = error
+                        await asyncio.sleep(_END_WAIT)
+        except TimeoutError as error:
+            logger.error(
+                "The end of the improvement is not recorded yet: %s", _reason(failure or error)
+            )
+
+    async def _write_ends(self) -> None:
+        """Write what the database does not have yet. A second write of one changes nothing."""
+        for improvement_id, write in tuple(self._ends.items()):
+            await write()
+            self._ends.pop(improvement_id, None)
 
     # last: after it, `list` is this method in the class
     async def list(self) -> _Rows:
         """Each improvement with its report, the newest first."""
+        await self._write_ends()
         return await self._store.all()
 
 

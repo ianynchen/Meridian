@@ -20,6 +20,7 @@ from test_review_quality import (
     Saved,
 )
 
+import meridian.application.improvement.improvements as improvements_module
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
 from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts
@@ -398,21 +399,91 @@ async def test_a_failed_progress_write_fails_it_with_the_reason(
     assert row.report == report()
 
 
-async def test_with_the_database_gone_at_the_end_a_line_says_so_and_stop_repairs_the_row(
+class Down:
+    """The write of the end fails `times` times."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, times: float) -> None:
+        self.times, self.tries = times, 0
+        end = ImprovementTable.end
+
+        async def write(table: ImprovementTable, *args: Any, **values: Any) -> bool:
+            self.tries += 1
+            if self.tries <= self.times:
+                raise OperationalError("no connection to postgresql://someone:secret-word@host/db")
+            return await end(table, *args, **values)
+
+        monkeypatch.setattr(ImprovementTable, "end", write)
+        monkeypatch.setattr(improvements_module, "_END_WAIT", 0.01)
+
+
+async def usage_limit(_: Any) -> Verdict:
+    raise ReplayFailed("usage limit reached")
+
+
+async def test_the_write_of_the_end_is_repeated(
     world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    async def down(*_: object, **__: object) -> bool:
-        raise OperationalError("no connection to postgresql://someone:secret-word@host/db")
+    down = Down(monkeypatch, 3)
+    world.work = usage_limit
+    await world.reviews(1)
+    await world.start()
+    async with asyncio.timeout(10):  # not through the service, which writes it too
+        while (row := (await world.table.all())[0]).state == "running":
+            await asyncio.sleep(0.01)
+    assert (row.state, row.error, down.tries) == ("failed", "usage limit reached", 4)
+    assert "is not recorded yet" not in caplog.text
 
+
+@pytest.mark.parametrize("first", ["readiness", "start", "stop", "list", "aclose"])
+async def test_an_end_that_the_database_did_not_take_is_written_later(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, first: str
+) -> None:
+    down = Down(monkeypatch, float("inf"))
+    monkeypatch.setattr(improvements_module, "_END_LIMIT", 0.1)
+    world.work = usage_limit
+    await world.reviews(1)
+    found = await world.start()
+    async with asyncio.timeout(10):
+        while "is not recorded yet" not in caplog.text:
+            await asyncio.sleep(0.01)
+    assert down.tries > 1 and "secret-word" not in caplog.text
+    [row] = await world.table.all()
+    assert row.state == "running"
+    if first != "aclose":
+        with pytest.raises(OperationalError):  # the database is still down
+            await world.improvements.readiness()
+
+    down.times = 0
+    now = datetime.now(UTC)
+    match first:
+        case "readiness":
+            assert (await world.improvements.readiness()).ready
+        case "start":
+            await world.start()
+        case "stop":
+            await world.improvements.stop(found)
+        case "list":
+            await world.improvements.list()
+        case _:
+            await world.improvements.aclose()
+    row = next(row for row in await world.table.all() if row.id == found)
+    assert (row.state, row.error) == ("failed", "usage limit reached")
+    assert row.ended_at < now  # when it ended, not when it was written
+
+
+async def test_a_dead_database_does_not_hold_up_the_end_of_serve(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def hangs(*_: object, **__: object) -> bool:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    world.work = never
+    await world.reviews(1)
+    await world.start()
     with monkeypatch.context() as broken:
-        broken.setattr(ImprovementTable, "end", down)
-        await world.reviews(1)
-        found = await world.start()
-        async with asyncio.timeout(10):
-            while "is not recorded" not in caplog.text:
-                await asyncio.sleep(0.01)
-        await asyncio.sleep(0.01)
-    assert "secret-word" not in caplog.text
-    assert [row.state for row in await world.improvements.list()] == ["running"]
-    await world.improvements.stop(found)
-    assert [row.state for row in await world.improvements.list()] == ["stopped"]
+        broken.setattr(ImprovementTable, "end", hangs)
+        broken.setattr(improvements_module, "_END_LIMIT", 0.1)
+        async with asyncio.timeout(5):
+            await world.improvements.aclose()
+    assert world.engines == 0

@@ -19,7 +19,7 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import StatusCode
 from span_recorder import SpanRecorder
 from test_draft_runner import nothing
-from test_improvement_replay import FINDING, case, dsn
+from test_improvement_replay import FINDING, WRONG, case, dsn
 from test_improvement_score import costs, judged, matched
 from test_review_quality import NOTHING, Saved
 from test_review_runner import review
@@ -74,9 +74,10 @@ class Session:
 @dataclass
 class Agent:
     """Answers each verb. The review with the new text has a good finding, the other a bad one.
-    `usage_limit`: the verb that gets no answer."""
+    `usage_limit`: the verb that gets no answer. `refused`: no review passes the checks."""
 
     usage_limit: str | None = None
+    refused: bool = False
     verbs: list[str] = field(default_factory=list)
 
     async def open_session(self, *, verb: str, system_prompt: str, **_: Any) -> Session:
@@ -85,6 +86,8 @@ class Agent:
         def answer(prompt: str) -> EngineTurn:
             if verb == self.usage_limit:
                 return nothing("usage limit reached")
+            if verb == "review" and self.refused:
+                return turn(WRONG)
             if verb == "review":
                 note = "MARKER-NOTE good" if "Better rule" in system_prompt else "MARKER-NOTE"
                 return costs(turn(review(new_items=[{**FINDING, "note": note}])), 0.25)
@@ -236,7 +239,7 @@ async def test_a_whole_improvement_has_its_traces_its_results_and_its_metrics(
 
     assert measured.counts() == {
         ("improvement", "improve", "ended", None): 1,
-        ("replay", "review", "succeeded", None): 10,
+        ("replay", "replay", "succeeded", None): 10,
     }
     metrics, sent = measured.metrics()
     names = ("step", "text", "case")
@@ -271,13 +274,15 @@ async def test_a_failure_is_an_error_with_its_type(
     assert "meridian.improvement.outcome" not in attributes(own)
     assert measured.counts() == {
         ("improvement", "improve", "failed", "ReplayFailed"): 1,
-        ("replay", "review", "succeeded", None): 2,
+        ("replay", "replay", "succeeded", None): 2,
     }
     levels = Counter(r.levelno for r in caplog.records if ".improvement" in r.name)
     assert levels[logging.WARNING] == levels[logging.ERROR] == 1  # the repeat, and the end
 
 
-async def test_a_replay_whose_judge_fails_is_an_error(world: World, spans: SpanRecorder) -> None:
+async def test_a_replay_whose_judge_fails_is_an_error(
+    world: World, spans: SpanRecorder, measured: MetricRecorder
+) -> None:
     world.agent.usage_limit = "match-defects"
     await world.run()
     replays = named(spans, "replay: ")
@@ -285,6 +290,35 @@ async def test_a_replay_whose_judge_fails_is_an_error(world: World, spans: SpanR
     for span in replays:
         assert span.status.status_code is StatusCode.ERROR
         assert attributes(span)["error.type"] == "ReplayFailed"
+    assert measured.counts()[("replay", "replay", None, "ReplayFailed")] == 2
+
+
+async def test_a_replay_that_fails_before_its_review_is_an_error(
+    world: World, measured: MetricRecorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fails(*_: object) -> None:
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(ReviewReplay, "_copy", fails)
+    _, row = await world.run()
+    assert row.error == "OSError: the disk is full"
+    assert measured.counts() == {
+        ("improvement", "improve", "failed", "ReplayFailed"): 1,
+        ("replay", "replay", None, "ReplayFailed"): 2,
+    }
+
+
+async def test_a_replay_with_a_refused_answer_is_a_success(
+    world: World, measured: MetricRecorder
+) -> None:
+    """The text under test gets the score 0; nothing is broken."""
+    world.agent.refused = True
+    _, row = await world.run()
+    assert (row.state, row.report.tried[0].scores) == ("ended", {"learn-one": 0.0})
+    assert measured.counts() == {
+        ("improvement", "improve", "ended", None): 1,
+        ("replay", "replay", "succeeded", None): row.report.reviews,
+    }
 
 
 async def test_a_stop_is_no_error(
@@ -307,7 +341,7 @@ async def test_a_stop_is_no_error(
     for span in (own, replay):
         assert span.status.status_code is StatusCode.UNSET and "error.type" not in attributes(span)
     assert measured.counts() == {
-        ("improvement", "improve", "stopped", None): 1, ("replay", "review", None, None): 1,
+        ("improvement", "improve", "stopped", None): 1, ("replay", "replay", None, None): 1,
     }  # fmt: skip
 
 

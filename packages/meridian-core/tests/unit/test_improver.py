@@ -159,6 +159,16 @@ async def test_the_best_three_and_the_start_text_are_repeated() -> None:
     assert repeated == {"start": 0.1, "a": None, "b": 0.3, "c": 0.4, "d": 0.5}
 
 
+async def test_a_start_text_of_the_best_three_is_repeated_one_time() -> None:
+    values = {"start": 0.1, "a": 0.2, "b": 0.3}
+    reviews = Reviews(lambda _, text: score(values[text]))
+    _, told = await improve(reviews, Proposer("a", "b"), Limits(rounds=2, repeats=1, runs=1))
+    assert {t.texts["part.md"]: t.repeated for t in told[-1].tried} == values
+    before = next(report for report in told if report.step == "repeat")
+    after = next(report for report in told if report.best is not None)
+    assert after.reviews - before.reviews == 3 * 2  # three texts, two learning documents
+
+
 @pytest.mark.parametrize("step", ["learn", "repeat", "check"])
 async def test_one_failure_is_repeated_and_two_end_it(
     step: str, caplog: pytest.LogCaptureFixture

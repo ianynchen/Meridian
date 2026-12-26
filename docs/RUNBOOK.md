@@ -2823,9 +2823,9 @@ an improvement, as for the traces:
 
 | Attribute of a run | Value |
 | --- | --- |
-| `gen_ai.agent.name` | The step, for example `describe`, `review`, `coding`, `pr_review`, `improve` |
+| `gen_ai.agent.name` | The step, for example `describe`, `review`, `coding`, `pr_review`, `improve`, `replay` |
 | `meridian.run.kind` | `document`, `development`, `improvement` or `replay` (a review of a control case with a text that an improvement tries; it is on no document of yours) |
-| `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Improvement: `ended`, `failed`, `stopped` (a person or the stop of Meridian ended it). Replay: as for a document. Not there when the pass ended with no outcome of its own |
+| `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Improvement: `ended`, `failed`, `stopped` (a person or the stop of Meridian ended it). Replay: `succeeded`, also when the checks refused the answer of the review, because that is a result with the score 0. Not there when the pass ended with no outcome of its own |
 | `error.type` | Only on a run that failed: `_OTHER`, or the type of an exception that ended it |
 
 Each replay with a score is one measurement of `meridian.evaluation.score`. A replay that failed has none:
@@ -2856,8 +2856,9 @@ count of the errors is the count of the measurements that have `error.type`.**
   improvement has the sessions that write new texts. All have `meridian.improvement.id`, which is also
   the session id in LangFuse. The span of a replay has its case, its step and its result in numbers
   (`meridian.review.score`, `.useful`, `.bad`, `.not_asked`, `.defects_found`). The span of the
-  improvement has `meridian.improvement.outcome`, `.fewer_bad` and `.p_value`. When only the appraiser or
-  the match fails, the review was good: the error is on the span of the replay, not in the metric.
+  improvement has `meridian.improvement.outcome`, `.fewer_bad` and `.p_value`.
+- **A replay is one measurement, for all of it:** the copy of the documents, the review, the appraiser and
+  the match. An error in each of these is an error of the replay. The review in it is not counted again.
 - **The turns and the tool calls of an improvement are in those of all agents.** The metrics of Tradewind
   have no kind of run.
 - **From a number to its cause.** The histograms carry the trace id of examples. Open the trace, and
