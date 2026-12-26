@@ -2,6 +2,7 @@
 owner can read and edit it without reading Python; this module only loads and fills it
 (`$name` placeholders, `string.Template`)."""
 
+import hashlib
 import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
@@ -19,6 +20,10 @@ from meridian.domain.docmodel import DocFinding, type_name
 _record: ContextVar[dict[str, str] | None] = ContextVar("prompt_record", default=None)
 #: The prompt files whose text the open agent session receives, `{file: hash}`; None: no session.
 _session: ContextVar[dict[str, str] | None] = ContextVar("session_prompts", default=None)
+#: Texts that take the place of prompt files, `{file: text}`.
+_under_test: ContextVar[Mapping[str, str] | None] = ContextVar("texts_under_test", default=None)
+#: The parts of the review prompt that a replayed review tests, so that a loop may change them.
+REVIEW_PARTS: tuple[str, ...] = ("review-find.md", "review-worth.md", "review-write.md")
 
 
 class PromptFile(NamedTuple):
@@ -27,6 +32,14 @@ class PromptFile(NamedTuple):
     body: str
     digest: str
     version: int
+
+
+class ActivePrompt(NamedTuple):
+    """A prompt that is in use: its file without `.md`, its version, the hash of its text."""
+
+    name: str
+    version: int
+    digest: str
 
 
 def open_prompt_record() -> dict[str, str]:
@@ -115,12 +128,44 @@ def _load(name: str) -> PromptFile:
     return _parse(name, files(__package__).joinpath(name).read_text(encoding="utf-8"))
 
 
+@contextmanager
+def texts_under_test(texts: Mapping[str, str]) -> Iterator[None]:
+    """For the block, in the current context only: each file of `texts` reads as its text."""
+    token = _under_test.set(texts)
+    try:
+        yield
+    finally:
+        _under_test.reset(token)
+
+
+def part_texts(names: Sequence[str]) -> dict[str, str]:
+    """The bodies of the files `names`, as they are on disk."""
+    return {name: _load(name).body for name in names}
+
+
+def active_prompts() -> list[ActivePrompt]:
+    """The prompts that this process uses: each file, never a text under test."""
+    names = sorted(f.name for f in files(__package__).iterdir() if f.name.endswith(".md"))
+    return [
+        ActivePrompt(name.removesuffix(".md"), _load(name).version, _load(name).digest)
+        for name in names
+    ]
+
+
+def _digest(body: str) -> str:
+    return hashlib.sha256(body.encode()).hexdigest()[:12]
+
+
 def _text(name: str) -> str:
-    file = _load(name)
+    body = (_under_test.get() or {}).get(name)
+    if body is None:
+        body, digest, _ = _load(name)
+    else:
+        digest = _digest(body)
     for listed in (_record.get(), _session.get()):
         if listed is not None:
-            listed[name] = file.digest
-    return file.body
+            listed[name] = digest
+    return body
 
 
 def _json(value: object) -> str:
@@ -148,7 +193,8 @@ def revise_system() -> str:
 def review_system() -> str:
     """The review verb's block of the system prompt, after `format_instructions(declaration,
     type_id)`: the rules of piece 4 and the balance (journey §3, §4; DEC-0019)."""
-    return _text("review-system.md")
+    parts = {n.removeprefix("review-").removesuffix(".md"): _text(n) for n in REVIEW_PARTS}
+    return Template(_text("review-system.md")).substitute(parts)
 
 
 def extract_system() -> str:
@@ -1061,3 +1107,57 @@ def appraise_prompt(
 def appraise_repair_prompt(problems: str) -> str:
     """An appraise session's repair turn: what is wrong with its last answer, one line each."""
     return Template(_text("appraise-repair.md")).substitute(problems=problems)
+
+
+def match_defects_system() -> str:
+    """The match-defects verb's system prompt: when a finding reports a known defect
+    (MERIDIAN-259)."""
+    return _text("match-defects-system.md")
+
+
+def match_defects_prompt(
+    defects: Mapping[str, str], findings: Sequence[Mapping[str, object]]
+) -> str:
+    """The prompt of a match-defects session: the known defects (`{id: text}`) and the
+    findings with their place; each gets its number `n` here, from 1."""
+    numbered = [{"n": n, **finding} for n, finding in enumerate(findings, 1)]
+    return Template(_text("match-defects.md")).substitute(
+        defects=_json(defects), findings=_json(numbered)
+    )
+
+
+def review_around() -> str:
+    """The text of the review verb's block that is not in `REVIEW_PARTS`, as it is on disk, with a
+    mark at the place of each part."""
+    marks = {
+        n.removeprefix("review-").removesuffix(".md"): f'<part name="{n}"/>' for n in REVIEW_PARTS
+    }
+    return Template(_load("review-system.md").body).substitute(marks)
+
+
+def improve_system() -> str:
+    """The improve verb's system prompt: how to write a better text from the faults of the last
+    reviews (MERIDIAN-259)."""
+    return _text("improve-system.md")
+
+
+def improve_prompt(
+    parts: Mapping[str, str],
+    around: str,
+    faults: Mapping[str, Sequence[Mapping[str, object]]],
+    *,
+    now: int,
+    most: int,
+) -> str:
+    """The first prompt of an improve session: the current `parts` (`{file: text}`), the fixed
+    text `around` them, what the judge counts, the `faults` of each case, and the characters of all
+    parts together: `now`, and at `most`."""
+    shown = "\n\n".join(f'<part name="{name}">\n{text}\n</part>' for name, text in parts.items())
+    return Template(_text("improve.md")).substitute(
+        parts=shown,
+        around=around,
+        judge=appraise_system(),
+        faults=_json(faults),
+        now=now,
+        most=most,
+    )

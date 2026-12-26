@@ -62,13 +62,23 @@ so the record starts now.
      more files than the lists of its sessions.
    - The SQL examples are in `docs/RUNBOOK.md`, "Session history, traces and logs".
 
+5. **Grafana shows the version of each prompt that is in use** (MERIDIAN-259): the metric
+   `meridian.prompt.info` (`assistants/prompt_metrics.py`) has one series for each prompt file, with its
+   name, version and hash. `active_prompts()` gives them. A text that an improvement only tries is never
+   there. The score of those texts is the metric `meridian.evaluation.score`. See `docs/RUNBOOK.md`,
+   "Metrics".
+
+6. **Meridian writes and tests new texts of the review prompt** (MERIDIAN-259), with GEPA:
+   `prompt-improvement.md`. The texts under test are never in the prompt files. The page "Prompts"
+   shows the version of `review-system.md` as the version of the review prompt.
+
 ## Not built now (the later design)
 
 - **Variants side by side**, for example `design.md` and `design.v3.md`, and a setting that
   selects the active one for each file. Only `_text` changes; the record stays the same.
-- **The evaluator for GEPA.** A full drive is about 30 runs, too costly for many candidates.
-  The evaluator scores one step, for example one decide round against a fixture, with the
-  judge.
+- **The use of a better text** that an improvement found, and its history: the next part of
+  MERIDIAN-258.
+- **The improvement of other prompts** than that of the review.
 - **The review criteria text** comes from the declaration YAML, not from prompt files. Runs
   record the declaration version, which identifies it. GEPA cannot tune it until it is
   recorded the same way.

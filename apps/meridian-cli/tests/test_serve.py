@@ -8,6 +8,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import AsyncExitStack
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,7 @@ import httpx
 import pytest
 
 from meridian.adapters.api import make_app
+from meridian.adapters.api.settings import SettingsIn
 from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli import serve as serve_module
 from meridian.adapters.cli.config import MeridianConfig, load_config
@@ -26,6 +28,8 @@ from meridian.adapters.integrations.github import GitHubTracker
 from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.improvements import ImprovementTable
+from meridian.adapters.store.scratch import ScratchSchemas
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
@@ -41,6 +45,11 @@ from meridian.application.development.service import (
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
+from meridian.application.improvement.improvements import Improvements, NotReady
+from meridian.application.improvement.improver import PromptImprover
+from meridian.application.improvement.ports import Improvement
+from meridian.application.improvement.report import first_report
+from meridian.application.improvement.score import SessionsInMemory
 from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
@@ -152,6 +161,62 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
         assert last is not None and (last.state, last.error) == ("failed", "Meridian restarted")
 
 
+@pytest.fixture(autouse=True)
+def dropped(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The databases that `serve` cleaned. The real drop takes the schemas of other tests at work."""
+    dropped: list[str] = []
+
+    async def drop_left(self: ScratchSchemas) -> int:
+        dropped.append(self._dsn)
+        return 0
+
+    monkeypatch.setattr(ScratchSchemas, "drop_left", drop_left)
+    return dropped
+
+
+def running_improvement() -> Improvement:
+    return Improvement(
+        id=uuid4(), prompt="review", state="running", rounds=3, started_by="human:tester",
+        started_at=datetime.now(UTC), ended_at=None, start_texts={"a.md": "A"}, best_texts=None,
+        report=first_report({"a.md": "A"}, 3), outcome=None, error=None,
+    )  # fmt: skip
+
+
+async def test_only_serve_stops_the_improvement_that_a_crash_left(
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    dropped: list[str],
+) -> None:
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+    )
+    names: dict[str, Any] = {"schema_name": scratch_schema, "binnacle_schema": binnacle_schema}
+    store = MeridianStore(test_dsn, scratch_schema)
+    try:
+        async with AsyncExitStack() as stack:
+            deps = await prepare(config, stack, **names)
+            await ImprovementTable(store).add(running_improvement())
+        async with AsyncExitStack() as stack:
+            deps = await prepare(config, stack, **names)
+            assert deps.improvements is not None
+            assert [row.state for row in await deps.improvements.list()] == ["running"]
+        assert dropped == []
+        server = StubServer(asyncio.Event())
+        server.should_exit = True
+        await _serve(config, "127.0.0.1", 0, server=server, **names)
+        assert dropped == [test_dsn]
+        [row] = await ImprovementTable(store).all()
+        assert (row.state, row.error) == ("stopped", "Meridian restarted")
+    finally:
+        await store.aclose()
+
+
 class StubServer:
     """Stands in for uvicorn.Server: serves until `should_exit` is set."""
 
@@ -196,6 +261,9 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     monkeypatch.setattr(PlacementStep, "aclose", recorder("placement"))
     monkeypatch.setattr(PinPass, "aclose", recorder("pin-pass"))
     monkeypatch.setattr(PlacementStep, "start", recorder("placement-start"))
+    monkeypatch.setattr(ScratchSchemas, "drop_left", recorder("drop-left"))
+    monkeypatch.setattr(Improvements, "stop_left", recorder("stop-left"))
+    monkeypatch.setattr(Improvements, "aclose", recorder("improvements"))
     monkeypatch.setattr(httpx.AsyncClient, "aclose", recorder("client"))
     started = asyncio.Event()
     config = MeridianConfig(
@@ -218,12 +286,14 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     await asyncio.wait_for(started.wait(), 20)
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
-    # the coding runs stop first, then their engine and the pull requests' client close; the
+    # what a crash of an improvement left goes before a request can start a new one
+    # an improvement stops first: it works beside all others
+    # the coding runs stop next, then their engine and the pull requests' client close; the
     # ticket runs end before the trackers' client closes, and both before the store
     # the placement step starts first of the serve, and closes before Systems and the store
     # the pin pass is cancelled before the runs' engine closes: its batch uses that engine
     assert calls == [
-        "placement-start", "development", "engine", "client", "pin-pass", "runs", "engine",
+        "placement-start", "drop-left", "stop-left", "improvements", "development", "engine", "client", "pin-pass", "runs", "engine",
         "tickets", "client", "placement", "store",
     ]  # fmt: skip
 
@@ -340,6 +410,74 @@ async def test_shutdown_after_a_swap_closes_both_engines(
             test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
         )
     assert [e.closed for e in made] == [1, 1, 1, 1]
+
+
+async def test_an_improvement_has_the_engine_of_the_settings_of_now_and_closes_it(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    async with AsyncExitStack() as stack:
+        deps, made = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+        )
+        assert deps.improvements is not None
+        before = len(made)  # a save makes no engine for an improvement
+        async with deps.improvements._make_improver(5) as improver:
+            [engine] = made[before:]
+            assert engine.settings.limits["improve"].time_cap_seconds == 900
+            assert improver._limits.rounds == 5
+            judges = improver._judge._score.__self__._engine_for(SessionsInMemory())
+            assert judges._inner is engine
+            # the same models and limits as the real reviews of now
+            assert engine.settings == made[2].settings
+            assert improver._judge._replay.__self__._settings.limits == engine.settings.limits
+        assert engine.closed == 1
+
+
+async def test_saved_settings_are_for_the_next_improvement_and_not_for_the_one_that_runs(
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def works(*_: object) -> None:
+        await asyncio.Event().wait()
+
+    async def enough(_: object) -> tuple[int, list[tuple[dict[str, str], int]]]:
+        return 5, [({"need": "nothing"}, 1)]
+
+    monkeypatch.setattr(PromptImprover, "improve", works)
+    monkeypatch.setattr(ImprovementTable, "new_reviews", enough)
+    path = tmp_path / "meridian.toml"
+    text = _config_text(test_dsn, tmp_path)
+    path.write_text(text.replace("[agents]\n", "[agents]\nimprove_after = 5\n"))
+    async with AsyncExitStack() as stack:
+        deps = await prepare(
+            load_config(path),
+            stack,
+            schema_name=scratch_schema,
+            binnacle_schema=binnacle_schema,
+            config_path=path,
+            make_engine=lambda settings: RecordingEngine(settings, []),  # type: ignore[arg-type,return-value]
+        )
+        assert deps.improvements is not None and deps.settings is not None
+        first = await deps.improvements.start(operator("human:tester"))
+        out = await deps.settings.read()
+        body = SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields)))
+        body.agents.improve_after, body.agents.improve_rounds = 6, 3
+        await deps.settings.save(body)
+
+        now = await deps.improvements.readiness()
+        assert now.running is not None
+        assert (now.running.rounds, now.rounds, now.needed) == (12, 3, 6)
+        await deps.improvements.stop(first)
+        with pytest.raises(NotReady, match="5 of 6"):
+            await deps.improvements.start(operator("human:tester"))
+        body = SettingsIn(**{**body.model_dump(), "version": (await deps.settings.read()).version})
+        body.agents.improve_after = 5
+        await deps.settings.save(body)
+        await deps.improvements.start(operator("human:tester"))
+        assert [row.rounds for row in await deps.improvements.list()] == [3, 12]
 
 
 async def test_a_settings_save_gives_systems_the_new_sextant(
@@ -623,7 +761,7 @@ async def test_a_start_appraises_what_is_left_and_a_stop_does_not_wait_for_it(
 
 
 async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
-    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, dropped: list[str]
 ) -> None:
     config = MeridianConfig(
         dsn=test_dsn,
@@ -653,6 +791,8 @@ async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
         await store.start_development(doc.id, 1, [run])
         taken = await store.take_waiting(1)  # a run of the first serve
         assert taken is not None
+        await ImprovementTable(store).add(running_improvement())  # also of the first one
+        dropped.clear()
         second = asyncio.Event()
         with pytest.raises(DevelopmentLocked, match=LOCKED):
             await asyncio.wait_for(
@@ -665,6 +805,8 @@ async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
         assert not second.is_set()  # it never serves
         after = await store.dev_run(taken.id)
         assert after is not None and after.state == "coding"
+        assert dropped == []  # the reviews of the improvement are at work in their schemas
+        assert [row.state for row in await ImprovementTable(store).all()] == ["running"]
         os.kill(os.getpid(), signal.SIGTERM)
         await asyncio.wait_for(first, 20)
     finally:

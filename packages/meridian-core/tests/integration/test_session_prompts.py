@@ -229,7 +229,8 @@ async def test_a_builder_pass_and_a_review_with_its_side_sessions(
     builder = {"ste.md", "builder-system.md", "builder.md", "no-sources.md"}
     review = {
         "ste.md", "review-system.md", "review.md", "no-parent-change.md", "no-sources.md",
-        "review-no-binnacle.md", "parent-items.md",
+        "review-no-binnacle.md", "parent-items.md", "review-find.md", "review-worth.md",
+        "review-write.md",
     }  # fmt: skip
     complete = {"ste.md", "complete-system.md", "complete.md"}
     rate = {"ste.md", "rate-system.md", "rate.md", "rate-repair.md"}

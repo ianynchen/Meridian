@@ -34,6 +34,8 @@ class SwitchesBody(BaseModel):
     owner_brief_pass: bool
     appraisal: bool
     delete_transcripts: bool
+    improve_after: int
+    improve_rounds: int
 
 
 class ProfileBody(BaseModel):

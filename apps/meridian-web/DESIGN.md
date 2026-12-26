@@ -395,6 +395,19 @@ Full column width. Each row has a `line` rule under it; the head has a `line-str
 - **Crumb:** a muted line (0.875rem) above the page title, with links back: "Projects / the project / the type of document".
 - **Links:** `accent` with a 1px underline. On hover: `accent-strong` and a 2px underline. Links in the shell bar have no underline.
 
+### Evolve
+
+The group at the right end of the shell bar (MERIDIAN-259): words, then the button "Evolve". The words are an underlined link to the page "Prompts" ("4 of 10 reviews", "12 new reviews", "Round 4 of 12").
+- **Ready:** the button has a `shell-ink` ground and `shell` text. **Off:** no ground, a dim border and `shell-dim` text; it keeps the focus, and the words are its accessible description. **Running:** the `work` tag "evolving" is in the place of the button. A change of the state is said once in a hidden status line.
+- **Panel:** a press opens a white panel under the button, with a 1px `line-strong` border, no shadow: the question, the facts (new reviews, rounds, time), "Start" and "Change settings". Its heading takes the focus. Escape closes it and gives the focus back; a press outside closes it. The reason of a refusal is an alert line in it.
+- **Narrow window:** the group wraps to the right end of the last line of the bar.
+
+### Prompts
+
+The page of the improvements. The newest one first: its state tag, the result in one sentence, the reasons as a list, the facts, and "Stop" with the in-page confirmation while it runs. Then the comparison ("4.1 → **2.0**", the new number in weight 600), the changed text, and the texts tried. The earlier ones are folds.
+- **Changed text:** removed words have a line through them and muted text; new words have a line under them and the `accent-tint` ground. Hidden text says "removed" and "added". No state colour: a change is not a state.
+- **Below 48rem** the tables stack as the work queue's.
+
 ### Landing mark
 
 When a link opens a block, a section or an item of a document, that part gets the `accent-tint` ground for 2.4 seconds, and the tint fades (`cubic-bezier(0.16, 1, 0.3, 1)`). With reduced motion there is no fade: the block gets a 2px `accent` outline. This is the only motion in the system.

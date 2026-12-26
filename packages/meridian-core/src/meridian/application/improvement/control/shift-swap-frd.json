@@ -1,0 +1,893 @@
+{
+  "name": "shift-swap-frd",
+  "use": "check",
+  "defects": {},
+  "documents": [
+    {
+      "doc_type": "prd",
+      "title": "Shift Swap",
+      "prefix": "SWAP",
+      "brief_problem": "Nurses swap shifts by text message, and the ward rota is often wrong.",
+      "brief_proposal": "An app where nurses can swap shifts.",
+      "content": {
+        "document_type": "prd",
+        "prefix": "SWAP",
+        "document_header": "1f3166f45b8442e88a8ea08afc2427e6",
+        "section_headers": {
+          "nfrs": "a0f3149d4c4a4f62b3f79999f03f265e",
+          "goals": "69739d0593d2497ebbdcef02f3555040",
+          "personas": "7bbfa91509f64f1cb470f050cb2e247e",
+          "research": "5cd2ff8f118948779f9445acb29b820d",
+          "decisions": "b1334d276a104a5aa1a4877f2fe65c53",
+          "non-goals": "fa2f40d4f4b34d199a88b702cd44c6da",
+          "terminology": "05afe0bc9cb04dd8bd39e657fc4704f8",
+          "current-state": "ce1cba8845f243d784866ecae4287192",
+          "open-questions": "eb46542ef3324e70b963cec2ffb2030f",
+          "business-problem": "dd3acae3a7574d4199643bdc0de48444",
+          "grouping-sequencing": "aea0af4e8de848b8836d8d368a2dfdf7",
+          "product-description": "dd2445240cd24fa6bdd293de54f8f1ef",
+          "constraints-assumptions": "c9fc432bd9cc40ef93c29a87359bc430"
+        },
+        "narrative": {
+          "current-state": [
+            {
+              "block_id": "191f09d446414bb8b21feb2864adae23",
+              "markdown": "Nurses arrange shift swaps by text message.",
+              "text": "Nurses arrange shift swaps by text message.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "9ccc78cd74ee4c2aa14a2564aadeb862",
+              "markdown": "The ward rota is often wrong.",
+              "text": "The ward rota is often wrong.",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "business-problem": [
+            {
+              "block_id": "07916bda3ce44a36b6338a998dc32eb3",
+              "markdown": "Nurses swap shifts by text message, and the ward rota is often wrong.",
+              "text": "Nurses swap shifts by text message, and the ward rota is often wrong.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "10fad6dddd674a31b83608c5dedb2cf0",
+              "markdown": "A wrong rota does not show who will work each shift. The cost of this to the ward is not yet known.",
+              "text": "A wrong rota does not show who will work each shift. The cost of this to the ward is not yet known.",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "product-description": [
+            {
+              "block_id": "24ef984734184f549f6c29cd55f19b46",
+              "markdown": "Shift Swap is an app where nurses can swap shifts.",
+              "text": "Shift Swap is an app where nurses can swap shifts.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "2156919349134d1ba8c0000a53b282b4",
+              "markdown": "A nurse uses the app to ask for a swap and to agree a swap with a different nurse.",
+              "text": "A nurse uses the app to ask for a swap and to agree a swap with a different nurse.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "7e27601fa7e6446d8e7300ee621beb12",
+              "markdown": "The app keeps a record of each swap, so that the ward rota can show the change.",
+              "text": "The app keeps a record of each swap, so that the ward rota can show the change.",
+              "authored_by": "agent:meridian"
+            }
+          ]
+        },
+        "structured": {
+          "nfrs": [],
+          "goals": [
+            {
+              "id": "GOAL-SWAP-001",
+              "outcome": "The ward rota shows who will work each shift after a swap.",
+              "block_id": "e8fd3867bf08428ba4be71b66bb86f57",
+              "authored_by": "agent:meridian",
+              "success_metric": "An automated test shows that each completed swap appears in the ward rota. Also, the count of rota corrections recorded in the app is lower in month 3 than in month 1."
+            },
+            {
+              "id": "GOAL-SWAP-002",
+              "outcome": "Nurses arrange their shift swaps in the app and not by text message.",
+              "block_id": "8f1c64ecf7354c6085b75650037f3d05",
+              "authored_by": "agent:meridian",
+              "success_metric": "The share of swaps made in the app is higher in month 3 than in month 1. The count includes swaps that the ward manager records as made outside the app."
+            }
+          ],
+          "personas": [
+            {
+              "name": "Nurse",
+              "block_id": "a1e656381b7d4221b4f6089cf738f0bb",
+              "authored_by": "agent:meridian",
+              "description": "Works shifts on a ward. Asks for and agrees shift swaps."
+            },
+            {
+              "name": "Ward manager",
+              "block_id": "94ae1f77ed7e473e80c7521b79d48a7a",
+              "authored_by": "agent:meridian",
+              "description": "Is responsible for the ward rota. Must know who will work each shift."
+            }
+          ],
+          "decisions": [],
+          "non-goals": [
+            {
+              "tag": "NOT-YET",
+              "why": "The problem in the brief is about swaps, not about rota planning.",
+              "block_id": "068eed2d43f14daf8fb648a84d5dbd18",
+              "statement": "The app does not make the initial ward rota.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "tag": "NOT-YET",
+              "why": "The brief does not ask for it.",
+              "block_id": "3f08a14d33c64aef931eb0622694d64e",
+              "statement": "The app does not calculate or change pay.",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "terminology": [
+            {
+              "term": "Shift swap",
+              "block_id": "10a8187c61c74268bee46bd03c5627cc",
+              "definition": "An agreed change to which nurse works a shift.",
+              "authored_by": "agent:meridian",
+              "not_the_same_as": [
+                "Swap request"
+              ]
+            },
+            {
+              "term": "Swap request",
+              "block_id": "0748c18897624717b34178e5d357e9c3",
+              "definition": "A nurse's request for a swap that is not yet agreed.",
+              "authored_by": "agent:meridian",
+              "not_the_same_as": [
+                "Shift swap"
+              ]
+            },
+            {
+              "term": "Ward rota",
+              "block_id": "925f8731a67e4c6f9523342a30da5001",
+              "definition": "The record of which nurse works each shift on a ward.",
+              "authored_by": "agent:meridian",
+              "not_the_same_as": null
+            }
+          ],
+          "open-questions": [
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "10ced29f21db462580254b44554d789f",
+              "question": "Must a ward manager or a different person approve a swap before it changes the rota?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "0c5d1aea02004cb9b6af7721cb19bebf",
+              "question": "Where is the official ward rota kept now? Must the app hold it, or update a different system?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "c5335e8dbd494cf4a07c180dd50d05b6",
+              "question": "Which rules limit a swap? Examples are grade, skills, working hours and rest time.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "5706e17617114aeaaf74fe59a2135411",
+              "question": "Is the app for one ward, many wards, or many hospitals? Can nurses swap between wards?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "a974430935c34021b99e37bead333d7f",
+              "question": "Is a swap always an exchange of two shifts, or can one nurse only give a shift to a different nurse?",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "grouping-sequencing": [
+            {
+              "why": "The rota stays wrong if nurses continue to swap outside the app.",
+              "goal": "GOAL-SWAP-001",
+              "block_id": "71e27e2bbd6942a7bbdc64c00b759a45",
+              "relation": "ships-with",
+              "authored_by": "agent:meridian",
+              "related_goals": [
+                "GOAL-SWAP-002"
+              ]
+            }
+          ],
+          "constraints-assumptions": [
+            {
+              "kind": "assumption",
+              "block_id": "4a01baeb23564af8b3b44ad27aa0c415",
+              "research": null,
+              "statement": "Swaps that do not get into the rota are a primary cause of the wrong rota.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "kind": "assumption",
+              "block_id": "94de72bb6c084bc9b0a951bf352711a9",
+              "research": null,
+              "statement": "Each ward has one rota, and a ward manager is responsible for it.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "kind": "assumption",
+              "block_id": "81a272ab84204fbeac4f977cacc927f6",
+              "research": null,
+              "statement": "Nurses have a phone or other device that they can use for the app.",
+              "authored_by": "agent:meridian"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "doc_type": "frd",
+      "title": "Shift Swap",
+      "prefix": "SWAP",
+      "brief_problem": null,
+      "brief_proposal": null,
+      "content": {
+        "document_type": "frd",
+        "prefix": "SWAP",
+        "document_header": "b625571b566541b5aaafaf79874322b5",
+        "section_headers": {
+          "features": "caea330fee8747109801117aa1e5323b",
+          "decisions": "d2ace3350aed4c278f1579b9e51646df",
+          "dependencies": "9f4057f2562248d0a492ec9d28a7eef3",
+          "feature-nfrs": "963bacb86d8741d5810a53e702ace5c7",
+          "out-of-scope": "9682f30640ad4d1499b081e6b385cc10",
+          "user-stories": "113696e0cf564ce7aaacb3e51707620a",
+          "open-questions": "8828fb51736f49d08cd21b7761e20f60",
+          "parent-prd-link": "172547d6b30c44d58a4fb56f8cae4c91",
+          "acceptance-criteria": "a5ec5711f15b44159ef5297b562ce7f5",
+          "functional-requirements": "a99274558a9a450881f48b749ccf626e"
+        },
+        "narrative": {
+          "user-stories": [
+            {
+              "block_id": "62111006f9944825bc1454f7371349dc",
+              "markdown": "As a Nurse, I want to ask for a shift swap and agree it in the app, so that I do not arrange it by text message.",
+              "text": "As a Nurse, I want to ask for a shift swap and agree it in the app, so that I do not arrange it by text message.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "2a90d6377ce24d41a579fa20a572ff1c",
+              "markdown": "As a Ward manager, I want the ward rota to show each completed swap, so that I know who will work each shift.",
+              "text": "As a Ward manager, I want the ward rota to show each completed swap, so that I know who will work each shift.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "7c7a97ae93da4d42bc2eb223314e90a3",
+              "markdown": "As a Ward manager, I want to record rota corrections and swaps made outside the app, so that the ward rota is correct.",
+              "text": "As a Ward manager, I want to record rota corrections and swaps made outside the app, so that the ward rota is correct.",
+              "authored_by": "agent:meridian"
+            }
+          ]
+        },
+        "structured": {
+          "features": [
+            {
+              "id": "FEAT-SWAP-01",
+              "name": "Swap requests and agreement",
+              "goals": [
+                "GOAL-SWAP-002"
+              ],
+              "summary": "A nurse asks for a swap in the app and agrees it with a different nurse.",
+              "block_id": "04e037dd486c45729ff53cd52393daaa",
+              "authored_by": "agent:meridian",
+              "derived_from": [
+                "24ef984734184f549f6c29cd55f19b46",
+                "2156919349134d1ba8c0000a53b282b4"
+              ]
+            },
+            {
+              "id": "FEAT-SWAP-02",
+              "name": "Completed swaps in the ward rota",
+              "goals": [
+                "GOAL-SWAP-001"
+              ],
+              "summary": "The app keeps a record of each completed swap, and the ward rota shows the change.",
+              "block_id": "c4f550ae4671492fbca8871952a270a7",
+              "authored_by": "agent:meridian",
+              "derived_from": [
+                "7e27601fa7e6446d8e7300ee621beb12",
+                "94ae1f77ed7e473e80c7521b79d48a7a",
+                "e8fd3867bf08428ba4be71b66bb86f57"
+              ]
+            },
+            {
+              "id": "FEAT-SWAP-03",
+              "name": "Rota corrections and outside swaps",
+              "goals": [
+                "GOAL-SWAP-001",
+                "GOAL-SWAP-002"
+              ],
+              "summary": "The Ward manager records rota corrections and swaps that nurses made outside the app.",
+              "block_id": "68c97d22fd604850901433277a487084",
+              "authored_by": "agent:meridian",
+              "derived_from": [
+                "e8fd3867bf08428ba4be71b66bb86f57",
+                "8f1c64ecf7354c6085b75650037f3d05"
+              ]
+            }
+          ],
+          "decisions": [],
+          "dependencies": [],
+          "feature-nfrs": [],
+          "out-of-scope": [],
+          "open-questions": [
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "d5975af039f741b1a64d09e06c642836",
+              "question": "Is a swap request always for an exchange of two shifts, or can a Nurse only give a shift away? (PRD open question.)",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "ea84de39ae904c4b8e4fd9449139236f",
+              "question": "Does a Nurse send a swap request to one named Nurse, or can the Nurse offer it to many Nurses?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "987f3f029a04481badf67ecadd8f87f7",
+              "question": "Which Nurses can get a swap request: only Nurses on the same ward, or also Nurses on other wards? (PRD open question.)",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "16fc8639e72e4235b0e2f6b5e482bca2",
+              "question": "Can a Nurse have more than one pending swap request for the same shift?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "ff02c2b953ba419993fb840b108a2316",
+              "question": "Must the app tell a Nurse about a new request or a response when the app is closed?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "8b4fae23ca8949fa9206177a07ec04e0",
+              "question": "Must a Ward manager or a different person approve an agreed swap before it changes the rota? (PRD open question.)",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "923f7ccbe8c24a25bde1c68e5aebd2c9",
+              "question": "Which rules must the app apply to refuse a swap, for example grade, skills, working hours or rest time? (PRD open question.)",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "ae7bd9b9c0324032b385a14524fdd623",
+              "question": "Until what time before a shift starts can a Nurse send or agree a swap request for it?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "4f0d1eca7c0f4e55a77bca0bf03b4226",
+              "question": "Can a Nurse withdraw from an agreed swap? If yes, who must agree to the withdrawal?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "8d9b996f3b62404282b8e2c7724da7a8",
+              "question": "Where is the official ward rota kept? Does the app hold it, or must the app update a different system? (PRD open question.)",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "da249698944d41fcaa77a0d6bf395a5e",
+              "question": "Who can see the ward rota in the app: only the Ward manager, or also the Nurses of the ward?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "d2389151d5604bb0b34e46f5de90ab50",
+              "question": "How soon after a swap is complete must the ward rota show the change?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "2405a69b9d3e49ea87d3c3d341fa4b9c",
+              "question": "At completion, the ward rota can give a shift in the swap to an unexpected Nurse, for example after a correction or a different swap. What must the app do?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "65e367dbf82647918f1a023f1a66cc84",
+              "question": "Who can see the record of completed swaps: the Ward manager, the Nurses in the swap, or no user in the app?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "dc6b59b7d4654a3682d697cc9bb81331",
+              "question": "When the app cannot put a swap into the ward rota, must it try again or stop the swap? Whom must it tell?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "8f9f738cfff44f53afadef864f561685",
+              "question": "Can a rota correction also add a shift, remove a shift, or leave a shift with no Nurse?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "c9bdb752983548a4ad49d054ad93008c",
+              "question": "Can the Ward manager record a correction or an outside swap for a shift that already started or ended?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "4363ba0b89f046fbb9c2513c59170c78",
+              "question": "Which corrections and outside swaps must the app refuse? Examples: a record that changes nothing, or that does not agree with the current ward rota.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "4ce587c21e40415a91874e583ff3b3b6",
+              "question": "The Ward manager can correct the rota because of an outside swap. Must the app count this as a correction, a swap, or the two?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "f7abef60a955455094d8d3f5c03ce638",
+              "question": "Which date puts an outside swap into a month for GOAL-SWAP-002: the date of the swap or of the record?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "79f59fd79abd4d14adb1e2398b3bb4c3",
+              "question": "Must the app apply the swap rules to an outside swap that the Nurses already made?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "DEFERRABLE",
+              "block_id": "b93e87d8fb0a416da5857affe5223eff",
+              "question": "Can the Ward manager remove or change an outside swap record that is wrong?",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "parent-prd-link": [
+            {
+              "prd": "ce9b963f-194f-404c-9217-1dd552a1b032",
+              "block_id": "64566f32f54d4c6e8ae537ee2fcaf2bf",
+              "authored_by": "engine:meridian"
+            }
+          ],
+          "acceptance-criteria": [
+            {
+              "id": "AC-SWAP-001.1",
+              "block_id": "da064a7d54824cc889213e2521d9d335",
+              "criterion": {
+                "then": "The app records one swap request from Nurse A for that shift, with the state pending.",
+                "when": "Nurse A sends a swap request for that shift.",
+                "given": "The ward rota gives a shift to Nurse A.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-001"
+            },
+            {
+              "id": "AC-SWAP-001.2",
+              "block_id": "a456d663ab2a43728817be73365d89ab",
+              "criterion": {
+                "then": "The app refuses the request and records no swap request.",
+                "when": "Nurse A tries to send a swap request for that shift.",
+                "given": "The ward rota gives a shift to Nurse B and not to Nurse A.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-001"
+            },
+            {
+              "id": "AC-SWAP-001.3",
+              "block_id": "035da7e5a8cf433e87101e736e89e764",
+              "criterion": {
+                "then": "The app records only one swap request.",
+                "when": "Nurse A selects send two times in quick sequence.",
+                "given": "Nurse A is ready to send a swap request.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-001"
+            },
+            {
+              "id": "AC-SWAP-002.1",
+              "block_id": "4985317805e94f008e10f5ec23eafba3",
+              "criterion": {
+                "then": "Each of the two Nurses can see the request with the state pending.",
+                "when": "Nurse A and Nurse B each open the app again.",
+                "given": "Nurse A sent a pending swap request to Nurse B, and the two Nurses closed the app.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-002"
+            },
+            {
+              "id": "AC-SWAP-003.1",
+              "block_id": "09738b6d00e044069d0929b8371ea572",
+              "criterion": {
+                "then": "The app records the request as agreed by Nurse B, with the date and time of the agreement.",
+                "when": "Nurse B agrees the request.",
+                "given": "Nurse B received a pending swap request from Nurse A.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-003"
+            },
+            {
+              "id": "AC-SWAP-003.2",
+              "block_id": "a9596cc5e556420db65ac485d0dc0265",
+              "criterion": {
+                "then": "The app refuses the agreement, and the request stays pending.",
+                "when": "Nurse A or Nurse C tries to agree the request.",
+                "given": "Nurse A sent a pending swap request to Nurse B, and Nurse C did not receive it.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-003"
+            },
+            {
+              "id": "AC-SWAP-004.1",
+              "block_id": "60dbd4a2c4394bfd879dd21266180f0f",
+              "criterion": {
+                "then": "Nurse A can see that Nurse B declined, and Nurse B cannot agree that request.",
+                "when": "Nurse B declines the request.",
+                "given": "Nurse B received a pending swap request from Nurse A.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-004"
+            },
+            {
+              "id": "AC-SWAP-005.1",
+              "block_id": "bd9feb8d6c514ae391b03b2d7958b668",
+              "criterion": {
+                "then": "The app records the request as cancelled, and Nurse B cannot agree it.",
+                "when": "Nurse A cancels the request.",
+                "given": "Nurse A sent a pending swap request to Nurse B.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-005"
+            },
+            {
+              "id": "AC-SWAP-006.1",
+              "block_id": "b685fcba69a9491fa699beddda9b7c22",
+              "criterion": {
+                "then": "The app refuses the agreement and shows Nurse B that the request is cancelled.",
+                "when": "Nurse B tries to agree the request.",
+                "given": "Nurse B's screen shows a request as pending, but Nurse A already cancelled it.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-006"
+            },
+            {
+              "id": "AC-SWAP-007.1",
+              "block_id": "7c92c4f8d8ac4341b03657a5d0841f76",
+              "criterion": {
+                "then": "The app refuses the agreement by Nurse C.",
+                "when": "Nurse C tries to agree.",
+                "given": "Nurse A has pending requests to Nurse B and Nurse C for the same shift, and Nurse B agreed.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-007"
+            },
+            {
+              "id": "AC-SWAP-007.2",
+              "block_id": "3f6e4d08dcdd45a7a669f216fc994315",
+              "criterion": {
+                "then": "The app refuses the agreement.",
+                "when": "The Nurse who received the request tries to agree it.",
+                "given": "Nurse A has a pending request, and the ward rota now gives that shift to a different Nurse.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-007"
+            },
+            {
+              "id": "AC-SWAP-008.1",
+              "block_id": "6683bb37702b4fb3a0b973f99c2b9482",
+              "criterion": {
+                "then": "The app tells Nurse B that the action failed, and the request stays pending.",
+                "when": "Nurse B tries to agree the request.",
+                "given": "Nurse B has a pending swap request, and the phone has no connection.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-008"
+            },
+            {
+              "id": "AC-SWAP-009.1",
+              "block_id": "a6188127b0064a96a060d39bcba0d714",
+              "criterion": {
+                "then": "The ward rota gives each shift in the swap to its new Nurse, and not to its old Nurse.",
+                "when": "The last step occurs, and then the Ward manager opens the ward rota.",
+                "given": "A swap between Nurse A and Nurse B has completed all the steps that it needs, except the last step.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-009"
+            },
+            {
+              "id": "AC-SWAP-009.2",
+              "block_id": "e94d911ff43c4bbf97815fe9aa095ff9",
+              "criterion": {
+                "then": "The ward rota gives that shift to Nurse A.",
+                "when": "The Ward manager opens the ward rota.",
+                "given": "Nurse A sent a swap request for a shift to Nurse B, and the request is pending, declined or cancelled.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-009"
+            },
+            {
+              "id": "AC-SWAP-010.1",
+              "block_id": "9660b4bdb9624ad48b68d3176ae1f267",
+              "criterion": {
+                "then": "The app has a record with Nurse A, Nurse B, each shift that moved and its new Nurse, and the completion date and time.",
+                "when": "The last step occurs.",
+                "given": "A swap between Nurse A and Nurse B needs only its last step.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-010"
+            },
+            {
+              "id": "AC-SWAP-010.2",
+              "block_id": "12bae985a3d84dada8b6921d90411dbf",
+              "criterion": {
+                "then": "The app has only one record of that swap.",
+                "when": "The app receives the last step of that swap again.",
+                "given": "The app already has the record of a completed swap.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-010"
+            },
+            {
+              "id": "AC-SWAP-011.1",
+              "block_id": "7e576358a7c24bb2805648b75c7babb6",
+              "criterion": {
+                "then": "The ward rota gives each shift in the swap to the same Nurse as before.",
+                "when": "The app tries to put the swap into the ward rota.",
+                "given": "A test causes a failure when the app writes the last shift change of a swap into the ward rota.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-011"
+            },
+            {
+              "id": "AC-SWAP-012.1",
+              "block_id": "e0832737024f4965bb06b18b44d9d8fc",
+              "criterion": {
+                "then": "The ward rota gives the shift to Nurse B and not to Nurse A.",
+                "when": "The Ward manager records a correction that gives the shift to Nurse B.",
+                "given": "The ward rota gives a shift to Nurse A.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-012"
+            },
+            {
+              "id": "AC-SWAP-012.2",
+              "block_id": "3a964212f12d4be58c61d942c7e57d0a",
+              "criterion": {
+                "then": "The app has one correction record with the shift, Nurse A, Nurse B, and the date and time.",
+                "when": "The Ward manager records a correction that gives the shift to Nurse B.",
+                "given": "The ward rota gives a shift to Nurse A.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-012"
+            },
+            {
+              "id": "AC-SWAP-012.3",
+              "block_id": "5d959be44dc8403d908467b4ce547c8c",
+              "criterion": {
+                "then": "The app has only one record of that correction.",
+                "when": "The Ward manager selects save two times in quick sequence.",
+                "given": "The Ward manager is ready to save a rota correction.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-012"
+            },
+            {
+              "id": "AC-SWAP-013.1",
+              "block_id": "9e929c14c63e4047a5c82dc30d977e60",
+              "criterion": {
+                "then": "The ward rota gives each of the two shifts to its new Nurse.",
+                "when": "The Ward manager records that swap.",
+                "given": "Nurse A and Nurse B exchanged two shifts outside the app.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-013"
+            },
+            {
+              "id": "AC-SWAP-013.2",
+              "block_id": "4ae7f95142774e6e97e01fab30a84658",
+              "criterion": {
+                "then": "The app has one swap record marked as outside the app, with the Nurses, each shift, each new Nurse, and the record date and time.",
+                "when": "The Ward manager records that swap.",
+                "given": "Nurse A and Nurse B exchanged two shifts outside the app.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-013"
+            },
+            {
+              "id": "AC-SWAP-013.3",
+              "block_id": "c4acbb0f423744b6bce48823d0bed28d",
+              "criterion": {
+                "then": "The app has only one record of that swap.",
+                "when": "The Ward manager selects save two times in quick sequence.",
+                "given": "The Ward manager is ready to save an outside swap.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-013"
+            },
+            {
+              "id": "AC-SWAP-013.4",
+              "block_id": "b0d38631bc8c4f1ab92455490a7fe53e",
+              "criterion": {
+                "then": "The app refuses the record, and the ward rota does not change.",
+                "when": "The Ward manager tries to save it.",
+                "given": "An outside swap record has no shift, or has a shift with no new Nurse.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-013"
+            },
+            {
+              "id": "AC-SWAP-014.1",
+              "block_id": "ec6988f21b9449a0be11cec9552a66dd",
+              "criterion": {
+                "then": "The ward rota does not change, and the app has no record of the entry.",
+                "when": "The Ward manager cancels.",
+                "given": "The Ward manager entered a correction or an outside swap and did not save it.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-014"
+            },
+            {
+              "id": "AC-SWAP-014.2",
+              "block_id": "632cf6431f954993aa730e99b1a85c00",
+              "criterion": {
+                "then": "The app tells the Ward manager that the action failed, the ward rota does not change, and the app keeps no record.",
+                "when": "The Ward manager tries to save a correction or an outside swap.",
+                "given": "The device of the Ward manager has no connection.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-014"
+            },
+            {
+              "id": "AC-SWAP-014.3",
+              "block_id": "865032c26dc149d1b0152e55fb09e107",
+              "criterion": {
+                "then": "The app tells the Ward manager that the action failed, no shift in the ward rota changes, and the app keeps no record.",
+                "when": "The Ward manager saves the swap.",
+                "given": "A test causes a failure when the app writes the last shift change of an outside swap.",
+                "shape": "behavioural"
+              },
+              "authored_by": "agent:meridian",
+              "requirement": "REQ-SWAP-014"
+            }
+          ],
+          "functional-requirements": [
+            {
+              "id": "REQ-SWAP-001",
+              "feature": "FEAT-SWAP-01",
+              "block_id": "d4a9513dc50e46989402f681d82a5ed2",
+              "statement": "A Nurse can send a swap request for a shift that the ward rota gives to that Nurse. The app records the request as pending.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-002",
+              "feature": "FEAT-SWAP-01",
+              "block_id": "94757b63bf1147dd9417e56bce4d0f40",
+              "statement": "A Nurse can see each swap request that the Nurse sent or received, with its current state.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-003",
+              "feature": "FEAT-SWAP-01",
+              "block_id": "1945d384004d44ffa36fc29dfd2c2201",
+              "statement": "A Nurse who received a pending swap request can agree it. The app records the request as agreed, with the date and time of the agreement.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-004",
+              "feature": "FEAT-SWAP-01",
+              "block_id": "71beb35890cf4d0b8a11c161cd485c39",
+              "statement": "A Nurse who received a pending swap request can decline it. The app shows the sender that this Nurse declined.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-005",
+              "feature": "FEAT-SWAP-01",
+              "block_id": "25a82d71523a40259f7d6fa4a76d8bec",
+              "statement": "The Nurse who sent a swap request can cancel it while it is pending.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-006",
+              "feature": "FEAT-SWAP-01",
+              "block_id": "51a4c38c05554a6f902bf5a7600339a5",
+              "statement": "The app refuses each action on a swap request that is already agreed or cancelled, and shows the Nurse the current state.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-007",
+              "feature": "FEAT-SWAP-01",
+              "block_id": "3a89f65d023d4a54bbab946462d6765e",
+              "statement": "The app refuses an agreement when the sender's shift is already in an agreed swap request from that sender, or the ward rota no longer gives it to the sender.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-008",
+              "feature": "FEAT-SWAP-01",
+              "block_id": "55ea9bac5e3c48c38749d66bc1b76343",
+              "statement": "When the app cannot save a send, agree, decline or cancel action, it tells the Nurse that the action failed. The swap request does not change.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-009",
+              "feature": "FEAT-SWAP-02",
+              "block_id": "a553e6ab4a5648d89c5531e9438b3498",
+              "statement": "When a swap is complete, the ward rota gives each shift in the swap to its new Nurse, and the Ward manager can see this. A swap that is not complete does not change the ward rota.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-010",
+              "feature": "FEAT-SWAP-02",
+              "block_id": "db3475efa88b459580a2a9a4eff16d24",
+              "statement": "The app records each completed swap one time, with the Nurses, the shifts that moved, and the date and time of completion.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-011",
+              "feature": "FEAT-SWAP-02",
+              "block_id": "6c4e432807bd4b67b2840ffd5248a710",
+              "statement": "When the app cannot put all the shift changes of a swap into the ward rota, the ward rota does not change for that swap.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-012",
+              "feature": "FEAT-SWAP-03",
+              "block_id": "55dd9101262f422bb9eabfacc436786f",
+              "statement": "A Ward manager can record a rota correction that changes which Nurse works a shift. The ward rota then gives the shift to the new Nurse. The app records each correction one time, with the shift, the old Nurse, the new Nurse, and the date and time.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-013",
+              "feature": "FEAT-SWAP-03",
+              "block_id": "43227f955cef46cfb326cdd9da8a5e22",
+              "statement": "A Ward manager can record a swap that Nurses made outside the app. The ward rota then gives each moved shift to its new Nurse. The app records the swap one time as made outside the app, with the Nurses, shifts, date and time. The app refuses a record that has no shift or no new Nurse.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "REQ-SWAP-014",
+              "feature": "FEAT-SWAP-03",
+              "block_id": "f9e0383e56ba4d28a3d27ba539ccb72b",
+              "statement": "When the Ward manager cancels a correction or outside swap before the save, or the app cannot save all of it, nothing changes. The ward rota stays the same and the app keeps no record. After a failed save, the app tells the Ward manager that the action failed.",
+              "authored_by": "agent:meridian"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

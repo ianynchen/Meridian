@@ -23,6 +23,7 @@ from meridian.application.assistants.sources import SOURCE_NAME
 from meridian.application.development.settings import DEFAULT_DOMAINS, DevelopmentSettings
 from meridian.application.docmodel.queue import TIERS
 from meridian.application.identity import operator as parse_operator
+from meridian.application.improvement.improvements import ImprovementSettings
 from meridian.application.systems.model import SextantSettings
 from meridian.application.trackers import TrackerSettings
 
@@ -37,6 +38,7 @@ AGENTS_KEYS = frozenset(
     {
         "profiles", "verbs", "types", "web_lookups", "research_skip", "delete_transcripts", "consistency_pass",
         "rating_pass", "explain_pass", "completeness_pass", "owner_brief_pass", "appraisal",
+        "improve_after", "improve_rounds",
         "time_cap_seconds", "tool_calls", "max_attempts", "prompt_chars", "read_chars",
         "input_tokens", "output_tokens", "allowed_tools", "tools",
     }
@@ -90,6 +92,8 @@ class MeridianConfig:
     sextant: SextantSettings | None = None
     trackers: dict[str, TrackerSettings] = field(default_factory=dict)  # by host
     development: DevelopmentSettings | None = None
+    improve_after: int = ImprovementSettings.after
+    improve_rounds: int = ImprovementSettings.rounds
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -98,6 +102,13 @@ def _limit(value: object, key: str, where: str) -> int | None:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ConfigError(f'{where} {key}: a positive integer or "none" is required')
+    return value
+
+
+def _count(table: dict[str, object], key: str, default: int, most: int) -> int:
+    value = table.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= most:
+        raise ConfigError(f"[agents] {key}: a whole number from 1 to {most} is required")
     return value
 
 
@@ -608,4 +619,6 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
         sextant,
         trackers,
         development,
+        improve_after=_count(table, "improve_after", ImprovementSettings.after, 1000),
+        improve_rounds=_count(table, "improve_rounds", ImprovementSettings.rounds, 50),
     )

@@ -118,6 +118,8 @@ completeness_pass = false    # the search for what a document does not say
 owner_brief_pass = true      # the brief for the owner after a review
 appraisal = true             # after a round, an agent says what each item was worth
 research_skip = "ask"        # when a PRD or TDD needs research: "ask" the owner, "rule", or "assisted"
+improve_after = 10           # judged reviews before you can press "Evolve": 1 to 1000
+improve_rounds = 12          # the most new texts that one improvement tries: 1 to 50
 
 # A limit here is for all verbs. It also replaces the shipped limit of a verb: with
 # `tool_calls = 60` here, `describe`, `design` and `low-level-design` lose their shipped
@@ -166,10 +168,10 @@ profile = "sonnet"
 profile = "sonnet"
 tool_calls = 150
 
-[agents.types.editor]        # revise, plan-fix
+[agents.types.editor]        # revise, plan-fix, improve
 profile = "sonnet"
 
-[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete, appraise
+[agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete, appraise, match-defects
 profile = "opus"             # another model than the writer: a real second opinion
 time_cap_seconds = 900
 max_attempts = 2
@@ -203,7 +205,8 @@ tool_calls = 400
 #                    design-details, low-level-design, decisions, lookup, builder,
 #                    consistency, plan, plan-fix, research, research-skip, system-review,
 #                    code
-# The session verbs: rate, explain, complete, owner_brief, executor, appraise (a profile name only)
+# The session verbs: rate, explain, complete, owner_brief, executor, appraise, match-defects,
+#                    improve (a profile name only)
 
 [agents.verbs]
 default = "sonnet"           # each verb with no entry and no type profile
@@ -230,6 +233,8 @@ appraise = "sonnet"          # another model than `review`: a model can favour i
 # explain = "sonnet"
 # complete = "opus"
 # owner_brief = "sonnet"
+# match-defects = "opus"
+# improve = "sonnet"
 # check-propose = "sonnet"
 # pin-propose = "sonnet"
 

@@ -141,7 +141,7 @@ logger = logging.getLogger(__name__)
 
 # The PRD is the only brief-created type until piece 6; it opens the requirements stream,
 # and its FRD joins it.
-_STREAMS = {
+STREAMS = {
     "prd": "requirements",
     "frd": "requirements",
     "tdd": "design",
@@ -405,7 +405,7 @@ class AuthoringService(DocumentReads, RunRecords):
         if self._declaration.document_type(doc_type).created_from != "brief":
             raise ValueError(f"{doc_type!r} is not created from a brief")
         # TODO(piece 6): other document types arrive with their own stream.
-        stream = _STREAMS.get(doc_type)
+        stream = STREAMS.get(doc_type)
         if stream is None:
             raise ValueError(f"{doc_type!r} has no stream yet; only the PRD is created here")
         if not is_prefix(prefix):
@@ -1185,7 +1185,7 @@ class AuthoringService(DocumentReads, RunRecords):
             NewDocument(
                 id=frd_id,
                 doc_type=child.id,
-                stream=_STREAMS[child.id],
+                stream=STREAMS[child.id],
                 prefix=prd.prefix,
                 title=prd.title,
                 created_by=operator.as_str(),
@@ -1326,7 +1326,7 @@ class AuthoringService(DocumentReads, RunRecords):
             NewDocument(
                 id=child_id,
                 doc_type=child.id,
-                stream=_STREAMS[child.id],
+                stream=STREAMS[child.id],
                 prefix=prefix,
                 title=title,
                 created_by=operator.as_str(),

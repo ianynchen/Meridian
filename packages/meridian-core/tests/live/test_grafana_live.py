@@ -24,14 +24,30 @@ IMAGE = "grafana/otel-lgtm:0.44.0"
 FILE = Path(__file__).resolve().parents[4] / "grafana/meridian.json"
 NOW = int(time.time())
 TRACE = "0ab67368bee37e0affbae04a1b125cea"  # the store of the traces gives it without its first 0
+REPLAY_TRACE = "1ab67368bee37e0affbae04a1b125cea"
+KIND = {"meridian.run.kind": "document"}
 AREAS: dict[str, tuple[str, dict[str, str]]] = {
     "Requests": ("http.server.request.duration", {"http.route": "/documents"}),
-    "Runs": ("gen_ai.invoke_agent.duration", {"gen_ai.operation.name": "invoke_workflow"}),
+    "Runs": ("gen_ai.invoke_agent.duration", {"gen_ai.operation.name": "invoke_workflow"} | KIND),
     "Agent turns": ("gen_ai.invoke_agent.duration", {"gen_ai.operation.name": "invoke_agent"}),
     "Tools": ("gen_ai.execute_tool.duration", {"gen_ai.tool.name": "search"}),
     "Database": ("db.client.operation.duration", {"db.operation.name": "SELECT"}),
     "GitHub/Plane": ("http.client.request.duration", {"server.address": "api.github.com"}),
 }
+#: The runs of an improvement, with counts of their own: (good calls, bad calls) of each start.
+IMPROVEMENTS = {"Improvements": ("improvement", 1, 1), "Replays": ("replay", 40, 5)}
+#: (step, text, case): how many scores, and their sum, since the start of `serve`, at three times.
+type Scores = dict[tuple[str, str, str], tuple[int, float]]
+#: At the first time both texts are equal: 0.4 on `one`, 0.1 on `two`. Only the number of replays differs.
+EQUAL: Scores = {
+    ("learn", "current", "one"): (2, 0.8), ("learn", "current", "two"): (1, 0.1),
+    ("learn", "new", "one"): (1, 0.4), ("learn", "new", "two"): (4, 0.4),
+}  # fmt: skip
+SCORES: tuple[Scores, Scores, Scores] = (
+    EQUAL,
+    EQUAL | {("learn", "current", "one"): (3, 1.7), ("repeat", "new", "one"): (1, 1.0)},
+    {("final", "current", "one"): (1, 0.0)},
+)
 
 
 def attributes(values: dict[str, str]) -> list[dict[str, Any]]:
@@ -42,11 +58,11 @@ def resource(service: str, instance: str) -> dict[str, Any]:
     return {"attributes": attributes({"service.name": service, "service.instance.id": instance})}
 
 
-def measurements(instance: str, at: int, good: int, bad: int) -> dict[str, Any]:
+def measurements(instance: str, at: int, good: int, bad: int, scores: Scores) -> dict[str, Any]:
     """The counters of one start of `serve` at a time: each good call took 0.5 s to 1 s, each bad one 5 s to 10 s."""
-    metrics = []
-    for name, labels in AREAS.values():
-        points = [
+
+    def points_of(labels: dict[str, str], good: int, bad: int) -> list[dict[str, Any]]:
+        return [
             {
                 "attributes": attributes(labels | error),
                 "timeUnixNano": str(at * 10**9),
@@ -58,16 +74,64 @@ def measurements(instance: str, at: int, good: int, bad: int) -> dict[str, Any]:
             for error, count, bucket in (({}, good, 1), ({"error.type": "_OTHER"}, bad, 3))
             if count
         ]
+
+    metrics = []
+    for area, (name, labels) in AREAS.items():
+        points = points_of(labels, good, bad)
+        if area == "Runs":
+            for kind, own_good, own_bad in IMPROVEMENTS.values():
+                points += points_of(labels | {"meridian.run.kind": kind}, own_good, own_bad)
         histogram = {"aggregationTemporality": 2, "dataPoints": points}
         metrics.append({"name": name, "unit": "s", "histogram": histogram})
+    score_points = [
+        {
+            "attributes": attributes(
+                {
+                    "meridian.improvement.step": step,
+                    "meridian.improvement.text": text,
+                    "meridian.improvement.case": case,
+                }
+            ),
+            "timeUnixNano": str(at * 10**9),
+            "count": str(count),
+            "sum": total,
+            "explicitBounds": [1],
+            "bucketCounts": [str(count), "0"],
+        }
+        for (step, text, case), (count, total) in scores.items()
+    ]
+    histogram = {"aggregationTemporality": 2, "dataPoints": score_points}
+    metrics.append({"name": "meridian.evaluation.score", "unit": "1", "histogram": histogram})
     scope = [{"metrics": metrics}]
     return {
         "resourceMetrics": [{"resource": resource("meridian", instance), "scopeMetrics": scope}]
     }
 
 
+def prompts_in_use(instance: str) -> dict[str, Any]:
+    points = [
+        {
+            "attributes": attributes(
+                {
+                    "gen_ai.prompt.name": name,
+                    "meridian.prompt.version": version,
+                    "meridian.prompt.hash": f"hash-{name}",
+                }
+            ),
+            "timeUnixNano": str((NOW - 60) * 10**9),
+            "asInt": "1",
+        }
+        for name, version in (("ste", "1"), ("review", "4"))
+    ]
+    metric = {"name": "meridian.prompt.info", "gauge": {"dataPoints": points}}
+    scope = [{"metrics": [metric]}]
+    return {
+        "resourceMetrics": [{"resource": resource("meridian", instance), "scopeMetrics": scope}]
+    }
+
+
 def failed_run() -> tuple[dict[str, Any], dict[str, Any]]:
-    """The trace of a failed run, and its log line."""
+    """The trace of a failed run, and its log line; and the trace of a failed replay."""
     at = str((NOW - 1200) * 10**9)
     span = {
         "traceId": TRACE,
@@ -77,6 +141,18 @@ def failed_run() -> tuple[dict[str, Any], dict[str, Any]]:
         "startTimeUnixNano": at,
         "endTimeUnixNano": str(int(at) + 10**9),
         "status": {"code": 2},
+        "attributes": attributes(KIND),
+    }
+    replay = span | {
+        "traceId": REPLAY_TRACE,
+        "spanId": "b0f3010bc834e4dc",
+        "name": "replay: learn-one",
+        "attributes": attributes({"meridian.run.kind": "replay"}),
+    }
+    review = replay | {
+        "spanId": "b0f3010bc834e4dd",
+        "parentSpanId": replay["spanId"],
+        "name": "run: review tdd",
     }
     line = {
         "timeUnixNano": at,
@@ -85,7 +161,11 @@ def failed_run() -> tuple[dict[str, Any], dict[str, Any]]:
     }
     source = resource("meridian", "b")
     return (
-        {"resourceSpans": [{"resource": source, "scopeSpans": [{"spans": [span]}]}]},
+        {
+            "resourceSpans": [
+                {"resource": source, "scopeSpans": [{"spans": [span, replay, review]}]}
+            ]
+        },
         {"resourceLogs": [{"resource": source, "scopeLogs": [{"logRecords": [line]}]}]},
     )
 
@@ -110,12 +190,19 @@ def grafana() -> Iterator[httpx.Client]:
             # 20 minutes; then one more good call. A second start begins with an error.
             wait_for(
                 lambda: (
-                    httpx.post(f"{otlp}/v1/metrics", json=measurements("a", NOW - 3000, 2, 1))
+                    httpx.post(
+                        f"{otlp}/v1/metrics", json=measurements("a", NOW - 3000, 2, 1, SCORES[0])
+                    )
                     .raise_for_status()
                     .is_success
                 )
             )
-            for body in (measurements("a", NOW - 1800, 3, 1), measurements("b", NOW - 1200, 0, 1)):
+            for body in (
+                measurements("a", NOW - 1800, 3, 1, SCORES[1]),
+                measurements("b", NOW - 1200, 0, 1, SCORES[2]),
+                prompts_in_use("a"),
+                prompts_in_use("b"),  # a new start: each prompt stays one line
+            ):
                 httpx.post(f"{otlp}/v1/metrics", json=body).raise_for_status()
             trace, line = failed_run()
             httpx.post(f"{otlp}/v1/traces", json=trace).raise_for_status()
@@ -126,7 +213,7 @@ def grafana() -> Iterator[httpx.Client]:
             # The stores work in batches; the traces come last.
             search = "/api/datasources/proxy/uid/tempo/api/search"
             window = {"q": "{status=error}", "start": NOW - 7200, "end": NOW}
-            wait_for(lambda: client.get(search, params=window).json()["traces"])
+            wait_for(lambda: len(client.get(search, params=window).json()["traces"]) == 2)
             yield client
     finally:
         subprocess.run(["docker", "stop", name], check=False, capture_output=True)
@@ -182,6 +269,51 @@ def test_the_top_line_counts_each_call_once(grafana: httpx.Client, area: str) ->
     assert 5 < number(grafana, f"{area}: 95% time", 120) <= 10
 
 
+def test_an_improvement_and_its_replays_have_their_own_numbers(grafana: httpx.Client) -> None:
+    by_title = {p["title"]: p for p in panels(grafana)}
+    for area, (_, good, bad) in IMPROVEMENTS.items():
+        results = ask(grafana, by_title[f"{area}: successes and errors"], 120)
+        sums = {r: sum(v or 0 for v in results[r]["frames"][0]["data"]["values"][1]) for r in "AB"}
+        assert sums == {"A": 2 * good, "B": 2 * bad}  # the two starts of `serve`
+    [frame] = ask(grafana, by_title["Failed improvements and replays"], 120)["A"]["frames"]
+    assert frame["data"]["values"][0] == [REPLAY_TRACE]
+
+
+def test_the_score_is_the_average_of_each_step_of_the_graph(grafana: httpx.Client) -> None:
+    by_title = {p["title"]: p for p in panels(grafana)}
+
+    def lines(title: str) -> dict[str, list[Any]]:
+        panel = by_title[title]
+        step = 60 * int(panel["interval"].removesuffix("m"))
+        frames = ask(grafana, panel, 120, step=step)["A"]["frames"]
+        return {
+            f["schema"]["fields"][1]["config"]["displayNameFromDS"]: [
+                pytest.approx(v) for v in f["data"]["values"][1] if v is not None
+            ]
+            for f in frames
+        }
+
+    # each document counts the same; no score is no point, and a score of 0 is one
+    assert lines("Evolution score") == {
+        "learn: current": [0.25, 0.9], "learn: new": [0.25], "repeat: new": [1],
+        "final: current": [0],
+    }  # fmt: skip
+    assert lines("Evolution score by document") == {
+        "one: current": [0.4, 0.9, 0], "two: current": [0.1],
+        "one: new": [0.4, 1], "two: new": [0.1],
+    }  # fmt: skip
+
+
+def test_each_prompt_in_use_is_one_line(grafana: httpx.Client) -> None:
+    [table] = [p for p in panels(grafana) if p["title"] == "Prompts in use"]
+    lines = [f["schema"]["fields"][1]["labels"] for f in ask(grafana, table, 120)["A"]["frames"]]
+    columns = ("gen_ai_prompt_name", "meridian_prompt_version", "meridian_prompt_hash")
+    assert sorted(tuple(line[c] for c in columns) for line in lines) == [
+        ("review", "4", "hash-review"),
+        ("ste", "1", "hash-ste"),
+    ]
+
+
 def test_no_panel_is_in_error(grafana: httpx.Client) -> None:
     all_panels = panels(grafana)
     assert len(all_panels) > 30
@@ -201,7 +333,7 @@ def test_a_failed_run_leads_to_its_trace_and_its_log_line(grafana: httpx.Client)
     by_title = {p["title"]: p for p in panels(grafana)}
     [frame] = ask(grafana, by_title["Failed runs"], 120)["A"]["frames"]
     [trace] = frame["data"]["values"][0]
-    assert trace == TRACE.lstrip("0")
+    assert trace == TRACE.lstrip("0")  # and no run of a replay
     [spans] = ask(grafana, by_title["The trace (click a start time in a list above)"], 120, trace)[
         "A"
     ]["frames"]

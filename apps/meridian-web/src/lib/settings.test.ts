@@ -9,6 +9,7 @@ import {
   limitText,
   minutesText,
   modelOptions,
+  parseCount,
   parseLimit,
   parseMinutes,
   profileOptions,
@@ -34,6 +35,8 @@ const sample: components["schemas"]["SettingsOut"] = {
     owner_brief_pass: true,
     appraisal: true,
     delete_transcripts: false,
+    improve_after: 10,
+    improve_rounds: 12,
   },
   shared_limits: {},
   profiles: [],
@@ -55,6 +58,20 @@ describe("parseLimit", () => {
     ["1.5", "invalid"],
   ])("%j", (text, want) => {
     expect(parseLimit(text)).toBe(want);
+  });
+});
+
+describe("parseCount", () => {
+  it.each([
+    ["1", 1],
+    [" 50 ", 50],
+    ["0", "invalid"],
+    ["51", "invalid"],
+    ["", "invalid"],
+    ["many", "invalid"],
+    ["2.5", "invalid"],
+  ])("%j", (text, want) => {
+    expect(parseCount(text, 50)).toBe(want);
   });
 });
 
@@ -171,6 +188,10 @@ describe("names and help", () => {
     expect(verbInfo("low-level-design").name).toBe("Low-level design");
     expect(verbInfo("owner_brief").name).toBe("Owner brief");
     expect(verbInfo("appraise").help.length).toBeGreaterThan(0);
+    expect(verbInfo("match-defects").name).toBe("Match defects");
+    expect(verbInfo("match-defects").help.length).toBeGreaterThan(0);
+    expect(verbInfo("improve").name).toBe("Improve");
+    expect(verbInfo("improve").help.length).toBeGreaterThan(0);
     expect(verbInfo("research-skip").help.length).toBeGreaterThan(0);
     expect(verbInfo("check-propose").name).toBe("Check propose");
     expect(verbInfo("check-propose").help.length).toBeGreaterThan(0);

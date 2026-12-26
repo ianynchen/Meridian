@@ -12,8 +12,8 @@ import logging
 import math
 import os
 import signal
-from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -34,11 +34,14 @@ from meridian.adapters.cli.telemetry import start_telemetry
 from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder, load_model
 from meridian.adapters.integrations.ticket_systems import code_hosts, tracker_factory
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.improvements import ImprovementTable
+from meridian.adapters.store.scratch import ScratchSchemas
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.coordinator import Close, RunCoordinator
 from meridian.application.assistants.engine import ClosableEngine, EngineSettings
 from meridian.application.assistants.pin_propose import PinProposer
+from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts, review_around
 from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
@@ -66,6 +69,16 @@ from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
+from meridian.application.improvement.cases import control_cases
+from meridian.application.improvement.improvements import Improvements, ImprovementSettings
+from meridian.application.improvement.improver import Limits as ImproverLimits
+from meridian.application.improvement.improver import PromptImprover
+from meridian.application.improvement.judge import ReviewJudge
+from meridian.application.improvement.proposer import PromptProposer
+from meridian.application.improvement.replay import ReviewReplay
+from meridian.application.improvement.score import ReviewScorer, SessionsInMemory
+from meridian.application.improvement.telemetry import traced
+from meridian.application.improvement.to_its_end import to_its_end
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import AgentSessionStore
@@ -104,6 +117,18 @@ def _embedder() -> SentenceTransformerEmbedder:
 MakeEngine = Callable[[EngineSettings], ClosableEngine]
 
 
+def _engine_settings(config: MeridianConfig) -> EngineSettings:
+    """The settings of an engine from `config`, and its scratch folder."""
+    config.scratch_dir.mkdir(parents=True, exist_ok=True)
+    return EngineSettings(
+        scratch_dir=config.scratch_dir,
+        profiles=config.profiles,
+        verbs=config.verbs,
+        delete_transcripts=config.delete_transcripts,
+        limits=config.limits,
+    )
+
+
 def _engine(
     config: MeridianConfig,
     make_engine: MakeEngine,
@@ -113,15 +138,25 @@ def _engine(
     """One engine from the settings of `config`, which writes the session history, with the
     version of `declaration`, to `store`; the runner and development each have one, with the
     same limits."""
-    config.scratch_dir.mkdir(parents=True, exist_ok=True)
-    settings = EngineSettings(
-        scratch_dir=config.scratch_dir,
-        profiles=config.profiles,
-        verbs=config.verbs,
-        delete_transcripts=config.delete_transcripts,
+    settings = _engine_settings(config)
+    return RecordedEngine(make_engine(settings), settings, store, declaration.version)
+
+
+def _runner_settings(config: MeridianConfig) -> RunnerSettings:
+    return RunnerSettings(
+        web_lookups=config.web_lookups,
+        consistency_pass=config.consistency_pass,
+        rating_pass=config.rating_pass,
+        explain_pass=config.explain_pass,
+        completeness_pass=config.completeness_pass,
+        owner_brief_pass=config.owner_brief_pass,
+        appraisal=config.appraisal,
+        research_skip=config.research_skip,
+        source_refs=config.source_refs,
+        prompt_chars=config.prompt_chars,
+        read_chars=config.read_chars,
         limits=config.limits,
     )
-    return RecordedEngine(make_engine(settings), settings, store, declaration.version)
 
 
 def build_runner(
@@ -151,20 +186,7 @@ def build_runner(
         engine,
         config.sources,
         sweep=sweep,
-        settings=RunnerSettings(
-            web_lookups=config.web_lookups,
-            consistency_pass=config.consistency_pass,
-            rating_pass=config.rating_pass,
-            explain_pass=config.explain_pass,
-            completeness_pass=config.completeness_pass,
-            owner_brief_pass=config.owner_brief_pass,
-            appraisal=config.appraisal,
-            research_skip=config.research_skip,
-            source_refs=config.source_refs,
-            prompt_chars=config.prompt_chars,
-            read_chars=config.read_chars,
-            limits=config.limits,
-        ),
+        settings=_runner_settings(config),
         systems_text=systems.systems_text if systems else None,
         scopes=scopes,
         awaiting=awaiting,
@@ -276,6 +298,7 @@ async def prepare(
         config, store, service, tickets, declaration, make_engine, stack, decisions,
         links, deferrals, promoted, trace_client,
     )  # fmt: skip
+    improvements, use_improvements = _improvements(config, store, declaration, make_engine, stack)
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(
@@ -294,6 +317,7 @@ async def prepare(
             )
         )
         use_development(new)
+        use_improvements(new)
         systems.set_time_cap(_scan_cap(new))
         systems.set_sextant(new.sextant)
         await systems.refresh_version()
@@ -325,6 +349,7 @@ async def prepare(
         deferrals=deferrals,
         portal_telemetry=portal,
         review_quality=ReviewQuality(store, store),
+        improvements=improvements,
     )
 
 
@@ -385,6 +410,59 @@ def _development(
     stack.push_async_callback(close_all)
     stack.push_async_callback(development.aclose)
     return development, use
+
+
+def _improvements(
+    config: MeridianConfig,
+    store: MeridianStore,
+    declaration: Declaration,
+    make_engine: MakeEngine,
+    stack: AsyncExitStack,
+) -> tuple[Improvements, Callable[[MeridianConfig], None]]:
+    """The improvements of the review prompt, and the settings save for them. Each improvement has
+    an engine of its own from the settings at its start, so a save does not wait for it. Only
+    `serve` cleans up what a crash left."""
+    current = config
+
+    @asynccontextmanager
+    async def make_improver(rounds: int) -> AsyncIterator[PromptImprover]:
+        used, limits, cases = current, ImproverLimits(rounds=rounds), control_cases()
+        engine_settings, settings = _engine_settings(used), _runner_settings(used)
+        engine = make_engine(engine_settings)
+
+        def engine_for(sessions: AgentSessionStore) -> RecordedEngine:
+            return RecordedEngine(engine, engine_settings, sessions, declaration.version)
+
+        replay = ReviewReplay(ScratchSchemas(used.dsn), engine_for, declaration, settings)
+        scorer = ReviewScorer(declaration, settings, engine_for)
+        judge = ReviewJudge(replay.run, scorer.score, limits.at_once, traced)
+        proposer = PromptProposer(
+            engine_for(SessionsInMemory()),
+            part_texts(REVIEW_PARTS),
+            cases,
+            review_around(),
+            used.limits,
+        )
+        try:
+            yield PromptImprover(judge, proposer, cases, limits)
+        finally:
+            await to_its_end(_close(engine))
+
+    def use(new: MeridianConfig) -> None:
+        nonlocal current
+        current = new
+
+    improvements = Improvements(
+        ImprovementTable(store),
+        make_improver,
+        lambda: ImprovementSettings(current.improve_after, current.improve_rounds),
+    )
+    stack.push_async_callback(improvements.aclose)  # LIFO: before the store closes
+    return improvements, use
+
+
+async def _close(engine: ClosableEngine) -> None:
+    await engine.aclose()
 
 
 def _tickets(
@@ -483,6 +561,13 @@ async def _serve(
             await deps.placement.start()  # each ratified TDD in state A gets a try
         if deps.development is not None:
             await deps.development.start()  # only serve starts the runs
+        # after the lock of `development`: an improvement can run in another serve until then
+        if deps.improvements is not None:
+            left = await ScratchSchemas(config.dsn).drop_left()
+            stopped = await deps.improvements.stop_left(RESTART_REASON)
+            logger.info(
+                "Dropped %s left scratch schema(s), stopped %s improvement(s)", left, stopped
+            )
         deps.coordinator.appraise_left()  # what a failure after a Ratify left
 
         def stop() -> None:

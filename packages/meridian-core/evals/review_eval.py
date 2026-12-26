@@ -3,17 +3,19 @@
 Round 1 reviews a PRD with five planted defects. Round 2 fixes D3 by an operator edit and
 saves revision 2 (the save closes the items on the edited block as `edited`; every other
 round-1 item stays open), then reviews again. A new round-2 finding on a block that did not
-change (neither the edited item nor its section heading) is churn. A judge maps each
-finding to a defect, or says whether it is a real problem. `clean` reviews CLEAN, the
-same PRD with the five defects fixed, in round 1 only: every finding there is noise or a
-real gap. `frd` and `frd-clean` review the ratified PRD-import FRD (see frd_fixture.py), in
-round 1 only, as do `prd-import` and `prd-import-clean` for the PRD-import PRD.
+change (neither the edited item nor its section heading) is churn. Meridian's
+`DefectMatcher` maps each finding to the defects that it reports, and a judge says whether it
+is a real problem. `clean` reviews CLEAN, the same PRD with the five defects fixed, in round 1
+only: every finding there is noise or a real gap. `frd` and `frd-clean` review the ratified
+PRD-import FRD (see frd_fixture.py), in round 1 only, as do `prd-import` and `prd-import-clean`
+for the PRD-import PRD.
 Usage: `review_eval.py RUNS OUT.json [clean|frd|frd-clean|prd-import|prd-import-clean]`.
 """
 
 import asyncio
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Literal
@@ -38,6 +40,9 @@ from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.service import BlockEdit
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
+from meridian.application.improvement.defects import DefectMatcher
+from meridian.application.improvement.findings import placed
+from meridian.domain.authoring import StoredContent
 
 PRD: dict[str, Any] = {
     "narrative": {
@@ -157,12 +162,24 @@ CLEAN["structured"]["nfrs"][1] = {
     "target": "Under 1 second with 5,000 open orders.",
 }
 
+
+def with_ids(defects: dict[str, str], content: StoredContent) -> dict[str, str]:
+    """`defects` of PRD, which name an item by its label, with the id that it has in `content`."""
+    ids = {
+        item["label"]: str(stored["id"])
+        for section, items in PRD["structured"].items()
+        for item, stored in zip(items, content.structured[section], strict=True)
+        if "label" in item
+    }
+    label = re.compile(rf"\b({'|'.join(ids)})\b")
+    return {k: label.sub(lambda m: ids[m[0]], v) for k, v in defects.items()}
+
+
 JUDGE_SYSTEM = (
-    "You grade a document reviewer. You get planted defects and the reviewer's findings. "
-    "For each finding, say which planted defect it reports (null if none). For a finding "
-    "that reports no planted defect, say if it is a real problem: true only when a careful "
-    "reader agrees the text has this problem and the owner's answer would change the "
-    "document. Be strict. For round 2, also say which round-1 finding a new finding repeats. "
+    "You grade a document reviewer. You get the document and the reviewer's findings. "
+    "For each finding, say if it is a real problem: true only when a careful reader agrees "
+    "the text has this problem and the owner's answer would change the document. "
+    "Be strict. For round 2, also say which round-1 finding a new finding repeats. "
     "Set `questions_given` to true when the finding questions given input: a context section "
     "of a PRD (Business Problem, Current State, Product Description), or the parent document "
     "of an FRD."
@@ -176,12 +193,11 @@ JUDGE_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "n": {"type": "integer"},
-                    "defect": {"enum": [*DEFECTS, None]},
                     "real_problem": {"type": "boolean"},
                     "repeats": {"type": ["integer", "null"]},
                     "questions_given": {"type": "boolean"},
                 },
-                "required": ["n", "defect", "real_problem", "repeats", "questions_given"],
+                "required": ["n", "real_problem", "repeats", "questions_given"],
             },
         }
     },
@@ -192,23 +208,26 @@ JUDGE_SCHEMA = {
 async def judge(
     engine: TradewindEngine,
     doc: str,
+    stored: StoredContent,
     found: list[dict[str, Any]],
     earlier: list[dict[str, Any]],
-    defects: dict[str, str] = DEFECTS,
+    defects: dict[str, str],
 ) -> list[dict[str, Any]]:
     if not found:
         return []
-    schema = copy.deepcopy(JUDGE_SCHEMA)
-    schema["properties"]["findings"]["items"]["properties"]["defect"] = {"enum": [*defects, None]}
+    findings = [placed(load_declaration(), stored, i["block"], i["text"]) for i in found]
+    reported = await DefectMatcher(engine).matches(defects, findings)
     prompt = (
-        f"# Document\n\n{doc}\n\n# Planted defects\n\n"
-        + ("\n".join(f"- {k}: {v}" for k, v in defects.items()) or "(none: set `defect` to null)")
+        f"# Document\n\n{doc}"
         + (f"\n\n# Round-1 findings\n\n{item_list(earlier)}" if earlier else "")
         + f"\n\n# Findings to grade\n\n{item_list(found)}\n\n"
         + ("Set `repeats` to null: this is round 1." if not earlier else "")
     )
-    graded = {g["n"]: g for g in (await ask(engine, JUDGE_SYSTEM, prompt, schema))["findings"]}
-    return [{**f, **graded[n]} for n, f in enumerate(found, 1)]  # KeyError: the judge skipped one
+    answer = await ask(engine, JUDGE_SYSTEM, prompt, JUDGE_SCHEMA)
+    graded = {g["n"]: g for g in answer["findings"]}
+    return [  # KeyError: the judge skipped one
+        {**f, **graded[n], "defects": sorted(reported[n - 1])} for n, f in enumerate(found, 1)
+    ]
 
 
 def _block_of(stored_items: list[dict[str, Any]], field: str, text: str) -> str:
@@ -236,7 +255,7 @@ async def one_run(engine: TradewindEngine, clean: bool = False) -> dict[str, Any
         text1, stored = await document_text(service, doc.id)
         round1 = [i for i in await items(service, doc.id) if i["kind"] == "finding"]
         if clean:
-            return {"round1": await judge(engine, text1, round1, [], {}), "round2": []}
+            return {"round1": await judge(engine, text1, stored, round1, [], {}), "round2": []}
 
         n2 = _block_of(stored.structured["nfrs"], "target", "Fast enough.")
         fix = {"statement": "Search finds an order by number.", "target": "Under 1 second."}
@@ -248,13 +267,14 @@ async def one_run(engine: TradewindEngine, clean: bool = False) -> dict[str, Any
         open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(doc.id, "review", second.id))
         assert done.state == "succeeded", done.reason
-        text2, _ = await document_text(service, doc.id)
+        text2, stored2 = await document_text(service, doc.id)
         after = {i["id"]: i for i in await items(service, doc.id)}
         before = {i["id"] for i in round1}
         round2 = [i for i in after.values() if i["kind"] == "finding" and i["id"] not in before]
 
-        graded1 = await judge(engine, text1, round1, [])
-        graded2 = await judge(engine, text2, round2, graded1)
+        defects = with_ids(DEFECTS, stored)
+        graded1 = await judge(engine, text1, stored, round1, [], defects)
+        graded2 = await judge(engine, text2, stored2, round2, graded1, defects)
         changed = {n2, stored.section_headers["nfrs"]}
         for g in graded1:
             g["state_after_save"] = after_save[g["id"]]
@@ -276,12 +296,12 @@ async def one_frd_run(
         open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(frd_id, "review", latest.id))
         assert done.state == "succeeded", done.reason
-        text, _ = await document_text(service, frd_id)
+        text, stored = await document_text(service, frd_id)
         found = [i for i in await items(service, frd_id) if i["kind"] == "finding"]
         defects = FRD_DEFECTS if variant == "frd" else {}
         prd_text, _ = await document_text(service, prd_id)
         both = f"{text}\n\n# Parent PRD (the reviewer read it; grade each finding against both documents)\n\n{prd_text}"
-        return {"round1": await judge(engine, both, found, [], defects), "round2": []}
+        return {"round1": await judge(engine, both, stored, found, [], defects), "round2": []}
 
 
 async def one_prd_run(
@@ -296,23 +316,23 @@ async def one_prd_run(
         open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(prd_id, "review", latest.id))
         assert done.state == "succeeded", done.reason
-        text, _ = await document_text(service, prd_id)
+        text, stored = await document_text(service, prd_id)
         found = [i for i in await items(service, prd_id) if i["kind"] == "finding"]
         defects = PRD_DEFECTS if variant == "prd-import" else {}
-        return {"round1": await judge(engine, text, found, [], defects), "round2": []}
+        return {"round1": await judge(engine, text, stored, found, [], defects), "round2": []}
 
 
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:
     if isinstance(run, BaseException):
         return {"error": f"{type(run).__name__}: {run}"}
     r1, r2 = run["round1"], run["round2"]
-    found = sorted({f["defect"] for f in r1 if f["defect"]})
-    d3 = [f for f in r1 if f["defect"] == "D3" and "state_after_save" in f]
+    found = sorted({d for f in r1 for d in f["defects"]})
+    d3 = [f for f in r1 if "D3" in f["defects"] and "state_after_save" in f]
     return {
         "defects_found": found,
         "findings": len(r1),
-        "other_real": sum(1 for f in r1 if not f["defect"] and f["real_problem"]),
-        "other_noise": sum(1 for f in r1 if not f["defect"] and not f["real_problem"]),
+        "other_real": sum(1 for f in r1 if not f["defects"] and f["real_problem"]),
+        "other_noise": sum(1 for f in r1 if not f["defects"] and not f["real_problem"]),
         "questions_given": sum(1 for f in r1 if f["questions_given"]),
         "round2_new": len(r2),
         "round2_unchanged_block": sum(1 for f in r2 if not f["on_changed_block"]),

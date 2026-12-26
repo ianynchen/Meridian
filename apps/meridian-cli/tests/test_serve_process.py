@@ -26,15 +26,21 @@ from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
 )
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
-#: The real command, with two changes: the schemas of the test, because `serve` has fixed names,
-#: and one agent span, because no agent runs. The request makes the span of the system address.
+#: The real command, with three changes: the schemas of the test, because `serve` has fixed names;
+#: no drop of the scratch schemas, because those of other tests are at work; and one agent span,
+#: because no agent runs. The request makes the span of the system address.
 SERVE = """
 import sys
 from functools import partial
 from opentelemetry import trace
 from meridian.adapters.cli import main, serve
+from meridian.adapters.store.scratch import ScratchSchemas
 from meridian.application.assistants.agent_span import AGENT_SPANS
 
+async def drop_left(self):
+    return 0
+
+ScratchSchemas.drop_left = drop_left
 config, meridian, binnacle = sys.argv[1:]
 real = partial(serve._serve, schema_name=meridian, binnacle_schema=binnacle)
 
@@ -368,6 +374,9 @@ def test_serve_sends_its_metrics(otlp: Address, tmp_path: Path) -> None:
     }
     [example] = run.exemplars
     assert example.trace_id == otlp.spans()["run: draft prd"].trace_id
+
+    prompts = [attributes(p) for p in sent["meridian.prompt.info"].gauge.data_points]
+    assert {"review-find", "ste"} < {p["gen_ai.prompt.name"] for p in prompts}
 
     load = {name: m for name, m in sent.items() if name.startswith(("system.", "process."))}
     parts = {

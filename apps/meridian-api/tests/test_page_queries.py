@@ -28,6 +28,7 @@ from test_tickets_api import deps, gate  # noqa: F401
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.improvements import ImprovementTable
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
@@ -43,6 +44,7 @@ from meridian.application.decisions.waiting import WaitingDecisions
 from meridian.application.development.decisionview import DecisionSection
 from meridian.application.development.ports import NewEvent, NewFinding
 from meridian.application.domains.service import DomainsService
+from meridian.application.improvement.improvements import Improvements, ImprovementSettings
 from meridian.application.placement.step import PlacementStep
 from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, decision_id
@@ -85,6 +87,8 @@ PAGES = {
     "/repos/{repo_id}/documents/{doc_id}": ["/repos/{repo}/documents/{scanned}"],
     "/modules": ["/modules"],
     "/domains": ["/domains"],
+    "/prompts/review": ["/prompts/review"],
+    "/prompts/review/readiness": ["/prompts/review/readiness"],
     "/review-quality": ["/review-quality?doc_type=prd"],
     "/decisions/waiting": ["/decisions/waiting"],
     "/decisions/scopes": ["/decisions/scopes"],
@@ -158,6 +162,11 @@ def app_deps(
         ),
         placement=PlacementStep(dev_deps.service, systems),
         review_quality=ReviewQuality(meridian_store, meridian_store),
+        improvements=Improvements(
+            ImprovementTable(meridian_store),
+            None,  # type: ignore[arg-type]  # no page starts one
+            ImprovementSettings,
+        ),
     )
 
 

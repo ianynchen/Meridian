@@ -6,6 +6,9 @@ placeholder, so its presence in the OpenAPI document is part of the contract
 (ARCHITECTURE §6: types are generated, never mirrored) rather than incidental.
 """
 
+import subprocess
+import sys
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -41,3 +44,12 @@ def test_a_foreign_host_header_is_refused() -> None:
         assert client.get("/health").status_code == 200
     with TestClient(app, base_url="http://evil.example") as client:
         assert client.get("/health").status_code == 400
+
+
+def test_the_app_loads_no_gepa() -> None:
+    """Only an improvement of a prompt needs it."""
+    code = (
+        "import sys, meridian.adapters.api.app\n"
+        "sys.exit(any(name.partition('.')[0] == 'gepa' for name in sys.modules))"
+    )
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0

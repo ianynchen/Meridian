@@ -473,6 +473,35 @@ def test_appraisal_defaults_to_true_and_reads_false(tmp_path: Path) -> None:
         load(tmp_path, '[agents]\nappraisal = "yes"\n' + one)
 
 
+def test_the_settings_of_an_improvement(tmp_path: Path) -> None:
+    cfg = load(tmp_path, ONE)
+    assert (cfg.improve_after, cfg.improve_rounds) == (10, 12)
+    for after, rounds in ((1, 1), (1000, 50)):
+        text = f"[agents]\nimprove_after = {after}\nimprove_rounds = {rounds}\n"
+        cfg = load(tmp_path, text + ONE)
+        assert (cfg.improve_after, cfg.improve_rounds) == (after, rounds)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "most"),
+    [
+        ("improve_after", "0", 1000),
+        ("improve_after", "1001", 1000),
+        ("improve_rounds", "0", 50),
+        ("improve_rounds", "51", 50),
+        ("improve_rounds", '"many"', 50),
+        ("improve_rounds", "true", 50),
+        ("improve_rounds", "2.5", 50),
+    ],
+)
+def test_a_wrong_setting_of_an_improvement_is_refused(
+    tmp_path: Path, key: str, value: str, most: int
+) -> None:
+    message = rf"\[agents\] {key}: a whole number from 1 to {most} is required"
+    with pytest.raises(ConfigError, match=message):
+        load(tmp_path, f"[agents]\n{key} = {value}\n" + ONE)
+
+
 def test_owner_brief_takes_a_profile_name_but_no_table(tmp_path: Path) -> None:
     """`owner_brief` is a session verb of the review run (owner-brief §3.1): a profile only."""
     cfg = load(tmp_path, TWO + '[agents.verbs]\ndefault = "sonnet"\nowner_brief = "codex"\n')
@@ -499,7 +528,7 @@ def test_a_type_table_sets_the_profile_and_the_limits_of_its_verbs(tmp_path: Pat
     # each verb of the type, a session verb too; a verb entry of its own wins
     assert {v: p for v, p in cfg.verbs.items() if p == "codex"} == {
         "review": "codex", "consistency": "codex", "system-review": "codex", "rate": "codex",
-        "complete": "codex", "appraise": "codex",
+        "complete": "codex", "appraise": "codex", "match-defects": "codex",
         "executor": "codex",
     }  # fmt: skip
     assert cfg.verbs["builder"] == "sonnet" and "design" not in cfg.verbs

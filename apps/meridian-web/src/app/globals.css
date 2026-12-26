@@ -609,6 +609,122 @@ details[id] {
   font-weight: 650;
 }
 
+/* The button "Evolve" at the right end, on each page; on a narrow window it has its own line. */
+.evolve {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* As high as the button, on its baseline: the header stays when the button comes or goes. */
+.evolve::before {
+  content: "\200b";
+  margin-right: -0.7rem;
+  padding: 0.3rem 0;
+  border: 1px solid transparent;
+  line-height: 1.4;
+}
+
+.evolve > a {
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.evolve > button {
+  margin: 0;
+  padding: 0.3rem 0.8rem;
+  border-color: var(--shell-ink);
+  background: var(--shell-ink);
+  color: var(--shell);
+  font-weight: 600;
+}
+
+.evolve > button:hover:not(:disabled) {
+  border-color: var(--panel);
+  background: var(--panel);
+}
+
+.evolve > button:active:not(:disabled) {
+  background: var(--shell-dim);
+}
+
+.evolve > button:focus-visible {
+  outline-color: var(--shell-ink);
+}
+
+/* Off until there are enough reviews: the words beside it say why. */
+.evolve > button[aria-disabled="true"],
+.evolve > button[aria-disabled="true"]:is(:hover, :active):not(:disabled) {
+  border-color: oklch(0.5 0.045 245);
+  background: transparent;
+  color: var(--shell-dim);
+  cursor: not-allowed;
+}
+
+/* The question before a start: a white panel under the button, over the page. */
+.evolve-panel {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 1.2rem);
+  right: 0;
+  box-sizing: border-box;
+  width: 20.5rem;
+  max-width: calc(100vw - 2rem);
+  padding: 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  line-height: 1.5;
+  white-space: normal;
+}
+
+.evolve-panel h2 {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  border: 0;
+  font-size: var(--step-0);
+  font-weight: 600;
+}
+
+.evolve-panel h2:focus {
+  outline: none;
+}
+
+.evolve-panel dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 1rem;
+  margin: 0 0 0.9rem;
+}
+
+.evolve-panel dt {
+  margin: 0;
+  font-weight: 400;
+}
+
+.evolve-panel .acts {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.evolve-panel a,
+.evolve-panel a:hover {
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.evolve-panel :is(a, button):focus-visible {
+  outline-color: var(--accent);
+}
+
 /* --- Shared parts of the project pages --- */
 
 .crumb {
@@ -2092,6 +2208,23 @@ td.ticket > a {
   }
 }
 
+/* A whole number with its unit after it, and its hint under it. */
+.settings .rows input.count {
+  width: 5rem;
+}
+
+.settings .rows .unit {
+  font-size: var(--step--1);
+}
+
+.settings .rows .count ~ .hint {
+  margin: 0.25rem 0 0;
+}
+
+.settings input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 /* --- The systems pages (MERIDIAN-139) --- */
 
 /* The one solid control of a page head, as a button (`a.button` is the link form). */
@@ -3009,4 +3142,85 @@ form.queue-box > :first-child {
    it has no ring. */
 .quality-page :is(h1, h2):focus {
   outline: none;
+}
+
+/* --- Prompts (MERIDIAN-259) --- */
+
+.prompts-page > [role="alert"] {
+  margin-top: 0.9rem;
+}
+
+.prompts-page h2 .tag {
+  vertical-align: middle;
+  letter-spacing: 0;
+}
+
+/* It takes the focus after a stop; it is not a control, so it has no ring. */
+.prompts-page h2:focus {
+  outline: none;
+}
+
+/* The state or the result in one sentence. */
+.prompts-page .outcome {
+  margin: 0;
+  font-weight: 600;
+}
+
+.prompts-page .stop {
+  margin: 1rem 0 0;
+}
+
+.prompts-page h3 + .lead {
+  margin-top: 0;
+  font-size: var(--step--1);
+}
+
+.prompts-page .note {
+  color: var(--muted);
+  font-size: var(--step--1);
+}
+
+.prompts-page td {
+  white-space: nowrap;
+}
+
+.prompts-page td .of {
+  color: var(--muted);
+}
+
+.prompts-page tbody.total > tr > * {
+  border-bottom-color: var(--line-strong);
+}
+
+/* The reason of the agent is prose. */
+.prompts-page .tried .sys-meta {
+  max-width: var(--measure);
+}
+
+.text-part {
+  max-width: var(--measure);
+}
+
+.text-part p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.prompts-page del {
+  color: var(--muted);
+}
+
+/* The difference has no space between an old word and the new one in its place. */
+.prompts-page del + ins {
+  margin-left: 0.25em;
+}
+
+.prompts-page ins {
+  background: var(--accent-tint);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+.prompts-page summary .sys-meta {
+  margin-left: 0.75rem;
 }

@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from metric_recorder import MetricRecorder
 from opentelemetry import baggage, trace
 from opentelemetry.sdk.trace import Span
 from opentelemetry.trace import StatusCode, format_trace_id
@@ -18,6 +19,8 @@ from meridian.application.assistants.prompts import _load, session_prompts
 from meridian.application.assistants.run_scope import (
     RunScope,
     current_run,
+    marked_runs,
+    own_run,
     run_scope,
     run_step,
 )
@@ -500,3 +503,50 @@ async def test_parallel_runs_and_steps_do_not_mix(spans: SpanRecorder) -> None:
         assert {
             r.trace_id for r in store.rows if str(r.run_id) == run_id
         } == {format_trace_id(run_span.context.trace_id)}  # fmt: skip
+
+
+async def test_marked_runs_are_below_their_caller_with_its_kind_and_entries(
+    spans: SpanRecorder, measured: MetricRecorder
+) -> None:
+    documents, own, run_id = Documents("prd"), uuid4(), uuid4()
+    shared = {"langfuse.session.id": "s", "x.case": "one"}
+    async with own_run("replay", own, "replay: one", shared, step="replay") as outer:
+        with marked_runs("replay", {"langfuse.trace.name": "replay: one", **shared}):
+            async with scope(documents, run_id) as run:
+                assert current_run() == RunScope("document", run_id)  # its rows stay those of a run
+                probe()
+                run.ended("failed")  # what the caller makes of it counts
+        outer.set({"x.score": 0.5})
+        outer.ended("succeeded")
+    async with scope(documents):  # after the block all is as before
+        pass
+    replay, draft, inside = spans.one("replay: one"), spans.runs()[0], spans.one("probe")
+    assert replay.parent is None
+    assert draft.parent is not None and draft.parent.span_id == replay.context.span_id
+    marked = {**shared, "langfuse.trace.name": "replay: one", "meridian.run.kind": "replay"}
+    for span in (replay, draft, inside):
+        assert marked.items() <= dict(span.attributes or {}).items()
+    assert (inside.attributes or {})["meridian.run.id"] == str(run_id)
+    assert (replay.attributes or {})["x.score"] == 0.5
+    after = spans.runs()[1]
+    assert after.parent is None and (after.attributes or {})["meridian.run.kind"] == "document"
+    # the marked run is a part of its caller, so only the caller counts
+    assert measured.counts() == {
+        ("replay", "replay", "succeeded", None): 1, ("document", "draft", None, None): 1,
+    }  # fmt: skip
+
+
+async def test_a_run_of_its_own_says_the_type_of_its_error(
+    spans: SpanRecorder, measured: MetricRecorder
+) -> None:
+    with trace.get_tracer("api").start_as_current_span("request"):
+        async with own_run("improvement", uuid4(), "improve: x", {}, step="improve") as run:
+            run.ended("failed", "ReplayFailed")
+    span, request = spans.one("improve: x"), spans.one("request")
+    assert [x.context for x in span.links] == [request.context]
+    assert (request.attributes or {})["meridian.run.id"] == (span.attributes or {})[
+        "meridian.run.id"
+    ]
+    assert (span.attributes or {})["error.type"] == "ReplayFailed"
+    assert span.status.status_code is StatusCode.ERROR
+    assert measured.counts() == {("improvement", "improve", "failed", "ReplayFailed"): 1}

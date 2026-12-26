@@ -22,6 +22,7 @@ from opentelemetry.trace import format_trace_id
 from meridian.adapters.cli import logs
 from meridian.adapters.cli.logs import set_up_logs
 from meridian.adapters.cli.serve import _embedder, _uvicorn_server
+from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.run_scope import run_scope
 
 UVICORN = ("uvicorn", "uvicorn.error", "uvicorn.access")
@@ -32,7 +33,7 @@ def lines_of_serve(env: dict[str, str]) -> Iterator[io.StringIO]:
     """What `serve` writes, in a process with no log set-up, as at its start. No fixture: pytest
     puts its own handlers on the root logger after the fixtures."""
     root = logging.getLogger()
-    loggers = [root, *map(logging.getLogger, UVICORN)]
+    loggers = [root, *map(logging.getLogger, [*UVICORN, "yoyo"])]
     before = [(each, each.handlers[:], each.level, each.propagate) for each in loggers]
     for each in loggers:
         each.handlers[:], each.propagate = [], True
@@ -294,3 +295,19 @@ def test_a_python_warning_is_a_line_of_the_log() -> None:
     lines = stderr.getvalue().splitlines()
     assert lines[0].startswith("WARNING:py.warnings:") and "UserWarning: old" in lines[0]
     assert " trace=" in lines[-1] and lines[-1].strip().startswith("warnings.warn(")
+
+
+async def test_a_new_schema_is_one_line_and_not_one_for_each_migration(
+    test_dsn: str, scratch_schema: str
+) -> None:
+    """An improvement makes about 200 schemas."""
+    store = MeridianStore(test_dsn, scratch_schema)
+    try:
+        with lines_of_serve({}) as stderr:
+            await store.apply_migrations()
+            await store.apply_migrations()  # nothing to do, so no line
+    finally:
+        await store.aclose()
+    [line] = stderr.getvalue().splitlines()
+    assert line.startswith("INFO:meridian.adapters.store.store:Applied ")
+    assert scratch_schema in line

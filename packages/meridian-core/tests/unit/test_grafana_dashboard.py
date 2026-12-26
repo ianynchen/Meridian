@@ -5,12 +5,21 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
+
+from metric_recorder import MetricRecorder
+
+from meridian.application.assistants.prompt_metrics import measure_prompts
+from meridian.application.assistants.prompts import active_prompts
+from meridian.application.improvement.cases import control_cases
+from meridian.application.improvement.score import ReviewScore
+from meridian.application.improvement.telemetry import improvement_run, traced
 
 DOCS = Path(__file__).resolve().parents[4] / "docs"
 BOARD: dict[str, Any] = json.loads(
     (DOCS.parent / "grafana/meridian.json").read_text(encoding="utf-8")
 )
-UNITS = r"(?:_seconds|_bytes|_ratio)?(?:_count|_bucket)?"
+UNITS = r"(?:_seconds|_bytes|_ratio)?(?:_count|_bucket|_sum)?"
 
 
 def panels() -> Iterator[dict[str, Any]]:
@@ -67,7 +76,7 @@ def test_each_attribute_is_in_the_runbook() -> None:
 
 def test_a_counter_is_read_from_its_start() -> None:
     """`increase` misses what a new counter starts with, so the first error after a start."""
-    counter = r"\w+_(?:count|bucket)\{[^}]*\}"
+    counter = r"\w+_(?:count|bucket|sum)\{[^}]*\}"
     window = r"\$__(?:range|interval)"
     from_start = re.compile(
         rf"\(last_over_time\(({counter})\[({window})\]\)"
@@ -76,3 +85,55 @@ def test_a_counter_is_read_from_its_start() -> None:
     for title, query in queries():
         assert not re.search(r"\b(increase|rate|irate|delta)\(", query), title
         assert not re.search(counter, from_start.sub("", query)), title
+
+
+def test_the_runs_of_an_improvement_have_panels_of_their_own() -> None:
+    """The replays of one improvement are more than the real runs of a month."""
+    counts = [(title, q) for title, q in queries() if "invoke_workflow" in q]
+    assert counts
+    for title, query in counts:
+        kinds = set(re.findall(r'invoke_workflow",(meridian_run_kind[^,}]*)', query))
+        area = title.partition(":")[0]
+        assert kinds == {
+            {
+                "Runs": 'meridian_run_kind!~"improvement|replay"',
+                "Improvements": 'meridian_run_kind="improvement"',
+                "Replays": 'meridian_run_kind="replay"',
+            }[area]
+        }, title
+        assert query.count("invoke_workflow") == query.count("meridian_run_kind"), title
+    [failed] = [p["targets"][0]["query"] for p in panels() if p["title"] == "Failed runs"]
+    assert 'span.meridian.run.kind != "replay"' in failed
+
+
+async def test_the_score_and_the_prompts_are_read_by_the_names_that_the_code_makes(
+    measured: MetricRecorder,
+) -> None:
+    async def review(*_: object) -> ReviewScore:
+        return ReviewScore(0.5, 0, 0, 0, 0, 0, frozenset(), (), None)
+
+    async with improvement_run(uuid4(), "review", {}):
+        await traced(review)(control_cases()[0], {}, "repeat")
+    measure_prompts(active_prompts)
+    made: dict[str, set[str]] = {}
+    sent, _ = measured.metrics()
+    # Prometheus adds `_ratio` to a gauge with the unit 1, and not to a histogram
+    assert sent["meridian.prompt.info"].unit == ""
+    for name, metric in sent.items():
+        [labels, *_] = [p.attributes or {} for p in metric.data.data_points]
+        made[name.replace(".", "_")] = {label.replace(".", "_") for label in labels}
+
+    expected = {
+        "Evolution score": "meridian_evaluation_score",
+        "Evolution score by document": "meridian_evaluation_score",
+        "Prompts in use": "meridian_prompt_info",
+    }
+    found = {title: query for title, query in queries() if title in expected}
+    assert found.keys() == expected.keys()
+    for title, query in found.items():
+        metric_name = expected[title]
+        read = {re.sub("_(count|sum)$", "", m) for m in re.findall(r"(\w+)\{job=", query)}
+        assert read == {metric_name}, title
+        used = set(re.findall(r"(\w+)(?:=~|!~|!=|=)\"", query))
+        used |= {n for by in re.findall(r"by \(([^)]*)\)", query) for n in by.split(", ")}
+        assert used - {"job"} <= made[metric_name], title

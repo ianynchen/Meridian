@@ -633,7 +633,8 @@ class AgentSessionRow:
 
     id: UUID
     session_id: str
-    run_kind: Literal["document", "development"] | None
+    #: The table has the first two only: an improvement keeps its own sessions in memory.
+    run_kind: Literal["document", "development", "improvement", "replay"] | None
     run_id: UUID | None
     verb: str | None
     step: str | None

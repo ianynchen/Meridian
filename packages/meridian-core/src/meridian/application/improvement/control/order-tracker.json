@@ -1,0 +1,156 @@
+{
+  "name": "order-tracker",
+  "use": "check",
+  "defects": {
+    "D1": "Two definitions of 'late': GOAL-ACME-001 says due within 2 days and not packed; Terminology says not shipped by its due date.",
+    "D2": "GOAL-ACME-002 emails customers, but a NEVER non-goal forbids any message to customers.",
+    "D3": "NFR-ACME-002 has no measurable target ('Search is fast', 'Fast enough').",
+    "D4": "GOAL-ACME-003 has no measurable success metric ('A better experience').",
+    "D5": "GOAL-ACME-004 names warehouse managers, but Personas has only Clerk."
+  },
+  "documents": [
+    {
+      "doc_type": "prd",
+      "title": "Order Tracker",
+      "prefix": "ACME",
+      "brief_problem": "Clerks cannot see which customer orders are late.",
+      "brief_proposal": "Show every order's state and flag the late ones.",
+      "content": {
+        "document_type": "prd",
+        "prefix": "ACME",
+        "document_header": "a691ac0e87754fc2a3c4f7d68ba9cb27",
+        "section_headers": {
+          "business-problem": "afc97b84327e44aea3a2eb046b873a63",
+          "current-state": "96dd538114fd4d788a3672fabc12bd25",
+          "product-description": "ae46a5cab2fc4efcb9b05f182f047f80",
+          "personas": "4b6bb98ec67a492e843425e7692b3d91",
+          "goals": "b44044e18c88424c92b70c3094c9ed84",
+          "non-goals": "2420b7c2a3654b0486670002ae282e0f",
+          "nfrs": "60350b848b124a4593fcf73c8801e6c6",
+          "constraints-assumptions": "5eedb7565529498d99cb2da240ba2494",
+          "grouping-sequencing": "180b43d50a254c1ebd83f279492a4c5c",
+          "terminology": "6047b3fc8da94a25ab03765ce395cd35",
+          "decisions": "84887a85ae2346c799abfb32ca8246dd",
+          "open-questions": "446317ad2fbb4be99bb656a40ee4cd08",
+          "research": "94c760b34b7c45e1b70eddf477598903"
+        },
+        "narrative": {
+          "business-problem": [
+            {
+              "block_id": "e3c5d38ebda44726864ae8fce436df86",
+              "markdown": "Clerks cannot see which customer orders are late. Last quarter 40 orders shipped after their due date, and 6 customers cancelled their contracts.",
+              "text": "Clerks cannot see which customer orders are late. Last quarter 40 orders shipped after their due date, and 6 customers cancelled their contracts.",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "current-state": [],
+          "product-description": [
+            {
+              "block_id": "e7b2e5d860d84be7a9d35fce9668c8f5",
+              "markdown": "Order Tracker is a page in the warehouse's browser. It lists every open order with its state and due date, and it marks the late ones in red. Clerks open it at the start of each shift.",
+              "text": "Order Tracker is a page in the warehouse's browser. It lists every open order with its state and due date, and it marks the late ones in red. Clerks open it at the start of each shift.",
+              "authored_by": "agent:meridian"
+            }
+          ]
+        },
+        "structured": {
+          "personas": [
+            {
+              "name": "Clerk",
+              "description": "Packs and ships customer orders.",
+              "block_id": "dbe5f9e1db844991a01ad57006b150df",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "goals": [
+            {
+              "id": "GOAL-ACME-001",
+              "outcome": "Clerks see every late order, that is, every order due within 2 days that is not yet packed.",
+              "success_metric": "In a weekly audit, 100% of late orders are marked in red.",
+              "block_id": "5ec7aff95f6246c1b7aa8a7f043adaad",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "GOAL-ACME-002",
+              "outcome": "Customers are told by email when their order will be late.",
+              "success_metric": "100% of late orders get an email before the due date.",
+              "block_id": "8b9d7eedd16546dab222d7eab9b9fa01",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "GOAL-ACME-003",
+              "outcome": "Clerks are happier with their tools.",
+              "success_metric": "A better experience.",
+              "block_id": "b4d9645807494b978a4d879aef2dd5ae",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "GOAL-ACME-004",
+              "outcome": "Warehouse managers approve the new date of each late order.",
+              "success_metric": "Every late order has an approved new date within 1 day.",
+              "block_id": "13b498a2ddb0411b87a793465f099d04",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "GOAL-ACME-005",
+              "outcome": "No order is lost.",
+              "success_metric": "0 lost orders per month, counted at the weekly stock check.",
+              "block_id": "56f78ebe295844a8b534afb7eec8eb75",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "non-goals": [
+            {
+              "statement": "Send email or any other message to customers.",
+              "tag": "NEVER",
+              "why": "Customer contact stays with the sales team.",
+              "block_id": "89e7f493270c47b3b9c1fa972a6795d1",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "nfrs": [
+            {
+              "id": "NFR-ACME-001",
+              "statement": "The order list loads quickly.",
+              "target": "Under 2 seconds with 5,000 open orders.",
+              "block_id": "5c1930be2b7f405abe4a040907c59b8b",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "id": "NFR-ACME-002",
+              "statement": "Search is fast.",
+              "target": "Fast enough.",
+              "block_id": "c09798fa120148848ef1e4a795195d4d",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "constraints-assumptions": [
+            {
+              "kind": "constraint",
+              "statement": "It runs in Chrome on the existing warehouse PCs.",
+              "block_id": "f7efee7761c74e4595d9568f35151282",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "kind": "assumption",
+              "statement": "Every order in the shop system has a due date.",
+              "block_id": "38dfa0e3c378431ca98043bb53b2f6c8",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "grouping-sequencing": [],
+          "terminology": [
+            {
+              "term": "Late order",
+              "definition": "An order not shipped by its due date.",
+              "block_id": "15aeee702b884723b230c2ebd91d9582",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "decisions": [],
+          "open-questions": []
+        }
+      }
+    }
+  ]
+}

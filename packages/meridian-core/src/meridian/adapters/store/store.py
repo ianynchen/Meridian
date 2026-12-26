@@ -1,8 +1,9 @@
 """`MeridianStore`: the `DocumentStore` port over psycopg (async) with yoyo migrations."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
@@ -94,6 +95,8 @@ from meridian.application.ports import (
 from meridian.application.request_cache import cached_read, forget_reads
 from meridian.application.systems.model import is_plan, merge_modules, scan_kind
 from meridian.domain.docmodel import type_name
+
+logger = logging.getLogger(__name__)
 
 type Conn = psycopg.AsyncConnection[DictRow]
 
@@ -255,11 +258,14 @@ class MeridianStore:
         dsn: str,
         schema_name: str = "meridian",
         configure: Callable[[Conn], Awaitable[None]] | None = None,
+        connections: int = 4,
     ) -> None:
+        """`connections`: the size of the pool."""
         self._dsn = dsn
         self.schema_name = schema_name
         self._pool: AsyncConnectionPool[Conn] = AsyncConnectionPool(
             dsn,
+            min_size=connections,
             open=False,
             connection_class=psycopg.AsyncConnection[DictRow],
             kwargs={"row_factory": dict_row},
@@ -301,6 +307,9 @@ class MeridianStore:
                 if conn.info.transaction_status == TransactionStatus.IDLE:
                     await conn.set_autocommit(False)
 
+    #: For a table that has a file of its own.
+    query, transaction, reading = _q, _tx, _read
+
     # -- lifecycle ---------------------------------------------------------
 
     async def apply_migrations(self) -> None:
@@ -310,9 +319,13 @@ class MeridianStore:
         with psycopg.connect(self._dsn, autocommit=True) as conn:
             conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(self._schema))
         backend = get_backend(_yoyo_uri(self._dsn, self.schema_name))
-        migrations = read_migrations(str(MIGRATIONS_DIR))
-        with backend.lock():
-            backend.apply_migrations(backend.to_apply(migrations))
+        with closing(backend.connection):  # yoyo leaves it open until the garbage collection
+            migrations = read_migrations(str(MIGRATIONS_DIR))
+            with backend.lock():
+                missing = backend.to_apply(migrations)
+                backend.apply_migrations(missing)
+        if missing:
+            logger.info("Applied %d migration(s) to %s", len(missing), self.schema_name)
 
     async def aclose(self) -> None:
         await self._pool.close()

@@ -20,11 +20,12 @@ import {
   SAVED,
   type SettingsOut,
   sourceLabel,
-  toRequest,
   typeInfo,
   verbInfo,
   verbOrder,
 } from "@/lib/settings";
+import { ImprovementFields } from "./ImprovementFields";
+import { saveSettings } from "./saveSettings";
 
 type Layer = SettingsOut["types"][string];
 type Switches = SettingsOut["agents"];
@@ -173,6 +174,13 @@ export default function SettingsPage() {
     load();
   }, [load]);
 
+  // "Change settings" links to a section: it is there only after the first read.
+  const loaded = s !== null;
+  useEffect(() => {
+    if (loaded && location.hash)
+      document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, [loaded]);
+
   if (!s)
     return (
       <main>
@@ -250,11 +258,7 @@ export default function SettingsPage() {
     setConflict(false);
     setSaved(false);
     try {
-      const {
-        data,
-        error: apiError,
-        response,
-      } = await createApi().PUT("/settings", { body: toRequest(s) });
+      const { data, error: apiError, response } = await saveSettings(s);
       if (data) {
         setS(data);
         setGen((g) => g + 1);
@@ -579,6 +583,13 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      <ImprovementFields
+        key={`improvement-${gen}`}
+        values={s.agents}
+        onChange={(patch) => set({ agents: { ...s.agents, ...patch } })}
+        valid={valid}
+      />
+
       <section aria-labelledby="sources">
         <h2 id="sources">Sources</h2>
         <table className="edit">
@@ -681,8 +692,8 @@ export default function SettingsPage() {
           {saved && <p role="status">{SAVED}</p>}
           {!error && !saved && bad.size > 0 && (
             <p className="hint">
-              A limit box holds a value that is not a whole number or{" "}
-              <code>none</code>.
+              A box is marked: its value is not permitted. A limit is a whole
+              number or <code>none</code>.
             </p>
           )}
         </div>

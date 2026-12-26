@@ -267,7 +267,7 @@
             "type": "prometheus",
             "uid": "${metrics}"
           },
-          "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type=\"\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type=\"\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type=\"\"}[$__range]) * 0))) or 0 * sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) * 0)))",
+          "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type=\"\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type=\"\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type=\"\"}[$__range]) * 0))) or 0 * sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__range]) * 0)))",
           "legendFormat": "__auto",
           "instant": true,
           "range": false
@@ -320,7 +320,7 @@
             "type": "prometheus",
             "uid": "${metrics}"
           },
-          "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type!=\"\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type!=\"\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type!=\"\"}[$__range]) * 0))) or 0 * sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) * 0)))",
+          "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type!=\"\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type!=\"\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type!=\"\"}[$__range]) * 0))) or 0 * sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__range]) * 0)))",
           "legendFormat": "__auto",
           "instant": true,
           "range": false
@@ -385,7 +385,7 @@
             "type": "prometheus",
             "uid": "${metrics}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) ((last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) * 0))))",
+          "expr": "histogram_quantile(0.95, sum by (le) ((last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__range]) * 0))))",
           "legendFormat": "__auto",
           "instant": true,
           "range": false
@@ -1135,7 +1135,7 @@
             "type": "prometheus",
             "uid": "${metrics}"
           },
-          "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type=\"\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type=\"\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type=\"\"}[$__interval]) * 0)))",
+          "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type=\"\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type=\"\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type=\"\"}[$__interval]) * 0)))",
           "legendFormat": "Successes",
           "instant": false,
           "range": true
@@ -1146,7 +1146,7 @@
             "type": "prometheus",
             "uid": "${metrics}"
           },
-          "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type!=\"\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type!=\"\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",error_type!=\"\"}[$__interval]) * 0)))",
+          "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type!=\"\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type!=\"\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\",error_type!=\"\"}[$__interval]) * 0)))",
           "legendFormat": "Errors",
           "instant": false,
           "range": true
@@ -1249,7 +1249,7 @@
             "type": "prometheus",
             "uid": "${metrics}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_agent_name) ((last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__interval]) * 0))))",
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_agent_name) ((last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__interval]) * 0))))",
           "legendFormat": "{{gen_ai_agent_name}}",
           "instant": false,
           "range": true,
@@ -1305,7 +1305,7 @@
             "type": "prometheus",
             "uid": "${metrics}"
           },
-          "expr": "sum by (gen_ai_agent_name, meridian_run_state, error_type) ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\"}[$__range]) * 0))) > 0",
+          "expr": "sum by (gen_ai_agent_name, meridian_run_state, error_type) ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind!~\"improvement|replay\"}[$__range]) * 0))) > 0",
           "legendFormat": "__auto",
           "instant": true,
           "range": false,
@@ -1398,7 +1398,7 @@
             "uid": "${traces}"
           },
           "queryType": "traceql",
-          "query": "{resource.service.name=\"meridian\" && name=~\"run: .*\" && status=error} with (most_recent=true)",
+          "query": "{resource.service.name=\"meridian\" && name=~\"run: .*\" && span.meridian.run.kind != \"replay\" && status=error} with (most_recent=true)",
           "tableType": "spans",
           "limit": 20,
           "spss": 100
@@ -1499,13 +1499,779 @@
       "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
     },
     {
+      "id": 57,
+      "type": "row",
+      "title": "Improvements of the prompts",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 60,
+          "type": "timeseries",
+          "title": "Improvements: successes and errors",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 27,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\",error_type=\"\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\",error_type=\"\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\",error_type=\"\"}[$__interval]) * 0)))",
+              "legendFormat": "Successes",
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\",error_type!=\"\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\",error_type!=\"\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\",error_type!=\"\"}[$__interval]) * 0)))",
+              "legendFormat": "Errors",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 0,
+              "min": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 80,
+                "lineWidth": 0,
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                }
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Successes"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "green"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Errors"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "red"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "4xx answers"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "orange"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "interval": "1m",
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 61,
+          "type": "timeseries",
+          "title": "Improvements: 95% time",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 27,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "histogram_quantile(0.95, sum by (le) ((last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\"}[$__interval]) * 0))))",
+              "legendFormat": "95% time",
+              "instant": false,
+              "range": true,
+              "exemplar": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "auto",
+                "pointSize": 6,
+                "spanNulls": 300000
+              },
+              "unit": "s"
+            },
+            "overrides": []
+          },
+          "interval": "1m",
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 58,
+          "type": "table",
+          "title": "Improvements: count for each end state",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 27,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "sum by (meridian_run_state, error_type) ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\"}[$__range]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\"}[7d] offset $__range) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"improvement\"}[$__range]) * 0))) > 0",
+              "legendFormat": "__auto",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Count"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 80
+                  },
+                  {
+                    "id": "decimals",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true
+                },
+                "indexByName": {
+                  "meridian_run_state": 0,
+                  "error_type": 1,
+                  "Value": 2
+                },
+                "renameByName": {
+                  "meridian_run_state": "End state",
+                  "error_type": "Error",
+                  "Value": "Count"
+                }
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "sort": [
+                  {
+                    "field": "Count",
+                    "desc": true
+                  }
+                ]
+              }
+            }
+          ],
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "description": "`stopped`: a person or a new start of Meridian stopped it; it is not an error."
+        },
+        {
+          "id": 62,
+          "type": "timeseries",
+          "title": "Replays: successes and errors",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 35,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\",error_type=\"\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\",error_type=\"\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\",error_type=\"\"}[$__interval]) * 0)))",
+              "legendFormat": "Successes",
+              "instant": false,
+              "range": true
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "sum ((last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\",error_type!=\"\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\",error_type!=\"\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_count{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\",error_type!=\"\"}[$__interval]) * 0)))",
+              "legendFormat": "Errors",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "decimals": 0,
+              "min": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "fillOpacity": 80,
+                "lineWidth": 0,
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                }
+              },
+              "unit": "short"
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Successes"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "green"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Errors"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "red"
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "4xx answers"
+                },
+                "properties": [
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "orange"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "interval": "1m",
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "A replay is a review of a control case with a text that the improvement tries. It is not on a document of yours."
+        },
+        {
+          "id": 63,
+          "type": "timeseries",
+          "title": "Replays: 95% time",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 35,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "histogram_quantile(0.95, sum by (le) ((last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\"}[$__interval]) - (last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\"}[7d] offset $__interval) or last_over_time(gen_ai_invoke_agent_duration_seconds_bucket{job=\"meridian\",gen_ai_operation_name=\"invoke_workflow\",meridian_run_kind=\"replay\"}[$__interval]) * 0))))",
+              "legendFormat": "95% time",
+              "instant": false,
+              "range": true,
+              "exemplar": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "auto",
+                "pointSize": 6,
+                "spanNulls": 300000
+              },
+              "unit": "s"
+            },
+            "overrides": []
+          },
+          "interval": "1m",
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 59,
+          "type": "table",
+          "title": "Failed improvements and replays",
+          "datasource": {
+            "type": "tempo",
+            "uid": "${traces}"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 35,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "tempo",
+                "uid": "${traces}"
+              },
+              "queryType": "traceql",
+              "query": "{resource.service.name=\"meridian\" && name=~\"(improve|replay): .*\" && status=error} with (most_recent=true)",
+              "tableType": "spans",
+              "limit": 20,
+              "spss": 100
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/traceIdHidden/"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hideFrom.viz",
+                    "value": true
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Start time"
+                },
+                "properties": [
+                  {
+                    "id": "links",
+                    "value": [
+                      {
+                        "title": "Show this trace and its log lines",
+                        "url": "/d/${__dashboard.uid}?${__url_time_range}&${metrics:queryparam}&${traces:queryparam}&${logs:queryparam}&var-trace=${__data.fields.traceIdHidden}"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 170
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Duration"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 100
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Name"
+                },
+                "properties": [
+                  {
+                    "id": "custom.hideFrom.viz",
+                    "value": false
+                  }
+                ]
+              }
+            ]
+          },
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "spanID": true,
+                  "traceService": true,
+                  "traceName": true,
+                  "service.name": true,
+                  "kind": true,
+                  "status": true,
+                  "db.system.name": true
+                },
+                "indexByName": {
+                  "time": 0,
+                  "name": 1,
+                  "duration": 2
+                },
+                "renameByName": {
+                  "time": "Start time",
+                  "name": "Name",
+                  "duration": "Duration"
+                }
+              }
+            }
+          ],
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
+        },
+        {
+          "id": 64,
+          "type": "timeseries",
+          "title": "Evolution score",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 43,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "avg by (meridian_improvement_step, meridian_improvement_text) (sum by (meridian_improvement_step, meridian_improvement_text, meridian_improvement_case) ((last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) * 0))) / (sum by (meridian_improvement_step, meridian_improvement_text, meridian_improvement_case) ((last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) * 0))) > 0))",
+              "legendFormat": "{{meridian_improvement_step}}: {{meridian_improvement_text}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "auto",
+                "pointSize": 6,
+                "spanNulls": 300000
+              },
+              "unit": "short",
+              "max": 1,
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "interval": "10m",
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "The average score of the replays, from 0 to 1; more is better. Each document counts the same. A point covers 10 minutes or more. `current` is the text at the start of the improvement, `new` is each text that it tries. Compare only lines of the same step: the steps have different documents."
+        },
+        {
+          "id": 65,
+          "type": "timeseries",
+          "title": "Evolution score by document",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 43,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "sum by (meridian_improvement_case, meridian_improvement_text) ((last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) * 0))) / (sum by (meridian_improvement_case, meridian_improvement_text) ((last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) * 0))) > 0)",
+              "legendFormat": "{{meridian_improvement_case}}: {{meridian_improvement_text}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "auto",
+                "pointSize": 6,
+                "spanNulls": 300000
+              },
+              "unit": "short",
+              "max": 1,
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "interval": "1m",
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "The average score of the replays of each control document, with the current text and with the new ones."
+        },
+        {
+          "id": 66,
+          "type": "table",
+          "title": "Prompts in use",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 43,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "max by (gen_ai_prompt_name, meridian_prompt_version, meridian_prompt_hash) (meridian_prompt_info{job=\"meridian\"})",
+              "legendFormat": "__auto",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Version"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 80
+                  }
+                ]
+              }
+            ]
+          },
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true,
+                  "Value": true
+                },
+                "indexByName": {
+                  "gen_ai_prompt_name": 0,
+                  "meridian_prompt_version": 1,
+                  "meridian_prompt_hash": 2
+                },
+                "renameByName": {
+                  "gen_ai_prompt_name": "Prompt",
+                  "meridian_prompt_version": "Version",
+                  "meridian_prompt_hash": "Hash"
+                }
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "sort": [
+                  {
+                    "field": "Prompt",
+                    "desc": false
+                  }
+                ]
+              }
+            }
+          ],
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "description": "One line for each prompt that `serve` uses at the end of the time range. A text that an improvement only tries is not here."
+        }
+      ]
+    },
+    {
       "id": 30,
       "type": "row",
       "title": "Agent turns and tools",
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 27,
         "w": 24,
         "h": 1
       },
@@ -1520,7 +2286,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 27,
+            "y": 28,
             "w": 8,
             "h": 8
           },
@@ -1634,7 +2400,7 @@
           },
           "gridPos": {
             "x": 8,
-            "y": 27,
+            "y": 28,
             "w": 8,
             "h": 8
           },
@@ -1690,7 +2456,7 @@
           },
           "gridPos": {
             "x": 16,
-            "y": 27,
+            "y": 28,
             "w": 8,
             "h": 8
           },
@@ -1777,7 +2543,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 35,
+            "y": 36,
             "w": 8,
             "h": 8
           },
@@ -1865,7 +2631,7 @@
           },
           "gridPos": {
             "x": 8,
-            "y": 35,
+            "y": 36,
             "w": 8,
             "h": 8
           },
@@ -1949,7 +2715,7 @@
           },
           "gridPos": {
             "x": 16,
-            "y": 35,
+            "y": 36,
             "w": 8,
             "h": 8
           },
@@ -2071,7 +2837,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 27,
+        "y": 28,
         "w": 24,
         "h": 1
       },
@@ -2086,7 +2852,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 28,
+            "y": 29,
             "w": 12,
             "h": 8
           },
@@ -2212,7 +2978,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 28,
+            "y": 29,
             "w": 12,
             "h": 8
           },
@@ -2268,7 +3034,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 36,
+            "y": 37,
             "w": 12,
             "h": 8
           },
@@ -2353,7 +3119,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 36,
+            "y": 37,
             "w": 12,
             "h": 8
           },
@@ -2444,7 +3210,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 44,
+            "y": 45,
             "w": 12,
             "h": 8
           },
@@ -2571,7 +3337,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 44,
+            "y": 45,
             "w": 12,
             "h": 8
           },
@@ -2697,7 +3463,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 29,
         "w": 24,
         "h": 1
       },
@@ -2712,7 +3478,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 29,
+            "y": 30,
             "w": 8,
             "h": 8
           },
@@ -2826,7 +3592,7 @@
           },
           "gridPos": {
             "x": 8,
-            "y": 29,
+            "y": 30,
             "w": 8,
             "h": 8
           },
@@ -2882,7 +3648,7 @@
           },
           "gridPos": {
             "x": 16,
-            "y": 29,
+            "y": 30,
             "w": 8,
             "h": 8
           },
@@ -2972,7 +3738,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 37,
+            "y": 38,
             "w": 12,
             "h": 8
           },
@@ -3095,7 +3861,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 37,
+            "y": 38,
             "w": 12,
             "h": 8
           },
@@ -3217,7 +3983,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 30,
         "w": 24,
         "h": 1
       },
@@ -3232,7 +3998,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 30,
+            "y": 31,
             "w": 8,
             "h": 8
           },
@@ -3346,7 +4112,7 @@
           },
           "gridPos": {
             "x": 8,
-            "y": 30,
+            "y": 31,
             "w": 8,
             "h": 8
           },
@@ -3402,7 +4168,7 @@
           },
           "gridPos": {
             "x": 16,
-            "y": 30,
+            "y": 31,
             "w": 8,
             "h": 8
           },
@@ -3491,7 +4257,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 30,
+        "y": 31,
         "w": 24,
         "h": 1
       },
@@ -3506,7 +4272,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 31,
+            "y": 32,
             "w": 12,
             "h": 8
           },
@@ -3561,7 +4327,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 31,
+            "y": 32,
             "w": 12,
             "h": 8
           },
@@ -3615,7 +4381,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 32,
         "w": 24,
         "h": 1
       },
@@ -3630,7 +4396,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 32,
+            "y": 33,
             "w": 12,
             "h": 8
           },
@@ -3698,7 +4464,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 32,
+            "y": 33,
             "w": 12,
             "h": 8
           },
@@ -3763,7 +4529,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 32,
+        "y": 33,
         "w": 24,
         "h": 1
       },
@@ -3779,7 +4545,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 33,
+        "y": 34,
         "w": 24,
         "h": 14
       },
@@ -3809,7 +4575,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 48,
         "w": 24,
         "h": 10
       },

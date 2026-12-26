@@ -315,6 +315,8 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
             owner_brief_pass=cfg.owner_brief_pass,
             appraisal=cfg.appraisal,
             delete_transcripts=cfg.delete_transcripts,
+            improve_after=cfg.improve_after,
+            improve_rounds=cfg.improve_rounds,
         ),
         shared_limits=_limits(agents),
         profiles=profiles,

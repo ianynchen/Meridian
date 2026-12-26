@@ -1,5 +1,5 @@
 """The start of the telemetry of `serve`: Tradewind sends it, and this reads Meridian's switches,
-says which text goes out and measures the machine."""
+says which text goes out and measures the machine and the prompts in use."""
 
 import logging
 import os
@@ -9,6 +9,8 @@ from opentelemetry import metrics
 from tradewind import Telemetry, setup_telemetry
 
 from meridian.adapters.cli.logs import take_over_library_logs
+from meridian.application.assistants.prompt_metrics import measure_prompts
+from meridian.application.assistants.prompts import active_prompts
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,7 @@ def start_telemetry(env: Mapping[str, str]) -> Telemetry:
     _name_the_text(env, telemetry)
     if metrics.get_meter_provider() is not no_metrics:  # the setup set one: metrics go out
         _measure_the_machine()
+        measure_prompts(active_prompts)
     return telemetry
 
 

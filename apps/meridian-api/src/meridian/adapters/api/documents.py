@@ -156,6 +156,7 @@ from meridian.application.docmodel.queue import (
 )
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.domains.service import DomainsService
+from meridian.application.improvement.improvements import Improvements
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import (
     DocumentRow,
@@ -210,6 +211,7 @@ class AppDeps:
     deferrals: Deferrals | None = None
     portal_telemetry: PortalTelemetry | None = None
     review_quality: ReviewQuality | None = None
+    improvements: Improvements | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}

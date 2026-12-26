@@ -500,8 +500,8 @@ does. One table for a type sets the profile and the limits of all its verbs:
 | --- | --- |
 | `drafter` | `draft`, `extract`, `detail` |
 | `designer` | `options`, `design`, `design-details`, `low-level-design`, `plan` |
-| `editor` | `revise`, `plan-fix` |
-| `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete`, `appraise` |
+| `editor` | `revise`, `plan-fix`, `improve` |
+| `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete`, `appraise`, `match-defects` |
 | `recorder` | `decisions`, `explain`, `owner_brief`, `pin-propose` |
 | `researcher` | `describe`, `lookup`, `research`, `research-skip`, `check-propose` |
 
@@ -520,7 +520,7 @@ entry wins over its type: the profile of a verb is its entry in `[agents.verbs]`
 profile of its type, else `default`. A limit is used in this order: the verb table, the type
 table, `[agents]`, the shipped default. Example: with the tables above,
 `[agents.verbs]` `builder = "sonnet"` keeps the builder pass on Sonnet, and its time cap is
-still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, `appraise`, and `executor`: the
+still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, `appraise`, `match-defects`, `improve`, and `executor`: the
 sessions of the builder run on a plan) take the profile and the limits of their type; they
 have no table of their own. One limit in a type table gives all verbs of the type the same value.
 Example: `tool_calls = 100` in `[agents.types.designer]` lowers `design` from its shipped 150
@@ -558,8 +558,9 @@ start.
 - `[agents]` or a profile has a key that Meridian does not know (a wrong spelling, for
   example `efort` or `explain_pas`);
 - `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]`,
-  `[agents.verbs.owner_brief]` or `[agents.verbs.appraise]` is a table: `rate`, `explain`,
-  `complete`, `owner_brief` and `appraise` take a profile name only;
+  `[agents.verbs.owner_brief]`, `[agents.verbs.appraise]`, `[agents.verbs.match-defects]` or
+  `[agents.verbs.improve]` is a table: `rate`, `explain`, `complete`, `owner_brief`, `appraise`,
+  `match-defects` and `improve` take a profile name only;
 - `[agents] web_lookups`, `[agents] delete_transcripts`, `[agents] consistency_pass`,
   `[agents] rating_pass`, `[agents] explain_pass`, `[agents] completeness_pass`,
   `[agents] owner_brief_pass` or `[agents] appraisal` is not `true` or `false`;
@@ -707,6 +708,52 @@ out `-n`.
   next appraisal takes the same items.
 - A stop of Meridian does not wait for an appraisal: it cancels it. The next review of the
   document or, for a ratified document, the next start of Meridian takes the items again.
+
+### Improvement of the review prompt
+
+The button "Evolve" at the top right of each page starts it (MERIDIAN-259). How it works:
+`docs/components/prompt-improvement.md`.
+
+| Key in `[agents]` | Default | Meaning |
+| --- | --- | --- |
+| `improve_after` | 10 | The judged reviews that a start needs, 1 to 1000 |
+| `improve_rounds` | 12 | The most new texts that one improvement tries, 1 to 50 |
+
+Both are also on the Settings page, "Prompt improvement". A saved value is for the next improvement,
+not for the one that runs. `[agents.verbs] improve = "<profile>"` names the profile that writes the
+texts, and `match-defects` and `appraise` those that judge the reviews. The reviews use the profile of
+`review`.
+
+**What you do.**
+
+1. Wait until the words next to the button say "12 new reviews" and not "4 of 10 reviews". The
+   appraisal must be on: without it, no review is judged and the count stays the same.
+2. Press "Evolve", read the panel, and press "Start". Expect about 6 minutes for each round and 50
+   minutes for the rest. It uses the same accounts as your reviews, so start it when you do not need
+   the usage limit for other work. The first real one, with 12 rounds, Sonnet 5.6 and the judge Opus
+   5.6: 2 hours, 204 reviews (64 in the learning, 40 in the repeats and 100 in the final check) and
+   95 USD at API prices.
+3. Work as usual. The words show the step. Press them for the page "Prompts".
+4. Read the result there. A better text cannot be used yet.
+
+**Stop it** with "Stop" on the page "Prompts". A stop of `meridian serve` stops it too. The prompt
+does not change, the reviews count again, and a new start begins again from the first round.
+
+**Transcripts.** Each review and each judge is an agent session. With `delete_transcripts = false`, the
+default, one improvement leaves about 500 transcripts in `~/.claude/projects/`; Claude Code deletes them
+after 30 days.
+
+**When it failed**, the page "Prompts" shows the reason, and the log has "The improvement failed
+after N reviews". Remove the cause, then press "Evolve" again.
+
+| Reason | What to do |
+| --- | --- |
+| A usage limit or a sign-in of the agent | Wait for the reset, or sign in again. Fewer rounds use less |
+| A time limit of a session | Start again. If it repeats, increase `time_cap_seconds` of that verb |
+| A database error | Look if PostgreSQL runs |
+
+"The end of the improvement is not recorded yet" in the log: the database did not answer at the end.
+Meridian writes the end at the next read of the state, or sets the row to `stopped` at its next start.
 
 ### Web lookups
 
@@ -2790,7 +2837,8 @@ run. A text search for the id finds only the lines that name the id.
 ### Metrics
 
 With the OTLP address set, `serve` sends these metrics to it, once a minute and at its stop.
-LangFuse gets none. The names are those of OpenTelemetry. In Grafana Cloud the names have `_` in place
+LangFuse gets none. The names are those of OpenTelemetry; those with `meridian` are our own, because no
+standard name exists. In Grafana Cloud the names have `_` in place
 of `.`, and a unit suffix: `http.server.request.duration` is `http_server_request_duration_seconds_count`
 (and `_sum`, `_bucket`).
 
@@ -2803,6 +2851,8 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.1/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
+| `meridian.evaluation.score` | How good are the reviews with the current text of a prompt, and with the new ones? (from 0 to 1) | See the table of a score |
+| `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
 | `process.cpu.utilization` | How much of the whole machine does `serve` itself use? | None |
@@ -2814,14 +2864,24 @@ A call to GitHub or Plane that gets no answer is counted in `http.client.request
 has `error.type`, for example `ConnectError` or `ReadTimeout`, and has no `http.response.status_code`.
 Its span has the same `error.type`. The calls that fail are the measurements with `error.type`.
 
-A run is one run on a document, or one pass of a coding run, as for the traces:
+A run is one run on a document, one pass of a coding run, one improvement of a prompt, or one replay of
+an improvement, as for the traces:
 
 | Attribute of a run | Value |
 | --- | --- |
-| `gen_ai.agent.name` | The step, for example `describe`, `review`, `coding`, `pr_review` |
-| `meridian.run.kind` | `document` or `development` |
-| `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Not there when the pass ended with no outcome of its own |
+| `gen_ai.agent.name` | The step, for example `describe`, `review`, `coding`, `pr_review`, `improve`, `replay` |
+| `meridian.run.kind` | `document`, `development`, `improvement` or `replay` (a review of a control case with a text that an improvement tries; it is on no document of yours) |
+| `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Improvement: `ended`, `failed`, `stopped` (a person or the stop of Meridian ended it). Replay: `succeeded`, also when the checks refused the answer of the review, because that is a result with the score 0. Not there when the pass ended with no outcome of its own |
 | `error.type` | Only on a run that failed: `_OTHER`, or the type of an exception that ended it |
+
+Each replay with a score is one measurement of `meridian.evaluation.score`. A replay that failed has none:
+
+| Attribute of a score | Value |
+| --- | --- |
+| `gen_ai.evaluation.name` | `review` |
+| `meridian.improvement.step` | `learn` (all rounds), `repeat` or `final` |
+| `meridian.improvement.text` | `current`: the text at the start of the improvement. `new`: each other one |
+| `meridian.improvement.case` | The name of the control document |
 
 Each duration is a histogram in seconds: it gives how many, how slow, and how many failed. **The
 count of the errors is the count of the measurements that have `error.type`.**
@@ -2837,6 +2897,16 @@ count of the errors is the count of the measurements that have `error.type`.**
 - **A run with no `meridian.run.state` is not an error.** It is a step on an open pull request that
   ended well, a run that another act ended (for example, its work order left the plan), or a run that
   the stop of Meridian cancelled. A run that a crash of Meridian ended is not counted.
+- **An improvement is one trace, and each of its replays is one.** The traces are `improve: review` and
+  `replay: <case>`. The trace of a replay has the review, the appraiser and the match; the trace of the
+  improvement has the sessions that write new texts. All have `meridian.improvement.id`, which is also
+  the session id in LangFuse. The span of a replay has its case, its step and its result in numbers
+  (`meridian.review.score`, `.useful`, `.bad`, `.not_asked`, `.defects_found`). The span of the
+  improvement has `meridian.improvement.outcome`, `.fewer_bad` and `.p_value`.
+- **A replay is one measurement, for all of it:** the copy of the documents, the review, the appraiser and
+  the match. An error in each of these is an error of the replay. The review in it is not counted again.
+- **The turns and the tool calls of an improvement are in those of all agents.** The metrics of Tradewind
+  have no kind of run.
 - **From a number to its cause.** The histograms carry the trace id of examples. Open the trace, and
   search for its id in the log lines. The id of a run or of a document is on the trace only, never on
   a metric.
@@ -2871,6 +2941,13 @@ error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
 - Do not use `increase()` or `rate()` in a new panel. Each start of `serve` makes new counters, and a new
   counter has no 0 before its first value, so these functions miss the first minute after a start: an
   error there shows as 0. Copy the query of a panel, which counts from the start of the counter.
+- The panels with "Runs" have the runs on your documents and the coding runs only. An improvement and its
+  replays are in the row "Improvements of the prompts".
+- "Evolution score" has one line for each step and text. Each document counts the same, and a point covers 10
+  minutes or more. Compare only lines of the same step (`final: current` with `final: new`): the final check
+  has more documents than the learning.
+- "Prompts in use" shows the end of the time range. For some minutes after a new start with changed prompts,
+  it can show the old and the new version. When `serve` does not run, it is empty.
 - A 95% time is an estimate inside a bucket of the histogram.
 - The lists of traces have the newest 20, and need a time range of 7 days or less. The numbers are not
   limited in this way.

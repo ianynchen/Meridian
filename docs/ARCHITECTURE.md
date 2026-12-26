@@ -216,8 +216,9 @@ logs".
 | Component | Has |
 |---|---|
 | `RecordedEngine` (`assistants/recorded_engine.py`) | an `AgentEngine` around the real one. Each agent session opens through it. It makes the session span, adds up the turns and writes one row to `agent_session` when the session closes. A row that cannot be written is logged, and the run goes on |
-| `RunScope` (`assistants/run_scope.py`) | a context variable with the current run and its step. `run_scope` is set at one place for each kind of run (`DraftRunner`, `DevelopmentService`) and makes the run span; `run_step` sets the step. The session row, the spans and the log lines read the run there |
-| `run_ended` (`assistants/run_metrics.py`) | the metric of a run: `run_scope` calls it once at the end of each run, with the time, the step, the kind, the state and the error. No id is on it: each value would be a new series |
+| `RunScope` (`assistants/run_scope.py`) | a context variable with the current run and its step. `run_scope` is set at one place for each kind of run (`DraftRunner`, `DevelopmentService`) and makes the run span; `run_step` sets the step. `own_run` is the same for work on no document, and `marked_runs` makes the document runs below it a part of the caller: with its kind on their spans, and not on the metric. `improvement/telemetry.py` uses both. The session row, the spans and the log lines read the run there |
+| `run_ended` (`assistants/run_metrics.py`) | the metric of a run: `run_scope` calls it once at the end of each run that is no part of another one, with the time, the step, the kind, the state and the error. No id is on it: each value would be a new series |
+| `measure_prompts` (`assistants/prompt_metrics.py`) | the metric of the prompts that are in use: a callable gives them, and it is asked each time that the metrics are sent. `start_telemetry` calls it with the prompt files. The metric of the scores of an improvement is in `improvement/telemetry.py`, which compares each text with the start text |
 | `Telemetry` (Tradewind, `setup_telemetry`) | the sending: traces to the OTLP address and to LangFuse, metrics and log lines to the OTLP address, and the text switch of each. `start_telemetry` (`adapters/cli/telemetry.py`) reads the switches of Meridian, makes it, says which text goes out, and turns on the metrics of the machine. `serve` calls it once, after the log set-up, and closes it last; that close waits 2 s at most. `run_scope` puts the entries of the run in the OTEL baggage, and Tradewind copies them to each span |
 | `system_spans` (`adapters/cli/system_spans.py`) | the spans and measurements of the system, by the standard packages `opentelemetry-instrumentation-psycopg` and `-httpx`: the queries of each pooled connection, and the calls of each GitHub and Plane client (the span has the host, not the path). A call that gets no answer is counted too, at the transport. `serve` loads the module only when the OTLP address is set |
 | `portal_relay` (`adapters/cli/portal_relay.py`) | sends the OTLP/JSON batches of the portal to the OTLP address with the key of `serve`, so the browser never holds the key. It has its own HTTP client, which is not instrumented, with a time limit of 3 s. Each batch that the address does not take is one warning, with no key. `serve` reads the address and the headers before the Tradewind setup removes them |
@@ -227,6 +228,15 @@ logs".
 `logs.py` has the format of each log line, with its run id and trace id. Tradewind makes the turn
 and tool spans. With no address no SDK is loaded by our code, and each span call does nothing.
 With the address set, the system spans (requests, queries, outgoing calls, loaded documents, portal) go to the OTLP address and never to LangFuse (RUNBOOK, "What each address gets").
+
+### The improvement of a prompt
+
+`meridian.application.improvement` writes and tests better texts of the review prompt
+(MERIDIAN-259). `Improvements` starts, stops and records; `PromptImprover` has the order of the
+steps; each step is a part of its own. `serve` connects them and gives the settings by a function
+that is read at each use, so a save needs no restart. `adapters/api/prompts.py` only translates to
+HTTP. In the portal, `Evolve.tsx` in the shell bar and the page `/prompts` read the same routes. The
+parts and the rules: `docs/components/prompt-improvement.md`.
 
 ### The parts of `authoring`
 
@@ -527,6 +537,12 @@ local path.
   appraiser: one row for each item and view (`raised`, `missed`), one `round` row for each judged
   review, and one for each `not-asked` and `later-text` entry, with the owner's correction beside the
   agent's answers. See `docs/components/appraisal.md`.
+- Improvements of a prompt (migration `0056-improvement`, MERIDIAN-259). `improvements` has one row for
+  each improvement: its state (`running`, `ended`, `failed`, `stopped`), who started it, the texts at
+  its start, the best texts, the outcome, the reason of a failure, and the `report` (JSON) that grows
+  while it runs. Only one row can be `running`. A replay writes no row here: it runs in a
+  schema `improve_<12 hex>` of its own, which is dropped at its end; `serve` drops at its start those
+  that a crash left, and sets a `running` row to `stopped`.
 
 ---
 

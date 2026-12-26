@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Evolve } from "./Evolve";
 
 const PARTS = [
   ["/projects", "Projects"],
@@ -11,7 +12,7 @@ const PARTS = [
   ["/settings", "Settings"],
 ] as const;
 
-/** The site header: the parts of the product. A document belongs to a project, so a
+/** The site header: the parts of the product, and the button "Evolve". A document belongs to a project, so a
  * document page marks Projects. */
 export function Nav() {
   const path = usePathname();
@@ -33,6 +34,7 @@ export function Nav() {
             {label}
           </Link>
         ))}
+        <Evolve />
       </nav>
     </header>
   );
