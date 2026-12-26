@@ -8,17 +8,17 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass
 from statistics import fmean
-from typing import Any
+from typing import Any, cast
 
 from gepa.api import optimize
 from gepa.core.adapter import EvaluationBatch, ProposalFn
+from gepa.core.callbacks import GEPACallback, ValsetEvaluatedEvent
 from gepa.core.result import GEPAResult
 from gepa.utils import MaxCandidateProposalsStopper
 
 from meridian.application.improvement.cases import ReviewCase
 from meridian.application.improvement.proposer import PromptProposer, ProposalFailed
 from meridian.application.improvement.score import Fault, ReviewScore
-from meridian.application.improvement.to_its_end import to_its_end
 
 logger = logging.getLogger(__name__)
 
@@ -59,20 +59,20 @@ class PromptLearner:
         search and comes out; a `ProposalFailed` is a lost try. When this returns, raises or is
         cancelled, no review, no proposal and no thread is still at work."""
         calls = _LoopCalls()
-        adapter = _Adapter(self._judge, self._proposer, calls, texts)
+        reasons = _Reasons()
+        adapter = _Adapter(self._judge, self._proposer, calls, reasons)
         # GEPA is synchronous, so it has a thread
-        result = await to_its_end(
-            _in_thread(lambda: self._search(adapter, texts), calls.stop), stoppable=True
-        )
+        result = await _in_thread(lambda: self._search(adapter, reasons, texts), calls.stop)
         kept: dict[frozenset[tuple[str, str]], Tried] = {}
-        for candidate, scores in zip(result.candidates, result.val_subscores, strict=True):
-            key = frozenset(candidate.items())
+        for candidate, why, scores in zip(
+            result.candidates, reasons.kept, result.val_subscores, strict=True
+        ):
             by_case = {self._cases[index].name: score for index, score in scores.items()}
-            kept.setdefault(key, Tried(candidate, adapter.whys[key], by_case))
+            kept.setdefault(frozenset(candidate.items()), Tried(candidate, why, by_case))
         return [*kept.values()]
 
     def _search(
-        self, adapter: "_Adapter", texts: Mapping[str, str]
+        self, adapter: "_Adapter", reasons: "_Reasons", texts: Mapping[str, str]
     ) -> GEPAResult[ReviewScore, int]:
         """In the thread."""
         result: GEPAResult[ReviewScore, int] = optimize(
@@ -86,6 +86,7 @@ class PromptLearner:
                 MaxCandidateProposalsStopper(self._rounds),
                 lambda gepa_state: adapter.failure is not None,
             ],
+            callbacks=[cast(GEPACallback, reasons)],  # each method of it is optional
             logger=_DebugLog(),
             seed=0,
         )
@@ -120,21 +121,34 @@ class _LoopCalls:
             self._task.cancel()
 
 
+class _Reasons:
+    """The reason of each text that GEPA keeps, in its order: that of the last proposal, and empty
+    for the start text."""
+
+    def __init__(self) -> None:
+        self.proposed = ""
+        self.kept: list[str] = []
+
+    def on_valset_evaluated(self, event: ValsetEvaluatedEvent) -> None:
+        """GEPA calls it one time for each text that it keeps, the start text too."""
+        self.kept.append(self.proposed)
+
+
 class _Adapter:
-    """What GEPA calls, in its thread. `whys`: the reason of each text, empty for the
-    start. `failure`: the error that ended a proposal and must end the search."""
+    """What GEPA calls to do the work, in its thread. `failure`: the error that ended a proposal
+    and must end the search."""
 
     def __init__(
         self,
         judge: Judge,
         proposer: PromptProposer,
         calls: _LoopCalls,
-        start: Mapping[str, str],
+        reasons: _Reasons,
     ) -> None:
         self._judge = judge
         self._proposer = proposer
         self._calls = calls
-        self.whys = {frozenset(start.items()): ""}
+        self._reasons = reasons
         self.failure: Exception | None = None
         # GEPA declares it as an attribute, so a method of this name does not pass mypy
         self.propose_new_texts: ProposalFn | None = self._propose
@@ -193,7 +207,7 @@ class _Adapter:
         except Exception as error:  # noqa: BLE001 - the search raises it when GEPA has stopped
             self.failure = error
             return {}
-        self.whys.setdefault(frozenset({**candidate, **proposal.texts}.items()), proposal.why)
+        self._reasons.proposed = proposal.why
         return proposal.texts
 
 
@@ -205,15 +219,20 @@ class _DebugLog:
 
 
 async def _in_thread[T](work: Callable[[], T], stop: Callable[[], None]) -> T:
-    """`work` in a thread of its own, with the context of the caller. A cancel calls `stop`, and
-    goes on when the thread has ended."""
+    """`work` in a thread of its own, with the context of the caller. The first cancel calls `stop`,
+    and each cancel goes on only when the thread has ended: `work` waits for the event loop, so the
+    loop must not wait for the thread."""
+    cancelled: asyncio.CancelledError | None = None
     with ThreadPoolExecutor(1, "prompt-learner") as pool:
         done = asyncio.get_running_loop().run_in_executor(pool, copy_context().run, work)
-        try:
-            await asyncio.wait([done])
-        except asyncio.CancelledError:
-            stop()
-            await asyncio.wait([done])
-            done.exception()  # read, or asyncio logs it as never retrieved
-            raise
-        return done.result()
+        while not done.done():
+            try:
+                await asyncio.wait([done])
+            except asyncio.CancelledError as error:
+                if cancelled is None:
+                    stop()
+                cancelled = error
+    if cancelled is not None:
+        done.exception()  # read, or asyncio logs it as never retrieved
+        raise cancelled
+    return done.result()

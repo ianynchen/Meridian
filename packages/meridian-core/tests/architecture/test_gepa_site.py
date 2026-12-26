@@ -21,6 +21,7 @@ def test_the_check_finds_each_form_of_the_import() -> None:
 
 
 def test_only_the_learner_imports_gepa() -> None:
-    paths = [*REPO_ROOT.glob("packages/*/src/**/*.py"), *REPO_ROOT.glob("apps/*/src/**/*.py")]
+    folders = ("packages/*/src", "packages/*/evals", "apps/*/src", "scripts")
+    paths = [path for folder in folders for path in REPO_ROOT.glob(f"{folder}/**/*.py")]
     found = [str(p.relative_to(REPO_ROOT)) for p in paths if imports_gepa(p.read_text("utf-8"))]
     assert found == [LEARNER]

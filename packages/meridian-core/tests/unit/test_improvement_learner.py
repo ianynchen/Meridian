@@ -2,11 +2,13 @@
 
 import asyncio
 import logging
+import subprocess
+import sys
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from contextvars import ContextVar
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -15,6 +17,7 @@ from meridian.application.improvement.learner import Judge, PromptLearner, Tried
 from meridian.application.improvement.proposer import PromptProposer, Proposal, ProposalFailed
 from meridian.application.improvement.replay import ReplayFailed
 from meridian.application.improvement.score import Fault, ReviewScore
+from meridian.application.improvement.to_its_end import to_its_end
 
 ONE, TWO = (ReviewCase(name, (), {}, "learn") for name in ("one", "two"))
 START = {"part.md": "start"}
@@ -122,6 +125,22 @@ async def test_two_equal_texts_are_one_entry() -> None:
     ]
 
 
+async def test_the_reason_is_that_of_the_try_that_was_kept() -> None:
+    values = iter([0.5, 0.5, 0.1, 0.5, 0.9, 0.9])  # start; parent and new text; again; kept
+
+    async def judge(case: ReviewCase, texts: Mapping[str, str]) -> ReviewScore:
+        return score(next(values))
+
+    whys = iter(["the refused try", "the kept try"])
+
+    class Repeating:
+        async def propose(self, texts: object, faults: object) -> Proposal:
+            return Proposal({"part.md": "same"}, next(whys))
+
+    tried = await learn(judge, Repeating(), cases=[ONE], rounds=2)
+    assert [one.why for one in tried] == ["", "the kept try"]
+
+
 @pytest.mark.parametrize("rounds", [1, 3])
 async def test_it_makes_at_most_the_given_rounds(rounds: int) -> None:
     proposer = Proposer()
@@ -212,6 +231,79 @@ async def test_a_cancel_ends_the_thread() -> None:
     assert at_work == set()
     assert threads() == []
     assert asyncio.all_tasks() == before
+
+
+async def cancel_each_task_two_times() -> None:
+    """As a shutdown does, the newest task first. The review protects its cleanup, as a replay."""
+    at_work = asyncio.Event()
+
+    async def cleanup() -> None:
+        for _ in range(20):
+            await asyncio.sleep(0)
+        print("the review has ended")
+
+    async def judge(case: ReviewCase, texts: Mapping[str, str]) -> ReviewScore:
+        at_work.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await to_its_end(cleanup())
+        raise AssertionError
+
+    learning = asyncio.create_task(PromptLearner(judge, cast(Any, None), [ONE], 1).learn(START))
+    await at_work.wait()
+    tasks = asyncio.all_tasks() - {cast(asyncio.Task[Any], asyncio.current_task())}
+    newest_first = sorted(tasks, key=lambda t: int(t.get_name().split("-")[1]), reverse=True)
+    for task in newest_first:
+        task.cancel()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    learning.cancel()
+    try:
+        await learning
+    except asyncio.CancelledError:
+        print(f"cancelled, threads: {threads()}")
+
+
+async def leave_it_at_work() -> None:
+    at_work = asyncio.Event()
+
+    async def judge(case: ReviewCase, texts: Mapping[str, str]) -> ReviewScore:
+        at_work.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(0)
+            print("the review has ended")
+        raise AssertionError
+
+    learner = PromptLearner(judge, cast(Any, None), [ONE], 1)
+    _left = asyncio.create_task(learner.learn(START))
+    await at_work.wait()
+
+
+@pytest.mark.parametrize(
+    ("main", "printed"),
+    [
+        (cancel_each_task_two_times, "the review has ended\ncancelled, threads: []\n"),
+        (leave_it_at_work, "the review has ended\n"),  # `asyncio.run` cancels it
+    ],
+)
+def test_a_shutdown_does_not_hang(
+    main: Callable[[], Coroutine[Any, Any, None]], printed: str
+) -> None:
+    """In a process of its own: a deadlock holds the event loop, so only a kill ends it."""
+    name = main.__name__
+    code = f"import asyncio, {__name__} as t; asyncio.run(t.{name}())"
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, printed, "")
 
 
 async def test_nothing_starts_after_a_cancel_between_two_evaluations() -> None:
