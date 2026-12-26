@@ -220,7 +220,7 @@ def _problems(
                 quote = str(values["quote"])
                 if quote.strip():
                     if not quoted(quote, texts, rules):
-                        what = f"{where}: the quote is in no text; copy it"
+                        what = f"{where}: the quote is in no text (copy the exact words of a text)"
                         problems.append(_Problem(what, quote))
                 elif part != "items":
                     problems.append(_Problem(f"{where} needs a quote"))
