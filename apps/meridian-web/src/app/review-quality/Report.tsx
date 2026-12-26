@@ -11,6 +11,7 @@ import {
   formText,
   isEmpty,
   notSure,
+  promptDetail,
   promptText,
   type Quality,
   type Result,
@@ -302,10 +303,7 @@ export function Report({
                 p.model,
               ]),
               name: promptText(p),
-              sub:
-                p.declaration === null
-                  ? p.model
-                  : `declaration ${p.declaration}, ${p.model}`,
+              sub: promptDetail(p, data.prompts),
               counts: p,
               useful: usefulText(p.useful, p.useful_percent),
             }))}
