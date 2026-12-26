@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The owner presses "Improve" on the page "Prompts". Meridian writes, tests and compares new texts of its own review prompt, and the page says if one is better.
+**Goal:** The owner presses "Evolve" in the header of the portal. Meridian writes, tests and compares new texts of its own review prompt, and the page says if one is better.
 
 **Architecture:** A new application package `improvement`. A replay runs the normal review on a copy of a saved document in a scratch schema, with the prompt texts under test. The appraiser scores it. GEPA drives the learning through one adapter; a final check compares the best texts with the current ones. An improvement is a job in `meridian serve`; the database keeps its progress and result, and the portal shows them.
 
@@ -17,13 +17,14 @@
 ## Global Constraints
 
 - Start, stop, progress and result are in the portal. There is no command.
-- In part 1 only the button starts an improvement. One runs at a time.
+- In part 1 only the button "Evolve" starts an improvement. One runs at a time.
+- Ready means: at least `improve_after` reviews judged since the last improvement ended (state `ended`, not `failed` or `stopped`), one or more with a bad result, and none runs. The server checks it too, not only the button.
 - A replay changes nothing in the schema of the owner's documents, and always drops its own schema.
 - Only an answer that fails the review's checks scores 0. Every other failure gives no score.
 - The appraiser is not told which text it judges. No improvement changes a prompt of the appraiser.
 - `gepa` is imported in `I/learner.py` only. It is in the extra `agents`, `gepa==0.1.4`.
 - One responsibility for each class and file; state stays inside its class.
-- `[agents] improve_rounds`, default 12, 1 to 50, is on the Settings page: the most new texts that one improvement tries. Fixed: 5 repeats for the best 3, 10 runs in the final check, 4 replays at a time.
+- On the Settings page: `[agents] improve_after`, default 10, 1 to 1000, and `[agents] improve_rounds`, default 12, 1 to 50: the most new texts that one improvement tries. Fixed: 5 repeats for the best 3, 10 runs in the final check, 4 replays at a time.
 - Clearly better: at least one third fewer bad findings on the check documents. The other limits: 25% longer text, 25% more findings, one defect of 15, 5% in the permutation test.
 - No prompt has a word of a control document (`T/unit/test_prompt_domains.py`).
 - Only `_test` databases in tests. No real model in CI. Run no command that deletes. Read nothing under `~/.config`.
@@ -225,36 +226,38 @@ The five rules of the design, "4. Final check". `permutation_p` mixes the bad fi
 - Consumes: all parts above.
 - Produces: `Limits(rounds=12, repeats=5, runs=10, at_once=4)`; `PromptImprover(replay, scorer, proposer, cases, limits).improve(texts, progress) -> Verdict`. `progress` is an async callback that gets the `ImprovementReport` after each step: the step, the texts tried with their `why` and scores, all counts, the cost.
 - Produces: the table `improvements`: id, prompt (`review`), state (`running`, `ended`, `failed`, `stopped`), rounds, started_by, started_at, ended_at, the start texts, the best texts, report (jsonb), outcome, error. A partial unique index permits one `running` row.
-- Produces: `Improvements(store, make_improver, rounds)` with `start(by: Actor) -> UUID` (`ImprovementRuns` when one runs), `stop(id)`, `list() -> list[Improvement]`, `aclose()`. `make_improver` builds the engine for one improvement and closes it at the end, so a settings save does not wait for it.
+- Produces: `Readiness(ready: bool, reviews: int, needed: int, bad: int, running: RunningStep | None)`, and `Improvements(store, make_improver, settings)` with `readiness()`, `start(by: Actor) -> UUID` (`ImprovementRuns` when one runs, `NotReady` when not ready), `stop(id)`, `list() -> list[Improvement]`, `aclose()`. `make_improver` builds the engine for one improvement and closes it at the end, so a settings save does not wait for it.
 
 The steps of `improve`: learn; the best three of what it tried, with the start text always in the comparison, get `repeats` more replays on the learning cases; the best average goes on; when that is the start text, the outcome is "no-gain-shown" with no final check; else the final check on all cases, both texts, and `verdict`.
 A replay that raises `ReplayFailed` is repeated one time in each step, then the improvement fails.
 
-- [ ] **Step 1: Write the failing tests.** `improver`, with stand-ins for replay and scorer: `test_the_whole_way_to_clearly_better`; `test_no_better_text_ends_with_no_final_check` (count the replays); `test_a_lucky_text_loses_in_the_repeats`; `test_one_failure_is_repeated_and_two_end_it`; `test_not_more_than_four_replays_at_a_time`; `test_the_report_of_a_failed_improvement_has_what_it_tried`. `improvements`, with a real database: `test_a_second_start_is_refused_while_one_runs`; `test_stop_records_stopped_and_drops_the_scratch_schema`; `test_aclose_records_stopped`; `test_a_row_that_a_crash_left_running_is_stopped_at_the_next_start`; `test_the_report_can_be_read_while_it_runs`; `test_an_error_text_has_no_dsn`. Serve: the start calls `drop_left`.
+- [ ] **Step 1: Write the failing tests.** `improver`, with stand-ins for replay and scorer: `test_the_whole_way_to_clearly_better`; `test_no_better_text_ends_with_no_final_check` (count the replays); `test_a_lucky_text_loses_in_the_repeats`; `test_one_failure_is_repeated_and_two_end_it`; `test_not_more_than_four_replays_at_a_time`; `test_the_report_of_a_failed_improvement_has_what_it_tried`. `improvements`, with a real database: `test_a_second_start_is_refused_while_one_runs`; `test_nine_of_ten_reviews_are_not_enough_and_ten_are`; `test_ten_reviews_with_no_bad_result_are_not_ready`; `test_a_failed_or_stopped_one_does_not_use_up_the_reviews`; `test_an_ended_one_starts_the_count_again`; `test_stop_records_stopped_and_drops_the_scratch_schema`; `test_aclose_records_stopped`; `test_a_row_that_a_crash_left_running_is_stopped_at_the_next_start`; `test_the_report_can_be_read_while_it_runs`; `test_an_error_text_has_no_dsn`. Serve: the start calls `drop_left`.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.** The engine: as `_engine` in `serve.py`, and a `RecordedEngine` on each scratch store. `aclose` is on the stack of `prepare`, before the store closes. Its spans carry a mark, so the numbers of real reviews in Grafana stay correct.
 - [ ] **Step 4: Run** the unit, integration and CLI tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: an improvement runs in serve and is recorded (MERIDIAN-259)`.
 
-### Task 8: The page "Prompts" and the setting for the rounds
+### Task 8: The button "Evolve", the page "Prompts" and the settings
 
 **Files:**
-- Create: `apps/meridian-api/src/meridian/adapters/api/prompts.py`, `apps/meridian-web/src/app/prompts/page.tsx`, `apps/meridian-web/src/lib/promptsApi.ts`, `docs/components/prompt-improvement.md`
+- Create: `apps/meridian-api/src/meridian/adapters/api/prompts.py`, `apps/meridian-web/src/app/Evolve.tsx`, `apps/meridian-web/src/app/prompts/page.tsx`, `apps/meridian-web/src/lib/promptsApi.ts`, `docs/components/prompt-improvement.md`
 - Modify: the API schemas and app, the generated client, `Nav.tsx`, `pagePattern.ts`; for the setting: `cli/config.py`, `cli/settings.py`, `api/settings.py`, `settings/page.tsx`; `docs/ARCHITECTURE.md`, `docs/RUNBOOK.md`, `docs/components/prompt-versions.md`, `CHANGELOG.md`
 - Test: `apps/meridian-api/tests/test_prompts.py`, the config and settings tests of the CLI, `promptsApi` and `settings` tests of the web
 
 **Interfaces:**
 - Consumes: `Improvements` of Task 7.
-- Produces: `GET /prompts/review` (the counts of the active version, the rounds, the improvements, newest first, each with its report and the changed text); `POST /prompts/review/improvements` (201; 409 while one runs); `POST /prompts/review/improvements/{id}/stop` (204; 404 unknown; 409 not running).
-- Produces: `SwitchesBody.improve_rounds: int` (1 to 50) and the section "Prompt improvement" on the Settings page, with the field "Rounds". MERIDIAN-260 adds "Start" and "Start after" to this section.
+- Produces: `GET /prompts/review/readiness` (`Readiness`, a cheap query, because each page asks for it); `GET /prompts/review` (the counts of the active version, the settings, the improvements, newest first, each with its report and the changed text); `POST /prompts/review/improvements` (201; 409 while one runs or when not ready, with the reason); `POST /prompts/review/improvements/{id}/stop` (204; 404 unknown; 409 not running).
+- Produces: `SwitchesBody.improve_after: int` (1 to 1000) and `improve_rounds: int` (1 to 50), and the section "Prompt improvement" on the Settings page with "Start after" and "Rounds". MERIDIAN-260 adds "Start" (manual / automatic).
 
-The page: the counts and "about N reviews" beside the button "Improve"; while one runs, its step, the texts tried with their scores, and "Stop"; after it, the outcome in one sentence, the numbers of both texts, the changed text as a difference, and the reason. It polls while one runs, as the page of a work order does. In part 1 it says that a better text cannot be used yet.
+The button: `Evolve.tsx` in `Nav`, with the states and words of the table in "1. Start" of the design (the state "An offer waits" comes with MERIDIAN-260), in the tokens of `DESIGN.md`. An "off" button is `aria-disabled`, with the words beside it as its description. The panel closes with Escape and gives the focus back. `Evolve` reads the readiness when the page changes, when the window gets the focus, and each 10 s while one runs. When the read fails, the header shows no button and no error.
 
-- [ ] **Step 1: Write the failing tests:** the three routes with each status code above; `improve_rounds` 0, 51 and "many" are refused with the key in the message; no key in the file gives 12; a saved value is used by the next improvement and not by the one that runs; the page texts for running, no gain, smaller gain, clearly better, failed and stopped.
+The page has no entry in the main navigation; the words beside the button open it. It shows the counts; while one runs, its step, the texts tried with their scores, and "Stop"; after it, the outcome in one sentence, the numbers of both texts, the changed text as a difference, and the reason. It polls while one runs, as the page of a work order does. In part 1 it says that a better text cannot be used yet.
+
+- [ ] **Step 1: Write the failing tests:** the four routes with each status code above; `improve_rounds` 0, 51 and "many", and `improve_after` 0 and 1001, are refused with the key in the message; no key in the file gives 12 and 10; the words and the state of the button for each row of the table; a saved value is used by the next improvement and not by the one that runs; the page texts for running, no gain, smaller gain, clearly better, failed and stopped.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.** The page goes through the skill impeccable.
-- [ ] **Step 4: Run** the API, CLI and web tests, then look at screenshots of the page in each of the states above, and of the Settings page, light and dark. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: the page Prompts starts and shows an improvement (MERIDIAN-259)`.
+- [ ] **Step 4: Run** the API, CLI and web tests, then look at screenshots of the header in each state, wide and at 390 px, with the panel open, of the page in each of the states above, and of the Settings page. Expected: PASS.
+- [ ] **Step 5: Commit** `feat: the button Evolve and the page Prompts (MERIDIAN-259)`.
 
 ### Task 9: More check documents, and the first real improvement (the controller, with a real model)
 
@@ -262,5 +265,5 @@ One small PRD is a weak check. So Meridian writes two more check documents from 
 
 - [ ] **Step 1:** Make the two documents one time with the draft and the detail runs, take the first full text of each, and add them as `shift-swap-prd.json` and `shift-swap-frd.json` (`use: "check"`). Read both before the commit. Commit `test: two more check documents (MERIDIAN-259)`.
 - [ ] **Step 2:** Measure the current prompt: `evals/improve_eval.py`, a developer check as the other evals, replays and scores each case 5 times on a `_test` database, Sonnet 5.6 as reviewer and Opus 5.6 as judge. Record: the time and the cost of one replay, the bad findings for each case, and how much the score changes between runs. Fewer than 4 bad findings in one run over the check documents: tell the owner before Step 3 that the check is weak.
-- [ ] **Step 3:** After the final review and the gate: start Meridian on a `_test` database and press "Improve" on the page, one time, with 12 rounds.
+- [ ] **Step 3:** After the final review and the gate: start Meridian on the `_test` database of the real run of MERIDIAN-256 (5 judged reviews), set "Start after" to 5, and press "Evolve" one time, with 12 rounds.
 - [ ] **Step 4:** Read the new text and at least five of its reviews in full. Bring the owner the page, the verdict, the numbers, the changed text, and what I think is wrong with it. The new text goes into no file of the repository.

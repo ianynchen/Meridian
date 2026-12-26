@@ -16,8 +16,9 @@ The deliverable is this loop, not a better prompt that a person writes. The revi
 5. "We might need to settle for less than ideal results." A smaller real gain is offered too, and it says so.
 6. No fixed agreement limit for the appraiser (the "21 of 25" of step 1 is dropped).
 7. Real use is the main source of documents.
-8. **The start is a setting in the Settings panel: manual or automatic**, and how many rounds. Manual is the default, to save cost.
-9. **Everything is in the portal.** There is no command.
+8. **The start is a setting in the Settings panel: manual or automatic**, after how many reviews, and how many rounds. The number of reviews
+   applies to both modes: automatic starts then, and manual enables the button then. Manual is the default, to save cost.
+9. **Everything is in the portal.** There is no command. The button is called "Evolve" and is on every page.
 
 ## Approaches
 
@@ -50,19 +51,35 @@ The Settings panel gets a section "Prompt improvement":
 
 ```
 Start          [ manual ▾ ]        manual | automatic
+Start after    [ 10 ] reviews      both modes
 Rounds         [ 12 ]              the most new texts that one improvement tries
-Start after    [ 10 ] reviews      only with automatic
 ```
 
-- **Manual** (the default): the owner presses "Improve" on the page "Prompts".
-- **Automatic:** Meridian starts an improvement when that many new reviews were judged since the last one started. It does not start
-  when none of them has a bad result, or while an offer waits for the owner. The button works in this mode too.
-- **Rounds:** in one round the agent writes one new text, and Meridian tests it on the learning documents. The number applies to both modes.
-  Fewer rounds cost less and find less. GEPA has this limit (`MaxCandidateProposalsStopper`).
+**One rule says when an improvement is ready, for both modes:** at least "Start after" reviews were judged since the last improvement ended,
+one or more of them has a bad result, none runs, and no offer waits for the owner.
 
-The page shows how many judged findings and how many bad results the active version has, and about how many reviews an improvement
-needs, so the owner can decide if it is worth its cost. An improvement runs inside `meridian serve`, one at a time. The page shows its step,
-the texts tried and their scores while it runs, and has a "Stop" button.
+- **Manual** (the default): when it is ready, the button "Evolve" is on. Before that it is off.
+- **Automatic:** when it is ready, Meridian starts it. After an improvement that failed or was stopped, Meridian does not start the next
+  one by itself, because a usage limit would then cost again and again; the owner presses "Evolve".
+- **Rounds:** in one round the agent writes one new text, and Meridian tests it on the learning documents. Fewer rounds cost less and find
+  less. GEPA has this limit (`MaxCandidateProposalsStopper`).
+
+An improvement that failed or was stopped does not use up its reviews: the button stays on.
+
+**The button "Evolve" is at the right end of the site header, so it is on every page.** The words beside it always open the page "Prompts".
+
+| State | At the right of the header |
+|---|---|
+| Not ready | "6 of 10 reviews", and "Evolve" as an outline, off. With enough reviews and no bad result: "no bad results" |
+| Ready | "12 new reviews", and "Evolve" on a light ground |
+| Running | "Round 4 of 12" and the tag "evolving" (state colour `work`); in the later steps "Final check" in place of the round |
+| An offer waits | "Check new prompt" on the ground `you`, which opens the page "Prompts" |
+
+"Evolve" opens a small panel under it: the new reviews and bad results, the rounds, the time (about 1.5 hours), "Start", and a link to the settings.
+It asks one time because the button is on every page and one press costs more than an hour of reviews. On a narrow window the group goes to its own line.
+
+An improvement runs inside `meridian serve`, one at a time. The page "Prompts" shows its step, the texts tried and their scores while it
+runs, and has a "Stop" button.
 
 ### 2. Replay and score one review
 
@@ -208,8 +225,8 @@ starts from the file and tries the stored text as its first proposal.
 
 The risk is in the learning, so it comes first. Each is one ticket and one PR.
 
-1. (MERIDIAN-259) The file of the part that may change, replay, score, the learner with GEPA and the final check; the page "Prompts" with
-   "Improve", "Stop", the progress and the result; the setting for the rounds. Then one real improvement of the review prompt, started on the page,
+1. (MERIDIAN-259) The file of the part that may change, replay, score, the learner with GEPA and the final check; the button "Evolve"
+   in the header; the page "Prompts" with "Stop", the progress and the result; the settings "Start after" and "Rounds". Then one real improvement of the review prompt, started with the button,
    on control documents only: to those of "5. The documents" come a PRD and an FRD that Meridian writes from another brief (Shift Swap),
    for the check. **Stop here and look:** does it find a better prompt?
 2. (MERIDIAN-260) Real documents, the versions in the database, approve, refuse and go back, and the setting manual / automatic. The automatic start
