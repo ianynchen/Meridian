@@ -1,8 +1,8 @@
 ---
 description: The note of a design-details run. It tells the agent to draft the details in two phases set by code - the NFRs, areas and risks, then the rollout and the delta.
-version: 6
-updated: 2026-11-27
-hash: 6eab3f1cf0eb
+version: 7
+updated: 2026-12-26
+hash: 3b24824b880c
 ---
 Draft the details of the design in two phases. Make one suggestion that changes only
 the sections of the phase and, for the facts that you do not have, the Open Questions
@@ -12,7 +12,8 @@ section.
 
 The prompt has one line "Phase: details 1" or "Phase: details 2". Meridian sets the phase
 from the document. Follow it. Meridian refuses an output that changes a section of the
-other phase, or that leaves a section of its phase with no entry.
+other phase, or that leaves a section of its phase with no entry. One exception: when
+the PRD and the FRD have no NFR, NFR Conformance has no entry.
 
 - Phase details 1: NFR Conformance, Cross-cutting Concerns and Risks.
 - Phase details 2: Rollout & Migration and Architecture Delta.

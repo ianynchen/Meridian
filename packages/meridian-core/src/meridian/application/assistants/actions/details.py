@@ -34,7 +34,8 @@ _NO_SEXTANT_NOTE = (
 PHASES = {
     "design-details-1": Phase(
         may_change=("nfr-conformance", "cross-cutting-concerns", "risks"),
-        must_have=("nfr-conformance", "cross-cutting-concerns", "risks"),
+        # not NFR Conformance: `details_missing` needs one entry for each NFR, and there can be none
+        must_have=("cross-cutting-concerns", "risks"),
     ),
     "design-details-2": Phase(
         may_change=("rollout", "architecture-delta"),

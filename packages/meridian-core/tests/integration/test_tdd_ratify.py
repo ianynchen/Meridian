@@ -45,12 +45,14 @@ async def ratify(service: AuthoringService, store: MeridianStore, doc_id: UUID) 
     await service.ratify(doc_id, revision_seq=seq, actor=operator())
 
 
-async def chain(service: AuthoringService, store: MeridianStore) -> tuple[UUID, UUID, UUID]:
+async def chain(
+    service: AuthoringService, store: MeridianStore, *, nfrs: bool = True
+) -> tuple[UUID, UUID, UUID]:
     """A ratified PRD with two NFRs, a ratified FRD (two features, a REQ each, one feature NFR
     that tightens NFR-ACME-001) and a started TDD. `ratified_frd` of test_store_parent_state,
-    with the NFRs added before the FRD pins the PRD."""
+    with the NFRs added before the FRD pins the PRD. `nfrs` False: neither parent has an NFR."""
     prd_id = await prd(service, ratify=False)
-    for n in (1, 2):
+    for n in (1, 2) if nfrs else ():
         await add(service, store, prd_id, "nfrs",
                   {"label": f"N{n}", "statement": f"Quality {n}.", "target": f"Target {n}"})  # fmt: skip
     await ratify(service, store, prd_id)
@@ -67,7 +69,7 @@ async def chain(service: AuthoringService, store: MeridianStore) -> tuple[UUID, 
                    {"requirement": "R1", "criterion": {"shape": "invariant", "always": f"{n}"}}),
         ] + ([change("feature-nfrs", {"label": "N1", "statement": "Tighter.", "target": "Less",
                                       "feature": "FEAT-ACME-01", "tightens": "NFR-ACME-001"})]
-             if n == 1 else []))
+             if n == 1 and nfrs else []))
         for n in (1, 2)
     ]  # fmt: skip
     await service.submit_suggestions(

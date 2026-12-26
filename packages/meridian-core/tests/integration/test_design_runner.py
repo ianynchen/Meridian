@@ -50,8 +50,10 @@ OPTION = {"summary": "S.", "components": "C.", "decisions": "D.", "nfr_fit": "F.
 SUMMARY = {"summary": "One service.", "realizes": ["REQ-ACME-001", "REQ-ACME-002"]}
 
 
-async def tdd_with_choice(service: AuthoringService, store: MeridianStore) -> UUID:
-    _, _, tdd_id = await chain(service, store)
+async def tdd_with_choice(
+    service: AuthoringService, store: MeridianStore, *, nfrs: bool = True
+) -> UUID:
+    _, _, tdd_id = await chain(service, store, nfrs=nfrs)
     await add(service, store, tdd_id, "solution-options",
               {"label": "A", "name": "A", **OPTION, "state": "chosen"})  # fmt: skip
     return tdd_id
@@ -67,10 +69,10 @@ async def with_decision(
     await add(service, store, tdd_id, "design-decisions", decision)
 
 
-async def detailing(service: AuthoringService, store: MeridianStore) -> UUID:
+async def detailing(service: AuthoringService, store: MeridianStore, *, nfrs: bool = True) -> UUID:
     """A TDD with its design drafted (a decided decision and a Key Flow): a Details press
     runs details 1."""
-    tdd_id = await tdd_with_choice(service, store)
+    tdd_id = await tdd_with_choice(service, store, nfrs=nfrs)
     await with_decision(service, store, tdd_id, "decided")
     await add(service, store, tdd_id, "components",
               {"label": "X", "name": "x", "op": "add", "responsibility": "y"})  # fmt: skip
@@ -422,6 +424,15 @@ async def test_phase_1_with_an_uncovered_nfr_is_missing(
     repair = fake.sessions[0][3].prompts[1]
     assert f"design-details-1-missing — nfr-conformance/{NFR_IDS[-1]}/-" in repair
     assert NFR_IDS[1] not in repair
+
+
+async def test_phase_1_needs_no_nfr_conformance_when_no_parent_has_an_nfr(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    """MERIDIAN-265: an entry names an NFR, so with no NFR no output could have one."""
+    tdd_id = await detailing(service, meridian_store, nfrs=False)
+    await details_done(service, tdd_id, *AREAS, RISK_CHANGE)
+    await details_done(service, tdd_id, *DETAILS_2)
 
 
 async def test_phase_1_asks_only_the_area_question(
