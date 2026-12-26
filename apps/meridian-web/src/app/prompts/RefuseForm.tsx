@@ -6,14 +6,12 @@ const LONGEST = 2000;
 export function RefuseForm({
   reason,
   busy,
-  error,
   onReason,
   onRefuse,
   onCancel,
 }: {
   reason: string;
   busy: boolean;
-  error: string;
   onReason: (text: string) => void;
   onRefuse: () => void;
   onCancel: () => void;
@@ -52,7 +50,6 @@ export function RefuseForm({
           </p>
         </div>
       </div>
-      {error && <p role="alert">{error}</p>}
       <div className="acts">
         <button
           type="submit"

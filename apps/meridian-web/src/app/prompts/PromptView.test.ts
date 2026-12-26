@@ -201,4 +201,13 @@ describe("the start", () => {
     );
     expect(page({ improvements: [failed] })).not.toContain(said);
   });
+  it("names Evolve after a failed one only when it can be pressed", () => {
+    const held = (ready: boolean) =>
+      page({
+        improvements: [improvement({ state: "failed", error: "usage limit" })],
+        readiness: readiness({ automatic: true, ready }),
+      });
+    expect(held(true)).toContain("Press “Evolve” when you want it.");
+    expect(held(false)).not.toContain("Press “Evolve”");
+  });
 });

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { timeText } from "@/lib/improvement";
 import { parseCount, type SettingsOut } from "@/lib/settings";
 
 type Values = Pick<
@@ -73,9 +74,11 @@ function CountField({
 /** Who starts an improvement: the owner, or Meridian. */
 function StartField({
   value,
+  rounds,
   onChange,
 }: {
   value: Values["improve_start"];
+  rounds: number;
   onChange: (value: Values["improve_start"]) => void;
 }) {
   return (
@@ -104,7 +107,7 @@ function StartField({
         </fieldset>
         <p id="improve_start-help" className="hint">
           Automatic: an improvement starts when enough reviews are judged. It
-          takes about 2 hours. You approve each result.
+          takes {timeText(rounds)}. You approve each result.
         </p>
       </div>
     </div>
@@ -127,6 +130,7 @@ export function ImprovementFields({
       <div className="rows">
         <StartField
           value={values.improve_start}
+          rounds={values.improve_rounds}
           onChange={(improve_start) => onChange({ improve_start })}
         />
         {FIELDS.map((field) => (

@@ -3,10 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { ImprovementFields } from "./ImprovementFields";
 
-const fields = (improve_start: "manual" | "automatic") =>
+const fields = (improve_start: "manual" | "automatic", improve_rounds = 12) =>
   renderToStaticMarkup(
     createElement(ImprovementFields, {
-      values: { improve_start, improve_after: 10, improve_rounds: 12 },
+      values: { improve_start, improve_after: 10, improve_rounds },
       onChange: () => {},
       valid: () => () => {},
     }),
@@ -23,5 +23,7 @@ it("Start is Manual or Automatic, and says what Automatic does", () => {
     "Automatic: an improvement starts when enough reviews are judged. It takes about 2 hours. You approve each result.",
   );
 });
+it("the time fits the number of rounds", () =>
+  expect(fields("automatic", 50)).toContain("It takes about 6 hours."));
 it("the count of the reviews is right for both starts", () =>
   expect(fields("automatic")).toContain("before an improvement can start."));

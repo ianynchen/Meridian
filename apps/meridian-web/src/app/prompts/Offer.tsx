@@ -9,13 +9,11 @@ import { RefuseForm } from "./RefuseForm";
 /** The two answers of the owner to a new text: "Approve" asks one time, "Refuse" needs a reason. */
 export function Offer({
   id,
-  error,
   onError,
   onDecided,
 }: {
   id: string;
-  /** Why the last press was refused. */
-  error: string;
+  /** Why the last press was refused; "" when that is over. */
   onError: (error: string) => void;
   onDecided: () => void;
 }) {
@@ -36,10 +34,10 @@ export function Offer({
     setBusy(true);
     onError("");
     const refused = await decide(why);
-    setBusy(false);
     onError(refused);
+    if (refused) setBusy(false);
+    else onDecided(); // busy until the new data takes this away
     improvementChanged(); // also after a refusal: another tab was first
-    if (!refused) onDecided();
   }
 
   function ask(which: "approve" | "refuse") {
@@ -61,7 +59,7 @@ export function Offer({
         act="Approve"
         busy={busy}
         holdsFocus
-        error={error}
+        error=""
         onAct={() => send(null)}
         onCancel={cancel}
       >
@@ -73,28 +71,24 @@ export function Offer({
       <RefuseForm
         reason={reason}
         busy={busy}
-        error={error}
         onReason={setReason}
         onRefuse={() => send(reason)}
         onCancel={cancel}
       />
     );
   return (
-    <>
-      {error && <p role="alert">{error}</p>}
-      <div className="answers">
-        <button
-          type="button"
-          className="solid"
-          ref={approve}
-          onClick={() => ask("approve")}
-        >
-          Approve
-        </button>
-        <button type="button" ref={refuse} onClick={() => ask("refuse")}>
-          Refuse
-        </button>
-      </div>
-    </>
+    <div className="answers">
+      <button
+        type="button"
+        className="solid"
+        ref={approve}
+        onClick={() => ask("approve")}
+      >
+        Approve
+      </button>
+      <button type="button" ref={refuse} onClick={() => ask("refuse")}>
+        Refuse
+      </button>
+    </div>
   );
 }

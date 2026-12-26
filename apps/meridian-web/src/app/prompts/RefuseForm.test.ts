@@ -7,7 +7,6 @@ const html = (over: Partial<Parameters<typeof RefuseForm>[0]> = {}) =>
     RefuseForm({
       reason: "",
       busy: false,
-      error: "",
       onReason: () => {},
       onRefuse: () => {},
       onCancel: () => {},
@@ -32,6 +31,4 @@ describe("RefuseForm", () => {
     expect(busy).toContain('aria-disabled="true"');
     expect(busy).not.toContain(' disabled=""');
   });
-  it("shows why it was refused", () =>
-    expect(html({ error: "Too late" })).toContain('role="alert">Too late'));
 });
