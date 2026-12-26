@@ -557,16 +557,17 @@ async def _serve(
         if server is None:
             server = _uvicorn_server(make_app(deps, allowed_hosts=allowed_hosts(host)), host, port)
         stopper = server
-        if deps.improvements is not None:
-            left = await ScratchSchemas(config.dsn).drop_left()  # none is in use: nothing runs yet
-            stopped = await deps.improvements.stop_left(RESTART_REASON)
-            logger.info(
-                "Dropped %s left scratch schema(s), stopped %s improvement(s)", left, stopped
-            )
         if deps.placement is not None:
             await deps.placement.start()  # each ratified TDD in state A gets a try
         if deps.development is not None:
             await deps.development.start()  # only serve starts the runs
+        # after the lock of `development`: an improvement can run in another serve until then
+        if deps.improvements is not None:
+            left = await ScratchSchemas(config.dsn).drop_left()
+            stopped = await deps.improvements.stop_left(RESTART_REASON)
+            logger.info(
+                "Dropped %s left scratch schema(s), stopped %s improvement(s)", left, stopped
+            )
         deps.coordinator.appraise_left()  # what a failure after a Ratify left
 
         def stop() -> None:

@@ -174,6 +174,14 @@ def dropped(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return dropped
 
 
+def running_improvement() -> Improvement:
+    return Improvement(
+        id=uuid4(), prompt="review", state="running", rounds=3, started_by="human:tester",
+        started_at=datetime.now(UTC), ended_at=None, start_texts={"a.md": "A"}, best_texts=None,
+        report=first_report({"a.md": "A"}, 3), outcome=None, error=None,
+    )  # fmt: skip
+
+
 async def test_only_serve_stops_the_improvement_that_a_crash_left(
     test_dsn: str,
     scratch_schema: str,
@@ -190,15 +198,10 @@ async def test_only_serve_stops_the_improvement_that_a_crash_left(
     )
     names: dict[str, Any] = {"schema_name": scratch_schema, "binnacle_schema": binnacle_schema}
     store = MeridianStore(test_dsn, scratch_schema)
-    left = Improvement(
-        id=uuid4(), prompt="review", state="running", rounds=3, started_by="human:tester",
-        started_at=datetime.now(UTC), ended_at=None, start_texts={"a.md": "A"}, best_texts=None,
-        report=first_report({"a.md": "A"}, 3), outcome=None, error=None,
-    )  # fmt: skip
     try:
         async with AsyncExitStack() as stack:
             deps = await prepare(config, stack, **names)
-            await ImprovementTable(store).add(left)
+            await ImprovementTable(store).add(running_improvement())
         async with AsyncExitStack() as stack:
             deps = await prepare(config, stack, **names)
             assert deps.improvements is not None
@@ -283,14 +286,14 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     await asyncio.wait_for(started.wait(), 20)
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
-    # what a crash of an improvement left goes first, before a request can start a new one
+    # what a crash of an improvement left goes before a request can start a new one
     # an improvement stops first: it works beside all others
     # the coding runs stop next, then their engine and the pull requests' client close; the
     # ticket runs end before the trackers' client closes, and both before the store
     # the placement step starts first of the serve, and closes before Systems and the store
     # the pin pass is cancelled before the runs' engine closes: its batch uses that engine
     assert calls == [
-        "drop-left", "stop-left", "placement-start", "improvements", "development", "engine", "client", "pin-pass", "runs", "engine",
+        "placement-start", "drop-left", "stop-left", "improvements", "development", "engine", "client", "pin-pass", "runs", "engine",
         "tickets", "client", "placement", "store",
     ]  # fmt: skip
 
@@ -758,7 +761,7 @@ async def test_a_start_appraises_what_is_left_and_a_stop_does_not_wait_for_it(
 
 
 async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
-    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, dropped: list[str]
 ) -> None:
     config = MeridianConfig(
         dsn=test_dsn,
@@ -788,6 +791,8 @@ async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
         await store.start_development(doc.id, 1, [run])
         taken = await store.take_waiting(1)  # a run of the first serve
         assert taken is not None
+        await ImprovementTable(store).add(running_improvement())  # also of the first one
+        dropped.clear()
         second = asyncio.Event()
         with pytest.raises(DevelopmentLocked, match=LOCKED):
             await asyncio.wait_for(
@@ -800,6 +805,8 @@ async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
         assert not second.is_set()  # it never serves
         after = await store.dev_run(taken.id)
         assert after is not None and after.state == "coding"
+        assert dropped == []  # the reviews of the improvement are at work in their schemas
+        assert [row.state for row in await ImprovementTable(store).all()] == ["running"]
         os.kill(os.getpid(), signal.SIGTERM)
         await asyncio.wait_for(first, 20)
     finally:

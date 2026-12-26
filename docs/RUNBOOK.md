@@ -729,7 +729,7 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
 1. Wait until the words next to the button say "12 new reviews" and not "4 of 10 reviews". The
    appraisal must be on: without it, no review is judged and the count stays the same.
 2. Press "Evolve", read the panel, and press "Start". Expect about 5 minutes for each round and 30
-   minutes for the rest. With 12 rounds it does about 190 reviews: 55 in the learning, up to 30 in the
+   minutes for the rest. With 12 rounds it does about 190 reviews: 55 in the learning, up to 40 in the
    repeats and 100 in the final check (5 documents, 10 reviews, 2 texts). It uses the same accounts as
    your reviews, so start it when you do not need the usage limit for other work. Measured on 25
    reviews, 4 at a time, with Sonnet 5.6 and the judge Opus 5.6: 8 minutes, and 0.38 USD for each
@@ -739,6 +739,10 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
 
 **Stop it** with "Stop" on the page "Prompts". A stop of `meridian serve` stops it too. The prompt
 does not change, the reviews count again, and a new start begins again from the first round.
+
+**Transcripts.** Each review and each judge is an agent session. With `delete_transcripts = false`, the
+default, one improvement leaves about 500 transcripts in `~/.claude/projects/`; Claude Code deletes them
+after 30 days.
 
 **When it failed**, the page "Prompts" shows the reason, and the log has "The improvement failed
 after N reviews". Remove the cause, then press "Evolve" again.

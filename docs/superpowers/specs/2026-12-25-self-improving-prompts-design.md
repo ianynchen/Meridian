@@ -191,7 +191,7 @@ The number of rounds is a setting. The other limits are fixed:
 | | Reviews | Time |
 |---|---|---|
 | Learn, 12 rounds | about 60 | about 60 min with two documents (two at a time) |
-| The best three again | 30 | about 10 min |
+| The best three again, and the current one | 30 to 40 | about 10 min |
 | Final check | 20 for each document | about 35 min for the five control documents, and more for each real one |
 
 So a first improvement takes about 1.5 hours beside the normal work. All of it is on the subscription.

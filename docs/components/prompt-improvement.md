@@ -39,7 +39,7 @@ All in `meridian.application.improvement`, if no other place is given.
 gets the faults of the last reviews and writes a new text; Meridian reviews the same documents with
 it. GEPA selects the text to go on from and the texts to keep. Most rounds: `improve_rounds`.
 
-**Repeat.** One review of a text can have luck. So the best three new texts and the current one get 5
+**Repeat.** One review of a text can have luck. So the best three texts, and always the current one, get 5
 more reviews of each learning document. The best average goes on. When it is the current text, the
 improvement ends with "no gain shown" and has no final check.
 
