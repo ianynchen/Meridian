@@ -67,7 +67,7 @@ def test_serve_arguments() -> None:
     assert (args.host, args.port, args.config) == ("127.0.0.1", 8000, None)
 
 
-async def test_prepare_migrates_and_fails_running_runs(
+async def test_a_restart_migrates_and_fails_running_runs(
     test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
 ) -> None:
     config = MeridianConfig(
@@ -109,6 +109,7 @@ async def test_prepare_migrates_and_fails_running_runs(
         run = await service.start_run(doc.id, "draft", None)
         await store.start_ticket_run(doc.id)  # a ticket run that a restart interrupted
         await store.aclose()
+    await restart(config, scratch_schema, binnacle_schema)
     async with AsyncExitStack() as stack:
         deps = await prepare(
             config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
@@ -125,7 +126,7 @@ async def test_prepare_migrates_and_fails_running_runs(
         assert cleared
 
 
-async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
+async def test_a_restart_builds_systems_and_fails_interrupted_scans(
     test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
 ) -> None:
     config = MeridianConfig(
@@ -142,6 +143,7 @@ async def test_prepare_builds_systems_and_fails_scans_a_restart_interrupted(
         repo = await store.add_repo((tmp_path / "none.git").as_uri(), "main", None, "none")
         await store.queue_scans([repo.id])
         await store.aclose()
+    await restart(config, scratch_schema, binnacle_schema)
     async with AsyncExitStack() as stack:
         deps = await prepare(
             config, stack, schema_name=scratch_schema, binnacle_schema=binnacle_schema
@@ -172,6 +174,16 @@ def dropped(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(ScratchSchemas, "drop_left", drop_left)
     return dropped
+
+
+async def restart(config: MeridianConfig, schema_name: str, binnacle_schema: str) -> None:
+    """One whole `serve`, which stops as soon as it serves."""
+    server = StubServer(asyncio.Event())
+    server.should_exit = True
+    await _serve(
+        config, "127.0.0.1", 0, schema_name=schema_name, binnacle_schema=binnacle_schema,
+        server=server,
+    )  # fmt: skip
 
 
 def running_improvement() -> Improvement:
@@ -792,6 +804,10 @@ async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
         taken = await store.take_waiting(1)  # a run of the first serve
         assert taken is not None
         await ImprovementTable(store).add(running_improvement())  # also of the first one
+        review = await store.start_run(doc.id, "draft", None, None)
+        await store.start_ticket_run(doc.id)
+        repo = await store.add_repo((tmp_path / "none.git").as_uri(), "main", None, "none")
+        [scan] = await store.queue_scans([repo.id])
         dropped.clear()
         second = asyncio.Event()
         with pytest.raises(DevelopmentLocked, match=LOCKED):
@@ -807,6 +823,10 @@ async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
         assert after is not None and after.state == "coding"
         assert dropped == []  # the reviews of the improvement are at work in their schemas
         assert [row.state for row in await ImprovementTable(store).all()] == ["running"]
+        assert (await store.get_run(review.id)).state == "running"
+        assert not await store.start_ticket_run(doc.id)  # its guard is still there
+        [(_, last)] = (await store.last_scans([repo.id])).values()
+        assert last is not None and (last.id, last.state) == (scan.id, "queued")
         os.kill(os.getpid(), signal.SIGTERM)
         await asyncio.wait_for(first, 20)
     finally:

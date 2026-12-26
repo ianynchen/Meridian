@@ -263,6 +263,10 @@ class ReposMixin:
             await asyncio.gather(*self._tasks, return_exceptions=True)
             await asyncio.sleep(0)  # let the discard callbacks run
 
+    async def fail_left(self, reason: str) -> int:
+        """Fail the scans that the last process left. For the start of Meridian only."""
+        return await self._store.fail_active_scans(reason)
+
     async def aclose(self) -> None:
         """Stop the running queue; `meridian serve` fails its rows at the next start."""
         for task in self._tasks:

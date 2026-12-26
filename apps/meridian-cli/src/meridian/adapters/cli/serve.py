@@ -207,7 +207,8 @@ async def prepare(
     system: bool = False,
     portal: PortalRelay | None = None,
 ) -> AppDeps:
-    """Everything before the server: migrate, fail runs a restart interrupted, build deps.
+    """Everything before the server: migrate and build deps.
+    Only `_serve` ends what a restart interrupted, because another serve can be at work.
 
     The store, the coordinator's runs and its engines are registered on `stack`, so closing
     the stack waits for running drafts and then closes the engines and the store.
@@ -236,12 +237,8 @@ async def prepare(
         await binnacle.add_domain(DEFAULT_DOMAIN, "Design decisions", operator(config.operator))
     declaration = load_declaration()
     service = AuthoringService(store, declaration)
-    failed = await service.fail_running_runs(RESTART_REASON)
-    logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
     domains = DomainsService(store, binnacle)
     sweep = DecisionSweep(binnacle, domains, store)
-    failed = await store.fail_active_scans(RESTART_REASON)
-    logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
     systems = SystemsService(
         store, config.sextant, config.scratch_dir, _scan_cap(config), config.trackers
     )
@@ -251,7 +248,6 @@ async def prepare(
     placement = PlacementStep(service, systems)
     service.on_ratified(placement.ratified)
     stack.push_async_callback(placement.aclose)  # LIFO: before Systems closes
-    await store.clear_ticket_runs()  # the guard of a run that a restart interrupted
     scopes = DocumentScopes(DocumentReads(store), systems)
     catalog = ScopeCatalog(systems)
     awaiting = AwaitingDesign(DocumentReads(store), binnacle, store)
@@ -526,6 +522,22 @@ def _uvicorn_server(app: FastAPI, host: str, port: int) -> uvicorn.Server:
     return server
 
 
+async def _end_interrupted(deps: AppDeps, dsn: str) -> None:
+    """End what the last process left at work. Only after the lock of `development`: until then
+    it can be the work of another serve."""
+    failed = await deps.service.fail_running_runs(RESTART_REASON)
+    logger.info("Marked %d interrupted run(s) failed: %s", failed, RESTART_REASON)
+    if deps.systems is not None:
+        failed = await deps.systems.fail_left(RESTART_REASON)
+        logger.info("Marked %d interrupted scan(s) failed: %s", failed, RESTART_REASON)
+    if deps.tickets is not None:
+        await deps.tickets.clear_left()
+    if deps.improvements is not None:
+        left = await ScratchSchemas(dsn).drop_left()
+        stopped = await deps.improvements.stop_left(RESTART_REASON)
+        logger.info("Dropped %s left scratch schema(s), stopped %s improvement(s)", left, stopped)
+
+
 async def _serve(
     config: MeridianConfig,
     host: str,
@@ -561,13 +573,7 @@ async def _serve(
             await deps.placement.start()  # each ratified TDD in state A gets a try
         if deps.development is not None:
             await deps.development.start()  # only serve starts the runs
-        # after the lock of `development`: an improvement can run in another serve until then
-        if deps.improvements is not None:
-            left = await ScratchSchemas(config.dsn).drop_left()
-            stopped = await deps.improvements.stop_left(RESTART_REASON)
-            logger.info(
-                "Dropped %s left scratch schema(s), stopped %s improvement(s)", left, stopped
-            )
+        await _end_interrupted(deps, config.dsn)
         deps.coordinator.appraise_left()  # what a failure after a Ratify left
 
         def stop() -> None:
