@@ -123,13 +123,15 @@ class PromptVersions:
                     raise NotPossible(
                         "The files of this prompt have changed since this version was made"
                     )
-                if row is _in_use(history):
-                    return
-                if any(other.state == "running" for other in history.improvements):
-                    raise NotPossible("An improvement runs, and it compares with the text in use")
-                if _offer(history) is not None:
-                    raise NotPossible("A new text waits for your decision")
-                await change.choose(improvement_id, by.as_str(), datetime.now(UTC))
+                if row is not _in_use(history):
+                    if any(other.state == "running" for other in history.improvements):
+                        raise NotPossible(
+                            "An improvement runs, and it compares with the text in use"
+                        )
+                    if _offer(history) is not None:
+                        raise NotPossible("A new text waits for your decision")
+                if row is not history.chosen:  # the file also drops a text that no longer fits
+                    await change.choose(improvement_id, by.as_str(), datetime.now(UTC))
             _use(row)
 
 

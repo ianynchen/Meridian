@@ -300,6 +300,52 @@ async def test_a_changed_file_is_in_use_again(
         await versions.use(found, BY)
 
 
+async def test_the_owner_drops_the_left_text(
+    table: ImprovementTable, versions: PromptVersions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also while an improvement runs: the file is in use already."""
+    await versions.approve(await ended(table), BY)
+    change_file(monkeypatch, "review-write.md")
+    await versions.load()
+    await ended(table, 1, state="running", ended_at=None, outcome=None, best_texts=None)
+    await versions.use(None, BY)
+    assert await versions.left_text() is None
+    assert review_prompt_version() == FILE
+
+
+async def test_a_file_that_changes_after_the_owner_went_back_to_it_leaves_no_text(
+    table: ImprovementTable, versions: PromptVersions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await versions.approve(await ended(table), BY)
+    await versions.use(None, BY)
+    change_file(monkeypatch, "review-write.md")
+    await versions.load()
+    assert await versions.left_text() is None
+
+
+async def test_the_next_approval_after_a_changed_file(
+    table: ImprovementTable, versions: PromptVersions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await versions.approve(await ended(table), BY)
+    change_file(monkeypatch, "review-write.md")
+    await versions.load()
+    texts = new_texts("Newer.")
+    assert await versions.approve(await ended(table, 1, best_texts=texts), BY) == NEXT + 1
+    assert review_prompt_version() == NEXT + 1
+    assert texts_in_use(REVIEW_PARTS) == texts
+    assert await versions.left_text() is None
+
+
+async def test_a_second_press_repairs_a_process_that_missed_the_choice(
+    table: ImprovementTable, versions: PromptVersions
+) -> None:
+    found = await ended(table)
+    await versions.approve(found, BY)
+    use_version(None)  # the answer to the commit was lost
+    await versions.use(found, BY)
+    assert review_prompt_version() == NEXT
+
+
 async def test_an_offer_ends_when_a_file_changes(
     table: ImprovementTable, versions: PromptVersions, monkeypatch: pytest.MonkeyPatch
 ) -> None:
