@@ -69,6 +69,15 @@ async def test_the_start_text_is_current_in_each_step(measured: MetricRecorder) 
     assert found == {(step, text) for step in steps.values() for text in ("current", "new")}
 
 
+async def test_an_unknown_step_is_not_counted_as_learning(
+    measured: MetricRecorder, caplog: pytest.LogCaptureFixture
+) -> None:
+    await scored((NEW, "other", 0.5))
+    assert "meridian.evaluation.score" not in measured.metrics()[0]
+    [line] = [r for r in caplog.records if r.name == telemetry.__name__]
+    assert line.levelno == logging.WARNING
+
+
 async def test_an_error_of_the_metric_never_breaks_a_replay(
     measured: MetricRecorder, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

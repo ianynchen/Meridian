@@ -36,12 +36,17 @@ AREAS: dict[str, tuple[str, dict[str, str]]] = {
 }
 #: The runs of an improvement, with counts of their own: (good calls, bad calls) of each start.
 IMPROVEMENTS = {"Improvements": ("improvement", 1, 1), "Replays": ("replay", 40, 5)}
-#: (text, case): how many scores, and their sum, since the start of `serve`, at three times.
-type Scores = dict[tuple[str, str], tuple[int, float]]
+#: (step, text, case): how many scores, and their sum, since the start of `serve`, at three times.
+type Scores = dict[tuple[str, str, str], tuple[int, float]]
+#: At the first time both texts are equal: 0.4 on `one`, 0.1 on `two`. Only the number of replays differs.
+EQUAL: Scores = {
+    ("learn", "current", "one"): (2, 0.8), ("learn", "current", "two"): (1, 0.1),
+    ("learn", "new", "one"): (1, 0.4), ("learn", "new", "two"): (4, 0.4),
+}  # fmt: skip
 SCORES: tuple[Scores, Scores, Scores] = (
-    {("current", "one"): (2, 0.8), ("current", "two"): (1, 0.1), ("new", "one"): (1, 1.0)},
-    {("current", "one"): (3, 1.7), ("current", "two"): (1, 0.1), ("new", "one"): (1, 1.0)},
-    {("current", "one"): (1, 0.0)},
+    EQUAL,
+    EQUAL | {("learn", "current", "one"): (3, 1.7), ("repeat", "new", "one"): (1, 1.0)},
+    {("final", "current", "one"): (1, 0.0)},
 )
 
 
@@ -81,7 +86,11 @@ def measurements(instance: str, at: int, good: int, bad: int, scores: Scores) ->
     score_points = [
         {
             "attributes": attributes(
-                {"meridian.improvement.text": text, "meridian.improvement.case": case}
+                {
+                    "meridian.improvement.step": step,
+                    "meridian.improvement.text": text,
+                    "meridian.improvement.case": case,
+                }
             ),
             "timeUnixNano": str(at * 10**9),
             "count": str(count),
@@ -89,7 +98,7 @@ def measurements(instance: str, at: int, good: int, bad: int, scores: Scores) ->
             "explicitBounds": [1],
             "bucketCounts": [str(count), "0"],
         }
-        for (text, case), (count, total) in scores.items()
+        for (step, text, case), (count, total) in scores.items()
     ]
     histogram = {"aggregationTemporality": 2, "dataPoints": score_points}
     metrics.append({"name": "meridian.evaluation.score", "unit": "1", "histogram": histogram})
@@ -274,7 +283,9 @@ def test_the_score_is_the_average_of_each_step_of_the_graph(grafana: httpx.Clien
     by_title = {p["title"]: p for p in panels(grafana)}
 
     def lines(title: str) -> dict[str, list[Any]]:
-        frames = ask(grafana, by_title[title], 120)["A"]["frames"]
+        panel = by_title[title]
+        step = 60 * int(panel["interval"].removesuffix("m"))
+        frames = ask(grafana, panel, 120, step=step)["A"]["frames"]
         return {
             f["schema"]["fields"][1]["config"]["displayNameFromDS"]: [
                 pytest.approx(v) for v in f["data"]["values"][1] if v is not None
@@ -282,10 +293,14 @@ def test_the_score_is_the_average_of_each_step_of_the_graph(grafana: httpx.Clien
             for f in frames
         }
 
-    # a step with no score has no point, and a score of 0 has one
-    assert lines("Evolution score") == {"current": [0.3, 0.9, 0], "new": [1]}
+    # each document counts the same; no score is no point, and a score of 0 is one
+    assert lines("Evolution score") == {
+        "learn: current": [0.25, 0.9], "learn: new": [0.25], "repeat: new": [1],
+        "final: current": [0],
+    }  # fmt: skip
     assert lines("Evolution score by document") == {
-        "one: current": [0.4, 0.9, 0], "two: current": [0.1], "one: new": [1],
+        "one: current": [0.4, 0.9, 0], "two: current": [0.1],
+        "one: new": [0.4, 1], "two: new": [0.1],
     }  # fmt: skip
 
 

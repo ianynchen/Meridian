@@ -44,15 +44,14 @@ def _scores() -> metrics.Histogram:
 
 def _count_score(value: float, case: ReviewCase, texts: Mapping[str, str], step: str) -> None:
     """One measurement. No hash, no round and no id: each value would be a new series."""
-    attributes = {
-        "gen_ai.evaluation.name": "review",
-        "meridian.improvement.step": {"repeat": "repeat", "final check": "final"}.get(
-            step, "learn"
-        ),
-        "meridian.improvement.text": "current" if texts == _start_texts.get() else "new",
-        "meridian.improvement.case": case.name,
-    }
     try:
+        steps = {"repeat": "repeat", "final check": "final"}
+        attributes = {
+            "gen_ai.evaluation.name": "review",
+            "meridian.improvement.step": "learn" if step.startswith("round ") else steps[step],
+            "meridian.improvement.text": "current" if texts == _start_texts.get() else "new",
+            "meridian.improvement.case": case.name,
+        }
         _scores().record(value, attributes)
     except Exception as error:  # noqa: BLE001 - a metric never breaks an improvement
         logger.warning("A score is not counted: %s", type(error).__name__)

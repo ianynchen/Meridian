@@ -2084,8 +2084,8 @@
                 "type": "prometheus",
                 "uid": "${metrics}"
               },
-              "expr": "sum by (meridian_improvement_text) ((last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) * 0))) / (sum by (meridian_improvement_text) ((last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) * 0))) > 0)",
-              "legendFormat": "{{meridian_improvement_text}}",
+              "expr": "avg by (meridian_improvement_step, meridian_improvement_text) (sum by (meridian_improvement_step, meridian_improvement_text, meridian_improvement_case) ((last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) * 0))) / (sum by (meridian_improvement_step, meridian_improvement_text, meridian_improvement_case) ((last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) * 0))) > 0))",
+              "legendFormat": "{{meridian_improvement_step}}: {{meridian_improvement_text}}",
               "instant": false,
               "range": true
             }
@@ -2107,7 +2107,7 @@
             },
             "overrides": []
           },
-          "interval": "1m",
+          "interval": "10m",
           "options": {
             "legend": {
               "displayMode": "list",
@@ -2119,7 +2119,7 @@
               "sort": "desc"
             }
           },
-          "description": "The average score of the replays, from 0 to 1; more is better. `current` is the text at the start of the improvement, `new` is each text that it tries."
+          "description": "The average score of the replays, from 0 to 1; more is better. Each document counts the same. A point covers 10 minutes or more. `current` is the text at the start of the improvement, `new` is each text that it tries. Compare only lines of the same step: the steps have different documents."
         },
         {
           "id": 65,
