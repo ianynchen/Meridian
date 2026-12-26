@@ -27,6 +27,8 @@
 - On the Settings page: `[agents] improve_after`, default 10, 1 to 1000, and `[agents] improve_rounds`, default 12, 1 to 50: the most new texts that one improvement tries. Fixed: 5 repeats for the best 3, 10 runs in the final check, 4 replays at a time.
 - Clearly better: at least one third fewer bad findings on the check documents. The other limits: 25% longer text, 25% more findings, one defect of 15, 5% in the permutation test.
 - No prompt has a word of a control document (`T/unit/test_prompt_domains.py`).
+- An improvement and each replay report traces (LangFuse), metrics (Grafana) and logs (Loki) as a run does. Replays are marked, so they do not count as real reviews. Telemetry is at the edges; the logic knows nothing of it.
+- Loose coupling: a part gets what it needs as an argument, by a small protocol or a callable.
 - Only `_test` databases in tests. No real model in CI. Run no command that deletes. Read nothing under `~/.config`.
 
 ## Review Focus
@@ -236,6 +238,29 @@ A replay that raises `ReplayFailed` is repeated one time in each step, then the 
 - [ ] **Step 3: Implement.** The engine: as `_engine` in `serve.py`, and a `RecordedEngine` on each scratch store. `aclose` is on the stack of `prepare`, before the store closes. Its spans carry a mark, so the numbers of real reviews in Grafana stay correct.
 - [ ] **Step 4: Run** the unit, integration and CLI tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat: an improvement runs in serve and is recorded (MERIDIAN-259)`.
+
+### Task 10: The score and the prompts in use, in Grafana (built after Task 7, before Task 8)
+
+The owner, 2026-12-25: a graph of the evolution score in Grafana, and the version of the prompts that are in use.
+
+**Files:**
+- Create: `C/application/assistants/prompt_metrics.py`
+- Modify: the telemetry module of `I` (Task 7), `apps/meridian-cli/src/meridian/adapters/cli/telemetry.py` or `serve.py` (wiring only), `grafana/meridian.json`, `docs/components/prompt-versions.md`, `docs/RUNBOOK.md`
+- Test: a unit test for each metric with the in-memory reader that the repo uses; the tests of the dashboard file
+
+**Interfaces:**
+- Consumes: the telemetry module of Task 7, `ReviewScore`; the prompts module (`name`, `version`, `hash` of each file).
+- Produces: the histogram `meridian.evaluation.score`, unit `1`, buckets 0.1 to 1.0 in steps of 0.1. One measurement for each scored replay. Attributes: `gen_ai.evaluation.name` = `review`, `meridian.improvement.step` (`learn`, `repeat`, `final`), `meridian.improvement.text` (`current` for the start text, `new` for each other one), `meridian.improvement.case`. No hash, no round and no id: each value would be a new series.
+- Produces: the observable gauge `meridian.prompt.info`, value 1 for each prompt that is active in this process, with `gen_ai.prompt.name`, `meridian.prompt.version` and `meridian.prompt.hash`. It gets a callable that returns the active prompts, so MERIDIAN-260 can give it the stored versions. A text under test in a replay never shows here.
+- Produces, on the dashboard: "Evolution score" (time series: the average score, one line for `current` and one for `new`), "Evolution score by document" (the same for each case), and "Prompts in use" (a table: name, version, hash). An empty range shows the usual "no data", not 0.
+
+No standard name exists for these two metrics (OpenTelemetry GenAI has attributes for the evaluation and the prompt name, but no metric), so the names are Meridian's and the attributes are the standard ones where they exist.
+
+- [ ] **Step 1: Write the failing tests:** `test_each_scored_replay_is_one_measurement`; `test_a_replay_with_no_score_is_not_measured`; `test_the_start_text_is_current_in_each_step`; `test_each_active_prompt_is_one_series`; `test_a_text_under_test_is_not_in_use`; `test_no_sdk_no_metric`; the queries of the three panels name metrics and labels that the code makes.
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** the unit, architecture and CLI tests. Expected: PASS.
+- [ ] **Step 5: Commit** `feat: Grafana shows the evolution score and the prompts in use (MERIDIAN-259)`.
 
 ### Task 8: The button "Evolve", the page "Prompts" and the settings
 

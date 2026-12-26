@@ -176,6 +176,13 @@ The page "Review quality" already counts by prompt version, so real use shows if
 Another prompt joins with its own replay and score. An improvement has its own engine, as development has, so a change of the settings
 does not wait for it. Its telemetry is marked, so the Grafana numbers of real reviews stay correct.
 
+## What it reports (the owner, 2026-12-25)
+
+- **LangFuse:** one session for each improvement, with the traces of the improvement and of each replay, and their numbers. No text of a document, a prompt or an agent.
+- **Grafana:** successes, errors and duration of the improvements and of the replays; the evolution score, for the current text and the new ones; a table with the version of each prompt that is in use. Replays do not count as real reviews.
+  With MERIDIAN-260 the score of the real reviews, one line for each version, in the same graph. It has no part for known defects, so compare it only with itself.
+- **Loki:** the start, each step and round, each repeat after a failure, and the end.
+
 ## Cost
 
 One review with Sonnet 5.6 took about one minute, and its price at API rates was 0.29 USD in the real run. The judge comes on top.
