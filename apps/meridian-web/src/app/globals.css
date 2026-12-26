@@ -635,6 +635,14 @@ details[id] {
   text-underline-offset: 0.2em;
 }
 
+/* A new text waits: `a.you` in the size of the button. */
+.evolve > a.you {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid transparent;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
 .evolve > button {
   margin: 0;
   padding: 0.3rem 0.8rem;
@@ -1939,7 +1947,7 @@ td.ticket > a {
   font-size: var(--step--1);
 }
 
-.settings input[type="checkbox"] {
+.settings input:is([type="checkbox"], [type="radio"]) {
   width: 1rem;
   height: 1rem;
   margin: 0;
@@ -3166,8 +3174,47 @@ form.queue-box > :first-child {
   font-weight: 600;
 }
 
+.prompts-page .wo-facts dt {
+  white-space: nowrap;
+}
+
+/* An update of Meridian took the owner's version out of use. */
+.prompts-page > .left {
+  margin: 1rem 0 0;
+}
+
+/* The text of the owner. */
+.prompts-page .decision {
+  margin: 1rem 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .prompts-page .stop {
   margin: 1rem 0 0;
+}
+
+/* The two answers to a new text. */
+.prompts-page .answers {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+}
+
+.prompts-page .answers button {
+  margin: 0;
+}
+
+/* The versions: the number, where the text comes from, and the button at the right. */
+@media (min-width: 48rem) {
+  .queue-waves.versions tbody tr:not(.wave) > th {
+    width: 9rem;
+  }
+
+  .queue-waves.versions td:nth-child(2) {
+    width: auto;
+  }
 }
 
 .prompts-page h3 + .lead {

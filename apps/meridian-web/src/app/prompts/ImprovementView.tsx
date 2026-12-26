@@ -1,4 +1,5 @@
 import {
+  decisionText,
   type Improvement,
   outcomeText,
   reasonsOf,
@@ -8,7 +9,7 @@ import { ComparisonTable } from "./ComparisonTable";
 import { TextDifference } from "./TextDifference";
 import { TriedTexts } from "./TriedTexts";
 
-/** One improvement: its state or result and the reasons, the numbers of both texts, the changed
+/** One improvement: its state or result and the reasons, the decision of the owner, the numbers of both texts, the changed
  * text, and the texts tried. `children` comes after the reasons. */
 export function ImprovementView({
   one,
@@ -19,6 +20,7 @@ export function ImprovementView({
 }) {
   const { report, start_texts: before, best_texts: after } = one;
   const reasons = reasonsOf(one);
+  const decision = decisionText(one);
   return (
     <>
       <p className="outcome">{outcomeText(one)}</p>
@@ -29,6 +31,7 @@ export function ImprovementView({
           ))}
         </ul>
       )}
+      {decision && <p className="decision">{decision}</p>}
       <dl className="wo-facts">
         <div>
           <dt>Started</dt>
