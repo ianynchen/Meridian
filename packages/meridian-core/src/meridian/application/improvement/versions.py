@@ -10,7 +10,7 @@ from uuid import UUID
 from binnacle_core import Actor
 
 from meridian.application.assistants.prompts import review_file_version, review_files, use_version
-from meridian.application.improvement.ports import Improvement, PromptHistory, PromptVersionStore
+from meridian.application.improvement.ports import ImprovedText, PromptHistory, PromptVersionStore
 from meridian.application.improvement.to_its_end import to_its_end
 
 _GAINS = ("clearly-better", "smaller-gain")
@@ -36,7 +36,8 @@ class PromptVersion:
 
 
 class PromptVersions:
-    """The database says which text is in use; the prompt module of this process follows it."""
+    """The database says which text is in use; the prompt module of this process follows it.
+    Implements `OwnerDecisions`."""
 
     def __init__(self, store: PromptVersionStore) -> None:
         self._store = store
@@ -48,7 +49,7 @@ class PromptVersions:
         async with self._using:
             _use(_in_use(await self._store.history()))
 
-    async def offer(self) -> Improvement | None:
+    async def offer(self) -> ImprovedText | None:
         """The better text that waits for the owner."""
         return _offer(await self._store.history())
 
@@ -135,14 +136,14 @@ class PromptVersions:
             _use(row)
 
 
-def _use(row: Improvement | None) -> None:
+def _use(row: ImprovedText | None) -> None:
     if row is None or row.version is None:
         use_version(None)
     else:
         use_version(row.best_texts, row.version)
 
 
-def _fits(row: Improvement) -> bool:
+def _fits(row: ImprovedText) -> bool:
     """The files of the prompt are the same as when `row` started. An old row has only the parts."""
     return _part_of(row.base_texts, review_files())
 
@@ -151,20 +152,20 @@ def _part_of(some: Mapping[str, str], texts: Mapping[str, str]) -> bool:
     return some.items() <= texts.items()
 
 
-def _in_use(history: PromptHistory) -> Improvement | None:
+def _in_use(history: PromptHistory) -> ImprovedText | None:
     """None: the file, also when the chosen text no longer fits."""
     chosen = history.chosen
     return chosen if chosen is not None and _fits(chosen) else None
 
 
-def _find(history: PromptHistory, improvement_id: UUID) -> Improvement:
+def _find(history: PromptHistory, improvement_id: UUID) -> ImprovedText:
     for row in history.improvements:
         if row.id == improvement_id:
             return row
     raise LookupError(f"no improvement {improvement_id}")
 
 
-def _why_no_offer(row: Improvement, history: PromptHistory) -> str | None:
+def _why_no_offer(row: ImprovedText, history: PromptHistory) -> str | None:
     """The reason why the owner cannot decide on `row`; None: it can be the offer."""
     if row.decision is not None:
         return "This text has a decision already"
@@ -179,12 +180,12 @@ def _why_no_offer(row: Improvement, history: PromptHistory) -> str | None:
     return None
 
 
-def _offer(history: PromptHistory) -> Improvement | None:
+def _offer(history: PromptHistory) -> ImprovedText | None:
     """The newest one that waits for a decision."""
     return next((r for r in history.improvements if _why_no_offer(r, history) is None), None)
 
 
-def _offered(history: PromptHistory, improvement_id: UUID) -> Improvement:
+def _offered(history: PromptHistory, improvement_id: UUID) -> ImprovedText:
     """The improvement, when it is the offer."""
     row = _find(history, improvement_id)
     reason = _why_no_offer(row, history)

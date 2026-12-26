@@ -15,6 +15,7 @@ from meridian.application.improvement.ports import (
     Improvement,
     ImprovementRuns,
     RunningStep,
+    State,
 )
 from meridian.application.improvement.report import (
     ImprovementReport,
@@ -23,7 +24,7 @@ from meridian.application.improvement.report import (
 )
 
 _FIELDS = tuple(f.name for f in fields(Improvement))
-IMPROVEMENT_COLUMNS = ", ".join(_FIELDS)
+_COLUMNS = ", ".join(_FIELDS)
 
 
 class ImprovementTable:
@@ -40,10 +41,7 @@ class ImprovementTable:
             "best_texts": _texts(row.best_texts),
             "report": Jsonb(report_to_json(row.report)),
         }
-        insert = (
-            f"INSERT INTO {{s}}.improvements ({IMPROVEMENT_COLUMNS})"
-            f" VALUES ({_marks(len(_FIELDS))})"
-        )
+        insert = f"INSERT INTO {{s}}.improvements ({_COLUMNS}) VALUES ({_marks(len(_FIELDS))})"
         try:
             async with self._store.transaction() as conn:
                 await conn.execute(self._store.query(insert), list(values.values()))
@@ -105,6 +103,16 @@ class ImprovementTable:
             found = await cur.fetchone()
             return None if found is None else RunningStep(**found)
 
+    async def newest_state(self) -> State | None:
+        async with self._store.reading() as conn:
+            cur = await conn.execute(
+                self._store.query(
+                    "SELECT state FROM {s}.improvements ORDER BY started_at DESC, id LIMIT 1"
+                )
+            )
+            found = await cur.fetchone()
+            return None if found is None else found["state"]
+
     async def new_reviews(self) -> tuple[int, list[tuple[Mapping[str, str], int]]]:
         """One query: the count of the reviews is the row with no answers."""
         async with self._store.reading() as conn:
@@ -128,11 +136,10 @@ class ImprovementTable:
         async with self._store.reading() as conn:
             cur = await conn.execute(
                 self._store.query(
-                    f"SELECT {IMPROVEMENT_COLUMNS} FROM {{s}}.improvements"
-                    " ORDER BY started_at DESC, id"
+                    f"SELECT {_COLUMNS} FROM {{s}}.improvements ORDER BY started_at DESC, id"
                 )
             )
-            return [improvement_from_row(row) for row in await cur.fetchall()]
+            return [_from_row(row) for row in await cur.fetchall()]
 
 
 def _marks(count: int) -> str:
@@ -143,5 +150,5 @@ def _texts(texts: dict[str, str] | None) -> Jsonb | None:
     return None if texts is None else Jsonb(texts)
 
 
-def improvement_from_row(row: Mapping[str, Any]) -> Improvement:
+def _from_row(row: Mapping[str, Any]) -> Improvement:
     return Improvement(**{**row, "report": report_from_json(row["report"])})

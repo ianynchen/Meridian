@@ -14,15 +14,21 @@ from test_review_quality_api import judged
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
+from meridian.adapters.store.prompt_versions import PromptVersionTable
 from meridian.application.assistants.prompts import REVIEW_PARTS, active_prompts, part_texts
 from meridian.application.improvement.final_check import Verdict
-from meridian.application.improvement.improvements import Improvements, ImprovementSettings
+from meridian.application.improvement.improvements import (
+    Improvements,
+    ImprovementSettings,
+    Order,
+)
 from meridian.application.improvement.report import (
     CheckedCase,
     ImprovementReport,
     ReviewCounts,
     TriedText,
 )
+from meridian.application.improvement.versions import PromptVersions
 
 URL = "/prompts/review"
 STARTS = f"{URL}/improvements"
@@ -46,7 +52,7 @@ class World:
     go: asyncio.Event = field(default_factory=asyncio.Event)
 
     @asynccontextmanager
-    async def make(self, rounds: int) -> AsyncIterator[Any]:
+    async def make(self, order: Order) -> AsyncIterator[Any]:
         world = self
 
         class Improver:
@@ -70,7 +76,10 @@ async def client(
     deps: AppDeps, meridian_store: MeridianStore, world: World
 ) -> AsyncIterator[httpx.AsyncClient]:
     improvements = Improvements(
-        ImprovementTable(meridian_store), world.make, lambda: ImprovementSettings(world.after, 7)
+        ImprovementTable(meridian_store),
+        PromptVersions(PromptVersionTable(meridian_store)),
+        world.make,
+        lambda: ImprovementSettings(world.after, 7),
     )
     transport = httpx.ASGITransport(app=make_app(replace(deps, improvements=improvements)))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
@@ -133,9 +142,13 @@ async def test_an_improvement_from_its_start_to_its_result(
     [case] = report["checked"]
     assert (case["case"], case["use"], case["defects"]) == ("one", "check", 4)
     assert (case["old"]["bad"], case["new"]["bad"], case["new"]["refused"]) == (3.0, 2.0, 1)
-    # it used the reviews up
+    # it used the reviews up, and its text waits for the owner
+    assert (await client.get(f"{URL}/readiness")).json()["reviews"] == 0
     again = await client.post(STARTS)
-    assert (again.status_code, again.json()["detail"]) == (409, "0 of 1 new reviews are judged")
+    assert (again.status_code, again.json()["detail"]) == (
+        409,
+        "A new text waits for your decision",
+    )
 
 
 async def test_the_page_has_the_version_in_use_and_the_newest_improvement_first(

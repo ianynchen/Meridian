@@ -12,6 +12,7 @@ from meridian.application.improvement.cases import ReviewCase
 from meridian.application.improvement.final_check import Verdict
 from meridian.application.improvement.improver import Limits, PromptImprover
 from meridian.application.improvement.judge import ReviewJudge
+from meridian.application.improvement.learner import Proposer as AnyProposer
 from meridian.application.improvement.proposer import Proposal, ProposalFailed
 from meridian.application.improvement.replay import ReplayFailed
 from meridian.application.improvement.report import (
@@ -76,13 +77,13 @@ class Proposer:
 
 
 async def improve(
-    reviews: Reviews, proposer: Proposer, limits: Limits = SMALL
+    reviews: Reviews, proposer: AnyProposer, limits: Limits = SMALL
 ) -> tuple[Verdict, list[ImprovementReport]]:
     told: list[ImprovementReport] = []
     return await improver(reviews, proposer, limits).improve(START, keeps(told)), told
 
 
-def improver(reviews: Reviews, proposer: Proposer, limits: Limits = SMALL) -> PromptImprover:
+def improver(reviews: Reviews, proposer: AnyProposer, limits: Limits = SMALL) -> PromptImprover:
     judge = ReviewJudge(reviews.run, reviews.score, limits.at_once)
     return PromptImprover(judge, proposer, CASES, limits)
 

@@ -35,6 +35,7 @@ from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder
 from meridian.adapters.integrations.ticket_systems import code_hosts, tracker_factory
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
+from meridian.adapters.store.prompt_versions import PromptVersionTable
 from meridian.adapters.store.scratch import ScratchSchemas
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
@@ -70,15 +71,22 @@ from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
 from meridian.application.improvement.cases import control_cases
-from meridian.application.improvement.improvements import Improvements, ImprovementSettings
+from meridian.application.improvement.improvements import (
+    Improvements,
+    ImprovementSettings,
+    Order,
+)
 from meridian.application.improvement.improver import Limits as ImproverLimits
 from meridian.application.improvement.improver import PromptImprover
 from meridian.application.improvement.judge import ReviewJudge
+from meridian.application.improvement.learner import Proposer
 from meridian.application.improvement.proposer import PromptProposer
 from meridian.application.improvement.replay import ReviewReplay
 from meridian.application.improvement.score import ReviewScorer, SessionsInMemory
+from meridian.application.improvement.stored_first import StoredFirst
 from meridian.application.improvement.telemetry import traced
 from meridian.application.improvement.to_its_end import to_its_end
+from meridian.application.improvement.versions import PromptVersions
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import AgentSessionStore
@@ -235,6 +243,8 @@ async def prepare(
     stack.push_async_callback(binnacle.aclose)  # LIFO: before the store closes
     if DEFAULT_DOMAIN not in {d.name for d in await binnacle.domains()}:
         await binnacle.add_domain(DEFAULT_DOMAIN, "Design decisions", operator(config.operator))
+    versions = PromptVersions(PromptVersionTable(store))
+    await versions.load()  # before any review
     declaration = load_declaration()
     service = AuthoringService(store, declaration)
     domains = DomainsService(store, binnacle)
@@ -294,7 +304,9 @@ async def prepare(
         config, store, service, tickets, declaration, make_engine, stack, decisions,
         links, deferrals, promoted, trace_client,
     )  # fmt: skip
-    improvements, use_improvements = _improvements(config, store, declaration, make_engine, stack)
+    improvements, use_improvements = _improvements(
+        config, store, versions, declaration, make_engine, stack
+    )
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(
@@ -411,6 +423,7 @@ def _development(
 def _improvements(
     config: MeridianConfig,
     store: MeridianStore,
+    versions: PromptVersions,
     declaration: Declaration,
     make_engine: MakeEngine,
     stack: AsyncExitStack,
@@ -421,8 +434,9 @@ def _improvements(
     current = config
 
     @asynccontextmanager
-    async def make_improver(rounds: int) -> AsyncIterator[PromptImprover]:
-        used, limits, cases = current, ImproverLimits(rounds=rounds), control_cases()
+    async def make_improver(order: Order) -> AsyncIterator[PromptImprover]:
+        used, limits, cases = current, ImproverLimits(rounds=order.rounds), control_cases()
+        originals = part_texts(REVIEW_PARTS)
         engine_settings, settings = _engine_settings(used), _runner_settings(used)
         engine = make_engine(engine_settings)
 
@@ -432,13 +446,16 @@ def _improvements(
         replay = ReviewReplay(ScratchSchemas(used.dsn), engine_for, declaration, settings)
         scorer = ReviewScorer(declaration, settings, engine_for)
         judge = ReviewJudge(replay.run, scorer.score, limits.at_once, traced)
-        proposer = PromptProposer(
+        proposer: Proposer = PromptProposer(
             engine_for(SessionsInMemory()),
-            part_texts(REVIEW_PARTS),
+            originals,
             cases,
             review_around(),
             used.limits,
+            order.refusals,
         )
+        if order.first is not None:
+            proposer = StoredFirst(order.first, proposer, originals, cases)
         try:
             yield PromptImprover(judge, proposer, cases, limits)
         finally:
@@ -450,8 +467,11 @@ def _improvements(
 
     improvements = Improvements(
         ImprovementTable(store),
+        versions,
         make_improver,
-        lambda: ImprovementSettings(current.improve_after, current.improve_rounds),
+        lambda: ImprovementSettings(
+            current.improve_after, current.improve_rounds, current.improve_start == "automatic"
+        ),
     )
     stack.push_async_callback(improvements.aclose)  # LIFO: before the store closes
     return improvements, use
@@ -574,6 +594,8 @@ async def _serve(
         if deps.development is not None:
             await deps.development.start()  # only serve starts the runs
         await _end_interrupted(deps, config.dsn)
+        if deps.improvements is not None:
+            deps.improvements.watch()
         deps.coordinator.appraise_left()  # what a failure after a Ratify left
 
         def stop() -> None:

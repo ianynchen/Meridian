@@ -29,11 +29,19 @@ from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
+from meridian.adapters.store.prompt_versions import PromptVersionTable
 from meridian.adapters.store.scratch import ScratchSchemas
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
 from meridian.application.assistants.engine import AgentProfile, EngineSettings
 from meridian.application.assistants.pin_propose import PinProposer
+from meridian.application.assistants.prompts import (
+    REVIEW_PARTS,
+    part_texts,
+    review_files,
+    review_prompt_version,
+    use_version,
+)
 from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
@@ -45,11 +53,13 @@ from meridian.application.development.service import (
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
-from meridian.application.improvement.improvements import Improvements, NotReady
+from meridian.application.improvement.improvements import Improvements, NotReady, Order
 from meridian.application.improvement.improver import PromptImprover
 from meridian.application.improvement.ports import Improvement
 from meridian.application.improvement.report import first_report
 from meridian.application.improvement.score import SessionsInMemory
+from meridian.application.improvement.stored_first import StoredFirst
+from meridian.application.improvement.versions import PromptVersions
 from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
@@ -229,6 +239,44 @@ async def test_only_serve_stops_the_improvement_that_a_crash_left(
         await store.aclose()
 
 
+@pytest.fixture
+def files_in_use() -> Iterator[None]:
+    yield
+    use_version(None)
+
+
+async def test_the_approved_text_is_in_use_after_a_restart(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, files_in_use: None
+) -> None:
+    config = MeridianConfig(
+        dsn=test_dsn,
+        operator="human:tester",
+        scratch_dir=tmp_path / "scratch",
+        profiles={"default": AgentProfile("claude", "claude-sonnet-5-5")},
+        verbs={"default": "default"},
+    )
+    names: dict[str, Any] = {"schema_name": scratch_schema, "binnacle_schema": binnacle_schema}
+    store = MeridianStore(test_dsn, scratch_schema)
+    texts = part_texts(REVIEW_PARTS)
+    row = dataclasses.replace(
+        running_improvement(), state="ended", outcome="clearly-better",
+        ended_at=datetime.now(UTC), start_texts=texts, base_texts=review_files(),
+        best_texts=texts | {"review-find.md": "New."},
+    )  # fmt: skip
+    try:
+        async with AsyncExitStack() as stack:
+            await prepare(config, stack, **names)
+            await ImprovementTable(store).add(row)
+            versions = PromptVersions(PromptVersionTable(store))
+            version = await versions.approve(row.id, operator())
+        use_version(None)  # a new process
+        async with AsyncExitStack() as stack:
+            await prepare(config, stack, **names)
+            assert review_prompt_version() == version
+    finally:
+        await store.aclose()
+
+
 class StubServer:
     """Stands in for uvicorn.Server: serves until `should_exit` is set."""
 
@@ -275,6 +323,7 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     monkeypatch.setattr(PlacementStep, "start", recorder("placement-start"))
     monkeypatch.setattr(ScratchSchemas, "drop_left", recorder("drop-left"))
     monkeypatch.setattr(Improvements, "stop_left", recorder("stop-left"))
+    monkeypatch.setattr(Improvements, "watch", lambda _: calls.append("watch"))
     monkeypatch.setattr(Improvements, "aclose", recorder("improvements"))
     monkeypatch.setattr(httpx.AsyncClient, "aclose", recorder("client"))
     started = asyncio.Event()
@@ -299,13 +348,14 @@ async def test_signal_stops_the_server_and_the_unwind_completes(
     os.kill(os.getpid(), sig)
     await asyncio.wait_for(task, 20)
     # what a crash of an improvement left goes before a request can start a new one
+    # and only then one can start by itself
     # an improvement stops first: it works beside all others
     # the coding runs stop next, then their engine and the pull requests' client close; the
     # ticket runs end before the trackers' client closes, and both before the store
     # the placement step starts first of the serve, and closes before Systems and the store
     # the pin pass is cancelled before the runs' engine closes: its batch uses that engine
     assert calls == [
-        "placement-start", "drop-left", "stop-left", "improvements", "development", "engine", "client", "pin-pass", "runs", "engine",
+        "placement-start", "drop-left", "stop-left", "watch", "improvements", "development", "engine", "client", "pin-pass", "runs", "engine",
         "tickets", "client", "placement", "store",
     ]  # fmt: skip
 
@@ -433,16 +483,20 @@ async def test_an_improvement_has_the_engine_of_the_settings_of_now_and_closes_i
         )
         assert deps.improvements is not None
         before = len(made)  # a save makes no engine for an improvement
-        async with deps.improvements._make_improver(5) as improver:
+        async with deps.improvements._make_improver(Order(5, ["Too long."], None)) as improver:
             [engine] = made[before:]
             assert engine.settings.limits["improve"].time_cap_seconds == 900
             assert improver._limits.rounds == 5
+            assert improver._proposer._refusals == ["Too long."]
             judges = improver._judge._score.__self__._engine_for(SessionsInMemory())
             assert judges._inner is engine
             # the same models and limits as the real reviews of now
             assert engine.settings == made[2].settings
             assert improver._judge._replay.__self__._settings.limits == engine.settings.limits
         assert engine.closed == 1
+        first = {"review-find.md": "Old."}
+        async with deps.improvements._make_improver(Order(5, [], first)) as improver:
+            assert isinstance(improver._proposer, StoredFirst)
 
 
 async def test_saved_settings_are_for_the_next_improvement_and_not_for_the_one_that_runs(
@@ -480,14 +534,15 @@ async def test_saved_settings_are_for_the_next_improvement_and_not_for_the_one_t
         await deps.settings.save(body)
 
         now = await deps.improvements.readiness()
-        assert now.running is not None
+        assert now.running is not None and not now.automatic
         assert (now.running.rounds, now.rounds, now.needed) == (12, 3, 6)
         await deps.improvements.stop(first)
         with pytest.raises(NotReady, match="5 of 6"):
             await deps.improvements.start(operator("human:tester"))
         body = SettingsIn(**{**body.model_dump(), "version": (await deps.settings.read()).version})
-        body.agents.improve_after = 5
+        body.agents.improve_after, body.agents.improve_start = 5, "automatic"
         await deps.settings.save(body)
+        assert (await deps.improvements.readiness()).automatic
         await deps.improvements.start(operator("human:tester"))
         assert [row.rounds for row in await deps.improvements.list()] == [3, 12]
 

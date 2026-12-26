@@ -2,13 +2,20 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime
 from uuid import UUID
 
-from meridian.adapters.store.improvements import IMPROVEMENT_COLUMNS, improvement_from_row
 from meridian.adapters.store.store import Conn, MeridianStore
-from meridian.application.improvement.ports import PROMPT, Decision, PromptChange, PromptHistory
+from meridian.application.improvement.ports import (
+    PROMPT,
+    Decision,
+    ImprovedText,
+    PromptChange,
+    PromptHistory,
+)
+
+_COLUMNS = ", ".join(f.name for f in fields(ImprovedText))
 
 
 @dataclass(frozen=True)
@@ -67,15 +74,16 @@ class PromptVersionTable:
             yield _Change(self._store, conn, await self._history(conn))
 
     async def _history(self, conn: Conn) -> PromptHistory:
-        """One query, so that the choice always fits the rows."""
+        """One query, so that the choice always fits the rows. The reports are large, so they are not
+        read."""
         cur = await conn.execute(
             self._store.query(
-                f"SELECT {IMPROVEMENT_COLUMNS}, id = (SELECT improvement_id"
+                f"SELECT {_COLUMNS}, id = (SELECT improvement_id"
                 " FROM {s}.prompt_choices WHERE prompt = %s ORDER BY id DESC LIMIT 1) AS chosen"
                 " FROM {s}.improvements WHERE prompt = %s ORDER BY started_at DESC, id"
             ),
             (PROMPT, PROMPT),
         )
-        rows = [(row.pop("chosen"), improvement_from_row(row)) for row in await cur.fetchall()]
+        rows = [(row.pop("chosen"), ImprovedText(**row)) for row in await cur.fetchall()]
         chosen = next((row for is_chosen, row in rows if is_chosen), None)
         return PromptHistory([row for _, row in rows], chosen)

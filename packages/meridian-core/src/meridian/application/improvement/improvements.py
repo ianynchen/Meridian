@@ -3,7 +3,7 @@ time (MERIDIAN-259)."""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,7 +13,8 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts, review_files
+from meridian.application.assistants.prompts import REVIEW_PARTS, review_files, texts_in_use
+from meridian.application.identity import engine
 from meridian.application.improvement.final_check import Verdict
 from meridian.application.improvement.ports import (
     PROMPT,
@@ -21,6 +22,7 @@ from meridian.application.improvement.ports import (
     Improvement,
     ImprovementRuns,
     ImprovementStore,
+    OwnerDecisions,
     RunningStep,
 )
 from meridian.application.improvement.replay import ReplayFailed, failure_of
@@ -40,7 +42,8 @@ type _Rows = list[Improvement]  # in the class, `list` is a method
 
 
 class NotReady(Exception):
-    """There are not enough new reviews, or none of them has a bad result. The message says which."""
+    """A new text waits for the owner, there are not enough new reviews, or none of them has a bad
+    result. The message says which."""
 
 
 class NotRunning(Exception):
@@ -49,17 +52,20 @@ class NotRunning(Exception):
 
 @dataclass(frozen=True)
 class ImprovementSettings:
-    """`after`: how many judged reviews a start needs. `rounds`: the most new texts."""
+    """`after`: how many judged reviews a start needs. `rounds`: the most new texts. `automatic`:
+    Meridian starts one by itself when it is ready."""
 
     after: int = 10
     rounds: int = 12
+    automatic: bool = False
 
 
 @dataclass(frozen=True)
 class Readiness:
     """Whether an improvement can start. `reviews`: those judged since the last one that ended, of
     the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the next one tries.
-    `running`: where the running one is."""
+    `running`: where the running one is. `offer`: a better text waits for the owner, so none can
+    start. `automatic`: that of the settings."""
 
     ready: bool
     reviews: int
@@ -67,14 +73,26 @@ class Readiness:
     bad: int
     rounds: int
     running: RunningStep | None
+    offer: bool
+    automatic: bool
+
+
+@dataclass(frozen=True)
+class Order:
+    """What one improvement gets. `rounds`: the most new texts. `refusals`: why the owner refused
+    earlier texts. `first`: the text to try first; None: the agent writes the first one too."""
+
+    rounds: int
+    refusals: Sequence[str]
+    first: Mapping[str, str] | None
 
 
 class Improver(Protocol):
     async def improve(self, texts: Mapping[str, str], progress: Progress) -> Verdict: ...
 
 
-# Gives the parts of one improvement with this limit of rounds, and closes them after the block.
-type MakeImprover = Callable[[int], AbstractAsyncContextManager[Improver]]
+# Gives the parts of one improvement, and closes them after the block.
+type MakeImprover = Callable[[Order], AbstractAsyncContextManager[Improver]]
 
 
 class Improvements:
@@ -83,12 +101,15 @@ class Improvements:
     def __init__(
         self,
         store: ImprovementStore,
+        decisions: OwnerDecisions,
         make_improver: MakeImprover,
         settings: Callable[[], ImprovementSettings],
     ) -> None:
         self._store = store
+        self._decisions = decisions
         self._make_improver = make_improver
         self._settings = settings
+        self._watch: asyncio.Task[None] | None = None
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
         #: The write of each end that the database does not have yet.
         self._ends: dict[UUID, Callable[[], Awaitable[object]]] = {}
@@ -98,22 +119,31 @@ class Improvements:
         await self._write_ends()
         settings = self._settings()
         needed = settings.after
+        # first: the end of a running one uses the reviews up and can make an offer
+        running = await self._store.running()
         reviews, answers = await self._store.new_reviews()
         bad = sum(count for answer, count in answers if is_bad(answer))
-        running = await self._store.running()
-        ready = running is None and reviews >= needed and bad > 0
-        return Readiness(ready, reviews, needed, bad, settings.rounds, running)
+        offer = await self._decisions.offer() is not None
+        ready = running is None and not offer and reviews >= needed and bad > 0
+        return Readiness(
+            ready, reviews, needed, bad, settings.rounds, running, offer, settings.automatic
+        )
 
     async def start(self, by: Actor) -> UUID:
         """Start one, and give its id. Raises `ImprovementRuns` and `NotReady`."""
         now = await self.readiness()
         if now.running is not None:
             raise ImprovementRuns("An improvement runs already")
+        if now.offer:
+            raise NotReady("A new text waits for your decision")
         if now.reviews < now.needed:
             raise NotReady(f"{now.reviews} of {now.needed} new reviews are judged")
         if not now.ready:
             raise NotReady("The new reviews have no bad result")
-        rounds, texts = now.rounds, part_texts(REVIEW_PARTS)
+        order = Order(
+            now.rounds, await self._decisions.refusals(), await self._decisions.left_text()
+        )
+        rounds, texts = now.rounds, texts_in_use(REVIEW_PARTS)
         row = Improvement(
             id=uuid4(), prompt=PROMPT, state="running", rounds=rounds, started_by=by.as_str(),
             started_at=datetime.now(UTC), ended_at=None, start_texts=texts,
@@ -121,7 +151,7 @@ class Improvements:
             outcome=None, error=None,
         )  # fmt: skip
         await self._store.add(row)
-        task = asyncio.create_task(self._run(row))
+        task = asyncio.create_task(self._run(row, order))
         self._tasks[row.id] = task
         task.add_done_callback(lambda _: self._tasks.pop(row.id, None))
         return row.id
@@ -147,15 +177,42 @@ class Improvements:
         return await self._store.stop_running(datetime.now(UTC), reason)
 
     async def aclose(self) -> None:
-        """Stop the running one. With the database gone it takes not much more than `_END_LIMIT`:
-        `serve` stops the row at its next start."""
+        """End the watch, then stop the running one. With the database gone it takes not much more
+        than `_END_LIMIT`: `serve` stops the row at its next start."""
+        if self._watch is not None:  # first, so that no new one starts
+            self._watch.cancel()
+            await asyncio.wait([self._watch])
         for improvement_id in tuple(self._ends):
             await self._write_end(improvement_id)
         for task in tuple(self._tasks.values()):
             task.cancel()
             await asyncio.wait([task])
 
-    async def _run(self, row: Improvement) -> None:
+    def watch(self, every: float = 60.0) -> None:
+        """Check each `every` seconds if one starts by itself, until `aclose`. For the process that
+        owns the database only."""
+        self._watch = asyncio.create_task(self._check_again_and_again(every))
+
+    async def _check_again_and_again(self, every: float) -> None:
+        while True:
+            try:
+                await self._start_by_itself()
+            except Exception as error:  # noqa: BLE001 - the next check can do it
+                logger.error("The check for an automatic start failed: %s", _reason(error))
+            await asyncio.sleep(every)
+
+    async def _start_by_itself(self) -> None:
+        if not self._settings().automatic or not (await self.readiness()).ready:
+            return
+        # a usage limit would cost again and again: the owner starts the next one
+        if await self._store.newest_state() in ("failed", "stopped"):
+            return
+        try:
+            await self.start(engine())
+        except (ImprovementRuns, NotReady):
+            logger.info("No automatic start: the owner did something at the same time")
+
+    async def _run(self, row: Improvement, order: Order) -> None:
         """The whole improvement. Its errors and the first cancel end in the record."""
         latest = row.report
         writes = asyncio.Lock()  # an older report never comes after a newer one
@@ -172,7 +229,7 @@ class Improvements:
             found: Verdict | None = None
             error: Exception | None = None
             try:
-                work = self._improve(row, progress)
+                work = self._improve(row, order, progress)
                 found = await to_its_end(work, stoppable=True)
             except asyncio.CancelledError:
                 state = "stopped"
@@ -183,8 +240,8 @@ class Improvements:
             _log_end(state, found, reason, latest)
             await self._record_end(row.id, state, found, reason, latest)
 
-    async def _improve(self, row: Improvement, progress: Progress) -> Verdict:
-        async with self._make_improver(row.rounds) as improver:
+    async def _improve(self, row: Improvement, order: Order, progress: Progress) -> Verdict:
+        async with self._make_improver(order) as improver:
             return await improver.improve(row.start_texts, progress)
 
     async def _record_end(

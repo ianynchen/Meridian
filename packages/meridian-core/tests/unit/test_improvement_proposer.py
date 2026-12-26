@@ -137,6 +137,18 @@ async def test_the_agent_gets_the_texts_the_faults_and_what_the_judge_counts() -
     assert f"{now} characters" in prompt and f"{most} characters" in prompt
 
 
+async def test_the_agent_gets_the_reasons_of_the_owner() -> None:
+    engine = Engine([answered(GOOD)])
+    reasons = ["It invents a value of $5.", "Too long."]
+    await PromptProposer(
+        cast(Any, engine), ORIGINALS, CASES, "Quote the parent.", refusals=reasons
+    ).propose(ORIGINALS, FAULTS)
+    assert engine.session is not None
+    [prompt] = engine.session.prompts
+    _, _, told = prompt.partition("# Why the owner refused earlier texts")
+    assert all(reason in told for reason in reasons)
+
+
 async def test_a_refused_text_gets_one_repair_with_the_problems() -> None:
     engine = Engine([answered(BAD), answered(GOOD)])
     assert (await proposer(engine).propose(ORIGINALS, FAULTS)).texts == GOOD

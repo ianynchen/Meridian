@@ -7216,6 +7216,14 @@
             "title": "Improve Rounds",
             "type": "integer"
           },
+          "improve_start": {
+            "enum": [
+              "manual",
+              "automatic"
+            ],
+            "title": "Improve Start",
+            "type": "string"
+          },
           "owner_brief_pass": {
             "title": "Owner Brief Pass",
             "type": "boolean"
@@ -7248,6 +7256,7 @@
           "owner_brief_pass",
           "appraisal",
           "delete_transcripts",
+          "improve_start",
           "improve_after",
           "improve_rounds"
         ],

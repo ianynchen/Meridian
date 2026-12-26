@@ -1,8 +1,8 @@
 ---
-description: The prompt of an improve session. It gives the parts of the instructions, the fixed text around them, what the judge counts and the faults of the last reviews.
-version: 1
-updated: 2026-12-25
-hash: 695ac00e1a34
+description: The prompt of an improve session. It gives the parts of the instructions, the fixed text around them, what the judge counts, the faults of the last reviews and why the owner refused earlier texts.
+version: 2
+updated: 2026-12-26
+hash: dd7aa3ebfd15
 ---
 # The parts that you can change
 
@@ -29,6 +29,14 @@ $judge
 The faults for each reviewed document.
 
 $faults
+
+# Why the owner refused earlier texts
+
+The owner of the product reads each new text before it is used. These are the owner's reasons for the texts that were refused, the newest first. With an empty list, no text was refused.
+
+$refusals
+
+Write a text that does not have these weaknesses. A reason can name one product or one document: write the general rule behind it.
 
 # What to do
 

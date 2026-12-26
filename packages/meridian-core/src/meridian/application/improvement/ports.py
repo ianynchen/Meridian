@@ -10,6 +10,7 @@ from uuid import UUID
 from meridian.application.improvement.report import ImprovementReport, Step
 
 type EndState = Literal["ended", "failed", "stopped"]
+type State = Literal["running"] | EndState
 type Decision = Literal["approved", "refused"]
 
 #: The prompt that the improvements are for.
@@ -20,32 +21,39 @@ class ImprovementRuns(Exception):
     """An improvement runs already."""
 
 
-@dataclass(frozen=True)
-class Improvement:
-    """One improvement of `prompt` (migrations 0056 and 0057). `base_texts`: the files of the
-    prompt at its start. `best_texts`: the text with the best average, None before it is known.
-    `outcome`: that of the verdict, only when it `ended`. `error`: why it failed, or why it stopped
-    when the owner did not stop it. `decision`: that of the owner on the best text;
-    `decision_reason`: why it is refused; `version`: its number, only when it is approved."""
+@dataclass(frozen=True, kw_only=True)
+class ImprovedText:
+    """What the owner decides on: the result of an improvement, without its report. `base_texts`:
+    the files of the prompt at its start. `best_texts`: the text with the best average, None before
+    it is known. `outcome`: that of the verdict, only when it `ended`. `decision`: that of the owner
+    on the best text; `decision_reason`: why it is refused; `version`: its number, only when it is
+    approved."""
 
     id: UUID
-    prompt: str
-    state: Literal["running", "ended", "failed", "stopped"]
-    rounds: int
-    started_by: str
-    started_at: datetime
-    ended_at: datetime | None
+    state: State
     start_texts: dict[str, str]
     base_texts: dict[str, str]
     best_texts: dict[str, str] | None
-    report: ImprovementReport
     outcome: str | None
-    error: str | None
     decision: Decision | None = None
     decided_by: str | None = None
     decided_at: datetime | None = None
     decision_reason: str | None = None
     version: int | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Improvement(ImprovedText):
+    """One improvement of `prompt` (migrations 0056 and 0057). `error`: why it failed, or why it
+    stopped when the owner did not stop it."""
+
+    prompt: str
+    rounds: int
+    started_by: str
+    started_at: datetime
+    ended_at: datetime | None
+    report: ImprovementReport
+    error: str | None
 
 
 @dataclass(frozen=True)
@@ -55,6 +63,22 @@ class RunningStep:
     step: Step
     round: int
     rounds: int
+
+
+class OwnerDecisions(Protocol):
+    """What an improvement needs of the owner's decisions on the texts."""
+
+    async def offer(self) -> ImprovedText | None:
+        """The better text that waits for the owner."""
+        ...
+
+    async def refusals(self) -> list[str]:
+        """The reasons of the newest refusals, the newest first."""
+        ...
+
+    async def left_text(self) -> dict[str, str] | None:
+        """The text that the owner chose last, when it no longer fits the files of Meridian."""
+        ...
 
 
 class ImprovementStore(Protocol):
@@ -87,6 +111,10 @@ class ImprovementStore(Protocol):
 
     async def running(self) -> RunningStep | None: ...
 
+    async def newest_state(self) -> State | None:
+        """The state of the improvement that started last; None: there is none."""
+        ...
+
     async def new_reviews(self) -> tuple[int, list[tuple[Mapping[str, str], int]]]:
         """The reviews judged after the last improvement that `ended`: how many, and the answers
         on their items (`need` and `form`, the owner's correction first), each with its count."""
@@ -102,8 +130,8 @@ class PromptHistory:
     """The improvements, the newest first, and the one of them whose text the owner chose last;
     None: the file."""
 
-    improvements: list[Improvement]
-    chosen: Improvement | None
+    improvements: list[ImprovedText]
+    chosen: ImprovedText | None
 
 
 class PromptChange(Protocol):

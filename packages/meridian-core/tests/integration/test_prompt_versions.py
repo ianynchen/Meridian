@@ -383,6 +383,17 @@ async def test_only_the_newest_text_is_the_offer(
         await versions.approve(old, BY)
 
 
+async def test_the_reports_are_not_read(
+    table: ImprovementTable, versions: PromptVersions, meridian_store: MeridianStore
+) -> None:
+    """Each page asks for the offer every few seconds, and a report has each text that was tried."""
+    found = await ended(table)
+    async with meridian_store.transaction() as conn:
+        await conn.execute(meridian_store.query("UPDATE {s}.improvements SET report = '[]'"))
+    offer = await versions.offer()
+    assert offer is not None and offer.id == found
+
+
 async def test_only_an_approved_improvement_has_a_version(table: ImprovementTable) -> None:
     for over in ({"version": NEXT}, {"decision": "refused", "version": NEXT}):
         with pytest.raises(CheckViolation):

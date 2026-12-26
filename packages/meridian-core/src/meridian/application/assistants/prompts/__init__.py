@@ -1207,19 +1207,21 @@ def improve_prompt(
     parts: Mapping[str, str],
     around: str,
     faults: Mapping[str, Sequence[Mapping[str, object]]],
+    refusals: Sequence[str],
     *,
     now: int,
     most: int,
 ) -> str:
     """The first prompt of an improve session: the current `parts` (`{file: text}`), the fixed
-    text `around` them, what the judge counts, the `faults` of each case, and the characters of all
-    parts together: `now`, and at `most`."""
+    text `around` them, what the judge counts, the `faults` of each case, the reasons of the owner's
+    `refusals`, and the characters of all parts together: `now`, and at `most`."""
     shown = "\n\n".join(f'<part name="{name}">\n{text}\n</part>' for name, text in parts.items())
     return Template(_text("improve.md")).substitute(
         parts=shown,
         around=around,
         judge=appraise_system(),
         faults=_json(faults),
+        refusals=_json([*refusals]),
         now=now,
         most=most,
     )

@@ -29,6 +29,7 @@ from test_tickets_api import deps, gate  # noqa: F401
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
+from meridian.adapters.store.prompt_versions import PromptVersionTable
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
@@ -45,6 +46,7 @@ from meridian.application.development.decisionview import DecisionSection
 from meridian.application.development.ports import NewEvent, NewFinding
 from meridian.application.domains.service import DomainsService
 from meridian.application.improvement.improvements import Improvements, ImprovementSettings
+from meridian.application.improvement.versions import PromptVersions
 from meridian.application.placement.step import PlacementStep
 from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, decision_id
@@ -164,6 +166,7 @@ def app_deps(
         review_quality=ReviewQuality(meridian_store, meridian_store),
         improvements=Improvements(
             ImprovementTable(meridian_store),
+            PromptVersions(PromptVersionTable(meridian_store)),
             None,  # type: ignore[arg-type]  # no page starts one
             ImprovementSettings,
         ),

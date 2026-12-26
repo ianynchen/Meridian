@@ -4301,6 +4301,11 @@ export interface components {
             improve_after: number;
             /** Improve Rounds */
             improve_rounds: number;
+            /**
+             * Improve Start
+             * @enum {string}
+             */
+            improve_start: "manual" | "automatic";
             /** Owner Brief Pass */
             owner_brief_pass: boolean;
             /** Rating Pass */

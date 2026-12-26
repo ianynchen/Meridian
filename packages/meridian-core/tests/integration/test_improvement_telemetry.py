@@ -42,7 +42,11 @@ from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
-from meridian.application.improvement.improvements import Improvements, ImprovementSettings
+from meridian.application.improvement.improvements import (
+    Improvements,
+    ImprovementSettings,
+    Order,
+)
 from meridian.application.improvement.improver import Limits, PromptImprover
 from meridian.application.improvement.judge import ReviewJudge
 from meridian.application.improvement.proposer import PromptProposer
@@ -53,7 +57,7 @@ from meridian.application.ports import AgentSessionStore
 
 LEARN, CHECK = replace(case(), name="learn-one", use="learn"), case()
 #: The secret words of the documents, the prompts and the agents: none may go out.
-TEXTS = ("Better rule", "MARKER-WHY", "MARKER-NOTE", "MARKER-REASON", "Clerks")
+TEXTS = ("Better rule", "MARKER-WHY", "MARKER-NOTE", "MARKER-REASON", "MARKER-REFUSAL", "Clerks")
 
 
 @dataclass
@@ -109,6 +113,17 @@ class Agent:
     async def aclose(self) -> None: ...
 
 
+class Decisions:
+    """The owner refused one text."""
+
+    async def offer(self) -> None: ...
+
+    async def refusals(self) -> list[str]:
+        return ["MARKER-REFUSAL"]
+
+    async def left_text(self) -> None: ...
+
+
 @dataclass
 class World:
     improvements: Improvements
@@ -140,18 +155,25 @@ async def world(meridian_store: MeridianStore) -> World:
         return RecordedEngine(agent, settings, store, load_declaration().version)  # type: ignore[arg-type]
 
     @asynccontextmanager
-    async def make(rounds: int) -> AsyncIterator[PromptImprover]:
+    async def make(order: Order) -> AsyncIterator[PromptImprover]:
         declaration, settings = load_declaration(), RunnerSettings()
         replay = ReviewReplay(ScratchSchemas(dsn()), on, declaration, settings)
         scorer = ReviewScorer(declaration, settings, on)
         proposer = PromptProposer(
-            on(SessionsInMemory()), part_texts(REVIEW_PARTS), (LEARN, CHECK), review_around()
+            on(SessionsInMemory()),
+            part_texts(REVIEW_PARTS),
+            (LEARN, CHECK),
+            review_around(),
+            refusals=order.refusals,
         )
         judge = ReviewJudge(replay.run, scorer.score, 4, traced)
-        yield PromptImprover(judge, proposer, (LEARN, CHECK), Limits(rounds, repeats=1, runs=1))
+        yield PromptImprover(
+            judge, proposer, (LEARN, CHECK), Limits(order.rounds, repeats=1, runs=1)
+        )
 
     settings = ImprovementSettings(after=1, rounds=1)
-    return World(Improvements(ImprovementTable(meridian_store), make, lambda: settings), agent)
+    table, versions = ImprovementTable(meridian_store), Decisions()
+    return World(Improvements(table, versions, make, lambda: settings), agent)
 
 
 def attributes(span: ReadableSpan) -> dict[str, Any]:

@@ -716,11 +716,12 @@ The button "Evolve" at the top right of each page starts it (MERIDIAN-259). How 
 
 | Key in `[agents]` | Default | Meaning |
 | --- | --- | --- |
+| `improve_start` | `"manual"` | `"manual"`: you press "Evolve". `"automatic"`: Meridian starts one by itself when it is ready, but not after one that failed or was stopped |
 | `improve_after` | 10 | The judged reviews that a start needs, 1 to 1000 |
 | `improve_rounds` | 12 | The most new texts that one improvement tries, 1 to 50 |
 
-Both are also on the Settings page, "Prompt improvement". A saved value is for the next improvement,
-not for the one that runs. `[agents.verbs] improve = "<profile>"` names the profile that writes the
+`improve_after` and `improve_rounds` are also on the Settings page, "Prompt improvement". A saved value
+is for the next improvement, not for the one that runs. `[agents.verbs] improve = "<profile>"` names the profile that writes the
 texts, and `match-defects` and `appraise` those that judge the reviews. The reviews use the profile of
 `review`.
 

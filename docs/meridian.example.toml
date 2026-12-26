@@ -118,6 +118,7 @@ completeness_pass = false    # the search for what a document does not say
 owner_brief_pass = true      # the brief for the owner after a review
 appraisal = true             # after a round, an agent says what each item was worth
 research_skip = "ask"        # when a PRD or TDD needs research: "ask" the owner, "rule", or "assisted"
+improve_start = "manual"     # "automatic": Meridian starts an improvement by itself when it is ready
 improve_after = 10           # judged reviews before you can press "Evolve": 1 to 1000
 improve_rounds = 12          # the most new texts that one improvement tries: 1 to 50
 
