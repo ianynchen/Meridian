@@ -361,6 +361,11 @@ class TicketService:
             await asyncio.gather(*self._tasks, return_exceptions=True)
             await asyncio.sleep(0)  # let the discard callbacks run
 
+    async def clear_left(self) -> None:
+        """Remove the guards of the ticket runs that the last process left. For the start of
+        Meridian only."""
+        await self._store.clear_ticket_runs()
+
     async def aclose(self) -> None:
         for task in self._tasks:
             task.cancel()
