@@ -147,7 +147,8 @@ report says "no gain shown", never "there is no gain".
 - **Control documents:** the test documents that we have. Import PRD (4 known defects) and Import FRD (6) are for learning,
   Order Tracker PRD (5) and the Shift Swap PRD and FRD (no known defects) for the check. They ship with Meridian, so the loop works before there are many real documents.
 
-An improvement uses at most four documents to learn and four for the check, the newest real ones first, and always the control documents.
+The check has one document of each type: the newest real one, else the control one. The learning gets at most one real document more. The control
+documents with known defects always stay.
 
 ### 6. Approve
 
@@ -156,7 +157,25 @@ both versions, and the history with the reason for each result. The owner can:
 
 - **Approve:** the next run uses the version. Runs that work now finish with theirs.
 - **Refuse**, with a reason. The proposer gets that reason in the next improvement.
-- **Use this version** on any earlier one, the file included.
+- **Use this version** on any earlier one, the file included. Not while an improvement runs or an offer waits, because
+  the offer is compared with the version in use.
+
+**An offer** is an improvement that ended with a gain, that has no decision, and that started from the version in use. An
+improvement of MERIDIAN-259 is an offer too. The version number is assigned at the approval: one more than the highest one until then.
+
+```
+Prompts
+Review prompt  version 12, from the improvement of 26 Dec     New reviews  3 (a start needs 10)
+
+New text                                                            [ waits for you ]
+The new text is clearly better: 90% fewer bad findings.
+[ Approve ]  [ Refuse ]
+… the numbers and the changed text, as today
+
+Versions
+12   in use    improvement of 26 Dec, approved 27 Dec
+11             the file of Meridian                                 [ Use this version ]
+```
 
 The page "Review quality" already counts by prompt version, so real use shows if the new version is as good as promised.
 
@@ -164,8 +183,8 @@ The page "Review quality" already counts by prompt version, so real use shows if
 
 | Part | Responsibility |
 |---|---|
-| `PromptStore` | The versions in the database: text, version, hash, state, the version it came from, who decided. |
-| `ActivePrompts` | Which text a prompt name has now, the stored one or the file, or the text under test inside a replay. The one place that loads a prompt asks it. |
+| `PromptVersions` | The offer, the versions, approve, refuse and "use this version". It says which text is in use. |
+| The prompt module | Which text a prompt name has now: the text under test inside a replay, else the version in use, else the file. The one place that loads a prompt. |
 | `ReviewReplay` | One review of one saved text with one prompt text, in a scratch schema. It says if a failure is the fault of the prompt. |
 | `ReviewScore` | The counts and the score of one replay. |
 | `PromptLearner` | The GEPA adapter: replay, score, feedback, proposal. It is the only part that imports `gepa`. |
@@ -232,12 +251,24 @@ starts from the file and tries the stored text as its first proposal.
 
 The risk is in the learning, so it comes first. Each is one ticket and one PR.
 
-1. (MERIDIAN-259) The file of the part that may change, replay, score, the learner with GEPA and the final check; the button "Evolve"
-   in the header; the page "Prompts" with "Stop", the progress and the result; the settings "Start after" and "Rounds". Then one real improvement of the review prompt, started with the button,
-   on control documents only: to those of "5. The documents" come a PRD and an FRD that Meridian writes from another brief (Shift Swap),
-   for the check. **Stop here and look:** does it find a better prompt?
-2. (MERIDIAN-260) Real documents, the versions in the database, approve, refuse and go back, and the setting manual / automatic. The automatic start
-   waits for this part, because before it nobody can approve what an improvement finds, so it would only cost.
+1. (MERIDIAN-259, done) The loop, the button "Evolve", the page "Prompts", and one real improvement: clearly better, 90% fewer bad findings.
+2. (MERIDIAN-260) The versions in the database, approve, refuse and go back, the setting manual / automatic, and the score of the real
+   reviews in Grafana.
+3. (MERIDIAN-264) The documents: see "Changes after the first real improvement". Independent of 2.
+
+## Changes after the first real improvement (2026-12-26)
+
+The first improvement worked, but its text has four weak points: it invents a value, it leans to the Import product, no TDD was in the
+test, and in one test on a TDD it did not raise a security gap. **There are no real documents today, so they cannot correct this.** So
+MERIDIAN-264 does this:
+
+1. **Two TDDs become control documents:** the Import TDD to learn, with known defects from the trial (the security gap is one), and a
+   Shift Swap TDD, which Meridian writes, for the check.
+2. **An invented value is a fault.** The appraiser gives `no-options` also to an item that needs a decision and gives one value as the answer, when no document
+   says where the value comes from. The loop then learns it. Example: "delete each swap record 12 months after the shift date".
+3. **Real documents take the place of control documents** (section 5). Example: a real FRD replaces the Shift Swap FRD in the check. So the cost does not grow with the number of documents.
+
+Two more documents cost about 25% more: about 2.5 hours, and 120 USD at API prices (an estimate).
 
 ## Tests
 
