@@ -65,7 +65,8 @@ so the record starts now.
 5. **Grafana shows the version of each prompt that is in use** (MERIDIAN-259): the metric
    `meridian.prompt.info` (`assistants/prompt_metrics.py`) has one series for each prompt file, with its
    name, version and hash. `active_prompts()` gives them. A text that an improvement only tries is never
-   there. The score of those texts is the metric `meridian.evaluation.score`. See `docs/RUNBOOK.md`,
+   there. The score of those texts, and of each real review with the version of its prompt, is the metric
+   `meridian.evaluation.score`. See `docs/RUNBOOK.md`,
    "Metrics".
 
 6. **Meridian writes and tests new texts of the review prompt** (MERIDIAN-259), with GEPA:

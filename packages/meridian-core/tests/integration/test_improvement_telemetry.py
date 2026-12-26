@@ -268,7 +268,7 @@ async def test_a_whole_improvement_has_its_traces_its_results_and_its_metrics(
     assert {
         tuple((p.attributes or {})[f"meridian.improvement.{name}"] for name in names): p.count
         for p in metrics["meridian.evaluation.score"].data.data_points
-    } == {
+    } == {  # each review is one of a replay: none is measured as `real`
         ("learn", "current", "learn-one"): 2, ("learn", "new", "learn-one"): 2,
         ("repeat", "current", "learn-one"): 1, ("repeat", "new", "learn-one"): 1,
         ("final", "current", "learn-one"): 1, ("final", "new", "learn-one"): 1,

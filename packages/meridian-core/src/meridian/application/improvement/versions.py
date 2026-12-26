@@ -2,14 +2,19 @@
 use (MERIDIAN-260)."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.prompts import review_file_version, review_files, use_version
+from meridian.application.assistants.prompts import (
+    review_file_version,
+    review_files,
+    review_prompt_version,
+    use_version,
+)
 from meridian.application.improvement.ports import ImprovedText, PromptHistory, PromptVersionStore
 from meridian.application.improvement.to_its_end import to_its_end
 
@@ -50,8 +55,15 @@ class PromptVersions:
     """The database says which text is in use; the prompt module of this process follows it.
     Implements `OwnerDecisions`."""
 
-    def __init__(self, store: PromptVersionStore) -> None:
+    def __init__(
+        self,
+        store: PromptVersionStore,
+        on_decided: Callable[[str, int], None] = lambda decision, version: None,
+    ) -> None:
+        """`on_decided` gets each saved decision (`approved`, `refused`, `chosen`) and the version
+        in use after it."""
         self._store = store
+        self._on_decided = on_decided
         #: From before a commit to its `use_version`: the process follows the order of the commits.
         self._using = asyncio.Lock()
 
@@ -91,6 +103,7 @@ class PromptVersions:
         async with self._store.change() as change:
             row = _offered(change.history, improvement_id)
             await change.decide(row.id, "refused", by.as_str(), datetime.now(UTC), reason=reason)
+        self._on_decided("refused", review_prompt_version())
 
     async def use(self, improvement_id: UUID | None, by: Actor) -> None:
         """Use the version of an approved improvement, or the file (None). Raises `LookupError` for
@@ -122,6 +135,7 @@ class PromptVersions:
                 await change.decide(row.id, "approved", by.as_str(), now, version=version)
                 await change.choose(row.id, by.as_str(), now)
             use_version(row.best_texts, version)
+            self._on_decided("approved", version)
         return version
 
     async def _choose(self, improvement_id: UUID | None, by: Actor) -> None:
@@ -142,9 +156,12 @@ class PromptVersions:
                         )
                     if _offer(history) is not None:
                         raise NotPossible("A new text waits for your decision")
-                if row is not history.chosen:  # the file also drops a text that no longer fits
+                changed = row is not history.chosen
+                if changed:  # the file also drops a text that no longer fits
                     await change.choose(improvement_id, by.as_str(), datetime.now(UTC))
             _use(row)
+            if changed:
+                self._on_decided("chosen", review_prompt_version())
 
 
 def _use(row: ImprovedText | None) -> None:

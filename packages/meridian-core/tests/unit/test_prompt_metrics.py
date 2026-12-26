@@ -12,10 +12,13 @@ from opentelemetry import metrics
 from meridian.application.assistants import prompts
 from meridian.application.assistants.prompt_metrics import measure_prompts
 from meridian.application.assistants.prompts import (
+    REVIEW_PARTS,
     ActivePrompt,
     active_prompts,
+    part_texts,
     review_system,
     texts_under_test,
+    use_version,
 )
 
 
@@ -54,6 +57,17 @@ def test_a_text_under_test_is_not_in_use(measured: MetricRecorder) -> None:
     with texts_under_test({"review-find.md": "MARKER"}):
         assert "MARKER" in review_system()
         assert [p.attributes for p in series(measured)] == before
+
+
+def test_a_stored_version_is_in_use_with_its_number(measured: MetricRecorder) -> None:
+    def versions() -> dict[str, int]:
+        found = [p.attributes for p in series(measured)]
+        return {a["gen_ai.prompt.name"]: a["meridian.prompt.version"] for a in found}
+
+    measure_prompts(active_prompts)
+    files_in_use = versions()
+    use_version(part_texts(REVIEW_PARTS) | {"review-find.md": "New."}, 99)
+    assert versions() == files_in_use | {"review-find": 99}
 
 
 def test_no_sdk_no_metric() -> None:

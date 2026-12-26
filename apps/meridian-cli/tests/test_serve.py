@@ -29,7 +29,6 @@ from meridian.adapters.integrations.plane import PlaneTracker
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
-from meridian.adapters.store.prompt_versions import PromptVersionTable
 from meridian.adapters.store.scratch import ScratchSchemas
 from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.check_propose import CheckProposer
@@ -59,7 +58,6 @@ from meridian.application.improvement.ports import Improvement
 from meridian.application.improvement.report import first_report
 from meridian.application.improvement.score import SessionsInMemory
 from meridian.application.improvement.stored_first import StoredFirst
-from meridian.application.improvement.versions import PromptVersions
 from meridian.application.placement.step import PlacementStep
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
@@ -95,6 +93,10 @@ async def test_a_restart_migrates_and_fails_running_runs(
         assert deps.portal_origin == "http://localhost:3000"
         assert deps.review_quality is not None
         assert (await deps.review_quality.report("prd")).rows == ()
+        transport = httpx.ASGITransport(app=make_app(deps))
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            reply = await client.get("/prompts/review")
+        assert reply.status_code == 200, reply.text
         # Binnacle serves on the store's pool: one record and its listing prove it
         assert deps.sweep is not None
         doc_id, item = uuid4(), SweepItem("OPT-1", "b1", {"name": "x"}, ())
@@ -246,8 +248,9 @@ def files_in_use() -> Iterator[None]:
 
 
 async def test_the_approved_text_is_in_use_after_a_restart(
-    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, files_in_use: None
-) -> None:
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, files_in_use: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
     config = MeridianConfig(
         dsn=test_dsn,
         operator="human:tester",
@@ -265,10 +268,12 @@ async def test_the_approved_text_is_in_use_after_a_restart(
     )  # fmt: skip
     try:
         async with AsyncExitStack() as stack:
-            await prepare(config, stack, **names)
+            deps = await prepare(config, stack, **names)
             await ImprovementTable(store).add(row)
-            versions = PromptVersions(PromptVersionTable(store))
-            version = await versions.approve(row.id, operator())
+            assert deps.prompt_versions is not None
+            with caplog.at_level("INFO", "meridian"):
+                version = await deps.prompt_versions.approve(row.id, operator())
+            assert f"approved the new text of the review prompt: version {version} " in caplog.text
         use_version(None)  # a new process
         async with AsyncExitStack() as stack:
             await prepare(config, stack, **names)
@@ -572,6 +577,26 @@ async def test_a_settings_save_gives_systems_a_proposer_on_the_new_engine(
         proposer = deps.systems._proposer
         assert isinstance(proposer, CheckProposer)
         assert _recorded(proposer._engine) is made[2]
+
+
+async def test_the_runner_of_the_start_and_of_a_save_measures_the_real_reviews(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    made_of: list[object] = []
+
+    def measured(store: object) -> object:
+        made_of.append(store)
+        return measured
+
+    monkeypatch.setattr(serve_module, "measured_reviews", measured)
+    async with AsyncExitStack() as stack:
+        deps, _ = await _save_through_the_api(
+            test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+        )
+        assert [type(store) for store in made_of] == [MeridianStore] * 2
+        appraiser = deps.coordinator._runner._appraiser
+        assert appraiser._on_judged is measured
 
 
 async def test_a_settings_save_gives_the_pin_pass_a_proposer_on_the_new_engine(

@@ -2852,7 +2852,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.1/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
-| `meridian.evaluation.score` | How good are the reviews with the current text of a prompt, and with the new ones? (from 0 to 1) | See the table of a score |
+| `meridian.evaluation.score` | How good are your real reviews with each version of the review prompt, and the replays of an improvement with the current text and the new ones? (from 0 to 1) | See the table of a score |
 | `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
@@ -2875,14 +2875,18 @@ an improvement, as for the traces:
 | `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Improvement: `ended`, `failed`, `stopped` (a person or the stop of Meridian ended it). Replay: `succeeded`, also when the checks refused the answer of the review, because that is a result with the score 0. Not there when the pass ended with no outcome of its own |
 | `error.type` | Only on a run that failed: `_OTHER`, or the type of an exception that ended it |
 
-Each replay with a score is one measurement of `meridian.evaluation.score`. A replay that failed has none:
+Each replay with a score is one measurement of `meridian.evaluation.score`; a replay that failed has none.
+Each full review of your documents is one too, when the appraiser has judged it. A narrow review is not
+measured, nor a review whose sessions do not say the version of each file of the prompt. A correction of the
+owner does not change a measurement. The score of a real review has no part for known defects, so compare
+it only with that of other real reviews:
 
 | Attribute of a score | Value |
 | --- | --- |
 | `gen_ai.evaluation.name` | `review` |
-| `meridian.improvement.step` | `learn` (all rounds), `repeat` or `final` |
-| `meridian.improvement.text` | `current`: the text at the start of the improvement. `new`: each other one |
-| `meridian.improvement.case` | The name of the control document |
+| `meridian.improvement.step` | A replay: `learn` (all rounds), `repeat` or `final`. A real review: `real` |
+| `meridian.improvement.text` | `current`: the text at the start of the improvement. `new`: each other one. A real review: the version of its prompt, for example `v12` |
+| `meridian.improvement.case` | The name of the control document. A real review: the type of the document, for example `prd` |
 
 Each duration is a histogram in seconds: it gives how many, how slow, and how many failed. **The
 count of the errors is the count of the measurements that have `error.type`.**
@@ -2904,6 +2908,10 @@ count of the errors is the count of the measurements that have `error.type`.**
   the session id in LangFuse. The span of a replay has its case, its step and its result in numbers
   (`meridian.review.score`, `.useful`, `.bad`, `.not_asked`, `.defects_found`). The span of the
   improvement has `meridian.improvement.outcome`, `.fewer_bad` and `.p_value`.
+- **A decision of the owner on a text of the review prompt** (approve, refuse, "use this version") is an
+  event `meridian.prompt.decision` on the span of its request, and a log line. It has
+  `meridian.improvement.decision` (`approved`, `refused`, `chosen`) and `meridian.prompt.version`, the
+  version in use after it. The reason of a refusal is only in the database.
 - **A replay is one measurement, for all of it:** the copy of the documents, the review, the appraiser and
   the match. An error in each of these is an error of the replay. The review in it is not counted again.
 - **The turns and the tool calls of an improvement are in those of all agents.** The metrics of Tradewind

@@ -1,7 +1,8 @@
 """The versions of the review prompt, as the database records them (MERIDIAN-260)."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -9,8 +10,10 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from opentelemetry import trace
 from psycopg.errors import CheckViolation
 from psycopg.types.json import Jsonb
+from span_recorder import SpanRecorder
 from yoyo import get_backend, read_migrations
 
 from meridian.adapters.store import MeridianStore
@@ -28,6 +31,7 @@ from meridian.application.assistants.prompts import (
     use_version,
 )
 from meridian.application.identity import operator
+from meridian.application.improvement import telemetry
 from meridian.application.improvement.ports import Improvement, PromptChange
 from meridian.application.improvement.report import first_report, report_to_json
 from meridian.application.improvement.versions import NotPossible, PromptVersions
@@ -435,3 +439,50 @@ async def test_an_improvement_from_before_the_migration_is_an_offer(
     await asyncio.to_thread(run, "apply")
     assert (await row_of(table, found)).base_texts == texts
     assert await versions.approve(found, BY) == NEXT
+
+
+async def test_each_decision_is_a_log_line_and_an_event_of_its_request(
+    table: ImprovementTable, meridian_store: MeridianStore, spans: SpanRecorder,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    versions = PromptVersions(PromptVersionTable(meridian_store), telemetry.decided)
+    caplog.set_level(logging.INFO, "meridian")
+    refused, approved = await ended(table), await ended(table, 1, best_texts=new_texts("MARKER"))
+
+    async def refuse_approved() -> None:
+        with pytest.raises(NotPossible):
+            await versions.refuse(approved, "MARKER", BY)
+
+    acts: list[tuple[str, Callable[[], Awaitable[object]]]] = [
+        ("approve", lambda: versions.approve(approved, BY)),
+        ("not possible", refuse_approved),
+        ("file", lambda: versions.use(None, BY)),
+        ("file again", lambda: versions.use(None, BY)),
+        ("refuse", lambda: versions.refuse(refused, "MARKER", BY)),
+        ("version", lambda: versions.use(approved, BY)),
+    ]
+    for name, act in acts:
+        with trace.get_tracer("api").start_as_current_span(name):
+            await act()
+
+    def event(decision: str, version: int) -> list[tuple[str, dict[str, object]]]:
+        attributes = {
+            "meridian.improvement.decision": decision, "meridian.prompt.version": version,
+        }  # fmt: skip
+        return [("meridian.prompt.decision", attributes)]
+
+    assert {
+        s.name: [(e.name, dict(e.attributes or {})) for e in s.events] for s in spans.ended
+    } == {
+        "approve": event("approved", NEXT),
+        "not possible": [],
+        "file": event("chosen", FILE),
+        "file again": [],
+        "refuse": event("refused", FILE),
+        "version": event("chosen", NEXT),
+    }
+    lines = [r.getMessage() for r in caplog.records if r.name == telemetry.__name__]
+    assert len(lines) == 4
+    for line, version in zip(lines, (NEXT, FILE, FILE, NEXT), strict=True):
+        assert f"version {version} " in line
+    assert "MARKER" not in caplog.text and "MARKER" not in spans.text()

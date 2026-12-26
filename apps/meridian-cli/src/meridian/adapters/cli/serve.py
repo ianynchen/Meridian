@@ -44,6 +44,7 @@ from meridian.application.assistants.engine import ClosableEngine, EngineSetting
 from meridian.application.assistants.pin_propose import PinProposer
 from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts, review_around
 from meridian.application.assistants.recorded_engine import RecordedEngine
+from meridian.application.assistants.review_score import measured_reviews
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.tradewind_engine import TradewindEngine
@@ -84,7 +85,7 @@ from meridian.application.improvement.proposer import PromptProposer
 from meridian.application.improvement.replay import ReviewReplay
 from meridian.application.improvement.score import ReviewScorer, SessionsInMemory
 from meridian.application.improvement.stored_first import StoredFirst
-from meridian.application.improvement.telemetry import traced
+from meridian.application.improvement.telemetry import decided, traced
 from meridian.application.improvement.to_its_end import to_its_end
 from meridian.application.improvement.versions import PromptVersions
 from meridian.application.ingestion import DEFAULT_DOMAIN
@@ -200,6 +201,7 @@ def build_runner(
         awaiting=awaiting,
         decisions=decisions,
         appraisals=store,
+        on_judged=measured_reviews(store),
     )
     return runner, engine.aclose
 
@@ -243,7 +245,7 @@ async def prepare(
     stack.push_async_callback(binnacle.aclose)  # LIFO: before the store closes
     if DEFAULT_DOMAIN not in {d.name for d in await binnacle.domains()}:
         await binnacle.add_domain(DEFAULT_DOMAIN, "Design decisions", operator(config.operator))
-    versions = PromptVersions(PromptVersionTable(store))
+    versions = PromptVersions(PromptVersionTable(store), decided)
     await versions.load()  # before any review
     declaration = load_declaration()
     service = AuthoringService(store, declaration)

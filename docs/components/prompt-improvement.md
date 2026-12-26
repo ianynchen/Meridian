@@ -27,7 +27,7 @@ All in `meridian.application.improvement`, if no other place is given.
 | `ReviewScorer` (`score.py`), `DefectMatcher` (`defects.py`) | The counts and the score of a review |
 | `verdict` (`final_check.py`) | The rules of the final check. Code only, no model |
 | `control_cases` (`cases.py`), `control/*.json` | The saved documents and their known defects |
-| `telemetry.py` | The spans and the metrics |
+| `telemetry.py` | The spans, the metric of the replays, and the log line and event of each decision of the owner |
 | `PromptVersions` (`versions.py`) | The offer, the versions, approve, refuse, and which text is in use |
 | `ImprovementTable` (`adapters/store/improvements.py`) | The table `improvements` and the count of the new reviews |
 | `PromptVersionTable` (`adapters/store/prompt_versions.py`) | The decisions and the table `prompt_choices` |
