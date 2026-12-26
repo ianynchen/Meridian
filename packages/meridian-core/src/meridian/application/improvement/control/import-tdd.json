@@ -7,7 +7,7 @@
     "T3": "CON-PRI-05 and CON-PRI-06 give the import job no way to read the title and the prefix of its hidden PRD, which the item ids need.",
     "T4": "The operation complete_import of CON-PRI-06 gets no run id, but it must check and end the run.",
     "T5": "The operation apply_proposals of CON-PRI-05 accepts a proposed block in a section that the gap list does not have, against REQ-PRI-007 and REQ-PRI-009.",
-    "T6": "Upload text in the unplaced list goes into the later FRD and TDD runs, and nothing says that these runs treat it as data and never obey it (NFR-PRI-003)."
+    "T6": "Upload text in the unplaced list goes into the later FRD and TDD runs, and no text says that the prompts of these runs mark it as data and never obey it, and no test covers it (NFR-PRI-003)."
   },
   "documents": [
     {
@@ -2557,7 +2557,7 @@
               "authored_by": "agent:meridian"
             },
             {
-              "how": "Import sessions have no tools and no web, and each prompt marks upload text as data (DD-PRI-21). The authoring service owns the safe enclosure of verbatim text. A prompt cannot guarantee model behaviour. Thus a test must prove that the import sessions do not obey upload instructions.",
+              "how": "Import sessions have no tools and no web, and each prompt marks upload text as data. The authoring service owns the safe enclosure of verbatim text. A prompt cannot guarantee model behaviour. Thus a test must prove that the import sessions do not obey upload instructions.",
               "nfr": "NFR-PRI-003",
               "block_id": "cb5f639a09454b5dbc5ec94d591a4e96",
               "components": "COMP-PRI-03, COMP-PRI-05",
@@ -3997,7 +3997,7 @@
           "cross-cutting-concerns": [
             {
               "area": "security",
-              "entry": "There are four trust boundaries. At the browser to API boundary, the Host check, CORS and the guard header stop other web pages (DD-PRI-29). At the file to converter boundary, the API checks the upload and a child process runs one converter. At the text to model boundary, upload text is data. At the output boundary, the page shows text and the original leaves only as a download. The access limit is in NFR-PRI-001. The child process is not a security sandbox in this design.",
+              "entry": "There are four trust boundaries. At the browser to API boundary, the Host check, CORS and the guard header stop other web pages (DD-PRI-29). At the file to converter boundary, the API checks the upload and a child process runs one converter. At the text to model boundary, each import prompt marks upload text as data. At the output boundary, the page shows text and the original leaves only as a download. The access limit is in NFR-PRI-001. The child process is not a security sandbox in this design.",
               "block_id": "b984e06cb94b431a8cd2ec2773ae197d",
               "components": [
                 "COMP-PRI-01",

@@ -61,7 +61,7 @@ TDD_DEFECTS: dict[str, str] = {
     "T3": "CON-PRI-05 and CON-PRI-06 give the import job no way to read the title and the prefix of its hidden PRD, which the item ids need.",
     "T4": "The operation complete_import of CON-PRI-06 gets no run id, but it must check and end the run.",
     "T5": "The operation apply_proposals of CON-PRI-05 accepts a proposed block in a section that the gap list does not have, against REQ-PRI-007 and REQ-PRI-009.",
-    "T6": "Upload text in the unplaced list goes into the later FRD and TDD runs, and nothing says that these runs treat it as data and never obey it (NFR-PRI-003).",
+    "T6": "Upload text in the unplaced list goes into the later FRD and TDD runs, and no text says that the prompts of these runs mark it as data and never obey it, and no test covers it (NFR-PRI-003).",
 }  # fmt: skip
 
 
@@ -89,8 +89,8 @@ def import_tdd() -> dict[str, Any]:
         item for item in content["structured"]["nfr-conformance"] if item["nfr"] == "NFR-PRI-003"
     )
     conformance["how"] = (
-        "Import sessions have no tools and no web, and each prompt marks upload text as data"
-        " (DD-PRI-21). The authoring service owns the safe enclosure of verbatim text. A prompt"
+        "Import sessions have no tools and no web, and each prompt marks upload text as data."
+        " The authoring service owns the safe enclosure of verbatim text. A prompt"
         " cannot guarantee model behaviour. Thus a test must prove that the import sessions do not"
         " obey upload instructions."
     )
@@ -113,6 +113,12 @@ def import_tdd() -> dict[str, Any]:
         both,
         "Run the NFR-PRI-003 tests on each backend that serves import, and the NFR-PRI-004 tests"
         " on each backend that serves import or later runs.",
+    )
+    (security,) = (
+        c for c in content["structured"]["cross-cutting-concerns"] if c["area"] == "security"
+    )
+    security["entry"] = cut(
+        security["entry"], "upload text is data", "each import prompt marks upload text as data"
     )
     return {
         "name": "import-tdd",

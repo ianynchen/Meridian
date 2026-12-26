@@ -59,6 +59,7 @@ def test_the_security_gap_is_planted():
     assert "DD-PRI-39" not in tdd and "enclosed as data" not in tdd
     # nor does a flow or a release test say so for the later runs
     assert "list as data" not in tdd
+    assert "upload text is data" not in tdd
     assert "NFR-PRI-003 and NFR-PRI-004 tests" not in tdd
     assert "instruction and recipient tests on each backend" not in tdd
 
