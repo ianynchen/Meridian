@@ -43,9 +43,18 @@ it. GEPA selects the text to go on from and the texts to keep. Most rounds: `imp
 more reviews of each learning document. The best average goes on. When it is the current text, the
 improvement ends with "no gain shown" and has no final check.
 
-**Final check.** The current text and the best new one each review all three documents 10 times. The
-agent that writes the texts never sees the results on the check document, so a text that only fits the
+**Final check.** The current text and the best new one each review all documents 10 times. The
+agent that writes the texts never sees the results on the check documents, so a text that only fits the
 learning documents shows no gain here.
+
+The five control documents:
+
+| Document | Use | Known defects |
+|---|---|---|
+| Import PRD | learning | 4 |
+| Import FRD | learning | 6 |
+| Order Tracker PRD | check | 5 |
+| Shift Swap PRD, Shift Swap FRD | check | none: they count for all else |
 
 The **score** of a review goes from 0 to 1: `2 × useful / (2 × useful + bad + not asked + known
 defects not found)`. An answer that fails the checks of the review has the score 0.
@@ -53,7 +62,7 @@ defects not found)`. An answer that fails the checks of the review has the score
 ## 4. The result
 
 "No gain shown" when one of these is true. Bad findings, findings and scores count on the check
-document only; the known defects count on all documents.
+documents only; the known defects count on all documents.
 
 - It does not have fewer bad findings.
 - It finds one known defect fewer, or more than one, in the average run.
@@ -89,10 +98,10 @@ they were written and their scores.
 
 ## 7. The portal
 
-- `lib/improvement.ts` has the words and the numbers as pure functions, and `lib/wordDiff.ts` the word
-  difference.
-- `useWatched` reads at the load, when the window gets the focus, after a start or a stop, and each 10
-  seconds while an improvement runs. A late answer never replaces a newer one.
+- `lib/improvement.ts` has the words and the numbers as pure functions, and `lib/textDiff.ts` the word
+  difference (the package `diff`).
+- `useWatched` reads at the load, when the window gets the focus, after a start, a stop or a save of the
+  settings, and each 10 seconds while an improvement runs. A late answer never replaces a newer one.
 - A second press of "Start" while the first is on its way sends nothing.
 
 ## 8. Not built now

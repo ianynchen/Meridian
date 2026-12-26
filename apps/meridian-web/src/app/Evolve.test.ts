@@ -37,6 +37,12 @@ describe("the header", () => {
     expect(html).toContain("Round 4 of 12");
     expect(html).toContain('<span class="tag work">evolving</span>');
   });
+  it("after a failed read: nothing to see, and the status line stays", () => {
+    const html = renderToStaticMarkup(createElement(EvolveGroup, { r: null }));
+    expect(html).toBe(
+      '<div class="evolve"><span class="sr-only" role="status"></span></div>',
+    );
+  });
   it("the words always open the page", () => {
     for (const html of [header(), header({ ready: true })])
       expect(html).toContain('href="/prompts"');

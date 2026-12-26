@@ -178,10 +178,7 @@ describe("outcomeText", () => {
       "clearly-better" as const,
       "The new text is clearly better: 52% fewer bad findings.",
     ],
-    [
-      "smaller-gain" as const,
-      "The new text is better, but the gain is small: 52% fewer bad findings.",
-    ],
+    ["smaller-gain" as const, "The new text is better, but the gain is small."],
     [
       "no-gain-shown" as const,
       "No gain shown: Meridian keeps the current text.",

@@ -619,6 +619,15 @@ details[id] {
   white-space: nowrap;
 }
 
+/* As high as the button, on its baseline: the header stays when the button comes or goes. */
+.evolve::before {
+  content: "\200b";
+  margin-right: -0.7rem;
+  padding: 0.3rem 0;
+  border: 1px solid transparent;
+  line-height: 1.4;
+}
+
 .evolve > a {
   padding: 0;
   text-decoration: underline;
@@ -3199,6 +3208,11 @@ form.queue-box > :first-child {
 
 .prompts-page del {
   color: var(--muted);
+}
+
+/* The difference has no space between an old word and the new one in its place. */
+.prompts-page del + ins {
+  margin-left: 0.25em;
 }
 
 .prompts-page ins {

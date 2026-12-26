@@ -76,11 +76,11 @@ export function outcomeText({ state, report }: Improvement): string {
   const verdict = report.verdict;
   if (state === "stopped" || !verdict)
     return "The improvement was stopped. The prompt did not change.";
-  const fewer = `${Math.round(100 * verdict.fewer_bad)}% fewer bad findings.`;
   if (verdict.outcome === "clearly-better")
-    return `The new text is clearly better: ${fewer}`;
+    return `The new text is clearly better: ${Math.round(100 * verdict.fewer_bad)}% fewer bad findings.`;
   if (verdict.outcome === "smaller-gain")
-    return `The new text is better, but the gain is small: ${fewer}`;
+    // the reason below it has the number
+    return "The new text is better, but the gain is small.";
   return "No gain shown: Meridian keeps the current text.";
 }
 

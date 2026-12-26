@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import {
   announcement,
   type EvolveState,
@@ -16,24 +16,66 @@ import { improvementChanged, useWatched } from "./useWatched";
 
 const runs = (r: Readiness) => r.running !== null;
 
-/** The button "Evolve" of the site header. It shows nothing while its state is not known. */
+/** The button "Evolve" of the site header. */
 export function Evolve() {
   const { data, error } = useWatched(readReadiness, runs, usePathname());
-  return data && !error ? <EvolveGroup r={data} /> : null;
+  return <EvolveGroup r={data && !error ? data : null} />;
 }
 
-/** The words, which open the page "Prompts", and the button with its panel or the progress. */
-export function EvolveGroup({ r }: { r: Readiness }) {
-  const state = evolveState(r);
+/** The words, which open the page "Prompts", and the button or the progress. `r` is null while the
+ * state is not known: then only the status line is there, which still knows the state before. */
+export function EvolveGroup({ r }: { r: Readiness | null }) {
+  const state = r && evolveState(r);
+  const group = useRef<HTMLDivElement>(null);
+  const link = useRef<HTMLAnchorElement>(null);
+  const words = useId();
+  const said = useAnnouncement(state);
+  return (
+    <div className="evolve" ref={group}>
+      {state && (
+        <Link href="/prompts" ref={link}>
+          <span id={words}>{state.words}</span>
+          <span className="sr-only">, open Prompts</span>
+        </Link>
+      )}
+      {state?.kind === "running" && <span className="tag work">evolving</span>}
+      {state?.kind === "off" && (
+        <button type="button" aria-disabled="true" aria-describedby={words}>
+          Evolve
+        </button>
+      )}
+      {r && state?.kind === "ready" && (
+        <StartButton
+          r={r}
+          group={group}
+          onStarted={() => link.current?.focus()} // the button leaves
+        />
+      )}
+      <span className="sr-only" role="status">
+        {said}
+      </span>
+    </div>
+  );
+}
+
+/** The button that is on, with its panel. It is there only while a start is possible, so a panel
+ * that was open does not come back later. */
+function StartButton({
+  r,
+  group,
+  onStarted,
+}: {
+  r: Readiness;
+  /** A press outside of it closes the panel. */
+  group: RefObject<HTMLElement | null>;
+  onStarted: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [start] = useState(() => oneAtATime(startImprovement));
-  const group = useRef<HTMLDivElement>(null);
-  const link = useRef<HTMLAnchorElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  const said = useAnnouncement(state);
+  const panel = useId();
 
   /** A start that is sent keeps the panel, for the reason of a refusal. */
   function close() {
@@ -60,40 +102,24 @@ export function EvolveGroup({ r }: { r: Readiness }) {
     setError(refused);
     if (refused) return;
     setOpen(false);
-    link.current?.focus(); // the button leaves
+    onStarted();
     improvementChanged();
   }
 
   return (
-    <div className="evolve" ref={group}>
-      <Link href="/prompts" ref={link}>
-        <span id={`${id}words`}>{state.words}</span>
-        <span className="sr-only">, open Prompts</span>
-      </Link>
-      {state.kind === "running" && <span className="tag work">evolving</span>}
-      {state.kind === "off" && (
-        <button
-          type="button"
-          aria-disabled="true"
-          aria-describedby={`${id}words`}
-        >
-          Evolve
-        </button>
-      )}
-      {state.kind === "ready" && (
-        <button
-          type="button"
-          ref={button}
-          aria-expanded={open}
-          aria-controls={open ? `${id}panel` : undefined}
-          onClick={() => (open ? close() : setOpen(true))}
-        >
-          Evolve
-        </button>
-      )}
-      {open && state.kind === "ready" && (
+    <>
+      <button
+        type="button"
+        ref={button}
+        aria-expanded={open}
+        aria-controls={open ? panel : undefined}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        Evolve
+      </button>
+      {open && (
         <EvolvePanel
-          id={`${id}panel`}
+          id={panel}
           r={r}
           busy={busy}
           error={error}
@@ -101,18 +127,16 @@ export function EvolveGroup({ r }: { r: Readiness }) {
           onLeave={close}
         />
       )}
-      <span className="sr-only" role="status">
-        {said}
-      </span>
-    </div>
+    </>
   );
 }
 
-/** The text of the last change of the state. */
-function useAnnouncement(state: EvolveState): string {
+/** The text of the last change of the state. A state that is not known is no change. */
+function useAnnouncement(state: EvolveState | null): string {
   const [said, setSaid] = useState("");
   const before = useRef<EvolveState | null>(null);
   useEffect(() => {
+    if (!state) return;
     const text = announcement(before.current, state);
     before.current = state;
     if (text) setSaid(text);

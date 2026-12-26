@@ -145,7 +145,7 @@ report says "no gain shown", never "there is no gain".
 - **Real documents:** each document with a judged full review. A PRD and all documents below it go together, because a review reads
   the parents. Each such family is for learning or for the check, chosen once and kept, so no text moves from one to the other. The first real family is for the check, which has only one small PRD today.
 - **Control documents:** the test documents that we have. Import PRD (4 known defects) and Import FRD (6) are for learning,
-  Order Tracker PRD (5) for the check. They ship with Meridian, so the loop works before there are many real documents.
+  Order Tracker PRD (5) and the Shift Swap PRD and FRD (no known defects) for the check. They ship with Meridian, so the loop works before there are many real documents.
 
 An improvement uses at most four documents to learn and four for the check, the newest real ones first, and always the control documents.
 
@@ -192,7 +192,7 @@ The number of rounds is a setting. The other limits are fixed:
 |---|---|---|
 | Learn, 12 rounds | about 60 | about 60 min with two documents (two at a time) |
 | The best three again | 30 | about 10 min |
-| Final check | 20 for each document | about 20 min for the three control documents, and more for each real one |
+| Final check | 20 for each document | about 35 min for the five control documents, and more for each real one |
 
 So a first improvement takes about 1.5 hours beside the normal work. All of it is on the subscription.
 

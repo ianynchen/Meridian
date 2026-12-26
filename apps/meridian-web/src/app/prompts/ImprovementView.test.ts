@@ -86,12 +86,24 @@ describe("ImprovementView", () => {
         },
       },
     );
-    expect(html).toContain("the gain is small: 20% fewer bad findings.");
+    expect(html).toContain("the gain is small.");
     expect(html).toContain("It had 20% fewer.");
     expect(html).toContain("Order tracker");
-    expect(html).toMatch(/<del>.*all\..*<\/del>/);
-    expect(html).toMatch(/<ins>.*each part\..*<\/ins>/);
+    expect(html).toMatch(/<del>.*all<\/del>/);
+    expect(html).toMatch(/<ins>.*each part<\/ins>/);
     expect(html).toContain("No change: What is worth a finding.");
+  });
+  it("the total has a row of its own above it, which says what it counts", () => {
+    const html = view({ best_texts: better }, { best: 1, checked });
+    expect(html).toMatch(
+      /What the result counts <span>[^<]*known defects of all documents[^<]*<\/span><\/th><\/tr><tr><th scope="row">Total/,
+    );
+  });
+  it("a document with no known defects has no count of them", () => {
+    const none = { ...checked[0], case: "shift-swap-prd", defects: 0 };
+    const html = view({ best_texts: better }, { best: 1, checked: [none] });
+    expect(html).toContain("no known defects");
+    expect(html).not.toContain("of 0");
   });
   it("no better text: no comparison and no change", () => {
     const html = view(

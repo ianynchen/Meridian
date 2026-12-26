@@ -1,7 +1,5 @@
 import { partName } from "../../lib/improvement";
-import { unwrapped, wordDiff } from "../../lib/wordDiff";
-
-const MARK = { kept: "span", removed: "del", added: "ins" } as const;
+import { textDiff } from "../../lib/textDiff";
 
 /** The parts of the prompt that differ, each with its removed and its added words. */
 export function TextDifference({
@@ -25,18 +23,17 @@ export function TextDifference({
           <div key={file} className="text-part">
             <h4>{partName(file)}</h4>
             <p>
-              {wordDiff(
-                unwrapped(before[file]),
-                unwrapped(after[file] ?? ""),
-              ).map((part, n) => {
-                const Mark = MARK[part.kind];
+              {textDiff(before[file], after[file] ?? "").map((part, n) => {
+                const Mark = part.removed ? "del" : part.added ? "ins" : "span";
                 return (
                   // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text in order
                   <Mark key={n}>
-                    {part.kind !== "kept" && (
-                      <span className="sr-only">{part.kind}: </span>
+                    {Mark !== "span" && (
+                      <span className="sr-only">
+                        {part.removed ? "removed" : "added"}:{" "}
+                      </span>
                     )}
-                    {part.text}
+                    {part.value}
                   </Mark>
                 );
               })}

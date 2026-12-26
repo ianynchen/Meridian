@@ -3,6 +3,7 @@ import {
   comparisonOf,
   type Improvement,
 } from "../../lib/improvement";
+import { None } from "./None";
 
 const USE = {
   check: ["For the check", "not used to write the new text"],
@@ -20,6 +21,14 @@ const Pair = ({ of: [now, next] }: { of: [string, string] }) => (
   </>
 );
 
+const Group = ({ name, about }: { name: string; about: string }) => (
+  <tr className="wave">
+    <th scope="rowgroup" colSpan={5}>
+      {name} <span>{about}</span>
+    </th>
+  </tr>
+);
+
 const Row = ({ row }: { row: ComparedRow }) => (
   <tr>
     <th scope="row">{row.name}</th>
@@ -27,7 +36,13 @@ const Row = ({ row }: { row: ComparedRow }) => (
       <Pair of={row.bad} />
     </td>
     <td data-label="Known defects found">
-      <Pair of={row.defects} /> <span className="of">of {row.known}</span>
+      {row.known > 0 ? (
+        <>
+          <Pair of={row.defects} /> <span className="of">of {row.known}</span>
+        </>
+      ) : (
+        <None said="no known defects" />
+      )}
     </td>
     <td data-label="Findings">
       <Pair of={row.findings} />
@@ -66,24 +81,20 @@ export function ComparisonTable({
         </thead>
         {groups.map(({ use, rows }) => (
           <tbody key={use}>
-            <tr className="wave">
-              <th scope="rowgroup" colSpan={5}>
-                {USE[use][0]} <span>{USE[use][1]}</span>
-              </th>
-            </tr>
+            <Group name={USE[use][0]} about={USE[use][1]} />
             {rows.map((row) => (
               <Row key={row.name} row={row} />
             ))}
           </tbody>
         ))}
         <tbody className="total">
+          <Group
+            name="What the result counts"
+            about="the known defects of all documents, all else of the check documents"
+          />
           <Row row={total} />
         </tbody>
       </table>
-      <p className="note">
-        The total has the known defects of all documents. The other numbers in
-        it are of the check documents only.
-      </p>
     </>
   );
 }

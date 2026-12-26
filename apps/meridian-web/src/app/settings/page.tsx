@@ -20,12 +20,12 @@ import {
   SAVED,
   type SettingsOut,
   sourceLabel,
-  toRequest,
   typeInfo,
   verbInfo,
   verbOrder,
 } from "@/lib/settings";
 import { ImprovementFields } from "./ImprovementFields";
+import { saveSettings } from "./saveSettings";
 
 type Layer = SettingsOut["types"][string];
 type Switches = SettingsOut["agents"];
@@ -258,11 +258,7 @@ export default function SettingsPage() {
     setConflict(false);
     setSaved(false);
     try {
-      const {
-        data,
-        error: apiError,
-        response,
-      } = await createApi().PUT("/settings", { body: toRequest(s) });
+      const { data, error: apiError, response } = await saveSettings(s);
       if (data) {
         setS(data);
         setGen((g) => g + 1);

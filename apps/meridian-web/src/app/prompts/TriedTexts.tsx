@@ -1,11 +1,9 @@
 import { caseName, type Improvement } from "../../lib/improvement";
+import { None } from "./None";
 
 const Score = ({ value, none }: { value?: number | null; none: string }) =>
   value === undefined || value === null ? (
-    <>
-      <span aria-hidden="true">–</span>
-      <span className="sr-only">{none}</span>
-    </>
+    <None said={none} />
   ) : (
     value.toFixed(2)
   );
