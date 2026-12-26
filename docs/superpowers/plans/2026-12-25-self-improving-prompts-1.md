@@ -100,7 +100,7 @@ async def test_two_tasks_at_the_same_time_each_have_their_own_text():
   - `ReviewReplay(stores, engine_for: Callable[[AgentSessionStore], AgentEngine], declaration, settings)` with `run(case: ReviewCase, texts: Mapping[str, str]) -> AsyncContextManager[Replayed]`. The schema lives as long as the block.
 - Produces, in `scratch.py`: `ScratchSchemas(dsn: str)`, an implementation of `ScratchStores` with schemas `improve_<12 hex>`, and `drop_left() -> int`, which drops the schemas with exactly that name form.
 
-Control cases: `import-prd` (variant `prd-import`, P1 to P4, learn), `import-frd` (variant `frd`, D2 to D7, with its ratified PRD, learn), `order-tracker` (D1 to D5, check). Task 8 adds the Shift Swap ones.
+Control cases: `import-prd` (variant `prd-import`, P1 to P4, learn), `import-frd` (variant `frd`, D2 to D7, with its ratified PRD, learn), `order-tracker` (D1 to D5, check). Task 9 adds the Shift Swap ones.
 
 - [ ] **Step 1: Write the failing tests**, with a scripted engine as in `T/integration/test_review_runner.py`:
   - `test_a_replay_reviews_the_copy_with_the_texts_under_test`: the system prompt that the engine got holds the text under test; the run is a full review; the items are in the scratch store.
