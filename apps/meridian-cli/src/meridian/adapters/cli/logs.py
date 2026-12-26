@@ -31,6 +31,8 @@ def set_up_logs(env: Mapping[str, str]) -> None:
     handler.setFormatter(_JsonLine() if name == "json" else _TextLine(logging.BASIC_FORMAT))
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     logging.captureWarnings(True)
+    # three lines for each migration, and an improvement makes about 200 schemas; the store has a line
+    logging.getLogger("yoyo").setLevel(logging.WARNING)
     if name not in ("json", "text"):
         logger.warning("%s is not json or text; the format is text", _FORMAT)
 

@@ -1,6 +1,7 @@
 """`MeridianStore`: the `DocumentStore` port over psycopg (async) with yoyo migrations."""
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, closing
 from dataclasses import fields
@@ -94,6 +95,8 @@ from meridian.application.ports import (
 from meridian.application.request_cache import cached_read, forget_reads
 from meridian.application.systems.model import is_plan, merge_modules, scan_kind
 from meridian.domain.docmodel import type_name
+
+logger = logging.getLogger(__name__)
 
 type Conn = psycopg.AsyncConnection[DictRow]
 
@@ -319,7 +322,10 @@ class MeridianStore:
         with closing(backend.connection):  # yoyo leaves it open until the garbage collection
             migrations = read_migrations(str(MIGRATIONS_DIR))
             with backend.lock():
-                backend.apply_migrations(backend.to_apply(migrations))
+                missing = backend.to_apply(migrations)
+                backend.apply_migrations(missing)
+        if missing:
+            logger.info("Applied %d migration(s) to %s", len(missing), self.schema_name)
 
     async def aclose(self) -> None:
         await self._pool.close()
