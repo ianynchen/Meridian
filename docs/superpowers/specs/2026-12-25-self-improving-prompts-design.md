@@ -16,7 +16,8 @@ The deliverable is this loop, not a better prompt that a person writes. The revi
 5. "We might need to settle for less than ideal results." A smaller real gain is offered too, and it says so.
 6. No fixed agreement limit for the appraiser (the "21 of 25" of step 1 is dropped).
 7. Real use is the main source of documents.
-8. **The owner starts each improvement by hand**, to save cost. Meridian never starts one by itself.
+8. **The start is a setting in the Settings panel: manual or automatic**, and how many rounds. Manual is the default, to save cost.
+9. **Everything is in the portal.** There is no command.
 
 ## Approaches
 
@@ -32,7 +33,7 @@ other package is needed. So the model calls go through Tradewind, with the owner
 ## How it works
 
 ```
-owner starts ──► learn (GEPA) ──► final check ──► offer ──► owner approves ──► active version
+start ─────────► learn (GEPA) ──► final check ──► offer ──► owner approves ──► active version
                   │      ▲                                                        │
                   └──────┘ replay + score          next reviews use it ◄──────────┘
 ```
@@ -45,9 +46,23 @@ does not use those rules, so a loop could remove them and nobody would see it. T
 
 ### 1. Start
 
-The owner starts an improvement: in part 1 with a command, later with a button on the page "Prompts". The page shows how many judged
-findings and how many bad results the active version has, and about how many reviews an improvement needs, so the owner can decide if
-it is worth its cost. One improvement runs at a time, and none starts while an offer waits for the owner.
+The Settings panel gets a section "Prompt improvement":
+
+```
+Start          [ manual ▾ ]        manual | automatic
+Rounds         [ 12 ]              the most new texts that one improvement tries
+Start after    [ 10 ] reviews      only with automatic
+```
+
+- **Manual** (the default): the owner presses "Improve" on the page "Prompts".
+- **Automatic:** Meridian starts an improvement when that many new reviews were judged since the last one started. It does not start
+  when none of them has a bad result, or while an offer waits for the owner. The button works in this mode too.
+- **Rounds:** in one round the agent writes one new text, and Meridian tests it on the learning documents. The number applies to both modes.
+  Fewer rounds cost less and find less. GEPA has this limit (`MaxCandidateProposalsStopper`).
+
+The page shows how many judged findings and how many bad results the active version has, and about how many reviews an improvement
+needs, so the owner can decide if it is worth its cost. An improvement runs inside `meridian serve`, one at a time. The page shows its step,
+the texts tried and their scores while it runs, and has a "Stop" button.
 
 ### 2. Replay and score one review
 
@@ -138,7 +153,8 @@ The page "Review quality" already counts by prompt version, so real use shows if
 | `ReviewScore` | The counts and the score of one replay. |
 | `PromptLearner` | The GEPA adapter: replay, score, feedback, proposal. It is the only part that imports `gepa`. |
 | `FinalCheck` | The comparison and its result. |
-| `PromptImprover` | Runs and records an improvement. It uses the parts above and knows nothing of reviews. |
+| `PromptImprover` | The steps of one improvement. It uses the parts above and knows nothing of reviews. |
+| `Improvements` | Starts, stops and records improvements in `meridian serve`, one at a time. The API and the automatic start use it. |
 
 Another prompt joins with its own replay and score. An improvement has its own engine, as development has, so a change of the settings
 does not wait for it. Its telemetry is marked, so the Grafana numbers of real reviews stay correct.
@@ -146,11 +162,11 @@ does not wait for it. Its telemetry is marked, so the Grafana numbers of real re
 ## Cost
 
 One review with Sonnet 5.6 took about one minute, and its price at API rates was 0.29 USD in the real run. The judge comes on top.
-Proposed limits, both settings:
+The number of rounds is a setting. The other limits are fixed:
 
 | | Reviews | Time |
 |---|---|---|
-| Learn | about 60 | about 60 min with two documents (two at a time) |
+| Learn, 12 rounds | about 60 | about 60 min with two documents (two at a time) |
 | The best three again | 30 | about 10 min |
 | Final check | 20 for each document | about 20 min for the three control documents, and more for each real one |
 
@@ -160,7 +176,7 @@ So a first improvement takes about 1.5 hours beside the normal work. All of it i
 
 - A replay that fails for a reason outside the prompt (no connection, a usage limit) is repeated one time; then the improvement ends as
   "failed" with the reason, and no version changes. GEPA itself hides such errors, so our adapter keeps the first one and stops it.
-- A stop of Meridian ends the improvement as "stopped". The owner can start a new one.
+- A stop of Meridian, or the button "Stop", ends the improvement as "stopped". What it tried stays on the page. The owner can start a new one.
 - A scratch schema that a crash left behind is dropped at the next start. Its name has a fixed prefix.
 
 ## When Meridian itself is updated
@@ -171,7 +187,7 @@ starts from the file and tries the stored text as its first proposal.
 
 ## Not in this work
 
-- An automatic start, and approval by Meridian alone. The owner starts each improvement and approves each version.
+- Approval by Meridian alone. The owner approves each version, also after an automatic start.
 - Other prompts than the review's. Each needs its own replay and score.
 - The review criteria in the declaration, and the prompts of the appraiser. A loop that changes its own judge can cheat.
 - Code reviews.
@@ -192,10 +208,12 @@ starts from the file and tries the stored text as its first proposal.
 
 The risk is in the learning, so it comes first. Each is one ticket and one PR.
 
-1. The file of the part that may change, replay, score, the learner with GEPA and the final check. Then one real improvement of the review
-   prompt, started by hand, on control documents only: to those of "5. The documents" come a PRD and an FRD that Meridian writes from
-   another brief (Shift Swap), for the check. **Stop here and look:** does it find a better prompt?
-2. Real documents, the versions in the database, approve, refuse and go back, and the page with the start button.
+1. (MERIDIAN-259) The file of the part that may change, replay, score, the learner with GEPA and the final check; the page "Prompts" with
+   "Improve", "Stop", the progress and the result; the setting for the rounds. Then one real improvement of the review prompt, started on the page,
+   on control documents only: to those of "5. The documents" come a PRD and an FRD that Meridian writes from another brief (Shift Swap),
+   for the check. **Stop here and look:** does it find a better prompt?
+2. (MERIDIAN-260) Real documents, the versions in the database, approve, refuse and go back, and the setting manual / automatic. The automatic start
+   waits for this part, because before it nobody can approve what an improvement finds, so it would only cost.
 
 ## Tests
 
