@@ -17,8 +17,18 @@ from meridian.application.assistants.prompts import (
 )
 
 
-def test_the_text_of_the_review_prompt_did_not_change() -> None:
-    assert hashlib.sha256(review_system().encode()).hexdigest()[:12] == "bdcc564c6564"
+def test_a_change_of_the_review_prompt_has_a_new_version() -> None:
+    files = active()
+    versions = {(name := f.removesuffix(".md")): files[name][0] for f in review_files()}
+    # The rule: a change of any of the four files raises `review-system.md` too.
+    assert (digest(review_system()), versions) == (
+        "bdcc564c6564",
+        {"review-system": 11, "review-find": 1, "review-worth": 1, "review-write": 1},
+    ), (
+        "The review prompt changed. Raise `version` in the file that you changed and also in"
+        " `review-system.md`, there above each number used before (its own and those of approved"
+        " texts): its number names the whole prompt. Then put the new hash and versions here."
+    )
 
 
 async def test_two_tasks_at_the_same_time_each_have_their_own_text() -> None:

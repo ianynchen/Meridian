@@ -26,7 +26,11 @@ so the record starts now.
    - `version`: a whole number that people give to a version that is kept. Start: 1.
    - `updated`: the date of the last change to the text. Start: the date of the file's last
      commit.
-   - These are labels for people. Nothing depends on them, so a forgotten bump does no harm.
+   - `description` and `updated` are labels for people. The `version` of `review-system.md` names the whole
+     review prompt in the metrics, on "Review quality" and on "Prompts". So a change of any of its four files
+     (`review-system.md`, `review-find.md`, `review-worth.md`, `review-write.md`) also raises the version of
+     `review-system.md`, above each number used before. A test pins the text and the versions. For the other
+     prompts a forgotten bump does no harm: the hash says which text was used.
    - `hash`: the sha256 of the body (the text after the frontmatter, with no newline at
      the end), first 12 hex characters. The loader reads it and does not calculate it. A
      test of the gate calculates it again and compares it to the body. When you edit the

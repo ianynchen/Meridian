@@ -2958,9 +2958,12 @@ error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
   error there shows as 0. Copy the query of a panel, which counts from the start of the counter.
 - The panels with "Runs" have the runs on your documents and the coding runs only. An improvement and its
   replays are in the row "Improvements of the prompts".
-- "Evolution score" has one line for each step and text. Each document counts the same, and a point covers 10
-  minutes or more. Compare only lines of the same step (`final: current` with `final: new`): the final check
-  has more documents than the learning.
+- "Evolution score" has one line for each step and text, and a point covers 10 minutes or more. In the lines
+  of the replays each control document counts the same. Compare only lines of the same step (`final: current`
+  with `final: new`): the final check has more documents than the learning.
+- The `real` lines of "Evolution score" are the reviews of your documents: one line for each version of the
+  review prompt, for example `real: v12`. Each document type counts the same. A real review that failed has no
+  score. Compare these lines only with each other.
 - "Prompts in use" shows the end of the time range. For some minutes after a new start with changed prompts,
   it can show the old and the new version. When `serve` does not run, it is empty.
 - A 95% time is an estimate inside a bucket of the histogram.
