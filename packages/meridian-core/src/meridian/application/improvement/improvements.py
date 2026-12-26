@@ -58,12 +58,14 @@ class ImprovementSettings:
 @dataclass(frozen=True)
 class Readiness:
     """Whether an improvement can start. `reviews`: those judged since the last one that ended, of
-    the `needed` ones; `bad`: their bad results. `running`: where the running one is."""
+    the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the next one tries.
+    `running`: where the running one is."""
 
     ready: bool
     reviews: int
     needed: int
     bad: int
+    rounds: int
     running: RunningStep | None
 
 
@@ -94,12 +96,13 @@ class Improvements:
     async def readiness(self) -> Readiness:
         """Cheap: each page asks for it."""
         await self._write_ends()
-        needed = self._settings().after
+        settings = self._settings()
+        needed = settings.after
         reviews, answers = await self._store.new_reviews()
         bad = sum(count for answer, count in answers if is_bad(answer))
         running = await self._store.running()
         ready = running is None and reviews >= needed and bad > 0
-        return Readiness(ready, reviews, needed, bad, running)
+        return Readiness(ready, reviews, needed, bad, settings.rounds, running)
 
     async def start(self, by: Actor) -> UUID:
         """Start one, and give its id. Raises `ImprovementRuns` and `NotReady`."""
@@ -110,7 +113,7 @@ class Improvements:
             raise NotReady(f"{now.reviews} of {now.needed} new reviews are judged")
         if not now.ready:
             raise NotReady("The new reviews have no bad result")
-        rounds, texts = self._settings().rounds, part_texts(REVIEW_PARTS)
+        rounds, texts = now.rounds, part_texts(REVIEW_PARTS)
         row = Improvement(
             id=uuid4(), prompt=_PROMPT, state="running", rounds=rounds, started_by=by.as_str(),
             started_at=datetime.now(UTC), ended_at=None, start_texts=texts, best_texts=None,

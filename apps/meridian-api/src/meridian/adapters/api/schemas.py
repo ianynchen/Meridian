@@ -1563,3 +1563,129 @@ class CorrectionIn(BaseModel):
     document: str | None = None
     form: str | None = None
     missed: str | None = None
+
+
+# -- the improvements of a prompt (MERIDIAN-259) ------------------------------
+
+ImprovementStep = Literal["learn", "repeat", "check"]
+
+
+class RunningStepOut(BaseModel):
+    """Where the running improvement is. `round` of `rounds` is for the step `learn`; it is 0 while
+    the current text gets its first reviews."""
+
+    model_config = ConfigDict(from_attributes=True)
+    step: ImprovementStep
+    round: int
+    rounds: int
+
+
+class ReadinessOut(BaseModel):
+    """`ready`: an improvement can start. `reviews`: those judged since the last improvement that
+    ended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the
+    next one tries. `running` is null while none runs."""
+
+    model_config = ConfigDict(from_attributes=True)
+    ready: bool
+    reviews: int
+    needed: int
+    bad: int
+    rounds: int
+    running: RunningStepOut | None
+
+
+class TriedTextOut(BaseModel):
+    """One text that was tried. `why`: the reason of the agent, empty for the text at the start.
+    `scores`: one review of each document to learn, by its name. `repeated`: the average score of
+    the repeats; null: it was not repeated."""
+
+    model_config = ConfigDict(from_attributes=True)
+    why: str
+    scores: dict[str, float]
+    repeated: float | None
+
+
+class ReviewCountsOut(BaseModel):
+    """The reviews of one document with one text: how many `runs`, how many of them the checks
+    `refused`, and the average of one run for all else."""
+
+    model_config = ConfigDict(from_attributes=True)
+    runs: int
+    findings: float
+    useful: float
+    bad: float
+    not_asked: float
+    defects_found: float
+    refused: int
+    score: float
+
+
+class CheckedCaseOut(BaseModel):
+    """The final check of one document. `defects`: how many known defects it has. `old` is the
+    text at the start, `new` the best one."""
+
+    model_config = ConfigDict(from_attributes=True)
+    case: str
+    use: Literal["learn", "check"]
+    defects: int
+    old: ReviewCountsOut
+    new: ReviewCountsOut
+
+
+class VerdictOut(BaseModel):
+    """`reasons`: why it is not clearly better. `fewer_bad`: the share of the bad findings that the
+    new text does not have."""
+
+    model_config = ConfigDict(from_attributes=True)
+    outcome: Literal["clearly-better", "smaller-gain", "no-gain-shown"]
+    reasons: list[str]
+    fewer_bad: float
+    p_value: float
+
+
+class ImprovementReportOut(BaseModel):
+    """What an improvement did so far. `reviews`: how many got a score. `tried`: the text at the
+    start first. `best`: the index in `tried` of the best one, 0 when no new text is better; null:
+    not known yet."""
+
+    model_config = ConfigDict(from_attributes=True)
+    step: ImprovementStep
+    round: int
+    rounds: int
+    reviews: int
+    cost_usd: float | None
+    tried: list[TriedTextOut]
+    best: int | None
+    checked: list[CheckedCaseOut]
+    verdict: VerdictOut | None
+
+
+class ImprovementOut(BaseModel):
+    """One improvement. `start_texts` and `best_texts` are `{file: text}`; `best_texts` is null
+    before the best text is known. `error`: why it failed, or why it stopped by itself."""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    state: Literal["running", "ended", "failed", "stopped"]
+    rounds: int
+    started_by: str
+    started_at: datetime
+    ended_at: datetime | None
+    start_texts: dict[str, str]
+    best_texts: dict[str, str] | None
+    report: ImprovementReportOut
+    outcome: str | None
+    error: str | None
+
+
+class ImprovementStartedOut(BaseModel):
+    id: UUID
+
+
+class PromptOut(BaseModel):
+    """`version` is that of the prompt in use; `readiness` has the counts of its new reviews and
+    the settings. The newest improvement is first."""
+
+    version: int
+    readiness: ReadinessOut
+    improvements: list[ImprovementOut]

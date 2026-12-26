@@ -218,6 +218,19 @@ async def test_a_save_keeps_every_comment_and_the_layout(path: Path) -> None:
     assert [c.web_lookups for c in applied] == [True]
 
 
+async def test_a_save_writes_the_settings_of_an_improvement(path: Path) -> None:
+    applied = Applied()
+    e = await edits(path)
+    assert (e.agents.improve_after, e.agents.improve_rounds) == (10, 12)
+    e.agents.improve_after = 5
+    out = await SettingsFile(path, applied).save(e)
+    assert (out.agents.improve_after, out.agents.improve_rounds) == (5, 12)
+    assert [c.improve_after for c in applied] == [5]
+    text = path.read_text(encoding="utf-8")
+    assert "improve_after = 5" in text
+    assert "improve_rounds" not in text  # a default that nobody changed stays out of the file
+
+
 async def test_a_limit_takes_three_states(path: Path) -> None:
     async def save_tool_calls(value: int | str | None) -> str:
         e = await edits(path)
@@ -247,6 +260,14 @@ async def test_a_string_verb_with_a_limit_becomes_a_table(path: Path) -> None:
 
 def _skip_assist(e: SettingsIn, _: Path) -> None:
     e.agents = e.agents.model_copy(update={"research_skip": "assist"})  # bypasses the model
+
+
+def _too_many_rounds(e: SettingsIn, _: Path) -> None:
+    e.agents.improve_rounds = 51
+
+
+def _start_after_zero(e: SettingsIn, _: Path) -> None:
+    e.agents.improve_after = 0
 
 
 def _negative_limit(e: SettingsIn, _: Path) -> None:
@@ -279,6 +300,8 @@ def _scratch_under_a_file(e: SettingsIn, tmp_path: Path) -> None:
     ("edit", "message"),
     [
         (_skip_assist, "research_skip"),
+        (_too_many_rounds, "improve_rounds"),
+        (_start_after_zero, "improve_after"),
         (_negative_limit, "positive integer"),
         (_verb_names_nope, "unknown profile"),
         (_remove_opus, "unknown profile"),

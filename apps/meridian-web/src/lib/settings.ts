@@ -21,6 +21,13 @@ export function parseLimit(text: string): Limit | "invalid" {
   return /^-?\d+$/.test(t) ? Number(t) : "invalid";
 }
 
+/** What the owner typed in a field for a whole number from 1 to `most`. */
+export function parseCount(text: string, most: number): number | "invalid" {
+  const t = text.trim();
+  const n = Number(t);
+  return /^\d+$/.test(t) && n >= 1 && n <= most ? n : "invalid";
+}
+
 /** The label of each limit key, in the order the page shows them. */
 export const LIMIT_LABELS: Record<keyof Limits, string> = {
   time_cap_seconds: "Time cap (min)",

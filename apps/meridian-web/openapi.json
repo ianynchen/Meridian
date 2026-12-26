@@ -411,6 +411,42 @@
         "title": "CheckOut",
         "type": "object"
       },
+      "CheckedCaseOut": {
+        "description": "The final check of one document. `defects`: how many known defects it has. `old` is the\ntext at the start, `new` the best one.",
+        "properties": {
+          "case": {
+            "title": "Case",
+            "type": "string"
+          },
+          "defects": {
+            "title": "Defects",
+            "type": "integer"
+          },
+          "new": {
+            "$ref": "#/components/schemas/ReviewCountsOut"
+          },
+          "old": {
+            "$ref": "#/components/schemas/ReviewCountsOut"
+          },
+          "use": {
+            "enum": [
+              "learn",
+              "check"
+            ],
+            "title": "Use",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case",
+          "use",
+          "defects",
+          "old",
+          "new"
+        ],
+        "title": "CheckedCaseOut",
+        "type": "object"
+      },
       "ChildOut": {
         "properties": {
           "id": {
@@ -2549,6 +2585,211 @@
         "title": "HistoryOut",
         "type": "object"
       },
+      "ImprovementOut": {
+        "description": "One improvement. `start_texts` and `best_texts` are `{file: text}`; `best_texts` is null\nbefore the best text is known. `error`: why it failed, or why it stopped by itself.",
+        "properties": {
+          "best_texts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Texts"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "report": {
+            "$ref": "#/components/schemas/ImprovementReportOut"
+          },
+          "rounds": {
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "start_texts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Start Texts",
+            "type": "object"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "started_by": {
+            "title": "Started By",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "ended",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "rounds",
+          "started_by",
+          "started_at",
+          "ended_at",
+          "start_texts",
+          "best_texts",
+          "report",
+          "outcome",
+          "error"
+        ],
+        "title": "ImprovementOut",
+        "type": "object"
+      },
+      "ImprovementReportOut": {
+        "description": "What an improvement did so far. `reviews`: how many got a score. `tried`: the text at the\nstart first. `best`: the index in `tried` of the best one, 0 when no new text is better; null:\nnot known yet.",
+        "properties": {
+          "best": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best"
+          },
+          "checked": {
+            "items": {
+              "$ref": "#/components/schemas/CheckedCaseOut"
+            },
+            "title": "Checked",
+            "type": "array"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "reviews": {
+            "title": "Reviews",
+            "type": "integer"
+          },
+          "round": {
+            "title": "Round",
+            "type": "integer"
+          },
+          "rounds": {
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "step": {
+            "enum": [
+              "learn",
+              "repeat",
+              "check"
+            ],
+            "title": "Step",
+            "type": "string"
+          },
+          "tried": {
+            "items": {
+              "$ref": "#/components/schemas/TriedTextOut"
+            },
+            "title": "Tried",
+            "type": "array"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerdictOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "step",
+          "round",
+          "rounds",
+          "reviews",
+          "cost_usd",
+          "tried",
+          "best",
+          "checked",
+          "verdict"
+        ],
+        "title": "ImprovementReportOut",
+        "type": "object"
+      },
+      "ImprovementStartedOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ImprovementStartedOut",
+        "type": "object"
+      },
       "InEffect": {
         "properties": {
           "source": {
@@ -4204,6 +4445,32 @@
         "title": "PromotionIn",
         "type": "object"
       },
+      "PromptOut": {
+        "description": "`version` is that of the prompt in use; `readiness` has the counts of its new reviews and\nthe settings. The newest improvement is first.",
+        "properties": {
+          "improvements": {
+            "items": {
+              "$ref": "#/components/schemas/ImprovementOut"
+            },
+            "title": "Improvements",
+            "type": "array"
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/ReadinessOut"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "readiness",
+          "improvements"
+        ],
+        "title": "PromptOut",
+        "type": "object"
+      },
       "ProofFileOut": {
         "properties": {
           "path": {
@@ -4991,6 +5258,51 @@
           "revision_seq"
         ],
         "title": "RatifyIn",
+        "type": "object"
+      },
+      "ReadinessOut": {
+        "description": "`ready`: an improvement can start. `reviews`: those judged since the last improvement that\nended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the\nnext one tries. `running` is null while none runs.",
+        "properties": {
+          "bad": {
+            "title": "Bad",
+            "type": "integer"
+          },
+          "needed": {
+            "title": "Needed",
+            "type": "integer"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reviews": {
+            "title": "Reviews",
+            "type": "integer"
+          },
+          "rounds": {
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunningStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ready",
+          "reviews",
+          "needed",
+          "bad",
+          "rounds",
+          "running"
+        ],
+        "title": "ReadinessOut",
         "type": "object"
       },
       "ReadyOut": {
@@ -5846,6 +6158,55 @@
         "title": "ResearchVerdictOut",
         "type": "object"
       },
+      "ReviewCountsOut": {
+        "description": "The reviews of one document with one text: how many `runs`, how many of them the checks\n`refused`, and the average of one run for all else.",
+        "properties": {
+          "bad": {
+            "title": "Bad",
+            "type": "number"
+          },
+          "defects_found": {
+            "title": "Defects Found",
+            "type": "number"
+          },
+          "findings": {
+            "title": "Findings",
+            "type": "number"
+          },
+          "not_asked": {
+            "title": "Not Asked",
+            "type": "number"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "useful": {
+            "title": "Useful",
+            "type": "number"
+          }
+        },
+        "required": [
+          "runs",
+          "findings",
+          "useful",
+          "bad",
+          "not_asked",
+          "defects_found",
+          "refused",
+          "score"
+        ],
+        "title": "ReviewCountsOut",
+        "type": "object"
+      },
       "ReviewIn": {
         "properties": {
           "full": {
@@ -6141,6 +6502,35 @@
           "ended_at"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "RunningStepOut": {
+        "description": "Where the running improvement is. `round` of `rounds` is for the step `learn`; it is 0 while\nthe current text gets its first reviews.",
+        "properties": {
+          "round": {
+            "title": "Round",
+            "type": "integer"
+          },
+          "rounds": {
+            "title": "Rounds",
+            "type": "integer"
+          },
+          "step": {
+            "enum": [
+              "learn",
+              "repeat",
+              "check"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "round",
+          "rounds"
+        ],
+        "title": "RunningStepOut",
         "type": "object"
       },
       "SaysOut": {
@@ -6818,6 +7208,14 @@
             "title": "Explain Pass",
             "type": "boolean"
           },
+          "improve_after": {
+            "title": "Improve After",
+            "type": "integer"
+          },
+          "improve_rounds": {
+            "title": "Improve Rounds",
+            "type": "integer"
+          },
           "owner_brief_pass": {
             "title": "Owner Brief Pass",
             "type": "boolean"
@@ -6849,7 +7247,9 @@
           "completeness_pass",
           "owner_brief_pass",
           "appraisal",
-          "delete_transcripts"
+          "delete_transcripts",
+          "improve_after",
+          "improve_rounds"
         ],
         "title": "SwitchesBody",
         "type": "object"
@@ -7336,6 +7736,40 @@
         "title": "TierIn",
         "type": "object"
       },
+      "TriedTextOut": {
+        "description": "One text that was tried. `why`: the reason of the agent, empty for the text at the start.\n`scores`: one review of each document to learn, by its name. `repeated`: the average score of\nthe repeats; null: it was not repeated.",
+        "properties": {
+          "repeated": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeated"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Scores",
+            "type": "object"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "why",
+          "scores",
+          "repeated"
+        ],
+        "title": "TriedTextOut",
+        "type": "object"
+      },
       "UnpinnedOut": {
         "properties": {
           "pass": {
@@ -7480,6 +7914,43 @@
           "limits"
         ],
         "title": "VerbInEffect",
+        "type": "object"
+      },
+      "VerdictOut": {
+        "description": "`reasons`: why it is not clearly better. `fewer_bad`: the share of the bad findings that the\nnew text does not have.",
+        "properties": {
+          "fewer_bad": {
+            "title": "Fewer Bad",
+            "type": "number"
+          },
+          "outcome": {
+            "enum": [
+              "clearly-better",
+              "smaller-gain",
+              "no-gain-shown"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "p_value": {
+            "title": "P Value",
+            "type": "number"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "outcome",
+          "reasons",
+          "fewer_bad",
+          "p_value"
+        ],
+        "title": "VerdictOut",
         "type": "object"
       },
       "WaitOut": {
@@ -14941,6 +15412,225 @@
         "summary": "Retire a module",
         "tags": [
           "systems"
+        ]
+      }
+    },
+    "/prompts/review": {
+      "get": {
+        "operationId": "prompt_prompts_review_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "The review prompt and its improvements",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/prompts/review/improvements": {
+      "post": {
+        "operationId": "start_prompts_review_improvements_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImprovementStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start an improvement",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/prompts/review/improvements/{improvement_id}/stop": {
+      "post": {
+        "operationId": "stop_prompts_review_improvements__improvement_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "improvement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Improvement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Stop an improvement",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/prompts/review/readiness": {
+      "get": {
+        "operationId": "readiness_prompts_review_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Whether an improvement can start",
+        "tags": [
+          "prompts"
         ]
       }
     },

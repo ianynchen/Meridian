@@ -1394,6 +1394,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/prompts/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The review prompt and its improvements */
+        get: operations["prompt_prompts_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/prompts/review/improvements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an improvement */
+        post: operations["start_prompts_review_improvements_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/prompts/review/improvements/{improvement_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop an improvement */
+        post: operations["stop_prompts_review_improvements__improvement_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/prompts/review/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether an improvement can start */
+        get: operations["readiness_prompts_review_readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repos": {
         parameters: {
             query?: never;
@@ -1854,6 +1922,24 @@ export interface components {
              */
             state: "confirmed" | "to confirm" | "not set" | "proposing";
             tag: components["schemas"]["TagOut"];
+        };
+        /**
+         * CheckedCaseOut
+         * @description The final check of one document. `defects`: how many known defects it has. `old` is the
+         *     text at the start, `new` the best one.
+         */
+        CheckedCaseOut: {
+            /** Case */
+            case: string;
+            /** Defects */
+            defects: number;
+            new: components["schemas"]["ReviewCountsOut"];
+            old: components["schemas"]["ReviewCountsOut"];
+            /**
+             * Use
+             * @enum {string}
+             */
+            use: "learn" | "check";
         };
         /** ChildOut */
         ChildOut: {
@@ -2580,6 +2666,83 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * ImprovementOut
+         * @description One improvement. `start_texts` and `best_texts` are `{file: text}`; `best_texts` is null
+         *     before the best text is known. `error`: why it failed, or why it stopped by itself.
+         */
+        ImprovementOut: {
+            /** Best Texts */
+            best_texts: {
+                [key: string]: string;
+            } | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Outcome */
+            outcome: string | null;
+            report: components["schemas"]["ImprovementReportOut"];
+            /** Rounds */
+            rounds: number;
+            /** Start Texts */
+            start_texts: {
+                [key: string]: string;
+            };
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Started By */
+            started_by: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "ended" | "failed" | "stopped";
+        };
+        /**
+         * ImprovementReportOut
+         * @description What an improvement did so far. `reviews`: how many got a score. `tried`: the text at the
+         *     start first. `best`: the index in `tried` of the best one, 0 when no new text is better; null:
+         *     not known yet.
+         */
+        ImprovementReportOut: {
+            /** Best */
+            best: number | null;
+            /** Checked */
+            checked: components["schemas"]["CheckedCaseOut"][];
+            /** Cost Usd */
+            cost_usd: number | null;
+            /** Reviews */
+            reviews: number;
+            /** Round */
+            round: number;
+            /** Rounds */
+            rounds: number;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "learn" | "repeat" | "check";
+            /** Tried */
+            tried: components["schemas"]["TriedTextOut"][];
+            verdict: components["schemas"]["VerdictOut"] | null;
+        };
+        /** ImprovementStartedOut */
+        ImprovementStartedOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** InEffect */
         InEffect: {
             /** Source */
@@ -3143,6 +3306,18 @@ export interface components {
             /** Target */
             target?: string | null;
         };
+        /**
+         * PromptOut
+         * @description `version` is that of the prompt in use; `readiness` has the counts of its new reviews and
+         *     the settings. The newest improvement is first.
+         */
+        PromptOut: {
+            /** Improvements */
+            improvements: components["schemas"]["ImprovementOut"][];
+            readiness: components["schemas"]["ReadinessOut"];
+            /** Version */
+            version: number;
+        };
         /** ProofFileOut */
         ProofFileOut: {
             /** Path */
@@ -3425,6 +3600,25 @@ export interface components {
             revision_seq: number;
         };
         /**
+         * ReadinessOut
+         * @description `ready`: an improvement can start. `reviews`: those judged since the last improvement that
+         *     ended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the
+         *     next one tries. `running` is null while none runs.
+         */
+        ReadinessOut: {
+            /** Bad */
+            bad: number;
+            /** Needed */
+            needed: number;
+            /** Ready */
+            ready: boolean;
+            /** Reviews */
+            reviews: number;
+            /** Rounds */
+            rounds: number;
+            running: components["schemas"]["RunningStepOut"] | null;
+        };
+        /**
          * ReadyOut
          * @description The review of all plans' start rule (`DraftRunner.system_review_refusal`); the counts are
          *     what a run would read now.
@@ -3687,6 +3881,29 @@ export interface components {
             /** Verdict */
             verdict: string;
         };
+        /**
+         * ReviewCountsOut
+         * @description The reviews of one document with one text: how many `runs`, how many of them the checks
+         *     `refused`, and the average of one run for all else.
+         */
+        ReviewCountsOut: {
+            /** Bad */
+            bad: number;
+            /** Defects Found */
+            defects_found: number;
+            /** Findings */
+            findings: number;
+            /** Not Asked */
+            not_asked: number;
+            /** Refused */
+            refused: number;
+            /** Runs */
+            runs: number;
+            /** Score */
+            score: number;
+            /** Useful */
+            useful: number;
+        };
         /** ReviewIn */
         ReviewIn: {
             /**
@@ -3816,6 +4033,22 @@ export interface components {
             state: string;
             /** Verb */
             verb: string;
+        };
+        /**
+         * RunningStepOut
+         * @description Where the running improvement is. `round` of `rounds` is for the step `learn`; it is 0 while
+         *     the current text gets its first reviews.
+         */
+        RunningStepOut: {
+            /** Round */
+            round: number;
+            /** Rounds */
+            rounds: number;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "learn" | "repeat" | "check";
         };
         /** SaysOut */
         SaysOut: {
@@ -4064,6 +4297,10 @@ export interface components {
             delete_transcripts: boolean;
             /** Explain Pass */
             explain_pass: boolean;
+            /** Improve After */
+            improve_after: number;
+            /** Improve Rounds */
+            improve_rounds: number;
             /** Owner Brief Pass */
             owner_brief_pass: boolean;
             /** Rating Pass */
@@ -4257,6 +4494,22 @@ export interface components {
             /** Work Order */
             work_order: string;
         };
+        /**
+         * TriedTextOut
+         * @description One text that was tried. `why`: the reason of the agent, empty for the text at the start.
+         *     `scores`: one review of each document to learn, by its name. `repeated`: the average score of
+         *     the repeats; null: it was not repeated.
+         */
+        TriedTextOut: {
+            /** Repeated */
+            repeated: number | null;
+            /** Scores */
+            scores: {
+                [key: string]: number;
+            };
+            /** Why */
+            why: string;
+        };
         /** UnpinnedOut */
         UnpinnedOut: {
             pass: components["schemas"]["PassStateOut"];
@@ -4307,6 +4560,24 @@ export interface components {
                 [key: string]: components["schemas"]["InEffect"];
             };
             profile: components["schemas"]["InEffect"];
+        };
+        /**
+         * VerdictOut
+         * @description `reasons`: why it is not clearly better. `fewer_bad`: the share of the bad findings that the
+         *     new text does not have.
+         */
+        VerdictOut: {
+            /** Fewer Bad */
+            fewer_bad: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "clearly-better" | "smaller-gain" | "no-gain-shown";
+            /** P Value */
+            p_value: number;
+            /** Reasons */
+            reasons: string[];
         };
         /** WaitOut */
         WaitOut: {
@@ -9792,6 +10063,203 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    prompt_prompts_review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    start_prompts_review_improvements_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImprovementStartedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    stop_prompts_review_improvements__improvement_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                improvement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    readiness_prompts_review_readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
                 };
             };
             /** @description Service Unavailable */

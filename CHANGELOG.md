@@ -49,6 +49,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The button "Evolve" at the top of each page starts an improvement of the review prompt, and the page
+  "Prompts" shows it: the step, the texts tried, the comparison with the current text, and the changed
+  words (MERIDIAN-259). A better text cannot be used yet. New settings, also on the Settings page:
+  `[agents] improve_after` (10) and `improve_rounds` (12). New routes: `GET /prompts/review`,
+  `GET /prompts/review/readiness`, `POST /prompts/review/improvements` and `POST …/{id}/stop`.
 - An improvement of the review prompt runs in `meridian serve` and is recorded (MERIDIAN-259). Migration
   0056: the table `improvements`. It has traces, metrics and log lines as a run has, and its own row on
   the Grafana dashboard; the panels of the runs do not count it. The dashboard also shows the

@@ -229,6 +229,15 @@ logs".
 and tool spans. With no address no SDK is loaded by our code, and each span call does nothing.
 With the address set, the system spans (requests, queries, outgoing calls, loaded documents, portal) go to the OTLP address and never to LangFuse (RUNBOOK, "What each address gets").
 
+### The improvement of a prompt
+
+`meridian.application.improvement` writes and tests better texts of the review prompt
+(MERIDIAN-259). `Improvements` starts, stops and records; `PromptImprover` has the order of the
+steps; each step is a part of its own. `serve` connects them and gives the settings by a function
+that is read at each use, so a save needs no restart. `adapters/api/prompts.py` only translates to
+HTTP. In the portal, `Evolve.tsx` in the shell bar and the page `/prompts` read the same routes. The
+parts and the rules: `docs/components/prompt-improvement.md`.
+
 ### The parts of `authoring`
 
 `meridian.application.authoring` has these parts that work on documents (MERIDIAN-197,

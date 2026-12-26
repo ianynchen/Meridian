@@ -709,6 +709,46 @@ out `-n`.
 - A stop of Meridian does not wait for an appraisal: it cancels it. The next review of the
   document or, for a ratified document, the next start of Meridian takes the items again.
 
+### Improvement of the review prompt
+
+The button "Evolve" at the top right of each page starts it (MERIDIAN-259). How it works:
+`docs/components/prompt-improvement.md`.
+
+| Key in `[agents]` | Default | Meaning |
+| --- | --- | --- |
+| `improve_after` | 10 | The judged reviews that a start needs, 1 to 1000 |
+| `improve_rounds` | 12 | The most new texts that one improvement tries, 1 to 50 |
+
+Both are also on the Settings page, "Prompt improvement". A saved value is for the next improvement,
+not for the one that runs. `[agents.verbs] improve = "<profile>"` names the profile that writes the
+texts, and `match-defects` and `appraise` those that judge the reviews. The reviews use the profile of
+`review`.
+
+**What you do.**
+
+1. Wait until the words next to the button say "12 new reviews" and not "4 of 10 reviews". The
+   appraisal must be on: without it, no review is judged and the count stays the same.
+2. Press "Evolve", read the panel, and press "Start". Expect about 5 minutes for each round and 30
+   minutes for the rest. It uses the same accounts as your reviews, about 100 to 150 reviews in all,
+   so start it when you do not need the usage limit for other work.
+3. Work as usual. The words show the step. Press them for the page "Prompts".
+4. Read the result there. A better text cannot be used yet.
+
+**Stop it** with "Stop" on the page "Prompts". A stop of `meridian serve` stops it too. The prompt
+does not change, the reviews count again, and a new start begins again from the first round.
+
+**When it failed**, the page "Prompts" shows the reason, and the log has "The improvement failed
+after N reviews". Remove the cause, then press "Evolve" again.
+
+| Reason | What to do |
+| --- | --- |
+| A usage limit or a sign-in of the agent | Wait for the reset, or sign in again. Fewer rounds use less |
+| A time limit of a session | Start again. If it repeats, increase `time_cap_seconds` of that verb |
+| A database error | Look if PostgreSQL runs |
+
+"The end of the improvement is not recorded yet" in the log: the database did not answer at the end.
+Meridian writes the end at the next read of the state, or sets the row to `stopped` at its next start.
+
 ### Web lookups
 
 - `[agents] web_lookups = true` is the default (DEC-0024). A `meridian.toml` copied from

@@ -452,7 +452,11 @@ def _improvements(
         nonlocal current
         current = new
 
-    improvements = Improvements(ImprovementTable(store), make_improver, ImprovementSettings)
+    improvements = Improvements(
+        ImprovementTable(store),
+        make_improver,
+        lambda: ImprovementSettings(current.improve_after, current.improve_rounds),
+    )
     stack.push_async_callback(improvements.aclose)  # LIFO: before the store closes
     return improvements, use
 

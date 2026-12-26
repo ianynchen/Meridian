@@ -17,6 +17,7 @@ const ROUTES = [
   "/projects/[id]/plans",
   "/projects/[id]/plans/work/[workOrder]",
   "/projects/new",
+  "/prompts",
   "/review-quality",
   "/settings",
   "/systems",

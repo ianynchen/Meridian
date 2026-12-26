@@ -19,6 +19,7 @@ import httpx
 import pytest
 
 from meridian.adapters.api import make_app
+from meridian.adapters.api.settings import SettingsIn
 from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli import serve as serve_module
 from meridian.adapters.cli.config import MeridianConfig, load_config
@@ -44,7 +45,8 @@ from meridian.application.development.service import (
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
-from meridian.application.improvement.improvements import Improvements
+from meridian.application.improvement.improvements import Improvements, NotReady
+from meridian.application.improvement.improver import PromptImprover
 from meridian.application.improvement.ports import Improvement
 from meridian.application.improvement.report import first_report
 from meridian.application.improvement.score import SessionsInMemory
@@ -426,6 +428,53 @@ async def test_an_improvement_has_the_engine_of_the_settings_of_now_and_closes_i
             assert engine.settings == made[2].settings
             assert improver._judge._replay.__self__._settings.limits == engine.settings.limits
         assert engine.closed == 1
+
+
+async def test_saved_settings_are_for_the_next_improvement_and_not_for_the_one_that_runs(
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def works(*_: object) -> None:
+        await asyncio.Event().wait()
+
+    async def enough(_: object) -> tuple[int, list[tuple[dict[str, str], int]]]:
+        return 5, [({"need": "nothing"}, 1)]
+
+    monkeypatch.setattr(PromptImprover, "improve", works)
+    monkeypatch.setattr(ImprovementTable, "new_reviews", enough)
+    path = tmp_path / "meridian.toml"
+    text = _config_text(test_dsn, tmp_path)
+    path.write_text(text.replace("[agents]\n", "[agents]\nimprove_after = 5\n"))
+    async with AsyncExitStack() as stack:
+        deps = await prepare(
+            load_config(path),
+            stack,
+            schema_name=scratch_schema,
+            binnacle_schema=binnacle_schema,
+            config_path=path,
+            make_engine=lambda settings: RecordingEngine(settings, []),  # type: ignore[arg-type,return-value]
+        )
+        assert deps.improvements is not None and deps.settings is not None
+        first = await deps.improvements.start(operator("human:tester"))
+        out = await deps.settings.read()
+        body = SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields)))
+        body.agents.improve_after, body.agents.improve_rounds = 6, 3
+        await deps.settings.save(body)
+
+        now = await deps.improvements.readiness()
+        assert now.running is not None
+        assert (now.running.rounds, now.rounds, now.needed) == (12, 3, 6)
+        await deps.improvements.stop(first)
+        with pytest.raises(NotReady, match="5 of 6"):
+            await deps.improvements.start(operator("human:tester"))
+        body = SettingsIn(**{**body.model_dump(), "version": (await deps.settings.read()).version})
+        body.agents.improve_after = 5
+        await deps.settings.save(body)
+        await deps.improvements.start(operator("human:tester"))
+        assert [row.rounds for row in await deps.improvements.list()] == [3, 12]
 
 
 async def test_a_settings_save_gives_systems_the_new_sextant(
