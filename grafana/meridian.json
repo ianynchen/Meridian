@@ -2062,6 +2062,205 @@
             "cellHeight": "sm"
           },
           "description": "Click a start time: the trace and its log lines open in the row \"One trace\", at the end of the page. The list has the newest 20 traces, and needs a time range of 7 days or less."
+        },
+        {
+          "id": 64,
+          "type": "timeseries",
+          "title": "Evolution score",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 43,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "sum by (meridian_improvement_text) ((last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) * 0))) / (sum by (meridian_improvement_text) ((last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) * 0))) > 0)",
+              "legendFormat": "{{meridian_improvement_text}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "auto",
+                "pointSize": 6,
+                "spanNulls": 300000
+              },
+              "unit": "short",
+              "max": 1,
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "interval": "1m",
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "The average score of the replays, from 0 to 1; more is better. `current` is the text at the start of the improvement, `new` is each text that it tries."
+        },
+        {
+          "id": 65,
+          "type": "timeseries",
+          "title": "Evolution score by document",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 43,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "sum by (meridian_improvement_case, meridian_improvement_text) ((last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) * 0))) / (sum by (meridian_improvement_case, meridian_improvement_text) ((last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) * 0))) > 0)",
+              "legendFormat": "{{meridian_improvement_case}}: {{meridian_improvement_text}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "min": 0,
+              "custom": {
+                "drawStyle": "line",
+                "lineWidth": 2,
+                "fillOpacity": 0,
+                "showPoints": "auto",
+                "pointSize": 6,
+                "spanNulls": 300000
+              },
+              "unit": "short",
+              "max": 1,
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "interval": "1m",
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "The average score of the replays of each control document, with the current text and with the new ones."
+        },
+        {
+          "id": 66,
+          "type": "table",
+          "title": "Prompts in use",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 43,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${metrics}"
+              },
+              "expr": "max by (gen_ai_prompt_name, meridian_prompt_version, meridian_prompt_hash) (meridian_prompt_info{job=\"meridian\"})",
+              "legendFormat": "__auto",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Version"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 80
+                  }
+                ]
+              }
+            ]
+          },
+          "transformations": [
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true,
+                  "Value": true
+                },
+                "indexByName": {
+                  "gen_ai_prompt_name": 0,
+                  "meridian_prompt_version": 1,
+                  "meridian_prompt_hash": 2
+                },
+                "renameByName": {
+                  "gen_ai_prompt_name": "Prompt",
+                  "meridian_prompt_version": "Version",
+                  "meridian_prompt_hash": "Hash"
+                }
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "sort": [
+                  {
+                    "field": "Prompt",
+                    "desc": false
+                  }
+                ]
+              }
+            }
+          ],
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm"
+          },
+          "description": "One line for each prompt that `serve` uses at the end of the time range. A text that an improvement only tries is not here."
         }
       ]
     },

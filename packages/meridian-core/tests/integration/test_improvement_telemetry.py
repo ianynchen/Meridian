@@ -238,7 +238,18 @@ async def test_a_whole_improvement_has_its_traces_its_results_and_its_metrics(
         ("improvement", "improve", "ended", None): 1,
         ("replay", "review", "succeeded", None): 10,
     }
-    assert str(found) not in measured.runs()[1]
+    metrics, sent = measured.metrics()
+    names = ("step", "text", "case")
+    assert {
+        tuple((p.attributes or {})[f"meridian.improvement.{name}"] for name in names): p.count
+        for p in metrics["meridian.evaluation.score"].data.data_points
+    } == {
+        ("learn", "current", "learn-one"): 2, ("learn", "new", "learn-one"): 2,
+        ("repeat", "current", "learn-one"): 1, ("repeat", "new", "learn-one"): 1,
+        ("final", "current", "learn-one"): 1, ("final", "new", "learn-one"): 1,
+        ("final", "current", "order-tracker"): 1, ("final", "new", "order-tracker"): 1,
+    }  # fmt: skip
+    assert str(found) not in sent
 
     lines = [r for r in caplog.records if ".improvement" in r.name and r.levelno == logging.INFO]
     said = "\n".join(r.getMessage() for r in lines)

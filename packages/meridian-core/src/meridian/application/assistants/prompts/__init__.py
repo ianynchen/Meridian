@@ -34,6 +34,14 @@ class PromptFile(NamedTuple):
     version: int
 
 
+class ActivePrompt(NamedTuple):
+    """A prompt that is in use: its file without `.md`, its version, the hash of its text."""
+
+    name: str
+    version: int
+    digest: str
+
+
 def open_prompt_record() -> dict[str, str]:
     """Open a new, empty record in the current context and return it; each prompt file
     read after this in the context (and in the tasks it starts) is added to it. It closes
@@ -133,6 +141,15 @@ def texts_under_test(texts: Mapping[str, str]) -> Iterator[None]:
 def part_texts(names: Sequence[str]) -> dict[str, str]:
     """The bodies of the files `names`, as they are on disk."""
     return {name: _load(name).body for name in names}
+
+
+def active_prompts() -> list[ActivePrompt]:
+    """The prompts that this process uses: each file, never a text under test."""
+    names = sorted(f.name for f in files(__package__).iterdir() if f.name.endswith(".md"))
+    return [
+        ActivePrompt(name.removesuffix(".md"), _load(name).version, _load(name).digest)
+        for name in names
+    ]
 
 
 def _digest(body: str) -> str:

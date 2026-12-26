@@ -36,6 +36,13 @@ AREAS: dict[str, tuple[str, dict[str, str]]] = {
 }
 #: The runs of an improvement, with counts of their own: (good calls, bad calls) of each start.
 IMPROVEMENTS = {"Improvements": ("improvement", 1, 1), "Replays": ("replay", 40, 5)}
+#: (text, case): how many scores, and their sum, since the start of `serve`, at three times.
+type Scores = dict[tuple[str, str], tuple[int, float]]
+SCORES: tuple[Scores, Scores, Scores] = (
+    {("current", "one"): (2, 0.8), ("current", "two"): (1, 0.1), ("new", "one"): (1, 1.0)},
+    {("current", "one"): (3, 1.7), ("current", "two"): (1, 0.1), ("new", "one"): (1, 1.0)},
+    {("current", "one"): (1, 0.0)},
+)
 
 
 def attributes(values: dict[str, str]) -> list[dict[str, Any]]:
@@ -46,7 +53,7 @@ def resource(service: str, instance: str) -> dict[str, Any]:
     return {"attributes": attributes({"service.name": service, "service.instance.id": instance})}
 
 
-def measurements(instance: str, at: int, good: int, bad: int) -> dict[str, Any]:
+def measurements(instance: str, at: int, good: int, bad: int, scores: Scores) -> dict[str, Any]:
     """The counters of one start of `serve` at a time: each good call took 0.5 s to 1 s, each bad one 5 s to 10 s."""
 
     def points_of(labels: dict[str, str], good: int, bad: int) -> list[dict[str, Any]]:
@@ -71,7 +78,44 @@ def measurements(instance: str, at: int, good: int, bad: int) -> dict[str, Any]:
                 points += points_of(labels | {"meridian.run.kind": kind}, own_good, own_bad)
         histogram = {"aggregationTemporality": 2, "dataPoints": points}
         metrics.append({"name": name, "unit": "s", "histogram": histogram})
+    score_points = [
+        {
+            "attributes": attributes(
+                {"meridian.improvement.text": text, "meridian.improvement.case": case}
+            ),
+            "timeUnixNano": str(at * 10**9),
+            "count": str(count),
+            "sum": total,
+            "explicitBounds": [1],
+            "bucketCounts": [str(count), "0"],
+        }
+        for (text, case), (count, total) in scores.items()
+    ]
+    histogram = {"aggregationTemporality": 2, "dataPoints": score_points}
+    metrics.append({"name": "meridian.evaluation.score", "unit": "1", "histogram": histogram})
     scope = [{"metrics": metrics}]
+    return {
+        "resourceMetrics": [{"resource": resource("meridian", instance), "scopeMetrics": scope}]
+    }
+
+
+def prompts_in_use(instance: str) -> dict[str, Any]:
+    points = [
+        {
+            "attributes": attributes(
+                {
+                    "gen_ai.prompt.name": name,
+                    "meridian.prompt.version": version,
+                    "meridian.prompt.hash": f"hash-{name}",
+                }
+            ),
+            "timeUnixNano": str((NOW - 60) * 10**9),
+            "asInt": "1",
+        }
+        for name, version in (("ste", "1"), ("review", "4"))
+    ]
+    metric = {"name": "meridian.prompt.info", "gauge": {"dataPoints": points}}
+    scope = [{"metrics": [metric]}]
     return {
         "resourceMetrics": [{"resource": resource("meridian", instance), "scopeMetrics": scope}]
     }
@@ -137,12 +181,19 @@ def grafana() -> Iterator[httpx.Client]:
             # 20 minutes; then one more good call. A second start begins with an error.
             wait_for(
                 lambda: (
-                    httpx.post(f"{otlp}/v1/metrics", json=measurements("a", NOW - 3000, 2, 1))
+                    httpx.post(
+                        f"{otlp}/v1/metrics", json=measurements("a", NOW - 3000, 2, 1, SCORES[0])
+                    )
                     .raise_for_status()
                     .is_success
                 )
             )
-            for body in (measurements("a", NOW - 1800, 3, 1), measurements("b", NOW - 1200, 0, 1)):
+            for body in (
+                measurements("a", NOW - 1800, 3, 1, SCORES[1]),
+                measurements("b", NOW - 1200, 0, 1, SCORES[2]),
+                prompts_in_use("a"),
+                prompts_in_use("b"),  # a new start: each prompt stays one line
+            ):
                 httpx.post(f"{otlp}/v1/metrics", json=body).raise_for_status()
             trace, line = failed_run()
             httpx.post(f"{otlp}/v1/traces", json=trace).raise_for_status()
@@ -217,6 +268,35 @@ def test_an_improvement_and_its_replays_have_their_own_numbers(grafana: httpx.Cl
         assert sums == {"A": 2 * good, "B": 2 * bad}  # the two starts of `serve`
     [frame] = ask(grafana, by_title["Failed improvements and replays"], 120)["A"]["frames"]
     assert frame["data"]["values"][0] == [REPLAY_TRACE]
+
+
+def test_the_score_is_the_average_of_each_step_of_the_graph(grafana: httpx.Client) -> None:
+    by_title = {p["title"]: p for p in panels(grafana)}
+
+    def lines(title: str) -> dict[str, list[Any]]:
+        frames = ask(grafana, by_title[title], 120)["A"]["frames"]
+        return {
+            f["schema"]["fields"][1]["config"]["displayNameFromDS"]: [
+                pytest.approx(v) for v in f["data"]["values"][1] if v is not None
+            ]
+            for f in frames
+        }
+
+    # a step with no score has no point, and a score of 0 has one
+    assert lines("Evolution score") == {"current": [0.3, 0.9, 0], "new": [1]}
+    assert lines("Evolution score by document") == {
+        "one: current": [0.4, 0.9, 0], "two: current": [0.1], "one: new": [1],
+    }  # fmt: skip
+
+
+def test_each_prompt_in_use_is_one_line(grafana: httpx.Client) -> None:
+    [table] = [p for p in panels(grafana) if p["title"] == "Prompts in use"]
+    lines = [f["schema"]["fields"][1]["labels"] for f in ask(grafana, table, 120)["A"]["frames"]]
+    columns = ("gen_ai_prompt_name", "meridian_prompt_version", "meridian_prompt_hash")
+    assert sorted(tuple(line[c] for c in columns) for line in lines) == [
+        ("review", "4", "hash-review"),
+        ("ste", "1", "hash-ste"),
+    ]
 
 
 def test_no_panel_is_in_error(grafana: httpx.Client) -> None:

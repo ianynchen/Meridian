@@ -51,7 +51,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ### Added
 - An improvement of the review prompt runs in `meridian serve` and is recorded (MERIDIAN-259). Migration
   0056: the table `improvements`. It has traces, metrics and log lines as a run has, and its own row on
-  the Grafana dashboard; the panels of the runs do not count it. Import the dashboard file again.
+  the Grafana dashboard; the panels of the runs do not count it. The dashboard also shows the
+  evolution score, for the current text and the new ones, and the version of each prompt that is in use
+  (metrics `meridian.evaluation.score` and `meridian.prompt.info`). Import the dashboard file again.
 - The appraisal (MERIDIAN-256). After a round, an agent says what each item that an agent raised was
   worth, what the review did not ask, and which problems it missed. It runs in the background when the
   next review starts, at Ratify and at a start of Meridian; it takes no run lock and changes no document.

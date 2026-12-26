@@ -150,7 +150,7 @@ class Improvements:
             async with writes:
                 await self._store.save_report(row.id, latest)
 
-        async with improvement_run(row.id, row.prompt) as span:
+        async with improvement_run(row.id, row.prompt, row.start_texts) as span:
             logger.info("The improvement of the %s prompt starts", row.prompt)
             state: EndState = "ended"
             found: Verdict | None = None

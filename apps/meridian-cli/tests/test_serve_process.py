@@ -375,6 +375,9 @@ def test_serve_sends_its_metrics(otlp: Address, tmp_path: Path) -> None:
     [example] = run.exemplars
     assert example.trace_id == otlp.spans()["run: draft prd"].trace_id
 
+    prompts = [attributes(p) for p in sent["meridian.prompt.info"].gauge.data_points]
+    assert {"review-find", "ste"} < {p["gen_ai.prompt.name"] for p in prompts}
+
     load = {name: m for name, m in sent.items() if name.startswith(("system.", "process."))}
     parts = {
         name: {attributes(p).get("state") for p in m.gauge.data_points or m.sum.data_points}

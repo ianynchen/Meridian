@@ -2791,7 +2791,8 @@ run. A text search for the id finds only the lines that name the id.
 ### Metrics
 
 With the OTLP address set, `serve` sends these metrics to it, once a minute and at its stop.
-LangFuse gets none. The names are those of OpenTelemetry. In Grafana Cloud the names have `_` in place
+LangFuse gets none. The names are those of OpenTelemetry; those with `meridian` are our own, because no
+standard name exists. In Grafana Cloud the names have `_` in place
 of `.`, and a unit suffix: `http.server.request.duration` is `http_server_request_duration_seconds_count`
 (and `_sum`, `_bucket`).
 
@@ -2804,6 +2805,8 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.1/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
+| `meridian.evaluation.score` | How good are the reviews with the current text of a prompt, and with the new ones? (from 0 to 1) | See the table of a score |
+| `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
 | `process.cpu.utilization` | How much of the whole machine does `serve` itself use? | None |
@@ -2824,6 +2827,15 @@ an improvement, as for the traces:
 | `meridian.run.kind` | `document`, `development`, `improvement` or `replay` (a review of a control case with a text that an improvement tries; it is on no document of yours) |
 | `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Improvement: `ended`, `failed`, `stopped` (a person or the stop of Meridian ended it). Replay: as for a document. Not there when the pass ended with no outcome of its own |
 | `error.type` | Only on a run that failed: `_OTHER`, or the type of an exception that ended it |
+
+Each replay with a score is one measurement of `meridian.evaluation.score`. A replay that failed has none:
+
+| Attribute of a score | Value |
+| --- | --- |
+| `gen_ai.evaluation.name` | `review` |
+| `meridian.improvement.step` | `learn` (all rounds), `repeat` or `final` |
+| `meridian.improvement.text` | `current`: the text at the start of the improvement. `new`: each other one |
+| `meridian.improvement.case` | The name of the control document |
 
 Each duration is a histogram in seconds: it gives how many, how slow, and how many failed. **The
 count of the errors is the count of the measurements that have `error.type`.**
@@ -2884,6 +2896,10 @@ error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
   error there shows as 0. Copy the query of a panel, which counts from the start of the counter.
 - The panels with "Runs" have the runs on your documents and the coding runs only. An improvement and its
   replays are in the row "Improvements of the prompts".
+- "Evolution score" is an average over all steps of an improvement. The final check has more documents than
+  the learning, so compare `current` and `new` at the same time, or look at "Evolution score by document".
+- "Prompts in use" shows the end of the time range. For some minutes after a new start with changed prompts,
+  it can show the old and the new version. When `serve` does not run, it is empty.
 - A 95% time is an estimate inside a bucket of the histogram.
 - The lists of traces have the newest 20, and need a time range of 7 days or less. The numbers are not
   limited in this way.
