@@ -16,6 +16,7 @@ The deliverable is this loop, not a better prompt that a person writes. The revi
 5. "We might need to settle for less than ideal results." A smaller real gain is offered too, and it says so.
 6. No fixed agreement limit for the appraiser (the "21 of 25" of step 1 is dropped).
 7. Real use is the main source of documents.
+8. **The owner starts each improvement by hand**, to save cost. Meridian never starts one by itself.
 
 ## Approaches
 
@@ -31,10 +32,9 @@ other package is needed. So the model calls go through Tradewind, with the owner
 ## How it works
 
 ```
-results of real reviews ──► start ──► learn (GEPA) ──► final check ──► offer ──► owner ──► active version
-        ▲                              │      ▲                                                 │
-        │                     replay + score ─┘                                                 │
-        └───────────────────────────────── next reviews use it ◄────────────────────────────────┘
+owner starts ──► learn (GEPA) ──► final check ──► offer ──► owner approves ──► active version
+                  │      ▲                                                        │
+                  └──────┘ replay + score          next reviews use it ◄──────────┘
 ```
 
 ### 0. What may change
@@ -45,9 +45,9 @@ does not use those rules, so a loop could remove them and nobody would see it. T
 
 ### 1. Start
 
-An improvement of a prompt starts when its active version has 20 judged findings since the last improvement, and at least
-5 bad findings or decisions not asked among the results. It does not start while an offer waits for the owner. It also starts with a button. One improvement runs at a time.
-`[agents] improve_prompts = false` turns the automatic start off.
+The owner starts an improvement: in part 1 with a command, later with a button on the page "Prompts". The page shows how many judged
+findings and how many bad results the active version has, and about how many reviews an improvement needs, so the owner can decide if
+it is worth its cost. One improvement runs at a time, and none starts while an offer waits for the owner.
 
 ### 2. Replay and score one review
 
@@ -138,7 +138,7 @@ The page "Review quality" already counts by prompt version, so real use shows if
 | `ReviewScore` | The counts and the score of one replay. |
 | `PromptLearner` | The GEPA adapter: replay, score, feedback, proposal. It is the only part that imports `gepa`. |
 | `FinalCheck` | The comparison and its result. |
-| `PromptImprover` | Starts, runs and records an improvement. It uses the parts above and knows nothing of reviews. |
+| `PromptImprover` | Runs and records an improvement. It uses the parts above and knows nothing of reviews. |
 
 Another prompt joins with its own replay and score. An improvement has its own engine, as development has, so a change of the settings
 does not wait for it. Its telemetry is marked, so the Grafana numbers of real reviews stay correct.
@@ -160,7 +160,7 @@ So a first improvement takes about 1.5 hours beside the normal work. All of it i
 
 - A replay that fails for a reason outside the prompt (no connection, a usage limit) is repeated one time; then the improvement ends as
   "failed" with the reason, and no version changes. GEPA itself hides such errors, so our adapter keeps the first one and stops it.
-- A stop of Meridian ends the improvement as "stopped". The next start condition begins a new one.
+- A stop of Meridian ends the improvement as "stopped". The owner can start a new one.
 - A scratch schema that a crash left behind is dropped at the next start. Its name has a fixed prefix.
 
 ## When Meridian itself is updated
@@ -171,7 +171,7 @@ starts from the file and tries the stored text as its first proposal.
 
 ## Not in this work
 
-- Approval by Meridian alone. The owner approves each version.
+- An automatic start, and approval by Meridian alone. The owner starts each improvement and approves each version.
 - Other prompts than the review's. Each needs its own replay and score.
 - The review criteria in the declaration, and the prompts of the appraiser. A loop that changes its own judge can cheat.
 - Code reviews.
@@ -179,7 +179,7 @@ starts from the file and tries the stored text as its first proposal.
 ## Limits
 
 - The loop can only learn what the appraiser sees. The appraiser is weakest on the line between PRD and FRD. The known defects are
-  the one check in the loop that does not come from it. The owner's corrections change what starts an improvement and what the proposer reads;
+  the one check in the loop that does not come from it. The owner's corrections change only the counts that the owner sees before a start;
   a replay makes new findings, so they cannot correct its score.
 - Today there are no real documents, only trials of one product. The first improvements learn from the control documents.
 - Replays have no source code and no web, so rules about claims on today's system are not tested.
@@ -194,11 +194,10 @@ The risk is in the learning, so it comes first. Each is one ticket and one PR.
 
 1. The file of the part that may change, replay, score, the learner with GEPA and the final check. Then one real improvement of the review
    prompt, started by hand. **Stop here and look:** does it find a better prompt?
-2. The versions in the database, approve, refuse and go back, and the page.
-3. The automatic start.
+2. The versions in the database, approve, refuse and go back, and the page with the start button.
 
 ## Tests
 
 With recorded engines and a real test database: the replay leaves the real schema unchanged and drops its own; the score; the refused
-texts; the results of the final check; a usage limit in the middle; a stop; approve, refuse, go back, and a changed file; the start condition. The quality of the
+texts; the results of the final check; a usage limit in the middle; a stop; approve, refuse, go back, and a changed file. The quality of the
 loop needs a real model, so it is the real improvement in part 1 and not in CI.
