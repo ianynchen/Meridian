@@ -12,6 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- A TDD whose PRD and FRD have no NFR gets its details (MERIDIAN-265). Before, the run failed after
+  three attempts, because it needed an entry in NFR Conformance and an entry names an NFR.
 - A review no longer fails when it raises an item on a section that is newer than the last revision of
   the document, for example Decisions in an old PRD (MERIDIAN-257). The item is on the whole document.
 - The end time of a review run is after the items that it stored (MERIDIAN-256). Before, it was the
