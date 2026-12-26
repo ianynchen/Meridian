@@ -39,7 +39,23 @@ def test_half_the_bad_findings_is_clearly_better() -> None:
 def test_a_quarter_fewer_is_a_smaller_gain() -> None:
     result = verdict({"check": runs([4] * 10)}, {"check": runs([3] * 10)}, [CHECK])
 
-    assert (result.outcome, result.reasons, result.fewer_bad) == ("smaller-gain", (), 0.25)
+    assert (result.outcome, result.fewer_bad) == ("smaller-gain", 0.25)
+    assert result.reasons == (
+        "It had 25% fewer bad findings; clearly better needs one third fewer.",
+    )
+
+
+def test_exactly_one_third_fewer_is_clearly_better() -> None:
+    result = verdict({"check": runs([3] * 10)}, {"check": runs([2] * 10)}, [CHECK])
+
+    assert result.outcome == "clearly-better"
+
+
+def test_exactly_a_quarter_more_findings_passes() -> None:
+    old = {"check": runs([4] * 10, useful=4)}
+    new = {"check": runs([2] * 10, useful=8)}
+
+    assert verdict(old, new, [CHECK]).outcome == "clearly-better"
 
 
 def test_equal_runs_show_no_gain() -> None:
@@ -52,7 +68,7 @@ def test_equal_runs_show_no_gain() -> None:
     assert result.reasons[0] == (
         "It had 4.0 bad findings in one run over the check documents, the current text 4.0."
     )
-    assert "p = " in result.reasons[1]
+    assert result.reasons[1].endswith(f"(p = {result.p_value:.3f}, the limit is 0.050).")
 
 
 def test_a_lost_defect_refuses() -> None:
@@ -96,7 +112,7 @@ def test_a_text_that_says_less_is_refused() -> None:
 
     assert result.outcome == "no-gain-shown"
     assert result.reasons == (
-        "Its score on the check documents was 0.40, that of the current text 0.50.",
+        "Its score on the check documents was 0.400, that of the current text 0.500.",
     )
 
 

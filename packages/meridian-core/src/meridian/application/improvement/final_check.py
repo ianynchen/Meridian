@@ -18,7 +18,7 @@ _ROUNDING = 1e-9  # for sums of floating point numbers that are equal
 
 @dataclass(frozen=True)
 class Verdict:
-    """`reasons`: one sentence for each rule that fails. `fewer_bad`: the share of the bad
+    """`reasons`: why it is not clearly better. `fewer_bad`: the share of the bad
     findings that the new text does not have, 0.0 when the current one had none."""
 
     outcome: Literal["clearly-better", "smaller-gain", "no-gain-shown"]
@@ -56,8 +56,8 @@ def verdict(old: Runs, new: Runs, cases: Sequence[ReviewCase]) -> Verdict:
     )
     if new_score < old_score - _ROUNDING:
         reasons.append(
-            f"Its score on the check documents was {new_score:.2f}, "
-            f"that of the current text {old_score:.2f}."
+            f"Its score on the check documents was {new_score:.3f}, "
+            f"that of the current text {old_score:.3f}."
         )
     old_items, new_items = (_per_run(runs, check, lambda s: s.items) for runs in (old, new))
     if new_items > old_items * Fraction(5, 4):
@@ -71,7 +71,7 @@ def verdict(old: Runs, new: Runs, cases: Sequence[ReviewCase]) -> Verdict:
     if p_value > _P_LIMIT:
         reasons.append(
             "The difference in bad findings is not larger than between two runs of the same "
-            f"text (p = {p_value:.2f}, the limit is {_P_LIMIT})."
+            f"text (p = {p_value:.3f}, the limit is {_P_LIMIT:.3f})."
         )
     # a refused answer has no finding, so it must not pass as a review with no bad one
     old_refused, new_refused = (_refused(runs, check) for runs in (old, new))
@@ -88,6 +88,10 @@ def verdict(old: Runs, new: Runs, cases: Sequence[ReviewCase]) -> Verdict:
         outcome = "clearly-better"
     else:
         outcome = "smaller-gain"
+        reasons.append(
+            f"It had {float(fewer_bad):.0%} fewer bad findings; "
+            "clearly better needs one third fewer."
+        )
     return Verdict(outcome, tuple(reasons), float(fewer_bad), p_value)
 
 
