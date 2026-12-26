@@ -20,10 +20,10 @@ it("Start is Manual or Automatic, and says what Automatic does", () => {
   expect(radio(manual, "automatic")).not.toContain("checked");
   expect(radio(fields("automatic"), "automatic")).toContain('checked=""');
   expect(manual).toContain(
-    "Automatic: an improvement starts when enough reviews are judged. It takes about 2 hours. You approve each result.",
+    "Automatic: an improvement starts when enough reviews are judged. It takes about 3 hours. You approve each result.",
   );
 });
 it("the time fits the number of rounds", () =>
-  expect(fields("automatic", 50)).toContain("It takes about 6 hours."));
+  expect(fields("automatic", 50)).toContain("It takes about 8.5 hours."));
 it("the count of the reviews is right for both starts", () =>
   expect(fields("automatic")).toContain("before an improvement can start."));

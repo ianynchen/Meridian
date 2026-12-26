@@ -107,10 +107,10 @@ it("the state changes by itself while one runs, and with an automatic start", ()
 
 describe("timeText", () => {
   it.each([
-    [1, "about 1 hour"],
-    [5, "about 1.5 hours"],
-    [12, "about 2 hours"],
-    [50, "about 6 hours"],
+    [1, "about 1.5 hours"],
+    [5, "about 2 hours"],
+    [12, "about 3 hours"],
+    [50, "about 8.5 hours"],
   ])("%d rounds: %s", (rounds, words) => expect(timeText(rounds)).toBe(words));
 });
 
@@ -329,6 +329,8 @@ describe("comparisonOf", () => {
 
 it("names the documents and the parts of the prompt", () => {
   expect(caseName("import-frd")).toBe("Import FRD");
+  expect(caseName("real-tdd")).toBe("Your TDD");
+  expect(caseName("real-learning-tdd")).toBe("Your TDD (learning)");
   expect(partName("review-find.md")).toBe("What to look for");
   expect(partName("other.md")).toBe("other.md");
 });

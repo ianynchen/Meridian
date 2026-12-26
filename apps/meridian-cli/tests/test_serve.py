@@ -52,13 +52,17 @@ from meridian.application.development.service import (
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
+from meridian.application.improvement.cases import ReviewCase, control_cases
 from meridian.application.improvement.improvements import Improvements, NotReady, Order
 from meridian.application.improvement.improver import PromptImprover
 from meridian.application.improvement.ports import Improvement
+from meridian.application.improvement.proposer import PromptProposer, text_problems
+from meridian.application.improvement.replay import ReviewReplay
 from meridian.application.improvement.report import first_report
 from meridian.application.improvement.score import SessionsInMemory
 from meridian.application.improvement.stored_first import StoredFirst
 from meridian.application.placement.step import PlacementStep
+from meridian.application.ports import AppraisalRow
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
 from meridian.application.tickets.service import TicketService
@@ -1111,3 +1115,70 @@ def test_the_engine_of_a_document_session_gets_no_telemetry_variable(
     for env in engines:
         assert "PATH" in env
         assert [n for n in env if n.startswith(("OTEL_EXPORTER_OTLP_", "LANGFUSE_"))] == []
+
+
+async def judged_frd(store: MeridianStore, case: ReviewCase) -> None:
+    """The documents of `case` as the owner's, with a judged full review of the FRD."""
+    declaration = load_declaration()
+    service = AuthoringService(store, declaration)
+    replay = ReviewReplay(MagicMock(), MagicMock(), declaration, RunnerSettings())
+    frd = await replay._copy(service, store, case.documents)  # as a replay stores them
+    run = await service.start_run(frd.document_id, "review", frd.id)
+    await service.succeed_run(run.id, frd.document_id, 1, {"review_scope": "full"})
+    await store.add_appraisals(
+        [
+            AppraisalRow(
+                id=uuid4(),
+                document_id=frd.document_id,
+                view="round",
+                run_id=run.id,
+                thread_id=None,
+                session_id="appraiser-1",
+                topic="",
+                reason="",
+                quote="",
+                need=None,
+                document=None,
+                form=None,
+                missed=None,
+                threads=(),
+                sure=True,
+                created_at=datetime.now(UTC),
+            )
+        ]
+    )
+
+
+async def test_an_improvement_reads_the_real_documents_of_now(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    [control] = [c for c in control_cases() if c.name == "shift-swap-frd"]
+    prd, frd = control.documents
+    mine = dataclasses.replace(
+        control, documents=(prd, dataclasses.replace(frd, title="Payroll export of Initech"))
+    )
+    store = MeridianStore(test_dsn, scratch_schema)
+    first = {"review-find.md": "As in Payroll export of Initech."}
+    try:
+        async with AsyncExitStack() as stack:
+            deps, _ = await _save_through_the_api(
+                test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+            )
+            assert deps.improvements is not None
+            async with deps.improvements._make_improver(Order(5, [], None)) as improver:
+                assert improver._cases == control_cases()
+            await judged_frd(store, mine)
+            async with deps.improvements._make_improver(Order(5, [], first)) as improver:
+                names = [c.name for c in improver._cases]
+                assert "real-frd" in names and "shift-swap-frd" not in names
+                stored = improver._proposer
+                assert isinstance(stored, StoredFirst)
+                proposer = stored._proposer
+                assert isinstance(proposer, PromptProposer)
+                assert stored._cases == improver._cases == proposer._cases
+                [problem] = text_problems(
+                    proposer._originals | first, proposer._originals, proposer._cases
+                )
+                assert "Payroll export of Initech" in problem
+    finally:
+        await store.aclose()

@@ -144,7 +144,7 @@ class ReviewReplay:
         self, service: AuthoringService, store: ReplayStore, documents: Sequence[SavedDocument]
     ) -> NewRevision:
         """Store each document as revision 1 below the one before it, and ratify each parent.
-        It gives the revision of the last one."""
+        It gives the revision of the last one. `check_copy` must follow a change here."""
         top, *below = documents
         # shortcut: a low-level TDD needs its component too; add it when such a document is a case.
         created = await service.create_document(

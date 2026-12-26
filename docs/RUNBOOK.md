@@ -729,11 +729,15 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
 
 1. Wait until the words next to the button say "12 new reviews" and not "4 of 10 reviews". The
    appraisal must be on: without it, no review is judged and the count stays the same.
-2. Press "Evolve", read the panel, and press "Start". Expect about 6 minutes for each round and 50
-   minutes for the rest. It uses the same accounts as your reviews, so start it when you do not need
-   the usage limit for other work. The first real one, with 12 rounds, Sonnet 5.6 and the judge Opus
-   5.6: 2 hours, 204 reviews (64 in the learning, 40 in the repeats and 100 in the final check) and
-   95 USD at API prices.
+2. Press "Evolve", read the panel, and press "Start". Expect about 9 minutes for each round and 70
+   minutes for the rest. With 12 rounds that is about 3 hours. It uses the same accounts as your
+   reviews, so start it when you do not need the usage limit for other work: it uses about 2.3 times
+   what the first real one used. That one had five documents, 12 rounds, Sonnet 5.6 and the judge Opus
+   5.6: 2 hours and 204 reviews (64 in the learning, 40 in the repeats and 100 in the final check).
+
+   It reviews seven control documents. A judged PRD, FRD or TDD of yours takes the place of one of
+   them in the check, or is added to the learning (`prompt-improvement.md` §3). One more document to
+   learn takes more time and usage.
 3. Work as usual. The words show the step. Press them for the page "Prompts".
 4. When the header shows "Check new prompt", read the result there: the numbers and the changed text.
    Press "Approve": the next review uses the text, with no restart, and the count of new reviews starts
@@ -748,7 +752,7 @@ so, and the next improvement tries your text first.
 does not change, the reviews count again, and a new start begins again from the first round.
 
 **Transcripts.** Each review and each judge is an agent session. With `delete_transcripts = false`, the
-default, one improvement leaves about 500 transcripts in `~/.claude/projects/`; Claude Code deletes them
+default, one improvement leaves more than 500 transcripts in `~/.claude/projects/`; Claude Code deletes them
 after 30 days.
 
 **When it failed**, the page "Prompts" shows the reason, and the log has "The improvement failed
@@ -2878,7 +2882,7 @@ an improvement, as for the traces:
 | Attribute of a run | Value |
 | --- | --- |
 | `gen_ai.agent.name` | The step, for example `describe`, `review`, `coding`, `pr_review`, `improve`, `replay` |
-| `meridian.run.kind` | `document`, `development`, `improvement` or `replay` (a review of a control case with a text that an improvement tries; it is on no document of yours) |
+| `meridian.run.kind` | `document`, `development`, `improvement` or `replay` (a review of a copy of a saved document with a text that an improvement tries; it changes no document of yours) |
 | `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Improvement: `ended`, `failed`, `stopped` (a person or the stop of Meridian ended it). Replay: `succeeded`, also when the checks refused the answer of the review, because that is a result with the score 0. Not there when the pass ended with no outcome of its own |
 | `error.type` | Only on a run that failed: `_OTHER`, or the type of an exception that ended it |
 
@@ -2893,7 +2897,7 @@ it only with that of other real reviews:
 | `gen_ai.evaluation.name` | `review` |
 | `meridian.improvement.step` | A replay: `learn` (all rounds), `repeat` or `final`. A real review: `real` |
 | `meridian.improvement.text` | `current`: the text at the start of the improvement. `new`: each other one. A real review: the version of its prompt, for example `v12` |
-| `meridian.improvement.case` | The name of the control document. A real review: the type of the document, for example `prd` |
+| `meridian.improvement.case` | A replay: the name of its document, for example `import-tdd`; a document of yours is `real-tdd` (check) or `real-learning-tdd` (learning), with no title. A real review: the type of the document, for example `prd` |
 
 Each duration is a histogram in seconds: it gives how many, how slow, and how many failed. **The
 count of the errors is the count of the measurements that have `error.type`.**

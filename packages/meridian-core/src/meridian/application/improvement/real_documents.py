@@ -25,13 +25,20 @@ class RealDocuments:
         self._service = service
 
     async def cases(self) -> tuple[ReviewCase, ...]:
-        """The newest judged first. A document that a replay cannot copy is left out, with a
-        warning. A name has no title: it goes to the metrics, the traces and the logs."""
+        """One case for each name, the newest judged first: an older document of a name that is
+        found is not read. A document that a replay cannot copy is left out, with a warning. A
+        name has no title: it goes to the metrics, the traces and the logs."""
         judged = [j for j in await self._judged.first_judged() if j.doc_type in _TYPES]
         # the results are never deleted, so a family keeps its place, and with it its use
         families = list(dict.fromkeys(j.root_id for j in judged))
-        found: list[ReviewCase] = []
+        found: dict[str, ReviewCase] = {}
         for document in reversed(judged):
+            use: Literal["check", "learn"] = (
+                "learn" if families.index(document.root_id) % 2 else "check"
+            )
+            name = f"real-{'learning-' if use == 'learn' else ''}{document.doc_type}"
+            if name in found:
+                continue
             documents = await self._documents(document)
             try:
                 check_copy(load_declaration(), documents)
@@ -42,12 +49,8 @@ class RealDocuments:
                     " declaration (%s)", document.document_id, type(error).__name__,
                 )  # fmt: skip
                 continue
-            use: Literal["check", "learn"] = (
-                "learn" if families.index(document.root_id) % 2 else "check"
-            )
-            name = f"real-{'learning-' if use == 'learn' else ''}{document.doc_type}"
-            found.append(ReviewCase(name, documents, {}, use))
-        return tuple(found)
+            found[name] = ReviewCase(name, documents, {}, use)
+        return tuple(found.values())
 
     async def _documents(self, judged: JudgedDocument) -> tuple[SavedDocument, ...]:
         """The revisions that the review read, the top document first."""

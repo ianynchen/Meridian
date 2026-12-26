@@ -58,10 +58,11 @@ export function announcement(
     : `Evolve is off: ${after.words}.`;
 }
 
-/** The time of an improvement, to the nearest half hour: 6 minutes for each round, and 50 for the
- * repeats and the final check, as measured in the first real one. */
+/** The time of an improvement, to the nearest half hour: 9 minutes for each round, and 70 for the
+ * repeats and the final check. An estimate: the first real one, with half as much again for the
+ * two TDDs. */
 export function timeText(rounds: number): string {
-  const minutes = 50 + 6 * rounds;
+  const minutes = 70 + 9 * rounds;
   const hours = Math.round(minutes / 30) / 2;
   return `about ${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
@@ -186,8 +187,11 @@ export function comparisonOf(checked: CheckedCase[]) {
   };
 }
 
-/** "Import PRD" for `import-prd`. */
+/** "Import PRD" for `import-prd`; "Your PRD" for `real-prd`, one of the owner's. */
 export function caseName(name: string): string {
+  const real = /^real-(learning-)?(prd|frd|tdd)$/.exec(name);
+  if (real)
+    return `Your ${real[2].toUpperCase()}${real[1] ? " (learning)" : ""}`;
   const words = name
     .split("-")
     .map((w) => (/^(prd|frd|tdd)$/.test(w) ? w.toUpperCase() : w))

@@ -51,6 +51,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- An improvement of the review prompt also reviews TDDs and your own documents (MERIDIAN-264). There are
+  seven control documents, two of them TDDs. At its start it reads your judged PRDs, FRDs and TDDs: the
+  newest one of a type takes the place of a control document in the check, or is added to the learning
+  (`docs/components/prompt-improvement.md` §3). Their text goes only to the agents of your settings.
+  With the seven documents one improvement takes about 3 hours and about 2.3 times the usage of before.
+  A value that an agent invented counts as a question with no options. Core 0.25.0; CLI 0.13.0;
+  Web 0.22.0.
 - The button "Evolve" at the top of each page starts an improvement of the review prompt, and the page
   "Prompts" shows it: the step, the texts tried, the comparison with the current text, and the changed
   words (MERIDIAN-259). A better text cannot be used yet. New settings, also on the Settings page:

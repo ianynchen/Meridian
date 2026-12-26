@@ -71,7 +71,29 @@ def world(meridian_store: MeridianStore) -> World:
 async def test_the_first_family_is_for_the_check_and_the_second_for_the_learning(world: World):
     for _ in range(3):
         await world.judged(await revision_one(world.service))
-    assert [case.use for case in await world.cases()] == ["check", "learn", "check"]
+    assert [case.use for case in await world.cases()] == ["check", "learn"]
+
+
+@pytest.mark.parametrize("broken", ["old", "newest"])
+async def test_only_the_newest_document_of_a_name_that_validates_is_read(
+    world: World, caplog: pytest.LogCaptureFixture, broken: str
+):
+    """The first and the third family give the same name, `real-prd`."""
+    ids = [await revision_one(world.service) for _ in range(3)]
+    await add(world.service, world.store, ids[0], "nfrs",
+              {"label": "N1", "statement": "Fast.", "target": "1 s"})  # fmt: skip
+    reads = [await world.judged(i) for i in ids]
+    await world.change(reads[0 if broken == "old" else 2], goals="Acme")  # no list of items
+    used = await latest(world.store, ids[2 if broken == "old" else 0])
+    caplog.clear()
+
+    cases = await world.cases()
+
+    assert sorted(c.name for c in cases) == ["real-learning-prd", "real-prd"]
+    [case] = [c for c in cases if c.name == "real-prd"]
+    assert case.documents[0].content == used.model_dump(mode="json")
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [str(ids[2]) in w.getMessage() for w in warnings] == [True] * (broken == "newest")
 
 
 async def test_a_later_document_of_a_family_has_the_use_of_its_family(world: World):
