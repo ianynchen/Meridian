@@ -59,7 +59,7 @@ no source code, no web.
 
 **Score.** The appraiser of MERIDIAN-256 judges it. It is not told which version it judges. The score of one review is
 
-    2 × useful / (2 × useful + bad + not asked)
+    2 × useful / (2 × useful + bad + not asked + known defects not found)
 
 This is the F1 score, the usual measure for "finds what matters, and little else". A prompt that says almost nothing gets a low
 score, and a prompt that says everything too. "Bad" is: wrong document, bad question, nothing to do. A review with nothing to find and no finding scores 1.
@@ -184,7 +184,7 @@ starts from the file and tries the stored text as its first proposal.
 - Today there are no real documents, only trials of one product. The first improvements learn from the control documents.
 - Replays have no source code and no web, so rules about claims on today's system are not tested.
 
-## Also in this change
+## Beside this work (MERIDIAN-261)
 
 `VERIFIED`, its field in the API and the text "Not verified yet" go from "Review quality". `appraisal_eval.py` loses `choose` and the limit of 21.
 
@@ -193,8 +193,9 @@ starts from the file and tries the stored text as its first proposal.
 The risk is in the learning, so it comes first. Each is one ticket and one PR.
 
 1. The file of the part that may change, replay, score, the learner with GEPA and the final check. Then one real improvement of the review
-   prompt, started by hand. **Stop here and look:** does it find a better prompt?
-2. The versions in the database, approve, refuse and go back, and the page with the start button.
+   prompt, started by hand, on control documents only: to those of "5. The documents" come a PRD and an FRD that Meridian writes from
+   another brief (Shift Swap), for the check. **Stop here and look:** does it find a better prompt?
+2. Real documents, the versions in the database, approve, refuse and go back, and the page with the start button.
 
 ## Tests
 
