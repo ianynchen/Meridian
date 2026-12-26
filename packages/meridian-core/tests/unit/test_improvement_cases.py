@@ -20,6 +20,8 @@ def case(name: str) -> ReviewCase:
         ("import-prd", ["prd"], ["P1", "P2", "P3", "P4"], "learn"),
         ("import-frd", ["prd", "frd"], ["D2", "D3", "D4", "D5", "D6", "D7"], "learn"),
         ("order-tracker", ["prd"], ["D1", "D2", "D3", "D4", "D5"], "check"),
+        ("shift-swap-prd", ["prd"], [], "check"),
+        ("shift-swap-frd", ["prd", "frd"], [], "check"),
     ],
 )
 def test_the_control_cases_hold_what_their_defects_say(
@@ -31,7 +33,7 @@ def test_the_control_cases_hold_what_their_defects_say(
 
 
 def test_there_is_no_other_control_case():
-    assert len(control_cases()) == 3
+    assert len(control_cases()) == 5
 
 
 def test_the_planted_defects_are_in_the_documents():
@@ -59,7 +61,7 @@ def test_each_document_is_stored_content_of_a_declared_type():
 ITEM_ID = re.compile(r"\b(?:[A-Z]+-[A-Z]+-\d+(?:\.\d+)?|[A-Z]{1,2}\d+)\b")
 
 
-@pytest.mark.parametrize("found", control_cases(), ids=lambda c: c.name)
+@pytest.mark.parametrize("found", [c for c in control_cases() if c.defects], ids=lambda c: c.name)
 def test_each_id_in_the_text_of_a_defect_is_an_id_in_the_documents(found: ReviewCase):
     documents = json.dumps([dict(d.content) for d in found.documents])
     ids = set(re.findall(r'"id": "([^"]+)"', documents))

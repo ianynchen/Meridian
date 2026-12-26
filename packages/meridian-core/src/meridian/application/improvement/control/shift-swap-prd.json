@@ -1,0 +1,228 @@
+{
+  "name": "shift-swap-prd",
+  "use": "check",
+  "defects": {},
+  "documents": [
+    {
+      "doc_type": "prd",
+      "title": "Shift Swap",
+      "prefix": "SWAP",
+      "brief_problem": "Nurses swap shifts by text message, and the ward rota is often wrong.",
+      "brief_proposal": "An app where nurses can swap shifts.",
+      "content": {
+        "document_type": "prd",
+        "prefix": "SWAP",
+        "document_header": "1f3166f45b8442e88a8ea08afc2427e6",
+        "section_headers": {
+          "nfrs": "a0f3149d4c4a4f62b3f79999f03f265e",
+          "goals": "69739d0593d2497ebbdcef02f3555040",
+          "personas": "7bbfa91509f64f1cb470f050cb2e247e",
+          "research": "5cd2ff8f118948779f9445acb29b820d",
+          "decisions": "b1334d276a104a5aa1a4877f2fe65c53",
+          "non-goals": "fa2f40d4f4b34d199a88b702cd44c6da",
+          "terminology": "05afe0bc9cb04dd8bd39e657fc4704f8",
+          "current-state": "ce1cba8845f243d784866ecae4287192",
+          "open-questions": "eb46542ef3324e70b963cec2ffb2030f",
+          "business-problem": "dd3acae3a7574d4199643bdc0de48444",
+          "grouping-sequencing": "aea0af4e8de848b8836d8d368a2dfdf7",
+          "product-description": "dd2445240cd24fa6bdd293de54f8f1ef",
+          "constraints-assumptions": "c9fc432bd9cc40ef93c29a87359bc430"
+        },
+        "narrative": {
+          "current-state": [
+            {
+              "block_id": "191f09d446414bb8b21feb2864adae23",
+              "markdown": "Nurses arrange shift swaps by text message.",
+              "text": "Nurses arrange shift swaps by text message.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "9ccc78cd74ee4c2aa14a2564aadeb862",
+              "markdown": "The ward rota is often wrong.",
+              "text": "The ward rota is often wrong.",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "business-problem": [
+            {
+              "block_id": "07916bda3ce44a36b6338a998dc32eb3",
+              "markdown": "Nurses swap shifts by text message, and the ward rota is often wrong.",
+              "text": "Nurses swap shifts by text message, and the ward rota is often wrong.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "10fad6dddd674a31b83608c5dedb2cf0",
+              "markdown": "A wrong rota does not show who will work each shift. The cost of this to the ward is not yet known.",
+              "text": "A wrong rota does not show who will work each shift. The cost of this to the ward is not yet known.",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "product-description": [
+            {
+              "block_id": "24ef984734184f549f6c29cd55f19b46",
+              "markdown": "Shift Swap is an app where nurses can swap shifts.",
+              "text": "Shift Swap is an app where nurses can swap shifts.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "2156919349134d1ba8c0000a53b282b4",
+              "markdown": "A nurse uses the app to ask for a swap and to agree a swap with a different nurse.",
+              "text": "A nurse uses the app to ask for a swap and to agree a swap with a different nurse.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "block_id": "7e27601fa7e6446d8e7300ee621beb12",
+              "markdown": "The app keeps a record of each swap, so that the ward rota can show the change.",
+              "text": "The app keeps a record of each swap, so that the ward rota can show the change.",
+              "authored_by": "agent:meridian"
+            }
+          ]
+        },
+        "structured": {
+          "nfrs": [],
+          "goals": [
+            {
+              "id": "GOAL-SWAP-001",
+              "outcome": "The ward rota shows who will work each shift after a swap.",
+              "block_id": "e8fd3867bf08428ba4be71b66bb86f57",
+              "authored_by": "agent:meridian",
+              "success_metric": "An automated test shows that each completed swap appears in the ward rota. Also, the count of rota corrections recorded in the app is lower in month 3 than in month 1."
+            },
+            {
+              "id": "GOAL-SWAP-002",
+              "outcome": "Nurses arrange their shift swaps in the app and not by text message.",
+              "block_id": "8f1c64ecf7354c6085b75650037f3d05",
+              "authored_by": "agent:meridian",
+              "success_metric": "The share of swaps made in the app is higher in month 3 than in month 1. The count includes swaps that the ward manager records as made outside the app."
+            }
+          ],
+          "personas": [
+            {
+              "name": "Nurse",
+              "block_id": "a1e656381b7d4221b4f6089cf738f0bb",
+              "authored_by": "agent:meridian",
+              "description": "Works shifts on a ward. Asks for and agrees shift swaps."
+            },
+            {
+              "name": "Ward manager",
+              "block_id": "94ae1f77ed7e473e80c7521b79d48a7a",
+              "authored_by": "agent:meridian",
+              "description": "Is responsible for the ward rota. Must know who will work each shift."
+            }
+          ],
+          "decisions": [],
+          "non-goals": [
+            {
+              "tag": "NOT-YET",
+              "why": "The problem in the brief is about swaps, not about rota planning.",
+              "block_id": "068eed2d43f14daf8fb648a84d5dbd18",
+              "statement": "The app does not make the initial ward rota.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "tag": "NOT-YET",
+              "why": "The brief does not ask for it.",
+              "block_id": "3f08a14d33c64aef931eb0622694d64e",
+              "statement": "The app does not calculate or change pay.",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "terminology": [
+            {
+              "term": "Shift swap",
+              "block_id": "10a8187c61c74268bee46bd03c5627cc",
+              "definition": "An agreed change to which nurse works a shift.",
+              "authored_by": "agent:meridian",
+              "not_the_same_as": [
+                "Swap request"
+              ]
+            },
+            {
+              "term": "Swap request",
+              "block_id": "0748c18897624717b34178e5d357e9c3",
+              "definition": "A nurse's request for a swap that is not yet agreed.",
+              "authored_by": "agent:meridian",
+              "not_the_same_as": [
+                "Shift swap"
+              ]
+            },
+            {
+              "term": "Ward rota",
+              "block_id": "925f8731a67e4c6f9523342a30da5001",
+              "definition": "The record of which nurse works each shift on a ward.",
+              "authored_by": "agent:meridian",
+              "not_the_same_as": null
+            }
+          ],
+          "open-questions": [
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "10ced29f21db462580254b44554d789f",
+              "question": "Must a ward manager or a different person approve a swap before it changes the rota?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "0c5d1aea02004cb9b6af7721cb19bebf",
+              "question": "Where is the official ward rota kept now? Must the app hold it, or update a different system?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "c5335e8dbd494cf4a07c180dd50d05b6",
+              "question": "Which rules limit a swap? Examples are grade, skills, working hours and rest time.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "5706e17617114aeaaf74fe59a2135411",
+              "question": "Is the app for one ward, many wards, or many hospitals? Can nurses swap between wards?",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "class": "ARCH-DETERMINING",
+              "block_id": "a974430935c34021b99e37bead333d7f",
+              "question": "Is a swap always an exchange of two shifts, or can one nurse only give a shift to a different nurse?",
+              "authored_by": "agent:meridian"
+            }
+          ],
+          "grouping-sequencing": [
+            {
+              "why": "The rota stays wrong if nurses continue to swap outside the app.",
+              "goal": "GOAL-SWAP-001",
+              "block_id": "71e27e2bbd6942a7bbdc64c00b759a45",
+              "relation": "ships-with",
+              "authored_by": "agent:meridian",
+              "related_goals": [
+                "GOAL-SWAP-002"
+              ]
+            }
+          ],
+          "constraints-assumptions": [
+            {
+              "kind": "assumption",
+              "block_id": "4a01baeb23564af8b3b44ad27aa0c415",
+              "research": null,
+              "statement": "Swaps that do not get into the rota are a primary cause of the wrong rota.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "kind": "assumption",
+              "block_id": "94de72bb6c084bc9b0a951bf352711a9",
+              "research": null,
+              "statement": "Each ward has one rota, and a ward manager is responsible for it.",
+              "authored_by": "agent:meridian"
+            },
+            {
+              "kind": "assumption",
+              "block_id": "81a272ab84204fbeac4f977cacc927f6",
+              "research": null,
+              "statement": "Nurses have a phone or other device that they can use for the app.",
+              "authored_by": "agent:meridian"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
