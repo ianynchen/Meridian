@@ -189,8 +189,8 @@ async def restart(config: MeridianConfig, schema_name: str, binnacle_schema: str
 def running_improvement() -> Improvement:
     return Improvement(
         id=uuid4(), prompt="review", state="running", rounds=3, started_by="human:tester",
-        started_at=datetime.now(UTC), ended_at=None, start_texts={"a.md": "A"}, best_texts=None,
-        report=first_report({"a.md": "A"}, 3), outcome=None, error=None,
+        started_at=datetime.now(UTC), ended_at=None, start_texts={"a.md": "A"},
+        base_texts={"a.md": "A"}, best_texts=None, report=first_report({"a.md": "A"}, 3), outcome=None, error=None,
     )  # fmt: skip
 
 

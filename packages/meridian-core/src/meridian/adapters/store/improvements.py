@@ -1,4 +1,4 @@
-"""The table `improvements` (migration 0056)."""
+"""The table `improvements` (migrations 0056 and 0057)."""
 
 from collections.abc import Mapping
 from dataclasses import fields
@@ -23,7 +23,7 @@ from meridian.application.improvement.report import (
 )
 
 _FIELDS = tuple(f.name for f in fields(Improvement))
-_COLS = ", ".join(_FIELDS)
+IMPROVEMENT_COLUMNS = ", ".join(_FIELDS)
 
 
 class ImprovementTable:
@@ -36,10 +36,14 @@ class ImprovementTable:
         values = {f: getattr(row, f) for f in _FIELDS}
         values |= {
             "start_texts": Jsonb(row.start_texts),
+            "base_texts": Jsonb(row.base_texts),
             "best_texts": _texts(row.best_texts),
             "report": Jsonb(report_to_json(row.report)),
         }
-        insert = f"INSERT INTO {{s}}.improvements ({_COLS}) VALUES ({_marks(len(_FIELDS))})"
+        insert = (
+            f"INSERT INTO {{s}}.improvements ({IMPROVEMENT_COLUMNS})"
+            f" VALUES ({_marks(len(_FIELDS))})"
+        )
         try:
             async with self._store.transaction() as conn:
                 await conn.execute(self._store.query(insert), list(values.values()))
@@ -124,10 +128,11 @@ class ImprovementTable:
         async with self._store.reading() as conn:
             cur = await conn.execute(
                 self._store.query(
-                    f"SELECT {_COLS} FROM {{s}}.improvements ORDER BY started_at DESC, id"
+                    f"SELECT {IMPROVEMENT_COLUMNS} FROM {{s}}.improvements"
+                    " ORDER BY started_at DESC, id"
                 )
             )
-            return [_improvement(row) for row in await cur.fetchall()]
+            return [improvement_from_row(row) for row in await cur.fetchall()]
 
 
 def _marks(count: int) -> str:
@@ -138,5 +143,5 @@ def _texts(texts: dict[str, str] | None) -> Jsonb | None:
     return None if texts is None else Jsonb(texts)
 
 
-def _improvement(row: Mapping[str, Any]) -> Improvement:
+def improvement_from_row(row: Mapping[str, Any]) -> Improvement:
     return Improvement(**{**row, "report": report_from_json(row["report"])})

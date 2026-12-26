@@ -23,7 +23,7 @@ from test_review_quality import (
 import meridian.application.improvement.improvements as improvements_module
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
-from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts
+from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts, review_files
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -148,6 +148,7 @@ async def test_an_improvement_is_recorded_from_its_start_to_its_end(world: World
     )
     assert (row.rounds, world.rounds, row.started_by) == (7, [7], operator().as_str())
     assert row.start_texts == part_texts(REVIEW_PARTS)
+    assert row.base_texts == review_files()
     assert row.best_texts == {"review-find.md": "New."}
     assert row.report == report(step="check", best=1, verdict=BETTER)
     assert row.error is None and row.ended_at > row.started_at

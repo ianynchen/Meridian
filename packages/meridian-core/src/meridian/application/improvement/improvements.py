@@ -13,9 +13,10 @@ from uuid import UUID, uuid4
 
 from binnacle_core import Actor
 
-from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts
+from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts, review_files
 from meridian.application.improvement.final_check import Verdict
 from meridian.application.improvement.ports import (
+    PROMPT,
     EndState,
     Improvement,
     ImprovementRuns,
@@ -31,7 +32,6 @@ from meridian.application.systems.model import strip_userinfo
 
 logger = logging.getLogger(__name__)
 
-_PROMPT = "review"
 #: Seconds. A restart of PostgreSQL takes less; `scripts/service.sh` kills `serve` 15 s after a stop.
 _END_LIMIT = 6.0
 _END_WAIT = 0.5
@@ -115,9 +115,10 @@ class Improvements:
             raise NotReady("The new reviews have no bad result")
         rounds, texts = now.rounds, part_texts(REVIEW_PARTS)
         row = Improvement(
-            id=uuid4(), prompt=_PROMPT, state="running", rounds=rounds, started_by=by.as_str(),
-            started_at=datetime.now(UTC), ended_at=None, start_texts=texts, best_texts=None,
-            report=first_report(texts, rounds), outcome=None, error=None,
+            id=uuid4(), prompt=PROMPT, state="running", rounds=rounds, started_by=by.as_str(),
+            started_at=datetime.now(UTC), ended_at=None, start_texts=texts,
+            base_texts=review_files(), best_texts=None, report=first_report(texts, rounds),
+            outcome=None, error=None,
         )  # fmt: skip
         await self._store.add(row)
         task = asyncio.create_task(self._run(row))

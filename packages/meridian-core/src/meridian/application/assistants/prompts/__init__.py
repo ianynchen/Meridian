@@ -187,9 +187,14 @@ def review_files() -> dict[str, str]:
     return part_texts(_REVIEW_FILES)
 
 
+def review_file_version() -> int:
+    """The version of the review prompt on disk."""
+    return _load("review-system.md").version
+
+
 def review_prompt_version() -> int:
     """The version of the review prompt in use: the stored one, else that of its file."""
-    return _load("review-system.md").version if _in_use is None else _in_use[1]
+    return review_file_version() if _in_use is None else _in_use[1]
 
 
 def review_key() -> str:

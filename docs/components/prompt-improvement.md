@@ -28,7 +28,9 @@ All in `meridian.application.improvement`, if no other place is given.
 | `verdict` (`final_check.py`) | The rules of the final check. Code only, no model |
 | `control_cases` (`cases.py`), `control/*.json` | The saved documents and their known defects |
 | `telemetry.py` | The spans and the metrics |
+| `PromptVersions` (`versions.py`) | The offer, the versions, approve, refuse, and which text is in use |
 | `ImprovementTable` (`adapters/store/improvements.py`) | The table `improvements` and the count of the new reviews |
+| `PromptVersionTable` (`adapters/store/prompt_versions.py`) | The decisions and the table `prompt_choices` |
 | `serve.py` (CLI) | Connects the parts, and gives the settings of now at each use |
 | `prompts_router` (`adapters/api/prompts.py`) | The routes (§6) |
 | `Evolve.tsx`, `EvolvePanel.tsx`, `useWatched.ts`, `app/prompts/` (portal) | The button, its panel, the reads, and the page |
