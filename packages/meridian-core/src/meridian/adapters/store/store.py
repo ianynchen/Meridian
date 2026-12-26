@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import fields
 from datetime import datetime
 from pathlib import Path
@@ -255,11 +255,14 @@ class MeridianStore:
         dsn: str,
         schema_name: str = "meridian",
         configure: Callable[[Conn], Awaitable[None]] | None = None,
+        connections: int = 4,
     ) -> None:
+        """`connections`: the size of the pool."""
         self._dsn = dsn
         self.schema_name = schema_name
         self._pool: AsyncConnectionPool[Conn] = AsyncConnectionPool(
             dsn,
+            min_size=connections,
             open=False,
             connection_class=psycopg.AsyncConnection[DictRow],
             kwargs={"row_factory": dict_row},
@@ -310,9 +313,10 @@ class MeridianStore:
         with psycopg.connect(self._dsn, autocommit=True) as conn:
             conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(self._schema))
         backend = get_backend(_yoyo_uri(self._dsn, self.schema_name))
-        migrations = read_migrations(str(MIGRATIONS_DIR))
-        with backend.lock():
-            backend.apply_migrations(backend.to_apply(migrations))
+        with closing(backend.connection):  # yoyo leaves it open until the garbage collection
+            migrations = read_migrations(str(MIGRATIONS_DIR))
+            with backend.lock():
+                backend.apply_migrations(backend.to_apply(migrations))
 
     async def aclose(self) -> None:
         await self._pool.close()
