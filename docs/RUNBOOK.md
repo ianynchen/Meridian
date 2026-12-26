@@ -2815,13 +2815,14 @@ A call to GitHub or Plane that gets no answer is counted in `http.client.request
 has `error.type`, for example `ConnectError` or `ReadTimeout`, and has no `http.response.status_code`.
 Its span has the same `error.type`. The calls that fail are the measurements with `error.type`.
 
-A run is one run on a document, or one pass of a coding run, as for the traces:
+A run is one run on a document, one pass of a coding run, one improvement of a prompt, or one replay of
+an improvement, as for the traces:
 
 | Attribute of a run | Value |
 | --- | --- |
-| `gen_ai.agent.name` | The step, for example `describe`, `review`, `coding`, `pr_review` |
-| `meridian.run.kind` | `document` or `development` |
-| `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Not there when the pass ended with no outcome of its own |
+| `gen_ai.agent.name` | The step, for example `describe`, `review`, `coding`, `pr_review`, `improve` |
+| `meridian.run.kind` | `document`, `development`, `improvement` or `replay` (a review of a control case with a text that an improvement tries; it is on no document of yours) |
+| `meridian.run.state` | Document: `succeeded`, `failed`. Development: `coded`, `pr_open`, `stopped` (the agent found a design gap), `failed`. Improvement: `ended`, `failed`, `stopped` (a person or the stop of Meridian ended it). Replay: as for a document. Not there when the pass ended with no outcome of its own |
 | `error.type` | Only on a run that failed: `_OTHER`, or the type of an exception that ended it |
 
 Each duration is a histogram in seconds: it gives how many, how slow, and how many failed. **The
@@ -2838,6 +2839,15 @@ count of the errors is the count of the measurements that have `error.type`.**
 - **A run with no `meridian.run.state` is not an error.** It is a step on an open pull request that
   ended well, a run that another act ended (for example, its work order left the plan), or a run that
   the stop of Meridian cancelled. A run that a crash of Meridian ended is not counted.
+- **An improvement is one trace, and each of its replays is one.** The traces are `improve: review` and
+  `replay: <case>`. The trace of a replay has the review, the appraiser and the match; the trace of the
+  improvement has the sessions that write new texts. All have `meridian.improvement.id`, which is also
+  the session id in LangFuse. The span of a replay has its case, its step and its result in numbers
+  (`meridian.review.score`, `.useful`, `.bad`, `.not_asked`, `.defects_found`). The span of the
+  improvement has `meridian.improvement.outcome`, `.fewer_bad` and `.p_value`. When only the appraiser or
+  the match fails, the review was good: the error is on the span of the replay, not in the metric.
+- **The turns and the tool calls of an improvement are in those of all agents.** The metrics of Tradewind
+  have no kind of run.
 - **From a number to its cause.** The histograms carry the trace id of examples. Open the trace, and
   search for its id in the log lines. The id of a run or of a document is on the trace only, never on
   a metric.
@@ -2872,6 +2882,8 @@ error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
 - Do not use `increase()` or `rate()` in a new panel. Each start of `serve` makes new counters, and a new
   counter has no 0 before its first value, so these functions miss the first minute after a start: an
   error there shows as 0. Copy the query of a panel, which counts from the start of the counter.
+- The panels with "Runs" have the runs on your documents and the coding runs only. An improvement and its
+  replays are in the row "Improvements of the prompts".
 - A 95% time is an estimate inside a bucket of the histogram.
 - The lists of traces have the newest 20, and need a time range of 7 days or less. The numbers are not
   limited in this way.

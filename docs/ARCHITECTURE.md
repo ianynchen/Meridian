@@ -216,7 +216,7 @@ logs".
 | Component | Has |
 |---|---|
 | `RecordedEngine` (`assistants/recorded_engine.py`) | an `AgentEngine` around the real one. Each agent session opens through it. It makes the session span, adds up the turns and writes one row to `agent_session` when the session closes. A row that cannot be written is logged, and the run goes on |
-| `RunScope` (`assistants/run_scope.py`) | a context variable with the current run and its step. `run_scope` is set at one place for each kind of run (`DraftRunner`, `DevelopmentService`) and makes the run span; `run_step` sets the step. The session row, the spans and the log lines read the run there |
+| `RunScope` (`assistants/run_scope.py`) | a context variable with the current run and its step. `run_scope` is set at one place for each kind of run (`DraftRunner`, `DevelopmentService`) and makes the run span; `run_step` sets the step. `own_run` is the same for work on no document, and `marked_runs` gives the document runs below it another kind in the telemetry: `improvement/telemetry.py` uses both. The session row, the spans and the log lines read the run there |
 | `run_ended` (`assistants/run_metrics.py`) | the metric of a run: `run_scope` calls it once at the end of each run, with the time, the step, the kind, the state and the error. No id is on it: each value would be a new series |
 | `Telemetry` (Tradewind, `setup_telemetry`) | the sending: traces to the OTLP address and to LangFuse, metrics and log lines to the OTLP address, and the text switch of each. `start_telemetry` (`adapters/cli/telemetry.py`) reads the switches of Meridian, makes it, says which text goes out, and turns on the metrics of the machine. `serve` calls it once, after the log set-up, and closes it last; that close waits 2 s at most. `run_scope` puts the entries of the run in the OTEL baggage, and Tradewind copies them to each span |
 | `system_spans` (`adapters/cli/system_spans.py`) | the spans and measurements of the system, by the standard packages `opentelemetry-instrumentation-psycopg` and `-httpx`: the queries of each pooled connection, and the calls of each GitHub and Plane client (the span has the host, not the path). A call that gets no answer is counted too, at the transport. `serve` loads the module only when the OTLP address is set |
@@ -527,6 +527,12 @@ local path.
   appraiser: one row for each item and view (`raised`, `missed`), one `round` row for each judged
   review, and one for each `not-asked` and `later-text` entry, with the owner's correction beside the
   agent's answers. See `docs/components/appraisal.md`.
+- Improvements of a prompt (migration `0056-improvement`, MERIDIAN-259). `improvements` has one row for
+  each improvement: its state (`running`, `ended`, `failed`, `stopped`), who started it, the texts at
+  its start, the best texts, the outcome, the reason of a failure, and the `report` (JSON) that grows
+  while it runs. Only one row can be `running`. A replay writes no row here: it runs in a
+  schema `improve_<12 hex>` of its own, which is dropped at its end; `serve` drops at its start those
+  that a crash left, and sets a `running` row to `stopped`.
 
 ---
 

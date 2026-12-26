@@ -1,7 +1,8 @@
 """One review of one saved document with the prompt texts under test, in a scratch schema
 (MERIDIAN-259): the normal review with its checks, and nothing of the owner's documents changes."""
 
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, replace
 from typing import Protocol
@@ -29,6 +30,8 @@ from meridian.application.systems.model import strip_userinfo
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
+logger = logging.getLogger(__name__)
+
 
 class ReplayStore(DocumentStore, AppraisalStore, Protocol):
     """A store with the ports that the review and the appraiser of a replay need."""
@@ -51,6 +54,15 @@ def failure_of(error: Exception) -> ReplayFailed:
     text of `error`, which can hold the DSN."""
     first_line = str(error).partition("\n")[0]
     return ReplayFailed(f"{type(error).__name__}: {strip_userinfo(first_line)}")
+
+
+async def once_more[T](work: Callable[[], Awaitable[T]], what: str) -> T:
+    """`work`, repeated one time after a `ReplayFailed`. `what` names it in the log."""
+    try:
+        return await work()
+    except ReplayFailed as error:
+        logger.warning("%s failed, and is repeated: %s", what, strip_userinfo(str(error)))
+    return await work()
 
 
 @dataclass(frozen=True)

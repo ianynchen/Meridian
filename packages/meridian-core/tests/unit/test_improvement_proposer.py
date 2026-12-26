@@ -1,13 +1,16 @@
 """An agent writes a new text of the review prompt from the faults of the last reviews
 (MERIDIAN-259)."""
 
+import asyncio
 import json
 import re
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
 from test_pin_propose import Engine, Session, ok
 
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import (
     REVIEW_PARTS,
@@ -185,3 +188,33 @@ def test_no_prompt_of_the_proposer_has_an_item_id_of_a_control_case(name: str) -
     assert "GOAL-ACME-002" in ids
     text = part_texts([name])[name]
     assert [i for i in ids if i in text] == []
+
+
+async def test_the_new_text_has_the_time_limit_of_its_verb(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def never(*_: object) -> EngineTurn:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    monkeypatch.setattr(Session, "turn", never)
+    engine = Engine([])
+    limits = {"improve": Limits(time_cap_seconds=0.05)}
+    slow = PromptProposer(cast(Any, engine), ORIGINALS, CASES, "Quote the parent.", limits)
+    with pytest.raises(ReplayFailed, match="longer than 0.05 s"):
+        await slow.propose(ORIGINALS, FAULTS)
+    assert engine.session is not None and engine.session.closed
+
+
+async def test_the_cost_of_both_turns_counts_also_for_a_lost_try() -> None:
+    bad, good = (replace(answered(texts), cost_usd=0.25) for texts in (BAD, GOOD))
+    assert (await proposer(Engine([bad, good])).propose(ORIGINALS, FAULTS)).cost_usd == 0.5
+    with pytest.raises(ProposalFailed) as lost:
+        await proposer(Engine([bad, bad])).propose(ORIGINALS, FAULTS)
+    assert lost.value.cost_usd == 0.5
+
+
+async def test_no_control_character_goes_on() -> None:
+    texts = {**GOOD, FIND: GOOD[FIND] + "\x00"}
+    got = await proposer(Engine([ok({"why": "Short.\x00", "parts": texts})])).propose(
+        ORIGINALS, FAULTS
+    )
+    assert (got.texts, got.why) == (GOOD, "Short.")

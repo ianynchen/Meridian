@@ -148,6 +148,37 @@ async def test_it_makes_at_most_the_given_rounds(rounds: int) -> None:
     assert len(proposer.calls) == rounds
 
 
+async def test_each_round_is_told_before_its_first_review() -> None:
+    told: list[str] = []
+
+    async def judge(case: ReviewCase, texts: Mapping[str, str]) -> ReviewScore:
+        told.append("review")
+        return await by_rules(case, texts)
+
+    async def on_round(number: int) -> None:
+        told.append(f"round {number}")
+
+    proposer = cast(PromptProposer, Proposer(None, ProposalFailed("too long")))
+    await PromptLearner(judge, proposer, [ONE], 3, on_round).learn(START)
+    # the second round loses its try; the others test the new text and then keep it
+    assert told == [
+        "review",
+        "round 1", "review", "review", "review",
+        "round 2", "review",
+        "round 3", "review", "review", "review",
+    ]  # fmt: skip
+
+
+async def test_an_error_of_the_round_ends_the_search() -> None:
+    async def on_round(number: int) -> None:
+        raise OSError("the database is gone")
+
+    learner = PromptLearner(by_rules, cast(PromptProposer, Proposer()), [ONE], 3, on_round)
+    with pytest.raises(OSError, match="the database is gone"):
+        await learner.learn(START)
+    assert threads() == []
+
+
 async def test_a_usage_limit_stops_it() -> None:
     calls = 0
 
@@ -266,15 +297,19 @@ async def cancel_each_task_two_times() -> None:
 
 
 async def leave_it_at_work() -> None:
+    """The end of the loop can cancel the review two times, in an order that changes."""
     at_work = asyncio.Event()
+
+    async def cleanup() -> None:
+        await asyncio.sleep(0)
+        print("the review has ended")
 
     async def judge(case: ReviewCase, texts: Mapping[str, str]) -> ReviewScore:
         at_work.set()
         try:
             await asyncio.Event().wait()
         finally:
-            await asyncio.sleep(0)
-            print("the review has ended")
+            await to_its_end(cleanup())
         raise AssertionError
 
     learner = PromptLearner(judge, cast(Any, None), [ONE], 1)

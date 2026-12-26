@@ -76,3 +76,22 @@ def test_a_counter_is_read_from_its_start() -> None:
     for title, query in queries():
         assert not re.search(r"\b(increase|rate|irate|delta)\(", query), title
         assert not re.search(counter, from_start.sub("", query)), title
+
+
+def test_the_runs_of_an_improvement_have_panels_of_their_own() -> None:
+    """The replays of one improvement are more than the real runs of a month."""
+    counts = [(title, q) for title, q in queries() if "invoke_workflow" in q]
+    assert counts
+    for title, query in counts:
+        kinds = set(re.findall(r'invoke_workflow",(meridian_run_kind[^,}]*)', query))
+        area = title.partition(":")[0]
+        assert kinds == {
+            {
+                "Runs": 'meridian_run_kind!~"improvement|replay"',
+                "Improvements": 'meridian_run_kind="improvement"',
+                "Replays": 'meridian_run_kind="replay"',
+            }[area]
+        }, title
+        assert query.count("invoke_workflow") == query.count("meridian_run_kind"), title
+    [failed] = [p["targets"][0]["query"] for p in panels() if p["title"] == "Failed runs"]
+    assert 'span.meridian.run.kind != "replay"' in failed

@@ -8,22 +8,33 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass
 from statistics import fmean
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from gepa.api import optimize
 from gepa.core.adapter import EvaluationBatch, ProposalFn
-from gepa.core.callbacks import GEPACallback, ValsetEvaluatedEvent
+from gepa.core.callbacks import CandidateSelectedEvent, GEPACallback, ValsetEvaluatedEvent
 from gepa.core.result import GEPAResult
 from gepa.utils import MaxCandidateProposalsStopper
 
 from meridian.application.improvement.cases import ReviewCase
-from meridian.application.improvement.proposer import PromptProposer, ProposalFailed
+from meridian.application.improvement.proposer import Proposal, ProposalFailed
 from meridian.application.improvement.score import Fault, ReviewScore
 
 logger = logging.getLogger(__name__)
 
 # The replay of a case with the texts under test, and its score.
 Judge = Callable[[ReviewCase, Mapping[str, str]], Awaitable[ReviewScore]]
+# Gets the number of each round when it starts, from 1.
+OnRound = Callable[[int], Awaitable[None]]
+
+
+class Proposer(Protocol):
+    async def propose(
+        self, texts: Mapping[str, str], faults: Mapping[str, Sequence[Fault]]
+    ) -> Proposal: ...
+
+
+async def _nobody(_: int) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -43,15 +54,22 @@ class Tried:
 
 class PromptLearner:
     """Searches for a better text with `rounds` proposals at most. All `cases` are judged at the
-    same time; a limit is the task of the `judge`. It keeps no state between calls."""
+    same time; a limit is the task of the `judge`. An error of `on_round` ends the search too. It
+    keeps no state between calls."""
 
     def __init__(
-        self, judge: Judge, proposer: PromptProposer, cases: Sequence[ReviewCase], rounds: int
+        self,
+        judge: Judge,
+        proposer: Proposer,
+        cases: Sequence[ReviewCase],
+        rounds: int,
+        on_round: OnRound = _nobody,
     ) -> None:
         self._judge = judge
         self._proposer = proposer
         self._cases = cases
         self._rounds = rounds
+        self._on_round = on_round
 
     async def learn(self, texts: Mapping[str, str]) -> list[Tried]:
         """Each different text that GEPA kept, in the order of the search; the start `texts` are
@@ -59,20 +77,20 @@ class PromptLearner:
         search and comes out; a `ProposalFailed` is a lost try. When this returns, raises or is
         cancelled, no review, no proposal and no thread is still at work."""
         calls = _LoopCalls()
-        reasons = _Reasons()
-        adapter = _Adapter(self._judge, self._proposer, calls, reasons)
+        watch = _Watch()
+        adapter = _Adapter(self._judge, self._proposer, calls, watch, self._on_round)
         # GEPA is synchronous, so it has a thread
-        result = await _in_thread(lambda: self._search(adapter, reasons, texts), calls.stop)
+        result = await _in_thread(lambda: self._search(adapter, watch, texts), calls.stop)
         kept: dict[frozenset[tuple[str, str]], Tried] = {}
         for candidate, why, scores in zip(
-            result.candidates, reasons.kept, result.val_subscores, strict=True
+            result.candidates, watch.kept, result.val_subscores, strict=True
         ):
             by_case = {self._cases[index].name: score for index, score in scores.items()}
             kept.setdefault(frozenset(candidate.items()), Tried(candidate, why, by_case))
         return [*kept.values()]
 
     def _search(
-        self, adapter: "_Adapter", reasons: "_Reasons", texts: Mapping[str, str]
+        self, adapter: "_Adapter", watch: "_Watch", texts: Mapping[str, str]
     ) -> GEPAResult[ReviewScore, int]:
         """In the thread."""
         result: GEPAResult[ReviewScore, int] = optimize(
@@ -86,7 +104,7 @@ class PromptLearner:
                 MaxCandidateProposalsStopper(self._rounds),
                 lambda gepa_state: adapter.failure is not None,
             ],
-            callbacks=[cast(GEPACallback, reasons)],  # each method of it is optional
+            callbacks=[cast(GEPACallback, watch)],  # each method of it is optional
             logger=_DebugLog(),
             seed=0,
         )
@@ -121,13 +139,19 @@ class _LoopCalls:
             self._task.cancel()
 
 
-class _Reasons:
-    """The reason of each text that GEPA keeps, in its order: that of the last proposal, and empty
-    for the start text."""
+class _Watch:
+    """What GEPA says of its search. `round`: the one that works now, 0 before the first. `kept`:
+    the reason of each text that it keeps, in its order: that of the last proposal, and empty for
+    the start text."""
 
     def __init__(self) -> None:
+        self.round = 0
         self.proposed = ""
         self.kept: list[str] = []
+
+    def on_candidate_selected(self, event: CandidateSelectedEvent) -> None:
+        """The first event of a round. GEPA hides an error of a callback, so the adapter tells."""
+        self.round = event["iteration"]
 
     def on_valset_evaluated(self, event: ValsetEvaluatedEvent) -> None:
         """GEPA calls it one time for each text that it keeps, the start text too."""
@@ -141,14 +165,17 @@ class _Adapter:
     def __init__(
         self,
         judge: Judge,
-        proposer: PromptProposer,
+        proposer: Proposer,
         calls: _LoopCalls,
-        reasons: _Reasons,
+        watch: _Watch,
+        on_round: OnRound,
     ) -> None:
         self._judge = judge
         self._proposer = proposer
         self._calls = calls
-        self._reasons = reasons
+        self._watch = watch
+        self._on_round = on_round
+        self._told = 0
         self.failure: Exception | None = None
         # GEPA declares it as an attribute, so a method of this name does not pass mypy
         self.propose_new_texts: ProposalFn | None = self._propose
@@ -169,6 +196,10 @@ class _Adapter:
     async def _scores(
         self, batch: Sequence[ReviewCase], texts: Mapping[str, str]
     ) -> list[ReviewScore]:
+        if self._watch.round != self._told:
+            self._told = self._watch.round
+            await self._on_round(self._told)
+
         async def judged(case: ReviewCase) -> ReviewScore:
             return await self._judge(case, texts)
 
@@ -207,7 +238,7 @@ class _Adapter:
         except Exception as error:  # noqa: BLE001 - the search raises it when GEPA has stopped
             self.failure = error
             return {}
-        self._reasons.proposed = proposal.why
+        self._watch.proposed = proposal.why
         return proposal.texts
 
 

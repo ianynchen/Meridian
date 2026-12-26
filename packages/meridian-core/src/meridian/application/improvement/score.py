@@ -89,9 +89,9 @@ def score_of(
     )
 
 
-class _JudgeSessions:
-    """The sessions of the judges of one score, in memory: the store of the replay is soon gone,
-    and a session that failed has no other place that names it."""
+class SessionsInMemory:
+    """The sessions of an improvement that are on no document of the owner: the table of the
+    sessions has only those of real runs."""
 
     def __init__(self) -> None:
         self.rows: list[AgentSessionRow] = []
@@ -126,7 +126,7 @@ class ReviewScorer:
         if replayed.refused:
             fault = Fault(_failed_checks(replayed.run), "refused", "")
             return ReviewScore(0.0, 0, 0, 0, 0, 0, frozenset(), (fault,), _cost(sessions))
-        judges = _JudgeSessions()
+        judges = SessionsInMemory()
         engine = self._engine_for(judges)
         appraiser = Appraiser(
             replayed.service, replayed.store, engine, self._declaration, self._settings

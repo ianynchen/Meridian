@@ -189,6 +189,11 @@ def fault_of(row: AppraisalRow) -> str | None:
     return "nothing" if answers["need"] == "nothing" else _bad_form(answers)
 
 
+def is_bad(answers: Mapping[str, str]) -> bool:
+    """Whether a `raised` result with these answers is in `Counts.items` and not in `useful`."""
+    return _count_of(answers) not in ("useful", "not_decided")
+
+
 def count_items(raised: Iterable[AppraisalRow]) -> Counts:
     """The counts of `raised` results."""
     found = Counter(_count_of(_answers(row)) for row in raised)

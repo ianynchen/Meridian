@@ -1,13 +1,16 @@
 """A new text of a prompt, written from the faults of the last reviews (MERIDIAN-259): one agent
 session, and the check in code of what it wrote."""
 
+import asyncio
 import json
 import logging
 import re
 from collections.abc import Awaitable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from uuid import uuid4
 
+from meridian.application.assistants.actions.table import limits_for
+from meridian.application.assistants.budget import Limits
 from meridian.application.assistants.engine import AgentEngine, AgentSession
 from meridian.application.assistants.prompts import (
     improve_prompt,
@@ -15,6 +18,7 @@ from meridian.application.assistants.prompts import (
     session_prompts,
     ste_system,
 )
+from meridian.application.authoring.content import CONTROL_CHARS
 from meridian.application.improvement.cases import ReviewCase
 from meridian.application.improvement.replay import ReplayFailed, failure_of
 from meridian.application.improvement.score import Fault
@@ -28,16 +32,21 @@ _ID = re.compile(r'"id": "([^"]+)"')
 
 class ProposalFailed(Exception):
     """The agent gave no text that passes the checks, also after one repair: a lost try. The
-    message has the problems of the last answer."""
+    message has the problems of the last answer. `cost_usd` as in `Proposal`."""
+
+    def __init__(self, problems: str, cost_usd: float | None = None) -> None:
+        super().__init__(problems)
+        self.cost_usd = cost_usd
 
 
 @dataclass(frozen=True)
 class Proposal:
     """The new text of each part, `{file: text}`, and why it is better: one sentence, for the
-    owner."""
+    owner. `cost_usd`: the session; None when no cost is known."""
 
     texts: dict[str, str]
     why: str
+    cost_usd: float | None = None
 
 
 def text_problems(
@@ -116,8 +125,8 @@ def _schema(names: Iterable[str]) -> dict[str, object]:
 class PromptProposer:
     """Writes new texts for the parts of a prompt. `originals`: the parts as they ship with
     Meridian; `cases`: the documents that the texts must not name; `around`: the fixed text of the
-    prompt, with a mark at the place of each part. It keeps no state between calls, and has no
-    time limit of its own."""
+    prompt, with a mark at the place of each part; `limits`: those of the settings, by verb. It
+    keeps no state between calls."""
 
     def __init__(
         self,
@@ -125,18 +134,31 @@ class PromptProposer:
         originals: Mapping[str, str],
         cases: Sequence[ReviewCase],
         around: str,
+        limits: Mapping[str, Limits] | None = None,
     ) -> None:
         self._engine = engine
         self._originals = originals
         self._cases = cases
         self._around = around
+        self._limits = limits or {}
 
     async def propose(
         self, texts: Mapping[str, str], faults: Mapping[str, Sequence[Fault]]
     ) -> Proposal:
         """New texts in place of `texts`, from the `faults` of their reviews (`{case: faults}`).
         One session with at most two turns, the second a repair. Raises `ProposalFailed` when the
-        second answer is bad too, and `ReplayFailed` when the engine gives no answer."""
+        second answer is bad too, and `ReplayFailed` when the engine gives no answer or the time
+        limit of the verb ends."""
+        seconds = limits_for(self._limits, VERB).time_cap_seconds
+        try:
+            async with asyncio.timeout(seconds):
+                return await self._propose(texts, faults)
+        except TimeoutError:  # an engine's own one is a `ReplayFailed`
+            raise ReplayFailed(f"the new text took longer than {seconds:g} s") from None
+
+    async def _propose(
+        self, texts: Mapping[str, str], faults: Mapping[str, Sequence[Fault]]
+    ) -> Proposal:
         with session_prompts():
             shown = {case: [asdict(fault) for fault in found] for case, found in faults.items()}
             first = improve_prompt(
@@ -162,8 +184,11 @@ class PromptProposer:
         self, session: AgentSession, prompt: str, texts: Mapping[str, str]
     ) -> Proposal:
         problems: list[str] = []
+        costs: list[float] = []
         for _ in range(2):
             turn = await _of_engine(session.turn(prompt))
+            if turn.cost_usd is not None:
+                costs.append(turn.cost_usd)
             if not turn.ok or turn.structured_output is None:
                 raise ReplayFailed(turn.reason or "no structured output")
             proposal = self._read(turn.structured_output)
@@ -173,17 +198,22 @@ class PromptProposer:
             if not proposal.why.strip():
                 problems.append("`why` has no text")
             if not problems:
-                return proposal
+                return replace(proposal, cost_usd=sum(costs) if costs else None)
             told = "\n".join(f"- {problem}" for problem in problems)
             prompt = f"Your answer has these problems:\n{told}\n\nGive the whole answer again."
-        raise ProposalFailed("; ".join(problems))
+        raise ProposalFailed("; ".join(problems), sum(costs) if costs else None)
 
     def _read(self, answer: Mapping[str, object]) -> Proposal:
-        """The answer without a part that nobody asked for; a part that is missing stays out."""
+        """The answer without a part that nobody asked for; a part that is missing stays out.
+        Postgres refuses some control characters, so none goes on."""
         parts = answer.get("parts")
         given = parts if isinstance(parts, dict) else {}
-        texts = {name: str(given[name]) for name in self._originals if name in given}
-        return Proposal(texts, str(answer.get("why", "")))
+        texts = {
+            name: CONTROL_CHARS.sub("", str(given[name]))
+            for name in self._originals
+            if name in given
+        }
+        return Proposal(texts, CONTROL_CHARS.sub("", str(answer.get("why", ""))))
 
 
 async def _of_engine[T](work: Awaitable[T]) -> T:
