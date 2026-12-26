@@ -3103,6 +3103,11 @@ form.queue-box > :first-child {
     width: 7.5rem;
     min-width: 0;
   }
+
+  /* Up to seven of them: the reason of each text needs the room. */
+  .queue-waves.quality.tried :is(th, td):not(:first-child) {
+    width: 5rem;
+  }
 }
 
 .quality-page > [role="alert"] {
