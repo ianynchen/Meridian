@@ -137,7 +137,8 @@ class ReviewReplay:
         run = await to_its_end(_review(service, runner, reviewed, texts), stoppable=True)
         refused = _refused(run)
         if run.state != "succeeded" and not refused:
-            raise ReplayFailed(run.reason)
+            # the lines below can have a refused row, with the text of the document
+            raise ReplayFailed((run.reason or "").partition("\n")[0])
         return Replayed(service, store, reviewed.document_id, run, refused)
 
     async def _copy(

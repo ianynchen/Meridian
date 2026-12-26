@@ -56,6 +56,7 @@ from meridian.application.assistants.prompts import (
     sources_part,
     ste_system,
 )
+from meridian.application.assistants.run_scope import in_replay
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import (
     SourceReads,
@@ -631,9 +632,13 @@ class _Sessions:
             )
             return await self._service.get_run(run.id)
         if error is not None:
-            logger.error(
-                "%s run %s of document %s error", run.verb, run.id, run.document_id, exc_info=error
-            )
+            if in_replay():  # as in `_log_outcome`
+                logger.error("a replay had an error: %s", type(error).__name__)
+            else:
+                logger.error(
+                    "%s run %s of document %s error",
+                    run.verb, run.id, run.document_id, exc_info=error,
+                )  # fmt: skip
         _log_outcome(done)
         return done
 
@@ -733,6 +738,10 @@ def _items(
 
 
 def _log_outcome(run: RunRow) -> None:
+    usage, reason = run.usage, run.reason
+    if in_replay():  # the messages of the checks can quote a document of the owner
+        usage = {k: v for k, v in (usage or {}).items() if k != "attempt_log"}
+        reason = "not logged" if reason else reason
     logger.info(
         "%s run %s of document %s ended: state=%s attempts=%s usage=%s reason=%s",
         run.verb,
@@ -740,8 +749,8 @@ def _log_outcome(run: RunRow) -> None:
         run.document_id,
         run.state,
         run.attempts,
-        run.usage,
-        run.reason,
+        usage,
+        reason,
     )
 
 

@@ -57,7 +57,10 @@ def chosen_cases(
 ) -> tuple[ReviewCase, ...]:
     """The cases of an improvement. For each type the newest `real` check case takes the place of
     the control check case with no defects, and the newest real case to learn is added. `real`: the
-    newest first."""
+    newest first. A real case of the same family as a control case is not used: its text would be
+    in the check and in the learning."""
+    shipped = {_family(case) for case in control}
+    real = [case for case in real if _family(case) not in shipped]
     newest: dict[str, ReviewCase] = {}
     for case in real:
         if case.use == "check":
@@ -69,3 +72,8 @@ def chosen_cases(
     ]
     learning = [case for case in real if case.use == "learn"]
     return (*kept, *newest.values(), *learning[:1])
+
+
+def _family(case: ReviewCase) -> tuple[str, str]:
+    top = case.documents[0]
+    return top.prefix, top.title

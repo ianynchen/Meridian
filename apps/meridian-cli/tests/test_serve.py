@@ -1159,7 +1159,13 @@ async def test_an_improvement_reads_the_real_documents_of_now(
     [control] = [c for c in control_cases() if c.name == "shift-swap-frd"]
     prd, frd = control.documents
     mine = dataclasses.replace(
-        control, documents=(prd, dataclasses.replace(frd, title="Payroll export of Initech"))
+        control,
+        documents=(
+            dataclasses.replace(
+                prd, title="Payroll of Initech"
+            ),  # not the family of a control case
+            dataclasses.replace(frd, title="Payroll export of Initech"),
+        ),
     )
     store = MeridianStore(test_dsn, scratch_schema)
     texts = part_texts(REVIEW_PARTS)

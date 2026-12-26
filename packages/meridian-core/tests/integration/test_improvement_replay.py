@@ -1,9 +1,11 @@
 """One replay of a review (MERIDIAN-259): the real review, on a copy in a scratch schema."""
 
 import asyncio
+import logging
 import os
 import traceback
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,7 @@ from meridian.application.assistants.engine import (
 )
 from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts, review_system
 from meridian.application.assistants.recorded_engine import RecordedEngine
+from meridian.application.assistants.run_scope import marked_runs
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
@@ -300,6 +303,26 @@ async def test_an_answer_that_fails_the_checks_two_times_is_refused():
     async with replay(engine, attempts(2)).run(case(), TEXTS) as done:
         assert done.refused is True
         assert (done.run.state, done.run.attempts) == ("failed", 2)
+
+
+@pytest.mark.parametrize("last", [turn(WRONG), turn(review()), OSError("GOAL-ACME-999 is gone")])
+async def test_the_log_of_a_replay_has_no_message_of_a_check(
+    last: object, caplog: pytest.LogCaptureFixture
+):
+    """A message can quote the document, which can be one of the owner."""
+    caplog.set_level(logging.INFO, "meridian")
+    with marked_runs("replay", {}), suppress(ReplayFailed):
+        async with replay(Engine([turn(WRONG), last]), attempts(2)).run(case(), TEXTS):
+            pass
+    assert "ended: state=" in caplog.text and "GOAL-ACME-999" not in caplog.text
+
+
+async def test_an_error_of_a_replay_has_the_first_line_only():
+    """The lines below it can have the refused row, with the text of the document."""
+    engine = Engine([ValueError("a bad row\nDETAIL: Clerks lose orders")])
+    with pytest.raises(ReplayFailed, match="^ValueError: a bad row$"):
+        async with replay(engine, attempts(1)).run(case(), TEXTS):
+            pass
 
 
 async def test_an_answer_that_is_repaired_is_not_refused():

@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -137,3 +138,17 @@ def test_the_newest_real_document_of_a_type_is_used():
 def test_one_real_document_at_most_is_added_to_the_learning():
     new, old = real("frd", "New", "learn"), real("prd", "Old", "learn")
     assert chosen_cases(control_cases(), [new, old]) == (*control_cases(), new)
+
+
+def test_a_real_family_of_a_control_document_is_not_used():
+    """An installation can have the trial documents: their text would be in the check and in the
+    learning."""
+    top = case("import-tdd").documents[0]
+    frd = SavedDocument("frd", "Mine", top.prefix, None, None, {})
+    same = ReviewCase("real-frd", (top, frd), {}, "check")
+    learning = ReviewCase("real-learning-frd", (top, frd), {}, "learn")
+    assert chosen_cases(control_cases(), [same, learning]) == control_cases()
+    # the title or the prefix alone is no copy
+    for other in (replace(top, title="Other"), replace(top, prefix="OTHER")):
+        mine = ReviewCase("real-frd", (other, frd), {}, "check")
+        assert mine in chosen_cases(control_cases(), [mine])

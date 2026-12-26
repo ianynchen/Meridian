@@ -105,6 +105,19 @@ async def test_a_bad_answer_gives_a_repair_turn_that_names_the_problem(
     assert len(twice.session.prompts) == 2
 
 
+async def test_the_error_of_a_bad_answer_has_no_text_of_the_document() -> None:
+    """It goes to the log. The repair prompt has the words."""
+    bad = answer(one(1, quote="Clerks lose the blue form."), one(2, need="Clerks"))
+    engine = Engine([bad, bad])
+    with pytest.raises(ValueError) as failed:
+        await appraiser(engine).judge(group(item(), item()))
+    said = str(failed.value)
+    assert "item 1: the quote is in no text" in said and "item 2: " in said and "`need`" in said
+    assert "Clerks" not in said
+    assert engine.session is not None
+    assert "Clerks lose the blue form." in engine.session.prompts[1]
+
+
 @pytest.mark.parametrize(
     "quote",
     [
