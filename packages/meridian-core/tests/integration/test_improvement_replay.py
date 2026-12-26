@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import traceback
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +14,7 @@ import pytest
 from dsn_guard import require_test_dsn
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from psycopg_pool import PoolTimeout
 from test_draft_runner import FakeEngine, FakeSession, nothing
 from test_review_runner import review
 from test_revise_runner import saved_prd, turn
@@ -280,6 +282,42 @@ async def test_the_time_limit_in_the_repair_is_not_the_fault_of_the_prompt():
     with pytest.raises(ReplayFailed, match="time cap"):
         async with replay(Engine([turn(WRONG), never]), settings).run(case(), TEXTS):
             pass
+
+
+async def test_a_refused_database_connection_is_a_failed_replay_and_shows_no_dsn():
+    closed = "postgresql://someone:secret-word@127.0.0.1:1/closed_test"
+    unreachable = ReviewReplay(
+        ScratchSchemas(closed), Engine([]).on, load_declaration(), RunnerSettings()
+    )
+    with pytest.raises(ReplayFailed, match="^OperationalError: ") as failed:
+        async with unreachable.run(case(), TEXTS):
+            pass
+    printed = "".join(traceback.format_exception(failed.value))
+    assert "secret-word" not in printed and "someone" not in printed
+
+
+@pytest.mark.parametrize(
+    ("owner", "step"), [(MeridianStore, "save_revision"), (AuthoringService, "start_run")]
+)
+async def test_an_error_before_the_review_is_a_failed_replay(
+    monkeypatch: pytest.MonkeyPatch, owner: type, step: str
+):
+    async def fails(*_: object, **__: object) -> None:
+        raise PoolTimeout("no connection to postgresql://someone:secret-word@host/db\nsecond line")
+
+    monkeypatch.setattr(owner, step, fails)
+    engine = Engine([])
+    with pytest.raises(ReplayFailed) as failed:
+        async with replay(engine).run(case(), TEXTS):
+            pass
+    assert str(failed.value) == "PoolTimeout: no connection to postgresql://host/db"
+    assert "secret-word" not in "".join(traceback.format_exception(failed.value))
+
+
+async def test_a_database_error_of_the_block_stays_as_it_is():
+    with pytest.raises(PoolTimeout, match="^of the block$"):
+        async with replay(Engine([turn(review())])).run(case(), TEXTS):
+            raise PoolTimeout("of the block")
 
 
 async def test_the_replay_has_no_sources_no_web_and_no_side_pass():

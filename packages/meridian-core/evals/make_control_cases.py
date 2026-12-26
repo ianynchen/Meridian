@@ -6,6 +6,7 @@ Usage: `make_control_cases.py`.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -25,14 +26,28 @@ def saved(of: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
 
 
 def order_tracker() -> dict[str, Any]:
+    """The defects name an item by its label in the fixture; here each gets the id of the item."""
     content, _ = build_first_draft(load_declaration(), "prd", "ACME", PRD, agent().as_str())
-    return {
+    ids = {
+        item["label"]: str(stored["id"])
+        for section, items in PRD["structured"].items()
+        for item, stored in zip(items, content.structured[section], strict=True)
+        if "label" in item
+    }
+    label = re.compile(rf"\b({'|'.join(ids)})\b")
+    document = {
         "doc_type": "prd",
         "title": "Order Tracker",
         "prefix": "ACME",
         "brief_problem": "Clerks cannot see which customer orders are late.",
         "brief_proposal": "Show every order's state and flag the late ones.",
         "content": content.model_dump(mode="json"),
+    }
+    return {
+        "name": "order-tracker",
+        "use": "check",
+        "defects": {k: label.sub(lambda m: ids[m[0]], v) for k, v in DEFECTS.items()},
+        "documents": [document],
     }
 
 
@@ -51,12 +66,7 @@ def cases() -> list[dict[str, Any]]:
             "defects": FRD_DEFECTS,
             "documents": [saved(prd, prd["content"]), saved(frd, frd_content("frd"))],
         },
-        {
-            "name": "order-tracker",
-            "use": "check",
-            "defects": DEFECTS,
-            "documents": [order_tracker()],
-        },
+        order_tracker(),
     ]
 
 

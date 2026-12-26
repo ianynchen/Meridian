@@ -25,6 +25,7 @@ from meridian.application.ports import (
     NewRevision,
     RunRow,
 )
+from meridian.application.systems.model import strip_userinfo
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
@@ -41,7 +42,8 @@ class ScratchStores(Protocol):
 
 
 class ReplayFailed(Exception):
-    """The replay ended for a reason outside the prompt; the message is the reason of the run."""
+    """The replay ended for a reason outside the prompt; the message is the reason of the run, or
+    the error that came before the run, with no user and no password of a URL."""
 
 
 @dataclass(frozen=True)
@@ -89,19 +91,37 @@ class ReviewReplay:
     async def run(self, case: ReviewCase, texts: Mapping[str, str]) -> AsyncIterator[Replayed]:
         """The first, full review of the last document of `case`, with `texts` (`{file: text}`) in
         place of those prompt files. The store lives as long as the block, and the block itself has
-        the normal prompts. Raises `ReplayFailed`. A cancel closes the agent session first."""
-        async with self._stores.open() as store:
-            service = AuthoringService(store, self._declaration)
-            reviewed = await self._copy(service, store, case.documents)
-            # a runner keeps the prompts that it built, so each replay has its own
-            runner = DraftRunner(
-                service, self._declaration, self._engine_for(store), settings=self._settings
-            )
-            run = await to_its_end(_review(service, runner, reviewed, texts), stoppable=True)
-            refused = _refused(run)
-            if run.state != "succeeded" and not refused:
-                raise ReplayFailed(run.reason)
-            yield Replayed(service, store, reviewed.document_id, run, refused)
+        the normal prompts. Raises `ReplayFailed`, for each error before the block; an error of the
+        block stays as it is. A cancel closes the agent session first."""
+        in_block = False
+        try:
+            async with self._stores.open() as store:
+                replayed = await self._replay(store, case, texts)
+                in_block = True
+                yield replayed
+        except ReplayFailed:
+            raise
+        except Exception as error:
+            if in_block:
+                raise
+            first_line = str(error).partition("\n")[0]
+            # not `from error`: a traceback would print its text, which can hold the DSN
+            raise ReplayFailed(f"{type(error).__name__}: {strip_userinfo(first_line)}") from None
+
+    async def _replay(
+        self, store: ReplayStore, case: ReviewCase, texts: Mapping[str, str]
+    ) -> Replayed:
+        service = AuthoringService(store, self._declaration)
+        reviewed = await self._copy(service, store, case.documents)
+        # a runner keeps the prompts that it built, so each replay has its own
+        runner = DraftRunner(
+            service, self._declaration, self._engine_for(store), settings=self._settings
+        )
+        run = await to_its_end(_review(service, runner, reviewed, texts), stoppable=True)
+        refused = _refused(run)
+        if run.state != "succeeded" and not refused:
+            raise ReplayFailed(run.reason)
+        return Replayed(service, store, reviewed.document_id, run, refused)
 
     async def _copy(
         self, service: AuthoringService, store: ReplayStore, documents: Sequence[SavedDocument]

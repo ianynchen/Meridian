@@ -1,5 +1,8 @@
 """The control cases of the self-improving prompts (MERIDIAN-259): they ship with the package."""
 
+import json
+import re
+
 import pytest
 
 from meridian.application.docmodel import load_declaration
@@ -50,3 +53,15 @@ def test_each_document_is_stored_content_of_a_declared_type():
         assert content.document_type == document.doc_type
         assert content.prefix == document.prefix
         load_declaration().document_type(document.doc_type)
+
+
+#: `AC-PRI-008.2`, and the label `G1` of an item that has no id yet.
+ITEM_ID = re.compile(r"\b(?:[A-Z]+-[A-Z]+-\d+(?:\.\d+)?|[A-Z]{1,2}\d+)\b")
+
+
+@pytest.mark.parametrize("found", control_cases(), ids=lambda c: c.name)
+def test_each_id_in_the_text_of_a_defect_is_an_id_in_the_documents(found: ReviewCase):
+    documents = json.dumps([dict(d.content) for d in found.documents])
+    ids = set(re.findall(r'"id": "([^"]+)"', documents))
+    named = {i for text in found.defects.values() for i in ITEM_ID.findall(text)}
+    assert named and named <= ids
