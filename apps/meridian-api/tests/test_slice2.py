@@ -12,6 +12,7 @@ from test_documents import create, settle
 
 from meridian.adapters.api import AppDeps
 from meridian.adapters.api.documents import _explain_pending
+from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.ports import RunRow
 
@@ -280,6 +281,27 @@ async def test_an_item_says_whether_it_gates_and_who_wrote_each_reply(
     assert comment.status_code == 201, comment.text
     assert comment.json()["reply_authors"] == [deps.operator.as_str()]
     assert comment.json()["gates"] is False
+
+
+async def test_an_item_on_a_section_newer_than_the_revision_shows_on_the_whole_document(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps, meridian_store: MeridianStore
+) -> None:
+    """A revision saved before the declaration had the section Decisions has no header for it."""
+    doc_id = await ready(client, engine, deps)
+    async with meridian_store.pool.connection() as conn:
+        await conn.execute(
+            meridian_store._q(
+                "UPDATE {s}.revision SET content = content #- '{{section_headers,decisions}}'"
+                " WHERE document_id = %s"
+            ),
+            (doc_id,),
+        )
+    item = {**REVIEW_ITEM, "section": "decisions"}
+    shown = await revise(client, engine, deps, doc_id, revise_turn(items=[item, REVIEW_ITEM]))
+    assert [(i["section"], i["text"]) for i in shown["items"]] == [
+        ("Whole document", "Why?"),
+        ("Goals & Success Metrics", "Why?"),
+    ]
 
 
 async def test_open_items_come_by_section_then_by_rating(

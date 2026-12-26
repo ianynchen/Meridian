@@ -388,9 +388,9 @@ def _sections(declaration: Declaration, content: object) -> list[SectionOut]:
 
 def _block_sections(declaration: Declaration, content: object) -> dict[str, tuple[int, str]]:
     """Each block id of the revision, the section's header included, mapped to the
-    section's place in the declaration and its title."""
+    section's place in the declaration and its title. The document's own header is first."""
     stored = StoredContent.model_validate(content)
-    out: dict[str, tuple[int, str]] = {}
+    out: dict[str, tuple[int, str]] = {stored.document_header: (-1, "Whole document")}
     for place, section in enumerate(declaration.document_type(stored.document_type).sections):
         ids: list[object] = [stored.section_headers.get(section.id)]
         ids += [b.block_id for b in stored.narrative.get(section.id, ())]
