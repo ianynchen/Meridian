@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 embeddings = ["sentence-transformers==6.2.0"]
-agents = ["tradewind"]
+agents = ["tradewind", "gepa==0.1.4"]
 
 [tool.hatch.build.targets.wheel]
 # `meridian` is a PEP 420 namespace package: this distribution contributes
