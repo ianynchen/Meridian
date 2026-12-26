@@ -1,12 +1,20 @@
 import Link from "next/link";
 import { madeBy, type Prompt } from "../../lib/improvement";
 import { EarlierImprovement } from "./EarlierImprovement";
+import { LeftNotice } from "./LeftNotice";
 import { MainImprovement } from "./MainImprovement";
 import { Versions } from "./Versions";
 
 /** All of the page "Prompts" under its lead. The text that waits for the owner is first; without
  * one, the newest improvement. */
-export function PromptView({ prompt }: { prompt: Prompt }) {
+export function PromptView({
+  prompt,
+  onKept,
+}: {
+  prompt: Prompt;
+  /** The notice of an update left the page, and with it the pressed button. */
+  onKept: () => void;
+}) {
   const { improvements: all, readiness, versions, left } = prompt;
   const main = all.find((one) => one.id === readiness.offer) ?? all[0];
   const others = all.filter((one) => one !== main);
@@ -14,10 +22,7 @@ export function PromptView({ prompt }: { prompt: Prompt }) {
     <>
       <Facts prompt={prompt} />
       {left && (
-        <p className="left">
-          Meridian was updated, so its own text is in use again.
-          {!readiness.running && " The next improvement tries your text first."}
-        </p>
+        <LeftNotice running={readiness.running !== null} onKept={onKept} />
       )}
       {main ? (
         <MainImprovement

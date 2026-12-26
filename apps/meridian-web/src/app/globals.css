@@ -3163,8 +3163,8 @@ form.queue-box > :first-child {
   letter-spacing: 0;
 }
 
-/* It takes the focus after a stop; it is not a control, so it has no ring. */
-.prompts-page h2:focus {
+/* It takes the focus after a press; it is not a control, so it has no ring. */
+.prompts-page :is(h1, h2):focus {
   outline: none;
 }
 
@@ -3181,6 +3181,10 @@ form.queue-box > :first-child {
 /* An update of Meridian took the owner's version out of use. */
 .prompts-page > .left {
   margin: 1rem 0 0;
+}
+
+.prompts-page > .left p {
+  margin: 0 0 0.5rem;
 }
 
 /* The text of the owner. */

@@ -79,6 +79,7 @@ const approved = improvement({
 const page = (over: Partial<Prompt> = {}) =>
   renderToStaticMarkup(
     createElement(PromptView, {
+      onKept: () => {},
       prompt: {
         version: 12,
         readiness: readiness(),
@@ -159,6 +160,15 @@ describe("the versions", () => {
     expect(count(html, "Meridian’s file has changed since")).toBe(1);
     expect(html).not.toContain("Use this version");
     expect(count(html, "in use</span>")).toBe(1);
+  });
+  it("after an update the owner can keep the file, also while one runs", () => {
+    const keep = /<button type="button">Keep Meridian’s text<\/button>/;
+    const running = { step: "learn" as const, round: 1, rounds: 12 };
+    expect(page({ left: true })).toMatch(keep);
+    expect(page({ left: true, readiness: readiness({ running }) })).toMatch(
+      keep,
+    );
+    expect(page({ left: false })).not.toMatch(keep);
   });
   it("cannot change while an improvement runs", () => {
     const html = page({
