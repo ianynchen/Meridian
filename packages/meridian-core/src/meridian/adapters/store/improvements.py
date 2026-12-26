@@ -118,10 +118,13 @@ class ImprovementTable:
         async with self._store.reading() as conn:
             cur = await conn.execute(
                 self._store.query(
-                    "WITH judged AS (SELECT run_id FROM {s}.appraisal WHERE view = 'round'"
-                    " AND created_at > COALESCE((SELECT max(GREATEST(ended_at,"
-                    " CASE decision WHEN 'approved' THEN decided_at END)) FROM {s}.improvements"
-                    " WHERE state = 'ended'), '-infinity'))"
+                    "WITH judged AS (SELECT run_id FROM {s}.appraisal a"
+                    " JOIN {s}.agent_run r ON r.id = a.run_id WHERE view = 'round'"
+                    " AND a.created_at > COALESCE((SELECT max(ended_at) FROM {s}.improvements"
+                    " WHERE state = 'ended'), '-infinity')"
+                    # a review can be judged long after it ran, so its start shows its text
+                    " AND r.started_at > COALESCE((SELECT max(decided_at) FROM {s}.improvements"
+                    " WHERE decision = 'approved'), '-infinity'))"
                     " SELECT NULL::jsonb AS answers, count(*) AS n FROM judged"
                     " UNION ALL"
                     " SELECT COALESCE(corrected, jsonb_build_object('need', need, 'form', form)),"
