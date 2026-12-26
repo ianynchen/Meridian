@@ -7,7 +7,7 @@ makes the results, and `Appraiser` runs the sessions and saves. An appraisal tak
 import asyncio
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -268,12 +268,15 @@ class Appraiser:
         engine: AgentEngine,
         declaration: Declaration,
         settings: RunnerSettings,
+        on_judged: Callable[[Group, Sequence[AppraisalRow]], Awaitable[None]] | None = None,
     ) -> None:
+        """`on_judged` gets each full review that `appraise` judged, with its saved results."""
         self._service = service
         self._store = store
         self._engine = engine
         self._declaration = declaration
         self._settings = settings
+        self._on_judged = on_judged
 
     async def ratified_documents(self) -> list[UUID]:
         """The ratified documents: a start of Meridian takes what a failure after Ratify left."""
@@ -301,9 +304,17 @@ class Appraiser:
             return
         for group in groups:
             try:
-                await self._store.add_appraisals(await self.judge(group))
+                rows = await self.judge(group)
+                await self._store.add_appraisals(rows)
             except Exception:
                 logger.exception("document %s: a group was not appraised", document_id)
+                continue
+            if self._on_judged is None or not group.as_a_whole:
+                continue
+            try:
+                await self._on_judged(group, rows)
+            except Exception:  # the results are saved
+                logger.exception("document %s: a judged review was not passed on", document_id)
 
     async def _answer(self, group: Group, session_id: str) -> _Answer:
         """At most two turns, the second a repair."""

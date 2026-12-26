@@ -8,6 +8,7 @@ FOLDER = Path(__file__).parents[2] / "src/meridian/application/improvement"
 TELEMETRY = (
     "opentelemetry",
     "meridian.application.assistants.agent_span",
+    "meridian.application.assistants.review_score",
     "meridian.application.assistants.run_metrics",
     "meridian.application.assistants.run_scope",
 )

@@ -12,6 +12,8 @@ from uuid import UUID, uuid4
 import pytest
 from psycopg import OperationalError
 from test_improvement_replay import TEXTS, Engine, case, gone, replay
+from test_prompt_versions import change_file, new_texts
+from test_prompt_versions import ended as ended_with_a_gain
 from test_review_quality import (
     NOT_DECIDED,
     NOTHING,
@@ -23,21 +25,29 @@ from test_review_quality import (
 import meridian.application.improvement.improvements as improvements_module
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
-from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts
+from meridian.adapters.store.prompt_versions import PromptVersionTable
+from meridian.application.assistants.prompts import (
+    REVIEW_PARTS,
+    part_texts,
+    review_files,
+    texts_in_use,
+)
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
-from meridian.application.identity import operator
+from meridian.application.identity import engine, operator
 from meridian.application.improvement.final_check import Verdict
 from meridian.application.improvement.improvements import (
     Improvements,
     ImprovementSettings,
     NotReady,
     NotRunning,
+    Order,
     Readiness,
 )
 from meridian.application.improvement.ports import ImprovementRuns, RunningStep
 from meridian.application.improvement.replay import ReplayFailed
 from meridian.application.improvement.report import ImprovementReport, TriedText
+from meridian.application.improvement.versions import PromptVersions
 from meridian.application.ports import APPRAISAL_FORMS, APPRAISAL_NEEDS
 from meridian.application.review_quality import count_items
 
@@ -53,25 +63,30 @@ class World:
     saved: Saved
     work: Work
     after: int = 1
+    automatic: bool = False
     engines: int = 0
     begun: asyncio.Event = field(default_factory=asyncio.Event)
-    rounds: list[int] = field(default_factory=list)
+    orders: list[Order] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self.table = ImprovementTable(self.store)
+        self.versions = PromptVersions(PromptVersionTable(self.store))
         self.improvements = Improvements(
-            self.table, self.make, lambda: ImprovementSettings(self.after, 7)
+            self.table,
+            self.versions,
+            self.make,
+            lambda: ImprovementSettings(self.after, 7, self.automatic),
         )
 
     @asynccontextmanager
-    async def make(self, rounds: int) -> AsyncIterator[Any]:
+    async def make(self, order: Order) -> AsyncIterator[Any]:
         world = self
-        self.rounds.append(rounds)
+        self.orders.append(order)
         self.engines += 1
 
         class Improver:
             async def improve(self, texts: Mapping[str, str], progress: Any) -> Verdict:
-                assert texts == part_texts(REVIEW_PARTS)
+                assert texts == texts_in_use(REVIEW_PARTS)
                 world.begun.set()
                 return await world.work(progress)
 
@@ -87,10 +102,17 @@ class World:
             await self.judged(doc, [NOTHING] if answers is None else answers)
 
     async def judged(self, doc: UUID, answers: list[dict[str, str]]) -> None:
-        run = await self.saved.review(doc)
+        await self.judge(doc, await self.saved.review(doc), answers)
+
+    async def judge(self, doc: UUID, run: UUID, answers: list[dict[str, str]]) -> None:
         rows = await self.saved.items(doc, "raised", run, answers)
         assert all(row.run_id == run for row in rows)
         await self.saved.add(doc, "round", {}, run, created_at=datetime.now(UTC))
+
+    async def gain(self) -> UUID:
+        """An improvement that ended now, with a better text."""
+        now = datetime.now(UTC)
+        return await ended_with_a_gain(self.table, started_at=now, ended_at=now)
 
     async def start(self) -> UUID:
         self.begun.clear()
@@ -146,8 +168,13 @@ async def test_an_improvement_is_recorded_from_its_start_to_its_end(world: World
         "ended",
         "clearly-better",
     )
-    assert (row.rounds, world.rounds, row.started_by) == (7, [7], operator().as_str())
+    assert (row.rounds, world.orders, row.started_by) == (
+        7,
+        [Order(7, [], None)],
+        operator().as_str(),
+    )
     assert row.start_texts == part_texts(REVIEW_PARTS)
+    assert row.base_texts == review_files()
     assert row.best_texts == {"review-find.md": "New."}
     assert row.report == report(step="check", best=1, verdict=BETTER)
     assert row.error is None and row.ended_at > row.started_at
@@ -175,11 +202,11 @@ async def test_of_two_starts_at_the_same_time_one_is_refused(world: World) -> No
 async def test_nine_of_ten_reviews_are_not_enough_and_ten_are(world: World) -> None:
     world.after = 10
     await world.reviews(9)
-    assert await world.improvements.readiness() == Readiness(False, 9, 10, 9, 7, None)
+    assert await world.improvements.readiness() == Readiness(False, 9, 10, 9, 7, None, None, False)
     with pytest.raises(NotReady, match="9 of 10"):
         await world.improvements.start(operator())
     await world.reviews(1)
-    assert await world.improvements.readiness() == Readiness(True, 10, 10, 10, 7, None)
+    assert await world.improvements.readiness() == Readiness(True, 10, 10, 10, 7, None, None, False)
     await world.start()
 
 
@@ -194,7 +221,7 @@ async def test_the_setting_of_now_counts(world: World) -> None:
 async def test_ten_reviews_with_no_bad_result_are_not_ready(world: World) -> None:
     world.after = 10
     await world.reviews(10, [USEFUL, NOT_DECIDED])
-    assert await world.improvements.readiness() == Readiness(False, 10, 10, 0, 7, None)
+    assert await world.improvements.readiness() == Readiness(False, 10, 10, 0, 7, None, None, False)
     with pytest.raises(NotReady, match="no bad result"):
         await world.improvements.start(operator())
 
@@ -249,9 +276,36 @@ async def test_an_ended_one_starts_the_count_again(world: World) -> None:
     await world.reviews(1)
     await world.start()
     assert (await world.ended()).outcome == "no-gain-shown"
-    assert await world.improvements.readiness() == Readiness(False, 0, 1, 0, 7, None)
+    assert await world.improvements.readiness() == Readiness(False, 0, 1, 0, 7, None, None, False)
     await world.reviews(1)
-    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None)
+    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, None, False)
+
+
+async def test_an_approval_starts_the_count_again(world: World) -> None:
+    offer = await world.gain()
+    await world.reviews(1)
+    assert (await world.improvements.readiness()).reviews == 1
+    await world.versions.approve(offer, operator())
+    assert await world.improvements.readiness() == Readiness(False, 0, 1, 0, 7, None, None, False)
+    await world.reviews(1)
+    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, None, False)
+
+
+async def test_a_review_from_before_the_approval_that_is_judged_later_does_not_count(
+    world: World,
+) -> None:
+    doc = await world.saved.document()
+    old = await world.saved.review(doc)
+    await world.versions.approve(await world.gain(), operator())
+    await world.judge(doc, old, [NOTHING])
+    assert await world.improvements.readiness() == Readiness(False, 0, 1, 0, 7, None, None, False)
+
+
+async def test_a_refusal_does_not_start_the_count_again(world: World) -> None:
+    offer = await world.gain()
+    await world.reviews(1)
+    await world.versions.refuse(offer, "Too long.", operator())
+    assert (await world.improvements.readiness()).reviews == 1
 
 
 async def test_stop_records_stopped_and_drops_the_scratch_schema(world: World) -> None:
@@ -334,7 +388,7 @@ async def test_a_row_that_a_crash_left_running_is_stopped_at_the_next_start(worl
     world.work = never
     await world.reviews(1)
     await world.start()
-    next_start = Improvements(world.table, world.make, ImprovementSettings)
+    next_start = Improvements(world.table, world.versions, world.make, ImprovementSettings)
     assert await next_start.stop_left("Meridian restarted") == 1
     [row] = await next_start.list()
     assert (row.state, row.error) == ("stopped", "Meridian restarted")
@@ -487,3 +541,150 @@ async def test_a_dead_database_does_not_hold_up_the_end_of_serve(
         async with asyncio.timeout(5):
             await world.improvements.aclose()
     assert world.engines == 0
+
+
+async def test_it_starts_from_the_version_in_use(world: World) -> None:
+    await world.versions.approve(await world.gain(), operator())
+    await world.reviews(1)
+    await world.start()
+    row = await world.ended()
+    assert (row.start_texts, row.base_texts) == (new_texts(), review_files())
+
+
+async def test_none_starts_while_a_text_waits_for_the_owner(world: World) -> None:
+    offer = await world.gain()
+    await world.reviews(1)
+    assert await world.improvements.readiness() == Readiness(False, 1, 1, 1, 7, None, offer, False)
+    with pytest.raises(NotReady, match="^A new text waits for your decision$"):
+        await world.improvements.start(operator())
+    await world.versions.refuse(offer, "Too long.", operator())
+    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, None, False)
+
+
+async def test_it_gets_the_refusals_and_the_text_that_no_longer_fits(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await world.versions.refuse(await world.gain(), "Too long.", operator())
+    await world.versions.approve(await world.gain(), operator())
+    change_file(monkeypatch, "review-system.md")
+    await world.reviews(1)
+    await world.start()
+    assert world.orders == [Order(7, ["Too long."], new_texts())]
+    assert (await world.ended()).start_texts == part_texts(REVIEW_PARTS)
+
+
+# -- the start by itself ---------------------------------------------------------
+
+
+@pytest.fixture
+def checks(monkeypatch: pytest.MonkeyPatch) -> Callable[[], Awaitable[None]]:
+    """Waits until the watch has done one whole check from now."""
+    done = 0
+    check = Improvements._start_by_itself
+
+    async def counted(self: Improvements) -> None:
+        nonlocal done
+        try:
+            await check(self)
+        finally:
+            done += 1
+
+    async def wait() -> None:
+        until = done + 2  # the first one can be at work already
+        async with asyncio.timeout(10):
+            while done < until:
+                await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(Improvements, "_start_by_itself", counted)
+    return wait
+
+
+async def test_the_watch_starts_one_when_the_setting_is_automatic(
+    world: World, checks: Callable[[], Awaitable[None]]
+) -> None:
+    world.work = never
+    await world.reviews(1)
+    world.improvements.watch(0.01)
+    await checks()
+    assert await world.improvements.list() == []
+    world.automatic = True  # the settings change while Meridian runs
+    assert (await world.improvements.readiness()).automatic
+    async with asyncio.timeout(10):
+        await world.begun.wait()
+    await checks()
+    [row] = await world.improvements.list()
+    assert (row.state, row.started_by) == ("running", engine().as_str())
+
+
+async def test_the_watch_waits_until_it_is_ready(
+    world: World, checks: Callable[[], Awaitable[None]]
+) -> None:
+    world.automatic = True
+    offer = await world.gain()
+    world.improvements.watch(0.01)
+    await world.reviews(1)
+    await checks()
+    assert len(await world.improvements.list()) == 1  # the offer
+    await world.versions.refuse(offer, "Too long.", operator())
+    async with asyncio.timeout(10):
+        await world.begun.wait()
+
+
+@pytest.mark.parametrize("state", ["failed", "stopped"])
+async def test_after_a_failure_or_a_stop_the_owner_starts_the_next_one(
+    world: World, checks: Callable[[], Awaitable[None]], state: str
+) -> None:
+    world.automatic = True
+    world.work = usage_limit if state == "failed" else never
+    await world.reviews(1)
+    first = await world.start()
+    if state == "stopped":
+        await world.improvements.stop(first)
+    assert (await world.ended()).state == state
+    world.improvements.watch(0.01)
+    await checks()
+    assert len(await world.improvements.list()) == 1
+
+    world.work = at_once
+    await world.start()
+    await world.ended()
+    await world.reviews(1)
+    async with asyncio.timeout(10):
+        while len(rows := await world.improvements.list()) < 3:
+            await asyncio.sleep(0.01)
+    assert rows[0].started_by == engine().as_str()
+
+
+async def test_an_error_in_one_check_does_not_end_the_watch(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def down(_: object) -> None:
+        raise OperationalError("no connection to postgresql://someone:secret-word@host/db")
+
+    world.automatic = True
+    await world.reviews(1)
+    with monkeypatch.context() as broken:
+        broken.setattr(ImprovementTable, "new_reviews", down)
+        world.improvements.watch(0.01)
+        async with asyncio.timeout(10):
+            while "OperationalError" not in caplog.text:
+                await asyncio.sleep(0.01)
+    async with asyncio.timeout(10):
+        await world.begun.wait()
+    assert "secret-word" not in caplog.text
+
+
+async def test_after_aclose_none_starts_by_itself(world: World) -> None:
+    world.automatic = True
+    world.work = at_once
+    await world.reviews(1)
+    world.improvements.watch(0.01)
+    async with asyncio.timeout(10):
+        await world.begun.wait()
+    await world.ended()  # one that is stopped would hold the watch back
+    await world.improvements.aclose()
+    world.begun.clear()
+    await world.reviews(1)
+    await asyncio.sleep(0.1)
+    assert not world.begun.is_set()
+    assert len(await world.improvements.list()) == 1

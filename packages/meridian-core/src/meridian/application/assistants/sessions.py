@@ -45,6 +45,7 @@ from meridian.application.assistants.prompts import (
     open_session_prompts,
     parent_items_part,
     prompt_record,
+    review_key,
     review_repair_prompt,
     review_retry_prompt,
     review_system,
@@ -337,8 +338,9 @@ class _Sessions:
         self._declaration = declaration
         self._engine = engine
         self._settings = settings
-        #: The revise and review verbs of each document type, built on first use.
-        self._typed: dict[tuple[str, str, bool, bool, bool], _Verb] = {}
+        #: The revise and review verbs of each document type, built on first use; a review verb
+        #: also for each text of the review prompt, which can change while the process runs.
+        self._typed: dict[tuple[str, str, bool, bool, bool, str], _Verb] = {}
 
     def verb(
         self,
@@ -353,7 +355,8 @@ class _Sessions:
         fields) or `review`, for `doc_type`, built once; with `coherence` the output has the self-check's answers, with `quotes` (a
         round) each answer also has the quotes of a conflict, with `builder` (a review after a
         builder pass) the review's output has `builder_sort`."""
-        key = (form, doc_type, coherence, quotes, builder)
+        texts = review_key() if form == "review" else ""
+        key = (form, doc_type, coherence, quotes, builder, texts)
         if key not in self._typed:
             instructions = (
                 format_instructions(self._declaration, doc_type, reviewing=form == "review") + "\n"

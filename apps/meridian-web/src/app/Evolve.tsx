@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import {
   announcement,
+  changesByItself,
   type EvolveState,
   evolveState,
   type Readiness,
@@ -14,15 +15,24 @@ import { EvolvePanel } from "./EvolvePanel";
 import { useDismiss } from "./useDismiss";
 import { improvementChanged, useWatched } from "./useWatched";
 
-const runs = (r: Readiness) => r.running !== null;
+/** What the header shows after a read; null: not known. Only the owner's decision ends an offer, so it
+ * stays after a read that failed. */
+export const shownState = (
+  data: Readiness | undefined,
+  error: string,
+): Readiness | null => (data && (!error || data.offer) ? data : null);
 
 /** The button "Evolve" of the site header. */
 export function Evolve() {
-  const { data, error } = useWatched(readReadiness, runs, usePathname());
-  return <EvolveGroup r={data && !error ? data : null} />;
+  const { data, error } = useWatched(
+    readReadiness,
+    changesByItself,
+    usePathname(),
+  );
+  return <EvolveGroup r={shownState(data, error)} />;
 }
 
-/** The words, which open the page "Prompts", and the button or the progress. `r` is null while the
+/** The words, which open the page "Prompts", and the button or the progress; or the link to a text that waits for the owner. `r` is null while the
  * state is not known: then only the status line is there, which still knows the state before. */
 export function EvolveGroup({ r }: { r: Readiness | null }) {
   const state = r && evolveState(r);
@@ -33,7 +43,11 @@ export function EvolveGroup({ r }: { r: Readiness | null }) {
   return (
     <div className="evolve" ref={group}>
       {state && (
-        <Link href="/prompts" ref={link}>
+        <Link
+          href="/prompts"
+          ref={link}
+          className={state.kind === "offer" ? "you" : undefined}
+        >
           <span id={words}>{state.words}</span>
           <span className="sr-only">, open Prompts</span>
         </Link>

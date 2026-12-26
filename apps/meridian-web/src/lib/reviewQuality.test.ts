@@ -9,6 +9,7 @@ import {
   isEmpty,
   itemHref,
   notSure,
+  promptDetail,
   promptText,
   type Quality,
   type Result,
@@ -224,6 +225,27 @@ describe("the texts of a result", () => {
     expect(typeLabel("prd")).toBe("PRD");
     expect(formText("wrong-document")).toBe("Raised in the wrong document");
     expect(formText("something-new")).toBe("something-new");
+  });
+  it("shows the hash of two prompts with one name and different texts", () => {
+    const p = {
+      verb: "review",
+      prompt: "review-system",
+      version: 11,
+      hash: "aaa111",
+      declaration: 56,
+      model: "opus",
+    };
+    const other = { ...p, hash: "bbb222", declaration: null };
+    const next = { ...p, version: 12, hash: "ccc333" };
+    const all = [p, other, next];
+    expect(all.map((one) => promptDetail(one, all))).toEqual([
+      "declaration 56, opus, text aaa111",
+      "opus, text bbb222",
+      "declaration 56, opus",
+    ]);
+    // the same text with another model: the model tells them apart
+    const sonnet = { ...p, model: "sonnet" };
+    expect(promptDetail(p, [p, sonnet])).toBe("declaration 56, opus");
   });
   it("names a prompt with its version, and what is not known", () => {
     const p = { verb: "review", prompt: "review-system", version: 10 };

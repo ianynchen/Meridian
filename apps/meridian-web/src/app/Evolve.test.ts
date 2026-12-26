@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Readiness } from "../lib/improvement";
-import { EvolveGroup } from "./Evolve";
+import { EvolveGroup, shownState } from "./Evolve";
 import { EvolvePanel } from "./EvolvePanel";
 
 const readiness = (over: Partial<Readiness> = {}): Readiness => ({
@@ -12,6 +12,8 @@ const readiness = (over: Partial<Readiness> = {}): Readiness => ({
   bad: 3,
   rounds: 12,
   running: null,
+  offer: null,
+  automatic: false,
   ...over,
 });
 const header = (over?: Partial<Readiness>) =>
@@ -36,6 +38,20 @@ describe("the header", () => {
     expect(button(html)).toBe("");
     expect(html).toContain("Round 4 of 12");
     expect(html).toContain('<span class="tag work">evolving</span>');
+  });
+  it("a new text waits: one link in the place of the button", () => {
+    const html = header({ ready: false, reviews: 12, bad: 0, offer: "i1" });
+    expect(button(html)).toBe("");
+    expect(html.match(/<a /g)).toHaveLength(1);
+    expect(html).toMatch(/<a class="you" href="\/prompts">.*Check new prompt/);
+    expect(html).not.toContain("no bad results");
+  });
+  it("a failed read hides the state, but not a text that waits", () => {
+    const offer = readiness({ offer: "i1" });
+    expect(shownState(readiness(), "")).toEqual(readiness());
+    expect(shownState(readiness({ ready: true }), "no network")).toBeNull();
+    expect(shownState(offer, "no network")).toBe(offer);
+    expect(shownState(undefined, "")).toBeNull();
   });
   it("after a failed read: nothing to see, and the status line stays", () => {
     const html = renderToStaticMarkup(createElement(EvolveGroup, { r: null }));

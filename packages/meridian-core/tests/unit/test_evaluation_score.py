@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from metric_recorder import MetricRecorder
 
+from meridian.application.assistants import review_score
 from meridian.application.improvement import telemetry
 from meridian.application.improvement.cases import control_cases
 from meridian.application.improvement.replay import ReplayFailed
@@ -93,6 +94,6 @@ async def test_an_error_of_the_metric_never_breaks_a_replay(
 
 async def test_no_sdk_no_metric() -> None:
     """With no provider the API keeps each meter that it gives, for ever: only one is made."""
-    telemetry._scores.cache_clear()
+    review_score._scores.cache_clear()
     await scored(*[(START, "repeat", 0.5)] * 3)
-    assert telemetry._scores.cache_info().misses == 1
+    assert review_score._scores.cache_info().misses == 1

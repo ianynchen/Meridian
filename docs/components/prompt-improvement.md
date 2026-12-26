@@ -1,6 +1,6 @@
-# The improvement of a prompt (MERIDIAN-259)
+# The improvement of a prompt (MERIDIAN-259, MERIDIAN-260)
 
-Status: built, 2026-12-26: part 1, for the review prompt. A better text cannot be used yet (§8).
+Status: built, 2026-12-26, for the review prompt: the improvement (MERIDIAN-259), and its versions (MERIDIAN-260).
 Spec: `docs/superpowers/specs/2026-12-25-self-improving-prompts-design.md`.
 
 ## 1. What it is for
@@ -27,10 +27,12 @@ All in `meridian.application.improvement`, if no other place is given.
 | `ReviewScorer` (`score.py`), `DefectMatcher` (`defects.py`) | The counts and the score of a review |
 | `verdict` (`final_check.py`) | The rules of the final check. Code only, no model |
 | `control_cases` (`cases.py`), `control/*.json` | The saved documents and their known defects |
-| `telemetry.py` | The spans and the metrics |
+| `telemetry.py` | The spans, the metric of the replays, and the log line and event of each decision of the owner |
+| `PromptVersions` (`versions.py`) | The offer, the versions, approve, refuse, and which text is in use |
 | `ImprovementTable` (`adapters/store/improvements.py`) | The table `improvements` and the count of the new reviews |
+| `PromptVersionTable` (`adapters/store/prompt_versions.py`) | The decisions and the table `prompt_choices` |
 | `serve.py` (CLI) | Connects the parts, and gives the settings of now at each use |
-| `prompts_router` (`adapters/api/prompts.py`) | The routes (§6) |
+| `prompts_router` (`adapters/api/prompts.py`) | The routes (§7) |
 | `Evolve.tsx`, `EvolvePanel.tsx`, `useWatched.ts`, `app/prompts/` (portal) | The button, its panel, the reads, and the page |
 
 ## 3. The steps
@@ -76,7 +78,14 @@ Else "clearly better" with one third fewer bad findings or more, and "smaller ga
 ## 5. Start, stop and failure
 
 - A start needs `improve_after` reviews that were judged since the last improvement that ended, and one
-  bad result in them. A failed or stopped improvement does not use these reviews: they count again.
+  bad result in them. A review that started before the last approval does not count, also when it is
+  judged later: so an approved text gets its own reviews before the next improvement. A refusal does not
+  start the count again. A failed or stopped improvement does not use these reviews: they count again.
+- None starts while a new text waits for the owner's decision: the next one starts from the text in use.
+- With `improve_start = "automatic"`, `Improvements.watch` looks each minute if a start is possible, and
+  starts one. After one that failed or was stopped it waits until the owner starts one, so that a usage
+  limit does not start a paid improvement again and again.
+- The agent that writes a new text gets the newest five reasons of the refusals.
 - The settings are read at each start. A save while one runs is for the next one.
 - A stop cancels the agent sessions first. A normal stop of Meridian does the same. After a crash, the
   next start of `serve` sets the row to `stopped` and drops the schemas that were left.
@@ -84,29 +93,45 @@ Else "clearly better" with one third fewer bad findings or more, and "smaller ga
   the improvement is `failed` with the reason. A new text that fails its checks is only a lost try.
 - Nothing continues where it was. A new start begins again.
 
-## 6. The API
+## 6. The versions
+
+- **An offer** is an improvement that ended with a gain, has no decision, started from the text in use,
+  and fits the files of now. `_why_no_offer` in `versions.py` is the one place with this rule.
+- **Approve** gives the text the next version number and puts it in use. The next review reads it, with
+  no restart; a review at work ends with its own text. **Refuse** needs a reason.
+- **Use this version** goes back to any approved text, or to the file. Not while an improvement runs or
+  an offer waits, because the offer is compared with the text in use.
+- The database has the choice (`prompt_choices`, the newest row counts). The prompt module has the text
+  for the process: `PromptVersions` sets it at the start of `serve` and after each commit.
+- **When an update of Meridian changes a file of the review prompt, the file is in use again.** The
+  stored text may not fit the new code. The next improvement tries it as its first text (`StoredFirst`).
+- A part that the new text did not change keeps the version of its file. The version of a review is the
+  highest one of its review prompt files (`prompt-versions.md`).
+
+## 7. The API
 
 | Route | Answer |
 |---|---|
-| `GET /prompts/review/readiness` | Ready or not, the counts, the rounds, and where the running one is. Each page asks for it, so it is cheap |
-| `GET /prompts/review` | The version of `review-system.md`, the readiness, and all improvements, the newest first |
+| `GET /prompts/review/readiness` | Ready or not, the counts, the rounds, where the running one is, the offer, and if the start is automatic. Each page asks for it, so it is cheap |
+| `GET /prompts/review` | The version in use, the readiness, all improvements and all versions, the newest first, and if an update left the chosen text |
 | `POST /prompts/review/improvements` | 201 with the id; 409 with the reason when one runs or it is not ready |
 | `POST /prompts/review/improvements/{id}/stop` | 204 when nothing of it is at work; 404 for an unknown id; 409 when it does not run |
+| `POST /prompts/review/improvements/{id}/approve` | 200 with the version; 404; 409 with the reason |
+| `POST /prompts/review/improvements/{id}/refuse` | 204; 404; 409; 422 for a blank reason |
+| `POST /prompts/review/version` | 204; `improvement_id` null is the file; 404; 409 |
 
 The list has the texts at the start and the best new texts. Of the other tried texts it has only why
 they were written and their scores.
 
-## 7. The portal
+## 8. The portal
 
 - `lib/improvement.ts` has the words and the numbers as pure functions, and `lib/textDiff.ts` the word
   difference (the package `diff`).
 - `useWatched` reads at the load, when the window gets the focus, after a start, a stop or a save of the
-  settings, and each 10 seconds while an improvement runs. A late answer never replaces a newer one.
+  settings, and each 10 seconds while an improvement runs or the start is automatic. A late answer never replaces a newer one.
 - A second press of "Start" while the first is on its way sends nothing.
 
-## 8. Not built now
+## 9. Not built now
 
-- The use of a better text, and its history: the next part. Until then the page says "A better text
-  cannot be used yet."
 - Other prompts than that of the review.
-- A start by itself.
+- Approval by Meridian: the owner approves each text, also after an automatic start.

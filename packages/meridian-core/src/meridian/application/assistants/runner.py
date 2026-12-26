@@ -40,7 +40,7 @@ from meridian.application.assistants.actions.base import StartContext
 from meridian.application.assistants.actions.content import DESCRIBE_SECTION, research_waits
 from meridian.application.assistants.actions.plans import suggestion_waits
 from meridian.application.assistants.actions.table import is_run, limits_for, writing
-from meridian.application.assistants.appraisal import Appraiser
+from meridian.application.assistants.appraisal import Appraiser, Group
 from meridian.application.assistants.budget import (
     ReadBudget,
     ToolNotAllowed,
@@ -121,6 +121,7 @@ from meridian.application.docmodel import (
     describe_checks,
 )
 from meridian.application.ports import (
+    AppraisalRow,
     AppraisalStore,
     DocumentRow,
     RatificationRow,
@@ -289,6 +290,7 @@ class DraftRunner:
         awaiting: AwaitingDesign | None = None,
         decisions: RunDecisions | None = None,
         appraisals: AppraisalStore | None = None,
+        on_judged: Callable[[Group, Sequence[AppraisalRow]], Awaitable[None]] | None = None,
     ) -> None:
         self._settings = settings = RunnerSettings() if settings is None else settings
         self._sweep = sweep
@@ -334,7 +336,7 @@ class DraftRunner:
             service, declaration, self._sessions, settings, decisions
         )
         self._appraiser = (
-            Appraiser(service, appraisals, engine, declaration, settings)
+            Appraiser(service, appraisals, engine, declaration, settings, on_judged)
             if appraisals is not None and settings.appraisal
             else None
         )

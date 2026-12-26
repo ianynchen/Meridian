@@ -159,12 +159,32 @@ export const agreementText = (a: Quality["agreement"]): string =>
     ? ""
     : `You and the agent agree on ${a.same} of ${a.corrections}.`;
 
+type Named = Pick<
+  Prompt,
+  "verb" | "prompt" | "version" | "hash" | "declaration" | "model"
+>;
+
 /** "review v10". */
 export function promptText(
   p: Pick<Prompt, "verb" | "prompt" | "version">,
 ): string {
   if (p.prompt) return `${p.prompt.replace(/-system$/, "")} v${p.version}`;
   return p.verb ? `${p.verb}, prompt not known` : "Prompt not known";
+}
+
+/** The small line of a prompt in the table of `all`: with the hash of its text when another text has
+ * the same name. */
+export function promptDetail(p: Named, all: Named[]): string {
+  const same = all.some(
+    (o) => promptText(o) === promptText(p) && o.hash !== p.hash,
+  );
+  return [
+    p.declaration !== null && `declaration ${p.declaration}`,
+    p.model,
+    same && p.hash && `text ${p.hash}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** The item in the document that holds it; the document, for a result with no item. */

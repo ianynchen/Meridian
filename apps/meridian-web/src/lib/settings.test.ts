@@ -35,6 +35,7 @@ const sample: components["schemas"]["SettingsOut"] = {
     owner_brief_pass: true,
     appraisal: true,
     delete_transcripts: false,
+    improve_start: "manual",
     improve_after: 10,
     improve_rounds: 12,
   },

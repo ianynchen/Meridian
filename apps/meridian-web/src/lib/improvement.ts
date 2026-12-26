@@ -1,14 +1,19 @@
 import type { components } from "./generated/api";
+import { dayOf } from "./systemReview";
 
 export type Readiness = components["schemas"]["ReadinessOut"];
 export type Prompt = components["schemas"]["PromptOut"];
 export type Improvement = components["schemas"]["ImprovementOut"];
+export type PromptVersion = components["schemas"]["PromptVersionOut"];
 type Report = Improvement["report"];
 type CheckedCase = Report["checked"][number];
 
 // -- the button "Evolve"
 
-export type EvolveState = { kind: "off" | "ready" | "running"; words: string };
+export type EvolveState = {
+  kind: "off" | "ready" | "running" | "offer";
+  words: string;
+};
 
 /** The step in words: "Round 4 of 12", "Repeat", "Final check". */
 export function stepText(at: Pick<Report, "step" | "round" | "rounds">) {
@@ -20,6 +25,7 @@ export function stepText(at: Pick<Report, "step" | "round" | "rounds">) {
 /** What the header shows. The API decides if it is ready; the words say why not. */
 export function evolveState(r: Readiness): EvolveState {
   if (r.running) return { kind: "running", words: stepText(r.running) };
+  if (r.offer) return { kind: "offer", words: "Check new prompt" };
   if (r.ready)
     return {
       kind: "ready",
@@ -34,6 +40,10 @@ export function evolveState(r: Readiness): EvolveState {
   };
 }
 
+/** The state can change with no press of the owner. */
+export const changesByItself = (r: Readiness): boolean =>
+  r.running !== null || r.automatic;
+
 /** What a screen reader says after a change of the state; "" for no change, so not each round. */
 export function announcement(
   before: EvolveState | null,
@@ -41,6 +51,7 @@ export function announcement(
 ): string {
   if (!before || before.kind === after.kind) return "";
   if (after.kind === "running") return "The review prompt is evolving now.";
+  if (after.kind === "offer") return "A new text waits for you.";
   if (before.kind === "running") return "The improvement ended.";
   return after.kind === "ready"
     ? `Evolve is on: ${after.words}.`
@@ -86,6 +97,44 @@ export function outcomeText({ state, report }: Improvement): string {
 /** Why it ended so: the reasons of the result, or the error. */
 export const reasonsOf = ({ error, report }: Improvement): string[] =>
   error ? [error] : (report.verdict?.reasons ?? []);
+
+/** What the owner decided on its text; "" before a decision. */
+export function decisionText(one: Improvement): string {
+  if (one.decision === "refused") return `Refused: ${one.decision_reason}`;
+  if (one.decision === "approved" && one.decided_at)
+    return `Approved ${dayOf(one.decided_at)}: version ${one.version}.`;
+  return "";
+}
+
+/** An automatic start does not come after an improvement that failed or was stopped. */
+export const automaticHeld = (r: Readiness, newest: Improvement): boolean =>
+  r.automatic && (newest.state === "failed" || newest.state === "stopped");
+
+/** "improvement of 26 Dec": the one that made this version; null for the file of Meridian. */
+export function madeBy(
+  { improvement_id: id }: PromptVersion,
+  all: Improvement[],
+): string | null {
+  const one = all.find((i) => i.id === id);
+  return one ? `improvement of ${dayOf(one.started_at)}` : null;
+}
+
+/** Where the text of a version comes from, for the list of versions. */
+export function versionSource(one: PromptVersion, all: Improvement[]): string {
+  const made = madeBy(one, all);
+  return made && one.decided_at
+    ? `${made}, approved ${dayOf(one.decided_at)}`
+    : "the file of Meridian";
+}
+
+/** Why no other version can be used now; "" when it can. */
+export function versionsHeld(r: Readiness): string {
+  if (r.running)
+    return "You can use another version when the improvement ends.";
+  if (r.offer)
+    return "Approve or refuse the new text first. Then you can use another version.";
+  return "";
+}
 
 /** Each number for the current and for the new text. `known`: how many known defects there are. */
 export type ComparedRow = {

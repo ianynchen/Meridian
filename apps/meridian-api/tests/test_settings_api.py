@@ -27,6 +27,7 @@ SWITCHES = SwitchesBody(
     owner_brief_pass=False,
     appraisal=True,
     delete_transcripts=False,
+    improve_start="manual",
     improve_after=10,
     improve_rounds=12,
 )

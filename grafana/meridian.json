@@ -2105,7 +2105,20 @@
               "max": 1,
               "decimals": 2
             },
-            "overrides": []
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byRegexp",
+                  "options": "/^real: /"
+                },
+                "properties": [
+                  {
+                    "id": "custom.spanNulls",
+                    "value": true
+                  }
+                ]
+              }
+            ]
           },
           "interval": "10m",
           "options": {
@@ -2119,7 +2132,7 @@
               "sort": "desc"
             }
           },
-          "description": "The average score of the replays, from 0 to 1; more is better. Each document counts the same. A point covers 10 minutes or more. `current` is the text at the start of the improvement, `new` is each text that it tries. Compare only lines of the same step: the steps have different documents."
+          "description": "The average score of the reviews, from 0 to 1; more is better. A point covers 10 minutes or more. `real` is the reviews of your documents, with one line for each version of the review prompt; each document type counts the same. Their score has no part for known defects, so compare it only with itself. The other lines are the replays of an improvement; each control document counts the same. `current` is the text at the start of the improvement, `new` is each text that it tries. Compare only lines of the same step: the steps have different documents."
         },
         {
           "id": 65,
@@ -2142,7 +2155,7 @@
                 "type": "prometheus",
                 "uid": "${metrics}"
               },
-              "expr": "sum by (meridian_improvement_case, meridian_improvement_text) ((last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_sum{job=\"meridian\"}[$__interval]) * 0))) / (sum by (meridian_improvement_case, meridian_improvement_text) ((last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) - (last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_count{job=\"meridian\"}[$__interval]) * 0))) > 0)",
+              "expr": "sum by (meridian_improvement_case, meridian_improvement_text) ((last_over_time(meridian_evaluation_score_sum{job=\"meridian\", meridian_improvement_step!=\"real\"}[$__interval]) - (last_over_time(meridian_evaluation_score_sum{job=\"meridian\", meridian_improvement_step!=\"real\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_sum{job=\"meridian\", meridian_improvement_step!=\"real\"}[$__interval]) * 0))) / (sum by (meridian_improvement_case, meridian_improvement_text) ((last_over_time(meridian_evaluation_score_count{job=\"meridian\", meridian_improvement_step!=\"real\"}[$__interval]) - (last_over_time(meridian_evaluation_score_count{job=\"meridian\", meridian_improvement_step!=\"real\"}[7d] offset $__interval) or last_over_time(meridian_evaluation_score_count{job=\"meridian\", meridian_improvement_step!=\"real\"}[$__interval]) * 0))) > 0)",
               "legendFormat": "{{meridian_improvement_case}}: {{meridian_improvement_text}}",
               "instant": false,
               "range": true
