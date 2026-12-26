@@ -173,6 +173,8 @@ describe("names and help", () => {
     expect(verbInfo("appraise").help.length).toBeGreaterThan(0);
     expect(verbInfo("match-defects").name).toBe("Match defects");
     expect(verbInfo("match-defects").help.length).toBeGreaterThan(0);
+    expect(verbInfo("improve").name).toBe("Improve");
+    expect(verbInfo("improve").help.length).toBeGreaterThan(0);
     expect(verbInfo("research-skip").help.length).toBeGreaterThan(0);
     expect(verbInfo("check-propose").name).toBe("Check propose");
     expect(verbInfo("check-propose").help.length).toBeGreaterThan(0);

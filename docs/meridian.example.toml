@@ -166,7 +166,7 @@ profile = "sonnet"
 profile = "sonnet"
 tool_calls = 150
 
-[agents.types.editor]        # revise, plan-fix
+[agents.types.editor]        # revise, plan-fix, improve
 profile = "sonnet"
 
 [agents.types.reviewer]      # review, builder, executor, consistency, system-review, rate, complete, appraise, match-defects
@@ -203,8 +203,8 @@ tool_calls = 400
 #                    design-details, low-level-design, decisions, lookup, builder,
 #                    consistency, plan, plan-fix, research, research-skip, system-review,
 #                    code
-# The session verbs: rate, explain, complete, owner_brief, executor, appraise, match-defects
-#                    (a profile name only)
+# The session verbs: rate, explain, complete, owner_brief, executor, appraise, match-defects,
+#                    improve (a profile name only)
 
 [agents.verbs]
 default = "sonnet"           # each verb with no entry and no type profile
@@ -232,6 +232,7 @@ appraise = "sonnet"          # another model than `review`: a model can favour i
 # complete = "opus"
 # owner_brief = "sonnet"
 # match-defects = "opus"
+# improve = "sonnet"
 # check-propose = "sonnet"
 # pin-propose = "sonnet"
 

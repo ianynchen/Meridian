@@ -21,7 +21,7 @@ def test_the_names_are_the_ones_of_the_cli_before() -> None:
     }  # fmt: skip
     assert session_names() == {
         "rate", "explain", "complete", "owner_brief", "executor", "check-propose",
-        "pin-propose", "appraise", "match-defects",
+        "pin-propose", "appraise", "match-defects", "improve",
     }  # fmt: skip
 
 
@@ -74,7 +74,7 @@ def test_the_agent_type_of_each_name():
     assert by_type == {
         "drafter": {"draft", "extract", "detail"},
         "designer": {"options", "design", "design-details", "low-level-design", "plan"},
-        "editor": {"revise", "plan-fix"},
+        "editor": {"revise", "plan-fix", "improve"},
         "reviewer": {"review", "builder", "executor", "consistency", "system-review", "rate",
                      "complete", "appraise", "match-defects"},
         "recorder": {"decisions", "explain", "owner_brief", "pin-propose"},

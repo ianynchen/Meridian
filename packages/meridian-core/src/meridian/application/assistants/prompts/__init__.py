@@ -1107,3 +1107,20 @@ def match_defects_prompt(
     return Template(_text("match-defects.md")).substitute(
         defects=_json(defects), findings=_json(numbered)
     )
+
+
+def improve_system() -> str:
+    """The improve verb's system prompt: how to write a better text from the faults of the last
+    reviews (MERIDIAN-259)."""
+    return _text("improve-system.md")
+
+
+def improve_prompt(
+    parts: Mapping[str, str], faults: Mapping[str, Sequence[Mapping[str, object]]], most: int
+) -> str:
+    """The first prompt of an improve session: the current `parts` (`{file: text}`), what the
+    judge counts, the `faults` of each case, and the `most` characters of all parts together."""
+    shown = "\n\n".join(f'<part name="{name}">\n{text}\n</part>' for name, text in parts.items())
+    return Template(_text("improve.md")).substitute(
+        parts=shown, judge=appraise_system(), faults=_json(faults), most=most
+    )

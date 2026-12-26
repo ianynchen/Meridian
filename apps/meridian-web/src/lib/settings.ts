@@ -182,6 +182,10 @@ const VERB_INFO: Record<string, Info> = {
     name: "Match defects",
     help: "Finds which known defects a test review of an improvement reported.",
   },
+  improve: {
+    name: "Improve",
+    help: "Writes a better text of a prompt from the bad results of its reviews.",
+  },
   decisions: {
     name: "Decisions",
     help: "Records the design decisions of a document.",
