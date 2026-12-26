@@ -7,7 +7,7 @@ from metric_recorder import MetricRecorder
 from opentelemetry import metrics, trace
 from span_recorder import SpanRecorder
 
-from meridian.application.assistants import run_metrics
+from meridian.application.assistants import prompts, run_metrics
 from meridian.application.improvement import telemetry
 
 
@@ -33,3 +33,10 @@ def measured(monkeypatch: pytest.MonkeyPatch) -> Iterator[MetricRecorder]:
     for instrument in instruments:
         instrument.cache_clear()
     recorder.provider.shutdown()
+
+
+@pytest.fixture(autouse=True)
+def files_in_use() -> Iterator[None]:
+    """A version of the review prompt is for the process; none goes to the next test."""
+    yield
+    prompts.use_version(None)
