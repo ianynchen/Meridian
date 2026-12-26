@@ -118,8 +118,8 @@ learning documents, and the best average goes to the final check. If that is the
 The best version and the active version each review the check documents and the control documents, ten times each.
 
 1. **Bad findings:** compared only on documents that the learning never used.
-2. **Known defects:** counted on all control documents, 15 in total. A loss is one defect or more, on average. A judge matches findings to
-   defects; it moves from the check script into Meridian. 10 of the 15 are on documents of the learning, and the page says so.
+2. **Known defects:** counted on all control documents, 21 in total. A loss is one defect or more, on average. A judge matches findings to
+   defects; it moves from the check script into Meridian. 16 of the 21 are on documents of the learning, and the page says so.
 3. **The score** is not lower on the check documents. Else a prompt that only says less could win.
 4. **Not more than 25% more findings.** Else a prompt could win when it splits each finding into two.
 5. **Larger than the normal difference:** a permutation test inside each document (one-sided, 5%).

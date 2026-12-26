@@ -141,7 +141,7 @@ T1 to T5 are findings that the owner accepted in the trial. T6 is the security g
 
 ## Time and usage
 
-Measured with two real reviews of the Import TDD: 2.8 minutes on average, and about three times the usage of the other documents (scores 0.50 and 0.15; they found T2, and T1 and T2). A full improvement reviews each learning document about 72 times and each check document 20 times.
+Measured with two real reviews of the Import TDD: 2.8 minutes on average, and about three times the usage of the other documents (scores 0.50 and 0.15; they found T2, and T1 and T2). Three more on 2026-12-26: 2.8, 2.9 and 3.9 minutes, scores 0.50, 0.62 and 0.70; T2 and T6 were found each time, T1 at least one time. Three of the Shift Swap TDD: 1.9, 2.4 and 2.4 minutes, scores 0.89, 0.44 and 0.84. The estimate below stays. A full improvement reviews each learning document about 72 times and each check document 20 times.
 
 | | Time | Usage, compared with the first improvement |
 |---|---|---|

@@ -737,7 +737,7 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
 
    It reviews seven control documents. A judged PRD, FRD or TDD of yours takes the place of one of
    them in the check, or is added to the learning (`prompt-improvement.md` §3). A TDD of yours in the
-   learning adds about 50 minutes, and about 1.1 times the usage of the first real one.
+   learning adds about 40 minutes, and about 0.8 times the usage of the first real one.
 3. Work as usual. The words show the step. Press them for the page "Prompts".
 4. When the header shows "Check new prompt", read the result there: the numbers and the changed text.
    Press "Approve": the next review uses the text, with no restart, and the count of new reviews starts
@@ -2968,7 +2968,9 @@ error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
   with `final: new`): the final check has more documents than the learning.
 - The `real` lines of "Evolution score" are the reviews of your documents: one line for each version of the
   review prompt, for example `real: v12`. Each document type counts the same. A real review that failed has no
-  score. Compare these lines only with each other.
+  score. Compare these lines only with each other. The text of the judge changed with MERIDIAN-264 (a value
+  that an agent invented is now a fault), so a step in a `real` line at that update can come from the judge
+  and not from the prompt.
 - "Prompts in use" shows the end of the time range. For some minutes after a new start with changed prompts,
   it can show the old and the new version. When `serve` does not run, it is empty.
 - A 95% time is an estimate inside a bucket of the histogram.

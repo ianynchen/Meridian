@@ -47,7 +47,8 @@ it. GEPA selects the text to go on from and the texts to keep. Most rounds: `imp
 more reviews of each learning document. The best average goes on. When it is the current text, the
 improvement ends with "no gain shown" and has no final check.
 
-**Final check.** The current text and the best new one each review all documents 10 times. The
+**Final check.** The current text and the best new one each review the check documents and those with
+known defects 10 times. A document of yours in the learning has no known defects, so it is not in it. The
 agent that writes the texts never sees the results on the check documents, so a text that only fits the
 learning documents shows no gain here.
 
@@ -79,6 +80,10 @@ revisions of its parents at that time.
 - **Learning:** of the documents of the learning families, the one whose first judged review is the newest
   is added to the learning documents. It is at most one.
 - The control documents with known defects always stay.
+- A document of yours is not used when its top document has the prefix and the title of the top document
+  of a control document (you have the trial documents): its text would be in the check and in the learning.
+- "Your FRD" can be another document in the next improvement, so compare the numbers of your documents only
+  inside one report.
 - With no judged document, the seven control documents are used. A document that does not fit the
   declaration of now is left out, with a warning in the log that has its id, and the next one of its type
   and use is taken.
@@ -86,8 +91,9 @@ revisions of its parents at that time.
 **Where your text goes.** Only to the agents of your settings: they review your document and judge the
 review, and the agent that writes new texts gets the faults of the reviews of a learning document. Your
 documents are only read. Metrics, traces and logs have no title and no text of them, only a name such as
-`real-tdd` (check) or `real-learning-tdd` (learning). A new prompt text with the title or an item id of a
-document in use is refused.
+`real-tdd` (check) or `real-learning-tdd` (learning). There is one exception: with `MERIDIAN_OTEL_TEXT=1` or
+`MERIDIAN_LANGFUSE_TEXT=1`, the traces of the replays of your documents have their text too, as those of all
+sessions. A new prompt text with the title or an item id of a document in use is refused.
 With the default `delete_transcripts = false`, the transcripts of the agents in `~/.claude/projects/` have
 the text for 30 days ([RUNBOOK](../RUNBOOK.md#improvement-of-the-review-prompt), "Transcripts").
 During a replay a copy is in a temporary schema of your own database.
@@ -95,7 +101,7 @@ During a replay a copy is in a temporary schema of your own database.
 ## 4. The result
 
 "No gain shown" when one of these is true. Bad findings, findings and scores count on the check
-documents only; the known defects count on all documents.
+documents only; the known defects count on all documents that have them.
 
 - It does not have fewer bad findings.
 - It finds one known defect fewer, or more than one, in the average run.
