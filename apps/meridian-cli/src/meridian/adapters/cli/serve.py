@@ -71,7 +71,7 @@ from meridian.application.development.service import DevelopmentService
 from meridian.application.docmodel import load_declaration
 from meridian.application.domains.service import DomainsService
 from meridian.application.identity import operator
-from meridian.application.improvement.cases import control_cases
+from meridian.application.improvement.cases import chosen_cases, control_cases
 from meridian.application.improvement.improvements import (
     Improvements,
     ImprovementSettings,
@@ -82,6 +82,7 @@ from meridian.application.improvement.improver import PromptImprover
 from meridian.application.improvement.judge import ReviewJudge
 from meridian.application.improvement.learner import Proposer
 from meridian.application.improvement.proposer import PromptProposer
+from meridian.application.improvement.real_documents import RealDocuments
 from meridian.application.improvement.replay import ReviewReplay
 from meridian.application.improvement.score import ReviewScorer, SessionsInMemory
 from meridian.application.improvement.stored_first import StoredFirst
@@ -307,8 +308,9 @@ async def prepare(
         links, deferrals, promoted, trace_client,
     )  # fmt: skip
     improvements, use_improvements = _improvements(
-        config, store, versions, declaration, make_engine, stack
-    )
+        config, store, versions, declaration, make_engine, stack,
+        RealDocuments(ImprovementTable(store), service),
+    )  # fmt: skip
 
     async def apply(new: MeridianConfig) -> None:
         coordinator.swap(
@@ -430,6 +432,7 @@ def _improvements(
     declaration: Declaration,
     make_engine: MakeEngine,
     stack: AsyncExitStack,
+    real: RealDocuments,
 ) -> tuple[Improvements, Callable[[MeridianConfig], None]]:
     """The improvements of the review prompt, and the settings save for them. Each improvement has
     an engine of its own from the settings at its start, so a save does not wait for it. Only
@@ -438,7 +441,9 @@ def _improvements(
 
     @asynccontextmanager
     async def make_improver(order: Order) -> AsyncIterator[PromptImprover]:
-        used, limits, cases = current, ImproverLimits(rounds=order.rounds), control_cases()
+        used, limits = current, ImproverLimits(rounds=order.rounds)
+        # read at each start: the owner's documents of now
+        cases = chosen_cases(control_cases(), await real.cases())
         originals = part_texts(REVIEW_PARTS)
         engine_settings, settings = _engine_settings(used), _runner_settings(used)
         engine = make_engine(engine_settings)

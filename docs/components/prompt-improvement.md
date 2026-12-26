@@ -1,6 +1,7 @@
 # The improvement of a prompt (MERIDIAN-259, MERIDIAN-260)
 
-Status: built, 2026-12-26, for the review prompt: the improvement (MERIDIAN-259), and its versions (MERIDIAN-260).
+Status: built, 2026-12-26, for the review prompt: the improvement (MERIDIAN-259), its versions (MERIDIAN-260),
+and the TDDs and your own documents (MERIDIAN-264).
 Spec: `docs/superpowers/specs/2026-12-25-self-improving-prompts-design.md`.
 
 ## 1. What it is for
@@ -26,7 +27,8 @@ All in `meridian.application.improvement`, if no other place is given.
 | `ReviewReplay` (`replay.py`) | The normal review of a saved document with the texts under test, in a schema of its own |
 | `ReviewScorer` (`score.py`), `DefectMatcher` (`defects.py`) | The counts and the score of a review |
 | `verdict` (`final_check.py`) | The rules of the final check. Code only, no model |
-| `control_cases` (`cases.py`), `control/*.json` | The saved documents and their known defects |
+| `control_cases`, `chosen_cases` (`cases.py`), `control/*.json` | The control documents with their known defects, and which documents an improvement uses |
+| `RealDocuments` (`real_documents.py`) | Your judged documents as cases. It only reads them |
 | `telemetry.py` | The spans, the metric of the replays, and the log line and event of each decision of the owner |
 | `PromptVersions` (`versions.py`) | The offer, the versions, approve, refuse, and which text is in use |
 | `ImprovementTable` (`adapters/store/improvements.py`) | The table `improvements` and the count of the new reviews |
@@ -37,7 +39,7 @@ All in `meridian.application.improvement`, if no other place is given.
 
 ## 3. The steps
 
-**Learn.** Meridian reviews the two learning documents with the current text. In each round an agent
+**Learn.** Meridian reviews the learning documents with the current text. In each round an agent
 gets the faults of the last reviews and writes a new text; Meridian reviews the same documents with
 it. GEPA selects the text to go on from and the texts to keep. Most rounds: `improve_rounds`.
 
@@ -45,26 +47,61 @@ it. GEPA selects the text to go on from and the texts to keep. Most rounds: `imp
 more reviews of each learning document. The best average goes on. When it is the current text, the
 improvement ends with "no gain shown" and has no final check.
 
-**Final check.** The current text and the best new one each review all documents 10 times. The
+**Final check.** The current text and the best new one each review the check documents and those with
+known defects 10 times. A document of yours in the learning has no known defects, so it is not in it. The
 agent that writes the texts never sees the results on the check documents, so a text that only fits the
 learning documents shows no gain here.
 
-The five control documents:
+The seven control documents ship with Meridian:
 
 | Document | Use | Known defects |
 |---|---|---|
 | Import PRD | learning | 4 |
 | Import FRD | learning | 6 |
+| Import TDD | learning | 6 |
 | Order Tracker PRD | check | 5 |
-| Shift Swap PRD, Shift Swap FRD | check | none: they count for all else |
+| Shift Swap PRD, Shift Swap FRD, Shift Swap TDD | check | none: they count for all else |
 
 The **score** of a review goes from 0 to 1: `2 × useful / (2 × useful + bad + not asked + known
 defects not found)`. An answer that fails the checks of the review has the score 0.
 
+**Your documents.** At its start an improvement also reads your judged documents (`serve.py`, at each
+start). A document is judged when the appraiser judged a full review of it. Only a PRD, an FRD and a TDD
+count, not a low-level TDD. The replay gets the revision of the first judged full review, with the
+revisions of its parents at that time.
+
+- A **family** is a PRD with all below it. The families take turns in the order of their first judged
+  review: the first one is for the check, the second one for the learning, and so on. A family keeps its
+  use, so no text moves from the learning to the check.
+- **Check:** for each type, the document of the check families whose first judged review is the newest
+  takes the place of the control document with no known defects. Example: family 1 is for the check and
+  has a judged FRD. Family 2 is for the learning and has an FRD that was judged later. The check uses the
+  FRD of family 1, and not the Shift Swap FRD.
+- **Learning:** of the documents of the learning families, the one whose first judged review is the newest
+  is added to the learning documents. It is at most one.
+- The control documents with known defects always stay.
+- A document of yours is not used when its top document has the prefix and the title of the top document
+  of a control document (you have the trial documents): its text would be in the check and in the learning.
+- "Your FRD" can be another document in the next improvement, so compare the numbers of your documents only
+  inside one report.
+- With no judged document, the seven control documents are used. A document that does not fit the
+  declaration of now is left out, with a warning in the log that has its id, and the next one of its type
+  and use is taken.
+
+**Where your text goes.** Only to the agents of your settings: they review your document and judge the
+review, and the agent that writes new texts gets the faults of the reviews of a learning document. Your
+documents are only read. Metrics, traces and logs have no title and no text of them, only a name such as
+`real-tdd` (check) or `real-learning-tdd` (learning). There is one exception: with `MERIDIAN_OTEL_TEXT=1` or
+`MERIDIAN_LANGFUSE_TEXT=1`, the traces of the replays of your documents have their text too, as those of all
+sessions. A new prompt text with the title or an item id of a document in use is refused.
+With the default `delete_transcripts = false`, the transcripts of the agents in `~/.claude/projects/` have
+the text for 30 days ([RUNBOOK](../RUNBOOK.md#improvement-of-the-review-prompt), "Transcripts").
+During a replay a copy is in a temporary schema of your own database.
+
 ## 4. The result
 
 "No gain shown" when one of these is true. Bad findings, findings and scores count on the check
-documents only; the known defects count on all documents.
+documents only; the known defects count on all documents that have them.
 
 - It does not have fewer bad findings.
 - It finds one known defect fewer, or more than one, in the average run.

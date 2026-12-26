@@ -732,6 +732,15 @@ def test_a_finding_on_a_decision_gives_the_text_of_the_rule(name: str) -> None:
     assert "`note` names the decision by its id and gives the text of its rule" in text
 
 
+def test_an_invented_value_is_a_decision_with_no_options() -> None:
+    text = " ".join(prompts.appraise_system().split())
+    assert (
+        "Also when it gives one value or rule as the finished answer, and no document says where "
+        'that value comes from. Example: "delete each loan record 12 months after the return", '
+        "when no document names a period."
+    ) in text
+
+
 def test_the_decisions_prompt_explains_everything_in_applies_to() -> None:
     text = " ".join(prompts._text("decisions.md").split())
     assert "`everything` in `applies_to` means" in text

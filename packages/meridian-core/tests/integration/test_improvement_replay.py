@@ -1,10 +1,12 @@
 """One replay of a review (MERIDIAN-259): the real review, on a copy in a scratch schema."""
 
 import asyncio
+import logging
 import os
 import traceback
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -31,11 +33,16 @@ from meridian.application.assistants.engine import (
 )
 from meridian.application.assistants.prompts import REVIEW_PARTS, part_texts, review_system
 from meridian.application.assistants.recorded_engine import RecordedEngine
+from meridian.application.assistants.run_scope import marked_runs
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.improvement.cases import ReviewCase, control_cases
-from meridian.application.improvement.replay import ReplayFailed, ReviewReplay
+from meridian.application.improvement.replay import (
+    ReplayFailed,
+    ReviewReplay,
+    check_copy,
+)
 from meridian.application.ports import AgentSessionStore
 from meridian.domain.authoring import StoredContent
 
@@ -165,6 +172,52 @@ async def test_a_replay_of_an_frd_reads_its_ratified_prd():
         assert "GOAL-PRI-002" in engine.sessions[0][3].prompts[0]
 
 
+@pytest.mark.parametrize("name", ["import-tdd", "shift-swap-tdd"])
+async def test_a_replay_of_a_tdd_reads_its_ratified_frd_and_prd(name: str):
+    found = case(name)
+    structured = StoredContent.model_validate(found.documents[-1].content).structured
+    # a full review of a TDD answers each coherence group: its components, contracts and choice
+    coherence = [
+        {"group": group, "result": "ok", "note": "One line."}
+        for group in [i["id"] for s in ("components", "contracts") for i in structured[s]]
+        + ["choice"]
+    ]
+    engine = Engine([turn(review(coherence=coherence))])
+    async with replay(engine).run(found, TEXTS) as done:
+        tdd = await done.service.document(done.document_id)
+        assert tdd.doc_type == "tdd" and tdd.parent_id is not None
+        frd = await done.service.document(tdd.parent_id)
+        assert frd.doc_type == "frd" and frd.parent_id is not None
+        assert await done.service.latest_ratified(frd.id)
+        assert await done.service.latest_ratified(frd.parent_id)
+        assert (done.run.state, done.refused) == ("succeeded", False)
+
+
+def test_each_control_case_can_be_copied():
+    for found in control_cases():
+        check_copy(load_declaration(), found.documents)
+
+
+@pytest.mark.parametrize(
+    ("at", "section", "left"),
+    [(0, "goals", {"goals": []}), (1, "parent-prd-link", {})],
+    ids=["a parent that cannot be ratified", "no link to the parent"],
+)
+async def test_check_copy_refuses_what_a_replay_cannot_copy(
+    at: int, section: str, left: dict[str, Any]
+):
+    documents = list(case("import-frd").documents)
+    content = dict(documents[at].content)
+    kept = {k: v for k, v in dict(content["structured"]).items() if k != section}  # type: ignore[call-overload]
+    documents[at] = replace(documents[at], content={**content, "structured": {**kept, **left}})
+    broken = replace(case("import-frd"), documents=tuple(documents))
+    with pytest.raises((ValueError, LookupError)):
+        check_copy(load_declaration(), broken.documents)
+    with pytest.raises(ReplayFailed, match="RatificationRefused|KeyError"):
+        async with replay(Engine([])).run(broken, TEXTS):
+            pass
+
+
 async def test_two_replays_at_the_same_time_each_have_their_own_text_and_schema():
     async def one(text: str) -> tuple[str, str]:
         engine = Engine([turn(review(new_items=[FINDING]))])
@@ -250,6 +303,26 @@ async def test_an_answer_that_fails_the_checks_two_times_is_refused():
     async with replay(engine, attempts(2)).run(case(), TEXTS) as done:
         assert done.refused is True
         assert (done.run.state, done.run.attempts) == ("failed", 2)
+
+
+@pytest.mark.parametrize("last", [turn(WRONG), turn(review()), OSError("GOAL-ACME-999 is gone")])
+async def test_the_log_of_a_replay_has_no_message_of_a_check(
+    last: object, caplog: pytest.LogCaptureFixture
+):
+    """A message can quote the document, which can be one of the owner."""
+    caplog.set_level(logging.INFO, "meridian")
+    with marked_runs("replay", {}), suppress(ReplayFailed):
+        async with replay(Engine([turn(WRONG), last]), attempts(2)).run(case(), TEXTS):
+            pass
+    assert "ended: state=" in caplog.text and "GOAL-ACME-999" not in caplog.text
+
+
+async def test_an_error_of_a_replay_has_the_first_line_only():
+    """The lines below it can have the refused row, with the text of the document."""
+    engine = Engine([ValueError("a bad row\nDETAIL: Clerks lose orders")])
+    with pytest.raises(ReplayFailed, match="^ValueError: a bad row$"):
+        async with replay(engine, attempts(1)).run(case(), TEXTS):
+            pass
 
 
 async def test_an_answer_that_is_repaired_is_not_refused():

@@ -1923,32 +1923,14 @@ class AuthoringService(DocumentReads, RunRecords):
                         f"{'s have' if n > 1 else ' has'} no entry with the source `owner`;"
                         " start the answer run on the question, or write the entry"
                     )
-            reasons += _rests_on_no_fact(decl, stored, ancestors)
-            content = stored.as_document_content()
-            parts = await self.parts_for(document_id)
             placed = (
-                check_systems(decl, content, await self._registry())
+                check_systems(decl, stored.as_document_content(), await self._registry())
                 if self._registry is not None
                 and has_placement(decl.document_type(stored.document_type))
                 else []
             )
-            # Every finding against the parent gates: a save may keep a known failure (journey §7).
-            reasons += [
-                f"{titles.get(f.section or '', f.section)}: {f.message}"
-                for f in [
-                    *(
-                        f
-                        for f in check_document(decl, content)
-                        if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES | DEPENDENCY_CODES
-                    ),
-                    *placed,
-                    *check_against_parent(decl, content, ancestors),
-                    *check_across_components(decl, content, ancestors, parts),
-                    *check_integration(
-                        decl, content, ancestors, parts, ancestor_component_names(ancestors)
-                    ),
-                ]
-            ]
+            parts = await self.parts_for(document_id)
+            reasons += content_reasons(decl, stored, ancestors, parts, placed)
         if doc.doc_type == "integration-plan":
             reasons += await self._review_reasons(doc, names)
         status = GateStatus(not reasons, tuple(reasons), latest.seq if latest else None)
@@ -3367,6 +3349,36 @@ def _strings(value: object) -> Iterator[str]:
 
 #: The statuses of a research claim that state no fact (research.md §4.5).
 _NO_FACT = frozenset({"nothing-found", "skipped"})
+
+
+def content_reasons(
+    decl: Declaration,
+    stored: StoredContent,
+    ancestors: Mapping[str, StoredContent],
+    parts: Sequence[ComponentDocs] = (),
+    placed: Sequence[DocFinding] = (),
+) -> list[str]:
+    """The gate reasons that come from the content alone. `ancestors`: by type, parent first;
+    `parts`: the other components; `placed`: the findings of `check_systems`."""
+    titles = {s.id: s.title for s in decl.document_type(stored.document_type).sections}
+    content = stored.as_document_content()
+    # Every finding against the parent gates: a save may keep a known failure (journey §7).
+    return _rests_on_no_fact(decl, stored, ancestors) + [
+        f"{titles.get(f.section or '', f.section)}: {f.message}"
+        for f in [
+            *(
+                f
+                for f in check_document(decl, content)
+                if f.code in COMPLETENESS_CODES | OWNER_GATE_CODES | DEPENDENCY_CODES
+            ),
+            *placed,
+            *check_against_parent(decl, content, ancestors),
+            *check_across_components(decl, content, ancestors, parts),
+            *check_integration(
+                decl, content, ancestors, parts, ancestor_component_names(ancestors)
+            ),
+        ]
+    ]
 
 
 def _rests_on_no_fact(

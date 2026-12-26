@@ -163,3 +163,21 @@ class PromptVersionStore(Protocol):
     def change(self) -> AbstractAsyncContextManager[PromptChange]:
         """The changes at the same time wait for each other. An error in the block undoes it."""
         ...
+
+
+@dataclass(frozen=True)
+class JudgedDocument:
+    """A document of the owner with its first judged full review, `run_id`. `root_id`: the top
+    document of its family."""
+
+    document_id: UUID
+    root_id: UUID
+    doc_type: str
+    run_id: UUID
+    judged_at: datetime
+
+
+class JudgedDocuments(Protocol):
+    async def first_judged(self) -> list[JudgedDocument]:
+        """Each document with a judged full review, the first judged one first."""
+        ...

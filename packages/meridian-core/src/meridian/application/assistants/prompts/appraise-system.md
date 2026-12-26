@@ -1,8 +1,8 @@
 ---
 description: The system prompt of an appraise session. The agent says what each item of a review or a draft was worth, and what the review as a whole did not ask.
-version: 1
-updated: 2026-12-25
-hash: 95025f337129
+version: 2
+updated: 2026-12-26
+hash: 924f30c6e6c8
 ---
 ## Your role
 
@@ -31,7 +31,7 @@ Give one entry in `items` for each item. Work in this order.
    - `wrong-document`: it was raised on another document than `document`.
    - `question-for-a-correction`: a correction is enough, but the item does not give the finished text.
    - `wrong-person`: it asks the owner of the document for a fact that the owner cannot know, in place of the choice must, wish or not needed.
-   - `no-options`: it needs a decision, but does not give the options and a recommendation.
+   - `no-options`: it needs a decision, but does not give the options and a recommendation. Also when it gives one value or rule as the finished answer, and no document says where that value comes from. Example: "delete each loan record 12 months after the return", when no document names a period.
    - `good`.
 7. `sure`: false only when two careful people would probably disagree.
 

@@ -26,6 +26,7 @@ __all__ = [
     "RunScope",
     "RunSpan",
     "current_run",
+    "in_replay",
     "marked_runs",
     "own_run",
     "run_scope",
@@ -112,6 +113,12 @@ def marked_runs(kind: RunKind, entries: Mapping[str, str]) -> Iterator[None]:
         yield
     finally:
         _mark.reset(token)
+
+
+def in_replay() -> bool:
+    """Whether the current work is in a replay of an improvement."""
+    mark = _mark.get()
+    return mark is not None and mark.kind == "replay"
 
 
 class RunSpan:

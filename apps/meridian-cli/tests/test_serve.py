@@ -52,13 +52,17 @@ from meridian.application.development.service import (
 )
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
+from meridian.application.improvement.cases import ReviewCase, control_cases
 from meridian.application.improvement.improvements import Improvements, NotReady, Order
 from meridian.application.improvement.improver import PromptImprover
 from meridian.application.improvement.ports import Improvement
+from meridian.application.improvement.proposer import PromptProposer, Proposal
+from meridian.application.improvement.replay import ReviewReplay
 from meridian.application.improvement.report import first_report
 from meridian.application.improvement.score import SessionsInMemory
 from meridian.application.improvement.stored_first import StoredFirst
 from meridian.application.placement.step import PlacementStep
+from meridian.application.ports import AppraisalRow
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
 from meridian.application.tickets.service import TicketService
@@ -1111,3 +1115,87 @@ def test_the_engine_of_a_document_session_gets_no_telemetry_variable(
     for env in engines:
         assert "PATH" in env
         assert [n for n in env if n.startswith(("OTEL_EXPORTER_OTLP_", "LANGFUSE_"))] == []
+
+
+async def judged_frd(store: MeridianStore, case: ReviewCase) -> None:
+    """The documents of `case` as the owner's, with a judged full review of the FRD."""
+    declaration = load_declaration()
+    service = AuthoringService(store, declaration)
+    replay = ReviewReplay(MagicMock(), MagicMock(), declaration, RunnerSettings())
+    frd = await replay._copy(service, store, case.documents)  # as a replay stores them
+    run = await service.start_run(frd.document_id, "review", frd.id)
+    await service.succeed_run(run.id, frd.document_id, 1, {"review_scope": "full"})
+    await store.add_appraisals(
+        [
+            AppraisalRow(
+                id=uuid4(),
+                document_id=frd.document_id,
+                view="round",
+                run_id=run.id,
+                thread_id=None,
+                session_id="appraiser-1",
+                topic="",
+                reason="",
+                quote="",
+                need=None,
+                document=None,
+                form=None,
+                missed=None,
+                threads=(),
+                sure=True,
+                created_at=datetime.now(UTC),
+            )
+        ]
+    )
+
+
+async def test_an_improvement_reads_the_real_documents_of_now(
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [control] = [c for c in control_cases() if c.name == "shift-swap-frd"]
+    prd, frd = control.documents
+    mine = dataclasses.replace(
+        control,
+        documents=(
+            dataclasses.replace(
+                prd, title="Payroll of Initech"
+            ),  # not the family of a control case
+            dataclasses.replace(frd, title="Payroll export of Initech"),
+        ),
+    )
+    store = MeridianStore(test_dsn, scratch_schema)
+    texts = part_texts(REVIEW_PARTS)
+    first = texts | {"review-find.md": "As in Payroll export of Initech."}
+    written = Proposal(texts, "Written by the agent.")
+
+    async def write(*_: object) -> Proposal:
+        return written
+
+    monkeypatch.setattr(PromptProposer, "propose", write)
+    try:
+        async with AsyncExitStack() as stack:
+            deps, _ = await _save_through_the_api(
+                test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
+            )
+            assert deps.improvements is not None
+            async with deps.improvements._make_improver(Order(5, [], first)) as improver:
+                assert improver._cases == control_cases()
+                tried = await improver._proposer.propose(texts, {})
+                assert tried.texts == first  # no document in use has the title
+            await judged_frd(store, mine)
+            async with deps.improvements._make_improver(Order(5, [], first)) as improver:
+                names = [c.name for c in improver._cases]
+                assert "real-frd" in names and "shift-swap-frd" not in names
+                stored = improver._proposer
+                assert isinstance(stored, StoredFirst)
+                proposer = stored._proposer
+                assert isinstance(proposer, PromptProposer)
+                assert stored._cases == improver._cases == proposer._cases
+                # the text with the title is refused: it is not tried
+                assert await stored.propose(texts, {}) is written
+    finally:
+        await store.aclose()

@@ -101,8 +101,9 @@ async def test_the_whole_way_to_clearly_better() -> None:
     last = told[-1]
     assert (found.outcome, last.verdict) == ("clearly-better", found)
     assert found.fewer_bad == pytest.approx(5 / 6)
-    # learn: start, start again and the new text two times; repeat: 2 texts x 2; check: 3 x 2 x 10
-    assert len(reviews.done) == 2 * 4 + 2 * 2 * 2 + 3 * 2 * 10 == last.reviews
+    # learn: start, start again and the new text two times; repeat: 2 texts x 2; check: 2 x 2 x 10
+    # no rule of the check reads "two": it is for learning and has no known defects
+    assert len(reviews.done) == 2 * 4 + 2 * 2 * 2 + 2 * 2 * 10 == last.reviews
     assert last.cost_usd == pytest.approx(0.25 * last.reviews + 0.5)
     start, new = last.tried
     assert (start.texts, start.why, start.repeated) == (START, "", 0.5)
@@ -110,9 +111,9 @@ async def test_the_whole_way_to_clearly_better() -> None:
     assert new.scores == {"one": 0.9, "two": 0.9} and new.repeated == pytest.approx(0.9)
     assert last.best == 1
     assert [(c.case, c.use, c.defects) for c in last.checked] == [
-        ("one", "learn", 1), ("two", "learn", 0), ("three", "check", 1),
+        ("one", "learn", 1), ("three", "check", 1),
     ]  # fmt: skip
-    three = last.checked[2]
+    three = last.checked[1]
     assert three.old == ReviewCounts(10, 10, 4, 6, 1, 1, 0, 0.5)
     assert three.new == ReviewCounts(10, 5, 4, 1, 1, 1, 0, 0.9)
     steps = [(r.step, r.round) for r in told]

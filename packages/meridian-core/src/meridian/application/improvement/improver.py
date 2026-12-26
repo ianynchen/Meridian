@@ -109,22 +109,24 @@ class PromptImprover:
         return max(contenders, key=lambda n: average[n])
 
     async def _check(self, record: "_Record", best: Mapping[str, str]) -> Verdict:
+        # no rule reads another case, and a failure in one would end the improvement
+        cases = [case for case in self._cases if case.use == "check" or case.defects]
         logger.info(
             "Final check: %d documents, %d reviews of each with both texts, %s",
-            len(self._cases), self._limits.runs, record.numbers(),
+            len(cases), self._limits.runs, record.numbers(),
         )  # fmt: skip
         await record.change(step="check")
         both = [record.report.tried[0].texts, best]
-        old, new = await self._reviews(record, both, self._cases, self._limits.runs, "final check")
+        old, new = await self._reviews(record, both, cases, self._limits.runs, "final check")
         checked = tuple(
             CheckedCase(
                 case.name, case.use, len(case.defects),
                 review_counts(old[case.name]), review_counts(new[case.name]),
             )
-            for case in self._cases
+            for case in cases
         )  # fmt: skip
         await record.change(checked=checked)
-        return verdict(old, new, self._cases)
+        return verdict(old, new, cases)
 
     async def _reviews(
         self,

@@ -1883,7 +1883,7 @@
               "sort": "desc"
             }
           },
-          "description": "A replay is a review of a control case with a text that the improvement tries. It is not on a document of yours."
+          "description": "A replay is a review of a copy of a saved document, a control document or one of yours, with a text that the improvement tries. It changes no document of yours."
         },
         {
           "id": 63,
@@ -2132,7 +2132,7 @@
               "sort": "desc"
             }
           },
-          "description": "The average score of the reviews, from 0 to 1; more is better. A point covers 10 minutes or more. `real` is the reviews of your documents, with one line for each version of the review prompt; each document type counts the same. Their score has no part for known defects, so compare it only with itself. The other lines are the replays of an improvement; each control document counts the same. `current` is the text at the start of the improvement, `new` is each text that it tries. Compare only lines of the same step: the steps have different documents."
+          "description": "The average score of the reviews, from 0 to 1; more is better. A point covers 10 minutes or more. `real` is the reviews of your documents, with one line for each version of the review prompt; each document type counts the same. Their score has no part for known defects, so compare it only with itself. The other lines are the replays of an improvement; each document counts the same. `current` is the text at the start of the improvement, `new` is each text that it tries. Compare only lines of the same step: the steps have different documents."
         },
         {
           "id": 65,
@@ -2190,7 +2190,7 @@
               "sort": "desc"
             }
           },
-          "description": "The average score of the replays of each control document, with the current text and with the new ones."
+          "description": "The average score of the replays of each document, with the current text and with the new ones."
         },
         {
           "id": 66,

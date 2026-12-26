@@ -14,6 +14,7 @@ from meridian.application.improvement.ports import (
     EndState,
     Improvement,
     ImprovementRuns,
+    JudgedDocument,
     RunningStep,
     State,
 )
@@ -28,7 +29,7 @@ _COLUMNS = ", ".join(_FIELDS)
 
 
 class ImprovementTable:
-    """Implements `ImprovementStore`, on the pool and the schema of `store`."""
+    """Implements `ImprovementStore` and `JudgedDocuments`, on the pool and the schema of `store`."""
 
     def __init__(self, store: MeridianStore) -> None:
         self._store = store
@@ -135,6 +136,27 @@ class ImprovementTable:
             rows = await cur.fetchall()
         reviews = sum(row["n"] for row in rows if row["answers"] is None)
         return reviews, [(row["answers"], row["n"]) for row in rows if row["answers"] is not None]
+
+    async def first_judged(self) -> list[JudgedDocument]:
+        async with self._store.reading() as conn:
+            cur = await conn.execute(
+                self._store.query(
+                    "WITH RECURSIVE family AS ("
+                    "SELECT id, id AS root_id, doc_type FROM {s}.document WHERE parent_id IS NULL"
+                    " UNION ALL SELECT d.id, f.root_id, d.doc_type FROM {s}.document d"
+                    " JOIN family f ON f.id = d.parent_id),"
+                    " first AS (SELECT DISTINCT ON (a.document_id) a.document_id, a.run_id,"
+                    " a.created_at AS judged_at FROM {s}.appraisal a"
+                    " JOIN {s}.agent_run r ON r.id = a.run_id"
+                    # a narrow review has a row too
+                    " WHERE a.view = 'round' AND r.usage->>'review_scope' = 'full'"
+                    " ORDER BY a.document_id, a.created_at, a.id)"
+                    " SELECT document_id, root_id, doc_type, run_id, judged_at"
+                    " FROM first JOIN family ON family.id = document_id"
+                    " ORDER BY judged_at, document_id"
+                )
+            )
+            return [JudgedDocument(**row) for row in await cur.fetchall()]
 
     async def all(self) -> list[Improvement]:
         async with self._store.reading() as conn:

@@ -9,7 +9,7 @@ import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID, uuid4
 
 from meridian.application.assistants.actions.table import limits_for
@@ -183,17 +183,28 @@ def _quotable(
 type _Answer = Mapping[str, Sequence[Mapping[str, Any]]]
 
 
+class _Problem(NamedTuple):
+    """`words`: those of the answer that it is about, for the agent only. They can be text of the
+    document, so an error, which goes to the log, has only `what`."""
+
+    what: str
+    words: str = ""
+
+    def for_agent(self) -> str:
+        return f"{self.what}: {self.words!r}" if self.words else self.what
+
+
 def _problems(
     answer: _Answer, group: Group, schema: Mapping[str, Any], texts: Sequence[str],
     rules: Normalization,
-) -> list[str]:  # fmt: skip
+) -> list[_Problem]:  # fmt: skip
     """What is wrong with an answer, one sentence each; none: it passes."""
     numbers = range(1, len(group.items) + 1)
-    problems: list[str] = []
+    problems: list[_Problem] = []
     try:
         count = Counter(e["n"] for e in answer["items"])
-        problems += [f"item {n} has no answer" for n in numbers if not count[n]]
-        problems += [f"item {n} has {c} answers" for n, c in count.items() if c > 1]
+        problems += [_Problem(f"item {n} has no answer") for n in numbers if not count[n]]
+        problems += [_Problem(f"item {n} has {c} answers") for n, c in count.items() if c > 1]
         named = [*count]
         # the lists of the round are not saved for a narrow review or for no review
         for part in schema["properties"] if group.as_a_whole else ("items",):
@@ -202,20 +213,23 @@ def _problems(
                 where = f"item {entry['n']}" if part == "items" else f"{part} {n}"
                 values = {field: entry[field] for field in fields}  # each one must be there
                 problems += [
-                    f"{where}: {values[field]!r} is not a value of `{field}`"
+                    _Problem(f"{where}: this is not a value of `{field}`", str(values[field]))
                     for field, spec in fields.items()
                     if "enum" in spec and values[field] not in spec["enum"]
                 ]
                 quote = str(values["quote"])
                 if quote.strip():
                     if not quoted(quote, texts, rules):
-                        problems.append(f"{where}: the quote {quote!r} is in no text; copy it")
+                        what = f"{where}: the quote is in no text (copy the exact words of a text)"
+                        problems.append(_Problem(what, quote))
                 elif part != "items":
-                    problems.append(f"{where} needs a quote")
+                    problems.append(_Problem(f"{where} needs a quote"))
                 named += values.get("items", ())
-        problems += [f"there is no item {n}" for n in dict.fromkeys(named) if n not in numbers]
+        problems += [
+            _Problem(f"there is no item {n}") for n in dict.fromkeys(named) if n not in numbers
+        ]
     except (KeyError, TypeError):
-        return ["the answer is malformed: give it as the schema says, with each field"]
+        return [_Problem("the answer is malformed: give it as the schema says, with each field")]
     return problems
 
 
@@ -348,8 +362,10 @@ class Appraiser:
                         continue
                     if not (problems := _problems(answer, group, schema, texts, rules)):
                         return answer  # type: ignore[no-any-return]
-                    problem = "; ".join(problems[:3])
-                    prompt = appraise_repair_prompt("\n".join(f"- {p}" for p in problems))
+                    problem = "; ".join(p.what for p in problems[:3])
+                    prompt = appraise_repair_prompt(
+                        "\n".join(f"- {p.for_agent()}" for p in problems)
+                    )
                 raise ValueError(problem)
         except TimeoutError as error:
             if not cap.expired():  # the engine's own timeout
