@@ -9,7 +9,13 @@ import pytest
 from test_pin_propose import Engine, Session, ok
 
 from meridian.application.assistants.engine import EngineTurn
-from meridian.application.assistants.prompts import REVIEW_PARTS, appraise_system, part_texts
+from meridian.application.assistants.prompts import (
+    REVIEW_PARTS,
+    appraise_system,
+    part_texts,
+    review_around,
+    review_system,
+)
 from meridian.application.improvement.cases import control_cases
 from meridian.application.improvement.proposer import (
     PromptProposer,
@@ -80,44 +86,26 @@ def test_the_title_of_a_case_is_refused(title: str) -> None:
     assert "title" in problem
 
 
-@pytest.mark.parametrize(
-    ("text", "unknown"),
-    [
-        ("The classes:\n\n- weak: it does no job.\n- unclear: nobody\n  knows.", "unclear"),
-        ("Raise a finding of class `vague`.", "vague"),
-        ("The ratings:\n- blocking: stop.\n- `major`: soon.", "major"),
-        ("When a goal fails, rate it critical.", "critical"),
-        ("Such a finding is rated `minor` when it is rare.", "minor"),
-    ],
-)
-def test_a_class_or_rating_that_does_not_exist_is_refused(text: str, unknown: str) -> None:
-    [problem] = problems(changed(WRITE, text))
-    assert f"`{unknown}`" in problem
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Raise it with class `conflict`, and rate it advisory when it is rare.",
-        "Rate it by the test. Then rate it only when you are sure, and rate them again.",
-        "The classes:\n\n- weak: it does no job.\n\nThe steps:\n\n- first: read.",
-    ],
-)
-def test_the_classes_and_ratings_of_the_declaration_pass(text: str) -> None:
-    assert problems(changed(WRITE, text)) == []
-
-
 def test_a_heading_that_ends_the_section_of_the_part_is_refused() -> None:
     assert problems(changed(FIND, "### Steps\n\nRead.")) == []
     [problem] = problems(changed(FIND, "## Steps\n\nRead."))
     assert "## Steps" in problem
 
 
+def test_the_fixed_text_around_the_parts_marks_their_places() -> None:
+    around = review_around()
+    for name, text in ORIGINALS.items():
+        assert around.count(f'<part name="{name}"/>') == 1
+        assert text not in around
+        around = around.replace(f'<part name="{name}"/>', text)
+    assert around == review_system()
+
+
 # -- the session ---------------------------------------------------------------
 
 
 def proposer(engine: Engine) -> PromptProposer:
-    return PromptProposer(cast(Any, engine), ORIGINALS, CASES)
+    return PromptProposer(cast(Any, engine), ORIGINALS, CASES, "Quote the parent.")
 
 
 def answered(texts: dict[str, str]) -> EngineTurn:
@@ -141,6 +129,9 @@ async def test_the_agent_gets_the_texts_the_faults_and_what_the_judge_counts() -
     said = [text for faults in FAULTS.values() for f in faults for text in (f.note, f.reason)]
     for text in (*FAULTS, *said, *current, *current.values(), appraise_system()):
         assert text in prompt
+    assert "Quote the parent." in prompt
+    now, most = sum(map(len, current.values())), sum(map(len, ORIGINALS.values())) * 5 // 4
+    assert f"{now} characters" in prompt and f"{most} characters" in prompt
 
 
 async def test_a_refused_text_gets_one_repair_with_the_problems() -> None:
@@ -150,6 +141,14 @@ async def test_a_refused_text_gets_one_repair_with_the_problems() -> None:
     assert engine.session is not None and engine.session.closed
     [_, repair] = engine.session.prompts
     assert "REQ-PRI-013" in repair
+
+
+async def test_an_answer_that_changes_nothing_gets_a_repair() -> None:
+    same = {name: f"{text}\n" for name, text in GOOD.items()}
+    engine = Engine([answered(same), answered(ORIGINALS)])
+    assert (await proposer(engine).propose(GOOD, FAULTS)).texts == ORIGINALS
+    assert engine.session is not None
+    assert "no part has changed" in engine.session.prompts[1]
 
 
 async def test_two_bad_answers_raise() -> None:

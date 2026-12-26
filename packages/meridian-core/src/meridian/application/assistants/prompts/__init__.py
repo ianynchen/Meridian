@@ -1109,6 +1109,15 @@ def match_defects_prompt(
     )
 
 
+def review_around() -> str:
+    """The text of the review verb's block that is not in `REVIEW_PARTS`, as it is on disk, with a
+    mark at the place of each part."""
+    marks = {
+        n.removeprefix("review-").removesuffix(".md"): f'<part name="{n}"/>' for n in REVIEW_PARTS
+    }
+    return Template(_load("review-system.md").body).substitute(marks)
+
+
 def improve_system() -> str:
     """The improve verb's system prompt: how to write a better text from the faults of the last
     reviews (MERIDIAN-259)."""
@@ -1116,11 +1125,22 @@ def improve_system() -> str:
 
 
 def improve_prompt(
-    parts: Mapping[str, str], faults: Mapping[str, Sequence[Mapping[str, object]]], most: int
+    parts: Mapping[str, str],
+    around: str,
+    faults: Mapping[str, Sequence[Mapping[str, object]]],
+    *,
+    now: int,
+    most: int,
 ) -> str:
-    """The first prompt of an improve session: the current `parts` (`{file: text}`), what the
-    judge counts, the `faults` of each case, and the `most` characters of all parts together."""
+    """The first prompt of an improve session: the current `parts` (`{file: text}`), the fixed
+    text `around` them, what the judge counts, the `faults` of each case, and the characters of all
+    parts together: `now`, and at `most`."""
     shown = "\n\n".join(f'<part name="{name}">\n{text}\n</part>' for name, text in parts.items())
     return Template(_text("improve.md")).substitute(
-        parts=shown, judge=appraise_system(), faults=_json(faults), most=most
+        parts=shown,
+        around=around,
+        judge=appraise_system(),
+        faults=_json(faults),
+        now=now,
+        most=most,
     )
