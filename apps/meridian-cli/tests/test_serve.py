@@ -56,7 +56,7 @@ from meridian.application.improvement.cases import ReviewCase, control_cases
 from meridian.application.improvement.improvements import Improvements, NotReady, Order
 from meridian.application.improvement.improver import PromptImprover
 from meridian.application.improvement.ports import Improvement
-from meridian.application.improvement.proposer import PromptProposer, text_problems
+from meridian.application.improvement.proposer import PromptProposer, Proposal
 from meridian.application.improvement.replay import ReviewReplay
 from meridian.application.improvement.report import first_report
 from meridian.application.improvement.score import SessionsInMemory
@@ -1150,7 +1150,11 @@ async def judged_frd(store: MeridianStore, case: ReviewCase) -> None:
 
 
 async def test_an_improvement_reads_the_real_documents_of_now(
-    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     [control] = [c for c in control_cases() if c.name == "shift-swap-frd"]
     prd, frd = control.documents
@@ -1158,15 +1162,24 @@ async def test_an_improvement_reads_the_real_documents_of_now(
         control, documents=(prd, dataclasses.replace(frd, title="Payroll export of Initech"))
     )
     store = MeridianStore(test_dsn, scratch_schema)
-    first = {"review-find.md": "As in Payroll export of Initech."}
+    texts = part_texts(REVIEW_PARTS)
+    first = texts | {"review-find.md": "As in Payroll export of Initech."}
+    written = Proposal(texts, "Written by the agent.")
+
+    async def write(*_: object) -> Proposal:
+        return written
+
+    monkeypatch.setattr(PromptProposer, "propose", write)
     try:
         async with AsyncExitStack() as stack:
             deps, _ = await _save_through_the_api(
                 test_dsn, scratch_schema, binnacle_schema, tmp_path, stack
             )
             assert deps.improvements is not None
-            async with deps.improvements._make_improver(Order(5, [], None)) as improver:
+            async with deps.improvements._make_improver(Order(5, [], first)) as improver:
                 assert improver._cases == control_cases()
+                tried = await improver._proposer.propose(texts, {})
+                assert tried.texts == first  # no document in use has the title
             await judged_frd(store, mine)
             async with deps.improvements._make_improver(Order(5, [], first)) as improver:
                 names = [c.name for c in improver._cases]
@@ -1176,9 +1189,7 @@ async def test_an_improvement_reads_the_real_documents_of_now(
                 proposer = stored._proposer
                 assert isinstance(proposer, PromptProposer)
                 assert stored._cases == improver._cases == proposer._cases
-                [problem] = text_problems(
-                    proposer._originals | first, proposer._originals, proposer._cases
-                )
-                assert "Payroll export of Initech" in problem
+                # the text with the title is refused: it is not tried
+                assert await stored.propose(texts, {}) is written
     finally:
         await store.aclose()

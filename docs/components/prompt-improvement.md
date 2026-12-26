@@ -72,10 +72,12 @@ revisions of its parents at that time.
 - A **family** is a PRD with all below it. The families take turns in the order of their first judged
   review: the first one is for the check, the second one for the learning, and so on. A family keeps its
   use, so no text moves from the learning to the check.
-- **Check:** for each type, your newest document takes the place of the control document with no known
-  defects. Example: your judged FRD is used, and the Shift Swap FRD is not.
-- **Learning:** your newest document of the learning families is added to the learning documents. It is
-  at most one.
+- **Check:** for each type, the document of the check families whose first judged review is the newest
+  takes the place of the control document with no known defects. Example: family 1 is for the check and
+  has a judged FRD. Family 2 is for the learning and has an FRD that was judged later. The check uses the
+  FRD of family 1, and not the Shift Swap FRD.
+- **Learning:** of the documents of the learning families, the one whose first judged review is the newest
+  is added to the learning documents. It is at most one.
 - The control documents with known defects always stay.
 - With no judged document, the seven control documents are used. A document that does not fit the
   declaration of now is left out, with a warning in the log that has its id, and the next one of its type
@@ -86,6 +88,9 @@ review, and the agent that writes new texts gets the faults of the reviews of a 
 documents are only read. Metrics, traces and logs have no title and no text of them, only a name such as
 `real-tdd` (check) or `real-learning-tdd` (learning). A new prompt text with the title or an item id of a
 document in use is refused.
+With the default `delete_transcripts = false`, the transcripts of the agents in `~/.claude/projects/` have
+the text for 30 days ([RUNBOOK](../RUNBOOK.md#improvement-of-the-review-prompt), "Transcripts").
+During a replay a copy is in a temporary schema of your own database.
 
 ## 4. The result
 

@@ -59,8 +59,7 @@ export function announcement(
 }
 
 /** The time of an improvement, to the nearest half hour: 9 minutes for each round, and 70 for the
- * repeats and the final check. An estimate: the first real one, with half as much again for the
- * two TDDs. */
+ * repeats and the final check. An estimate for seven documents. */
 export function timeText(rounds: number): string {
   const minutes = 70 + 9 * rounds;
   const hours = Math.round(minutes / 30) / 2;

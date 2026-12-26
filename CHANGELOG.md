@@ -58,9 +58,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   With the seven documents one improvement takes about 3 hours and about 2.3 times the usage of before.
   A value that an agent invented counts as a question with no options. Core 0.25.0; CLI 0.13.0;
   Web 0.22.0.
+- You approve or refuse the better text of an improvement on the page "Prompts", and "Use this version"
+  goes back to an approved text or to the file (MERIDIAN-260). The next review uses it, with no restart.
+  With `[agents] improve_start = "automatic"` an improvement starts by itself when it is ready. After an
+  approval the count of the new reviews starts again. Migration 0057.
 - The button "Evolve" at the top of each page starts an improvement of the review prompt, and the page
   "Prompts" shows it: the step, the texts tried, the comparison with the current text, and the changed
-  words (MERIDIAN-259). A better text cannot be used yet. New settings, also on the Settings page:
+  words (MERIDIAN-259). New settings, also on the Settings page:
   `[agents] improve_after` (10) and `improve_rounds` (12). New routes: `GET /prompts/review`,
   `GET /prompts/review/readiness`, `POST /prompts/review/improvements` and `POST …/{id}/stop`.
 - An improvement of the review prompt runs in `meridian serve` and is recorded (MERIDIAN-259). Migration

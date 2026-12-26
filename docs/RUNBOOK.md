@@ -736,8 +736,8 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
    5.6: 2 hours and 204 reviews (64 in the learning, 40 in the repeats and 100 in the final check).
 
    It reviews seven control documents. A judged PRD, FRD or TDD of yours takes the place of one of
-   them in the check, or is added to the learning (`prompt-improvement.md` §3). One more document to
-   learn takes more time and usage.
+   them in the check, or is added to the learning (`prompt-improvement.md` §3). A TDD of yours in the
+   learning adds about 50 minutes, and about 1.1 times the usage of the first real one.
 3. Work as usual. The words show the step. Press them for the page "Prompts".
 4. When the header shows "Check new prompt", read the result there: the numbers and the changed text.
    Press "Approve": the next review uses the text, with no restart, and the count of new reviews starts
@@ -753,7 +753,7 @@ does not change, the reviews count again, and a new start begins again from the 
 
 **Transcripts.** Each review and each judge is an agent session. With `delete_transcripts = false`, the
 default, one improvement leaves more than 500 transcripts in `~/.claude/projects/`; Claude Code deletes them
-after 30 days.
+after 30 days. They can have the text of your documents.
 
 **When it failed**, the page "Prompts" shows the reason, and the log has "The improvement failed
 after N reviews". Remove the cause, then press "Evolve" again.
@@ -2964,7 +2964,7 @@ error. The log lines need `OTEL_LOGS_EXPORTER=otlp`.
 - The panels with "Runs" have the runs on your documents and the coding runs only. An improvement and its
   replays are in the row "Improvements of the prompts".
 - "Evolution score" has one line for each step and text, and a point covers 10 minutes or more. In the lines
-  of the replays each control document counts the same. Compare only lines of the same step (`final: current`
+  of the replays each document counts the same. Compare only lines of the same step (`final: current`
   with `final: new`): the final check has more documents than the learning.
 - The `real` lines of "Evolution score" are the reviews of your documents: one line for each version of the
   review prompt, for example `real: v12`. Each document type counts the same. A real review that failed has no
