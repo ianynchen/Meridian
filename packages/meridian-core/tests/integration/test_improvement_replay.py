@@ -165,8 +165,9 @@ async def test_a_replay_of_an_frd_reads_its_ratified_prd():
         assert "GOAL-PRI-002" in engine.sessions[0][3].prompts[0]
 
 
-async def test_a_replay_of_a_tdd_reads_its_ratified_frd_and_prd():
-    found = case("import-tdd")
+@pytest.mark.parametrize("name", ["import-tdd", "shift-swap-tdd"])
+async def test_a_replay_of_a_tdd_reads_its_ratified_frd_and_prd(name: str):
+    found = case(name)
     structured = StoredContent.model_validate(found.documents[-1].content).structured
     # a full review of a TDD answers each coherence group: its components, contracts and choice
     coherence = [

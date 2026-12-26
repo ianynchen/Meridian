@@ -31,6 +31,7 @@ def case(name: str) -> ReviewCase:
         ("order-tracker", ["prd"], ["D1", "D2", "D3", "D4", "D5"], "check"),
         ("shift-swap-prd", ["prd"], [], "check"),
         ("shift-swap-frd", ["prd", "frd"], [], "check"),
+        ("shift-swap-tdd", ["prd", "frd", "tdd"], [], "check"),
     ],
 )
 def test_the_control_cases_hold_what_their_defects_say(
@@ -42,7 +43,11 @@ def test_the_control_cases_hold_what_their_defects_say(
 
 
 def test_there_is_no_other_control_case():
-    assert len(control_cases()) == 6
+    assert len(control_cases()) == 7
+
+
+def test_the_shift_swap_tdd_has_the_parents_of_the_shift_swap_frd():
+    assert case("shift-swap-tdd").documents[:2] == case("shift-swap-frd").documents
 
 
 def test_the_planted_defects_are_in_the_documents():
