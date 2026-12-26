@@ -43,7 +43,7 @@ KEYS = [
         "details-1",
         "design-details-1",
         ("nfr-conformance", "cross-cutting-concerns", "risks"),
-        ("nfr-conformance", "cross-cutting-concerns", "risks"),
+        ("cross-cutting-concerns", "risks"),
     ),
     (
         "design-details",
