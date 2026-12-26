@@ -2,6 +2,9 @@
 
 import json
 import re
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -19,6 +22,12 @@ def case(name: str) -> ReviewCase:
     [
         ("import-prd", ["prd"], ["P1", "P2", "P3", "P4"], "learn"),
         ("import-frd", ["prd", "frd"], ["D2", "D3", "D4", "D5", "D6", "D7"], "learn"),
+        (
+            "import-tdd",
+            ["prd", "frd", "tdd"],
+            ["T1", "T2", "T3", "T4", "T5", "T6"],
+            "learn",
+        ),
         ("order-tracker", ["prd"], ["D1", "D2", "D3", "D4", "D5"], "check"),
         ("shift-swap-prd", ["prd"], [], "check"),
         ("shift-swap-frd", ["prd", "frd"], [], "check"),
@@ -33,7 +42,7 @@ def test_the_control_cases_hold_what_their_defects_say(
 
 
 def test_there_is_no_other_control_case():
-    assert len(control_cases()) == 5
+    assert len(control_cases()) == 6
 
 
 def test_the_planted_defects_are_in_the_documents():
@@ -43,6 +52,27 @@ def test_the_planted_defects_are_in_the_documents():
     assert "GOAL-PRI-005" in stored("import-prd") and "NFR-PRI-005" in stored("import-prd")
     assert "Meridian accepts the file and starts the import" in stored("import-frd")
     assert "Fast enough." in stored("order-tracker")
+
+
+def test_the_security_gap_is_planted():
+    tdd = json.dumps(dict(case("import-tdd").documents[-1].content))
+    assert "DD-PRI-39" not in tdd and "enclosed as data" not in tdd
+    # nor does a flow or a release test say so for the later runs
+    assert "list as data" not in tdd
+    assert "NFR-PRI-003 and NFR-PRI-004 tests" not in tdd
+    assert "instruction and recipient tests on each backend" not in tdd
+
+
+def test_the_script_refuses_an_unknown_case_name():
+    script = Path(__file__).parents[2] / "evals" / "make_control_cases.py"
+    done = subprocess.run(
+        [sys.executable, str(script), "import-tdd", "nope"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode != 0
+    assert "unknown case: nope" in done.stderr and "order-tracker" in done.stderr
 
 
 def test_the_parent_of_the_frd_has_no_planted_defect():

@@ -165,6 +165,26 @@ async def test_a_replay_of_an_frd_reads_its_ratified_prd():
         assert "GOAL-PRI-002" in engine.sessions[0][3].prompts[0]
 
 
+async def test_a_replay_of_a_tdd_reads_its_ratified_frd_and_prd():
+    found = case("import-tdd")
+    structured = StoredContent.model_validate(found.documents[-1].content).structured
+    # a full review of a TDD answers each coherence group: its components, contracts and choice
+    coherence = [
+        {"group": group, "result": "ok", "note": "One line."}
+        for group in [i["id"] for s in ("components", "contracts") for i in structured[s]]
+        + ["choice"]
+    ]
+    engine = Engine([turn(review(coherence=coherence))])
+    async with replay(engine).run(found, TEXTS) as done:
+        tdd = await done.service.document(done.document_id)
+        assert tdd.doc_type == "tdd" and tdd.parent_id is not None
+        frd = await done.service.document(tdd.parent_id)
+        assert frd.doc_type == "frd" and frd.parent_id is not None
+        assert await done.service.latest_ratified(frd.id)
+        assert await done.service.latest_ratified(frd.parent_id)
+        assert (done.run.state, done.refused) == ("succeeded", False)
+
+
 async def test_two_replays_at_the_same_time_each_have_their_own_text_and_schema():
     async def one(text: str) -> tuple[str, str]:
         engine = Engine([turn(review(new_items=[FINDING]))])
