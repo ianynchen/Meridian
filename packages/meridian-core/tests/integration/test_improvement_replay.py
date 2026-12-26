@@ -4,7 +4,7 @@ import asyncio
 import os
 import traceback
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -35,7 +35,11 @@ from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.docmodel import load_declaration
 from meridian.application.improvement.cases import ReviewCase, control_cases
-from meridian.application.improvement.replay import ReplayFailed, ReviewReplay
+from meridian.application.improvement.replay import (
+    ReplayFailed,
+    ReviewReplay,
+    check_copy,
+)
 from meridian.application.ports import AgentSessionStore
 from meridian.domain.authoring import StoredContent
 
@@ -184,6 +188,31 @@ async def test_a_replay_of_a_tdd_reads_its_ratified_frd_and_prd(name: str):
         assert await done.service.latest_ratified(frd.id)
         assert await done.service.latest_ratified(frd.parent_id)
         assert (done.run.state, done.refused) == ("succeeded", False)
+
+
+def test_each_control_case_can_be_copied():
+    for found in control_cases():
+        check_copy(load_declaration(), found.documents)
+
+
+@pytest.mark.parametrize(
+    ("at", "section", "left"),
+    [(0, "goals", {"goals": []}), (1, "parent-prd-link", {})],
+    ids=["a parent that cannot be ratified", "no link to the parent"],
+)
+async def test_check_copy_refuses_what_a_replay_cannot_copy(
+    at: int, section: str, left: dict[str, Any]
+):
+    documents = list(case("import-frd").documents)
+    content = dict(documents[at].content)
+    kept = {k: v for k, v in dict(content["structured"]).items() if k != section}  # type: ignore[call-overload]
+    documents[at] = replace(documents[at], content={**content, "structured": {**kept, **left}})
+    broken = replace(case("import-frd"), documents=tuple(documents))
+    with pytest.raises((ValueError, LookupError)):
+        check_copy(load_declaration(), broken.documents)
+    with pytest.raises(ReplayFailed, match="RatificationRefused|KeyError"):
+        async with replay(Engine([])).run(broken, TEXTS):
+            pass
 
 
 async def test_two_replays_at_the_same_time_each_have_their_own_text_and_schema():

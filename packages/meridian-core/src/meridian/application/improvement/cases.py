@@ -1,9 +1,9 @@
 """The documents that an improvement reviews (MERIDIAN-259): each case is one saved document with its
 parents. The control cases have known defects, and ship with Meridian (`control/*.json`, written
-by `evals/make_control_cases.py`)."""
+by `evals/make_control_cases.py`). The real cases are the owner's own (`real_documents.py`)."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib.resources import files
 from typing import Literal
@@ -50,3 +50,22 @@ def control_cases() -> tuple[ReviewCase, ...]:
         )
         for case in sorted(found, key=lambda case: str(case["name"]))
     )
+
+
+def chosen_cases(
+    control: Sequence[ReviewCase], real: Sequence[ReviewCase]
+) -> tuple[ReviewCase, ...]:
+    """The cases of an improvement. For each type the newest `real` check case takes the place of
+    the control check case with no defects, and the newest real case to learn is added. `real`: the
+    newest first."""
+    newest: dict[str, ReviewCase] = {}
+    for case in real:
+        if case.use == "check":
+            newest.setdefault(case.documents[-1].doc_type, case)
+    kept = [
+        case
+        for case in control
+        if case.defects or case.use == "learn" or case.documents[-1].doc_type not in newest
+    ]
+    learning = [case for case in real if case.use == "learn"]
+    return (*kept, *newest.values(), *learning[:1])

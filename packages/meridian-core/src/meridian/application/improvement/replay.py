@@ -14,7 +14,7 @@ from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.content import new_revision
-from meridian.application.authoring.service import STREAMS
+from meridian.application.authoring.service import STREAMS, content_reasons
 from meridian.application.identity import engine, operator
 from meridian.application.improvement.cases import ReviewCase, SavedDocument
 from meridian.application.improvement.to_its_end import to_its_end
@@ -183,6 +183,24 @@ class ReviewReplay:
         return new_revision(
             self._declaration, uuid4(), document_id, document.doc_type, None, content, operator()
         )
+
+
+def check_copy(declaration: Declaration, documents: Sequence[SavedDocument]) -> None:
+    """Raises `ValueError` or `LookupError` when the content of one of `documents` does not fit
+    `declaration`, so that a replay cannot store it, or cannot ratify it as a parent."""
+    above: dict[str, StoredContent] = {}
+    parent: SavedDocument | None = None
+    for document in documents:
+        if parent is None:
+            content = StoredContent.model_validate(document.content)
+        else:
+            content = _linked(document, parent, uuid4())
+        new_revision(declaration, uuid4(), uuid4(), document.doc_type, None, content, operator())
+        is_parent = document is not documents[-1]
+        if is_parent and (reasons := content_reasons(declaration, content, above)):
+            raise ValueError(reasons[0])
+        above = {document.doc_type: content, **above}
+        parent = document
 
 
 async def _ratify(service: AuthoringService, document_id: UUID) -> None:

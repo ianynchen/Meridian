@@ -5,11 +5,17 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
 from meridian.application.docmodel import load_declaration
-from meridian.application.improvement.cases import ReviewCase, control_cases
+from meridian.application.improvement.cases import (
+    ReviewCase,
+    SavedDocument,
+    chosen_cases,
+    control_cases,
+)
 from meridian.domain.authoring import StoredContent
 
 
@@ -103,3 +109,31 @@ def test_each_id_in_the_text_of_a_defect_is_an_id_in_the_documents(found: Review
     ids = set(re.findall(r'"id": "([^"]+)"', documents))
     named = {i for text in found.defects.values() for i in ITEM_ID.findall(text)}
     assert named and named <= ids
+
+
+def real(doc_type: str, title: str, use: Literal["learn", "check"] = "check") -> ReviewCase:
+    name = f"real-{doc_type}" if use == "check" else f"real-learning-{doc_type}"
+    return ReviewCase(name, (SavedDocument(doc_type, title, "ACME", None, None, {}),), {}, use)
+
+
+def test_with_no_real_document_all_control_cases_are_used():
+    assert chosen_cases(control_cases(), ()) == control_cases()
+
+
+def test_a_real_frd_takes_the_place_of_the_shift_swap_frd():
+    names = [c.name for c in chosen_cases(control_cases(), [real("frd", "Loans")])]
+    assert sorted(names) == [
+        "import-frd", "import-prd", "import-tdd", "order-tracker", "real-frd", "shift-swap-prd",
+        "shift-swap-tdd",
+    ]  # fmt: skip
+
+
+def test_the_newest_real_document_of_a_type_is_used():
+    new, old, other = real("prd", "New"), real("prd", "Old"), real("tdd", "Other")
+    found = chosen_cases(control_cases(), [new, old, other])
+    assert [c for c in found if c.name.startswith("real-")] == [new, other]
+
+
+def test_one_real_document_at_most_is_added_to_the_learning():
+    new, old = real("frd", "New", "learn"), real("prd", "Old", "learn")
+    assert chosen_cases(control_cases(), [new, old]) == (*control_cases(), new)

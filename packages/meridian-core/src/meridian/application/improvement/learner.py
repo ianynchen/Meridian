@@ -232,8 +232,8 @@ class _Adapter:
         faults = {entry["case"]: entry["faults"] for entry in found}
         try:
             proposal = self._calls.result(lambda: self._proposer.propose(candidate, faults))
-        except ProposalFailed as error:
-            logger.info("a proposal is lost: %s", error)
+        except ProposalFailed:  # its message can have the title of a document of the owner
+            logger.info("a proposal is lost")
             return {}
         except Exception as error:  # noqa: BLE001 - the search raises it when GEPA has stopped
             self.failure = error

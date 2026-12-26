@@ -230,6 +230,14 @@ async def test_a_failed_proposal_is_only_a_lost_try() -> None:
     assert len(proposer.calls) == 3  # GEPA repeats a proposal that raises; a lost try is one call
 
 
+async def test_the_log_of_a_lost_try_has_no_title_of_a_document(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, LEARNER_LOG)
+    await learn(by_rules, Proposer(ProposalFailed("it has the title of a document: `Loans`")))
+    assert "a proposal is lost" in caplog.text and "Loans" not in caplog.text
+
+
 async def test_a_failure_of_the_proposers_engine_stops_it() -> None:
     proposer = Proposer(None, ReplayFailed("usage limit"))
     with pytest.raises(ReplayFailed, match="usage limit"):
