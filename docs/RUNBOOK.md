@@ -720,7 +720,7 @@ The button "Evolve" at the top right of each page starts it (MERIDIAN-259). How 
 | `improve_after` | 10 | The judged reviews that a start needs, 1 to 1000 |
 | `improve_rounds` | 12 | The most new texts that one improvement tries, 1 to 50 |
 
-`improve_after` and `improve_rounds` are also on the Settings page, "Prompt improvement". A saved value
+The three are also on the Settings page, "Prompt improvement". A saved value
 is for the next improvement, not for the one that runs. `[agents.verbs] improve = "<profile>"` names the profile that writes the
 texts, and `match-defects` and `appraise` those that judge the reviews. The reviews use the profile of
 `review`.
@@ -735,7 +735,13 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
    5.6: 2 hours, 204 reviews (64 in the learning, 40 in the repeats and 100 in the final check) and
    95 USD at API prices.
 3. Work as usual. The words show the step. Press them for the page "Prompts".
-4. Read the result there. A better text cannot be used yet.
+4. When the header shows "Check new prompt", read the result there: the numbers and the changed text.
+   Press "Approve": the next review uses the text, with no restart. Or press "Refuse" and give a reason:
+   the next improvement gets it.
+
+**Go back** with "Use this version" in the list "Versions" on that page; the file of Meridian is in it.
+After an update of Meridian that changes a file of this prompt, the file is in use again. The page says
+so, and the next improvement tries your text first.
 
 **Stop it** with "Stop" on the page "Prompts". A stop of `meridian serve` stops it too. The prompt
 does not change, the reviews count again, and a new start begins again from the first round.
