@@ -81,11 +81,10 @@ describe("announcement", () => {
 
 describe("timeText", () => {
   it.each([
-    [1, "about 35 minutes"],
-    [5, "about 55 minutes"],
-    [6, "about 1 hour"],
-    [12, "about 1.5 hours"],
-    [50, "about 4.5 hours"],
+    [1, "about 1 hour"],
+    [5, "about 1.5 hours"],
+    [12, "about 2 hours"],
+    [50, "about 6 hours"],
   ])("%d rounds: %s", (rounds, words) => expect(timeText(rounds)).toBe(words));
 });
 

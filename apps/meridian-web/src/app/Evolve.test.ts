@@ -68,7 +68,7 @@ describe("the panel", () => {
       "<dt>New reviews</dt><dd>12, with 5 bad results</dd>",
     );
     expect(html).toContain("<dt>Rounds</dt><dd>12</dd>");
-    expect(html).toContain("<dt>Time</dt><dd>about 1.5 hours</dd>");
+    expect(html).toContain("<dt>Time</dt><dd>about 2 hours</dd>");
     expect(html).toContain('href="/settings#improvement"');
   });
   it("shows why a start was refused, and is off while it sends", () => {

@@ -47,11 +47,10 @@ export function announcement(
     : `Evolve is off: ${after.words}.`;
 }
 
-/** The time of an improvement: 5 minutes for each round, and 30 for the repeats and the final
- * check. From one hour on, to the nearest half hour. */
+/** The time of an improvement, to the nearest half hour: 6 minutes for each round, and 50 for the
+ * repeats and the final check, as measured in the first real one. */
 export function timeText(rounds: number): string {
-  const minutes = 30 + 5 * rounds;
-  if (minutes < 60) return `about ${minutes} minutes`;
+  const minutes = 50 + 6 * rounds;
   const hours = Math.round(minutes / 30) / 2;
   return `about ${hours} ${hours === 1 ? "hour" : "hours"}`;
 }

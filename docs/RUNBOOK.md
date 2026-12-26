@@ -728,12 +728,11 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
 
 1. Wait until the words next to the button say "12 new reviews" and not "4 of 10 reviews". The
    appraisal must be on: without it, no review is judged and the count stays the same.
-2. Press "Evolve", read the panel, and press "Start". Expect about 5 minutes for each round and 30
-   minutes for the rest. With 12 rounds it does about 190 reviews: 55 in the learning, up to 40 in the
-   repeats and 100 in the final check (5 documents, 10 reviews, 2 texts). It uses the same accounts as
-   your reviews, so start it when you do not need the usage limit for other work. Measured on 25
-   reviews, 4 at a time, with Sonnet 5.6 and the judge Opus 5.6: 8 minutes, and 0.38 USD for each
-   review at the API price.
+2. Press "Evolve", read the panel, and press "Start". Expect about 6 minutes for each round and 50
+   minutes for the rest. It uses the same accounts as your reviews, so start it when you do not need
+   the usage limit for other work. The first real one, with 12 rounds, Sonnet 5.6 and the judge Opus
+   5.6: 2 hours, 204 reviews (64 in the learning, 40 in the repeats and 100 in the final check) and
+   95 USD at API prices.
 3. Work as usual. The words show the step. Press them for the page "Prompts".
 4. Read the result there. A better text cannot be used yet.
 

@@ -75,7 +75,7 @@ An improvement that failed or was stopped does not use up its reviews: the butto
 | Running | "Round 4 of 12" and the tag "evolving" (state colour `work`); in the later steps "Final check" in place of the round |
 | An offer waits | "Check new prompt" on the ground `you`, which opens the page "Prompts" |
 
-"Evolve" opens a small panel under it: the new reviews and bad results, the rounds, the time (about 1.5 hours), "Start", and a link to the settings.
+"Evolve" opens a small panel under it: the new reviews and bad results, the rounds, the time (about 2 hours), "Start", and a link to the settings.
 It asks one time because the button is on every page and one press costs more than an hour of reviews. On a narrow window the group goes to its own line.
 
 An improvement runs inside `meridian serve`, one at a time. The page "Prompts" shows its step, the texts tried and their scores while it
@@ -190,11 +190,11 @@ The number of rounds is a setting. The other limits are fixed:
 
 | | Reviews | Time |
 |---|---|---|
-| Learn, 12 rounds | about 60 | about 60 min with two documents (two at a time) |
-| The best three again, and the current one | 30 to 40 | about 10 min |
+| Learn, 12 rounds | about 60 | about 75 min with two documents (two at a time) |
+| The best three again, and the current one | 30 to 40 | about 17 min |
 | Final check | 20 for each document | about 35 min for the five control documents, and more for each real one |
 
-So a first improvement takes about 1.5 hours beside the normal work. All of it is on the subscription.
+So a first improvement takes about 2 hours beside the normal work; the first real one cost 95 USD at API prices. All of it is on the subscription.
 
 ## Errors
 

@@ -16,7 +16,7 @@ const FIELDS = [
     label: "Rounds",
     unit: "",
     most: 50,
-    help: "The most new texts that one improvement tries. Each round takes about 5 minutes.",
+    help: "The most new texts that one improvement tries. Each round takes about 6 minutes.",
   },
 ] as const;
 
