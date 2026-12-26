@@ -182,7 +182,15 @@ def _count_of(answers: _Answers) -> str:
     return "wrong_document" if fault == "wrong-document" else "bad_question"
 
 
-def _counts(raised: Iterable[AppraisalRow]) -> Counts:
+def fault_of(row: AppraisalRow) -> str | None:
+    """The fault of a `raised` result: `nothing` (nothing was needed) or its bad form; None: it is
+    useful or not decided."""
+    answers = _answers(row)
+    return "nothing" if answers["need"] == "nothing" else _bad_form(answers)
+
+
+def count_items(raised: Iterable[AppraisalRow]) -> Counts:
+    """The counts of `raised` results."""
     found = Counter(_count_of(_answers(row)) for row in raised)
     return Counts(
         items=found.total() - found["not_decided"],
@@ -205,7 +213,7 @@ def _rounds(rows: Sequence[AppraisalRow], numbers: Mapping[UUID, int]) -> tuple[
     return tuple(
         RoundCounts(
             name=f"Review {number}" if number else "Drafting",
-            counts=_counts(r for r in own if r.view == "raised"),
+            counts=count_items(r for r in own if r.view == "raised"),
             missed=sum(r.view == "missed" and _answers(r)["missed"] == "missed" for r in own)
             if number
             else None,
@@ -234,7 +242,7 @@ def _by_prompt(
         key = (session.verb, prompt.get("title"), prompt.get("version"), prompt.get("hash"),
                session.declaration, session.model)  # fmt: skip
         found.setdefault(key, (session, []))[1].append(row)
-    return tuple(_prompt_counts(session, _counts(own)) for session, own in found.values())
+    return tuple(_prompt_counts(session, count_items(own)) for session, own in found.values())
 
 
 def _prompt_counts(session: AgentSessionRow, counts: Counts) -> PromptCounts:

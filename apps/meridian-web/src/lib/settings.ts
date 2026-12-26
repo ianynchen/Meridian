@@ -178,6 +178,10 @@ const VERB_INFO: Record<string, Info> = {
     name: "Appraise",
     help: "Judges what each item of a review round was worth, and what the review did not ask.",
   },
+  "match-defects": {
+    name: "Match defects",
+    help: "Finds which known defects a test review of an improvement reported.",
+  },
   decisions: {
     name: "Decisions",
     help: "Records the design decisions of a document.",

@@ -499,7 +499,7 @@ def test_a_type_table_sets_the_profile_and_the_limits_of_its_verbs(tmp_path: Pat
     # each verb of the type, a session verb too; a verb entry of its own wins
     assert {v: p for v, p in cfg.verbs.items() if p == "codex"} == {
         "review": "codex", "consistency": "codex", "system-review": "codex", "rate": "codex",
-        "complete": "codex", "appraise": "codex",
+        "complete": "codex", "appraise": "codex", "match-defects": "codex",
         "executor": "codex",
     }  # fmt: skip
     assert cfg.verbs["builder"] == "sonnet" and "design" not in cfg.verbs

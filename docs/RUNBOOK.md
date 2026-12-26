@@ -501,7 +501,7 @@ does. One table for a type sets the profile and the limits of all its verbs:
 | `drafter` | `draft`, `extract`, `detail` |
 | `designer` | `options`, `design`, `design-details`, `low-level-design`, `plan` |
 | `editor` | `revise`, `plan-fix` |
-| `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete`, `appraise` |
+| `reviewer` | `review`, `builder`, `executor`, `consistency`, `rate`, `complete`, `appraise`, `match-defects` |
 | `recorder` | `decisions`, `explain`, `owner_brief`, `pin-propose` |
 | `researcher` | `describe`, `lookup`, `research`, `research-skip`, `check-propose` |
 
@@ -520,7 +520,7 @@ entry wins over its type: the profile of a verb is its entry in `[agents.verbs]`
 profile of its type, else `default`. A limit is used in this order: the verb table, the type
 table, `[agents]`, the shipped default. Example: with the tables above,
 `[agents.verbs]` `builder = "sonnet"` keeps the builder pass on Sonnet, and its time cap is
-still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, `appraise`, and `executor`: the
+still 900. The session verbs (`rate`, `explain`, `complete`, `owner_brief`, `appraise`, `match-defects`, and `executor`: the
 sessions of the builder run on a plan) take the profile and the limits of their type; they
 have no table of their own. One limit in a type table gives all verbs of the type the same value.
 Example: `tool_calls = 100` in `[agents.types.designer]` lowers `design` from its shipped 150
@@ -558,8 +558,9 @@ start.
 - `[agents]` or a profile has a key that Meridian does not know (a wrong spelling, for
   example `efort` or `explain_pas`);
 - `[agents.verbs.rate]`, `[agents.verbs.explain]`, `[agents.verbs.complete]`,
-  `[agents.verbs.owner_brief]` or `[agents.verbs.appraise]` is a table: `rate`, `explain`,
-  `complete`, `owner_brief` and `appraise` take a profile name only;
+  `[agents.verbs.owner_brief]`, `[agents.verbs.appraise]` or `[agents.verbs.match-defects]` is a
+  table: `rate`, `explain`, `complete`, `owner_brief`, `appraise` and `match-defects` take a
+  profile name only;
 - `[agents] web_lookups`, `[agents] delete_transcripts`, `[agents] consistency_pass`,
   `[agents] rating_pass`, `[agents] explain_pass`, `[agents] completeness_pass`,
   `[agents] owner_brief_pass` or `[agents] appraisal` is not `true` or `false`;

@@ -46,6 +46,13 @@ class ReplayFailed(Exception):
     the error that came before the run, with no user and no password of a URL."""
 
 
+def failure_of(error: Exception) -> ReplayFailed:
+    """The failed replay that `error` means. Raise it `from None`: a traceback would print the
+    text of `error`, which can hold the DSN."""
+    first_line = str(error).partition("\n")[0]
+    return ReplayFailed(f"{type(error).__name__}: {strip_userinfo(first_line)}")
+
+
 @dataclass(frozen=True)
 class Replayed:
     """A replay that ended. `refused`: the last answer failed the checks of the review, so no
@@ -104,9 +111,7 @@ class ReviewReplay:
         except Exception as error:
             if in_block:
                 raise
-            first_line = str(error).partition("\n")[0]
-            # not `from error`: a traceback would print its text, which can hold the DSN
-            raise ReplayFailed(f"{type(error).__name__}: {strip_userinfo(first_line)}") from None
+            raise failure_of(error) from None
 
     async def _replay(
         self, store: ReplayStore, case: ReviewCase, texts: Mapping[str, str]

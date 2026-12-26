@@ -1090,3 +1090,18 @@ def appraise_prompt(
 def appraise_repair_prompt(problems: str) -> str:
     """An appraise session's repair turn: what is wrong with its last answer, one line each."""
     return Template(_text("appraise-repair.md")).substitute(problems=problems)
+
+
+def match_defects_system() -> str:
+    """The match-defects verb's system prompt: when a finding reports a known defect
+    (MERIDIAN-259)."""
+    return _text("match-defects-system.md")
+
+
+def match_defects_prompt(defects: Mapping[str, str], notes: Sequence[str]) -> str:
+    """The prompt of a match-defects session: the known defects (`{id: text}`) and the text of
+    each finding, which gets its number `n` here, from 1."""
+    findings = [{"n": n, "note": note} for n, note in enumerate(notes, 1)]
+    return Template(_text("match-defects.md")).substitute(
+        defects=_json(defects), findings=_json(findings)
+    )
