@@ -1056,7 +1056,7 @@
               "status": "skipped",
               "subject": "existing",
               "block_id": "87f6f62843564627acba87e8ede2f431",
-              "authored_by": "human:ianynchen"
+              "authored_by": "human:owner"
             },
             {
               "id": "RS-SWAP-02",
@@ -1064,7 +1064,7 @@
               "status": "skipped",
               "subject": "decisions",
               "block_id": "d5d81587894c4998833a8dba57e41c6e",
-              "authored_by": "human:ianynchen"
+              "authored_by": "human:owner"
             },
             {
               "id": "RS-SWAP-03",
@@ -1072,7 +1072,7 @@
               "status": "skipped",
               "subject": "libraries",
               "block_id": "e6d5d9893f6d466f9791c95cbd68c74a",
-              "authored_by": "human:ianynchen"
+              "authored_by": "human:owner"
             },
             {
               "id": "RS-SWAP-04",
@@ -1080,7 +1080,7 @@
               "status": "skipped",
               "subject": "architecture",
               "block_id": "579cbd1d703c4d3caa03c798d8be4559",
-              "authored_by": "human:ianynchen"
+              "authored_by": "human:owner"
             },
             {
               "id": "RS-SWAP-05",
@@ -1088,7 +1088,7 @@
               "status": "skipped",
               "subject": "pitfalls",
               "block_id": "12a7a449a4e343f08624d4a4e31de712",
-              "authored_by": "human:ianynchen"
+              "authored_by": "human:owner"
             }
           ],
           "contracts": [
@@ -1734,7 +1734,7 @@
               "block_id": "6c665f621b114be6ad3a4b9ef076bb5d",
               "question": "Where is the official ward rota kept?",
               "research": null,
-              "rationale": "acbee7b2: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The recommendation was OPT-SWAP-02, if no different system holds the official rota. The owner named no different system. If one holds the rota, use OPT-SWAP-03 and first confirm its all-or-nothing interface.",
+              "rationale": "acbee7b2: the owner replied \"I take the option that you recommend.\" The recommendation was OPT-SWAP-02, if no different system holds the official rota. The owner named no different system. If one holds the rota, use OPT-SWAP-03 and first confirm its all-or-nothing interface.",
               "authored_by": "agent:meridian",
               "alternatives": "A different system keeps the rota, and our server updates it (OPT-SWAP-03). Not chosen: the two systems can disagree, an outage there stops swaps, and we do not know of such a system."
             },
@@ -1745,7 +1745,7 @@
               "block_id": "b6ca649d9b424fc6a91eab5b1861b177",
               "question": "How do the first rota and each later rota get into the app?",
               "research": null,
-              "rationale": "ccea23cd: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" That question gave no recommendation. The operator load is the simplest option. The FRD has no requirement for rota entry.",
+              "rationale": "ccea23cd: the owner replied \"I take the option that you recommend.\" That question gave no recommendation. The operator load is the simplest option. The FRD has no requirement for rota entry.",
               "authored_by": "agent:meridian",
               "alternatives": "The Ward manager uploads a rota file in the app. Not chosen: it adds a screen, a contract and file error messages that no requirement needs. The Ward manager types each shift in the app. Not chosen: it adds more screens and much manual work."
             },
@@ -1756,7 +1756,7 @@
               "block_id": "ad8d08e9cd074ed6ab3dc834ea4516b4",
               "question": "Does the design use a managed backend service or our own server and database?",
               "research": null,
-              "rationale": "7f9b2542: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The chosen option is OPT-SWAP-02, which keeps the checks in one place. The owner stated no organization rule about a managed service or the data location.",
+              "rationale": "7f9b2542: the owner replied \"I take the option that you recommend.\" The chosen option is OPT-SWAP-02, which keeps the checks in one place. The owner stated no organization rule about a managed service or the data location.",
               "authored_by": "agent:meridian",
               "alternatives": "A managed backend service that the client app reads and writes directly (OPT-SWAP-01). Not chosen: the checks are in access rules, it depends on one supplier, and complex swap rules can be hard."
             },
@@ -1767,7 +1767,7 @@
               "block_id": "4aa44c7e5f4e40c78dfe2ec94976be48",
               "question": "Which devices and client forms does Shift Swap support?",
               "research": null,
-              "rationale": "586eb8ab: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the PRD assumes that Nurses have \"a phone or other device\", and no FRD requirement needs a phone function. This gives up full phone functions.",
+              "rationale": "586eb8ab: the owner replied \"I take the option that you recommend.\" The reason: the PRD assumes that Nurses have \"a phone or other device\", and no FRD requirement needs a phone function. This gives up full phone functions.",
               "authored_by": "agent:meridian",
               "alternatives": "Phone apps for Nurses and a web app for the Ward manager. Not chosen: there is more than one client to build, release and test. Phone apps for all users. Not chosen: each user needs a supported phone, and the Ward manager has no large screen for the rota."
             },
@@ -1778,7 +1778,7 @@
               "block_id": "ae6fef3d317b45e2837560d145c29c7e",
               "question": "Where do the accounts of Nurses and Ward managers come from?",
               "research": null,
-              "rationale": "c1a57d3b: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The recommendation was the sign-in system of the organization, if it has one, and if not, a managed service. The owner named no system. If the organization has one that the app can use, change this decision before the build. The managed service gives up independence from an outside system.",
+              "rationale": "c1a57d3b: the owner replied \"I take the option that you recommend.\" The recommendation was the sign-in system of the organization, if it has one, and if not, a managed service. The owner named no system. If the organization has one that the app can use, change this decision before the build. The managed service gives up independence from an outside system.",
               "authored_by": "agent:meridian",
               "alternatives": "The sign-in system of the organization. Not chosen now: it needs such a system and access to it, and the owner named no system. Our server holds the accounts. Not chosen: we must protect passwords, reset them and remove people who leave."
             },
@@ -1789,7 +1789,7 @@
               "block_id": "e56e1d9c2fac424f91e732e563382fd9",
               "question": "How many wards does the app hold, and between which wards can Nurses swap?",
               "research": null,
-              "rationale": "5c19a8b5: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the PRD assumes that \"Each ward has one rota\", and a ward field is expensive to add to stored data later. This gives up swaps between wards.",
+              "rationale": "5c19a8b5: the owner replied \"I take the option that you recommend.\" The reason: the PRD assumes that \"Each ward has one rota\", and a ward field is expensive to add to stored data later. This gives up swaps between wards.",
               "authored_by": "agent:meridian",
               "alternatives": "One ward only. Not chosen: a second ward needs a data change or a second installation. Many wards, with swaps between wards. Not chosen: one swap changes two rotas, and it needs more rules about who sees what."
             },
@@ -1800,7 +1800,7 @@
               "block_id": "db8f75275ef441c9bce36d133ba6ba8a",
               "question": "Which shift movements can one swap request hold?",
               "research": null,
-              "rationale": "da914b34: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the PRD defines a shift swap as \"An agreed change to which nurse works a shift\", which permits the two forms. This gives up one simple form of request.",
+              "rationale": "da914b34: the owner replied \"I take the option that you recommend.\" The reason: the PRD defines a shift swap as \"An agreed change to which nurse works a shift\", which permits the two forms. This gives up one simple form of request.",
               "authored_by": "agent:meridian",
               "alternatives": "Only an exchange of two shifts. Not chosen: a Nurse cannot only give a shift away. Only one shift that a Nurse gives away. Not chosen: an exchange needs two requests, and one can fail while the other completes."
             },
@@ -1811,7 +1811,7 @@
               "block_id": "0164496129e648e68ea87efecea22469",
               "question": "To whom does a Nurse send one swap request?",
               "research": null,
-              "rationale": "8b9e189c: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: AC-SWAP-007.1 already lets a Nurse send separate requests to two Nurses for one shift. This gives up one-action offers to many Nurses.",
+              "rationale": "8b9e189c: the owner replied \"I take the option that you recommend.\" The reason: AC-SWAP-007.1 already lets a Nurse send separate requests to two Nurses for one shift. This gives up one-action offers to many Nurses.",
               "authored_by": "agent:meridian",
               "alternatives": "To many Nurses, and the first agreement wins. Not chosen: it needs decline and state rules for each receiver, and more tests."
             },
@@ -1822,7 +1822,7 @@
               "block_id": "834a3d609028416b9ec2b13fb52f3dff",
               "question": "Which step completes a swap and changes the ward rota?",
               "research": null,
-              "rationale": "5dc33719: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the FRD has no requirement for an approval. This gives up the control of the Ward manager before the change.",
+              "rationale": "5dc33719: the owner replied \"I take the option that you recommend.\" The reason: the FRD has no requirement for an approval. This gives up the control of the Ward manager before the change.",
               "authored_by": "agent:meridian",
               "alternatives": "An approval by the Ward manager. Not chosen: a swap waits for the Ward manager, and the FRD needs requirements to approve and refuse. A setting for each ward that selects one of the two. Not chosen: there are two flows to build and test, and the FRD needs new requirements."
             },
@@ -1833,7 +1833,7 @@
               "block_id": "e0e3a97d85ae4c71af5df8835a8fabf4",
               "question": "Which swap rules does the app apply, in addition to the FRD checks?",
               "research": null,
-              "rationale": "98424fef: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The recommendation applies only if no rule is mandatory, because no FRD requirement states a rule. The owner named no mandatory rule. If a rule is mandatory, change this decision before the build. This choice gives up automatic protection against an unsafe swap.",
+              "rationale": "98424fef: the owner replied \"I take the option that you recommend.\" The recommendation applies only if no rule is mandatory, because no FRD requirement states a rule. The owner named no mandatory rule. If a rule is mandatory, change this decision before the build. This choice gives up automatic protection against an unsafe swap.",
               "authored_by": "agent:meridian",
               "alternatives": "Grade and skill rules only. Not chosen: the rota load needs grade and skill data, and the FRD needs new requirements. Grade, skill, working hours and rest time rules. Not chosen: it needs much more data, logic and tests, and the FRD needs new requirements."
             },
@@ -1844,7 +1844,7 @@
               "block_id": "3a5dc0a09e1d4afcb271452dac340680",
               "question": "Which part of the ward rota can a Nurse see?",
               "research": null,
-              "rationale": "9ad4adbf: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: in an exchange of two shifts, the sender must select the shift of the other Nurse. This gives up the privacy of shift times inside one ward.",
+              "rationale": "9ad4adbf: the owner replied \"I take the option that you recommend.\" The reason: in an exchange of two shifts, the sender must select the shift of the other Nurse. This gives up the privacy of shift times inside one ward.",
               "authored_by": "agent:meridian",
               "alternatives": "Only their own shifts, where the sender selects a colleague and types the date and time of the shift. Not chosen: the sender must know the shift before the request, and typing errors cause refusals."
             },
@@ -1855,7 +1855,7 @@
               "block_id": "f2fb27affbd848f9b18a3b43b99e465f",
               "question": "What does a later rota load do with a shift that the app already holds?",
               "research": null,
-              "rationale": "3eeb0b61: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: this protects the changes of REQ-SWAP-009 and REQ-SWAP-012 with the least logic. This gives up corrections through a file.",
+              "rationale": "3eeb0b61: the owner replied \"I take the option that you recommend.\" The reason: this protects the changes of REQ-SWAP-009 and REQ-SWAP-012 with the least logic. This gives up corrections through a file.",
               "authored_by": "agent:meridian",
               "alternatives": "Replace the held shifts with the shifts in the file. Not chosen: an old file undoes swaps and corrections, which breaks REQ-SWAP-009 and REQ-SWAP-012. Add only the new shifts, keep the held shifts and report each difference. Not chosen: we must build and test the report, and someone must act on each difference."
             },
@@ -1866,7 +1866,7 @@
               "block_id": "3b4fd237b93543d6b9b69d0060ef3e78",
               "question": "Who enters the role and the ward of each person?",
               "research": null,
-              "rationale": "8d0f81f0: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the rota already uses an operator load, and no requirement needs a staff screen. This gives up quick staff changes by the Ward manager.",
+              "rationale": "8d0f81f0: the owner replied \"I take the option that you recommend.\" The reason: the rota already uses an operator load, and no requirement needs a staff screen. This gives up quick staff changes by the Ward manager.",
               "authored_by": "agent:meridian",
               "alternatives": "An operator sets the role and the ward in the sign-in service. Not chosen: we depend more on the supplier, and the server still needs a copy of the Nurse list. From general knowledge, not checked against a source: a signed-in user can keep an old role for some time. The Ward manager adds and removes Nurses in the app. Not chosen: it adds screens and contracts that no requirement needs, and an operator must still add the first Ward manager."
             },
@@ -1877,7 +1877,7 @@
               "block_id": "e5532ee331d5469e9e75b421acd73997",
               "question": "How does the load command know that the app already holds a shift?",
               "research": null,
-              "rationale": "6a1f8c74: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: this protects REQ-SWAP-009 and REQ-SWAP-012 and does not depend on ids from the rota source. This gives up the load of a missed shift for loaded dates. It also refuses some files that hold only new shifts.",
+              "rationale": "6a1f8c74: the owner replied \"I take the option that you recommend.\" The reason: this protects REQ-SWAP-009 and REQ-SWAP-012 and does not depend on ids from the rota source. This gives up the load of a missed shift for loaded dates. It also refuses some files that hold only new shifts.",
               "authored_by": "agent:meridian",
               "alternatives": "The rota file gives each shift an id that does not change. Not chosen: the rota source must make and keep these ids. Match the ward, the start time, the end time and the Nurse. Not chosen: after a swap, an old file does not match and adds a second copy, which breaks REQ-SWAP-009 and REQ-SWAP-012."
             },
@@ -1888,7 +1888,7 @@
               "block_id": "738969983d84411985a0e7cf7e2de110",
               "question": "What does the server do when the rota changed after the Ward manager opened it?",
               "research": null,
-              "rationale": "11926431: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the app already refuses an action on a swap request whose state changed (REQ-SWAP-006). This gives up a save in one step in this case.",
+              "rationale": "11926431: the owner replied \"I take the option that you recommend.\" The reason: the app already refuses an action on a swap request whose state changed (REQ-SWAP-006). This gives up a save in one step in this case.",
               "authored_by": "agent:meridian",
               "alternatives": "Save the change, and record the current Nurse as the old Nurse. Not chosen: the save can replace a new swap, and nobody gets a warning."
             },
@@ -1899,7 +1899,7 @@
               "block_id": "60bf1604d1464ee78cd0504e3bcf21c5",
               "question": "How long does the app keep swap requests and the records of swaps and corrections?",
               "research": null,
-              "rationale": "606968cf: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: no requirement or constraint limits the period, and we can add a delete task later. This gives up a limit on the stored personal data.",
+              "rationale": "606968cf: the owner replied \"I take the option that you recommend.\" The reason: no requirement or constraint limits the period, and we can add a delete task later. This gives up a limit on the stored personal data.",
               "authored_by": "agent:meridian",
               "alternatives": "Delete data after a period that the owner gives. Not chosen: we must build and test a delete task, and old history is lost."
             },
@@ -1910,7 +1910,7 @@
               "block_id": "327ff0536f534325a23912e36ec0d353",
               "question": "How much saved data can a database failure lose?",
               "research": null,
-              "rationale": "b11893b1: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the goal \"the ward rota shows who will work each shift after a swap\" (GOAL-SWAP-001) fails when swaps are lost. This gives up the lowest cost.",
+              "rationale": "b11893b1: the owner replied \"I take the option that you recommend.\" The reason: the goal \"the ward rota shows who will work each shift after a swap\" (GOAL-SWAP-001) fails when swaps are lost. This gives up the lowest cost.",
               "authored_by": "agent:meridian",
               "alternatives": "One backup each day. Not chosen: a failure can lose one day of swaps and corrections, and people must find and enter them again."
             },
@@ -1921,7 +1921,7 @@
               "block_id": "23f5f83ea86e4e918c22ec8dc5c9455b",
               "question": "How does the server know which person of the staff file signed in?",
               "research": null,
-              "rationale": "286336da: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the operator can load staff (DD-SWAP-13) with no earlier step in the sign-in service. This gives up an easy change of address. Each person needs an email address.",
+              "rationale": "286336da: the owner replied \"I take the option that you recommend.\" The reason: the operator can load staff (DD-SWAP-13) with no earlier step in the sign-in service. This gives up an easy change of address. Each person needs an email address.",
               "authored_by": "agent:meridian",
               "alternatives": "The account id of the sign-in service, which the staff file holds. Not chosen: the operator must first create each account and copy each id."
             },
@@ -1932,7 +1932,7 @@
               "block_id": "f6dcb1f52902422cae778f551716c4cf",
               "question": "What does a later staff load do with a person that the app holds but the file does not?",
               "research": null,
-              "rationale": "39e25ae7: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: a partial file cannot stop Nurses who use the app for swaps (GOAL-SWAP-002). This gives up a full check of access at each load. If the operator forgets a removal line, the person keeps access.",
+              "rationale": "39e25ae7: the owner replied \"I take the option that you recommend.\" The reason: a partial file cannot stop Nurses who use the app for swaps (GOAL-SWAP-002). This gives up a full check of access at each load. If the operator forgets a removal line, the person keeps access.",
               "authored_by": "agent:meridian",
               "alternatives": "That person loses access, because the file is the complete staff list of the ward. Not chosen: a file with a missing line removes a Nurse who still works."
             },
@@ -1943,7 +1943,7 @@
               "block_id": "2a5f628e7f9f4d55ace85f673350c7f2",
               "question": "Which actions does the app accept for a shift that already started?",
               "research": null,
-              "rationale": "9e1b6618: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: this stops a late agreement that makes the rota wrong (GOAL-SWAP-001). This gives up late agreement in the app. REQ-SWAP-001 and REQ-SWAP-003 state no time limit, so the FRD must add it.",
+              "rationale": "9e1b6618: the owner replied \"I take the option that you recommend.\" The reason: this stops a late agreement that makes the rota wrong (GOAL-SWAP-001). This gives up late agreement in the app. REQ-SWAP-001 and REQ-SWAP-003 state no time limit, so the FRD must add it.",
               "authored_by": "agent:meridian",
               "alternatives": "Refuse send, agree, rota correction and outside swap. Not chosen: the Ward manager cannot correct an error or record a late outside swap. Accept all four actions. Not chosen: a Nurse can agree an old request after the shift ends, and the rota is then wrong."
             },
@@ -1954,7 +1954,7 @@
               "block_id": "5fed3dd7597d45358c67d678b574b820",
               "question": "Which browsers and assistive technologies does the web app support?",
               "research": null,
-              "rationale": "baa75fc8: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the goal \"Nurses arrange their shift swaps in the app\" (GOAL-SWAP-002) needs each Nurse to be able to use it. This gives up the lower test work.",
+              "rationale": "baa75fc8: the owner replied \"I take the option that you recommend.\" The reason: the goal \"Nurses arrange their shift swaps in the app\" (GOAL-SWAP-002) needs each Nurse to be able to use it. This gives up the lower test work.",
               "authored_by": "agent:meridian",
               "alternatives": "Current versions of the common phone and computer browsers, with no accessibility target. Not chosen: a user of a keyboard or a screen reader can fail to complete a task."
             },
@@ -1965,7 +1965,7 @@
               "block_id": "750699bc057c4bf48202a44891c75912",
               "question": "How many wards can one person belong to?",
               "research": null,
-              "rationale": "8e502273: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the PRD assumption \"Each ward has one rota, and a ward manager is responsible for it\" does not limit a person to one ward. This data is also expensive to change after the app stores it. This gives up the simpler screens and checks of one ward for each person.",
+              "rationale": "8e502273: the owner replied \"I take the option that you recommend.\" The reason: the PRD assumption \"Each ward has one rota, and a ward manager is responsible for it\" does not limit a person to one ward. This data is also expensive to change after the app stores it. This gives up the simpler screens and checks of one ward for each person.",
               "authored_by": "agent:meridian",
               "alternatives": "One ward and one role for each person. Not chosen: a person cannot use the app for a second ward. One ward for each Nurse, and one or more wards for a Ward manager. Not chosen: there are two rules, and a Nurse cannot work on two wards in the app."
             },
@@ -1976,7 +1976,7 @@
               "block_id": "6f550c3af5ab4309a1b9bcce5ccff14c",
               "question": "How does a Nurse learn of a new request or a response when the app is closed?",
               "research": null,
-              "rationale": "36a875ce: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: no FRD requirement asks for a message, and each Nurse can see each request and its state in the app (REQ-SWAP-002). This gives up a prompt that helps the goal \"Nurses arrange their shift swaps in the app\" (GOAL-SWAP-002).",
+              "rationale": "36a875ce: the owner replied \"I take the option that you recommend.\" The reason: no FRD requirement asks for a message, and each Nurse can see each request and its state in the app (REQ-SWAP-002). This gives up a prompt that helps the goal \"Nurses arrange their shift swaps in the app\" (GOAL-SWAP-002).",
               "authored_by": "agent:meridian",
               "alternatives": "The server sends an email. Not chosen: it adds an email service that gets personal data, and a Nurse can read an email late. The web app sends a browser notification. Not chosen: each user must permit it on each device, and the server must store device subscriptions. From general knowledge, not checked against a source: some phone browsers permit this only after the user adds the web app to the home screen."
             },
@@ -1987,7 +1987,7 @@
               "block_id": "bc7a42bdeab541c1a8a44b371f15d01e",
               "question": "What does the web app tell a user when no reply to a save comes back?",
               "research": null,
-              "rationale": "6c2d88fd: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the goal \"the ward rota shows who will work each shift after a swap\" (GOAL-SWAP-001) needs users to trust what the app says about the rota. This gives up the simple two results. REQ-SWAP-008 and REQ-SWAP-014 give only a failed result, so the FRD must add this case.",
+              "rationale": "6c2d88fd: the owner replied \"I take the option that you recommend.\" The reason: the goal \"the ward rota shows who will work each shift after a swap\" (GOAL-SWAP-001) needs users to trust what the app says about the rota. This gives up the simple two results. REQ-SWAP-008 and REQ-SWAP-014 give only a failed result, so the FRD must add this case.",
               "authored_by": "agent:meridian",
               "alternatives": "Tell the user that the action failed. Not chosen: the message is false when the server saved the action, and it breaks REQ-SWAP-008 and REQ-SWAP-014 in that case."
             },
@@ -1998,7 +1998,7 @@
               "block_id": "0d2e44cced754163afa9967d4a17f25c",
               "question": "Who can see the records of completed swaps and rota corrections in the app?",
               "research": null,
-              "rationale": "441995d0: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: the Ward manager \"Is responsible for the ward rota\" (PRD persona). This gives up the history view for Nurses, who can still see the current rota of their ward (DD-SWAP-11). No FRD requirement states this view, so the FRD must add it.",
+              "rationale": "441995d0: the owner replied \"I take the option that you recommend.\" The reason: the Ward manager \"Is responsible for the ward rota\" (PRD persona). This gives up the history view for Nurses, who can still see the current rota of their ward (DD-SWAP-11). No FRD requirement states this view, so the FRD must add it.",
               "authored_by": "agent:meridian",
               "alternatives": "No user sees them in the app, and an operator reads the database for the goal counts. Not chosen: the Ward manager cannot check when or how a shift changed, and each count needs the operator. The Ward manager sees the records of their ward, and a Nurse sees the records that name that Nurse. Not chosen: it needs more screens, access checks and tests."
             },
@@ -2009,7 +2009,7 @@
               "block_id": "02fdfeaf860c46a2b91f474b8a2d6649",
               "question": "Which changes to the ward rota can a rota correction make?",
               "research": null,
-              "rationale": "b60933a0: the owner replied \"I take the option that you recommend, with your reason. If you gave no recommendation: take the simplest option that meets the FRD and its NFRs.\" The reason: REQ-SWAP-012 states only a change of \"which Nurse works a shift\". This gives up the repair of a missing or cancelled shift.",
+              "rationale": "b60933a0: the owner replied \"I take the option that you recommend.\" The reason: REQ-SWAP-012 states only a change of \"which Nurse works a shift\". This gives up the repair of a missing or cancelled shift.",
               "authored_by": "agent:meridian",
               "alternatives": "Also add a shift with a Nurse, and remove a shift. Not chosen: it needs more operations and record forms, a rule for a pending request on a removed shift, and new FRD cases. Also add and remove shifts, and leave a shift with no Nurse. Not chosen: each check and screen must handle a shift with no Nurse, it is the most work, and the FRD needs new cases."
             },
