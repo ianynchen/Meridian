@@ -2,6 +2,7 @@
 owner can read and edit it without reading Python; this module only loads and fills it
 (`$name` placeholders, `string.Template`)."""
 
+import hashlib
 import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
@@ -19,6 +20,10 @@ from meridian.domain.docmodel import DocFinding, type_name
 _record: ContextVar[dict[str, str] | None] = ContextVar("prompt_record", default=None)
 #: The prompt files whose text the open agent session receives, `{file: hash}`; None: no session.
 _session: ContextVar[dict[str, str] | None] = ContextVar("session_prompts", default=None)
+#: Texts that take the place of prompt files, `{file: text}`.
+_under_test: ContextVar[Mapping[str, str] | None] = ContextVar("texts_under_test", default=None)
+#: The parts of the review prompt that a replayed review tests, so that a loop may change them.
+REVIEW_PARTS: tuple[str, ...] = ("review-find.md", "review-worth.md", "review-write.md")
 
 
 class PromptFile(NamedTuple):
@@ -115,12 +120,35 @@ def _load(name: str) -> PromptFile:
     return _parse(name, files(__package__).joinpath(name).read_text(encoding="utf-8"))
 
 
+@contextmanager
+def texts_under_test(texts: Mapping[str, str]) -> Iterator[None]:
+    """For the block, in the current context only: each file of `texts` reads as its text."""
+    token = _under_test.set(texts)
+    try:
+        yield
+    finally:
+        _under_test.reset(token)
+
+
+def part_texts(names: Sequence[str]) -> dict[str, str]:
+    """The bodies of the files `names`, as they are on disk."""
+    return {name: _load(name).body for name in names}
+
+
+def _digest(body: str) -> str:
+    return hashlib.sha256(body.encode()).hexdigest()[:12]
+
+
 def _text(name: str) -> str:
-    file = _load(name)
+    body = (_under_test.get() or {}).get(name)
+    if body is None:
+        body, digest, _ = _load(name)
+    else:
+        digest = _digest(body)
     for listed in (_record.get(), _session.get()):
         if listed is not None:
-            listed[name] = file.digest
-    return file.body
+            listed[name] = digest
+    return body
 
 
 def _json(value: object) -> str:
@@ -148,7 +176,8 @@ def revise_system() -> str:
 def review_system() -> str:
     """The review verb's block of the system prompt, after `format_instructions(declaration,
     type_id)`: the rules of piece 4 and the balance (journey §3, §4; DEC-0019)."""
-    return _text("review-system.md")
+    parts = {n.removeprefix("review-").removesuffix(".md"): _text(n) for n in REVIEW_PARTS}
+    return Template(_text("review-system.md")).substitute(parts)
 
 
 def extract_system() -> str:

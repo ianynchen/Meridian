@@ -15,6 +15,7 @@ from test_store_parent_state import ratified_frd
 
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.coordinator import RunCoordinator
+from meridian.application.assistants.prompts import REVIEW_PARTS
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.authoring import AuthoringService, BlockEdit
 from meridian.application.docmodel import load_declaration
@@ -85,7 +86,8 @@ async def test_a_review_raises_replies_closes_and_completes_every_request(
     done = await service.get_run(run.id)
     assert (done.verb, done.state, done.attempts) == ("review", "succeeded", 1)
     assert fake.verbs == ["review"]
-    assert {"ste.md", "review-system.md", "review.md"} <= await prompts_used(service, run.id)
+    expected = {"ste.md", "review-system.md", "review.md", *REVIEW_PARTS}
+    assert expected <= await prompts_used(service, run.id)
     latest = (await service.document_view(doc_id)).latest_revision
     assert latest is not None and done.base_revision_id == latest.id
     threads = {str(t.id): t for t in await service.threads(doc_id)}

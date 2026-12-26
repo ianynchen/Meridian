@@ -242,7 +242,13 @@ async def test_the_list_is_that_of_the_open_with_the_files_of_later_turns() -> N
     open_session_prompts({"repair.md": "x"})
     await session.close()
     assert store.rows[0].prompts == named_prompts(first)
-    assert [p["title"] for p in store.rows[0].prompts] == ["review-system", "ste"]
+    assert [p["title"] for p in store.rows[0].prompts] == [
+        "review-find",
+        "review-system",
+        "review-worth",
+        "review-write",
+        "ste",
+    ]
 
 
 async def test_no_open_list_gives_an_empty_one_and_one_warning(

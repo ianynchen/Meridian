@@ -483,7 +483,9 @@ def test_a_nested_list_gives_the_outer_one_back() -> None:
             with prompts.session_prompts() as inner:
                 prompts.review_system()
             prompts.ste_system()
-        assert set(inner) == {"review-system.md"} and set(outer) == {"ste.md"}
+        assert set(inner) == {"review-system.md", *prompts.REVIEW_PARTS} and set(outer) == {
+            "ste.md"
+        }
         assert prompts.current_session_prompts() is None
 
     contextvars.copy_context().run(read)
@@ -515,7 +517,7 @@ async def test_parallel_tasks_have_their_own_lists() -> None:
         return set(files)
 
     got = await asyncio.gather(one(ste_system), one(review_system))
-    assert got == [{"a.md", "ste.md"}, {"a.md", "review-system.md"}]
+    assert got == [{"a.md", "ste.md"}, {"a.md", "review-system.md", *prompts.REVIEW_PARTS}]
     assert shared == {"a.md": "x"}
 
 
@@ -523,7 +525,7 @@ def test_a_new_record_and_building_a_verb_add_nothing_to_an_open_list() -> None:
     def read() -> None:
         with prompts.session_prompts() as files:
             verb = _built(lambda: _Verb(review_system(), {}, prompts.retry_prompt, repair_prompt))
-            assert set(verb.prompts) == {"review-system.md"}
+            assert set(verb.prompts) == {"review-system.md", *prompts.REVIEW_PARTS}
             assert prompts.current_session_prompts() is files and files == {}
             prompts.open_prompt_record()
             assert prompts.current_session_prompts() is None
