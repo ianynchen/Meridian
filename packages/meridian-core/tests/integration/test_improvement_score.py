@@ -59,7 +59,7 @@ async def scored(
 
 
 async def test_the_score_of_a_review_has_its_faults_and_all_its_costs():
-    second = {**FINDING, "note": "Clerks want blue."}
+    second = {**FINDING, "section": "goals", "item": "GOAL-ACME-004", "note": "Clerks want blue."}
     engine = Engine([
         costs(turn(review(new_items=[FINDING, second])), 0.25),
         costs(judged({}, {"need": "nothing", "reason": "It is no problem."}, not_asked=("Who?",)), 0.5),
@@ -72,11 +72,14 @@ async def test_the_score_of_a_review_has_its_faults_and_all_its_costs():
     assert score.value == pytest.approx(2 / (2 + 1 + 1 + 3))
     assert score.cost_usd == pytest.approx(0.875)
     defects = case().defects
-    assert score.faults == (
-        Fault("Clerks want blue.", "nothing", "It is no problem."),
+    first, *others = score.faults
+    assert (first.fault, first.reason) == ("nothing", "It is no problem.")
+    for part in ("Clerks want blue.", "GOAL-ACME-004 of the prd", "success_metric:"):
+        assert part in first.note
+    assert others == [
         Fault("Who?", "not-asked", "W."),
         *(Fault(defects[d], "defect-not-found", "") for d in ("D2", "D4", "D5")),
-    )
+    ]
 
 
 async def test_no_known_cost_is_none():
@@ -108,7 +111,9 @@ async def test_a_finding_on_the_parent_counts():
     assert (score.items, score.useful) == (1, 1)
     assert '"raised_on": "prd"' in engine.sessions[1][3].prompts[0]
     assert score.defects_found == {"D3"}
-    assert ON_PARENT["note"] in engine.sessions[2][3].prompts[0]
+    [prompt] = engine.sessions[2][3].prompts
+    for text in (ON_PARENT["note"], '"document": "prd"', '"item": "GOAL-PRI-002"', prd_text):
+        assert text in prompt
 
 
 async def test_a_case_with_no_defects_and_no_findings_needs_no_match():

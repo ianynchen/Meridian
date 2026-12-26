@@ -9,10 +9,12 @@ from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.appraisal import Appraiser
+from meridian.application.assistants.appraisal_groups import Group
 from meridian.application.assistants.engine import AgentEngine
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.improvement.cases import ReviewCase
 from meridian.application.improvement.defects import VERB, DefectMatcher
+from meridian.application.improvement.findings import PlacedFinding, placed
 from meridian.application.improvement.replay import Replayed, failure_of
 from meridian.application.ports import (
     AgentSessionRow,
@@ -21,6 +23,7 @@ from meridian.application.ports import (
     RunRow,
 )
 from meridian.application.review_quality import count_items, fault_of
+from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
 
 logger = logging.getLogger(__name__)
@@ -29,7 +32,7 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Fault:
     """One bad result. `fault`: a form of the appraisal that is not `good`, or `nothing` (nothing
-    was needed), with the finding as `note`; `not-asked`, with the question; `defect-not-found`,
+    was needed), with the finding and its place as `note`; `not-asked`, with the question; `defect-not-found`,
     with the defect; `refused`, with the failed checks. `reason` is the appraiser's, or empty."""
 
     note: str
@@ -60,8 +63,8 @@ def score_of(
     found: frozenset[str],
     cost_usd: float | None,
 ) -> ReviewScore:
-    """The score of a review from the appraiser's `rows`, the text of each item (`notes`, by the
-    id of its thread) and which of the known `defects` it `found`."""
+    """The score of a review from the appraiser's `rows`, the `note` of the fault that each
+    item can be (`notes`, by the id of its thread) and which of the known `defects` it `found`."""
     raised = [row for row in rows if row.view == "raised"]
     counts = count_items(raised)
     bad = counts.items - counts.useful
@@ -135,20 +138,39 @@ class ReviewScorer:
         )
         [group] = groups
         rows = await _two_times(lambda: appraiser.judge(group))
-        notes = {item.thread.id: item.messages[0].body for item in group.items}
-        found = await _two_times(lambda: self._found(engine, case.defects, [*notes.values()]))
+        findings = await self._findings(replayed, group)
+        found = await _two_times(lambda: self._found(engine, case.defects, [*findings.values()]))
+        notes = {thread_id: finding.described() for thread_id, finding in findings.items()}
         cost = _cost([*sessions, *judges.rows])
         return score_of(rows, notes, case.defects, found, cost)
 
+    async def _findings(self, replayed: Replayed, group: Group) -> dict[UUID, PlacedFinding]:
+        """The items of the round by thread id, with their place, those on a parent too. A replay
+        has one revision of each document, so the latest one is what the review read."""
+        contents: dict[UUID, StoredContent] = {}
+        for document_id in {item.thread.document_id for item in group.items}:
+            revision = await replayed.store.latest_revision(document_id)
+            assert revision is not None  # an item is on a saved revision
+            contents[document_id] = StoredContent.model_validate(revision.content)
+        return {
+            thread.id: placed(
+                self._declaration, contents[thread.document_id], thread.block_id, said.body
+            )
+            for thread, said in ((item.thread, item.messages[0]) for item in group.items)
+        }
+
     async def _found(
-        self, engine: AgentEngine, defects: Mapping[str, str], notes: Sequence[str]
+        self,
+        engine: AgentEngine,
+        defects: Mapping[str, str],
+        findings: Sequence[PlacedFinding],
     ) -> frozenset[str]:
         """The match, with the time limit of its verb."""
         seconds = limits_for(self._settings.limits, VERB).time_cap_seconds
         cap = asyncio.timeout(seconds)
         try:
             async with cap:
-                return await DefectMatcher(engine, self._declaration).found(defects, notes)
+                return await DefectMatcher(engine).found(defects, findings)
         except TimeoutError as error:
             if not cap.expired():  # the engine's own timeout
                 raise

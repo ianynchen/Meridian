@@ -1,21 +1,29 @@
 """The score of a replayed review and the match of its findings with known defects (MERIDIAN-259)."""
 
 import json
+import re
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
-from test_pin_propose import Engine, ok
+from test_pin_propose import Engine, Session, ok
 
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.assistants.prompts import part_texts
 from meridian.application.docmodel import load_declaration
+from meridian.application.improvement.cases import control_cases
 from meridian.application.improvement.defects import DefectMatcher
+from meridian.application.improvement.findings import PlacedFinding, placed
 from meridian.application.improvement.score import Fault, score_of
 from meridian.application.ports import AppraisalRow
+from meridian.domain.authoring import StoredContent
 
 DEFECTS = {"D1": "Two definitions of a late book.", "D2": "GOAL-ACME-003 has no metric."}
-NOTES = ["Late has two meanings, and the goal has no number.", "Nobody pays the fine."]
+FINDINGS = [
+    PlacedFinding("[testable] The metric gives no number.", "prd", "GOAL-ACME-003", "id: G-text"),
+    PlacedFinding("Nobody pays the fine.", "frd", "Features", ""),
+]
 
 
 def row(view: Any = "raised", **over: Any) -> AppraisalRow:
@@ -84,7 +92,7 @@ def test_each_fault_has_the_text_and_the_reason() -> None:
 
 
 def matcher(engine: Engine) -> DefectMatcher:
-    return DefectMatcher(cast(Any, engine), load_declaration())
+    return DefectMatcher(cast(Any, engine))
 
 
 def matched(*defects: list[str]) -> EngineTurn:
@@ -93,26 +101,27 @@ def matched(*defects: list[str]) -> EngineTurn:
 
 async def test_one_finding_can_report_two_defects() -> None:
     engine = Engine([matched(["D1", "D2"], [])])
-    assert await matcher(engine).found(DEFECTS, NOTES) == {"D1", "D2"}
+    assert await matcher(engine).found(DEFECTS, FINDINGS) == {"D1", "D2"}
     [opened] = engine.opened
     assert (opened["verb"], opened["tools"]) == ("match-defects", ())
     assert engine.session is not None and engine.session.closed
     [prompt] = engine.session.prompts
-    for text in (*DEFECTS, *DEFECTS.values(), *NOTES):
+    said = [text for f in FINDINGS for text in (f.note, f.document, f.item, f.text)]
+    for text in (*DEFECTS, *DEFECTS.values(), *said):
         assert json.dumps(text) in prompt
 
 
 async def test_the_match_keeps_the_defects_of_each_finding() -> None:
     engine = Engine([matched([], ["D2"])])
-    assert await matcher(engine).matches(DEFECTS, NOTES) == [frozenset(), {"D2"}]
+    assert await matcher(engine).matches(DEFECTS, FINDINGS) == [frozenset(), {"D2"}]
 
 
-@pytest.mark.parametrize(("defects", "notes"), [({}, NOTES), (DEFECTS, [])])
+@pytest.mark.parametrize(("defects", "findings"), [({}, FINDINGS), (DEFECTS, [])])
 async def test_with_nothing_to_match_there_is_no_session(
-    defects: dict[str, str], notes: list[str]
+    defects: dict[str, str], findings: list[PlacedFinding]
 ) -> None:
     engine = Engine([])
-    assert await matcher(engine).found(defects, notes) == frozenset()
+    assert await matcher(engine).found(defects, findings) == frozenset()
     assert engine.opened == []
 
 
@@ -128,5 +137,50 @@ async def test_with_nothing_to_match_there_is_no_session(
 async def test_a_bad_match_raises_and_closes_its_session(bad: EngineTurn, told: str) -> None:
     engine = Engine([bad])
     with pytest.raises(ValueError, match=told):
-        await matcher(engine).found(DEFECTS, NOTES)
+        await matcher(engine).found(DEFECTS, FINDINGS)
     assert engine.session is not None and engine.session.closed
+
+
+async def test_an_error_of_the_close_does_not_lose_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fails(_: Session) -> None:
+        raise OSError("the pipe is closed")
+
+    monkeypatch.setattr(Session, "close", fails)
+    assert await matcher(Engine([matched(["D1"], [])])).found(DEFECTS, FINDINGS) == {"D1"}
+
+
+@pytest.mark.parametrize("name", ["match-defects-system.md", "match-defects.md"])
+def test_no_match_prompt_has_an_item_id_of_a_control_case(name: str) -> None:
+    contents = json.dumps([[d.content for d in c.documents] for c in control_cases()])
+    ids = set(re.findall(r'"id": "([^"]+)"', contents))
+    assert "GOAL-ACME-002" in ids
+    text = part_texts([name])[name]
+    assert [i for i in ids if i in text] == []
+
+
+# -- the place of a finding ----------------------------------------------------
+
+
+def test_the_place_of_a_finding() -> None:
+    [document] = next(c for c in control_cases() if c.name == "order-tracker").documents
+    stored = StoredContent.model_validate(document.content)
+
+    def on(block: object, note: str = "N.") -> PlacedFinding:
+        return placed(load_declaration(), stored, str(block), note)
+
+    goal = on(
+        stored.structured["goals"][2]["block_id"],
+        "No number. [evidence: github.com/a/b@0123456:src/x.py]",
+    )
+    assert (goal.document, goal.item) == ("prd", "GOAL-ACME-003")
+    assert "success_metric: A better experience" in goal.text
+    assert "evidence" not in goal.note
+    assert "GOAL-ACME-003" in goal.described() and "A better experience" in goal.described()
+
+    persona = on(stored.structured["personas"][0]["block_id"])  # it has no id
+    assert persona.item == "Personas" and "name: Clerk" in persona.text
+    whole = on(stored.section_headers["business-problem"])  # a finding on the section
+    assert whole.item == "Business Problem" and "40 orders shipped" in whole.text
+    assert on(stored.section_headers["goals"]).text == ""

@@ -15,6 +15,7 @@ Usage: `review_eval.py RUNS OUT.json [clean|frd|frd-clean|prd-import|prd-import-
 import asyncio
 import copy
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Literal
@@ -40,6 +41,8 @@ from meridian.application.authoring.service import BlockEdit
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 from meridian.application.improvement.defects import DefectMatcher
+from meridian.application.improvement.findings import placed
+from meridian.domain.authoring import StoredContent
 
 PRD: dict[str, Any] = {
     "narrative": {
@@ -159,6 +162,19 @@ CLEAN["structured"]["nfrs"][1] = {
     "target": "Under 1 second with 5,000 open orders.",
 }
 
+
+def with_ids(defects: dict[str, str], content: StoredContent) -> dict[str, str]:
+    """`defects` of PRD, which name an item by its label, with the id that it has in `content`."""
+    ids = {
+        item["label"]: str(stored["id"])
+        for section, items in PRD["structured"].items()
+        for item, stored in zip(items, content.structured[section], strict=True)
+        if "label" in item
+    }
+    label = re.compile(rf"\b({'|'.join(ids)})\b")
+    return {k: label.sub(lambda m: ids[m[0]], v) for k, v in defects.items()}
+
+
 JUDGE_SYSTEM = (
     "You grade a document reviewer. You get the document and the reviewer's findings. "
     "For each finding, say if it is a real problem: true only when a careful reader agrees "
@@ -192,15 +208,15 @@ JUDGE_SCHEMA = {
 async def judge(
     engine: TradewindEngine,
     doc: str,
+    stored: StoredContent,
     found: list[dict[str, Any]],
     earlier: list[dict[str, Any]],
-    defects: dict[str, str] = DEFECTS,
+    defects: dict[str, str],
 ) -> list[dict[str, Any]]:
     if not found:
         return []
-    reported = await DefectMatcher(engine, load_declaration()).matches(
-        defects, [i["text"] for i in found]
-    )
+    findings = [placed(load_declaration(), stored, i["block"], i["text"]) for i in found]
+    reported = await DefectMatcher(engine).matches(defects, findings)
     prompt = (
         f"# Document\n\n{doc}"
         + (f"\n\n# Round-1 findings\n\n{item_list(earlier)}" if earlier else "")
@@ -239,7 +255,7 @@ async def one_run(engine: TradewindEngine, clean: bool = False) -> dict[str, Any
         text1, stored = await document_text(service, doc.id)
         round1 = [i for i in await items(service, doc.id) if i["kind"] == "finding"]
         if clean:
-            return {"round1": await judge(engine, text1, round1, [], {}), "round2": []}
+            return {"round1": await judge(engine, text1, stored, round1, [], {}), "round2": []}
 
         n2 = _block_of(stored.structured["nfrs"], "target", "Fast enough.")
         fix = {"statement": "Search finds an order by number.", "target": "Under 1 second."}
@@ -251,13 +267,14 @@ async def one_run(engine: TradewindEngine, clean: bool = False) -> dict[str, Any
         open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(doc.id, "review", second.id))
         assert done.state == "succeeded", done.reason
-        text2, _ = await document_text(service, doc.id)
+        text2, stored2 = await document_text(service, doc.id)
         after = {i["id"]: i for i in await items(service, doc.id)}
         before = {i["id"] for i in round1}
         round2 = [i for i in after.values() if i["kind"] == "finding" and i["id"] not in before]
 
-        graded1 = await judge(engine, text1, round1, [])
-        graded2 = await judge(engine, text2, round2, graded1)
+        defects = with_ids(DEFECTS, stored)
+        graded1 = await judge(engine, text1, stored, round1, [], defects)
+        graded2 = await judge(engine, text2, stored2, round2, graded1, defects)
         changed = {n2, stored.section_headers["nfrs"]}
         for g in graded1:
             g["state_after_save"] = after_save[g["id"]]
@@ -279,12 +296,12 @@ async def one_frd_run(
         open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(frd_id, "review", latest.id))
         assert done.state == "succeeded", done.reason
-        text, _ = await document_text(service, frd_id)
+        text, stored = await document_text(service, frd_id)
         found = [i for i in await items(service, frd_id) if i["kind"] == "finding"]
         defects = FRD_DEFECTS if variant == "frd" else {}
         prd_text, _ = await document_text(service, prd_id)
         both = f"{text}\n\n# Parent PRD (the reviewer read it; grade each finding against both documents)\n\n{prd_text}"
-        return {"round1": await judge(engine, both, found, [], defects), "round2": []}
+        return {"round1": await judge(engine, both, stored, found, [], defects), "round2": []}
 
 
 async def one_prd_run(
@@ -299,10 +316,10 @@ async def one_prd_run(
         open_prompt_record()  # each direct run gets its own record
         done = await runner.run_review(await service.start_run(prd_id, "review", latest.id))
         assert done.state == "succeeded", done.reason
-        text, _ = await document_text(service, prd_id)
+        text, stored = await document_text(service, prd_id)
         found = [i for i in await items(service, prd_id) if i["kind"] == "finding"]
         defects = PRD_DEFECTS if variant == "prd-import" else {}
-        return {"round1": await judge(engine, text, found, [], defects), "round2": []}
+        return {"round1": await judge(engine, text, stored, found, [], defects), "round2": []}
 
 
 def summary(run: dict[str, Any] | BaseException) -> dict[str, Any]:

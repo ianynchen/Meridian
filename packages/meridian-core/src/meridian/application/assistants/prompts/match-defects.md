@@ -2,7 +2,7 @@
 description: The prompt of a match-defects session. It gives the known defects and the findings of the review.
 version: 1
 updated: 2026-12-25
-hash: 58b3d008e93f
+hash: 5f12d343ee1f
 ---
 # The known defects
 
@@ -12,7 +12,7 @@ $defects
 
 # The findings
 
-Each finding has its number `n` and its text, `note`.
+Each finding has its number `n`, its words (`note`) and its place: the type of the `document` that it is on, the `item` (its id, or the title of the section) and the `text` of that item or section, which is empty for a section that is a list.
 
 $findings
 

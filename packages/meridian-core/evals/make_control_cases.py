@@ -6,12 +6,11 @@ Usage: `make_control_cases.py`.
 """
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from frd_fixture import FIXTURE, FRD_DEFECTS, PRD_DEFECTS, frd_content, prd_content
-from review_eval import DEFECTS, PRD
+from review_eval import DEFECTS, PRD, with_ids
 
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent
@@ -28,13 +27,6 @@ def saved(of: dict[str, Any], content: dict[str, Any]) -> dict[str, Any]:
 def order_tracker() -> dict[str, Any]:
     """The defects name an item by its label in the fixture; here each gets the id of the item."""
     content, _ = build_first_draft(load_declaration(), "prd", "ACME", PRD, agent().as_str())
-    ids = {
-        item["label"]: str(stored["id"])
-        for section, items in PRD["structured"].items()
-        for item, stored in zip(items, content.structured[section], strict=True)
-        if "label" in item
-    }
-    label = re.compile(rf"\b({'|'.join(ids)})\b")
     document = {
         "doc_type": "prd",
         "title": "Order Tracker",
@@ -46,7 +38,7 @@ def order_tracker() -> dict[str, Any]:
     return {
         "name": "order-tracker",
         "use": "check",
-        "defects": {k: label.sub(lambda m: ids[m[0]], v) for k, v in DEFECTS.items()},
+        "defects": with_ids(DEFECTS, content),
         "documents": [document],
     }
 

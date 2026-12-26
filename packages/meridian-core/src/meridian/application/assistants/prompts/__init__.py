@@ -1098,10 +1098,12 @@ def match_defects_system() -> str:
     return _text("match-defects-system.md")
 
 
-def match_defects_prompt(defects: Mapping[str, str], notes: Sequence[str]) -> str:
-    """The prompt of a match-defects session: the known defects (`{id: text}`) and the text of
-    each finding, which gets its number `n` here, from 1."""
-    findings = [{"n": n, "note": note} for n, note in enumerate(notes, 1)]
+def match_defects_prompt(
+    defects: Mapping[str, str], findings: Sequence[Mapping[str, object]]
+) -> str:
+    """The prompt of a match-defects session: the known defects (`{id: text}`) and the
+    findings with their place; each gets its number `n` here, from 1."""
+    numbered = [{"n": n, **finding} for n, finding in enumerate(findings, 1)]
     return Template(_text("match-defects.md")).substitute(
-        defects=_json(defects), findings=_json(findings)
+        defects=_json(defects), findings=_json(numbered)
     )
