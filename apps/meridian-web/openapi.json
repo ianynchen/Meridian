@@ -5402,7 +5402,7 @@
         "type": "object"
       },
       "ReadinessOut": {
-        "description": "`ready`: an improvement can start. `reviews`: those judged since the last improvement that\nended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the\nnext one tries. `running` is null while none runs. `offer`: the improvement whose better text\nwaits for the owner. `automatic`: Meridian starts one by itself when it is ready.",
+        "description": "`ready`: an improvement can start. `reviews`: those judged since the last improvement that\nended, or since its approval, of the `needed` ones; `bad`: their bad results. `rounds`: the most\nnew texts that the next one tries. `running` is null while none runs. `offer`: the improvement\nwhose better text waits for the owner. `automatic`: Meridian starts one by itself when it is\nready.",
         "properties": {
           "automatic": {
             "title": "Automatic",

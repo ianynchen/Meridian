@@ -279,6 +279,16 @@ async def test_an_ended_one_starts_the_count_again(world: World) -> None:
     assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, None, False)
 
 
+async def test_an_approval_starts_the_count_again(world: World) -> None:
+    offer = await world.gain()
+    await world.reviews(1)
+    assert (await world.improvements.readiness()).reviews == 1
+    await world.versions.approve(offer, operator())
+    assert await world.improvements.readiness() == Readiness(False, 0, 1, 0, 7, None, None, False)
+    await world.reviews(1)
+    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, None, False)
+
+
 async def test_stop_records_stopped_and_drops_the_scratch_schema(world: World) -> None:
     engine = Engine([], gate=asyncio.Event())
 

@@ -63,8 +63,8 @@ class ImprovementSettings:
 
 @dataclass(frozen=True)
 class Readiness:
-    """Whether an improvement can start. `reviews`: those judged since the last one that ended, of
-    the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the next one tries.
+    """Whether an improvement can start. `reviews`: those judged since the last one that ended,
+    or since its approval, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the next one tries.
     `running`: where the running one is. `offer`: the improvement whose better text waits for the
     owner, so none can start. `automatic`: that of the settings."""
 

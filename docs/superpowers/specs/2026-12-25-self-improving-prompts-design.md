@@ -56,7 +56,7 @@ Rounds         [ 12 ]              the most new texts that one improvement tries
 ```
 
 **One rule says when an improvement is ready, for both modes:** at least "Start after" reviews were judged since the last improvement ended,
-one or more of them has a bad result, none runs, and no offer waits for the owner.
+or since you approved its text when that is later (your decision of 2026-12-26), one or more of them has a bad result, none runs, and no offer waits for the owner.
 
 - **Manual** (the default): when it is ready, the button "Evolve" is on. Before that it is off.
 - **Automatic:** when it is ready, Meridian starts it. After an improvement that failed or was stopped, Meridian does not start the next

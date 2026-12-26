@@ -116,8 +116,9 @@ class ImprovementStore(Protocol):
         ...
 
     async def new_reviews(self) -> tuple[int, list[tuple[Mapping[str, str], int]]]:
-        """The reviews judged after the last improvement that `ended`: how many, and the answers
-        on their items (`need` and `form`, the owner's correction first), each with its count."""
+        """The reviews judged after the last improvement that `ended`, or after its approval when
+        that is later: how many, and the answers on their items (`need` and `form`, the owner's
+        correction first), each with its count."""
         ...
 
     async def all(self) -> list[Improvement]:

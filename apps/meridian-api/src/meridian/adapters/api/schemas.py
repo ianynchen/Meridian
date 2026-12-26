@@ -1589,9 +1589,10 @@ class RunningStepOut(BaseModel):
 
 class ReadinessOut(BaseModel):
     """`ready`: an improvement can start. `reviews`: those judged since the last improvement that
-    ended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the
-    next one tries. `running` is null while none runs. `offer`: the improvement whose better text
-    waits for the owner. `automatic`: Meridian starts one by itself when it is ready."""
+    ended, or since its approval, of the `needed` ones; `bad`: their bad results. `rounds`: the most
+    new texts that the next one tries. `running` is null while none runs. `offer`: the improvement
+    whose better text waits for the owner. `automatic`: Meridian starts one by itself when it is
+    ready."""
 
     model_config = ConfigDict(from_attributes=True)
     ready: bool

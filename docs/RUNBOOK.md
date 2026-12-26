@@ -736,7 +736,8 @@ texts, and `match-defects` and `appraise` those that judge the reviews. The revi
    95 USD at API prices.
 3. Work as usual. The words show the step. Press them for the page "Prompts".
 4. When the header shows "Check new prompt", read the result there: the numbers and the changed text.
-   Press "Approve": the next review uses the text, with no restart. Or press "Refuse" and give a reason:
+   Press "Approve": the next review uses the text, with no restart, and the count of new reviews starts
+   again. Or press "Refuse" and give a reason:
    the next improvement gets it.
 
 **Go back** with "Use this version" in the list "Versions" on that page; the file of Meridian is in it.

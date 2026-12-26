@@ -77,8 +77,9 @@ Else "clearly better" with one third fewer bad findings or more, and "smaller ga
 
 ## 5. Start, stop and failure
 
-- A start needs `improve_after` reviews that were judged since the last improvement that ended, and one
-  bad result in them. A failed or stopped improvement does not use these reviews: they count again.
+- A start needs `improve_after` reviews that were judged since the last improvement that ended, or since
+  its approval when that is later, and one bad result in them. So an approved text gets its own reviews
+  before the next improvement; a refusal does not start the count again. A failed or stopped improvement does not use these reviews: they count again.
 - None starts while a new text waits for the owner's decision: the next one starts from the text in use.
 - With `improve_start = "automatic"`, `Improvements.watch` looks each minute if a start is possible, and
   starts one. After one that failed or was stopped it waits until the owner starts one, so that a usage

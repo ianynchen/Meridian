@@ -119,7 +119,8 @@ class ImprovementTable:
             cur = await conn.execute(
                 self._store.query(
                     "WITH judged AS (SELECT run_id FROM {s}.appraisal WHERE view = 'round'"
-                    " AND created_at > COALESCE((SELECT max(ended_at) FROM {s}.improvements"
+                    " AND created_at > COALESCE((SELECT max(GREATEST(ended_at,"
+                    " CASE decision WHEN 'approved' THEN decided_at END)) FROM {s}.improvements"
                     " WHERE state = 'ended'), '-infinity'))"
                     " SELECT NULL::jsonb AS answers, count(*) AS n FROM judged"
                     " UNION ALL"
