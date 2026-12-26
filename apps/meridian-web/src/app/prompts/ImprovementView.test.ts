@@ -44,6 +44,10 @@ const view = (over: Partial<Improvement>, report: Partial<Report> = {}) =>
         best_texts: null,
         outcome: null,
         error: null,
+        decision: null,
+        decided_at: null,
+        decision_reason: null,
+        version: null,
         report: {
           step: "learn",
           round: 4,

@@ -1428,6 +1428,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/prompts/review/improvements/{improvement_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use the text of an improvement */
+        post: operations["approve_prompts_review_improvements__improvement_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/prompts/review/improvements/{improvement_id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refuse the text of an improvement */
+        post: operations["refuse_prompts_review_improvements__improvement_id__refuse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/prompts/review/improvements/{improvement_id}/stop": {
         parameters: {
             query?: never;
@@ -1456,6 +1490,23 @@ export interface paths {
         get: operations["readiness_prompts_review_readiness_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/prompts/review/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose the version in use */
+        post: operations["choose_prompts_review_version_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1830,6 +1881,11 @@ export interface components {
             definition: string;
             /** Name */
             name: string;
+        };
+        /** ApprovedOut */
+        ApprovedOut: {
+            /** Version */
+            version: number;
         };
         /** BlockEditIn */
         BlockEditIn: {
@@ -2670,12 +2726,20 @@ export interface components {
          * ImprovementOut
          * @description One improvement. `start_texts` and `best_texts` are `{file: text}`; `best_texts` is null
          *     before the best text is known. `error`: why it failed, or why it stopped by itself.
+         *     `decision`: that of the owner on the best text; `decision_reason`: why it is refused;
+         *     `version`: its number, only when it is approved.
          */
         ImprovementOut: {
             /** Best Texts */
             best_texts: {
                 [key: string]: string;
             } | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decision */
+            decision: ("approved" | "refused") | null;
+            /** Decision Reason */
+            decision_reason: string | null;
             /** Ended At */
             ended_at: string | null;
             /** Error */
@@ -2706,6 +2770,8 @@ export interface components {
              * @enum {string}
              */
             state: "running" | "ended" | "failed" | "stopped";
+            /** Version */
+            version: number | null;
         };
         /**
          * ImprovementReportOut
@@ -3308,13 +3374,37 @@ export interface components {
         };
         /**
          * PromptOut
-         * @description `version` is that of the prompt in use; `readiness` has the counts of its new reviews and
-         *     the settings. The newest improvement is first.
+         * @description `version` is that of the prompt in use; `readiness` has the counts of its new reviews, the
+         *     settings and the offer. The newest improvement is first, and so is the highest version.
+         *     `left`: the text that the owner chose no longer fits the files of Meridian.
          */
         PromptOut: {
             /** Improvements */
             improvements: components["schemas"]["ImprovementOut"][];
+            /** Left */
+            left: boolean;
             readiness: components["schemas"]["ReadinessOut"];
+            /** Version */
+            version: number;
+            /** Versions */
+            versions: components["schemas"]["PromptVersionOut"][];
+        };
+        /**
+         * PromptVersionOut
+         * @description A version of the review prompt; `improvement_id` is null for the file of Meridian. `usable`:
+         *     false when a file of the prompt has changed since the version was made.
+         */
+        PromptVersionOut: {
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /** Improvement Id */
+            improvement_id: string | null;
+            /** In Use */
+            in_use: boolean;
+            /** Usable */
+            usable: boolean;
             /** Version */
             version: number;
         };
@@ -3603,13 +3693,18 @@ export interface components {
          * ReadinessOut
          * @description `ready`: an improvement can start. `reviews`: those judged since the last improvement that
          *     ended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the
-         *     next one tries. `running` is null while none runs.
+         *     next one tries. `running` is null while none runs. `offer`: the improvement whose better text
+         *     waits for the owner. `automatic`: Meridian starts one by itself when it is ready.
          */
         ReadinessOut: {
+            /** Automatic */
+            automatic: boolean;
             /** Bad */
             bad: number;
             /** Needed */
             needed: number;
+            /** Offer */
+            offer: string | null;
             /** Ready */
             ready: boolean;
             /** Reviews */
@@ -3649,6 +3744,11 @@ export interface components {
         RedefineIn: {
             /** Definition */
             definition: string;
+        };
+        /** RefuseIn */
+        RefuseIn: {
+            /** Reason */
+            reason: string;
         };
         /** RejectIn */
         RejectIn: {
@@ -4583,6 +4683,11 @@ export interface components {
             p_value: number;
             /** Reasons */
             reasons: string[];
+        };
+        /** VersionIn */
+        VersionIn: {
+            /** Improvement Id */
+            improvement_id: string | null;
         };
         /** WaitOut */
         WaitOut: {
@@ -10175,6 +10280,124 @@ export interface operations {
             };
         };
     };
+    approve_prompts_review_improvements__improvement_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                improvement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovedOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    refuse_prompts_review_improvements__improvement_id__refuse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                improvement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefuseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     stop_prompts_review_improvements__improvement_id__stop_post: {
         parameters: {
             query?: never;
@@ -10265,6 +10488,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    choose_prompts_review_version_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Service Unavailable */

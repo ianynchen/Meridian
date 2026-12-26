@@ -35,6 +35,17 @@ class PromptVersion:
     decided_at: datetime | None
 
 
+@dataclass(frozen=True)
+class Shown:
+    """What the page "Prompts" shows, from one history. `offer`: the better text that waits for the
+    owner. `versions`: the highest number first, with the file. `left`: the text that the owner
+    chose last no longer fits the files."""
+
+    offer: ImprovedText | None
+    versions: list[PromptVersion]
+    left: bool
+
+
 class PromptVersions:
     """The database says which text is in use; the prompt module of this process follows it.
     Implements `OwnerDecisions`."""
@@ -53,8 +64,7 @@ class PromptVersions:
         """The better text that waits for the owner."""
         return _offer(await self._store.history())
 
-    async def versions(self) -> list[PromptVersion]:
-        """The highest number first, with the file."""
+    async def shown(self) -> Shown:
         history = await self._store.history()
         used = _in_use(history)
         found = [PromptVersion(review_file_version(), None, used is None, True, None, None)]
@@ -65,7 +75,8 @@ class PromptVersions:
             for row in history.improvements
             if row.version is not None
         ]
-        return sorted(found, key=lambda version: version.version, reverse=True)
+        found.sort(key=lambda version: version.version, reverse=True)
+        return Shown(_offer(history), found, history.chosen is not used)
 
     async def approve(self, improvement_id: UUID, by: Actor) -> int:
         """Use its text from now on, and give the new version number. Raises `LookupError` for an

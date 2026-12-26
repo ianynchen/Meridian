@@ -19,6 +19,8 @@ const readiness = (over: Partial<Readiness> = {}): Readiness => ({
   bad: 3,
   rounds: 12,
   running: null,
+  offer: null,
+  automatic: false,
   ...over,
 });
 const at = (step: "learn" | "repeat" | "check", round = 4) =>
@@ -140,6 +142,10 @@ const improvement = (
   best_texts: null,
   outcome: null,
   error: null,
+  decision: null,
+  decided_at: null,
+  decision_reason: null,
+  version: null,
   report: {
     step: "check",
     round: 12,

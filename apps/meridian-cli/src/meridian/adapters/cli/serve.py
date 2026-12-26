@@ -358,6 +358,7 @@ async def prepare(
         portal_telemetry=portal,
         review_quality=ReviewQuality(store, store),
         improvements=improvements,
+        prompt_versions=versions,
     )
 
 

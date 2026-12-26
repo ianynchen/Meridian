@@ -200,13 +200,11 @@ async def test_of_two_starts_at_the_same_time_one_is_refused(world: World) -> No
 async def test_nine_of_ten_reviews_are_not_enough_and_ten_are(world: World) -> None:
     world.after = 10
     await world.reviews(9)
-    assert await world.improvements.readiness() == Readiness(False, 9, 10, 9, 7, None, False, False)
+    assert await world.improvements.readiness() == Readiness(False, 9, 10, 9, 7, None, None, False)
     with pytest.raises(NotReady, match="9 of 10"):
         await world.improvements.start(operator())
     await world.reviews(1)
-    assert await world.improvements.readiness() == Readiness(
-        True, 10, 10, 10, 7, None, False, False
-    )
+    assert await world.improvements.readiness() == Readiness(True, 10, 10, 10, 7, None, None, False)
     await world.start()
 
 
@@ -221,9 +219,7 @@ async def test_the_setting_of_now_counts(world: World) -> None:
 async def test_ten_reviews_with_no_bad_result_are_not_ready(world: World) -> None:
     world.after = 10
     await world.reviews(10, [USEFUL, NOT_DECIDED])
-    assert await world.improvements.readiness() == Readiness(
-        False, 10, 10, 0, 7, None, False, False
-    )
+    assert await world.improvements.readiness() == Readiness(False, 10, 10, 0, 7, None, None, False)
     with pytest.raises(NotReady, match="no bad result"):
         await world.improvements.start(operator())
 
@@ -278,9 +274,9 @@ async def test_an_ended_one_starts_the_count_again(world: World) -> None:
     await world.reviews(1)
     await world.start()
     assert (await world.ended()).outcome == "no-gain-shown"
-    assert await world.improvements.readiness() == Readiness(False, 0, 1, 0, 7, None, False, False)
+    assert await world.improvements.readiness() == Readiness(False, 0, 1, 0, 7, None, None, False)
     await world.reviews(1)
-    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, False, False)
+    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, None, False)
 
 
 async def test_stop_records_stopped_and_drops_the_scratch_schema(world: World) -> None:
@@ -529,11 +525,11 @@ async def test_it_starts_from_the_version_in_use(world: World) -> None:
 async def test_none_starts_while_a_text_waits_for_the_owner(world: World) -> None:
     offer = await world.gain()
     await world.reviews(1)
-    assert await world.improvements.readiness() == Readiness(False, 1, 1, 1, 7, None, True, False)
+    assert await world.improvements.readiness() == Readiness(False, 1, 1, 1, 7, None, offer, False)
     with pytest.raises(NotReady, match="^A new text waits for your decision$"):
         await world.improvements.start(operator())
     await world.versions.refuse(offer, "Too long.", operator())
-    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, False, False)
+    assert await world.improvements.readiness() == Readiness(True, 1, 1, 1, 7, None, None, False)
 
 
 async def test_it_gets_the_refusals_and_the_text_that_no_longer_fits(

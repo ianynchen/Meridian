@@ -139,6 +139,7 @@ def app_deps(
     catalog = ScopeCatalog(systems)
     awaiting = AwaitingDesign(DocumentReads(meridian_store), binnacle, meridian_store)
     links, promoted = DecisionLinks(binnacle), PromotedDecisions(binnacle, catalog)
+    versions = PromptVersions(PromptVersionTable(meridian_store))
     assert dev_deps.development is not None  # as `serve` builds it
     dev_deps.development._section = DecisionSection(links, promoted)
     return replace(
@@ -166,10 +167,11 @@ def app_deps(
         review_quality=ReviewQuality(meridian_store, meridian_store),
         improvements=Improvements(
             ImprovementTable(meridian_store),
-            PromptVersions(PromptVersionTable(meridian_store)),
+            versions,
             None,  # type: ignore[arg-type]  # no page starts one
             ImprovementSettings,
         ),
+        prompt_versions=versions,
     )
 
 

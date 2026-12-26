@@ -8,7 +8,14 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationInfo
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+)
 
 from meridian.application.decisions.applies import Applies
 from meridian.application.ports import RelationKind
@@ -1583,7 +1590,8 @@ class RunningStepOut(BaseModel):
 class ReadinessOut(BaseModel):
     """`ready`: an improvement can start. `reviews`: those judged since the last improvement that
     ended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the
-    next one tries. `running` is null while none runs."""
+    next one tries. `running` is null while none runs. `offer`: the improvement whose better text
+    waits for the owner. `automatic`: Meridian starts one by itself when it is ready."""
 
     model_config = ConfigDict(from_attributes=True)
     ready: bool
@@ -1592,6 +1600,8 @@ class ReadinessOut(BaseModel):
     bad: int
     rounds: int
     running: RunningStepOut | None
+    offer: UUID | None
+    automatic: bool
 
 
 class TriedTextOut(BaseModel):
@@ -1662,7 +1672,9 @@ class ImprovementReportOut(BaseModel):
 
 class ImprovementOut(BaseModel):
     """One improvement. `start_texts` and `best_texts` are `{file: text}`; `best_texts` is null
-    before the best text is known. `error`: why it failed, or why it stopped by itself."""
+    before the best text is known. `error`: why it failed, or why it stopped by itself.
+    `decision`: that of the owner on the best text; `decision_reason`: why it is refused;
+    `version`: its number, only when it is approved."""
 
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -1676,16 +1688,49 @@ class ImprovementOut(BaseModel):
     report: ImprovementReportOut
     outcome: str | None
     error: str | None
+    decision: Literal["approved", "refused"] | None
+    decided_at: datetime | None
+    decision_reason: str | None
+    version: int | None
 
 
 class ImprovementStartedOut(BaseModel):
     id: UUID
 
 
+class PromptVersionOut(BaseModel):
+    """A version of the review prompt; `improvement_id` is null for the file of Meridian. `usable`:
+    false when a file of the prompt has changed since the version was made."""
+
+    model_config = ConfigDict(from_attributes=True)
+    version: int
+    improvement_id: UUID | None
+    in_use: bool
+    usable: bool
+    decided_by: str | None
+    decided_at: datetime | None
+
+
+class RefuseIn(BaseModel):
+    # the next improvements get the reason in their prompt, so it has a limit
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class VersionIn(BaseModel):
+    improvement_id: UUID | None  # no default: null is the file, and it must be said
+
+
+class ApprovedOut(BaseModel):
+    version: int
+
+
 class PromptOut(BaseModel):
-    """`version` is that of the prompt in use; `readiness` has the counts of its new reviews and
-    the settings. The newest improvement is first."""
+    """`version` is that of the prompt in use; `readiness` has the counts of its new reviews, the
+    settings and the offer. The newest improvement is first, and so is the highest version.
+    `left`: the text that the owner chose no longer fits the files of Meridian."""
 
     version: int
     readiness: ReadinessOut
     improvements: list[ImprovementOut]
+    versions: list[PromptVersionOut]
+    left: bool

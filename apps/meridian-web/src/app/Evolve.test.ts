@@ -12,6 +12,8 @@ const readiness = (over: Partial<Readiness> = {}): Readiness => ({
   bad: 3,
   rounds: 12,
   running: null,
+  offer: null,
+  automatic: false,
   ...over,
 });
 const header = (over?: Partial<Readiness>) =>

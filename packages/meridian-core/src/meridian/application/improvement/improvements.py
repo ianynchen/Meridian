@@ -19,6 +19,7 @@ from meridian.application.improvement.final_check import Verdict
 from meridian.application.improvement.ports import (
     PROMPT,
     EndState,
+    ImprovedText,
     Improvement,
     ImprovementRuns,
     ImprovementStore,
@@ -64,8 +65,8 @@ class ImprovementSettings:
 class Readiness:
     """Whether an improvement can start. `reviews`: those judged since the last one that ended, of
     the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the next one tries.
-    `running`: where the running one is. `offer`: a better text waits for the owner, so none can
-    start. `automatic`: that of the settings."""
+    `running`: where the running one is. `offer`: the improvement whose better text waits for the
+    owner, so none can start. `automatic`: that of the settings."""
 
     ready: bool
     reviews: int
@@ -73,7 +74,7 @@ class Readiness:
     bad: int
     rounds: int
     running: RunningStep | None
-    offer: bool
+    offer: UUID | None
     automatic: bool
 
 
@@ -114,8 +115,11 @@ class Improvements:
         #: The write of each end that the database does not have yet.
         self._ends: dict[UUID, Callable[[], Awaitable[object]]] = {}
 
-    async def readiness(self) -> Readiness:
-        """Cheap: each page asks for it."""
+    async def readiness(
+        self, offered: Callable[[], Awaitable[ImprovedText | None]] | None = None
+    ) -> Readiness:
+        """Cheap: each page asks for it. `offered`: for a caller that reads the offer together with
+        other facts; it is called after the read of the running one."""
         await self._write_ends()
         settings = self._settings()
         needed = settings.after
@@ -123,18 +127,19 @@ class Improvements:
         running = await self._store.running()
         reviews, answers = await self._store.new_reviews()
         bad = sum(count for answer, count in answers if is_bad(answer))
-        offer = await self._decisions.offer() is not None
-        ready = running is None and not offer and reviews >= needed and bad > 0
+        offer = await (offered or self._decisions.offer)()
+        ready = running is None and offer is None and reviews >= needed and bad > 0
         return Readiness(
-            ready, reviews, needed, bad, settings.rounds, running, offer, settings.automatic
-        )
+            ready, reviews, needed, bad, settings.rounds, running,
+            None if offer is None else offer.id, settings.automatic,
+        )  # fmt: skip
 
     async def start(self, by: Actor) -> UUID:
         """Start one, and give its id. Raises `ImprovementRuns` and `NotReady`."""
         now = await self.readiness()
         if now.running is not None:
             raise ImprovementRuns("An improvement runs already")
-        if now.offer:
+        if now.offer is not None:
             raise NotReady("A new text waits for your decision")
         if now.reviews < now.needed:
             raise NotReady(f"{now.reviews} of {now.needed} new reviews are judged")

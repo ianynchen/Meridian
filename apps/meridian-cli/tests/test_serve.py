@@ -828,8 +828,11 @@ async def test_a_start_appraises_what_is_left_and_a_stop_does_not_wait_for_it(
 
 
 async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
-    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, dropped: list[str]
-) -> None:
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path, dropped: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    watched: list[Improvements] = []
+    monkeypatch.setattr(Improvements, "watch", lambda one: watched.append(one))
     config = MeridianConfig(
         dsn=test_dsn,
         operator="human:tester",
@@ -874,6 +877,7 @@ async def test_a_second_serve_on_the_same_database_stops_and_changes_no_run(
                 20,
             )  # fmt: skip
         assert not second.is_set()  # it never serves
+        assert len(watched) == 1  # only the first one starts an improvement by itself
         after = await store.dev_run(taken.id)
         assert after is not None and after.state == "coding"
         assert dropped == []  # the reviews of the improvement are at work in their schemas

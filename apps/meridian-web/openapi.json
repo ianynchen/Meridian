@@ -148,6 +148,19 @@
         "title": "ApproveIn",
         "type": "object"
       },
+      "ApprovedOut": {
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ApprovedOut",
+        "type": "object"
+      },
       "BlockEditIn": {
         "properties": {
           "base_seq": {
@@ -2586,7 +2599,7 @@
         "type": "object"
       },
       "ImprovementOut": {
-        "description": "One improvement. `start_texts` and `best_texts` are `{file: text}`; `best_texts` is null\nbefore the best text is known. `error`: why it failed, or why it stopped by itself.",
+        "description": "One improvement. `start_texts` and `best_texts` are `{file: text}`; `best_texts` is null\nbefore the best text is known. `error`: why it failed, or why it stopped by itself.\n`decision`: that of the owner on the best text; `decision_reason`: why it is refused;\n`version`: its number, only when it is approved.",
         "properties": {
           "best_texts": {
             "anyOf": [
@@ -2601,6 +2614,44 @@
               }
             ],
             "title": "Best Texts"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "approved",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Reason"
           },
           "ended_at": {
             "anyOf": [
@@ -2673,6 +2724,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -2686,7 +2748,11 @@
           "best_texts",
           "report",
           "outcome",
-          "error"
+          "error",
+          "decision",
+          "decided_at",
+          "decision_reason",
+          "version"
         ],
         "title": "ImprovementOut",
         "type": "object"
@@ -4446,7 +4512,7 @@
         "type": "object"
       },
       "PromptOut": {
-        "description": "`version` is that of the prompt in use; `readiness` has the counts of its new reviews and\nthe settings. The newest improvement is first.",
+        "description": "`version` is that of the prompt in use; `readiness` has the counts of its new reviews, the\nsettings and the offer. The newest improvement is first, and so is the highest version.\n`left`: the text that the owner chose no longer fits the files of Meridian.",
         "properties": {
           "improvements": {
             "items": {
@@ -4455,8 +4521,80 @@
             "title": "Improvements",
             "type": "array"
           },
+          "left": {
+            "title": "Left",
+            "type": "boolean"
+          },
           "readiness": {
             "$ref": "#/components/schemas/ReadinessOut"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/PromptVersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "readiness",
+          "improvements",
+          "versions",
+          "left"
+        ],
+        "title": "PromptOut",
+        "type": "object"
+      },
+      "PromptVersionOut": {
+        "description": "A version of the review prompt; `improvement_id` is null for the file of Meridian. `usable`:\nfalse when a file of the prompt has changed since the version was made.",
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "improvement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Improvement Id"
+          },
+          "in_use": {
+            "title": "In Use",
+            "type": "boolean"
+          },
+          "usable": {
+            "title": "Usable",
+            "type": "boolean"
           },
           "version": {
             "title": "Version",
@@ -4465,10 +4603,13 @@
         },
         "required": [
           "version",
-          "readiness",
-          "improvements"
+          "improvement_id",
+          "in_use",
+          "usable",
+          "decided_by",
+          "decided_at"
         ],
-        "title": "PromptOut",
+        "title": "PromptVersionOut",
         "type": "object"
       },
       "ProofFileOut": {
@@ -5261,8 +5402,12 @@
         "type": "object"
       },
       "ReadinessOut": {
-        "description": "`ready`: an improvement can start. `reviews`: those judged since the last improvement that\nended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the\nnext one tries. `running` is null while none runs.",
+        "description": "`ready`: an improvement can start. `reviews`: those judged since the last improvement that\nended, of the `needed` ones; `bad`: their bad results. `rounds`: the most new texts that the\nnext one tries. `running` is null while none runs. `offer`: the improvement whose better text\nwaits for the owner. `automatic`: Meridian starts one by itself when it is ready.",
         "properties": {
+          "automatic": {
+            "title": "Automatic",
+            "type": "boolean"
+          },
           "bad": {
             "title": "Bad",
             "type": "integer"
@@ -5270,6 +5415,18 @@
           "needed": {
             "title": "Needed",
             "type": "integer"
+          },
+          "offer": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offer"
           },
           "ready": {
             "title": "Ready",
@@ -5300,7 +5457,9 @@
           "needed",
           "bad",
           "rounds",
-          "running"
+          "running",
+          "offer",
+          "automatic"
         ],
         "title": "ReadinessOut",
         "type": "object"
@@ -5383,6 +5542,21 @@
           "definition"
         ],
         "title": "RedefineIn",
+        "type": "object"
+      },
+      "RefuseIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RefuseIn",
         "type": "object"
       },
       "RejectIn": {
@@ -7960,6 +8134,27 @@
           "p_value"
         ],
         "title": "VerdictOut",
+        "type": "object"
+      },
+      "VersionIn": {
+        "properties": {
+          "improvement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Improvement Id"
+          }
+        },
+        "required": [
+          "improvement_id"
+        ],
+        "title": "VersionIn",
         "type": "object"
       },
       "WaitOut": {
@@ -15526,6 +15721,155 @@
         ]
       }
     },
+    "/prompts/review/improvements/{improvement_id}/approve": {
+      "post": {
+        "operationId": "approve_prompts_review_improvements__improvement_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "improvement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Improvement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Use the text of an improvement",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/prompts/review/improvements/{improvement_id}/refuse": {
+      "post": {
+        "operationId": "refuse_prompts_review_improvements__improvement_id__refuse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "improvement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Improvement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefuseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Refuse the text of an improvement",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
     "/prompts/review/improvements/{improvement_id}/stop": {
       "post": {
         "operationId": "stop_prompts_review_improvements__improvement_id__stop_post",
@@ -15638,6 +15982,70 @@
           }
         },
         "summary": "Whether an improvement can start",
+        "tags": [
+          "prompts"
+        ]
+      }
+    },
+    "/prompts/review/version": {
+      "post": {
+        "operationId": "choose_prompts_review_version_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Choose the version in use",
         "tags": [
           "prompts"
         ]

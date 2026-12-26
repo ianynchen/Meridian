@@ -71,7 +71,9 @@ async def row_of(table: ImprovementTable, improvement_id: UUID) -> Improvement:
 
 
 async def numbers(versions: PromptVersions) -> list[tuple[int, UUID | None, bool, bool]]:
-    return [(v.version, v.improvement_id, v.in_use, v.usable) for v in await versions.versions()]
+    return [
+        (v.version, v.improvement_id, v.in_use, v.usable) for v in (await versions.shown()).versions
+    ]
 
 
 def change_file(monkeypatch: pytest.MonkeyPatch, changed: str) -> None:
