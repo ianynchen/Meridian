@@ -83,6 +83,15 @@ KOTLIN_MAVEN = {
 }
 
 
+NODE = {
+    "package.json": '{"name": "refund", "version": "1.0.0", "scripts": {"test": "vitest run"},'
+    ' "devDependencies": {"vitest": "5.1.0", "vite": "8.3.6"}}',
+    "refund.test.ts": 'import { expect, test } from "vitest";\n'
+    "const allowed = (a: number, p: number): boolean => a <= p;\n"
+    'test("t", () => expect(allowed(1, 2) && !allowed(3, 2)).toBe(true));\n',
+}
+
+
 def make_run() -> DevRunRow:
     return DevRunRow(
         id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(),
@@ -101,11 +110,13 @@ def make_run() -> DevRunRow:
         ("go", GO, "go mod tidy && go test ./..."),
         ("cargo", RUST, "cargo test -q"),
         ("uvx", {}, "uvx --from iniconfig==2.1.0 python -c 'import iniconfig'"),
+        ("npm", NODE, "npm install --no-audit --no-fund && npm test"),
+        ("pnpm", NODE, "pnpm install && pnpm test"),
         ("mvn", JAVA, "mvn -q -B test"),
         ("gradle", KOTLIN, "gradle --no-daemon -q test"),
         ("mvn", KOTLIN_MAVEN, "mvn -q -B test"),
     ],
-    ids=["go", "rust", "python", "java", "kotlin-gradle", "kotlin-maven"],
+    ids=["go", "rust", "python", "npm", "pnpm", "java", "kotlin-gradle", "kotlin-maven"],
 )
 async def test_a_repo_with_a_dependency_builds_and_tests(
     tmp_path: Path, tool: str, files: dict[str, str], command: str

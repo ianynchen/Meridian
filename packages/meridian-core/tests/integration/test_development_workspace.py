@@ -154,7 +154,7 @@ def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> Non
     done = subprocess.run(
         [shell, "-c", script], env=env, capture_output=True, text=True, check=True
     )
-    assert done.stdout == f"-javaagent:srt.jar \"-Djava.io.tmpdir={cache / 'tmp'}\""
+    assert done.stdout == f'-javaagent:srt.jar "-Djava.io.tmpdir={cache / "tmp"}"'
     assert (cache / "tmp").is_dir()
 
 
