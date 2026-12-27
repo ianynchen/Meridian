@@ -2581,6 +2581,17 @@ class PlantedBugs:
         return Tried(tuple(Bug(t.path, n, "a", "b", now) for t in targets for n in t.lines))
 
 
+class FewerBugs(PlantedBugs):
+    """Two bugs on each line that no test catches; from the second gate on, only the first one."""
+
+    async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried:
+        self.gates += 1
+        changes = ("b", "c") if self.gates == 1 else ("b",)
+        return Tried(tuple(
+            Bug(t.path, n, "a", x, "not_caught") for t in targets for n in t.lines for x in changes
+        ))  # fmt: skip
+
+
 async def writes_code(t: Turn) -> EngineTurn:
     """One line of code and its test; each finding answered `fixed` by a better test."""
     if t.session.schema is FIX_SCHEMA:
@@ -2656,6 +2667,27 @@ async def test_the_reviewers_answer_to_the_dispute_of_a_planted_bug_ends_the_loo
     assert "src/a.py:1 holds it" in ask.prompt
     assert counted(f) is (decision == "keep")
     assert (f.scenario.split("\n")[0] in host.body(W1)) is (decision == "keep")
+
+
+async def test_a_planted_bug_fixed_in_part_comes_back_with_the_changes_that_are_left(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    rounds: list[str] = []
+
+    async def script(t: Turn) -> EngineTurn:
+        if t.session.schema is FIX_SCHEMA:
+            rounds.append(t.prompt)
+            return await (writes_code if len(rounds) == 1 else disputes_the_bug)(t)
+        return await writes_code(t)
+
+    engine.scripts[W1] = script
+    await run_wave(make, ready, adapters=(FewerBugs(),))
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [f] = await meridian_store.findings(run.id)
+    assert (run.state, f.state, len(rounds)) == ("pr_open", "dispute_rejected", 2)
+    assert ["changed to `c`" in p for p in rounds] == [True, False]
+    assert "changed to `b`" in rounds[1]
 
 
 @pytest.mark.parametrize("last", [NotDone("time", "the time limit"), "caught"])

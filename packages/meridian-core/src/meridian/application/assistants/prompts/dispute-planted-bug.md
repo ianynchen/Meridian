@@ -2,7 +2,7 @@
 description: The prompt of the answer to a dispute of a planted bug finding, under the system prompt of the code-review verb. The reviewer decides, once, if each change that no test caught makes no difference, is caught by a test that did not run, or is not worth a test.
 version: 1
 updated: 2026-12-26
-hash: 63a3f4a30595
+hash: 2600f91a8f12
 ---
 # A dispute of a planted bug
 
@@ -82,8 +82,11 @@ $dispute
      can reach.
    - **Case B:** the dispute names the test. Run that test at the head, and see that it runs and passes.
      The clone does not have the change. So read that the test runs this line, and that its check
-     would fail with the change. Name the `path:line` of that check.
-   - **Case C:** the change is only in the words of a log line or of a message. Or words of the
+     would fail with the change. Name the `path:line` of that check. When the test cannot run in
+     the clone, for example because it needs a database, give `keep` and say in `reason` that it
+     could not run: the owner decides.
+   - **Case C:** the change is only in the words of a log line or of a message. For the finding of a
+     file, this is a line that only writes a log or the words of a message. Or words of the
      instruction files, or the test setup, show that the repository does not test this kind of code:
      name them. What this change adds to the test setup does not count.
 3. Give `accept` only when each change, or each line of the finding of a file, is one of these cases.

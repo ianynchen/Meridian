@@ -16,6 +16,7 @@ from test_development_service import (  # noqa: F401
     PROVES,
     Ask,
     FakeEngine,
+    FewerBugs,
     Make,
     PlantedBugs,
     Script,
@@ -1010,6 +1011,27 @@ async def test_a_dispute_of_a_planted_bug_after_the_pr_starts_no_round(
     judged = {"verdict": said.value, "verdict_sha": after.head_sha}
     assert await world.store.change_run(after.id, "pr_open", "pr_open", None, **judged)
     assert not await world.store.fix_due(after.id)
+
+
+async def test_a_planted_bug_fixed_in_part_after_the_pr_is_due_again(world: World) -> None:
+    async def writes(t: Turn) -> EngineTurn:
+        return all_fixed(t, commit(t.cwd, "src/it.py", "write the code"))
+
+    async def better_test(t: Turn) -> EngineTurn:
+        assert "changed to `c`" in t.prompt
+        return all_fixed(t, commit(t.cwd, message="a better test"))
+
+    repo = replace(world.repo, has_ci=False)
+    world.job = replace(world.job, adapters=(FewerBugs(),))
+    world.engine.scripts[W1] = writes
+    await world.drive(await world.due(RED), repo)
+    [ci] = await world.findings("ci")
+    await world.store.set_finding(ci.id, "fixed")
+    world.engine.scripts[W1] = better_test
+    await world.drive(await world.due(), repo)
+    [f] = await world.findings(PLANTED_BUG)
+    assert f.state == "open" and "to `b`" in f.scenario and "to `c`" not in f.scenario
+    assert (await world.due()).state == "fixing"  # it gets a round
 
 
 async def left_untried(world: World) -> DevRunRow:

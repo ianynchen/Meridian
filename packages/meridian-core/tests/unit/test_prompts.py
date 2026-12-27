@@ -715,6 +715,13 @@ def test_the_planted_bug_prompts_agree_on_when_a_dispute_is_right() -> None:
     assert "Do not change the code to make the finding go away" in coder
     assert "makes no difference that matters" in coder and "name the test" in coder
     assert "does not test this kind of code" in coder
+    # one change that matters makes the reviewer keep the whole finding, and that is final
+    assert "Write a test for each change that matters, and answer `fixed`" in coder
+    assert "Dispute only when no change in the finding needs a test" in coder
+    assert "the next gate gives the finding again: dispute it then" in coder
+    # "Test first" says that a test that passes at once is wrong; here it is right
+    assert "The test passes on your code" in coder
+    assert "undo the change before you commit" in coder
     reviewer = " ".join(dispute_planted_bug_prompt("s", "b", "i", "p", "{}", "d").split())
     for case in ("no difference", "a test catches it", "not worth a test"):
         assert f", {case}.**" in reviewer
@@ -723,6 +730,8 @@ def test_the_planted_bug_prompts_agree_on_when_a_dispute_is_right() -> None:
     assert '"No test runs some changed lines of this file"' in reviewer
     assert "each line that it names" in reviewer
     assert '"It is hard to test" is no reason' in reviewer
+    assert "cannot run in the clone" in reviewer
+    assert "only writes a log or the words of a message" in reviewer
 
 
 def test_the_pr_review_prompts_fill_each_variable() -> None:
