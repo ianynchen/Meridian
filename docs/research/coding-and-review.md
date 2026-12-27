@@ -858,7 +858,7 @@ is one adapter and one ticket, in this order.
 | Rust | cargo-mutants | `--in-diff FILE` | `mutants.out/outcomes.json` | works in the sandbox (tested 2026-12-26) | MERIDIAN-267 |
 | Java | PIT | no: by class; filter the report by line | XML with lines | Maven: from the command line; Gradle: a plugin in the build | MERIDIAN-268 |
 | Kotlin | PIT | as Java | as Java | bugs in code that the compiler makes; the filter is in the paid Arcmutate | MERIDIAN-269 |
-| Scala | Stryker4s | no: by file; filter the report by line | JSON | an sbt plugin; `sbt` itself crashes in the sandbox now | MERIDIAN-270 |
+| Scala | Stryker4s | no: by file; filter the report by line | JSON | an sbt plugin; `sbt` itself crashes in the sandbox now; not needed yet (owner) | MERIDIAN-270 |
 
 Tools of languages that no repo uses now. From general knowledge, not checked, no ticket: C# Stryker.NET, C and C++
 Mull, PHP Infection, Ruby mutant, Swift Muter.

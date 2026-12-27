@@ -20,7 +20,7 @@
 - Only the command of StrykerJS gets `allowLocalBinding`.
 - Each command of a tool runs in `srt` through `sandbox.shell`. A report file is data that the agent could change: open it with no link followed, at most 50 MB, and clean each text (`report.clean`) before it goes into a finding.
 - No file name and no code in a metric or a log.
-- The next adapters (Go 266, Rust 267, Java 268, Kotlin 269, Scala 270) come directly after this plan, one PR each. So nothing outside an adapter names a tool or a language, but the place that makes the list of adapters.
+- The next adapters (Go 266, Rust 267, Java 268, Kotlin 269) come directly after this plan, one PR each. So nothing outside an adapter names a tool or a language, but the place that makes the list of adapters.
 - One responsibility for each file: rules in `plantedbugs.py`, one file for each adapter, telemetry in its own file.
 - Tests with the real tools are `live` tests: local only, never in CI. Only `_test` databases. Run no command that deletes files outside a test's own `tmp_path`.
 - Each prompt that changes gets a new `version`, `updated` and `hash`, by the way that the repo has for it.

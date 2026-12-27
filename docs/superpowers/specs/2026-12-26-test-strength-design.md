@@ -31,7 +31,7 @@ Two known methods find this:
 - A mutation tool of our own.
 - The other languages in this PR. The owner wants them enabled (2026-12-26), so they come directly after it, with one
   ticket and one PR each, in the order Go (266), Rust
-  (267), Java (268), Kotlin (269), Scala (270). The tools: `docs/research/coding-and-review.md`, "Tools that plant bugs, by
+  (267), Java (268), Kotlin (269). Scala (270) is not needed yet (owner, 2026-12-26). The tools: `docs/research/coding-and-review.md`, "Tools that plant bugs, by
   language".
 - A check of code that the work order did not change.
 - Live checks of the whole application, and model checkers.
