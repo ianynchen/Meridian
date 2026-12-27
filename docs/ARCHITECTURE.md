@@ -877,8 +877,10 @@ The parts of a run. Each part has one input and one output:
    open findings first), gives them to an `Adapter`, and makes the note, the numbers and, with
    `plantedfindings.py`, the findings `gate:planted-bug`. An adapter only starts its tool and reads its
    report: `cosmicray.py` (with `pythontests.py`, `pyteststart.py` and `cosmic_ray_pick.py`),
-   `strykerjs.py` (with `jspackages.py`), `gremlins.py` and `pit.py` (with `jvmbuild.py`, which gets the classes and the
-   class path of each module from Maven or Gradle). `planters.py` has the list of adapters: a new language is one new
+   `strykerjs.py` (with `jspackages.py`), `gremlins.py`, `cargomutants.py` (with `cargobuild.py`, which
+   asks the compiler if the code of a bug is in the build, and `cargofeatures.py`, which takes the features from the proof
+   commands) and `pit.py` (with `jvmbuild.py`, which gets the classes and the class path of each module from Maven or
+   Gradle). `planters.py` has the list of adapters: a new language is one new
    adapter there. A tool with no result raises `NotDone`: a note and no finding, never a failed gate. The
    clone is lent by `Workspaces.lent`, with the marker file of the red proof. Only a command that asks for
    local ports gets them (StrykerJS, and a build with Gradle), and only one that gives a folder for Unix sockets gets it (PIT), each from a

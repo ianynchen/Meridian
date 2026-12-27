@@ -64,7 +64,8 @@ _RUST = Language(
     test_file=r"(^|/)(tests|[^/]*_tests?)\.rs$",
     mark=r"^\s*#\[(?:\w+::)*(?:test|rstest|test_case|wasm_bindgen_test|quickcheck)\b",
     tests_in_code=True,
-    silences=r"#!?\[\s*(?:ignore|allow|expect)\b|#!?\[\s*cfg_attr\([^\]]*\b(?:ignore|allow)\b",
+    silences=r"#!?\[\s*(?:ignore|allow|expect)\b|#!?\[\s*cfg_attr\([^\]]*\b(?:ignore|allow)\b"
+    r"|\bmutants::(?:skip|exclude_re)\b",
     config=(
         "Cargo.toml",
         "clippy.toml",
@@ -72,6 +73,7 @@ _RUST = Language(
         "rustfmt.toml",
         ".rustfmt.toml",
         "deny.toml",
+        "mutants.toml",
     ),
     sections={"Cargo.toml": ("lints", "workspace.lints")},
 )
