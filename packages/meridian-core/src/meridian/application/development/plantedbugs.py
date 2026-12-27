@@ -40,9 +40,7 @@ _REPORT_BYTES = 50 * 1024 * 1024
 _LIMITS = "the time limit or the limit of bugs"
 _CUT = "The time limit or the limit of bugs stopped it."
 #: The code files that the note names when no adapter takes them.
-_CODE = frozenset(
-    {".rs", ".java", ".kt", ".scala", ".rb", ".php", ".cs", ".swift", ".c", ".cc", ".cpp"}
-)
+_CODE = frozenset({".java", ".kt", ".scala", ".rb", ".php", ".cs", ".swift", ".c", ".cc", ".cpp"})
 
 
 # -- what an adapter gets and gives
@@ -146,24 +144,23 @@ class Adapter(Protocol):
 
 async def run_each(
     tool: str,
-    kind: Literal["package", "module"],
+    kind: Literal["package", "module", "workspace"],
     targets: Sequence[Target],
     folder_of: Callable[[str], PurePosixPath],
     run: Callable[[int, PurePosixPath, Mapping[str, set[int]]], Awaitable[Tried]],
 ) -> Tried:
     """For a tool that runs in the folder of a package or a module: one `run` for each, with its
-    number, its folder and the lines of its files. Only the `bugs` of each result count. One that fails
-    does not hide the others. The order of the targets has no effect: the report of such a tool comes
-    only at the end."""
+    number, its folder and the lines of its files. The result has all but `stopped` of each. One that
+    fails does not hide the others. The order of the targets has no effect."""
     folders: dict[PurePosixPath, dict[str, set[int]]] = {}
     for t in targets:
         files = folders.setdefault(folder_of(t.path), {})
         files.setdefault(t.path, set()).update(t.lines)
-    bugs: list[Bug] = []
+    results: list[Tried] = []
     failed: dict[PurePosixPath, NotDone] = {}
     for n, (folder, files) in enumerate(folders.items()):
         try:
-            bugs += (await run(n, folder, files)).bugs
+            results.append(await run(n, folder, files))
         except NotDone as why:
             failed[folder] = why
         except TimeoutError:
@@ -174,10 +171,17 @@ async def run_each(
         f"{f'the root {kind}' if folder == PurePosixPath('.') else folder} ({why.text})"
         for folder, why in failed.items()
     )
+    notes = [r.note for r in results if r.note]
+    if failed:
+        notes.append(f"{tool} gave no result for {' and '.join(names)}.")
+    not_tried = {path: why.text for f, why in failed.items() for path in folders[f]}
+    for r in results:
+        not_tried |= r.not_tried
     return Tried(
-        tuple(bugs),
-        note=f"{tool} gave no result for {' and '.join(names)}." if failed else "",
-        not_tried={path: why.text for f, why in failed.items() for path in folders[f]},
+        tuple(b for r in results for b in r.bugs),
+        complete=all(r.complete for r in results),
+        note=" ".join(notes),
+        not_tried=not_tried,
     )
 
 

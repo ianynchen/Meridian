@@ -120,7 +120,17 @@ class Step:
                 kind = next(
                     (
                         w
-                        for w in ("init ", "exec ", "dump.", "stryker", "gremlins", "go test")
+                        for w in (
+                            "init ",
+                            "exec ",
+                            "dump.",
+                            "stryker",
+                            "gremlins",
+                            "go test",
+                            "cargo install",
+                            "cargo-mutants",
+                            "cargo build",
+                        )
                         if w in command
                     ),
                     "other",
@@ -532,5 +542,159 @@ async def test_the_time_limit_stops_the_tests_of_gremlins(
     pid, program = Path(step.folder.env["GOPATH"], "seen.txt").read_text().split("\n")
     assert not Path(program).exists()
     assert list(step.folder.root.glob("planted-bugs-*")) == []
+    alive = subprocess.run(["ps", "-p", pid], check=False, capture_output=True)  # noqa: ASYNC221
+    assert alive.returncode == 1
+
+
+RUST = '[package]\nname = "{}"\nversion = "0.1.0"\nedition = "2021"\n'
+REFUND_RS = """pub mod net;
+#[cfg(feature = "extra")]
+mod extra;
+
+pub fn allowed(amount: i64, paid: i64) -> bool {
+    amount <= paid
+}
+
+pub fn first<const N: usize, T: Copy>(all: [T; N]) -> Option<T> {
+    fn at<T: Copy>(all: &[T], n: usize) -> Option<T> {
+        all.get(n + 0).copied() // why }
+    }
+    at(&all, 0)
+}
+
+#[cfg(feature = "usual")]
+pub fn usual(n: i64) -> i64 {
+    n + 1
+}
+
+pub struct Rate(pub i64);
+
+#[cfg(windows)]
+impl Rate {
+    pub fn of(&self, n: i64) -> i64 {
+        n * self.0
+    }
+}
+"""
+
+
+async def test_the_rust_workspaces_of_a_repo(step: Step) -> None:
+    """One in a folder, and one that uses a package of the first. A `.cargo/mutants.toml` would
+    leave each file out."""
+    await step.start(
+        base={"svc/core/src/old.rs": "pub fn sum(a: i64, b: i64) -> i64 {\n    let c = a;\n    c + b\n}\n"},
+        files={
+            ".gitignore": "target\n",
+            "svc/.cargo/mutants.toml": 'exclude_globs = ["**/*.rs"]\n',
+            "svc/Cargo.toml": RUST.format("app") + '[dependencies]\ncore1 = { path = "core" }\n'
+            '[workspace]\nmembers = ["core"]\n',
+            "svc/src/main.rs": 'fn main() {\n    println!("{}", core1::allowed(2, 1));\n}\n',
+            # it builds and starts the program
+            "svc/tests/start.rs": "use std::process::Command;\n\n#[test]\nfn start() {\n"
+            '    let out = Command::new(env!("CARGO_BIN_EXE_app")).output().unwrap();\n'
+            '    assert_eq!(out.stdout, b"false\\n");\n}\n',
+            "svc/core/Cargo.toml": RUST.format("core1")
+            + '[features]\ndefault = ["usual"]\nusual = []\nextra = []\n',
+            "svc/core/src/lib.rs": REFUND_RS + "\nmod old;\npub use old::sum;\n",
+            "svc/core/src/old.rs": "pub fn sum(a: i64, b: i64) -> i64 {\n    let c = a + 0;\n    c + b\n}\n",
+            "svc/core/src/extra.rs": "pub fn extra(n: i64) -> i64 {\n    n + 1\n}\n",
+            "svc/core/src/net.rs": '#![cfg(target_os = "windows")]\r\n'
+            "pub fn port(n: i64) -> i64 {\r\n    n + 1 // why\r\n}\r\n",
+            "svc/core/tests/data/v1.txt": "x",
+            "svc/core/tests/all.rs": "#[test]\nfn all() {\n"
+            '    std::fs::read("tests/data/latest.txt").unwrap();\n'
+            "    assert!(core1::allowed(1, 2));\n    core1::first([1, 2]);\n"
+            "    assert_eq!((core1::usual(1), core1::sum(1, 2)), (2, 3));\n}\n",
+            "tools/Cargo.toml": RUST.format("tools")
+            + '[dependencies]\ncore1 = { path = "../svc/core" }\n',
+            "tools/src/lib.rs": "pub fn cost(n: i64) -> i64 {\n    if core1::allowed(n, 5) { 7 } else { n }\n"
+            "}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn cost() {\n"
+            "        assert_eq!((super::cost(5), super::cost(9)), (7, 9));\n    }\n}\n",
+        },
+        links={"svc/core/tests/data/latest.txt": "v1.txt"},
+    )  # fmt: skip
+    planted = await step.go("cargo test")
+
+    lib, asks = "svc/core/src/lib.rs", "and no test failed."
+    found = {(f.path, f.line): f.scenario for f in planted.findings}
+    assert set(found) == {(lib, 10), (lib, 11), ("svc/core/src/old.rs", 2)}
+    assert found[lib, 10].startswith(f"The body of `first` was changed to `None`, {asks}")
+    assert found["svc/core/src/old.rs", 2].startswith(
+        f"`let c = a + 0;` was changed to `let c = a - 0;`, {asks}"
+    )
+    [stats] = planted.stats
+    assert stats.done
+    [note] = planted.notes
+    assert note == (
+        f"Planted bugs: {stats.caught} of {stats.caught + stats.not_caught} caught. 3 findings. Some"
+        " code of svc/core/src/extra.rs, svc/core/src/lib.rs, svc/core/src/net.rs is not in the build"
+        " of the tests on this system, so its bugs do not count."
+    )
+
+
+ADD_RS = "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n"
+TEST_RS = "#[test]\nfn t() {{\n    {}\n}}\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "reason"),
+    [
+        (
+            {"a/Cargo.toml": RUST.format("a") + '[dependencies]\nmeridian-none-such = "1"\n'},
+            "Cargo cannot download or build the workspace",
+        ),
+        # the test of another package is red
+        ({"b/src/lib.rs": TEST_RS.format("panic!();")}, "the tests fail before a bug is planted"),
+        ({"Cargo.toml": '[workspace]\nmembers = ["b"]\n'}, "cargo-mutants stopped on an error"),
+    ],
+)
+async def test_the_reason_for_a_rust_workspace_with_no_result(
+    step: Step, files: dict[str, str], reason: str
+) -> None:
+    base = {
+        ".gitignore": "target\n",
+        "Cargo.toml": '[workspace]\nresolver = "2"\nmembers = ["a", "b"]\n',
+        "a/Cargo.toml": RUST.format("a"), "b/Cargo.toml": RUST.format("b"),
+        "a/src/lib.rs": "", "b/src/lib.rs": "",
+    }  # fmt: skip
+    await step.start({"a/src/lib.rs": ADD_RS} | files, base)
+    planted = await step.go("cargo test")
+    assert planted.notes == [f"Planted bugs: not done ({reason})"]
+
+
+@pytest.mark.parametrize(
+    ("slow", "note"),
+    [
+        ("add(1, 2) == 3", "Planted bugs: not done (the time limit)"),
+        (
+            "add(1, 2) == -1",
+            "Planted bugs: 2 of 2 caught. 0 findings. The time limit or the limit of bugs stopped it.",
+        ),
+    ],
+    ids=["the first run of the tests", "a planted bug"],
+)
+async def test_the_time_limit_stops_the_tests_of_cargo_mutants(
+    step: Step, slow: str, note: str
+) -> None:
+    """The bugs before it count, and no process stays behind."""
+    await step.start(
+        {
+            ".gitignore": "target\n",
+            "Cargo.toml": RUST.format("app"),
+            "src/lib.rs": ADD_RS + "\n#[cfg(test)]\nmod tests;\n",
+            # a planted bug gets 5 times the time of the tests: 40 s
+            "src/tests.rs": "use std::{env, fs, process, thread::sleep, time::Duration};\n\n"
+            "#[test]\nfn add() {\n"
+            f"    if super::{slow} {{\n"
+            '        fs::write(env::var("CARGO_HOME").unwrap() + "/seen.txt", process::id().to_string())'
+            ".unwrap();\n"
+            "        sleep(Duration::from_secs(600));\n    }\n    assert_eq!(super::add(1, 2), 3);\n"
+            "    sleep(Duration::from_secs(8));\n}\n",
+        }
+    )
+    planted = await step.go("cargo test", seconds=70)
+
+    assert planted.notes == [note]
+    pid = Path(step.folder.env["CARGO_HOME"], "seen.txt").read_text()
     alive = subprocess.run(["ps", "-p", pid], check=False, capture_output=True)  # noqa: ASYNC221
     assert alive.returncode == 1
