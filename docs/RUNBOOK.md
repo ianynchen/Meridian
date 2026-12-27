@@ -2058,8 +2058,9 @@ max_findings_per_file = 7
   A tool that is missing fails the run with "The gate needs <tool>: install it (see the
   RUNBOOK)".
 - The planted bugs need `uv` (with `uvx`) for a Python repo, Node with `npx` for a JavaScript or
-  TypeScript repo, and Go for a Go repo. If one is missing, the gate does not fail: the note says "not done"
-  (see "The planted bugs"). The gate fetches the tools from PyPI, npm and the Go proxy, so a list of your own
+  TypeScript repo, and Go 1.27 or newer for a Go repo. If one is missing, the gate does not fail: the note says "not done"
+  (see "The planted bugs"). An older Go cannot fetch a newer one in the sandbox: the files are on
+  `storage.googleapis.com`, where each person can put files, so it is not in the list. The gate fetches the tools from PyPI, npm and the Go proxy, so a list of your own
   in `allowed_domains` needs `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `proxy.golang.org`
   and `sum.golang.org`.
 
@@ -2274,15 +2275,14 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 
 - **The step.** It runs in each gate, after the red proof and before the scans, in the clone and under
   `srt`. Cosmic Ray plants the bugs in Python, StrykerJS in JavaScript and TypeScript, Gremlins in Go. `uvx`,
-  `npx` and `go run` fetch them; your repo does not change. At the end the clone is at its head again. A repo with CI gets no
+  `npx` and `go install` fetch them; your repo does not change. At the end the clone is at its head again. A repo with CI gets no
   new step after the PR.
 - **Files with no planted bug,** and no note: test files, Python files in a folder `migrations`,
   `*.config.*`, `*.setup.*`, `*.stories.*` and `*.d.ts` of JavaScript, and in Go the folder `vendor` and
   each file with the line `// Code generated ... DO NOT EDIT.` No test checks such a file.
 - **What you see.** The note "Planted bugs: 71 of 74 caught. 3 findings." next to the red proof. It counts
   bugs, and a finding is for a line. A finding `gate:planted-bug` gives the line and the change. Example:
-  `amount <= paid` was changed to `amount < paid`, and no test failed. Gremlins does not give the text of
-  the change, so a finding in Go names the kind of change and the column. The agent adds a test or disputes
+  `amount <= paid` was changed to `amount < paid`, and no test failed. The agent adds a test or disputes
   the finding. It is `fixed` only when a later gate tried the line again and a test caught the change, or
   when the line is gone.
 - **"Not tried again: <reason>"** in a finding. The agent answered it, and the last gate did not try its
@@ -2298,8 +2298,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | "Planted bugs: not done (...)" | What it means | What you do |
 |---|---|---|
 | the checks fail | A check command or a command of a proof test failed | Nothing. The agent fixes that first, and the next gate runs the step |
-| the tests fail before a bug is planted | The tests of the changed code are red in the sandbox with no change. Example: a test needs a database. For Python, a needed `pytest` flag can also be missing (see "Known limits") | Run these tests in the clone. Correct a test that needs something outside the sandbox |
-| the tests fail in a copy of the module | Gremlins runs the tests in a copy of the Go module. They need a file outside the module there, for example `replace x => ../lib`, a `go.work` or `../testdata`. Each bug would count as caught | Nothing. For this module, look at the tests in the PR |
+| the tests fail before a bug is planted | The tests of the changed code are red in the sandbox with no change. Examples: a test needs a database, or it opens a port on the same computer (a Go test with `httptest.NewServer`). For Python, a needed `pytest` flag can also be missing (see "Known limits") | Run these tests in the clone. Correct a test that needs something outside the sandbox |
+| Go cannot download, build or test the module | A module that `go.mod` names is not on the Go proxy (for example a private one, also when `vendor` has it), or the code does not compile | Look at `go mod download` in the clone, with no access of your own. For this module, look at the tests in the PR |
 | no Go module for the file | No `go.mod` is in the folder of the file or above it | Nothing |
 | no test file for the changed code | No test file changed, and none imports the changed code. For JavaScript, no test reaches it | Read in the PR if the code needs a test |
 | no tool for them | The note names the files. No tool is there for their language yet, for example Rust | Nothing |
@@ -2307,14 +2307,17 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | the time limit | The step used its time before the first result. StrykerJS and Gremlins give their results only at the end | Raise `max_minutes`. The step also gets at most half of the time that the gate has left: when that is less, raise `time_cap_seconds` of `coder` (see "The limits") |
 | Cosmic Ray did not start | `uvx` is missing, or it could not fetch the tool | Install `uv`. Look at `allowed_domains` |
 | StrykerJS did not start | `npx` is missing, it could not fetch the tool, or the tool stopped on the config of the repo | Install Node. Look at `allowed_domains` |
-| Gremlins did not start | `go` could not fetch the tool, or the tool stopped on the `.gremlins.yaml` of the repo | Look at `allowed_domains` and at that file |
+| Gremlins did not start, it needs Go 1.27 | `go` is missing or older than 1.27, or it could not fetch the tool | Install Go 1.27 or newer. Look at `allowed_domains` |
+| Gremlins stopped on an error | The tool broke | Nothing: the next gate tries again. If it comes back, make a ticket |
+| the tests judged no planted bug | Each planted bug ended at its time limit, or did not compile. Nothing shows that the tests check the code | Look at the tests in the PR |
+| the build leaves the changed files out | Gremlins does not look in a folder such as `_examples` | Nothing |
 | Cosmic Ray gave no result; the tool stopped on an error; git did not list the test files; a file of the tool cannot be written | The tool or its set-up broke. The log of `meridian serve` can have a line "planted bugs (<language>)" with the exit code or the type of the error | Nothing: the next gate tries again. If it comes back, make a ticket |
 | the tool gave no report; the report cannot be read; the report of StrykerJS (or of Gremlins) cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
 
   A note with a result can have more sentences: "The time limit or the limit of bugs stopped it." (the bugs
   that were tried count; raise `max_minutes` or `max_bugs`), "2 more not shown." (more findings than
   `max_findings_per_file`), "1 test file that fails without a planted bug was left out.", "Cosmic Ray
-  stopped early." "StrykerJS gave no result for <package> (<reason>)." and "Gremlins gave no result for <module>
+  stopped early.", "StrykerJS gave no result for <package> (<reason>)." and "Gremlins gave no result for <module>
   (<reason>)." (the reasons are those of the table).
 
 **Known limits.**
@@ -2330,12 +2333,15 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - In a JavaScript workspace, only the tests of the changed package run.
 - In a Go repo, each bug runs all tests of its module, and only of its module. When they are slow, the step
   ends with "the time limit". Raise `max_minutes`.
-- A Go bug whose tests take more than 10 times the time of the tests without a bug counts as caught: it is
+- A Go bug whose tests take more than 5 times the time of the tests without a bug counts as caught: it is
   a loop that does not end.
-- Gremlins reads the `.gremlins.yaml` of the repo, for example its excluded files.
-- Go measures no coverage outside a function: a changed `const` or `var` there gets no planted bug.
+- The step does not read the `.gremlins.yaml` of the repo. Code that needs a build tag from it gets no planted bug.
+- Go measures no coverage outside a function. In a package with no test of its own, a changed `const`, `var` or
+  `type` there gets no planted bug. A function in a `var` does get one.
 - A Go file that the build leaves out on the computer of `meridian serve` gets no planted bugs, and no note:
   for example `a_linux.go` on macOS, or a file with a build tag of its own.
+- A Go bug runs in the clone. A test that fails and leaves a file in the module can make the next bug fail too,
+  which then counts as caught (low). `t.TempDir()` and `t.Cleanup` prevent it.
 - Gremlins tries two bugs at a time. More did not make it much faster, because each one runs `go test ./...`.
 - The step was tested on macOS only.
 

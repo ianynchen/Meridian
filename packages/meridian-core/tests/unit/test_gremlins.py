@@ -2,7 +2,6 @@
 report of Gremlins. `go` is not run, the test plays it (`live/test_planted_bugs_live.py` runs it)."""
 
 import json
-import os
 import re
 import shlex
 from collections.abc import Sequence
@@ -16,33 +15,35 @@ from meridian.application.development.plantedbugs import NotDone, Target, _Bench
 from meridian.application.development.plantedfindings import Bug
 from meridian.application.development.planters import ADAPTERS
 
-BOUNDARY = "The limit of the comparison at column 7 was changed (for example `<` to `<=`)"
+CHANGE = "`if total > 100 {` was changed to `if total >= 100 {`"
 
 
-def mutation(
-    status: str = "LIVED", line: object = 4, kind: str = "CONDITIONALS_BOUNDARY", column: object = 7
-) -> dict[str, object]:
-    return {"type": kind, "status": status, "line": line, "column": column}
+def mutation(status: str = "LIVED", line: object = 4, **more: object) -> dict[str, object]:
+    """The tool gives the texts only for a bug that ran."""
+    ran = {"original": "\tif total > 100 {", "mutated": "\tif total >= 100 {"}
+    return {
+        "type": "CONDITIONALS_BOUNDARY", "status": status, "line": line, "column": 11,
+        **({} if status == "NOT COVERED" else ran), **more,
+    }  # fmt: skip
 
 
-def report(name: str = "calc/b.go", *mutations: object) -> str:
-    """What Gremlins v0.6.0 writes, without the totals."""
+def report(name: str = "calc/b.go", *mutations: object, exit_code: int = 0) -> str:
+    """What Gremlins v0.10.2 writes, without the totals."""
     return json.dumps(
-        {"files": [{"file_name": name, "mutations": list(mutations or [mutation()])}]}
+        {
+            "files": [{"file_name": name, "mutations": list(mutations or [mutation()])}],
+            "verdict": {"pass": not exit_code} | ({"exit_code": exit_code} if exit_code else {}),
+        }
     )
 
 
 @dataclass
 class FakeBench:
-    """Each run of the tool has an answer: its exit code, its output and its report, or an error.
-    `copies`: the exit code of the tests in the copy of each module; `left_out`: the files that are
-    no part of the build."""
+    """Each run of the tool has an answer: its exit code, its output and its report, or an error."""
 
     repo: Path
     out: Path
     tool: list[tuple[int, str, str] | Exception]
-    copies: list[int] = field(default_factory=list)
-    left_out: Sequence[str] = ()
     proof_commands: Sequence[str] = ()
     proof_paths: Sequence[str] = ()
     changed_tests: Sequence[str] = ()
@@ -50,23 +51,17 @@ class FakeBench:
     max_bugs: int = 1  # not for Gremlins
     deadline: float = 1e9
     asked: list[str] = field(default_factory=list)
+    install: int = 0  # the exit code
+    installs: list[str] = field(default_factory=list)
 
     async def shell(
         self, command: str, until: float, *, local_ports: bool = False
     ) -> tuple[int, str]:
         assert (until, local_ports) == (self.deadline, False)
+        if "go install" in command:
+            self.installs.append(command)
+            return self.install, ""
         self.asked.append(command)
-        if "gremlins" not in command:
-            files = re.search(r"files-\d+\.txt", command)
-            assert files
-            module = Path(shlex.split(command)[5])  # after `export`, its value, `&&` and `cp -R`
-            (self.out / files[0]).write_text(
-                "".join(
-                    f"{module}\t{path}\n" for path in module.rglob("*.go")
-                    if str(path.relative_to(self.repo)) not in self.left_out
-                )
-            )  # fmt: skip
-            return (self.copies.pop(0) if self.copies else 0), ""
         answer = self.tool.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -128,25 +123,19 @@ async def test_the_tool_runs_in_the_module_on_the_change(tmp_path: Path) -> None
     bench = bench_of(tmp_path, ONE, (0, "", report()))
     tried = await Gremlins().run(bench, [Target("svc/calc/b.go", (4,))])
 
-    assert tried.bugs == (Bug("svc/calc/b.go", 4, BOUNDARY, "not_caught"),)
+    assert tried.bugs == (Bug("svc/calc/b.go", 4, CHANGE, "not_caught"),)
     assert (tried.complete, tried.note, tried.stopped, tried.not_tried) == (True, "", "", {})
-    module, copy = bench.repo / "svc", bench.out / "copy-0"
-    in_copy, tool = bench.asked
-    # the tool runs the tests in such a copy, where each failure would count as a caught bug; its
-    # temporary folder is that of the step, which removes it also after the time limit
-    assert in_copy.startswith(
-        f"export TMPDIR={bench.out} && cp -R {module} {copy} && cd {copy} && "
+    # a `.gremlins.yaml` of the repo has no effect
+    [install], [command] = bench.installs, bench.asked
+    assert install == (
+        f"GOBIN={bench.out} go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.10.2"
     )
-    # with the name of the module on its first line, which is the only place where the tool looks
-    assert in_copy.endswith(f" && go test ./... && cp {bench.out}/go-0.mod {module}/go.mod")
-    # the time limit of a bug follows from the time of the tests: not from cached ones. The sandbox
-    # has settings of its own in GIT_CONFIG_PARAMETERS: git reads both
-    assert tool == (
-        f"export TMPDIR={bench.out} && cd {module} && go clean -testcache &&"
-        " GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.relative GIT_CONFIG_VALUE_0=true"
-        " go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --diff abc123"
-        f" --coverpkg ./... -i --timeout-coefficient 10 --workers 4"
-        f" --output {bench.out / 'report-0.json'}"
+    assert re.sub(r"sleep \d+", "sleep N", command) == (
+        f"export TMPDIR={bench.out} && cd {bench.repo / 'svc'} || exit;"
+        f" {bench.out}/gremlins unleash --config /dev/null"
+        " --diff abc123 --coverpkg ./... -i --workers 4"
+        f" --output {bench.out}/report-0.json & tool=$!;"
+        " (sleep N; kill $tool) >/dev/null 2>&1 & wait $tool"
     )
 
 
@@ -155,8 +144,7 @@ async def test_a_module_with_an_odd_name_is_quoted(tmp_path: Path) -> None:
     bench = bench_of(tmp_path, files, (0, "", report('a "b.go')))
     tried = await Gremlins().run(bench, [Target("it's a; id/a \"b.go", (4,))])
     folder = str(bench.repo / "it's a; id")
-    assert shlex.split(bench.asked[0])[5] == folder
-    assert shlex.split(bench.asked[1])[4] == folder
+    assert shlex.split(bench.asked[0])[4] == folder
     assert [b.path for b in tried.bugs] == ["it's a; id/a \"b.go"]
 
 
@@ -167,15 +155,12 @@ async def test_a_generated_file_gets_no_bugs(tmp_path: Path) -> None:
         "svc/pb/a b,(1).pb.go": f"// +build x\n\n{line}{CODE}",
         "svc/gen/main.go": f"package main\n\nconst head = `\n{line}`\n",
     }
-    mutations = json.loads(report())["files"]
-    mutations += json.loads(report("pb/a b,(1).pb.go"))["files"]
-    mutations += json.loads(report("gen/main.go"))["files"]
-    bench = bench_of(tmp_path, files, (0, "", json.dumps({"files": mutations})))
+    bench = bench_of(tmp_path, files, (0, "", report()))
     names = ("calc/b.go", "pb/a b,(1).pb.go", "gen/main.go")
-    tried = await Gremlins().run(bench, [Target(f"svc/{n}", (4,)) for n in names])
-    assert {b.path for b in tried.bugs} == {"svc/calc/b.go", "svc/gen/main.go"}
-    # a comma would split the pattern
-    assert bench.asked[1].endswith(" --exclude-files '^(pb/a.b..1..pb.go)$'")
+    await Gremlins().run(bench, [Target(f"svc/{n}", (4,)) for n in names])
+    words = shlex.split(bench.asked[0])
+    exclude = words[words.index("--exclude-files") + 1]
+    assert [n for n in names if re.search(exclude, n)] == ["pb/a b,(1).pb.go"]
 
 
 async def test_only_generated_files_run_nothing(tmp_path: Path) -> None:
@@ -183,36 +168,6 @@ async def test_only_generated_files_run_nothing(tmp_path: Path) -> None:
     bench = bench_of(tmp_path, files)
     tried = await Gremlins().run(bench, [Target("a.go", (5,))])
     assert (tried.bugs, tried.complete, bench.asked) == ((), True, [])
-
-
-OUT = "the build leaves the file out on this system"
-
-
-async def test_a_file_that_is_not_built_was_not_tried(tmp_path: Path) -> None:
-    """The tool gives NOT COVERED for `b_linux.go` on macOS, also when a test checks it."""
-    files = ONE | {"svc/calc/b_linux.go": CODE}
-    both = json.loads(report())["files"]
-    both += json.loads(report("calc/b_linux.go", mutation("NOT COVERED")))["files"]
-    bench = bench_of(tmp_path, files, (0, "", json.dumps({"files": both})))
-    bench.left_out = ["svc/calc/b_linux.go"]
-    targets = [Target(p, (4,)) for p in ("svc/calc/b.go", "svc/calc/b_linux.go")]
-    tried = await Gremlins().run(bench, targets)
-    assert [b.path for b in tried.bugs] == ["svc/calc/b.go"]
-    assert (tried.not_tried, tried.note) == ({"svc/calc/b_linux.go": OUT}, "")
-
-
-async def test_the_tool_does_not_run_when_no_file_is_built(tmp_path: Path) -> None:
-    bench = bench_of(tmp_path, ONE)
-    bench.left_out = ["svc/calc/b.go"]
-    tried = await Gremlins().run(bench, [Target("svc/calc/b.go", (4,))])
-    assert (tried.bugs, tried.not_tried) == ((), {"svc/calc/b.go": OUT})
-    assert len(bench.asked) == 1
-
-
-async def test_a_pipe_in_place_of_a_file_does_not_block(tmp_path: Path) -> None:
-    bench = bench_of(tmp_path, {"go.mod": "module x\n"}, (0, "", report("a.go")))
-    os.mkfifo(bench.repo / "a.go")
-    assert len((await Gremlins().run(bench, [Target("a.go", (4,))])).bugs) == 1
 
 
 # -- the report
@@ -223,50 +178,52 @@ async def test_a_pipe_in_place_of_a_file_does_not_block(tmp_path: Path) -> None:
     [
         ("KILLED", "caught"),
         ("TIMED OUT", "caught"),
+        ("RUN TIMED OUT", "caught"),
         ("LIVED", "not_caught"),
-        ("NOT COVERED", "no_test"),
         ("NOT VIABLE", None),
+        ("ERRORED", None),
+        ("FLAKY", None),
         ("SKIPPED", None),
         ("RUNNABLE", None),
     ],
 )
 def test_the_result_of_each_status(status: str, result: str | None) -> None:
     bugs = read_report(report("b.go", mutation(status)), Path("svc"))
-    assert bugs == ([Bug("svc/b.go", 4, BOUNDARY, result)] if result else [])  # type: ignore[arg-type]
+    assert bugs == ([Bug("svc/b.go", 4, CHANGE, result)] if result else [])  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize(
-    ("kind", "change"),
-    [
-        ("CONDITIONALS_BOUNDARY", BOUNDARY),
-        (
-            "CONDITIONALS_NEGATION",
-            "The comparison at column 7 was changed to its opposite (for example `==` to `!=`)",
-        ),
-        (
-            "ARITHMETIC_BASE",
-            "The arithmetic operator at column 7 was changed (for example `+` to `-`)",
-        ),
-        ("INCREMENT_DECREMENT", "At column 7, `++` was changed to `--`, or `--` to `++`"),
-        ("INVERT_NEGATIVES", "The `-` at column 7 was changed to `+`"),
-        # a `.gremlins.yaml` of the repo can turn on more types
-        ("INVERT_LOGICAL", "The code at column 7 was changed"),
-    ],
-)
-def test_the_words_for_each_change(kind: str, change: str) -> None:
-    [bug] = read_report(report("b.go", mutation(kind=kind)), Path())
-    assert bug.change == change
+def test_a_line_that_no_test_runs() -> None:
+    """Not the value of a `const` in a package with no test: Go measures no coverage there. The
+    tool gives no reason for the code of a function, also of one in a `var`."""
+    reason = "outside a function body, and no test of its package ran: add a test to the package"
+    text = report(
+        "b.go", mutation("NOT COVERED", 3, coverage_reason=reason), mutation("NOT COVERED", 7)
+    )
+    assert [(b.line, b.result) for b in read_report(text, Path())] == [(7, "no_test")]
+
+
+def test_the_text_of_a_change_is_short() -> None:
+    """The code of the repo is in it."""
+    old = "\tx := f(a,\n\t\tb+c)" + " " * 900
+    [bug] = read_report(report("b.go", mutation(original=old, mutated="y" * 900)), Path())
+    assert bug.change == f"`x := f(a, b+c)` was changed to `{'y' * 300}`"
+
+
+def test_a_run_with_no_place_for_a_bug() -> None:
+    assert read_report('{"files": null, "verdict": {"pass": true, "tested": 0}}', Path()) == []
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "", "[]", "{}", '{"files": null}', '{"files": [1]}', '{"files": [{"file_name": "a.go"}]}',
-        '{"files": [{"file_name": 1, "mutations": []}]}', "[" * 200_000,
+        "", "[]", "{}", '{"files": []}', '{"files": 1, "verdict": {}}',
+        '{"files": [1], "verdict": {}}', '{"files": [{"file_name": "a.go"}], "verdict": {}}',
+        '{"files": [{"file_name": 1, "mutations": []}], "verdict": {}}', "[" * 200_000,
         report("a.go", 1),
         report("a.go", {"status": "KILLED"}),
         report("a.go", mutation(line=None)),
-        report("a.go", mutation(column=float("inf"))),
+        report("a.go", mutation(line=float("inf"))),
+        report("a.go", mutation(mutated=None)),
         report("a.go", mutation(status=[])),  # type: ignore[arg-type]
     ],
 )  # fmt: skip
@@ -278,46 +235,32 @@ def test_a_text_of_another_form_cannot_be_read(text: str) -> None:
     )  # fmt: skip
 
 
-async def test_a_value_outside_a_function_is_not_a_line_without_a_test(tmp_path: Path) -> None:
-    """Go measures no coverage there, so the tool gives NOT COVERED also when a test checks it."""
-    code = (
-        "package calc\n\nconst wait = 5 * 60\n\nvar (\n\tsize = 4 * 1024\n)\n\n"
-        "func F(n int) int {\n\treturn n + size\n}\n"
-    )
-    lines = (3, 6, 10)
-    text = report("a.go", *(mutation("NOT COVERED", n) for n in lines))
-    bench = bench_of(tmp_path, {"go.mod": "module x\n", "a.go": code}, (0, "", text))
-    tried = await Gremlins().run(bench, [Target("a.go", lines)])
-    assert [(b.line, b.result) for b in tried.bugs] == [(10, "no_test")]
-
-
-@pytest.mark.parametrize("code", [0, 1])
-async def test_the_report_counts_with_any_exit_code(tmp_path: Path, code: int) -> None:
-    """A threshold in the `.gremlins.yaml` of the repo makes the exit code not 0."""
-    bench = bench_of(tmp_path, ONE, (code, "", report()))
-    assert len((await Gremlins().run(bench, [Target("svc/calc/b.go", (4,))])).bugs) == 1
-
-
-async def test_a_module_with_no_place_for_a_bug_is_done(tmp_path: Path) -> None:
-    """The tool writes no report then."""
-    output = "Gathering coverage... done in 1s\n\nNo results to report."
-    bench = bench_of(tmp_path, ONE, (0, output, ""))
-    tried = await Gremlins().run(bench, [Target("svc/calc/b.go", (1,))])
-    assert (tried.bugs, tried.not_tried) == ((), {})
-
-
 # -- no result
 
 
-RED = "ERROR: failed to gather coverage: impossible to executeCoverage coverage: exit status 1\n"
+NO_COVERAGE = "ERROR: failed to gather coverage: impossible to "
+RED = (
+    "ok  \texample.com/x/a\t0.111s\tcoverage: 50.0% of statements in ./...\n--- FAIL: TestB (0.00s)\n"
+    f"FAIL\nFAIL\texample.com/x\t0.111s\nFAIL\n{NO_COVERAGE}executeCoverage coverage: exit status 1\n"
+)
+NOT_BUILT = f"FAIL\texample.com/x [setup failed]\nFAIL\n{NO_COVERAGE}executeCoverage coverage: exit status 1"
+NO_GO = "Go cannot download, build or test the module"
 
 
 @pytest.mark.parametrize(
     ("answer", "reason", "text"),
     [
         ((1, RED, ""), "baseline", "the tests fail before a bug is planted"),
-        ((1, "dial tcp: no such host", ""), "tool", "Gremlins did not start"),
-        ((0, "", ""), "tool", "Gremlins did not start"),
+        ((1, NOT_BUILT, ""), "baseline", NO_GO),
+        ((1, f"{NO_COVERAGE}download modules: exit status 1", ""), "baseline", NO_GO),
+        ((1, "ERROR: x", ""), "tool", "Gremlins stopped on an error"),
+        ((130, "", ""), "time", "the time limit"),
+        ((1, "", report(exit_code=19)), "tool", "the tests judged no planted bug"),
+        (
+            (1, "", report(exit_code=20)),
+            "tool",
+            "the build leaves the changed files out",
+        ),
         ((0, "", "no JSON"), "report", "the report of Gremlins cannot be read"),
         (TimeoutError(), "time", "the time limit"),
     ],
@@ -330,29 +273,15 @@ async def test_no_result_is_not_done(
     assert (why.value.reason, why.value.text) == (reason, text)
 
 
-async def test_tests_that_fail_in_a_copy_are_not_done(tmp_path: Path) -> None:
-    """For example with `replace x => ../lib` or a `go.work`: the tool would say that the tests
-    caught each bug."""
+async def test_a_tool_that_go_cannot_install(tmp_path: Path) -> None:
+    """The sandbox does not reach the place where an older Go gets a new one."""
     bench = bench_of(tmp_path, ONE)
-    bench.copies = [1]
+    bench.install = 1
     with pytest.raises(NotDone) as why:
         await Gremlins().run(bench, [Target("svc/calc/b.go", (4,))])
     assert (why.value.reason, why.value.text) == (
-        "baseline", "the tests fail in a copy of the module",
+        "tool", "Gremlins did not start, it needs Go 1.27",
     )  # fmt: skip
-
-
-async def test_a_list_of_files_of_another_form_is_not_done(tmp_path: Path) -> None:
-    """The tests of the agent can write it."""
-
-    class Changed(FakeBench):
-        def read(self, name: str) -> str:
-            return "/a\t/b/x.go\n"
-
-    bench = Changed(bench_of(tmp_path, ONE).repo, tmp_path / "out", [])
-    with pytest.raises(NotDone) as why:
-        await Gremlins().run(bench, [Target("svc/calc/b.go", (4,))])
-    assert why.value.reason == "report"
 
 
 async def test_a_file_with_no_module_is_not_done(tmp_path: Path) -> None:
@@ -370,14 +299,7 @@ TARGETS = [Target("a.go", (4,)), Target("tools/b.go", (4,))]
 
 
 async def test_each_file_is_tried_in_its_own_module(tmp_path: Path) -> None:
-    """The run of a module also walks through a module inside it, whose tests it does not run."""
-    outer = {
-        "files": [
-            *json.loads(report("a.go"))["files"],
-            *json.loads(report("tools/b.go", mutation("NOT COVERED")))["files"],
-        ]
-    }
-    bench = bench_of(tmp_path, TWO, (0, "", json.dumps(outer)), (0, "", report("b.go")))
+    bench = bench_of(tmp_path, TWO, (0, "", report("a.go")), (0, "", report("b.go")))
     tried = await Gremlins().run(bench, TARGETS)
     assert [(b.path, b.result) for b in tried.bugs] == [
         ("a.go", "not_caught"), ("tools/b.go", "not_caught"),

@@ -1,6 +1,7 @@
 """Planted bugs for Go with Gremlins (MERIDIAN-266), an `Adapter` of `plantedbugs.py`: starts the
 tool and reads its report."""
 
+import asyncio
 import json
 import logging
 import re
@@ -20,38 +21,30 @@ from meridian.application.development.plantedfindings import Bug, Result
 
 logger = logging.getLogger(__name__)
 
-_TOOL = "github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0"
-#: Else each bug of a module in a subfolder is SKIPPED. The sandbox has git settings of its own in
-#: GIT_CONFIG_PARAMETERS, which git reads too.
-_GIT = "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.relative GIT_CONFIG_VALUE_0=true"
+_TOOL = "github.com/go-gremlins/gremlins/cmd/gremlins@v0.10.2"
 _RESULTS: dict[str, Result] = {
     "KILLED": "caught",
     "TIMED OUT": "caught",
+    "RUN TIMED OUT": "caught",
     "LIVED": "not_caught",
     "NOT COVERED": "no_test",
 }
-#: The types that are on by default. The report has no text of the change.
-_CHANGES = {
-    "CONDITIONALS_BOUNDARY": "The limit of the comparison at column {} was changed"
-    " (for example `<` to `<=`)",
-    "CONDITIONALS_NEGATION": "The comparison at column {} was changed to its opposite"
-    " (for example `==` to `!=`)",
-    "ARITHMETIC_BASE": "The arithmetic operator at column {} was changed (for example `+` to `-`)",
-    "INCREMENT_DECREMENT": "At column {}, `++` was changed to `--`, or `--` to `++`",
-    "INVERT_NEGATIVES": "The `-` at column {} was changed to `+`",
+#: The `coverage_reason` of a `const`, a `var` or a `type` in a package with no test: Go measures no
+#: coverage there, and a test of another package can check it.
+_NO_CODE = "outside a function body"
+#: The seconds that the tool has to stop its tests, and its exit code then.
+_STOP = 10
+_STOPPED = 130
+#: The exit codes of a run with a report but no result.
+_NOTHING = {
+    19: "the tests judged no planted bug",
+    20: "the build leaves the changed files out",
 }
-_OTHER = "The code at column {} was changed"
-#: In the copy: the name of the module on the first line of `go.mod`, the only place where the tool
-#: looks. Without it, no line has coverage. A comment can stand there.
-_NAME_FIRST = '{ echo "module $(go list -m)"; sed "/^module[[:space:]]/d" go.mod; }'
-#: The files that are part of the build: not `a_linux.go` on macOS.
-_BUILT = (
-    "{{$m := .Module.Dir}}{{$d := .Dir}}{{range .GoFiles}}{{$m}}\t{{$d}}/{{.}}\n{{end}}"
-    "{{range .CgoFiles}}{{$m}}\t{{$d}}/{{.}}\n{{end}}"
-)
+#: `go test` after a red test. A package that it cannot build has "[build failed]" for the time.
+_RED = re.compile(r"^FAIL\s+\S+\s+[\d.]+s$", re.MULTILINE)
 _GENERATED = re.compile(r"^// Code generated .* DO NOT EDIT\.$", re.MULTILINE)
 _PACKAGE = re.compile(r"^package\s", re.MULTILINE)
-_DECLARATION = re.compile(r"^(?:func|const|var|type)\b", re.MULTILINE)
+_TEXT = 300
 
 
 class Gremlins:
@@ -78,88 +71,44 @@ def _module_of(repo: Path, path: str) -> PurePosixPath:
 async def _run(bench: Bench, n: int, module: PurePosixPath, files: Collection[str]) -> Tried:
     if not (bench.repo / module / "go.mod").is_file():
         raise NotDone("runner", "no Go module for the file")
-    texts = {path: _read(bench.repo / path) for path in files}
-    generated = [p for p, t in texts.items() if _GENERATED.search(_PACKAGE.split(t, 1)[0])]
-    for path in generated:
-        del texts[path]
-    if not texts:
+    generated = [p for p in files if _is_generated(bench.repo / p)]
+    if len(generated) == len(files):
         return Tried(())
-    folder = shlex.quote(str(bench.repo / module))
-    copy, go_mod, built = (
-        shlex.quote(str(bench.out / name))
-        for name in (f"copy-{n}", f"go-{n}.mod", f"files-{n}.txt")
-    )
-    # the copies that the tool makes are gone with `out`, also when the time limit stops it
-    start = f"export TMPDIR={shlex.quote(str(bench.out))}"
-    # the tool runs the tests in a copy of the module, and each failure there is a caught bug: also
-    # that of a `replace` with `../lib`, or of a `go.work`, which the copy does not have
-    code, _ = await bench.shell(
-        f"{start} && cp -R {folder} {copy} && cd {copy} && {_NAME_FIRST} > {go_mod}"
-        f" && cp {go_mod} go.mod && go list -f {shlex.quote(_BUILT)} ./... > {built}"
-        f" && go test ./... && cp {go_mod} {folder}/go.mod",
-        bench.deadline,
-    )
-    if code:
-        raise NotDone("baseline", "the tests fail in a copy of the module")
-    parts = _built(bench.read(f"files-{n}.txt"), module)
-    not_tried = {p: "the build leaves the file out on this system" for p in texts if p not in parts}
-    for path in not_tried:
-        del texts[path]
-    if not texts:
-        return Tried((), not_tried=not_tried)
+    names = "|".join(re.escape(str(PurePosixPath(p).relative_to(module))) for p in generated)
+    exclude = f" --exclude-files {shlex.quote(f'^({names})$')}" if names else ""
     report = f"report-{n}.json"
-    # `.`: a comma would split the pattern, and other characters have a meaning in it
-    names = (re.sub(r"[^\w/]", ".", str(PurePosixPath(p).relative_to(module))) for p in generated)
-    exclude = f" --exclude-files {shlex.quote(f'^({"|".join(names)})$')}" if generated else ""
-    # A bug that is slower than the first run of the tests times the coefficient counts as caught.
-    # That run is too fast when its results are cached; with the default of 3 also when only its
-    # build is. The tool halves the number of workers, because `go test` uses more than one CPU.
+    out = shlex.quote(str(bench.out))
+    code, _ = await bench.shell(f"GOBIN={out} go install {_TOOL}", bench.deadline)
+    if code:
+        logger.warning("planted bugs (go): go install failed, exit %d", code)
+        raise NotDone("tool", "Gremlins did not start, it needs Go 1.27")
+    # The tests of a bug are in a process group of their own, so the end of the command does not
+    # stop them: the tool does, on a signal. TMPDIR: the first run of the tests has no such stop, and
+    # leaves files. `/dev/null`: the `.gremlins.yaml` of the repo could turn the run off. `-i` and
+    # `--coverpkg`: also the tests of the other packages of the module.
+    left = bench.deadline - asyncio.get_running_loop().time() - _STOP
     code, output = await bench.shell(
-        f"{start} && cd {folder} && go clean -testcache && {_GIT} go run {_TOOL} unleash"
-        f" --diff {shlex.quote(bench.base)} --coverpkg ./... -i --timeout-coefficient 10 --workers 4"
-        f" --output {shlex.quote(str(bench.out / report))}{exclude}",
+        f"export TMPDIR={out} && cd {shlex.quote(str(bench.repo / module))} || exit;"
+        f" {out}/gremlins unleash --config /dev/null --diff {shlex.quote(bench.base)}"
+        f" --coverpkg ./... -i --workers 4 --output {out}/{report}{exclude} & tool=$!;"
+        f" (sleep {max(left, 0):.0f}; kill $tool) >/dev/null 2>&1 & wait $tool",
         bench.deadline,
     )
-    # the exit code can come from a threshold in the `.gremlins.yaml` of the repo
+    if code == _STOPPED:
+        raise TimeoutError
     if not (bench.out / report).exists():
-        if not code and "No results to report" in output:
-            return Tried((), not_tried=not_tried)
         logger.warning("planted bugs (go): Gremlins gave no report, exit %d", code)
-        if "failed to gather coverage" in output:
+        if _RED.search(output):
             raise NotDone("baseline", "the tests fail before a bug is planted")
-        raise NotDone("tool", "Gremlins did not start")
-    bugs = (
-        b
-        for b in read_report(bench.read(report), module)
-        # it also goes through the modules inside this one
-        if b.path in texts and not (b.result == "no_test" and _no_code(texts[b.path], b.line))
-    )
-    return Tried(tuple(bugs), not_tried=not_tried)
+        if "failed to gather coverage" in output:
+            raise NotDone("baseline", "Go cannot download, build or test the module")
+        raise NotDone("tool", "Gremlins stopped on an error")
+    return Tried(tuple(read_report(bench.read(report), module)))
 
 
-def _built(text: str, module: PurePosixPath) -> set[str]:
-    """The paths of `_BUILT`, from the root of the clone."""
-    try:
-        pairs = [line.split("\t") for line in text.split("\n") if line]
-        return {str(module / PurePosixPath(path).relative_to(root)) for root, path in pairs}
-    except ValueError:
-        raise NotDone("report", "the files of the build cannot be read") from None
-
-
-def _read(path: Path) -> str:
-    """The text of a file that the agent could change, or nothing."""
-    try:
-        # `is_file`: a pipe would block
-        return path.read_text("utf-8", "replace") if path.is_file() else ""
-    except OSError:
-        return ""
-
-
-def _no_code(text: str, line: int) -> bool:
-    """Whether the line is in a `const`, `var` or `type` outside a function: Go measures no coverage
-    there."""
-    above = _DECLARATION.findall("\n".join(text.split("\n")[:line]))
-    return bool(above) and above[-1] != "func"
+def _is_generated(path: Path) -> bool:
+    above = _PACKAGE.split(path.read_text("utf-8", "replace"), maxsplit=1)[0]
+    return bool(_GENERATED.search(above))
 
 
 def read_report(text: str, module: PurePath) -> list[Bug]:
@@ -167,13 +116,23 @@ def read_report(text: str, module: PurePath) -> list[Bug]:
     but not one that no test reaches."""
     bugs = []
     try:
-        for file in json.loads(text)["files"]:
+        data = json.loads(text)
+        if nothing := _NOTHING.get(data["verdict"].get("exit_code")):
+            raise NotDone("tool", nothing)
+        for file in data["files"] or ():  # null with no bug
             path = str(module / file["file_name"])
             for bug in file["mutations"]:
-                if (result := _RESULTS.get(bug["status"])) is None:
+                if (result := _RESULTS.get(bug["status"])) is None or (
+                    result == "no_test" and _NO_CODE in bug.get("coverage_reason", "")
+                ):
                     continue
-                change = _CHANGES.get(bug["type"], _OTHER).format(int(bug["column"]))
-                bugs.append(Bug(path, int(bug["line"]), change, result))
+                # they are there only when the bug ran
+                old, new = _short(bug.get("original", "")), _short(bug.get("mutated", ""))
+                bugs.append(Bug(path, int(bug["line"]), f"`{old}` was changed to `{new}`", result))
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         raise NotDone("report", "the report of Gremlins cannot be read") from None
     return bugs
+
+
+def _short(text: str) -> str:
+    return " ".join(text.split())[:_TEXT]

@@ -858,7 +858,7 @@ is one adapter and one ticket, in this order.
 |---|---|---|---|---|---|
 | Python | Cosmic Ray 8.9.0 | a filter on its session | SQLite, `dump` | one bug at a time in the clone | MERIDIAN-240 |
 | JavaScript, TypeScript | StrykerJS 10.2.0 | `--mutate file:from-to` | JSON | opens a local port | MERIDIAN-240 |
-| Go | Gremlins 0.6.0 | `--diff <ref>`, with git's `diff.relative` | JSON, `--output`, no text of the change | one run for each module, in copies of it: a `replace` with `../` or a `go.work` fails there | MERIDIAN-266 |
+| Go | Gremlins 0.10.2 | `--diff <ref>` | JSON, `--output`, with the text of the change | one run for each module, in its place (`go test -overlay`); it needs Go 1.27 | MERIDIAN-266 |
 | Rust | cargo-mutants | `--in-diff FILE` | `mutants.out/outcomes.json` | works in the sandbox (tested 2026-12-26) | MERIDIAN-267 |
 | Java | PIT | no: by class; filter the report by line | XML with lines | Maven: from the command line; Gradle: a plugin in the build | MERIDIAN-268 |
 | Kotlin | PIT | as Java | as Java | bugs in code that the compiler makes; the filter is in the paid Arcmutate | MERIDIAN-269 |

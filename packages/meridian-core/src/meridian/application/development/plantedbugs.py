@@ -151,20 +151,18 @@ async def run_each(
     run: Callable[[int, PurePosixPath, Mapping[str, set[int]]], Awaitable[Tried]],
 ) -> Tried:
     """For a tool that runs in the folder of a package or a module: one `run` for each, with its
-    number, its folder and the lines of its files, that gives `bugs` and `not_tried`. One that fails does not hide the others. The order
-    of the targets has no effect: the report of such a tool comes only at the end."""
+    number, its folder and the lines of its files. Only the `bugs` of each result count. One that fails
+    does not hide the others. The order of the targets has no effect: the report of such a tool comes
+    only at the end."""
     folders: dict[PurePosixPath, dict[str, set[int]]] = {}
     for t in targets:
         files = folders.setdefault(folder_of(t.path), {})
         files.setdefault(t.path, set()).update(t.lines)
     bugs: list[Bug] = []
-    not_tried: dict[str, str] = {}
     failed: dict[PurePosixPath, NotDone] = {}
     for n, (folder, files) in enumerate(folders.items()):
         try:
-            tried = await run(n, folder, files)
-            bugs += tried.bugs
-            not_tried |= tried.not_tried
+            bugs += (await run(n, folder, files)).bugs
         except NotDone as why:
             failed[folder] = why
         except TimeoutError:
@@ -178,7 +176,7 @@ async def run_each(
     return Tried(
         tuple(bugs),
         note=f"{tool} gave no result for {' and '.join(names)}." if failed else "",
-        not_tried=not_tried | {path: why.text for f, why in failed.items() for path in folders[f]},
+        not_tried={path: why.text for f, why in failed.items() for path in folders[f]},
     )
 
 

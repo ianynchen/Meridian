@@ -11,24 +11,30 @@ changes of the common contract that Go and Rust need.
 
 ## Global Constraints
 
-- Gremlins **v0.6.0**, started with `go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0`. No local ports.
+- Gremlins **v0.10.2**, from `go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.10.2`. No local ports.
 - An adapter only starts its tool and reads its report. It does not import `coding.py`.
 - A report is data that the agent's tests could change: a wrong shape is `NotDone("report", ...)`, never an error.
 - No CI test starts the real tool. The live test runs with `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - TDD. Texts for the owner in Simplified Technical English.
 
-## Facts, tested with the real tool on 2026-12-27
+## Facts, tested with the real tool (v0.10.2) on 2026-12-27
 
-1. Report: `{"files":[{"file_name":"calc/b.go","mutations":[{"type":"CONDITIONALS_BOUNDARY","status":"LIVED","line":4,"column":11}]}]}`.
-   `file_name` starts at the module. There is no text of the change. The report comes only at the end.
-2. Statuses: `KILLED`, `LIVED`, `NOT COVERED`, `TIMED OUT`, `NOT VIABLE`, `SKIPPED` (not in the diff).
-3. With `go.mod` in a subfolder, `--diff` marks **every** bug `SKIPPED` and exits 0. The git setting
-   `diff.relative=true` corrects it.
-4. By default only the tests of the bug's own package count: a line that a test of another package covers is
-   `NOT COVERED`. With `--coverpkg ./...` alone it is `LIVED`, which is false. With `--coverpkg ./... -i` it is correct.
-5. Red tests or code that does not compile: exit 1, the text "failed to gather coverage", no report.
-6. Outside a module: exit 1, "not in a Go module".
-7. A `.gremlins.yaml` in the repo is read. A threshold in it can make the exit code not 0 after a good run.
+The first build used v0.6.0. Its false results needed many workarounds, so fix round 1 moved to v0.10.2.
+
+1. Report: `file_name` starts at the module. A bug has `status`, `line`, `original` and `mutated` (whole lines, only
+   when the bug ran) and `coverage_reason`. The report comes only at the end, also when there was no bug to plant.
+2. Statuses: `KILLED`, `LIVED`, `NOT COVERED`, `TIMED OUT`, `RUN TIMED OUT`, `NOT VIABLE`, `ERRORED`, `FLAKY`, `SKIPPED`.
+3. The bugs run in the module itself (`go test -overlay`). `replace ../lib`, `go.work`, links, a module in a subfolder
+   and a comment at the top of `go.mod` are right with no help.
+4. By default only the tests of the bug's own package count. With `--coverpkg ./... -i`, those of the whole module do.
+5. Red tests, code that does not compile and a module that cannot be downloaded: exit 1, no report, the text "failed to
+   gather coverage". Only red tests give a line `FAIL <package> <seconds>s`.
+6. The exit code in the report: 19 when the tests judged no bug, 20 when no changed file is in the run.
+7. `--config /dev/null` stops the read of each `.gremlins.yaml`, which could turn the run off.
+8. Generated files get bugs. A value outside a function, in a package with no test, is `NOT COVERED` with the
+   `coverage_reason` "outside a function body, ...". A function in a `var` has no such reason.
+9. The tests of a bug are in a process group of their own. The tool stops them on SIGTERM (exit 130, no report).
+10. It needs Go 1.27. An older Go cannot fetch that in the sandbox (`storage.googleapis.com` is not permitted).
 
 ## Review Focus
 
@@ -64,11 +70,9 @@ the live test `test_planted_bugs_live.py` (a Go case: module in a subfolder, a t
 - [ ] One run for each module (the nearest folder with `go.mod`; a file with none: `NotDone` text "no Go module for the
   file"). A failed module goes to `note` and `not_tried`, as in `strykerjs.py`. If all fail, raise the first.
 - [ ] Command, from the module: `--diff <bench.base> --coverpkg ./... -i --output <file in bench.out>` and
-  `diff.relative=true` only for this command. Check first which `GIT_CONFIG_*` variables the sandbox sets itself:
-  do not overwrite them.
-- [ ] Results: `KILLED` and `TIMED OUT` caught, `LIVED` not caught, `NOT COVERED` no test, all others left out.
-- [ ] `change` for each type of Gremlins' default set, in plain words with the column, for example
-  "the limit of the comparison at column 11 was changed (for example `<` to `<=`)". An unknown type gets a neutral text.
+  `--config /dev/null`.
+- [ ] Results: `KILLED`, `TIMED OUT` and `RUN TIMED OUT` caught, `LIVED` not caught, `NOT COVERED` no test, all others left out.
+- [ ] `change` from `original` and `mutated`, short, as in `strykerjs.py`.
 - [ ] The report counts when it is there and can be read, also with an exit code that is not 0.
 - [ ] Reasons: "failed to gather coverage" is `NotDone("baseline", "the tests fail before a bug is planted")`.
 - [ ] Generated files are left out before the run.
