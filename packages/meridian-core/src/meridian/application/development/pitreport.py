@@ -17,7 +17,8 @@ _RESULTS: dict[str, Result] = {
 
 @dataclass(frozen=True)
 class Row:
-    """One bug of a report. `key` is the same in the reports of two modules."""
+    """One bug of a report. `key` is the same in the reports of two modules: the class, the line, the
+    method, its descriptor, the mutator and the number of the instruction."""
 
     key: tuple[str, ...]
     package: str
@@ -45,7 +46,7 @@ def read_report(text: str, *, whole: bool) -> list[Row]:
                 Row(
                     key=(
                         name, line, *(text_of[x] for x in ("mutatedMethod", "methodDescription")),
-                        text_of["mutator"], *(x.text or "" for x in bug.iter("index")),
+                        text_of["mutator"], str(int(next(bug.iter("index")).text or "")),
                     ),
                     package=name.rpartition(".")[0],
                     file=text_of["sourceFile"],
@@ -54,6 +55,6 @@ def read_report(text: str, *, whole: bool) -> list[Row]:
                     result=_RESULTS.get(bug.attrib["status"]),
                 )
             )  # fmt: skip
-    except (ParseError, ValueError, KeyError):
+    except (ParseError, ValueError, KeyError, StopIteration):
         raise NotDone("report", "the report of PIT cannot be read") from None
     return rows
