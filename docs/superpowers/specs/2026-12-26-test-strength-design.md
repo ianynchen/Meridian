@@ -62,7 +62,7 @@ Output: findings and one note.
    grouped by adapter. No such file: no step and no note.
 2. **Are the checks green?** When a check command or a test of the red proof failed on the head, the
    step does not run: "Planted bugs: not done (the checks fail)". That finding comes first.
-3. **Baseline.** The tool first runs the tests with no planted bug. Red: "not done (the tests fail
+3. **Baseline.** The tests first run with no planted bug. Red: "not done (the tests fail
    before a bug is planted)", with the last lines in the log. Without this check, each bug counts as
    caught. We made this error in the first measurement.
 4. **Plant, on changed lines only**, and run the tests for each bug.
@@ -85,7 +85,7 @@ list: path, line, the change, and `caught`, `not caught` or `no test runs it`.
 | Fetched with | `uvx`; the repo does not change | `npx` or `pnpm dlx`, by the lock file; the repo does not change |
 | Test runner | pytest | vitest or jest, at the repo's version |
 | Changed lines | a filter on the tool's session (its documented interface) | `--mutate file:from-to` |
-| Tests that run | the test files that the run changed, and those of the proof scenarios | the tests that reach the line (`perTest`) |
+| Tests that run | see "Which Python tests run" | the tests that reach the line (`perTest`) |
 | Bugs on one line | one | all, but one finding at most |
 | Left out | type hints, decorators, `==` to `is`, log calls | text literals, log calls |
 | Measured | about 3 s for each bug, one at a time | 125 bugs in 8 s |
@@ -94,6 +94,10 @@ list: path, line, the change, and `caught`, `not caught` or `no test runs it`.
   points to the first clone, so a copy would test code with no bug in it.
 - **Python, which bug on a line.** Comparisons and conditions first, then numbers and
   True/False, then the rest. The choice is the same in each gate.
+- **Which Python tests run.** The test files that the run changed, those of the proof scenarios, and each test file
+  that imports a changed module. The last group covers a refactor whose tests did not change: without it, each bug there
+  would be a false finding. A file of the last group that is red in the baseline is left out, and the note says so. No test
+  file at all: "not done (no test file for the changed code)".
 - **How pytest starts.** `uv run pytest` with a `uv.lock`, else the `.venv` of the clone, else `python -m
   pytest`.
 - **Another runner or language** gives "Planted bugs: not done for <files> (no tool for them)".
@@ -102,7 +106,9 @@ list: path, line, the change, and `caught`, `not caught` or `no test runs it`.
 
 - **StrykerJS opens a local port.** The sandbox refuses that. Only the command of StrykerJS gets
   `allowLocalBinding`, in a settings file of its own. Today only Gradle repos have it (owner ruling, MERIDIAN-168),
-  because a command with it can reach each local port. **This design extends that ruling to this one command.**
+  because a command with it can reach each local port. **This design extends that ruling to this one
+  command, and needs the owner's approval for it.** Effect: during this command, the tests that the agent wrote can reach the
+  programs that listen on the same computer, for example a local database. Without the approval, JavaScript and TypeScript get "not done".
 - **`uvx` cannot check certificates** in the sandbox with uv 0.14: "invalid peer certificate". The
   run's environment gets `SSL_CERT_FILE=/etc/ssl/cert.pem` when that file exists and the variable is not set.
   This also repairs a coding run that must download a Python package.
@@ -114,12 +120,17 @@ Source `gate:planted-bug`, severity Important, with the path, the line and the l
 > `refund.py:42`: `amount <= paid` was changed to `amount < paid`, and no test failed. Add or correct
 > a test that fails with this change. If the change makes no difference that matters, dispute this and say why.
 
-- **Known again** by its source, file and line text: the present rule of `finding_key`.
+- **One finding for each line**, with all the changes on it that no test caught. It is known again by its source, file and
+  line text: the present rule of `finding_key`. The reviewer judges the line with all its changes.
 - **At most 7 findings for one file in the whole run** (Google's limit). The note gives the number of the rest.
 - **Lines that no test runs** (only StrykerJS tells this) give one finding for the file, with the line
   numbers, not one for each line.
-- A test that catches the bug in a later gate closes the finding, as for each gate finding. Each gate
-  runs the step again.
+- **Closing.** Each gate runs the step again, and tries the lines of open findings first. A finding is `fixed` only
+  when the step tried its line again and a test caught each change, or when the line is gone. Today the gate closes each
+  finding that it does not give again. That is wrong here: with a step that was not done, or a line that the time limit or
+  the limit of 7 left out, the finding was not tested. So the step also returns what it tried, and a finding
+  outside of that keeps its state. If it was answered `fixed`, it starts no new round: it waits for the owner at
+  the merge, with the text "not tried again: <reason>".
 
 ### A dispute
 
@@ -127,6 +138,7 @@ It goes to the reviewer, with the brief, the diff, the finding and the dispute, 
 reviewer accepts only in these cases:
 
 - **No difference.** The code does the same with the change. Example: `len(x) != 0` to `len(x) > 0`.
+- **A test catches it** that the step did not run. The dispute names it.
 - **Not worth a test.** Only the words of a log line or of a message change, or it is a kind of code
   that this repo does not test (its instructions or its test setup show that). Example: the page
   components of `meridian-web`, whose tests cover only `src/lib`.
@@ -135,9 +147,16 @@ Accepted: closed. Rejected: it waits for the owner at the merge. A later gate ra
 
 ### What the owner sees
 
-One note, next to the red proof: "Planted bugs: 71 of 74 caught. 3 findings." The event of the gate gets
-the numbers (planted, caught, not caught, no test, seconds), and the same metrics and log
-as the other parts of a run get them.
+One note, next to the red proof: "Planted bugs: 71 of 74 caught. 3 findings."
+
+**Telemetry** (no gate step has a metric today, so these are new, with the present OpenTelemetry setup):
+- a counter of planted bugs, with the language and the result (caught, not caught, no test);
+- a counter of steps, with the language and the result (done, not done and its reason);
+- a histogram of the duration of the step;
+- one log line for each step, and the same numbers in the event of the gate;
+- one panel in the Grafana dashboard: caught and not caught over time.
+
+No file name and no code go into a metric or a log.
 
 ### Settings
 
@@ -158,10 +177,11 @@ All are optional, with these defaults. Where they come from: a large PR (394 cha
    `input` is what varies and its range, `expected` is what is always true. Example: given "an order of any
    price", input "1 to 20 refunds of any amount", expected "the sum of the accepted refunds is never more than the
    price".
-2. **When one is required.** A realized acceptance criterion of the shape `invariant` ("always") needs a
-   `rule` scenario, unless it is in `proven_elsewhere`. Code checks this (`_design_2_missing`). The prompt also asks for one
-   where the component keeps a total, a limit or a state that many inputs can break, and says not to write one
-   when two or three examples show the same.
+2. **When one is written.** For a realized acceptance criterion of the shape `invariant` ("always") whose inputs can vary,
+   and where the component keeps a total, a limit or a state that many inputs can break. Not when two or three
+   examples show the same. Example with no rule: "Meridian does not approve a PRD that an import creates" is `invariant`,
+   but nothing varies. Code cannot tell these two apart, so this is a rule of the prompt and a question of the document's
+   review (`review_criteria`), and not a check of code. The FRD does not change.
 3. **The plan** names it in `proof`, as it does for each scenario. No new field.
 4. **The coding agent** writes the test with the usual library of the language: Hypothesis (Python), fast-check
    (JavaScript, TypeScript), else the usual one of that language. It adds the library to the
@@ -185,8 +205,11 @@ Meridian loads none of these libraries. The repo's own test command runs them.
 
 - A test that the sandbox itself breaks makes the baseline red, so the step is not done. One Tradewind test
   does this.
-- In Python, a test file that the run did not change does not run. In the measurement, the full suite caught
+- In Python, a test that reaches the changed code only through another module does not run, so a finding can be false. The
+  agent disputes it with the name of that test, and the reviewer accepts. In the measurement, the full suite caught
   no bug that the PR's own test files missed.
+- A repo with CI runs no gate after the PR opens, so the last check is before it, as for the red proof.
+- After an accepted "no test runs these lines", later lines of that file are not raised either.
 - One bug on a line can be caught while another on that line is not.
 
 ## Tests (through the real path, test first)
@@ -200,8 +223,10 @@ Meridian loads none of these libraries. The repo's own test command runs them.
   finding of a file is only counted.
 - Only the command of StrykerJS gets local binding.
 - Settings: `nit` starts no round; `off` runs nothing; an unknown key stops the start.
-- The low-level TDD: an `invariant` criterion with no `rule` scenario is reported; one in `proven_elsewhere` is
-  not.
+- Closing: a finding stays when the next step is not done, and when the time limit leaves its line out.
+- A refactor with no changed test file: the tests that import the module run, and no false finding comes.
+- The document model v32 takes a `rule` scenario, and a v31 document stays valid.
+- Telemetry: the numbers of a step, and no file name in them.
 - Live, with the subscription and not in CI: one small work order with a `rule` scenario, end to end.
 
 ## Left to the builder
