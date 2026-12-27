@@ -41,7 +41,7 @@ _REPORT_BYTES = 50 * 1024 * 1024
 _LIMITS = "the time limit or the limit of bugs"
 _CUT = "The time limit or the limit of bugs stopped it."
 #: The code files that the note names when no adapter takes them.
-_CODE = frozenset({".kt", ".scala", ".rb", ".php", ".cs", ".swift", ".c", ".cc", ".cpp"})
+_CODE = frozenset({".kt", ".scala", ".rb", ".php", ".swift", ".c", ".cc", ".cpp"})
 
 
 # -- what an adapter gets and gives
@@ -148,7 +148,7 @@ class Adapter(Protocol):
 
 async def run_each(
     tool: str,
-    kind: Literal["package", "module", "workspace"],
+    kind: Literal["package", "module", "workspace", "project"],
     targets: Sequence[Target],
     folder_of: Callable[[str], PurePosixPath],
     run: Callable[[int, PurePosixPath, Mapping[str, set[int]]], Awaitable[Tried]],
