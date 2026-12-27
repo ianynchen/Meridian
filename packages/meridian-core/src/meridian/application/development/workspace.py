@@ -67,6 +67,11 @@ class RunFolder:
     env: dict[str, str]
 
 
+def hide_of(folder: RunFolder) -> tuple[str, ...]:
+    """The forms of the run folder that a text shows as `.`."""
+    return (str(folder.root), os.path.realpath(folder.root))
+
+
 @dataclass(frozen=True)
 class CloneState:
     branch: str
@@ -574,6 +579,15 @@ class Workspaces:
                         folder.repo, "restore", f"--source={base}", "--staged", "--worktree", "--",
                         *paths[i : i + _PATHS_AT_ONCE],
                     )  # fmt: skip
+            yield
+
+    @contextlib.asynccontextmanager
+    async def lent(self, run: DevRunRow, head: str) -> AsyncIterator[None]:
+        """The clone at `head`, for a tool that changes its files. After it, also after an error
+        or a cancel, the clone is at `head` again."""
+        folder = self.folder(run.id)
+        async with self._lent(folder, head, []):
+            await self._to_head(folder.repo, head)  # a check can leave changes
             yield
 
     @contextlib.asynccontextmanager

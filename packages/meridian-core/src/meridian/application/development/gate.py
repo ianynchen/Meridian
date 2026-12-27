@@ -12,7 +12,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from meridian.application.development.coding import hide_of
 from meridian.application.development.ports import DevRunRow, NewFinding
 from meridian.application.development.redproof import ProofTest, red_proof
 from meridian.application.development.sandbox import (
@@ -20,7 +19,7 @@ from meridian.application.development.sandbox import (
 )
 from meridian.application.development.sandbox import call, clean_output, exe, shell
 from meridian.application.development.settings import DevelopmentSettings
-from meridian.application.development.workspace import RunFolder, Workspaces
+from meridian.application.development.workspace import RunFolder, Workspaces, hide_of
 
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")

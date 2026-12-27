@@ -53,6 +53,9 @@ from meridian.application.development.report import (
     report_problems,
     test_paths,
 )
+from meridian.application.development.report import (
+    FixOutcome as FixOutcome,  # noqa: PLC0414 (the callers of a round import it here)
+)
 from meridian.application.development.review import findings_text
 from meridian.application.development.sandbox import GateUnavailable, duration
 from meridian.application.development.settings import DevelopmentSettings, next_tier
@@ -61,6 +64,9 @@ from meridian.application.development.workspace import (
     CloneState,
     RunFolder,
     Workspaces,
+)
+from meridian.application.development.workspace import (
+    hide_of as hide_of,  # noqa: PLC0414 (the callers of a session import it here)
 )
 from meridian.application.docmodel.queue import TIERS, Tier
 from meridian.application.docmodel.work_orders import (
@@ -123,21 +129,6 @@ class Brief:
     files: dict[str, str]
     builds: dict[str, str] = field(default_factory=dict)  # built id -> its TDD section
     prompts: Mapping[str, str] = field(default_factory=dict)  # the files read for `text`
-
-
-@dataclass(frozen=True)
-class FixOutcome:
-    """The answer of a fix round: for each finding `fixed` with its commit or `disputed` with
-    its evidence; `failed` is one clean line when the round gave no valid answer."""
-
-    answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]]
-    failed: str | None
-    proof: tuple[dict[str, object], ...] = ()  # the test entries that the round changed
-
-
-def hide_of(folder: RunFolder) -> tuple[str, ...]:
-    """The forms of the run folder that a text shows as `.`."""
-    return (str(folder.root), os.path.realpath(folder.root))
 
 
 def first_line(error: BaseException) -> str:

@@ -11,7 +11,6 @@ from fnmatch import fnmatch
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.development.coding import FixOutcome
 from meridian.application.development.ports import (
     DECISION,
     PROOF_COMMAND,
@@ -23,6 +22,7 @@ from meridian.application.development.ports import (
     NewEvent,
     NewFinding,
 )
+from meridian.application.development.report import FixOutcome
 from meridian.application.development.workspace import Workspaces
 
 CONFIG_FILES: tuple[str, ...] = (
@@ -51,6 +51,7 @@ _Side = Literal["base", "head"]
 KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
 #: The reviewer answered the dispute of these: a later check never raises them again either.
 _ANSWERED: frozenset[FindingState] = frozenset({"dispute_accepted", "dispute_rejected"})
+LIVE = KNOWN | _ANSWERED
 
 
 def _is_config(path: str) -> bool:
@@ -68,7 +69,7 @@ def _test_name(text: str) -> str | None:
     return m[2] if (m := _JS_TEST.match(text)) else None
 
 
-def _parse(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
+def parse_diff(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
     """(path, deleted, [(sign, line number, text)]) for each file of the diff."""
     files: list[tuple[str, bool, list[tuple[str, int, str]]]] = []
     old = new = 0
@@ -101,7 +102,7 @@ def _section(text: str, line: int) -> str:
 
 
 def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list[NewFinding]:
-    files = _parse(diff)
+    files = parse_diff(diff)
     added_tests = {
         nm for _, _, ls in files for s, _, t in ls if s == "+" and (nm := _test_name(t)) is not None
     }
@@ -277,7 +278,7 @@ async def sync_findings(
     go there and the caller fixes them. Returns the new ones and the ids of the rows it read."""
     rows = [f for f in await store.findings(run_id) if own(f.source)]
     now = dict(keyed(found))
-    live = keyed([f for f in rows if f.state in KNOWN | _ANSWERED])
+    live = keyed([f for f in rows if f.state in LIVE])
     for k, f in live:
         n = now.get(k)
         if n is None:
