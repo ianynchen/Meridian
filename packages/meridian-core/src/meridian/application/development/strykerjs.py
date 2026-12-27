@@ -162,8 +162,9 @@ def read_report(text: str, package: PurePath) -> list[Bug]:
                 before = source[line - 1 : end["line"]]
                 before[-1] = before[-1][: end["column"] - 1]
                 before[0] = before[0][start["column"] - 1 :]
-                change = _short("\n".join(before)), _short(mutant["replacement"])
-                bugs.append(Bug(str(package / name), line, *change, result))
+                old, new = _short("\n".join(before)), _short(mutant["replacement"])
+                change = f"`{old}` was changed to `{new}`"
+                bugs.append(Bug(str(package / name), line, change, result))
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         raise NotDone("report", "the report of StrykerJS cannot be read") from None
     return bugs

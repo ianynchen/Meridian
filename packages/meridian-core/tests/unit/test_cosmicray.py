@@ -35,7 +35,9 @@ DUMP = (
     r" allowed(amount, paid):\n-    if amount <= paid:\n+    if amount < paid:\n         return"
     r' True\n     return False\n "}]'
 )
-SURVIVED = Bug("src/refund.py", 2, "if amount <= paid:", "if amount < paid:", "not_caught")
+SURVIVED = Bug(
+    "src/refund.py", 2, "`if amount <= paid:` was changed to `if amount < paid:`", "not_caught"
+)
 
 
 @dataclass
@@ -48,6 +50,7 @@ class FakeBench:
     proof_commands: Sequence[str] = (PYTEST,)
     proof_paths: Sequence[str] = ()
     changed_tests: Sequence[str] = ()
+    base: str = ""
     max_bugs: int = 100
     deadline: float = field(default_factory=lambda: asyncio.get_running_loop().time() + 60)
     uvx: list[tuple[int, dict[str, str]] | Exception] = field(default_factory=list)
@@ -413,6 +416,13 @@ def test_the_read_of_a_dump() -> None:
     survived, *caught = read_dump("\n".join(lines) + "\n")
     assert survived == SURVIVED
     assert [b.result for b in caught] == ["caught", "caught"]
+
+
+def test_a_change_of_a_long_line_is_short_and_keeps_its_two_parts() -> None:
+    item, result = json.loads(DUMP)
+    diff = f"--- a\n+++ b\n@@ -1 +1 @@\n-x = 1  {'a' * 400}\n+x = 2  {'a' * 400}\n"
+    [bug] = read_dump(json.dumps([item, result | {"diff": diff}]))
+    assert bug.change == f"`x = 1 {'a' * 294}` was changed to `x = 2 {'a' * 294}`"
 
 
 @pytest.mark.parametrize("text", ["x", "[1]", "[{}, {}]", '[{"mutations": []}, null, 3]', "3"])

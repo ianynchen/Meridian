@@ -74,7 +74,7 @@ class Tool:
 
 
 def bug(path: str, line: int, result: Result = "caught", after: str = "b") -> Bug:
-    return Bug(path, line, "a", after, result)
+    return Bug(path, line, f"`a` was changed to `{after}`", result)
 
 
 def row(
@@ -235,6 +235,7 @@ async def test_the_time_is_the_limit_or_half_of_what_the_gate_has(
     assert first.bench is not None and second.bench is not None
     assert first.bench.deadline == second.bench.deadline == pytest.approx(now + expected, abs=5)
     assert first.bench.max_bugs == 5
+    assert first.bench.base == "b"  # the commit before the change
 
 
 async def test_the_bench_has_the_proof_tests_of_the_clone(plant: Any) -> None:
@@ -255,8 +256,8 @@ async def test_the_bench_has_the_proof_tests_of_the_clone(plant: Any) -> None:
 
 async def test_one_finding_for_each_line_that_no_test_checks(plant: Any) -> None:
     bugs = [
-        Bug("a.py", 3, "a <=\n b", "a < b", "not_caught"), bug("a.py", 3),
-        Bug("a.py", 3, "a <= b", "a == b", "not_caught"), bug("a.py", 4),
+        Bug("a.py", 3, "`a <=\n b` was changed to `a < b`", "not_caught"), bug("a.py", 3),
+        Bug("a.py", 3, "`a <= b` was changed to `a == b`", "not_caught"), bug("a.py", 4),
         bug("a.py", 99, "not_caught"), bug("../x.py", 3, "not_caught"),  # not lines of the change
     ]  # fmt: skip
     planted = await plant(diff({"a.py": {3: "  if a <= b:", 4: "c", 5: "d"}}), Tool(bugs))
@@ -290,7 +291,7 @@ async def test_the_lines_that_no_test_runs_are_one_finding_for_the_file(plant: A
 
 async def test_a_text_of_the_tool_cannot_break_the_store(plant: Any, tmp_path: Path) -> None:
     root = os.path.realpath(tmp_path / "runs" / str(RUN.id))
-    bugs = [Bug("a.py", 1, f"\0{root}/x", "\ud800y", "not_caught")]
+    bugs = [Bug("a.py", 1, f"`\0{root}/x` was changed to `\ud800y`", "not_caught")]
     [f] = (await plant(diff({"a.py": {1: "x"}}), Tool(bugs))).findings
     assert f.scenario.startswith("`./x` was changed to `?y`,")
 

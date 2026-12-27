@@ -94,6 +94,11 @@ class Bench(Protocol):
         ...
 
     @property
+    def base(self) -> str:
+        """The commit before the change."""
+        ...
+
+    @property
     def proof_commands(self) -> Sequence[str]: ...
 
     @property
@@ -142,6 +147,7 @@ class Adapter(Protocol):
 class _Bench:
     repo: Path
     out: Path
+    base: str
     proof_commands: Sequence[str]
     proof_paths: Sequence[str]
     changed_tests: Sequence[str]
@@ -296,7 +302,7 @@ async def planted_bugs(
         began = time()
         with _out(folder) as out:
             bench = _Bench(
-                folder.repo, Path(out), *_proof(tests, folder),
+                folder.repo, Path(out), base, *_proof(tests, folder),
                 [path for path, deleted, _ in files if is_test(path) and not deleted],
                 settings.max_bugs, until, shell,
             )  # fmt: skip
