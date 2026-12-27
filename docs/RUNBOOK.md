@@ -2421,6 +2421,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   - These give false findings, which the agent disputes: a loop with a step (`for (i in 0 until n step 2)`), `read { }` and `write { }` of a
     `ReentrantReadWriteLock`, and, with Kotlin 2.0, the last line of a function with `@JvmOverloads` and a body in `{ }`.
   - A class with its name in backticks gets no planted bugs, and no note.
+  - In a `suspend fun` whose last call is in a scope function (`with`, `let`), an early return that no test runs can give no finding. When the
+    function declares no result type, a result that no test checks can give none too.
   - The step does not know an `inline fun` with a `@JvmName` of its own: the agent disputes "No test runs some changed lines".
 - A bug in a `suspend fun` can make a test wait and never end. Each one waits for the time limit of PIT, so a file with many coroutines
   takes some minutes. Raise `max_minutes`.
