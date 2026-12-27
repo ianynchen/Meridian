@@ -135,7 +135,9 @@ def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> Non
     done = subprocess.run(
         [shell, "-c", script], env=env, capture_output=True, text=True, check=True
     )
-    assert done.stdout == f"-s {cache / 'm2-settings.xml'}"
+    # Maven 3.9 gets a 407 from the proxy when it downloads two files at one time (live check)
+    one = "-Daether.connector.basic.threads=1"
+    assert done.stdout == f"-s {cache / 'm2-settings.xml'} {one}"
     assert done.stderr == ""
     gradle = (cache / "gradle" / "gradle.properties").read_text().splitlines()
     for line in ("https.proxyHost=127.0.0.1", "https.proxyPort=51234", "https.proxyUser=u",

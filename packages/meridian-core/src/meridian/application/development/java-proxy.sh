@@ -29,7 +29,8 @@ if [ -n "${HTTPS_PROXY:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
     printf '</proxies></settings>\n'
   } > "$_m.new"
   mv -f "$_m.new" "$_m"
-  export MAVEN_ARGS="-s $_m"
+  # Maven 3.9 gets a 407 from the proxy when it downloads two files at one time
+  export MAVEN_ARGS="-s $_m -Daether.connector.basic.threads=1"
   # on macOS Java ignores TMPDIR, and the sandbox refuses the folder that it takes: without this no
   # Java program can make a temporary file (JUnit's @TempDir, the Kotlin compiler)
   _t="${GRADLE_USER_HOME%/*}/tmp"
