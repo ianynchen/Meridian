@@ -124,6 +124,10 @@ def bench_of(
         (".eslintrc.js", False),
         ("packages/a/.eslintrc.cjs", False),
         ("tsconfig.json", False),
+        *((f"web/{x}", False) for x in ("next.config.ts", "eslint.config.mjs", "jest.setup.js")),
+        ("src/button.stories.tsx", False),
+        ("src/config.ts", True),
+        ("src/my.config.d/setup.ts", True),  # only the name of the file counts
         ("a.py", False),
     ],
 )
@@ -239,6 +243,7 @@ async def test_the_clone_is_the_top(tmp_path: Path) -> None:
 async def test_the_config(tmp_path: Path) -> None:
     """The lines of one path are joined, also when it comes twice; a path is no pattern."""
     bench = bench_of(tmp_path, VITEST | {"p/package.json": "{}"}, (0, "", report()))
+    bench.deadline = asyncio.get_running_loop().time() + 400
     await StrykerJs().run(
         bench,
         [
@@ -264,6 +269,7 @@ async def test_the_config(tmp_path: Path) -> None:
         "disableTypeChecks": "**/*.{ts,tsx,mts,cts}",
         "coverageAnalysis": "perTest",
         "concurrency": 4,
+        "dryRunTimeoutMinutes": 7,  # rounded up: the limit of the step comes first
         "allowConsoleColors": False,
         "mutator": {"excludedMutations": ["StringLiteral"]},
     }
@@ -330,17 +336,18 @@ def test_a_text_of_another_form_cannot_be_read(text: str) -> None:
 
 
 RED = "ConfigError: There were failed tests in the initial test run.\n    at x\n"
+UNCLEAR = "Error: Something went wrong in the initial test run\n"
+JEST = {
+    "package.json": package("jest"),
+    "node_modules/jest/package.json": installed("30.5.2"),
+}
 
 
 @pytest.mark.parametrize(
     ("answer", "reason", "text"),
     [
         ((1, RED, ""), "baseline", "the tests fail before a bug is planted"),
-        (
-            (1, "Error: Something went wrong in the initial test run\n", ""),
-            "baseline",
-            "the tests fail before a bug is planted",
-        ),
+        ((1, UNCLEAR, ""), "baseline", "the tests fail before a bug is planted"),
         (
             (1, "ConfigError: No tests were executed. Stryker will exit prematurely.", ""),
             "no_tests",
@@ -359,6 +366,36 @@ async def test_no_result_is_not_done(
     with pytest.raises(NotDone) as why:
         await StrykerJs().run(bench_of(tmp_path, VITEST, answer), [Target("a.ts", (1,))])
     assert (why.value.reason, why.value.text) == (reason, text)
+
+
+async def test_jest_runs_again_without_coverage(tmp_path: Path) -> None:
+    """A test file with an environment of its own gives no coverage, and jest's runner then fails
+    although the tests pass."""
+    bench = bench_of(tmp_path, JEST, (1, UNCLEAR, ""), (0, "", report()))
+    tried = await StrykerJs().run(bench, [Target("src/a.ts", (1,))])
+    assert len(tried.bugs) == 4
+    first, second = bench.config(0), bench.config(1)
+    assert (first["coverageAnalysis"], second["coverageAnalysis"]) == ("perTest", "off")
+    assert first["mutate"] == second["mutate"]
+    assert [(until, ports) for _, until, ports in bench.asked] == [(bench.deadline, True)] * 2
+
+
+@pytest.mark.parametrize(
+    ("answers", "reason"),
+    [
+        ([(1, RED, "")], "baseline"),  # the tests are red: no second run
+        ([(1, UNCLEAR, ""), (1, UNCLEAR, "")], "baseline"),
+        ([(1, UNCLEAR, ""), (1, "npm error network", "")], "baseline"),
+        ([(1, UNCLEAR, ""), TimeoutError()], "time"),
+    ],
+)
+async def test_jest_with_no_result_is_not_done(
+    tmp_path: Path, answers: list[tuple[int, str, str] | Exception], reason: str
+) -> None:
+    bench = bench_of(tmp_path, JEST, *answers)
+    with pytest.raises(NotDone) as why:
+        await StrykerJs().run(bench, [Target("a.ts", (1,))])
+    assert (why.value.reason, bench.npx) == (reason, [])
 
 
 TWO = VITEST | {"a/package.json": "{}", "b/package.json": "{}"}

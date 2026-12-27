@@ -180,6 +180,13 @@ def test_a_form_feed_in_a_line_does_not_move_the_line_numbers() -> None:
         ("spec/cap_spec.rb", True),
         ("src/__snapshots__/Foo.test.tsx.snap", True),
         ("tests/helper.py", True),
+        *(
+            (f"src/use.{kind}.{x}", True)
+            for kind in ("test", "spec")
+            for x in ("js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts")
+        ),
+        ("src/use.test.json", False),
+        ("src/contest.mjs", False),
         ("src/contest.py", False),
         ("src/latest/a.py", False),
         ("app/Testing.java", False),

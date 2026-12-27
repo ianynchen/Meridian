@@ -41,7 +41,7 @@ _SILENCES = re.compile(
 _PY_TEST = re.compile(r"^\s*(?:async\s+)?def (test_\w+)")
 _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
 _TEST_FILE = re.compile(
-    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.(js|ts|tsx|jsx)"
+    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.[mc]?[jt]sx?"
     r"|[^/]*Test\.(java|kt)|[^/]*_test\.go|[^/]*_spec\.rb)$"
 )
 _TEST_DIRS = frozenset({"tests", "__tests__", "test", "spec", "__snapshots__"})

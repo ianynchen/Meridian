@@ -264,6 +264,10 @@ async def test_the_javascript_packages_of_a_workspace(step: Step) -> None:
             "packages/old/src/less.test.js": 'const { less } = require("./less");\n\n'
             'test("less", () => {\n  expect(less(1, 2)).toBe(true);\n'
             "  expect(less(3, 2)).toBe(false);\n});\n",
+            # jest's runner gets no coverage from a file with an environment of its own
+            "packages/old/src/own.test.js": "/** @jest-environment jest-environment-node */\n"
+            'const { less } = require("./less");\n\n'
+            'test("own", () => {\n  expect(less(1, 3)).toBe(true);\n});\n',
         }
     )
     await step.npm_install()
