@@ -845,6 +845,24 @@ source in superpowers or pstack.
   owner merges, and PRs are never stacked.
 - Commits on main (100x, new projects). The coding agent works on its own branch.
 
+## Tools that plant bugs, by language
+
+For the gate step of MERIDIAN-240. The owner wants the other languages in Meridian too (2026-12-26). Each one
+is one adapter and one ticket, in this order.
+
+| Language | Tool | Changed lines only | Report | Know before the build | Ticket |
+|---|---|---|---|---|---|
+| Python | Cosmic Ray 8.9.0 | a filter on its session | SQLite, `dump` | one bug at a time in the clone | MERIDIAN-240 |
+| JavaScript, TypeScript | StrykerJS 10.2.0 | `--mutate file:from-to` | JSON | opens a local port | MERIDIAN-240 |
+| Go | Gremlins (0.x) | `--diff <ref>` | JSON, `--output` | the tests must pass first; the Go registry is not in `allowed_domains` | MERIDIAN-266 |
+| Rust | cargo-mutants | `--in-diff FILE` | `mutants.out/outcomes.json` | the Rust registry is not in `allowed_domains` | MERIDIAN-267 |
+| Java | PIT | no: by class; filter the report by line | XML with lines | Maven: from the command line; Gradle: a plugin in the build | MERIDIAN-268 |
+| Kotlin | PIT | as Java | as Java | bugs in code that the compiler makes; the filter is in the paid Arcmutate | MERIDIAN-269 |
+| Scala | Stryker4s | no: by file; filter the report by line | JSON | an sbt plugin | MERIDIAN-270 |
+
+Tools of languages that no repo uses now. From general knowledge, not checked, no ticket: C# Stryker.NET, C and C++
+Mull, PHP Infection, Ruby mutant, Swift Muter.
+
 ## 6. Sources
 
 **superpowers** (local files, version 7.0.2)

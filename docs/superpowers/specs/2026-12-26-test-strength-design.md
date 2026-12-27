@@ -29,8 +29,9 @@ Two known methods find this:
 
 - A mutation score or a target percentage.
 - A mutation tool of our own.
-- Go, Rust and Java now: one ticket each, after this one, in that order. Kotlin and Scala: later, if
-  needed.
+- The other languages now. The owner wants them in Meridian: one ticket each after this one, in the order Go (266), Rust
+  (267), Java (268), Kotlin (269), Scala (270). The tools: `docs/research/coding-and-review.md`, "Tools that plant bugs, by
+  language".
 - A check of code that the work order did not change.
 - Live checks of the whole application, and model checkers.
 
