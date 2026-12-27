@@ -326,6 +326,9 @@ async def test_a_file_that_the_agent_commits_gives_no_permission(
     sh(clone, "add", name)
     sh(clone, "commit", "-q", "-m", "build")
     assert await ws.permissions(run) == NONE
+    # git shows the second commit in place of the first, unless it is told not to
+    sh(clone, "replace", run.base_sha, "HEAD")
+    assert await ws.permissions(run) == NONE
 
 
 async def test_a_cancel_leaves_no_clone(

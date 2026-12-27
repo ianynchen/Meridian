@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- `git replace` in the clone of a run no longer changes what Meridian and the secret scan see in a commit (MERIDIAN-274).
 - The gate sees a silenced or deleted test, and a change to the rules of the checks, in Go, Rust, Java
   and Kotlin repos too (MERIDIAN-273). Before, a new `t.Skip()`, `#[ignore]` or `@Disabled` gave no
   finding. Core 0.26.1.
@@ -63,10 +64,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ### Added
 - A run can build and test a C# repo (MERIDIAN-274): `dotnet build` and `dotnet test` with xunit, NUnit and MSTest.
-  With xunit v3, use `dotnet run --project <test project>`. A repo with a `*.csproj` in its base commit gets two
+  With xunit v3 or Microsoft.Testing.Platform, use `dotnet run --project <test project>`. A repo with a `*.csproj` in its base commit gets two
   permissions in the sandbox: local ports, and the certificate service of macOS, through which a program can send data
   out. Each other repo keeps its permissions. A list of your own in `allowed_domains` needs `api.nuget.org`.
-  A run also no longer reads the password files of Maven, Gradle and NuGet in the home folder.
+  A run also no longer reads the password files of Maven, Gradle and NuGet, and the user secrets of .NET, in the home folder.
   Tradewind v0.23.0. Core 0.30.0.
 - The gate plants bugs in Java files too, with PIT (MERIDIAN-268), for Maven and Gradle and for JUnit 3, 4, 5 and 6
   and TestNG. The build files do not change. The machine of `meridian serve` needs Java 17 or newer for a Java repo. The PIT

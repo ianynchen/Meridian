@@ -52,6 +52,7 @@ HOME_DENY = (
     ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
     ".cargo/credentials.toml", ".cargo/credentials",  # not all of it: rustup has its programs there
     ".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".nuget/NuGet",
+    ".microsoft/usersecrets",
 )  # fmt: skip
 #: The empty file in the run folder while the clone is lent to a command (the old code, or new
 #: files). The agent can write there: the name is one that nobody picks.

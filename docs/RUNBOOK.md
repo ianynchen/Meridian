@@ -2024,7 +2024,7 @@ max_findings_per_file = 7
 - C#: install the .NET SDK that the repo needs. .NET builds with one process
   (`DOTNET_PROCESSOR_COUNT=1`), because MSBuild talks to a second process through a Unix socket, and the sandbox refuses it. So a
   large solution builds slower, and a test with parallel threads runs slower.
-- C# with xunit v3: `dotnet test` with the Microsoft.Testing.Platform opens a Unix socket and crashes in the sandbox. Use
+- C# with xunit v3, or with Microsoft.Testing.Platform as the runner in `global.json`: `dotnet test` opens a Unix socket and crashes in the sandbox. Use
   `dotnet run --project <test project>` in the check command of the repo.
 - C# with a private NuGet feed does not work: a run has no credentials, and it does not read the NuGet settings in your home
   folder. The .NET Framework (Windows only), Unity and MAUI do not work.
@@ -2847,7 +2847,7 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
   `~/.pgpass`, `~/.cargo/credentials.toml`, `~/.m2/settings.xml`, `~/.m2/settings-security.xml`,
-  `~/.gradle/gradle.properties`, `~/.nuget/NuGet`, the bare clones, or the folder of another run.
+  `~/.gradle/gradle.properties`, `~/.nuget/NuGet`, `~/.microsoft/usersecrets`, the bare clones, or the folder of another run.
 - Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo, in a C# repo and for the
   command of StrykerJS (see below). A C# repo also gets the certificate service of macOS (see below).
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of

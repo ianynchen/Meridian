@@ -111,7 +111,9 @@ class _Gate:
                  "--report-format", "json", "--report-path", str(report), "--log-opts",
                  f"{base}..{head}", tmp],
                 cwd=Path(tmp),
-                env=self.env | {"GIT_DIR": str(self.folder.repo / ".git")},
+                env=self.env | {
+                    "GIT_DIR": str(self.folder.repo / ".git"), "GIT_NO_REPLACE_OBJECTS": "1",
+                },
                 deadline=self.deadline,
             )  # fmt: skip
             try:

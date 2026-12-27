@@ -722,7 +722,7 @@ async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
     assert workspace.env == Workspaces(tmp_path / "work").folder(run.id).env
     home = (".ssh", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
             ".cargo/credentials.toml", ".m2/settings.xml", ".m2/settings-security.xml",
-            ".gradle/gradle.properties", ".nuget/NuGet")  # fmt: skip
+            ".gradle/gradle.properties", ".nuget/NuGet", ".microsoft/usersecrets")  # fmt: skip
     assert {Path.home() / n for n in home} <= set(workspace.deny_read)
     assert tmp_path / "work" / "repos" in workspace.deny_read
     assert len(workspace.deny_read) == len(set(workspace.deny_read))

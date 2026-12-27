@@ -287,6 +287,23 @@ async def test_a_secret_in_a_branch_commit_is_a_finding_without_the_secret(
     assert token not in repr(result) and token[4:] not in repr(result)
 
 
+async def test_a_replaced_commit_in_the_clone_hides_no_secret(
+    ws: Workspaces, origin: Path, bin_dir: Path
+) -> None:
+    real(bin_dir, "gitleaks")
+    run = await start(ws, origin)
+    clone = ws.folder(run.id).repo
+    token = "ghp_" + "".join(
+        secrets.choice(string.ascii_letters + string.digits) for _ in range(36)
+    )
+    commit(clone, {"t.txt": f"token = {token}\n"})
+    sha = sh(clone, "rev-parse", "HEAD")
+    empty = sh(clone, "commit-tree", f"{run.base_sha}^{{tree}}", "-p", str(run.base_sha), "-m", "x")
+    sh(clone, "replace", sha, empty)
+    [finding] = (await gate(ws, run)).findings
+    assert finding.scenario == f"gitleaks github-pat in t.txt:1 (commit {sha[:7]})"
+
+
 async def test_a_gitleaks_config_or_ignore_file_in_the_clone_hides_no_secret(
     ws: Workspaces, origin: Path, bin_dir: Path
 ) -> None:

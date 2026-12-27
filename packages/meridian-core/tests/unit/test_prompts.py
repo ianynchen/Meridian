@@ -741,10 +741,13 @@ def test_the_code_prompts_prove_a_rule_scenario_with_generated_inputs() -> None:
 
 
 @pytest.mark.parametrize("name", ["code-system.md", "check-propose-system.md"])
-def test_the_prompts_of_the_sandbox_name_nuget_and_the_command_for_xunit_v3(name: str) -> None:
+def test_the_prompts_of_the_sandbox_name_nuget_and_the_command_for_the_testing_platform(
+    name: str,
+) -> None:
     text = " ".join(prompts._text(name).split())
     assert "(PyPI, npm, Maven, Gradle, Go, crates.io, NuGet)" in text
-    # `dotnet test` of xunit v3 opens a Unix socket, which the sandbox refuses (live check)
+    # `dotnet test` with that platform opens a Unix socket, which the sandbox refuses (live check)
+    assert "xunit v3 or Microsoft.Testing.Platform" in text
     assert "`dotnet run --project <test project>`" in text
 
 
