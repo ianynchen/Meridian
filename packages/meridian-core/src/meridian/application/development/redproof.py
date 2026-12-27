@@ -7,7 +7,7 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from meridian.application.development.findings import is_test
+from meridian.application.development.languages import is_test
 from meridian.application.development.ports import PROOF_COMMAND, RED_PROOF, DevRunRow, NewFinding
 from meridian.application.development.report import clean, in_clone
 from meridian.application.development.workspace import Workspaces, hide_of

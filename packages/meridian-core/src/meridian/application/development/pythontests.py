@@ -10,7 +10,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from meridian.application.development.findings import is_test
+from meridian.application.development.languages import is_test
 from meridian.application.development.plantedbugs import Bench, NotDone
 from meridian.application.development.pyteststart import pytest_start
 

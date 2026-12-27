@@ -12,8 +12,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
 from pathlib import PurePath, PurePosixPath
 
-from meridian.application.development.findings import is_config
 from meridian.application.development.jspackages import package_of, runner_of
+from meridian.application.development.languages import is_config
 from meridian.application.development.plantedbugs import (
     Bench,
     NotDone,
