@@ -14,7 +14,7 @@ import pytest
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.sandbox import exe, shell
 from meridian.application.development.settings import DEFAULT_DOMAINS
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Permissions, Workspaces
 
 OWN_GATE = True
 pytestmark = pytest.mark.skipif(
@@ -92,6 +92,51 @@ NODE = {
 }
 
 
+def csharp(packages: dict[str, str], test: str, head: str = "") -> dict[str, str]:
+    """A solution of two projects: with one process MSBuild builds both and does not hang."""
+    project = (
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+    )
+    references = "".join(
+        f'<PackageReference Include="{name}" Version="{version}" />'
+        for name, version in packages.items()
+    )
+    return {
+        "Shop.slnx": '<Solution><Project Path="Shop/Shop.csproj" />'
+        '<Project Path="Shop.Tests/Shop.Tests.csproj" /></Solution>\n',
+        "Shop/Shop.csproj": f"{project}</PropertyGroup></Project>\n",
+        "Shop/Price.cs": "public static class Price {\n"
+        "  public static int Off(int total) => total > 100 ? total - 10 : total;\n}\n",
+        "Shop.Tests/Shop.Tests.csproj": f"{project}{head}</PropertyGroup><ItemGroup>{references}"
+        '<ProjectReference Include="../Shop/Shop.csproj" /></ItemGroup></Project>\n',
+        "Shop.Tests/PriceTests.cs": test,
+    }
+
+
+TEST_SDK = {"Microsoft.NET.Test.Sdk": "18.13.0"}
+XUNIT_TEST = (
+    "using Xunit;\npublic class PriceTests {\n"
+    "  [Fact] public void Off() { Assert.Equal(191, Price.Off(201)); }\n}\n"
+)
+XUNIT = csharp({**TEST_SDK, "xunit": "2.9.3", "xunit.runner.visualstudio": "4.0.2"}, XUNIT_TEST)
+XUNIT_V3 = csharp({"xunit.v3": "4.0.4"}, XUNIT_TEST, "<OutputType>Exe</OutputType>")
+NUNIT = csharp(
+    {**TEST_SDK, "NUnit": "5.0.0", "NUnit3TestAdapter": "6.4.0"},
+    "using NUnit.Framework;\npublic class PriceTests {\n"
+    "  [Test] public void Off() { Assert.That(Price.Off(201), Is.EqualTo(191)); }\n}\n",
+)
+MSTEST = csharp(
+    {**TEST_SDK, "MSTest.TestFramework": "4.5.3", "MSTest.TestAdapter": "4.5.3"},
+    "using Microsoft.VisualStudio.TestTools.UnitTesting;\n[TestClass] public class PriceTests {\n"
+    "  [TestMethod] public void Off() { Assert.AreEqual(191, Price.Off(201)); }\n}\n",
+)
+#: What `Workspaces.permissions` gives a repo of the tool.
+PERMISSIONS = {
+    "gradle": Permissions(local_ports=True),
+    "dotnet": Permissions(local_ports=True, certificates=True),
+}
+
+
 def make_run() -> DevRunRow:
     return DevRunRow(
         id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(),
@@ -115,9 +160,14 @@ def make_run() -> DevRunRow:
         ("mvn", JAVA, "mvn -q -B test"),
         ("gradle", KOTLIN, "gradle --no-daemon -q test"),
         ("mvn", KOTLIN_MAVEN, "mvn -q -B test"),
+        ("dotnet", XUNIT, "dotnet test"),
+        ("dotnet", NUNIT, "dotnet test"),
+        ("dotnet", MSTEST, "dotnet test"),
+        ("dotnet", XUNIT_V3, "dotnet run --project Shop.Tests"),
     ],
-    ids=["go", "rust", "python", "npm", "pnpm", "java", "kotlin-gradle", "kotlin-maven"],
-)
+    ids=["go", "rust", "python", "npm", "pnpm", "java", "kotlin-gradle", "kotlin-maven",
+         "csharp-xunit", "csharp-nunit", "csharp-mstest", "csharp-xunit-v3"],
+)  # fmt: skip
 async def test_a_repo_with_a_dependency_builds_and_tests(
     tmp_path: Path, tool: str, files: dict[str, str], command: str
 ) -> None:
@@ -133,7 +183,7 @@ async def test_a_repo_with_a_dependency_builds_and_tests(
     own = tmp_path / "own"
     own.mkdir()
     settings = workspaces.srt_settings(
-        run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=tool == "gradle"
+        run, own, allowed_domains=DEFAULT_DOMAINS, permissions=PERMISSIONS.get(tool, Permissions())
     )
 
     code, out = await shell(

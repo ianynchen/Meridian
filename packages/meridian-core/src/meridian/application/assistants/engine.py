@@ -58,6 +58,8 @@ class Workspace:
     base_branch: str
     #: A command may listen on a local port, and so also reach every local port of the machine.
     local_binding: bool = False
+    #: A command may use the certificate service of macOS. A program can send data out through it.
+    certificate_service: bool = False
 
 
 #: The value of an `open` scope that can search and can read no page.

@@ -45,7 +45,8 @@ async def _git(path: Path, *args: str, timeout: float | None = None) -> str:
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},  # a fetch never waits for a password
+        # a fetch never waits for a password; `git replace` in a run's clone changes no file
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"},
     )
     try:
         out, err = await asyncio.wait_for(process.communicate(), timeout)

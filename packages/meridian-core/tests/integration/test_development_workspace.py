@@ -17,9 +17,13 @@ import pytest
 
 from meridian.application.development import workspace
 from meridian.application.development.ports import DevRunRow
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import HOME_DENY, Permissions, Workspaces
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError
+
+NONE = Permissions()
+GRADLE = Permissions(local_ports=True)
+CSHARP = Permissions(local_ports=True, certificates=True)
 
 
 def sh(cwd: Path, *args: str) -> str:
@@ -85,7 +89,9 @@ async def test_prepare_makes_the_branch_base_and_identity(ws: Workspaces, origin
     assert (folder.repo / "a.txt").exists()
     assert not (folder.repo / ".git" / "objects" / "info" / "alternates").exists()
     assert folder.env["GIT_TERMINAL_PROMPT"] == "0"
-    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE", "GOFLAGS", "SSL_CERT_FILE"}
+    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE", "GOFLAGS", "SSL_CERT_FILE",
+           "DOTNET_PROCESSOR_COUNT", "UseSharedCompilation", "DOTNET_CLI_USE_MSBUILD_SERVER",
+           "DOTNET_CLI_TELEMETRY_OPTOUT", "DOTNET_NOLOGO"}  # fmt: skip
     assert all(str(folder.root) in v for k, v in folder.env.items() if k not in own)
     assert (ws._work_dir / "repos" / f"app-{str(repo.id)[:8]}.git").is_dir()
 
@@ -105,6 +111,18 @@ def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspac
     assert folder.env["CARGO_HOME"] == str(cache / "cargo")
     # Go makes its module folders read-only: `remove` could not delete the run folder
     assert folder.env["GOFLAGS"] == "-modcacherw"
+    assert folder.env["DOTNET_CLI_HOME"] == str(cache / "dotnet")
+    assert folder.env["NUGET_PACKAGES"] == str(cache / "nuget")
+
+
+def test_a_dotnet_build_is_one_process_with_no_server(ws: Workspaces) -> None:
+    # MSBuild talks to a second process over a Unix socket: the sandbox refuses it, and the build
+    # hangs (live check)
+    env = ws.folder(uuid4()).env
+    assert env["DOTNET_PROCESSOR_COUNT"] == "1"
+    assert env["UseSharedCompilation"] == "false"
+    assert env["DOTNET_CLI_USE_MSBUILD_SERVER"] == "0"
+    assert (env["DOTNET_CLI_TELEMETRY_OPTOUT"], env["DOTNET_NOLOGO"]) == ("1", "1")
 
 
 def test_a_run_gets_the_certificate_file_that_go_and_uv_need(
@@ -273,15 +291,18 @@ async def test_a_failed_fetch_leaves_no_clone_and_no_path(
 
 
 @pytest.mark.parametrize(
-    ("name", "gradle"),
-    [("gradlew", True), ("build.gradle.kts", True), ("settings.gradle", True),
-     ("pom.xml", False), ("sub/build.gradle", False)],
+    ("name", "expected"),
+    [("gradlew", GRADLE), ("build.gradle.kts", GRADLE), ("settings.gradle", GRADLE),
+     ("pom.xml", NONE), ("sub/build.gradle", NONE),
+     ("Shop.csproj", CSHARP), ("src/My Shop/Shop.csproj", CSHARP),
+     ("Shop.sln", NONE), ("src/Price.cs", NONE), ("Shop.csproj.md", NONE),
+     ("Shop.csproj/a.txt", NONE)],
 )  # fmt: skip
-async def test_a_gradle_repo_is_one_with_gradle_at_its_root(
-    ws: Workspaces, origin: Path, name: str, gradle: bool
+async def test_only_a_gradle_or_a_csharp_repo_gets_permissions(
+    ws: Workspaces, origin: Path, name: str, expected: Permissions
 ) -> None:
-    # owner ruling (MERIDIAN-168): only a Gradle repo gets local binding, which also opens every
-    # local port of the machine to the agent
+    # owner rulings: local ports (MERIDIAN-168) open every local port of the machine to the agent,
+    # and through the certificate service (MERIDIAN-274) a program can send data out
     (origin / name).parent.mkdir(parents=True, exist_ok=True)
     (origin / name).write_text("x\n")
     sh(origin, "add", ".")
@@ -289,21 +310,25 @@ async def test_a_gradle_repo_is_one_with_gradle_at_its_root(
     repo = make_repo(origin)
     run = make_run(repo)
     run = replace(run, base_sha=await ws.prepare(run, repo))
-    assert await ws.uses_gradle(run) is gradle
+    assert await ws.permissions(run) == expected
 
 
-async def test_a_gradle_file_that_the_agent_commits_gives_no_local_binding(
-    ws: Workspaces, origin: Path
+@pytest.mark.parametrize("name", ["gradlew", "Shop.csproj"])
+async def test_a_file_that_the_agent_commits_gives_no_permission(
+    ws: Workspaces, origin: Path, name: str
 ) -> None:
     # the repo's own content decides, never a commit of the agent (a later session would get it)
     repo = make_repo(origin)
     run = make_run(repo)
     run = replace(run, base_sha=await ws.prepare(run, repo))
     clone = ws.folder(run.id).repo
-    (clone / "gradlew").write_text("x\n")
-    sh(clone, "add", "gradlew")
-    sh(clone, "commit", "-q", "-m", "gradle")
-    assert await ws.uses_gradle(run) is False
+    (clone / name).write_text("x\n")
+    sh(clone, "add", name)
+    sh(clone, "commit", "-q", "-m", "build")
+    assert await ws.permissions(run) == NONE
+    # git shows the second commit in place of the first, unless it is told not to
+    sh(clone, "replace", run.base_sha, "HEAD")
+    assert await ws.permissions(run) == NONE
 
 
 async def test_a_cancel_leaves_no_clone(
@@ -1586,10 +1611,28 @@ async def test_srt_settings_deny_writing_git_only_when_asked(
     for flag, deny in ((False, []), (True, [str(clone / ".git")])):
         into = tmp_path / f"srt-{flag}"
         into.mkdir()
-        path = ws.srt_settings(
-            run, into, allowed_domains=[], local_binding=False, git_read_only=flag
-        )
+        path = ws.srt_settings(run, into, allowed_domains=[], permissions=NONE, git_read_only=flag)
         assert json.loads(path.read_text())["filesystem"]["denyWrite"] == deny
+
+
+@pytest.mark.parametrize("permissions", [NONE, GRADLE, CSHARP])
+async def test_only_csharp_adds_the_certificate_service_to_the_srt_settings(
+    ws: Workspaces, origin: Path, tmp_path: Path, permissions: Permissions
+) -> None:
+    # the whole file: each other repo has exactly the settings from before MERIDIAN-274
+    run, _, clone = await scratch_run(ws, origin)
+    path = ws.srt_settings(run, tmp_path, allowed_domains=["pypi.org"], permissions=permissions)
+    network: dict[str, object] = {"allowedDomains": ["pypi.org"], "deniedDomains": []}
+    deny = [ws._work_dir / "repos", *(Path.home() / n for n in HOME_DENY)]
+    assert json.loads(path.read_text()) == {
+        "filesystem": {
+            "denyRead": [str(p) for p in deny],
+            "allowWrite": [str(clone.parent)],
+            "denyWrite": [],
+        },
+        "network": network | ({} if permissions == NONE else {"allowLocalBinding": True}),
+        **({"enableWeakerNetworkIsolation": True} if permissions == CSHARP else {}),
+    }
 
 
 def slow_git(ws: Workspaces, monkeypatch: pytest.MonkeyPatch) -> None:
