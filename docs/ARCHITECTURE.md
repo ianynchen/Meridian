@@ -863,7 +863,8 @@ The parts of a run. Each part has one input and one output:
    are in the PR.
    One exception to "no reviewer answers a finding that code raised" (a finding of source `decision`
    also goes to `Reviewer.answer`, prompt `dispute-decision.md`): `record_answers` gives a
-   dispute of `gate:red-proof` to `Reviewer.answer` (prompt `dispute-red-proof.md`, with the brief
+   dispute of a source in `JUDGED_BY_CHANGE` (`gate:red-proof`, `gate:planted-bug`) to
+   `Reviewer.answer` (prompts `dispute-red-proof.md` and `dispute-planted-bug.md`, with the brief
    and the package of the run's own change). Accepted is `dispute_accepted`, rejected is
    `dispute_rejected`; `sync_findings` raises neither again, and closes a rejected one that the
    check no longer gives. A known `gate:*` finding takes the check's new text and detail; an answered

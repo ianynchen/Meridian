@@ -36,8 +36,8 @@ from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
     CAP,
     DECISION,
+    JUDGED_BY_CHANGE,
     PLANTED_BUG,
-    RED_PROOF,
     DevelopmentDocuments,
     DevelopmentStore,
     DevRunRow,
@@ -227,7 +227,7 @@ class PrFixLoop:
                 self._job, self._repo, run, head, brief=brief.text, instructions=instructions
             )
             package = ""
-            if f.source == RED_PROOF:
+            if f.source in JUDGED_BY_CHANGE:
                 fork = await self._ws.fork(run, self._repo)  # after the round's base merge
                 package = await self._ws.package(run, fork, head, limit=self._prompt_chars)
             accepted, reason = await reviewer.answer(f, text, package)

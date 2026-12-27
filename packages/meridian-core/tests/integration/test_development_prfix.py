@@ -895,7 +895,10 @@ async def test_the_dispute_reviewer_gets_no_decisions_part(world: World) -> None
     assert "Decisions in force" not in ask.prompt
 
 
-async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(world: World) -> None:
+@pytest.mark.parametrize("source", [RED_PROOF, PLANTED_BUG])
+async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(
+    world: World, source: str
+) -> None:
     commit(world.remote, "docs/base_only.md", "the base moves")
     world.base_moves()
 
@@ -903,16 +906,16 @@ async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(world
         (t.cwd / "tests/test_it.py").write_text("# both\n")
         git(t.cwd, "add", "tests/test_it.py")
         git(t.cwd, "commit", "-q", "--no-edit")
-        sha, [red] = git(t.cwd, "rev-parse", "HEAD"), await world.findings("gate:red-proof")
+        sha, [own] = git(t.cwd, "rev-parse", "HEAD"), await world.findings(source)
         return EngineTurn(True, {"tests": [], "proof": [], "answers": [
             {"id": i, "action": "disputed", "commit": "", "evidence": "a refactor"}
-            if i == str(red.id) else {"id": i, "action": "fixed", "commit": sha, "evidence": ""}
+            if i == str(own.id) else {"id": i, "action": "fixed", "commit": sha, "evidence": ""}
             for i in dict.fromkeys(IDS.findall(t.prompt))
         ]}, None, {"input_tokens": 10})  # fmt: skip
 
     world.engine.scripts[W1] = resolves
     conflict = NewFinding("conflict", "important", "It conflicts in: tests/test_it.py")
-    await world.drive(await world.due(conflict, *proof_finding(await world.run(), RED_PROOF)))
+    await world.drive(await world.due(conflict, *proof_finding(await world.run(), source)))
     [ask] = [a for a in world.engine.asks if a.kind == "answer"]
     assert "+# both" in ask.prompt and "base_only.md" not in ask.prompt
 
@@ -968,6 +971,45 @@ async def test_a_command_corrected_after_the_pr_is_stored_with_no_push(world: Wo
     assert listed(after) == {("tests/test_it.py", PROVES)}
     states = {(f.state, f.closed_sha) for f in await world.findings("gate:proof-command")}
     assert states == {("fixed", run.head_sha)}
+
+
+@pytest.mark.parametrize("decision", ["accept", "keep"])
+async def test_a_dispute_of_a_planted_bug_after_the_pr_starts_no_round(
+    world: World, decision: str
+) -> None:
+    async def writes(t: Turn) -> EngineTurn:
+        return all_fixed(t, commit(t.cwd, "src/it.py", "write the code"))
+
+    async def answers(ask: Ask) -> dict[str, object] | None:
+        return {"decision": decision, "reason": "R"} if ask.kind == "answer" else None
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    repo = replace(world.repo, has_ci=False)
+    world.job = replace(world.job, adapters=(PlantedBugs("not_caught"),))
+    world.engine.scripts[W1], world.engine.reviews[W1] = writes, answers
+    await world.drive(await world.due(RED), repo)
+    [ci] = await world.findings("ci")
+    await world.store.set_finding(ci.id, "fixed")
+    world.engine.scripts[W1] = disputes
+    after = await world.drive(await world.due(), repo)
+
+    [f] = await world.findings(PLANTED_BUG)  # the gate of the round has the same bug
+    state = "dispute_accepted" if decision == "accept" else "dispute_rejected"
+    assert (after.state, f.state, f.answer) == ("pr_open", state, "R")
+    [gate] = await world.events("gate")
+    assert gate["findings"] == 0
+    [ask] = [a for a in world.engine.asks if a.kind == "answer"]
+    assert "+++ b/src/it.py" in ask.prompt
+    said = decide(
+        ci=None, gate_passed=True, findings=[f], proof=[], tests=[], present=[], mergeable=True,
+        mergeable_state="clean", reviewed=True, review_failed=None,
+    )  # fmt: skip
+    assert said.value == ("passes" if decision == "accept" else "has_issues")
+    judged = {"verdict": said.value, "verdict_sha": after.head_sha}
+    assert await world.store.change_run(after.id, "pr_open", "pr_open", None, **judged)
+    assert not await world.store.fix_due(after.id)
 
 
 async def left_untried(world: World) -> DevRunRow:

@@ -43,8 +43,8 @@ from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
     CAP,
     DECISION,
+    JUDGED_BY_CHANGE,
     PLANTED_BUG,
-    RED_PROOF,
     CodeHost,
     DevelopmentDocuments,
     DevelopmentStore,
@@ -360,12 +360,12 @@ class ReviewLoop:
         self, outcome: FixOutcome, todo: Sequence[FindingRow], head: str
     ) -> set[UUID]:
         """The events of the fix answers, and the reviewer's one answer to each dispute of its
-        own finding, of a red proof finding or of a decision finding; a dispute of another
+        own finding, of one in `JUDGED_BY_CHANGE` or of a decision finding; a dispute of another
         finding of code goes to the owner. Returns the fixed ids."""
 
         async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
             package = ""
-            if f.source == RED_PROOF:
+            if f.source in JUDGED_BY_CHANGE:
                 package = await self._change(head)
             accepted, reason = await (await self._reviewer()).answer(f, text, package)
             return accepted, reason, self._reviewer_actor

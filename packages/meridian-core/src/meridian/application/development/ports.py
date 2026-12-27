@@ -37,6 +37,8 @@ RED_PROOF = "gate:red-proof"
 PROOF_COMMAND = "gate:proof-command"
 #: The source of a planted bug that no test caught.
 PLANTED_BUG = "gate:planted-bug"
+#: The findings of code whose dispute the reviewer answers from the run's own change.
+JUDGED_BY_CHANGE = frozenset({RED_PROOF, PLANTED_BUG})
 #: The source of a finding of the decision check.
 DECISION = "decision"
 #: The states in which a run holds a slot of the parallel limit.

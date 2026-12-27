@@ -320,11 +320,12 @@ async def test_a_rejected_dispute_is_fixed_when_the_check_no_longer_gives_it(
     assert (row.state, row.closed_sha) == after
 
 
-async def test_the_reviewer_answers_only_the_dispute_of_a_red_proof(
+async def test_the_reviewer_answers_only_the_disputes_that_the_change_decides(
     meridian_store: MeridianStore, run_id: UUID
 ) -> None:
     found = [
         proof(RED_PROOF, "a"), proof(PROOF_COMMAND, "a"), NewFinding("gate:check", "important", "S"),
+        replace(PLANTED, detail={"not_tried": "the time limit"}),
     ]  # fmt: skip
     todo = await meridian_store.add_findings(run_id, found, round=1, sha="h1", actor="meridian")
 
@@ -338,7 +339,7 @@ async def test_the_reviewer_answers_only_the_dispute_of_a_red_proof(
     )  # fmt: skip
     assert {f.source: (f.state, f.answer) for f in await rows(meridian_store, run_id)} == {
         RED_PROOF: ("dispute_accepted", "R1 moves it"), PROOF_COMMAND: ("disputed", None),
-        "gate:check": ("disputed", None),
+        "gate:check": ("disputed", None), PLANTED_BUG: ("dispute_accepted", "R1 moves it"),
     }  # fmt: skip
 
 

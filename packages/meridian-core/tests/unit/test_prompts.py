@@ -707,6 +707,24 @@ def test_the_red_proof_prompts_know_a_command_that_ran_no_test() -> None:
     assert "The test passed there" not in reviewer
 
 
+def test_the_planted_bug_prompts_agree_on_when_a_dispute_is_right() -> None:
+    from meridian.application.assistants.prompts import code_system, dispute_planted_bug_prompt
+
+    coder = " ".join(code_system().split("- `gate:planted-bug`:")[1].split("- `gate:<")[0].split())
+    assert "Write a test that fails with that change" in coder
+    assert "Do not change the code to make the finding go away" in coder
+    assert "makes no difference that matters" in coder and "name the test" in coder
+    assert "does not test this kind of code" in coder
+    reviewer = " ".join(dispute_planted_bug_prompt("s", "b", "i", "p", "{}", "d").split())
+    for case in ("no difference", "a test catches it", "not worth a test"):
+        assert f", {case}.**" in reviewer
+    assert "Give `accept` only when each change" in reviewer
+    # the finding of a file names lines, not changes
+    assert '"No test runs some changed lines of this file"' in reviewer
+    assert "each line that it names" in reviewer
+    assert '"It is hard to test" is no reason' in reviewer
+
+
 def test_the_pr_review_prompts_fill_each_variable() -> None:
     from meridian.application.assistants.prompts import (
         pr_lens,

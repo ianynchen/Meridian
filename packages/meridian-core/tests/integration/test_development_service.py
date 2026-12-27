@@ -2619,19 +2619,51 @@ async def test_a_planted_bug_that_was_not_tried_again_waits_for_the_owner(
     assert counted(f)
 
 
+async def disputes_the_bug(t: Turn) -> EngineTurn:
+    return fix_answer(t, "disputed") if t.session.schema is FIX_SCHEMA else await writes_code(t)
+
+
+@pytest.mark.parametrize("result", ["not_caught", "no_test"])  # the finding of a line, of a file
+@pytest.mark.parametrize(
+    ("decision", "state"), [("accept", "dispute_accepted"), ("keep", "dispute_rejected")]
+)
+async def test_the_reviewers_answer_to_the_dispute_of_a_planted_bug_ends_the_loop(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, tools: Tools, decision: str, state: str, result: Result,
+) -> None:  # fmt: skip
+    async def once(ask: Ask) -> dict[str, object] | None:
+        if ask.kind != "answer":
+            return None
+        assert engine.of_kind(W1).count("answer") == 1  # a second ask would loop without end
+        return {"decision": decision, "reason": "only a log line"}
+
+    engine.scripts[W1], engine.reviews[W1] = disputes_the_bug, once
+    tool = PlantedBugs(result)
+    await run_wave(make, ready, adapters=(tool,))
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.error, run.rounds_pre, tool.gates) == ("pr_open", None, 0, 2)
+    [f] = await meridian_store.findings(run.id)  # the second gate has the same bug
+    assert (f.source, f.state, f.dispute, f.answer) == (
+        "gate:planted-bug", state, "src/a.py:1 holds it", "only a log line",
+    )  # fmt: skip
+    events = await meridian_store.dev_events(run.id)
+    assert [e.detail["findings"] for e in events if e.kind == "gate"] == [1, 0]
+    [ask] = [a for a in engine.asks if a.wo == W1 and a.kind == "answer"]
+    brief = (ask.clone.parent / "brief.md").read_text()
+    assert ask.prompt.startswith("# A dispute of a planted bug")
+    assert "+x = 1" in ask.prompt and brief in ask.prompt
+    assert [r["scenario"] for r in found_in(ask.prompt)] == [f.scenario]
+    assert "src/a.py:1 holds it" in ask.prompt
+    assert counted(f) is (decision == "keep")
+    assert (f.scenario.split("\n")[0] in host.body(W1)) is (decision == "keep")
+
+
 @pytest.mark.parametrize("last", [NotDone("time", "the time limit"), "caught"])
 async def test_a_rejected_planted_bug_stays_rejected_until_it_was_tried(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
     tools: Tools, last: Result | NotDone,
 ) -> None:  # fmt: skip
-    async def script(t: Turn) -> EngineTurn:
-        if t.session.schema is not FIX_SCHEMA:
-            return await writes_code(t)
-        [f] = await meridian_store.findings((await run_of(meridian_store, ready.tdd, W1)).id)
-        await meridian_store.set_finding(f.id, "dispute_rejected", dispute="d", answer="no")
-        return all_fixed(t, commit(t.cwd, message="another test"))
-
-    engine.scripts[W1] = script
+    engine.scripts[W1] = disputes_the_bug
     await run_wave(make, ready, adapters=(PlantedBugs("not_caught", last),))
     run = await run_of(meridian_store, ready.tdd, W1)
     [f] = await meridian_store.findings(run.id)
