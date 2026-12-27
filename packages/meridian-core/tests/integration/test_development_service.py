@@ -2578,7 +2578,9 @@ class PlantedBugs:
         self.gates += 1
         if isinstance(now, NotDone):
             raise now
-        return Tried(tuple(Bug(t.path, n, "a", "b", now) for t in targets for n in t.lines))
+        return Tried(
+            tuple(Bug(t.path, n, "`a` was changed to `b`", now) for t in targets for n in t.lines)
+        )
 
 
 class FewerBugs(PlantedBugs):
@@ -2588,7 +2590,8 @@ class FewerBugs(PlantedBugs):
         self.gates += 1
         changes = ("b", "c") if self.gates == 1 else ("b",)
         return Tried(tuple(
-            Bug(t.path, n, "a", x, "not_caught") for t in targets for n in t.lines for x in changes
+            Bug(t.path, n, f"`a` was changed to `{x}`", "not_caught")
+            for t in targets for n in t.lines for x in changes
         ))  # fmt: skip
 
 

@@ -37,6 +37,7 @@ for session in sys.argv[1:]:
         if end.code:
             raise
 """
+_TEXT = 300
 _RESULTS: dict[str, Result] = {"killed": "caught", "survived": "not_caught"}
 #: The tool starts each test command in a session of its own, so a stop of the tool at the time
 #: limit does not reach it, and a bug that never ends would run for ever. This ends the command's
@@ -153,16 +154,17 @@ def read_dump(text: str) -> list[Bug]:
                 continue
             [bug] = item["mutations"]
             path, at = str(bug["module_path"]), int(bug["start_pos"][0])
-            bugs.append(Bug(path, at, *_change(result["diff"]), outcome))
+            bugs.append(Bug(path, at, _change(result["diff"]), outcome))
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):
         raise _unreadable() from None
     return bugs
 
 
-def _change(diff: str) -> tuple[str, str]:
-    """The text before and after, from the changed lines of a unified diff."""
+def _change(diff: str) -> str:
+    """From the changed lines of a unified diff."""
     lines = diff[diff.index("\n@@") + 1 :].split("\n")
     before, after = (
-        " ".join(x[1:].strip() for x in lines if x.startswith(sign)) for sign in ("-", "+")
+        " ".join(w for x in lines if x.startswith(sign) for w in x[1:].split())[:_TEXT]
+        for sign in ("-", "+")
     )
-    return before, after
+    return f"`{before}` was changed to `{after}`"

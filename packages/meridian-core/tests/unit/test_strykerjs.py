@@ -60,6 +60,7 @@ class FakeBench:
     proof_commands: Sequence[str] = ()
     proof_paths: Sequence[str] = ()
     changed_tests: Sequence[str] = ()
+    base: str = ""
     max_bugs: int = 1  # not for StrykerJS
     deadline: float = 1e9
     asked: list[tuple[str, float, bool]] = field(default_factory=list)
@@ -283,11 +284,14 @@ async def test_the_config(tmp_path: Path) -> None:
 def test_the_bugs_of_a_report() -> None:
     assert read_report(report("src/[id]/a.ts"), Path("p")) == [
         Bug(
-            "p/src/[id]/a.ts", 2, '{ console.log(n + 1); return { text: "n", }; }', "{}", "no_test"
+            "p/src/[id]/a.ts",
+            2,
+            '`{ console.log(n + 1); return { text: "n", }; }` was changed to `{}`',
+            "no_test",
         ),  # and no bug on the line of the log call
-        Bug("p/src/[id]/a.ts", 4, '{ text: "n", }', "{}", "no_test"),
-        Bug("p/src/[id]/a.ts", 1, "amount <= paid", "true", "caught"),
-        Bug("p/src/[id]/a.ts", 1, "amount <= paid", "amount < paid", "not_caught"),
+        Bug("p/src/[id]/a.ts", 4, '`{ text: "n", }` was changed to `{}`', "no_test"),
+        Bug("p/src/[id]/a.ts", 1, "`amount <= paid` was changed to `true`", "caught"),
+        Bug("p/src/[id]/a.ts", 1, "`amount <= paid` was changed to `amount < paid`", "not_caught"),
     ]
 
 
@@ -312,9 +316,10 @@ def test_the_result_of_each_status(status: str, result: str | None) -> None:
 def test_a_change_is_one_short_line() -> None:
     text = report(mutants=[mutant("Survived", "a\n  " + "b" * 200, (1, 1), (7, 2))])
     [bug] = read_report(text, Path())
-    assert bug.after == "a " + "b" * 118
-    assert len(bug.before) == 120
-    assert "\n" not in bug.before
+    before, after = bug.change.split(" was changed to ")
+    assert after == "`a " + "b" * 118 + "`"
+    assert len(before) == 122
+    assert "\n" not in before
 
 
 @pytest.mark.parametrize(

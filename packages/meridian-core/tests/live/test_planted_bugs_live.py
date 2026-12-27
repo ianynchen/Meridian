@@ -57,11 +57,14 @@ class Step:
         self.tmp = tmp_path
         self.workspaces = Workspaces(tmp_path / "work")
 
-    async def start(self, files: dict[str, str]) -> None:
+    async def start(
+        self, files: dict[str, str], base: dict[str, str] | None = None,
+        links: dict[str, str] | None = None,
+    ) -> None:  # fmt: skip
         origin = self.tmp / "origin"
         origin.mkdir()
         git(origin, "init", "-q", "-b", "main")
-        commit(origin, {"README.md": "x\n"})
+        commit(origin, {"README.md": "x\n"} | (base or {}))
         repo = RepoRow(id=uuid4(), name="app", url=str(origin), branch="main", issues_url=None)
         run = DevRunRow(
             id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(),
@@ -74,6 +77,9 @@ class Step:
         )  # fmt: skip
         self.run = replace(run, base_sha=await self.workspaces.prepare(run, repo))
         self.folder = self.workspaces.folder(run.id)
+        for name, target in (links or {}).items():
+            (self.folder.repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.folder.repo / name).symlink_to(target)
         commit(self.folder.repo, files)
 
     def settings(self, *, ports: bool) -> Path:
@@ -95,9 +101,9 @@ class Step:
 
     async def go(
         self, command: str, known: Sequence[FindingRow] = (),
-        limit: Callable[[str], float] = lambda command: 300,
+        limit: Callable[[str], float] = lambda command: 300, seconds: float = 600,
     ) -> Planted:  # fmt: skip
-        """`limit`: the seconds that a command of the step gets."""
+        """`limit`: the seconds that a command of the step gets; `seconds`: those of the step."""
         plain, with_ports = self.settings(ports=False), self.settings(ports=True)
         time = asyncio.get_running_loop().time
 
@@ -112,7 +118,12 @@ class Step:
                 )  # fmt: skip
             finally:
                 kind = next(
-                    (w for w in ("init ", "exec ", "dump.", "stryker") if w in command), "other"
+                    (
+                        w
+                        for w in ("init ", "exec ", "dump.", "stryker", "gremlins", "go test")
+                        if w in command
+                    ),
+                    "other",
                 )
                 print(f"{kind}: {time() - began:.1f} s")
 
@@ -121,7 +132,7 @@ class Step:
             self.run, self.workspaces, ADAPTERS, PlantedBugsSettings(),
             base=self.run.base_sha, head=await self.workspaces.head(self.run),
             tests=[ProofTest("s", "t", "", command)], known=known, checks_pass=True, shell=call,
-            deadline=time() + 1200,
+            deadline=time() + 2 * seconds,
         )  # fmt: skip
         print(planted.notes, planted.stats)
         assert git(self.folder.repo, "status", "--porcelain") == ""
@@ -315,3 +326,211 @@ async def test_the_time_limit_stops_the_test_processes_of_stryker(step: Step) ->
         check=False, capture_output=True, text=True,
     ).stdout.splitlines()[1:]  # fmt: skip
     assert alive == []
+
+
+GO_MOD = "module example.com/{}\n\ngo 1.22\n"
+GO_TEST = 'package {}\n\nimport "testing"\n\nfunc TestAll(t *testing.T) {{\n{}\n}}\n'
+FEE = """package app
+
+func Fee(a, b int) int {
+	x := a
+	// one
+	// two
+	y := b
+	return x + y
+}
+"""
+SIZE = """package app
+
+func Size(n int) string {
+	switch {
+	case n > 100:
+		return "big"
+	case n > 10:
+		return "mid"
+	}
+	return "small"
+}
+"""
+OFF = """package calc
+
+const Most = 10 * 10
+
+func Off(total int) int {
+	if total > Most {
+		return total - 10
+	}
+	return total
+}
+
+func Unused(n int) int {
+	return n + 1
+}
+"""
+FORMS = """package tools
+
+import "example.com/svc/calc"
+
+type cmd struct {
+	size int
+	run  func(int) int
+}
+
+func New(n int) *cmd {
+	return &cmd{
+		run:  func(a int) int { return a + n },
+		size: n * 4,
+	}
+}
+
+var Untested = func(n int) int { return n + 1 }
+
+func Low(n uint8) uint8 {
+	var most uint8 = 254 + 1
+	return n & most
+}
+
+func Two(n int) int { return calc.Off(n) * 2 }
+"""
+
+
+async def test_the_go_modules_of_a_repo(step: Step) -> None:
+    """Three in a `go.work`. A `.gremlins.yaml` would turn the runs off."""
+    await step.start(
+        base={"go.mod": GO_MOD.format("app"), "fee.go": FEE},
+        files={
+            "go.work": "go 1.22\n\nuse (\n\t.\n\t./svc\n\t./tools\n)\n",
+            ".gremlins.yaml": "unleash:\n  dry-run: true\n",
+            # two edits with unchanged lines between them
+            "fee.go": FEE.replace("x := a", "x := a + 1").replace("y := b", "y := b * 2"),
+            "size.go": SIZE,
+            "app_test.go": GO_TEST.format(
+                "app",
+                "\tFee(1, 2)\n\tfor n, want := range map[int]string{101: "
+                '"big", 100: "mid", 11: "mid", 10: "small"} {\n'
+                "\t\tif Size(n) != want {\n\t\t\tt.Fatal(n)\n\t\t}\n\t}",
+            ),
+            "svc/go.mod": "// Licence: x\n\n" + GO_MOD.format("svc"),
+            "svc/calc/off it's.go": OFF,
+            "svc/calc/other_windows.go": "package calc\n\nfunc Other(n int) int { return n + 1 }\n",
+            "svc/calc/made (1),b.go": "// Code generated by x. DO NOT EDIT.\n\npackage calc\n\n"
+            "func Made(n int) int { return n + 1 }\n",
+            "svc/api/testdata/v1.txt": "x",
+            # it reads a file through a link
+            "svc/api/off_test.go": 'package api\n\nimport (\n\t"os"\n\t"testing"\n\n'
+            '\t"example.com/svc/calc"\n)\n\nfunc TestOff(t *testing.T) {\n'
+            '\tif _, err := os.ReadFile("testdata/latest.txt"); err != nil {\n\t\tt.Fatal(err)\n\t}\n'
+            "\tif calc.Off(200) != 190 || calc.Off(50) != 50 {\n\t\tt.Fatal()\n\t}\n}\n",
+            "tools/go.mod": GO_MOD.format("tools")
+            + "\nrequire example.com/svc v0.0.0\n\nreplace example.com/svc => ../svc\n",
+            "tools/a.go": FORMS,
+            "tools/a_test.go": GO_TEST.format(
+                "tools",
+                "\tc := New(3)\n\tif c.size != 12 || c.run(1) != 4 || Low(255) != 255 || Two(1) != 2 {\n"
+                "\t\tt.Fatal()\n\t}",
+            ),
+        },
+        links={"svc/api/testdata/latest.txt": "v1.txt"},
+    )
+    planted = await step.go("go test ./...")
+
+    off, asks = "svc/calc/off it's.go", "and no test failed. Add or correct"
+    found = {(f.path, f.line): f.scenario for f in planted.findings}
+    assert set(found) == {
+        ("fee.go", 4), ("fee.go", 7), (off, 6), (off, None), ("tools/a.go", None),
+    }  # fmt: skip
+    assert found["fee.go", 7].startswith(f"`y := b * 2` was changed to `y := b / 2`, {asks}")
+    assert found[off, 6].startswith(
+        f"`if total > Most {{` was changed to `if total >= Most {{`, {asks}"
+    )
+    assert found[off, None].startswith("No test runs some changed lines of this file.\nLines: 13.")
+    assert "\nLines: 17." in found["tools/a.go", None]
+    [stats] = planted.stats
+    assert (stats.done, stats.not_caught, stats.no_test) == (True, 3, 2)
+    assert planted.notes == [
+        f"Planted bugs: {stats.caught} of {stats.caught + 5} caught. 5 findings."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("files", "reason"),
+    [
+        (
+            {"_examples/a.go": "package app\n\nfunc F(n int) int { return n + 1 }\n"},
+            "the build leaves the changed files out",
+        ),
+        (
+            {
+                "go.mod": GO_MOD.format("app") + "\nrequire example.com/private/dep v1.0.0\n",
+                "a.go": "package app\n\nvar N = 1 + 2\n",
+            },
+            "Go cannot download, build or test the module",
+        ),
+        (
+            {
+                "a.go": "package app\n\nvar N = 1 + 2\n",
+                "a_test.go": GO_TEST.format("app", "\tt.Fatal()"),
+            },
+            "the tests fail before a bug is planted",
+        ),
+    ],
+)
+async def test_the_reason_for_a_go_module_with_no_result(
+    step: Step, files: dict[str, str], reason: str
+) -> None:
+    base = {"go.mod": GO_MOD.format("app"), "a.go": "package app\n\nvar N = 1 + 1\n"}
+    await step.start(files, base)
+    planted = await step.go("go test ./...")
+    assert planted.notes == [f"Planted bugs: not done ({reason})"]
+
+
+async def test_one_go_bug_at_a_time(step: Step) -> None:
+    """The tests of two bugs would share a file with a fixed name in the temporary folder, and
+    fail: a false "caught"."""
+    names = ("Add", "Sum", "More")
+    functions = (f"func {n}(a, b int) int {{\n\treturn a + b\n}}\n" for n in names)
+    await step.start(
+        {
+            "go.mod": GO_MOD.format("app"),
+            "a.go": "package app\n\n" + "\n".join(functions),
+            "a_test.go": 'package app\n\nimport (\n\t"os"\n\t"path/filepath"\n\t"strconv"\n'
+            '\t"testing"\n\t"time"\n)\n\nfunc TestStore(t *testing.T) {\n'
+            f"\t{'; '.join(f'{n}(1, 2)' for n in names)}\n"
+            '\tp, id := filepath.Join(os.TempDir(), "app-test.txt"), strconv.Itoa(os.Getpid())\n'
+            "\tos.WriteFile(p, []byte(id), 0o600)\n\ttime.Sleep(300 * time.Millisecond)\n"
+            "\tif b, _ := os.ReadFile(p); string(b) != id {\n\t\tt.Fatal()\n\t}\n}\n",
+        }
+    )
+    planted = await step.go("go test ./...")
+    assert planted.notes[0].startswith("Planted bugs: 0 of 3 caught.")
+
+
+@pytest.mark.parametrize(
+    ("slow", "seconds"),
+    [("Next(1) == 2", 30), ("Next(1) != 2", 50)],
+    ids=["the first run of the tests", "a planted bug"],
+)
+async def test_the_time_limit_stops_the_tests_of_gremlins(
+    step: Step, slow: str, seconds: float
+) -> None:
+    """No process and no file of the tool stays behind."""
+    await step.start(
+        {
+            "go.mod": GO_MOD.format("app"),
+            "next.go": "package app\n\nfunc Next(n int) int { return n + 1 }\n",
+            # a planted bug gets 5 times the time of the tests: 40 s
+            "next_test.go": 'package app\n\nimport (\n\t"fmt"\n\t"os"\n\t"testing"\n\t"time"\n)\n\n'
+            f"func TestNext(t *testing.T) {{\n\tif {slow} {{\n"
+            '\t\tseen := fmt.Sprint(os.Getpid(), "\\n", os.Args[0])\n'
+            '\t\tos.WriteFile(os.Getenv("GOPATH")+"/seen.txt", []byte(seen), 0o600)\n'
+            "\t\ttime.Sleep(10 * time.Minute)\n\t}\n\ttime.Sleep(8 * time.Second)\n}\n",
+        }
+    )
+    planted = await step.go("go test ./...", seconds=seconds)
+
+    assert planted.notes == ["Planted bugs: not done (the time limit)"]
+    pid, program = Path(step.folder.env["GOPATH"], "seen.txt").read_text().split("\n")
+    assert not Path(program).exists()
+    assert list(step.folder.root.glob("planted-bugs-*")) == []
+    alive = subprocess.run(["ps", "-p", pid], check=False, capture_output=True)  # noqa: ASYNC221
+    assert alive.returncode == 1

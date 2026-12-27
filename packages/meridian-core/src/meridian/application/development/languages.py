@@ -55,8 +55,9 @@ _GO = Language(
         r"^func (?:\([^)]*\) )?(?P<name>(?:Test|Fuzz|Example|Benchmark)\w*)\(",
         r"^\s*\w+\.Run\(\"(?P<name>.+?)\"",
     ),
-    silences=r"\b(?:[tbf]|T\(\))\.Skip(?:f|Now)?\((?!\d)|//\s*nolint\b|//\s*lint:ignore\b",
-    config=(".golangci.*",),
+    silences=r"\b(?:[tbf]|T\(\))\.Skip(?:f|Now)?\((?!\d)|//\s*nolint\b|//\s*lint:ignore\b"
+    r"|//nomutant:",
+    config=(".golangci.*", ".gremlins", ".gremlins.*"),
 )
 _RUST = Language(
     code=r"\.rs$",

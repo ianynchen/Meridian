@@ -820,8 +820,8 @@ source in superpowers or pstack.
   Source: pstack `interrogate`.
 - **A mutation check on changed lines.** Built (MERIDIAN-240; design
   `docs/superpowers/specs/2026-12-26-test-strength-design.md`) for Python (Cosmic Ray) and for JavaScript and
-  TypeScript (StrykerJS). It finds tests that run the code but do not check it. Go, Rust, Java and Kotlin
-  come next: see "Tools that plant bugs, by language". Source: 100x `verify mutate`.
+  TypeScript (StrykerJS), then for Go (Gremlins, MERIDIAN-266). It finds tests that run the code but do not
+  check it. Rust, Java and Kotlin come next: see "Tools that plant bugs, by language". Source: 100x `verify mutate`.
 - **Tests on generated inputs.** Built (MERIDIAN-240, the same design). A low-level TDD states a rule that
   is always true, and the coding agent proves it with Hypothesis or fast-check. Source: 100x
   (each block of logic has invariants), without its state checker.
@@ -858,7 +858,7 @@ is one adapter and one ticket, in this order.
 |---|---|---|---|---|---|
 | Python | Cosmic Ray 8.9.0 | a filter on its session | SQLite, `dump` | one bug at a time in the clone | MERIDIAN-240 |
 | JavaScript, TypeScript | StrykerJS 10.2.0 | `--mutate file:from-to` | JSON | opens a local port | MERIDIAN-240 |
-| Go | Gremlins (0.x) | `--diff <ref>` | JSON, `--output` | the tests must pass first; works in the sandbox (tested 2026-12-26) | MERIDIAN-266 |
+| Go | Gremlins 0.10.2 | `--diff <ref>` | JSON, `--output`, with the text of the change | one run for each module, in its place (`go test -overlay`); it needs Go 1.27 | MERIDIAN-266 |
 | Rust | cargo-mutants | `--in-diff FILE` | `mutants.out/outcomes.json` | works in the sandbox (tested 2026-12-26) | MERIDIAN-267 |
 | Java | PIT | no: by class; filter the report by line | XML with lines | Maven: from the command line; Gradle: a plugin in the build | MERIDIAN-268 |
 | Kotlin | PIT | as Java | as Java | bugs in code that the compiler makes; the filter is in the paid Arcmutate | MERIDIAN-269 |

@@ -35,12 +35,12 @@ _ASK_FILE = "Add a test that runs these lines and checks what they do, or disput
 @dataclass(frozen=True)
 class Bug:
     """One planted bug, as a tool reports it: `path` from the root of the clone, `line` from 1 at
-    the head."""
+    the head. `change` is the start of a sentence in Markdown that the adapter keeps short, for example
+    "`a <= b` was changed to `a < b`"; the finding goes on with ", and no test failed."."""
 
     path: str
     line: int
-    before: str
-    after: str
+    change: str
     result: Result
 
 
@@ -53,7 +53,7 @@ def planted_findings(
     def shown(text: str) -> str:
         # the database refuses a NUL and a half surrogate, which JSON can hold
         text = text.replace("\0", "").encode("utf-8", "replace").decode()
-        return clean(text, hide, prose=True)
+        return clean(text, hide, limit=None, prose=True)
 
     found = []
     for path, texts in lines.items():
@@ -64,7 +64,7 @@ def planted_findings(
         changes: dict[int, dict[str, None]] = {}
         for b in own:
             if b.result == "not_caught":
-                text = f"`{shown(b.before)}` was changed to `{shown(b.after)}`, and no test failed."
+                text = f"{shown(b.change)}, and no test failed."
                 changes.setdefault(b.line, {})[text] = None
         found += [
             NewFinding(

@@ -41,7 +41,7 @@ _LIMITS = "the time limit or the limit of bugs"
 _CUT = "The time limit or the limit of bugs stopped it."
 #: The code files that the note names when no adapter takes them.
 _CODE = frozenset(
-    {".go", ".rs", ".java", ".kt", ".scala", ".rb", ".php", ".cs", ".swift", ".c", ".cc", ".cpp"}
+    {".rs", ".java", ".kt", ".scala", ".rb", ".php", ".cs", ".swift", ".c", ".cc", ".cpp"}
 )
 
 
@@ -95,6 +95,11 @@ class Bench(Protocol):
         ...
 
     @property
+    def base(self) -> str:
+        """The commit before the change."""
+        ...
+
+    @property
     def proof_commands(self) -> Sequence[str]: ...
 
     @property
@@ -139,10 +144,48 @@ class Adapter(Protocol):
     async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried: ...
 
 
+async def run_each(
+    tool: str,
+    kind: Literal["package", "module"],
+    targets: Sequence[Target],
+    folder_of: Callable[[str], PurePosixPath],
+    run: Callable[[int, PurePosixPath, Mapping[str, set[int]]], Awaitable[Tried]],
+) -> Tried:
+    """For a tool that runs in the folder of a package or a module: one `run` for each, with its
+    number, its folder and the lines of its files. Only the `bugs` of each result count. One that fails
+    does not hide the others. The order of the targets has no effect: the report of such a tool comes
+    only at the end."""
+    folders: dict[PurePosixPath, dict[str, set[int]]] = {}
+    for t in targets:
+        files = folders.setdefault(folder_of(t.path), {})
+        files.setdefault(t.path, set()).update(t.lines)
+    bugs: list[Bug] = []
+    failed: dict[PurePosixPath, NotDone] = {}
+    for n, (folder, files) in enumerate(folders.items()):
+        try:
+            bugs += (await run(n, folder, files)).bugs
+        except NotDone as why:
+            failed[folder] = why
+        except TimeoutError:
+            failed[folder] = NotDone("time", "the time limit")
+    if len(failed) == len(folders):
+        raise next(iter(failed.values()))
+    names = (
+        f"{f'the root {kind}' if folder == PurePosixPath('.') else folder} ({why.text})"
+        for folder, why in failed.items()
+    )
+    return Tried(
+        tuple(bugs),
+        note=f"{tool} gave no result for {' and '.join(names)}." if failed else "",
+        not_tried={path: why.text for f, why in failed.items() for path in folders[f]},
+    )
+
+
 @dataclass(frozen=True)
 class _Bench:
     repo: Path
     out: Path
+    base: str
     proof_commands: Sequence[str]
     proof_paths: Sequence[str]
     changed_tests: Sequence[str]
@@ -297,7 +340,7 @@ async def planted_bugs(
         began = time()
         with _out(folder) as out:
             bench = _Bench(
-                folder.repo, Path(out), *_proof(tests, folder),
+                folder.repo, Path(out), base, *_proof(tests, folder),
                 [path for path, deleted, _ in files if is_test(path) and not deleted],
                 settings.max_bugs, until, shell,
             )  # fmt: skip

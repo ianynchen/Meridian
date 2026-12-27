@@ -56,7 +56,7 @@ allowed_domains = [                       # the hosts that a command of the agen
 severity = "important"                    # "nit": shown, but no fix round and no block;
                                           # "off": no step
 max_minutes = 10                          # for one gate, and at most half of the gate's time left
-max_bugs = 100                            # Python only; StrykerJS has only the time limit
+max_bugs = 100                            # Python only; StrykerJS and Gremlins have only the time limit
 max_findings_per_file = 7                 # the findings of one file in the whole run
 
 [development.coder]                       # the profile that codes a work order of each tier;

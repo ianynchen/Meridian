@@ -62,6 +62,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The gate plants bugs in Go files too, with Gremlins (MERIDIAN-266). Each Go module of the repo has its own run.
+  The machine of `meridian serve` needs Go 1.27 or newer for a Go repo. A `.gremlins.yaml` has no effect on this
+  step. Core 0.27.0.
 - The gate plants bugs (MERIDIAN-240). A tool makes one small change on a changed line, for example `<=`
   to `<`, and runs the tests. A line whose bug no test catches is an Important finding: the coding agent
   adds a test or disputes it, and the reviewer answers the dispute. The tools are Cosmic Ray for Python

@@ -716,8 +716,8 @@ async def test_a_planted_bug_that_no_test_catches_is_a_finding(
         assert (bench.repo / "src/a.txt").read_text() == "bug\n"
         return Tried(
             (
-                Bug("src/a.txt", 1, "new", "bug", "not_caught"),
-                Bug("src/a.txt", 1, "new", "old", "caught"),
+                Bug("src/a.txt", 1, "`new` was changed to `bug`", "not_caught"),
+                Bug("src/a.txt", 1, "`new` was changed to `old`", "caught"),
             )
         )
 
