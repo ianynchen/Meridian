@@ -15,6 +15,7 @@ from uuid import uuid4
 import anyio
 import pytest
 
+from meridian.application.development import workspace
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow
@@ -84,7 +85,7 @@ async def test_prepare_makes_the_branch_base_and_identity(ws: Workspaces, origin
     assert (folder.repo / "a.txt").exists()
     assert not (folder.repo / ".git" / "objects" / "info" / "alternates").exists()
     assert folder.env["GIT_TERMINAL_PROMPT"] == "0"
-    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE"}
+    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE", "GOFLAGS", "SSL_CERT_FILE"}
     assert all(str(folder.root) in v for k, v in folder.env.items() if k not in own)
     assert (ws._work_dir / "repos" / f"app-{str(repo.id)[:8]}.git").is_dir()
 
@@ -95,6 +96,25 @@ def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspac
     cache = folder.root / "cache"
     assert folder.env["UV_TOOL_DIR"] == str(cache / "uv-tools")
     assert folder.env["MAVEN_OPTS"] == f"-Dmaven.repo.local={cache / 'm2'}"
+    assert folder.env["GOPATH"] == str(cache / "go")
+    assert folder.env["GOCACHE"] == str(cache / "go-build")
+    assert folder.env["CARGO_HOME"] == str(cache / "cargo")
+    # Go makes its module folders read-only: `remove` could not delete the run folder
+    assert folder.env["GOFLAGS"] == "-modcacherw"
+
+
+def test_a_run_gets_the_certificate_file_that_go_and_uv_need(
+    ws: Workspaces, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the macOS sandbox refuses the system's certificate check: OSStatus -26276 (live check)
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    certs = tmp_path / "cert.pem"
+    monkeypatch.setattr(workspace, "_CERTS", certs)
+    assert "SSL_CERT_FILE" not in ws.folder(uuid4()).env  # this computer has no such file
+    certs.write_text("")
+    assert ws.folder(uuid4()).env["SSL_CERT_FILE"] == str(certs)
+    monkeypatch.setenv("SSL_CERT_FILE", "/own/ca.pem")
+    assert ws.folder(uuid4()).env["SSL_CERT_FILE"] == "/own/ca.pem"
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh"])

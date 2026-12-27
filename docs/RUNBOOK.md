@@ -1995,7 +1995,8 @@ parallel = 2                     # runs at the same time (default 2)
 allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
                    "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org",
                    "plugins-artifacts.gradle.org", "github.com",
-                   "release-assets.githubusercontent.com"]
+                   "release-assets.githubusercontent.com", "proxy.golang.org", "sum.golang.org",
+                   "index.crates.io", "static.crates.io"]
 
 [development.coder]              # each tier names a profile of [agents.profiles]
 small = "haiku"
@@ -2007,6 +2008,13 @@ complex = "opus"
   `allowed_domains` are optional; the values above are the defaults. `allowed_domains` are the
   only hosts that a command of the agent can reach. The Gradle download moves from
   `services.gradle.org` to `github.com` and `release-assets.githubusercontent.com`.
+- The languages that a run can build and test in the sandbox (each one checked with a real repo that has a
+  dependency): Python, JavaScript and TypeScript, Java (Maven, Gradle), Go, Rust (MERIDIAN-271). The tools of the
+  language must be on the machine of `meridian serve`, for example `go` or `cargo`. Kotlin uses Gradle or
+  Maven. Scala with `sbt` does not work yet (MERIDIAN-270). A list of your own in `allowed_domains`
+  replaces the default list: add the hosts of your languages to it.
+- The caches of Go and Cargo are in the run folder, so a `config.toml` in `~/.cargo` is not read. The dependency
+  audit of the gate does not read `go.sum` and `Cargo.lock`: the note says "skipped" (MERIDIAN-272).
 - Each profile that a tier names must have the backend `claude`. Another key in `[development]`
   or `[development.coder]` stops the start.
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
