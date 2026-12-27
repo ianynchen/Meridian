@@ -31,8 +31,10 @@ CONFIG_FILES: tuple[str, ...] = (
     "pyproject.toml", "ruff.toml", "setup.cfg", "tox.ini", ".coveragerc", "biome.json",
     "tsconfig.json", ".eslintrc*", "eslint.config.*", ".golangci.*", "Cargo.toml", "clippy.toml",
     ".clippy.toml", "rustfmt.toml", ".rustfmt.toml", "deny.toml", "checkstyle*.xml", "pmd*.xml",
-    "spotbugs*.xml", "detekt*.yml", "detekt*.xml", ".editorconfig",
+    "spotbugs*.xml", "detekt*.y*ml", "detekt*.xml", "lint.xml", "lint-baseline.xml",
 )  # fmt: skip
+#: The usual folder of Gradle for the rules of a check.
+_CONFIG_DIR = re.compile(r"(^|/)config/(?:checkstyle|pmd|spotbugs|detekt)/")
 #: The sections with rules of the checks, for a file that also has other things.
 _SECTIONS = {
     "pyproject.toml": ("tool.ruff", "tool.pytest.ini_options", "tool.coverage", "tool.mypy"),
@@ -45,33 +47,45 @@ _SILENCES = re.compile(
     r"|eslint-disable|@ts-(ignore|nocheck)|\b(it|test|describe)\.skip\b|@unittest\.skip"
     r"|nosemgrep|gitleaks:allow|#\s*nosec\b"
     # Go
-    r"|\b(?:[tbf]|T\(\))\.Skip(?:f|Now)?\(|//\s*nolint\b"
+    r"|\b(?:[tbf]|T\(\))\.Skip(?:f|Now)?\((?!\d)|//\s*nolint\b|//\s*lint:ignore\b"
     # Rust
     r"|#!?\[\s*(?:ignore|allow|expect)\b|#!?\[\s*cfg_attr\([^\]]*\b(?:ignore|allow)\b"
     # Java and Kotlin, with the build files
     r"|@(?:file:)?(?:[\w.]+\.)?(?:Disabled(?:(?:On|If|In|For)\w*)?|Ignore"
     r"|Suppress(?:Warnings|FBWarnings|Lint)?)\b"
-    r"|\bNOPMD\b|\bNOSONAR\b|CHECKSTYLE:OFF|ktlint-disable"
-    r"|<(?:skipTests|maven\.test\.skip|testFailureIgnore)>\s*true|\bignoreFailures\s*=\s*true"
+    r"|\bNOPMD\b|\bNOSONAR\b|CHECKSTYLE:OFF|ktlint-disable|\bktlint_\w+\s*=\s*disabled"
+    r"|<(?:skipTests|maven\.test\.skip|testFailureIgnore)>\s*true"
+    r"|\b(?:ignore|isIgnore)Failures(?:\s*=\s*|\.set\(\s*)true"
+    # Kotest, and Jest and Jasmine
+    r"|\.config\([^)]*\benabled\s*=\s*false|\bx(?:test|it|should|context|describe)\("
 )
 _PY_TEST = re.compile(r"^\s*(?:async\s+)?def (test_\w+)")
 _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
 _GO_TEST = re.compile(r"^func (?:\([^)]*\) )?((?:Test|Fuzz|Example|Benchmark)\w*)\(")
+_GO_SUBTEST = re.compile(r"^\s*\w+\.Run\(\"(.+?)\"")
+_KOTEST = re.compile(
+    r"^\s*(?:(?:should|context|describe|feature|scenario|expect|given|then)\()?\"(.+?)\"\)?"
+    r"(?:\.config\(.*\))?\s*(?:-\s*)?\{"
+)
 #: In Rust, Java and Kotlin, an attribute or an annotation makes the next function a test.
 _TEST_MARK = re.compile(
-    r"^\s*(?:#\[(?:\w+::)*(?:test|rstest)\b"
+    r"^\s*(?:#\[(?:\w+::)*(?:test|rstest|test_case|wasm_bindgen_test|quickcheck)\b"
     r"|@(?:[\w.]+\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate|Property)\b)"
 )
 _FUNCTION = re.compile(
-    r"^\s*(?:(?:@[\w.]+(?:\([^)]*\))?|#\[[^\]]*\])\s*)*(?:[\w<>\[\]?,.]+\s+)+(`[^`]+`|\w+)\s*\("
+    r"^\s*(?:(?:@[\w.]+(?:\((?:\"[^\"]*\"|[^()\"])*\))?|#\[[^\]]*\])\s*)*(?:pub\([^)]*\)\s+)?"
+    r"(?:[\w<>\[\]?,.]+\s+)+(`[^`]+`|\w+)\s*(?:<[^>]*>)?\s*\("
 )
 _TEST_FILE = re.compile(
     r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.[mc]?[jt]sx?"
-    r"|[^/]*Tests?\.(java|kt)|[^/]*[a-z0-9]IT\.(java|kt)|[^/]*_test\.go|[^/]*_spec\.rb)$"
+    r"|[^/]*Tests?\.(java|kt)|[^/]*[a-z0-9]IT\.(java|kt)|[^/]*_test\.go|[^/]*_spec\.rb"
+    r"|tests\.rs|[^/]*_tests?\.rs)$"
 )
-_TEST_DIRS = frozenset({"tests", "__tests__", "test", "spec", "__snapshots__"})
-#: A source set of Gradle: `integrationTest`, `commonTest`.
-_TEST_SET = re.compile(r"[a-z]Test$")
+_TEST_DIRS = frozenset(
+    {"tests", "__tests__", "test", "spec", "__snapshots__", "testdata", "testFixtures"}
+)
+#: A source set of Gradle: `src/integrationTest/java`, `src/commonTest/kotlin`.
+_TEST_SET = re.compile(r"(^|/)src/\w*[a-z]Test/(?:java|kotlin|groovy|scala|resources)/")
 _DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
@@ -85,32 +99,63 @@ _NOT_TRIED = re.compile(r"\nNot tried again: [^\n]*\Z")
 
 
 def is_config(path: str) -> bool:
-    return any(fnmatch(path.rsplit("/", 1)[-1], p) for p in CONFIG_FILES)
+    name = path.rsplit("/", 1)[-1]
+    return bool(_CONFIG_DIR.search(path)) or any(fnmatch(name, p) for p in CONFIG_FILES)
 
 
 def is_test(path: str) -> bool:
-    folders = path.split("/")[:-1]
-    return bool(_TEST_FILE.search(path)) or any(
-        f in _TEST_DIRS or _TEST_SET.search(f) for f in folders
-    )
+    if _TEST_FILE.search(path) or _TEST_SET.search(path):
+        return True
+    return any(f in _TEST_DIRS for f in path.split("/")[:-1])
 
 
-def _tests(path: str, lines: Iterable[tuple[str, int, str]], sign: str) -> dict[int, str]:
-    """The names of the tests in the added or the removed lines, by the number of their line."""
+def _tests(
+    path: str, lines: Iterable[tuple[str, int, str]], sign: str
+) -> tuple[dict[int, str], list[tuple[int, str]]]:
+    """In the added or the removed lines: the names of the tests by the number of their line, and
+    the marks of a test whose function is not in these lines."""
     found: dict[int, str] = {}
-    marked, last = False, 0
+    loose: list[tuple[int, str]] = []
+    test_file = is_test(path)
+    marks = test_file or path.endswith(".rs")  # Rust has tests in the code files
+    mark: tuple[int, str] | None = None  # of a function that did not come yet
+    first: tuple[int, str] | None = None  # the function before the first mark of the block
+    seen, last = False, 0  # a mark in the block; the line before
+
+    def end() -> None:
+        if mark and first:  # git can start a block at the function, and end it at the next mark
+            found[first[0]] = first[1]
+        elif mark:
+            loose.append(mark)
+
     for n, text in ((n, text) for s, n, text in lines if s == sign):
-        marked = bool(_TEST_MARK.match(text)) or (marked and n == last + 1)
+        if n != last + 1:
+            end()
+            mark = first = None
+            seen = False
         last = n
-        if marked:  # a test at any place: Rust has them in the code files
-            if m := _FUNCTION.match(text):
-                found[n], marked = m[1].strip("`"), False
-        elif is_test(path):
-            if m := _PY_TEST.match(text) or _GO_TEST.match(text):
-                found[n] = m[1]
-            elif m := _JS_TEST.match(text):
-                found[n] = m[2]
-    return found
+        if marks:
+            if _TEST_MARK.match(text):
+                mark, seen = mark or (n, text), True
+            if (mark or not (seen or first)) and (m := _FUNCTION.match(text)):
+                name = m[1].strip("`")
+                if mark:
+                    found[n], mark = name, None
+                    continue
+                first = n, name
+        if test_file and (name := _named_test(path, text)):
+            found[n] = name
+    end()
+    return found, loose
+
+
+def _named_test(path: str, text: str) -> str | None:
+    if m := _PY_TEST.match(text) or _GO_TEST.match(text):
+        return m[1]
+    if m := _JS_TEST.match(text):
+        return m[2]
+    form = _GO_SUBTEST if path.endswith(".go") else _KOTEST if path.endswith(".kt") else None
+    return m[1] if form and (m := form.match(text)) else None
 
 
 def parse_diff(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
@@ -147,7 +192,7 @@ def _section(text: str, line: int) -> str:
 
 def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list[NewFinding]:
     files = parse_diff(diff)
-    added_tests = {name for path, _, ls in files for name in _tests(path, ls, "+").values()}
+    added_tests = {name for path, _, ls in files for name in _tests(path, ls, "+")[0].values()}
     found: list[NewFinding] = []
 
     def add(path: str, scenario: str, line: int | None = None, quote: str | None = None) -> None:
@@ -170,7 +215,10 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
         if deleted and is_test(path):
             add(path, f"the test file {path} is deleted")
             continue
-        gone = _tests(path, ls, "-")
+        gone, unmarked = _tests(path, ls, "-")
+        if len(unmarked) > len(_tests(path, ls, "+")[1]):
+            n, text = unmarked[0]
+            add(path, f"a test in {path} no longer runs: its mark is removed", n, text.strip())
         for sign, n, text in ls:
             if is_config(path):
                 side: _Side = "head" if sign == "+" else "base"

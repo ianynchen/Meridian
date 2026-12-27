@@ -48,7 +48,10 @@ def _diff(
         "@org.junit.jupiter.api.Disabled", "@DisabledOnOs(OS.MAC)", '@SuppressWarnings("unchecked")',
         '@Suppress("UNCHECKED_CAST")', "x(); // NOPMD",
         '@file:Suppress("unused")', "s.T().Skip()", "x() // #nosec G204",
-        "<skipTests>true</skipTests>", "ignoreFailures = true", "x(); // NOSONAR", "// CHECKSTYLE:OFF",
+        "<skipTests>true</skipTests>", "ignoreFailures = true",
+        "isIgnoreFailures = true", "ignoreFailures.set(true)", 'test("x").config(enabled = false) {',
+        'xtest("x") {', "xit('works', () => {})", "//lint:ignore SA1000 later",
+        "ktlint_standard_filename = disabled", "x(); // NOSONAR", "// CHECKSTYLE:OFF",
     ],
 )  # fmt: skip
 def test_a_new_silence_is_a_finding(added: str) -> None:
@@ -67,6 +70,8 @@ def test_a_new_silence_is_a_finding(added: str) -> None:
     [
         "s.Skip(10)", "rows.skip(1)", "@JsonIgnore", "@JsonIgnoreProperties(\"a\")", "@IgnoreExtraProperties",
         "#[allowed]", "ignore = true", "@DisabledStyle", "let ignore = 1;",
+        "import org.junit.jupiter.api.Disabled", "import org.junit.Ignore", "list.Skip(10)", "t.Skip(10)",
+        "ignoreFailures = false", 'test("x").config(enabled = true) {', "indent_size = 2",
     ],
 )  # fmt: skip
 def test_a_line_that_only_looks_like_a_silence_is_no_finding(added: str) -> None:
@@ -91,6 +96,14 @@ def test_a_line_that_only_looks_like_a_silence_is_no_finding(added: str) -> None
         ),
         ("src/test/kotlin/CapTest.kt", [(3, "@Test"), (4, "fun caps() = runTest {")], "caps"),
         ("src/test/kotlin/CapTest.kt", [(3, "@Test"), (4, "fun `caps a refund`() {")], "caps a refund"),
+        ("src/test/kotlin/CapTest.kt", [(4, 'should("caps a refund") {')], "caps a refund"),
+        ("src/test/kotlin/CapTest.kt", [(4, '    "caps a refund" {')], "caps a refund"),
+        ("refund/cap_test.go", [(4, '	t.Run("caps", func(t *testing.T) {')], "caps"),
+        ("src/tests.rs", [(3, "#[test]"), (4, "pub(crate) fn caps() {")], "caps"),
+        ("src/cap.rs", [(3, "#[test_case(1; \"one\")]"), (4, "fn caps<'a>(n: &'a str) {")], "caps"),
+        ("src/test/java/CapTest.java", [(3, '@Test @DisplayName("caps (all)") void caps() {')], "caps"),
+        # git can start the hunk at the function and end it at the mark of the next test
+        ("src/cap.rs", [(4, "fn caps() {"), (5, "    ok();"), (6, "}"), (7, "#[test]")], "caps"),
     ],
 )  # fmt: skip
 def test_a_deleted_test_is_a_finding_in_each_language(
@@ -111,6 +124,20 @@ def test_a_deleted_test_is_a_finding_in_each_language(
         ("src/test/java/CapTest.java", [(3, "@BeforeEach"), (4, "void set() {")]),
         ("refund/cap_test.go", [(4, "func helper(t *testing.T) {")]),
         ("src/refund.go", [(4, "func TestMode() bool {")]),
+        ("README.md", [(3, "#[test]"), (4, "fn caps() {")]),
+        (
+            "src/user.entity.ts",
+            [(3, "  @Property()"), (4, "  name!: string;"), (5, "  async load(id: number) {")],
+        ),
+        (
+            "src/main/java/a/Mailer.java",
+            [
+                (3, '@Property(name = "mail.host")'),
+                (4, "String host;"),
+                (5, "public void send(String to) {"),
+            ],
+        ),
+        ("src/test/kotlin/CapTest.kt", [(4, 'withClue("caps") {')]),
     ],
 )
 def test_a_deleted_function_that_is_no_test_is_no_finding(
@@ -125,12 +152,35 @@ def test_a_deleted_function_that_is_no_test_is_no_finding(
         ".golangci.yml", "a/.golangci.toml", "clippy.toml", ".clippy.toml", "rustfmt.toml",
         "deny.toml", "checkstyle.xml", "config/checkstyle/checkstyle-suppressions.xml", "pmd.xml",
         "spotbugs-exclude.xml", "detekt.yml", "config/detekt/detekt.yml", "detekt-baseline.xml",
-        "eslint.config.js", "eslint.config.mjs",
+        "eslint.config.js", "eslint.config.mjs", "detekt.yaml", "app/lint.xml", "lint-baseline.xml",
+        "config/pmd/ruleset.xml", "config/spotbugs/exclude.xml",
     ],
 )  # fmt: skip
 def test_a_change_to_the_rules_of_a_check_is_a_finding_in_each_language(path: str) -> None:
     [f] = weakened_checks(_diff(path, added=[(2, "x: 1")]), {})
     assert f.path == path and "changes a check" in f.scenario
+
+
+@pytest.mark.parametrize(
+    ("path", "mark", "other"),
+    [
+        ("src/cap.rs", "#[test]", "#[tokio::test]"),
+        ("src/test/java/CapTest.java", "    @Test", "    @ParameterizedTest"),
+    ],
+)
+def test_a_function_that_is_no_longer_a_test_is_a_finding(path: str, mark: str, other: str) -> None:
+    [f] = weakened_checks(_diff(path, removed=[(4, mark)]), {})
+    assert (f.path, f.quote) == (path, mark.strip()) and "no longer runs" in f.scenario
+    assert weakened_checks(_diff(path, removed=[(4, mark)], added=[(4, other)]), {}) == []
+
+
+def test_each_test_of_a_deleted_rust_module_is_a_finding() -> None:
+    text = [
+        "#[cfg(test)]", "mod tests {", "    use super::*;", "    #[test]", "    fn one() {",
+        "        assert!(cap(1));", "    }", "    #[test]", "    fn two() {", "    }", "}",
+    ]  # fmt: skip
+    found = weakened_checks(_diff("src/cap.rs", removed=list(enumerate(text, 10))), {})
+    assert [f.scenario.split()[2] for f in found] == ["one", "two"]
 
 
 def test_a_deleted_test_function_and_file_are_findings() -> None:
@@ -265,6 +315,15 @@ def test_a_form_feed_in_a_line_does_not_move_the_line_numbers() -> None:
         ("lib/RefundIT.java", True),
         ("lib/src/integrationTest/kotlin/Fixture.kt", True),
         ("lib/src/commonTest/kotlin/Fixture.kt", True),
+        ("lib/src/testFixtures/java/F.java", True),
+        ("src/tests.rs", True),
+        ("src/refund/tests.rs", True),
+        ("src/refund_test.rs", True),
+        ("pkg/testdata/refund.golden", True),
+        ("src/test.rs", False),
+        ("app/speedTest/index.ts", False),
+        ("pkg/loadTest/main.go", False),
+        ("src/main/kotlin/abTest/Model.kt", False),
         ("app/Audit.java", False),
         ("app/OpenApiSpec.java", False),
         ("app/AUDIT.java", False),
