@@ -57,7 +57,7 @@ class StrykerJs:
 
 async def _run(
     bench: Bench, n: int, package: PurePosixPath, files: Mapping[str, Iterable[int]]
-) -> list[Bug]:
+) -> Tried:
     runner, version = runner_of(bench.repo, package)
     mutate = [
         f"{_PATTERN.sub(r'[\g<0>]', str(PurePosixPath(path).relative_to(package)))}:{a}-{b}"
@@ -75,7 +75,7 @@ async def _run(
     if code or not (bench.out / report).exists():
         logger.warning("planted bugs (javascript): StrykerJS gave no report, exit %d", code)
         raise _why(output)
-    return read_report(bench.read(report), package)
+    return Tried(tuple(read_report(bench.read(report), package)))
 
 
 async def _start(

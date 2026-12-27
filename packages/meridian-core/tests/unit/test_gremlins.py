@@ -3,6 +3,7 @@ report of Gremlins. `go` is not run, the test plays it (`live/test_planted_bugs_
 
 import json
 import os
+import re
 import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -34,12 +35,14 @@ def report(name: str = "calc/b.go", *mutations: object) -> str:
 @dataclass
 class FakeBench:
     """Each run of the tool has an answer: its exit code, its output and its report, or an error.
-    `copies`: the exit code of the tests in the copy of each module."""
+    `copies`: the exit code of the tests in the copy of each module; `left_out`: the files that are
+    no part of the build."""
 
     repo: Path
     out: Path
     tool: list[tuple[int, str, str] | Exception]
     copies: list[int] = field(default_factory=list)
+    left_out: Sequence[str] = ()
     proof_commands: Sequence[str] = ()
     proof_paths: Sequence[str] = ()
     changed_tests: Sequence[str] = ()
@@ -54,6 +57,15 @@ class FakeBench:
         assert (until, local_ports) == (self.deadline, False)
         self.asked.append(command)
         if "gremlins" not in command:
+            files = re.search(r"files-\d+\.txt", command)
+            assert files
+            module = Path(shlex.split(command)[5])  # after `export`, its value, `&&` and `cp -R`
+            (self.out / files[0]).write_text(
+                "".join(
+                    f"{module}\t{path}\n" for path in module.rglob("*.go")
+                    if str(path.relative_to(self.repo)) not in self.left_out
+                )
+            )  # fmt: skip
             return (self.copies.pop(0) if self.copies else 0), ""
         answer = self.tool.pop(0)
         if isinstance(answer, Exception):
@@ -120,15 +132,21 @@ async def test_the_tool_runs_in_the_module_on_the_change(tmp_path: Path) -> None
     assert (tried.complete, tried.note, tried.stopped, tried.not_tried) == (True, "", "", {})
     module, copy = bench.repo / "svc", bench.out / "copy-0"
     in_copy, tool = bench.asked
-    # the tool runs the tests in such a copy, where each failure would count as a caught bug
-    assert in_copy == f"cp -R {module} {copy} && cd {copy} && go test ./..."
+    # the tool runs the tests in such a copy, where each failure would count as a caught bug; its
+    # temporary folder is that of the step, which removes it also after the time limit
+    assert in_copy.startswith(
+        f"export TMPDIR={bench.out} && cp -R {module} {copy} && cd {copy} && "
+    )
+    # with the name of the module on its first line, which is the only place where the tool looks
+    assert in_copy.endswith(f" && go test ./... && cp {bench.out}/go-0.mod {module}/go.mod")
     # the time limit of a bug follows from the time of the tests: not from cached ones. The sandbox
     # has settings of its own in GIT_CONFIG_PARAMETERS: git reads both
     assert tool == (
-        f"cd {module} && go clean -testcache &&"
+        f"export TMPDIR={bench.out} && cd {module} && go clean -testcache &&"
         " GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.relative GIT_CONFIG_VALUE_0=true"
         " go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --diff abc123"
-        f" --coverpkg ./... -i --timeout-coefficient 10 --output {bench.out / 'report-0.json'}"
+        f" --coverpkg ./... -i --timeout-coefficient 10 --workers 4"
+        f" --output {bench.out / 'report-0.json'}"
     )
 
 
@@ -137,8 +155,8 @@ async def test_a_module_with_an_odd_name_is_quoted(tmp_path: Path) -> None:
     bench = bench_of(tmp_path, files, (0, "", report('a "b.go')))
     tried = await Gremlins().run(bench, [Target("it's a; id/a \"b.go", (4,))])
     folder = str(bench.repo / "it's a; id")
-    assert shlex.split(bench.asked[0])[2] == folder
-    assert shlex.split(bench.asked[1])[1] == folder
+    assert shlex.split(bench.asked[0])[5] == folder
+    assert shlex.split(bench.asked[1])[4] == folder
     assert [b.path for b in tried.bugs] == ["it's a; id/a \"b.go"]
 
 
@@ -165,6 +183,30 @@ async def test_only_generated_files_run_nothing(tmp_path: Path) -> None:
     bench = bench_of(tmp_path, files)
     tried = await Gremlins().run(bench, [Target("a.go", (5,))])
     assert (tried.bugs, tried.complete, bench.asked) == ((), True, [])
+
+
+OUT = "the build leaves the file out on this system"
+
+
+async def test_a_file_that_is_not_built_was_not_tried(tmp_path: Path) -> None:
+    """The tool gives NOT COVERED for `b_linux.go` on macOS, also when a test checks it."""
+    files = ONE | {"svc/calc/b_linux.go": CODE}
+    both = json.loads(report())["files"]
+    both += json.loads(report("calc/b_linux.go", mutation("NOT COVERED")))["files"]
+    bench = bench_of(tmp_path, files, (0, "", json.dumps({"files": both})))
+    bench.left_out = ["svc/calc/b_linux.go"]
+    targets = [Target(p, (4,)) for p in ("svc/calc/b.go", "svc/calc/b_linux.go")]
+    tried = await Gremlins().run(bench, targets)
+    assert [b.path for b in tried.bugs] == ["svc/calc/b.go"]
+    assert (tried.not_tried, tried.note) == ({"svc/calc/b_linux.go": OUT}, "")
+
+
+async def test_the_tool_does_not_run_when_no_file_is_built(tmp_path: Path) -> None:
+    bench = bench_of(tmp_path, ONE)
+    bench.left_out = ["svc/calc/b.go"]
+    tried = await Gremlins().run(bench, [Target("svc/calc/b.go", (4,))])
+    assert (tried.bugs, tried.not_tried) == ((), {"svc/calc/b.go": OUT})
+    assert len(bench.asked) == 1
 
 
 async def test_a_pipe_in_place_of_a_file_does_not_block(tmp_path: Path) -> None:
@@ -298,6 +340,19 @@ async def test_tests_that_fail_in_a_copy_are_not_done(tmp_path: Path) -> None:
     assert (why.value.reason, why.value.text) == (
         "baseline", "the tests fail in a copy of the module",
     )  # fmt: skip
+
+
+async def test_a_list_of_files_of_another_form_is_not_done(tmp_path: Path) -> None:
+    """The tests of the agent can write it."""
+
+    class Changed(FakeBench):
+        def read(self, name: str) -> str:
+            return "/a\t/b/x.go\n"
+
+    bench = Changed(bench_of(tmp_path, ONE).repo, tmp_path / "out", [])
+    with pytest.raises(NotDone) as why:
+        await Gremlins().run(bench, [Target("svc/calc/b.go", (4,))])
+    assert why.value.reason == "report"
 
 
 async def test_a_file_with_no_module_is_not_done(tmp_path: Path) -> None:

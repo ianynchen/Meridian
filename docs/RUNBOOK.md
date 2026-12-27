@@ -2332,13 +2332,11 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   ends with "the time limit". Raise `max_minutes`.
 - A Go bug whose tests take more than 10 times the time of the tests without a bug counts as caught: it is
   a loop that does not end.
-- Gremlins reads the `.gremlins.yaml` of the repo, for example its build tags and its excluded files.
+- Gremlins reads the `.gremlins.yaml` of the repo, for example its excluded files.
 - Go measures no coverage outside a function: a changed `const` or `var` there gets no planted bug.
-- In a Go file for another system (`a_linux.go` on macOS), each line is a line that no test runs (low). The
-  agent disputes the finding.
-- When the first line of a `go.mod` is not `module <name>`, for example a comment, Gremlins finds no line
-  that a test runs (low). The finding is then false.
-- When the time limit stops Gremlins, its copies of the module stay in the temporary folder (`gremlins-*`).
+- A Go file that the build leaves out on the computer of `meridian serve` gets no planted bugs, and no note:
+  for example `a_linux.go` on macOS, or a file with a build tag of its own.
+- Gremlins tries two bugs at a time. More did not make it much faster, because each one runs `go test ./...`.
 - The step was tested on macOS only.
 
 ### The limits
