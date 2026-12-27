@@ -2345,7 +2345,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   the file, change the comment. The findings of these files and lines stay open.
   For Kotlin there is one more. "2 bugs of <file> do not count: the compiler copies the code of an `inline` function to each call.": no
   Kotlin test runs the function itself, so PIT cannot say if a test checks it. Read the tests of this function in the PR. A finding "No
-  test runs some changed lines" of the same file stays open and waits for you at the merge.
+  test runs some changed lines" of the same file does not close by itself, also when the agent added the tests: a finding closes only when all its lines were
+  tried again, and those of the `inline` function cannot be tried. It waits for you at the merge: read the tests, then overrule it.
   For Rust there are two more. "Some code of <files> is not in the build of the tests on this system, so its bugs
   do not count.": a `#[cfg(...)]` leaves this code out, for example code for Windows, or a feature that is off.
   No test runs it here, so read it in the PR. "Cargo could not show that some code of <files> is in the build of
@@ -2402,14 +2403,18 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - Two changed Java files, or two Kotlin files, with the same package and name in one module get no planted bugs: the report does not
   say which file it is. The note names them, and their findings stay open.
 - PIT also plants bugs in code that the Kotlin compiler makes. Meridian leaves out those that say nothing about the tests: the checks for null, for
-  `lateinit` and for `!!`, the state of a `suspend fun`, the `Unit` that a function gives back, the getter of a property that no test reads,
-  and the second method of an interface, of a value class and of `@JvmOverloads`. So a missing test of `!!` gives no finding.
-- Some false Kotlin bugs stay, and the agent disputes them. Examples: "removed call to `Lock.unlock`" on a line with `withLock`, and "replaced
-  return value with null" on the last line of a `withContext { ... }` whose value no one uses.
-- An `inline fun` gets a result only from a test in Java that calls it. A `reified` one gets no planted bug, and no note.
+  `lateinit` and for `!!`, the end of `use` and `withLock`, the code that stops a coroutine and goes on with it, the `Unit` that a function
+  gives back, the getter of a property that no test reads, the code of `@Serializable`, and the second method of an interface, of a value class,
+  of `@JvmStatic` and of `@JvmOverloads`. The code of a `suspend fun` itself gets bugs as other code does.
+- Known limits of this for Kotlin:
+  - A missing test of `!!`, or of a property that no test reads, gives no finding.
+  - In a one-line lambda such as `withContext(...) { store.load(id).name }`, a test that does not check the result gives no finding.
+  - "Replaced return value with null" on the last line of a `withContext { ... }` whose value no one uses is false: the agent disputes it.
+  - An `inline fun` gets a result only from a test in Java that calls it. A `reified` one gets no planted bug, and no note.
+  - The step does not know an `inline fun` with a `@JvmName` of its own: the agent disputes "No test runs some changed lines".
 - A bug in a `suspend fun` can make a test wait and never end. Each one waits for the time limit of PIT, so a file with many coroutines
   takes some minutes. Raise `max_minutes`.
-- Kotlin with JUnit 5, `kotlin.test` and Kotest (5.9 and 6.3) was tested, with Kotlin 2.1 (Maven) and 2.5 (Maven and Gradle). Android and Kotlin
+- Kotlin with JUnit 5, `kotlin.test` and Kotest (5.9 and 6.3) was tested, with Kotlin 2.0 and 2.1 (Maven) and 2.5 (Maven and Gradle). Android and Kotlin
   Multiplatform were not.
 - On Linux, `srt` does not use the setting for a folder of sockets, so PIT probably does not start there: "PIT stopped on an
   error" then comes in each gate, and a new gate does not help. This is not tested.

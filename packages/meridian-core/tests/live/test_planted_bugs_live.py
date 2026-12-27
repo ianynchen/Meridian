@@ -935,17 +935,22 @@ COROUTINES = "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0"
 def kotlin(command: str, modules: dict[str, tuple[str, ...]]) -> dict[str, str]:
     """`jvm` with the Kotlin plugin; each module can have files of both languages."""
     files = jvm(command, modules)
-    more = {"org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0"}
+    more = {
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0",
+    }
     if command == "gradle test":
         needs = "".join(f'implementation("{n}")\n' for n in more)
         for name in modules:
             files[f"{name}/build.gradle.kts"] = (
                 files[f"{name}/build.gradle.kts"]
-                .replace("`java-library`", 'kotlin("jvm")')
+                .replace("`java-library`", 'kotlin("jvm"); kotlin("plugin.serialization")')
                 .replace("dependencies {\n", f"dependencies {{\n{needs}")
             )
-        root = f'plugins {{ kotlin("jvm") version "{KOTLIN}" apply false }}\n'
-        return {**files, "build.gradle.kts": root}
+        plugins = (
+            f'kotlin("{p}") version "{KOTLIN}" apply false' for p in ("jvm", "plugin.serialization")
+        )
+        return {**files, "build.gradle.kts": f"plugins {{ {'; '.join(plugins)} }}\n"}
     more.add(f"org.jetbrains.kotlin:kotlin-stdlib:{KOTLIN}")
     needs = "".join(
         "<dependency><groupId>{}</groupId><artifactId>{}</artifactId><version>{}</version>"
@@ -967,7 +972,10 @@ def kotlin(command: str, modules: dict[str, tuple[str, ...]]) -> dict[str, str]:
         "</project>",
         f"<dependencies>{needs}</dependencies><build><plugins><plugin>"
         "<groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-plugin</artifactId>"
-        f"<version>{KOTLIN}</version><configuration><jvmTarget>17</jvmTarget></configuration>"
+        f"<version>{KOTLIN}</version><configuration><jvmTarget>17</jvmTarget><compilerPlugins>"
+        "<plugin>kotlinx-serialization</plugin></compilerPlugins></configuration><dependencies>"
+        "<dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-serialization"
+        f"</artifactId><version>{KOTLIN}</version></dependency></dependencies>"
         f"<executions>{first}</executions></plugin></plugins></build></project>",
     )
     return files
@@ -1058,6 +1066,8 @@ suspend fun last(repo: Repo, n: Int) {
 
 fun weak(a: String, b: String, n: Int): Int = if (a == b && n > 3) 1 else 2
 
+fun both(n: Int): Int = n * 2
+
 suspend fun never(n: Int): Int {
     delay(1)
     return n + 1
@@ -1101,6 +1111,88 @@ class FormsTest {
     @Test fun weakly() { assertEquals(1, weak("a", "a", 9)); assertEquals(2, weak("a", "b", 9)) }
 }
 """
+SHOP_KT = """package core
+
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import kotlinx.coroutines.*
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Item(val id: Int, val name: String = "none")
+
+interface Dao {
+    suspend fun load(id: Int): Item
+    suspend fun save(item: Item)
+    fun find(id: Int): Result<Item>
+}
+
+class Shop(private val dao: Dao) {
+    private val lock = ReentrantLock()
+    private var n = 0
+
+    suspend fun one(id: Int): Item = withContext(Dispatchers.Default) { dao.load(id) }
+
+    suspend fun put(item: Item) = withContext(Dispatchers.Default) { dao.save(item) }
+
+    suspend fun all(ids: List<Int>): List<Item> = coroutineScope {
+        ids.map { async { dao.load(it) } }.awaitAll()
+    }
+
+    fun blocking(id: Int): Item = runBlocking {
+        dao.load(id)
+    }
+
+    fun first(text: String): String = text.reader().buffered().use { it.readLine() }
+
+    fun locked(): Int = lock.withLock { ++n }
+
+    fun strict(id: Int): Item = dao.find(id).getOrThrow()
+
+    suspend fun name(id: Int): String = dao.load(id).name
+
+    fun title(name: String): String {
+        return "the class of $name"
+    }
+
+    companion object {
+        @JvmStatic
+        fun cap(n: Int) = minOf(n, 3)
+    }
+}
+"""
+SHOP_TEST = """package core
+
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.test.*
+
+class Rows(private val wait: Boolean) : Dao {
+    val all = mutableListOf<Item>()
+    override suspend fun load(id: Int): Item { if (wait) delay(1); return Item(id, "a") }
+    override suspend fun save(item: Item) { if (wait) delay(1); all.add(item) }
+    override fun find(id: Int) = Result.success(Item(id))
+}
+
+class ShopTest {
+    @Test fun stops() = runTest { for (wait in listOf(false, true)) {
+        val rows = Rows(wait); val shop = Shop(rows); val item = Item(1, "a")
+        assertEquals(item, shop.one(1)); shop.put(item); assertEquals(listOf(item), rows.all)
+        assertEquals(listOf(item), shop.all(listOf(1))); assertEquals(item, shop.blocking(1))
+    } }
+
+    @Test fun plain() {
+        val shop = Shop(Rows(false))
+        assertEquals("a", shop.first("a")); assertEquals(1, shop.locked()); assertEquals(2, Shop.cap(2))
+        assertEquals("b", Item(1, "b").name)
+        assertEquals(Item(1), Json.decodeFromString<Item>(Json.encodeToString(Item(1))))
+    }
+
+    @Test fun weakly() = runTest { val shop = Shop(Rows(true)); shop.strict(1); shop.name(1) }
+}
+"""
 
 
 @pytest.mark.parametrize("command", PLACES)
@@ -1110,13 +1202,17 @@ async def test_the_kotlin_modules_of_a_repo(step: Step, command: str) -> None:
         "core": (KOTLIN_TEST, COROUTINES), "mixed": (JUNIT_5, KOTLIN_TEST),
         "app": (":mixed", JUNIT_5), "kot": (KOTEST,),
     }  # fmt: skip
-    forms, tools = (f"core/src/main/kotlin/core/{n}.kt" for n in ("Forms", "my-tools"))
+    forms, shop, tools = (
+        f"core/src/main/kotlin/core/{n}.kt" for n in ("Forms", "Shop", "my-tools")
+    )
     main = "mixed/src/main/{}/mixed/{}".format
     await step.start(
         base={**kotlin(command, modules), ".gitignore": "target/\nbuild/\n.gradle/\n.kotlin/\n"},
         files={
             forms: FORMS_KT,
             "core/src/test/kotlin/core/FormsTest.kt": FORMS_TEST,
+            shop: SHOP_KT,
+            "core/src/test/kotlin/core/ShopTest.kt": SHOP_TEST,
             tools: "package core\n\nfun tool(n: Int) = n + 1\n\nclass Hammer { fun hit(n: Int) = n + 2 }\n"
             "class Saw { fun cut(n: Int) = n - 2 }\n",
             "core/src/main/kotlin/core/Named.kt": '@file:JvmName("Shown")\n\npackage core\n\n'
@@ -1151,17 +1247,24 @@ async def test_the_kotlin_modules_of_a_repo(step: Step, command: str) -> None:
 
     found = {(f.path, f.line): f.scenario for f in planted.findings}
     weak = line("fun weak(a: String, b: String, n: Int): Int = if (a == b && n > 3) 1 else 2") + 1
+    strict, name, title = (
+        next(n for n, text in enumerate(SHOP_KT.split("\n"), 1) if part in text)
+        for part in ("fun strict", "fun name", 'return "the class')
+    )
     assert set(found) == {
         (forms, weak), (forms, None), (tools, 6), ("core/src/main/kotlin/core/Part.kt", 6),
-        ("kot/src/main/kotlin/kot/Fee.kt", 3),
+        ("kot/src/main/kotlin/kot/Fee.kt", 3), *((shop, n) for n in (strict, name, None)),
     }  # fmt: skip
     assert "the limit of the comparison was changed" in found[forms, weak]
     assert "the condition was reversed" not in found[forms, weak]
-    assert f"\nLines: {never}-{never + 1}. " in found[forms, None]
+    assert f"\nLines: {never - 3}, {never}-{never + 1}. " in found[forms, None]
+    assert "removed call to `ResultKt.throwOnFailure`" in found[shop, strict]
+    assert "replaced return value" in found[shop, name]
+    assert f"\nLines: {title}. " in found[shop, None]
     assert [(s.language, s.done) for s in planted.stats] == [("java", True), ("kotlin", True)]
     [note] = planted.notes
     assert note.endswith(
-        f" 5 findings. 2 bugs of {forms} do not count: the compiler copies the code of an `inline`"
+        f" 8 findings. 2 bugs of {forms} do not count: the compiler copies the code of an `inline`"
         " function to each call. PIT planted no bug in core/src/main/kotlin/core/Made.kt: the file says"
         " that it is generated."
     )

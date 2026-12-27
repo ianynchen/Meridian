@@ -12,10 +12,12 @@ from meridian.application.development.planters import ADAPTERS
 KOTLIN = KotlinSource()
 INLINE = "the compiler copies the code of an `inline` function to each call"
 SUSPEND = "(ILkotlin/coroutines/Continuation;)Ljava/lang/Object;"
+LAMBDA = "(Ljava/lang/Object;)Ljava/lang/Object;"  # of `invokeSuspend`
 ON_FAILURE = "removed call to kotlin/ResultKt::throwOnFailure"
 NULL = "replaced return value with null for shop/PriceKt::x"
 ZERO = "replaced int return with 0 for shop/PriceKt::x"
 NOT = "negated conditional"
+UNLOCK = "removed call to java/util/concurrent/locks/Lock::unlock"
 
 
 def row(
@@ -94,7 +96,10 @@ def test_a_generated_file(text: str, expected: bool) -> None:
 @pytest.mark.parametrize(
     ("text", "bug"),
     [
-        ("suspend fun later(n: Int): Int {", row("later", ON_FAILURE, "not_caught")),
+        (
+            "suspend fun later(n: Int): Int {",
+            row("later", ON_FAILURE, "not_caught", descriptor=SUSPEND),
+        ),
         *[
             ("fun f(s: String) = x.name", row("f", f"removed call to {call}", "not_caught"))
             for call in (
@@ -117,6 +122,26 @@ def test_a_generated_file(text: str, expected: bool) -> None:
         # the methods of an interface with code, which each of its classes gets
         ("class Item(", row("gross", name="Item")),
         ("@Serializable", row("gross", name="Item")),
+        ("interface Dear : Priced {", row("gross", name="Dear$DefaultImpls")),
+        ("    companion object : Priced {", row("gross", name="Item$Companion")),
+        ("    val x = object : Priced {", row("gross", name="Item$x$1")),
+        # of `@Serializable`
+        (
+            "@Serializable class Req(val a: Int)",
+            row("deserialize", "Replaced bitwise OR with AND", name="Req$$serializer"),
+        ),
+        # `use` and `withLock` have these calls
+        *[
+            (
+                "return text.reader().use { it.read() }",
+                row("f", f"removed call to {x}", "not_caught"),
+            )
+            for x in (
+                "kotlin/io/CloseableKt::closeFinally",
+                "kotlin/jdk7/AutoCloseableKt::closeFinally",
+            )
+        ],
+        ("fun locked(): Int = lock.withLock { ++n }", row("locked", UNLOCK, "not_caught")),
     ],
 )
 def test_a_bug_in_the_code_of_the_compiler(text: str, bug: Row) -> None:
@@ -139,7 +164,21 @@ def test_a_bug_in_the_code_of_the_compiler(text: str, bug: Row) -> None:
         ("class A(n: Int) { val b = n + 1 }", row("<init>", NOT, name="A")),
         # a Java test can call it
         ("inline fun x(n: Int) = n + 1", row("x", result="not_caught")),
-        ("suspend fun later(n: Int): Int {", row("later", ON_FAILURE, "caught")),
+        (
+            "suspend fun later(n: Int): Int {",
+            row("later", ON_FAILURE, "caught", descriptor=SUSPEND),
+        ),
+        # the words of a type in other code
+        ("return mapper.read(text, Any::class.java)", row("own", NULL, name="A")),
+        ("return c == '{' // the start of an object", row("isObject", name="A")),
+        ('return "no class with the name $name"', row("message", name="A")),
+        # the code of a person throws here
+        (
+            "fun user(id: Int): User = store.find(id).getOrThrow()",
+            row("user", ON_FAILURE, "not_caught"),
+        ),
+        ("    return f(id).getOrThrow()", row("a", ON_FAILURE, "not_caught", descriptor=SUSPEND)),
+        ("fun f() = lock.unlock()", row("f", UNLOCK, "not_caught")),
     ],
 )
 def test_a_bug_that_counts(text: str, bug: Row) -> None:
@@ -155,6 +194,61 @@ def test_the_state_of_a_suspend_function() -> None:
         row("plus", NOT, "not_caught", descriptor=SUSPEND, index=20),
     ]
     assert not_real(text, *rows) == ["", "", None]
+
+
+def test_the_last_call_of_a_coroutine() -> None:
+    """In a lambda, and after the first stop of a function, the return of the state is 4 further."""
+    text = "suspend fun one(id: Int): String = withContext(Dispatchers.IO) { dao.load(id) }"
+    for method, descriptor, first in [("invokeSuspend", LAMBDA, 27), ("orElse", SUSPEND, 95)]:
+        rows = [
+            row(method, *bug, descriptor=descriptor, index=first + i, name="Slow$one$2")
+            for i, bug in {
+                -20: (ON_FAILURE, "not_caught"), 0: (NOT, "not_caught"), 4: (NULL, "caught"),
+                11: (NULL, "caught"), 20: (NOT, "not_caught"),
+            }.items()
+        ]  # fmt: skip
+        assert not_real(text, *rows) == ["", "", None, None, None]
+    # the returns are on the first line of the lambda
+    text = "        withContext(Dispatchers.IO) {\n            dao.load(id)\n        }"
+    call = row("invokeSuspend", NOT, "not_caught", descriptor=LAMBDA, index=27, line=2)
+    end = row("invokeSuspend", NULL, "caught", descriptor=LAMBDA, index=31)
+    start = row("invokeSuspend", ON_FAILURE, "caught", descriptor=LAMBDA, index=7)
+    assert not_real(text, start, call, end) == [None, "", None]
+    assert not_real(text, call, end) == [None, None]  # with no stop, the return is of a person
+
+
+def test_a_suspend_function_that_no_test_runs() -> None:
+    """The check after a call is all that PIT has on these lines, and it is true that no test runs them."""
+    text = "suspend fun put(n: Int) {\n    repo.put(n)\n}"
+    rows = [
+        row("put", NOT, line=2, descriptor=SUSPEND, index=34),
+        row("put", NULL, line=2, descriptor=SUSPEND, index=35),
+        row("put", NULL, line=3, descriptor=SUSPEND, index=42),
+    ]
+    assert not_real(text, *rows) == [None, "", ""]
+
+
+def test_a_suspend_function_that_gives_unit_with_no_type() -> None:
+    """Only one that gives `Unit` has the check with its return after the last call."""
+    text = "suspend fun put(s: String) = withContext(Dispatchers.IO) { dao.save(s) }"
+    rows = [
+        row("put", NOT, "caught", descriptor=SUSPEND, index=39),
+        row("put", NULL, "caught", descriptor=SUSPEND, index=40),
+        row("put", NULL, descriptor=SUSPEND, index=45),
+    ]
+    assert not_real(text, *rows) == [None, None, ""]
+
+
+def test_a_suspend_function_on_one_line_with_a_weak_test() -> None:
+    """The result of the person is on the line of the state. In a lambda no one can tell."""
+    text = "suspend fun name(id: Int): String = store.load(id).name"
+    for method, descriptor, reason in [("name", SUSPEND, None), ("invokeSuspend", LAMBDA, "")]:
+        rows = [
+            row(method, ON_FAILURE, "not_caught", descriptor=descriptor, index=49),
+            row(method, NULL, descriptor=descriptor, index=66),
+            row(method, NULL, "not_caught", descriptor=descriptor, index=78),
+        ]
+        assert not_real(text, *rows) == ["", "", reason]
 
 
 def test_the_last_call_of_a_suspend_function() -> None:
@@ -179,6 +273,8 @@ def test_a_method_that_the_compiler_makes_two_times() -> None:
     for one, two in [
         (row("gross", name="Priced$DefaultImpls", line=3), row("gross", name="Priced", line=2)),
         (row("show", name="Tag", line=3), row("show-impl", name="Tag", line=2)),
+        # of `@JvmStatic`
+        (row("cap", name="Shop", line=3), row("cap", name="Shop$Companion", line=2)),
     ]:
         assert not_real(text, one, two) == ["", None]
         assert not_real(text, one) == [None]
@@ -217,3 +313,9 @@ def test_the_code_of_an_inline_function(text: str, name: str, method: str) -> No
     assert not_real(text, bug) == [INLINE]
     if "inline get" not in text:
         assert not_real(text, other) == [None]
+
+
+def test_a_function_with_the_name_of_an_inline_one() -> None:
+    text = "fun x(s: String) = 1\ninline fun x(n: Int) = n + 1\n\nfun x(n: Long) = 2"
+    rows = [row("x", line=n) for n in (1, 2, 4)]
+    assert not_real(text, *rows) == [None, INLINE, None]
