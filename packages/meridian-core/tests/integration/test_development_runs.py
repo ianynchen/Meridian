@@ -3,6 +3,7 @@ the gate's tests runs the command; one test uses the real one."""
 
 import asyncio
 import contextlib
+import json
 import os
 import shlex
 import signal
@@ -449,3 +450,15 @@ async def test_the_real_sandbox_lets_no_command_commit(
     monkeypatch.setattr(runs_module, "COMMAND_SECONDS", 5.0)
     assert await runs.run(command=command, files=[]) == "run 3: stopped after 5 s"
     assert seen == [True]
+
+
+@pytest.mark.parametrize("csharp", [False, True])
+async def test_only_a_csharp_repo_gives_a_reviewer_the_certificate_service(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, csharp: bool
+) -> None:
+    commit(origin, {"src/Shop.csproj" if csharp else "pom.xml": "x\n"})
+    runs = await session(ws, await start(ws, origin))
+    assert await runs.run(command="echo ok", files=[]) == "run 1: exit 0\nok"
+    settings = json.loads((tmp_path / "srt.log.settings").read_text())
+    assert settings.get("enableWeakerNetworkIsolation", False) is csharp
+    assert settings["network"].get("allowLocalBinding", False) is csharp

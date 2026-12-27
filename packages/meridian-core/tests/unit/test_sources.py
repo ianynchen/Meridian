@@ -66,6 +66,13 @@ async def test_read_file_reads_a_tracked_file_at_the_commit(repo: tuple[Path, st
     )
 
 
+async def test_read_file_ignores_a_replaced_commit(repo: tuple[Path, str]) -> None:
+    root, commit = repo
+    git(root, "replace", commit, f"{commit}~1")
+    text = await reads_for(repo).read_file(source="main", path="pkg/mod.py")
+    assert text == "needle = 2"
+
+
 @pytest.mark.parametrize(
     "path",
     [

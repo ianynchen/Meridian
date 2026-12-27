@@ -1437,13 +1437,13 @@ requires-dist = [
     { name = "opentelemetry-instrumentation-system-metrics", specifier = ">=0.67b2,<1" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = "==3.3.5" },
     { name = "tomlkit", specifier = ">=0.13" },
-    { name = "tradewind", extras = ["telemetry"], git = "https://github.com/ianynchen/Tradewind.git?tag=v0.22.1" },
+    { name = "tradewind", extras = ["telemetry"], git = "https://github.com/ianynchen/Tradewind.git?tag=v0.23.0" },
     { name = "uvicorn", specifier = ">=0.32" },
 ]
 
 [[package]]
 name = "meridian-core"
-version = "0.29.0"
+version = "0.30.0"
 source = { editable = "packages/meridian-core" }
 dependencies = [
     { name = "binnacle-core" },
@@ -1474,7 +1474,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "sentence-transformers", marker = "extra == 'embeddings'", specifier = "==6.2.0" },
-    { name = "tradewind", marker = "extra == 'agents'", git = "https://github.com/ianynchen/Tradewind.git?tag=v0.22.1" },
+    { name = "tradewind", marker = "extra == 'agents'", git = "https://github.com/ianynchen/Tradewind.git?tag=v0.23.0" },
     { name = "yoyo-migrations", specifier = "==9.0.0" },
 ]
 provides-extras = ["embeddings", "agents"]
@@ -3127,8 +3127,8 @@ wheels = [
 
 [[package]]
 name = "tradewind"
-version = "0.22.1"
-source = { git = "https://github.com/ianynchen/Tradewind.git?tag=v0.22.1#57889f30827fb1268df49eb88f4abbc2f09f296f" }
+version = "0.23.0"
+source = { git = "https://github.com/ianynchen/Tradewind.git?tag=v0.23.0#d567bbd4f2b20fbf8cb44ebcad830722cb31e41f" }
 dependencies = [
     { name = "anyio" },
     { name = "certifi" },

@@ -20,7 +20,7 @@ from meridian.application.development.ports import PLANTED_BUG, DevRunRow, Findi
 from meridian.application.development.redproof import ProofTest
 from meridian.application.development.sandbox import exe, shell
 from meridian.application.development.settings import DEFAULT_DOMAINS, PlantedBugsSettings
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Permissions, Workspaces
 from meridian.application.ports import RepoRow
 
 OWN_GATE = True
@@ -56,6 +56,7 @@ class Step:
     def __init__(self, tmp_path: Path) -> None:
         self.tmp = tmp_path
         self.workspaces = Workspaces(tmp_path / "work")
+        self.sockets: list[Path] = []
 
     async def start(
         self, files: dict[str, str], base: dict[str, str] | None = None,
@@ -87,8 +88,9 @@ class Step:
         own.mkdir(exist_ok=True)
         (own / "srt-settings.json").unlink(missing_ok=True)
         return self.workspaces.srt_settings(
-            self.run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=ports, sockets=sockets
-        )
+            self.run, own, allowed_domains=DEFAULT_DOMAINS,
+            permissions=Permissions(local_ports=ports), sockets=sockets,
+        )  # fmt: skip
 
     async def npm_install(self) -> None:
         """What the coding agent did; git ignores the result."""
@@ -104,7 +106,7 @@ class Step:
         limit: Callable[[str], float] = lambda command: 300, seconds: float = 600,
     ) -> Planted:  # fmt: skip
         """`limit`: the seconds that a command of the step gets; `seconds`: those of the step."""
-        gradle = await self.workspaces.uses_gradle(self.run)
+        gradle = (await self.workspaces.permissions(self.run)).local_ports
         time = asyncio.get_running_loop().time
 
         async def call(
@@ -112,6 +114,7 @@ class Step:
         ) -> tuple[int, str]:
             assert local_ports == ("stryker" in command)
             assert (sockets is not None) == ("pitest.mutationtest" in command)
+            self.sockets += [sockets] if sockets else []
             began = time()
             try:
                 return await shell(
@@ -797,7 +800,6 @@ async def test_the_time_limit_stops_the_tests_of_pit(step: Step, command: str) -
         },
         jvm(command, {"core": (JUNIT_5,)}),
     )
-    before = set(Path("/tmp").glob("pit*"))
     planted = await step.go(command, limit=lambda c: 12 if "pitest.mutationtest" in c else 300)
 
     assert planted.notes == ["Planted bugs: not done (the time limit)"]
@@ -806,7 +808,7 @@ async def test_the_time_limit_stops_the_tests_of_pit(step: Step, command: str) -
         ["ps", "-axo", "command"], capture_output=True, text=True, check=True
     ).stdout
     assert str(step.folder.root) not in commands
-    assert set(Path("/tmp").glob("pit*")) <= before
+    assert step.sockets and not any(folder.exists() for folder in step.sockets)
     assert list(step.folder.root.glob("planted-bugs-*")) == []
 
 

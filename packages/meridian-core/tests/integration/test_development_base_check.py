@@ -450,3 +450,16 @@ async def test_the_brief_says_that_the_check_passed(
     await dev.wait_idle()
     [text] = briefs
     assert line in text
+
+
+async def test_the_base_check_of_a_csharp_repo_gets_the_certificate_service(
+    make: Make, checked: Integration, engine: FakeEngine, tools: Tools, remotes: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    # NuGet cannot check a certificate without it, so each C# base would be red
+    tool(tools(), "srt", 'grep -q \'"enableWeakerNetworkIsolation": true\' "$2"\n')
+    repo = remotes / "api.git"
+    (repo / "Shop.csproj").write_text("x\n")
+    git(repo, "add", "Shop.csproj")
+    git(repo, "commit", "-q", "-m", "C#")
+    await run_wave(make, checked)
+    assert engine.of(W1) and not engine.of(W3)  # W3 is in a repo with no C#

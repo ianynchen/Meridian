@@ -10,7 +10,12 @@ from pathlib import Path
 from meridian.application.systems.model import one_line, strip_userinfo
 
 # Meridian keeps no secret: a remote that needs a login fails at once. The SSH agent stays.
-GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
+# `git replace` in a clone, which an agent can run, never changes what a commit contains.
+GIT_ENV = {
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_SSH_COMMAND": "ssh -o BatchMode=yes",
+    "GIT_NO_REPLACE_OBJECTS": "1",
+}
 
 
 class GitError(Exception):

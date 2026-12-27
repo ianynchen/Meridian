@@ -144,13 +144,16 @@ async def gate(
     )  # fmt: skip
 
 
-@pytest.mark.parametrize("gradle", [False, True])
+@pytest.mark.parametrize(
+    ("build", "ports", "certificates"),
+    [(None, False, False), ("gradlew", True, False), ("src/Shop.csproj", True, True)],
+)
 async def test_the_check_runs_under_srt_with_the_agents_profile(
     ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch, gradle: bool,
+    monkeypatch: pytest.MonkeyPatch, build: str | None, ports: bool, certificates: bool,
 ) -> None:  # fmt: skip
-    if gradle:
-        commit(origin, {"gradlew": "x\n"})
+    if build:
+        commit(origin, {build: "x\n"})
     monkeypatch.setenv("TW_SECRET", "x")
     telemetry = (
         "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS", "MERIDIAN_OTEL_TEXT",
@@ -173,7 +176,8 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     assert str(Path.home() / ".ssh") in settings["filesystem"]["denyRead"]
     assert str(ws._work_dir / "repos") in settings["filesystem"]["denyRead"]
     assert settings["network"]["allowedDomains"] == ["pypi.org", "github.com"]
-    assert settings["network"].get("allowLocalBinding", False) is gradle
+    assert settings["network"].get("allowLocalBinding", False) is ports
+    assert settings.get("enableWeakerNetworkIsolation", False) is certificates
     env = dict(
         x.split("=", 1) for x in (tmp_path / "srt.log.env").read_text().splitlines() if "=" in x
     )
@@ -281,6 +285,23 @@ async def test_a_secret_in_a_branch_commit_is_a_finding_without_the_secret(
     assert (finding.source, finding.severity, finding.quote) == ("gate:gitleaks", "important", None)
     assert finding.scenario == f"gitleaks github-pat in conf/token.txt:1 (commit {sha[:7]})"
     assert token not in repr(result) and token[4:] not in repr(result)
+
+
+async def test_a_replaced_commit_in_the_clone_hides_no_secret(
+    ws: Workspaces, origin: Path, bin_dir: Path
+) -> None:
+    real(bin_dir, "gitleaks")
+    run = await start(ws, origin)
+    clone = ws.folder(run.id).repo
+    token = "ghp_" + "".join(
+        secrets.choice(string.ascii_letters + string.digits) for _ in range(36)
+    )
+    commit(clone, {"t.txt": f"token = {token}\n"})
+    sha = sh(clone, "rev-parse", "HEAD")
+    empty = sh(clone, "commit-tree", f"{run.base_sha}^{{tree}}", "-p", str(run.base_sha), "-m", "x")
+    sh(clone, "replace", sha, empty)
+    [finding] = (await gate(ws, run)).findings
+    assert finding.scenario == f"gitleaks github-pat in t.txt:1 (commit {sha[:7]})"
 
 
 async def test_a_gitleaks_config_or_ignore_file_in_the_clone_hides_no_secret(
@@ -833,7 +854,27 @@ async def test_only_a_command_that_asks_for_local_ports_gets_them(
     plain, ports, again = seen
     assert plain == again and "allowLocalBinding" not in plain["network"]  # type: ignore[operator]
     assert ports["network"] == {**plain["network"], "allowLocalBinding": True}  # type: ignore[dict-item]
-    assert ports["filesystem"] == plain["filesystem"]
+    assert {**ports, "network": plain["network"]} == plain  # no certificate service
+
+
+async def test_the_planted_bugs_of_a_csharp_repo_get_both_permissions(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path
+) -> None:
+    commit(origin, {"Shop.csproj": "x\n", "src/a.txt": "old\n"})
+    run = await start(ws, origin)
+    commit(ws.folder(run.id).repo, {"src/a.txt": "new\n"})
+    seen: list[dict[str, object]] = []
+
+    async def asks(bench: Bench) -> Tried:
+        for local_ports in (False, True):
+            await bench.shell("true", bench.deadline, local_ports=local_ports)
+            seen.append(json.loads((tmp_path / "srt.log.settings").read_text()))
+        return Tried(())
+
+    await gate(ws, run, adapters=(FakeTool(asks),))
+    plain, ports = seen
+    assert plain == ports and ports["enableWeakerNetworkIsolation"] is True
+    assert ports["network"]["allowLocalBinding"] is True  # type: ignore[index]
 
 
 @pytest.mark.parametrize("gradle", [False, True])

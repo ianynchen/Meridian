@@ -26,7 +26,7 @@ from meridian.application.development.sandbox import (
 )
 from meridian.application.development.sandbox import call, clean_output, exe, shell
 from meridian.application.development.settings import DevelopmentSettings
-from meridian.application.development.workspace import RunFolder, Workspaces, hide_of
+from meridian.application.development.workspace import Permissions, RunFolder, Workspaces, hide_of
 
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
@@ -111,7 +111,9 @@ class _Gate:
                  "--report-format", "json", "--report-path", str(report), "--log-opts",
                  f"{base}..{head}", tmp],
                 cwd=Path(tmp),
-                env=self.env | {"GIT_DIR": str(self.folder.repo / ".git")},
+                env=self.env | {
+                    "GIT_DIR": str(self.folder.repo / ".git"), "GIT_NO_REPLACE_OBJECTS": "1",
+                },
                 deadline=self.deadline,
             )  # fmt: skip
             try:
@@ -248,10 +250,10 @@ async def run_gate(
     gate = _Gate(run, folder, workspaces, tools, deadline)
 
     findings: list[NewFinding] = []
-    local_binding = sandbox and await workspaces.uses_gradle(run)
+    permissions = await workspaces.permissions(run) if sandbox else Permissions()
     with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
-            run, Path(tmp), allowed_domains=settings.allowed_domains, local_binding=local_binding
+            run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions
         )
         for command in commands:
             if finding := await gate.check(command, path):
@@ -269,7 +271,8 @@ async def run_gate(
             with tempfile.TemporaryDirectory() as own:
                 profile = workspaces.srt_settings(
                     run, Path(own), allowed_domains=settings.allowed_domains,
-                    local_binding=local_binding or local_ports, sockets=sockets,
+                    permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),
+                    sockets=sockets,
                 )  # fmt: skip
                 return await gate.shell(command, profile, until)
 

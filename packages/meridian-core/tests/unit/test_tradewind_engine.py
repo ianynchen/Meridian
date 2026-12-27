@@ -722,6 +722,17 @@ async def test_a_gradle_workspace_gets_local_binding(tmp_path: Path) -> None:
     await _coding_session(engine, dataclasses.replace(_workspace(tmp_path), local_binding=True))
     (_, options) = fake.ensured[0]
     assert options.builtin.allow_local_binding is True
+    assert options.builtin.allow_certificate_service is False
+
+
+async def test_a_csharp_workspace_gets_the_certificate_service(tmp_path: Path) -> None:
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    workspace = dataclasses.replace(_workspace(tmp_path), certificate_service=True)
+    await _coding_session(engine, workspace)
+    (_, options) = fake.ensured[0]
+    assert options.builtin.allow_certificate_service is True
 
 
 async def test_a_workspace_session_has_the_six_tools_up_to_the_cap_of_code(
