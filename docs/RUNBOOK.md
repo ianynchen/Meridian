@@ -2035,7 +2035,7 @@ max_findings_per_file = 7
   round and does not block; "off" runs no step. The setting holds for new findings: an older open finding
   keeps its severity, and you overrule it at the merge. `max_minutes` is the time for one gate, and the
   step also takes at most half of the time that the gate has left. `max_bugs` is the number of
-  Python bugs; StrykerJS, Gremlins and cargo-mutants have only the time limit. `max_findings_per_file` is the number of
+  Python bugs; StrykerJS, Gremlins, cargo-mutants and PIT have only the time limit. `max_findings_per_file` is the number of
   findings for one file in the whole run. Each number is a positive integer.
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
   meridian.toml".
@@ -2065,12 +2065,14 @@ max_findings_per_file = 7
   A tool that is missing fails the run with "The gate needs <tool>: install it (see the
   RUNBOOK)".
 - The planted bugs need `uv` (with `uvx`) for a Python repo, Node with `npx` for a JavaScript or
-  TypeScript repo, Go 1.27 or newer for a Go repo, and Rust 1.88 or newer for a Rust repo. If one is missing, the gate does not fail: the note says "not done"
-  (see "The planted bugs"). An older Go cannot fetch a newer one in the sandbox: the files are on
-  `storage.googleapis.com`, where each person can put files, so it is not in the list. The gate fetches the tools from PyPI, npm, the Go proxy and crates.io, so a list of your own
-  in `allowed_domains` needs `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `proxy.golang.org`,
-  `sum.golang.org`, `index.crates.io` and `static.crates.io`. For Rust, the first gate of a run builds the tool: this takes about 1
-  minute of the time of the step, and more on a busy computer. The next gates use it again.
+  TypeScript repo, Go 1.27 or newer for a Go repo, Rust 1.88 or newer for a Rust repo, and Java 17 or newer with
+  Maven or Gradle for a Java repo (its own `mvnw` or `gradlew` is used first). If one is missing, the gate does not
+  fail: the note says "not done" (see "The planted bugs"). An older Go cannot fetch a newer one in the sandbox: the
+  files are on `storage.googleapis.com`, where each person can put files, so it is not in the list. The gate fetches
+  the tools from PyPI, npm, the Go proxy, crates.io and Maven Central, so a list of your own in `allowed_domains`
+  needs `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `proxy.golang.org`, `sum.golang.org`,
+  `index.crates.io`, `static.crates.io` and `repo.maven.apache.org`. For Rust, the first gate of a run builds the
+  tool: this takes about 1 minute of the time of the step, and more on a busy computer. The next gates use it again.
 
 ### The check command before the coding (MERIDIAN-184)
 
@@ -2283,12 +2285,13 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 
 - **The step.** It runs in each gate, after the red proof and before the scans, in the clone and under
   `srt`. Cosmic Ray plants the bugs in Python, StrykerJS in JavaScript and TypeScript, Gremlins in Go,
-  cargo-mutants in Rust. `uvx`, `npx`, `go install` and `cargo install` fetch them; your repo does not change. At the end the clone is at its head again. A repo with CI gets no
-  new step after the PR.
+  cargo-mutants in Rust, PIT in Java. `uvx`, `npx`, `go install`, `cargo install`, and Maven or Gradle fetch them; your
+  repo does not change. At the end the clone is at its head again. A repo with CI gets no new step after the PR.
 - **Files with no planted bug,** and no note: test files, Python files in a folder `migrations`,
   `*.config.*`, `*.setup.*`, `*.stories.*` and `*.d.ts` of JavaScript, in Go the folder `vendor` and
-  each file with the line `// Code generated ... DO NOT EDIT.`, and in Rust the folder `vendor`, each file with
-  `@generated` in its first five lines, `build.rs`, and the examples and benchmarks. No test checks such a file.
+  each file with the line `// Code generated ... DO NOT EDIT.`, in Rust the folder `vendor`, each file with
+  `@generated` in its first five lines, `build.rs`, and the examples and benchmarks, and in Java `package-info.java`
+  and `module-info.java`. No test checks such a file.
 - **What you see.** The note "Planted bugs: 71 of 74 caught. 3 findings." next to the red proof. It counts
   bugs, and a finding is for a line. A finding `gate:planted-bug` gives the line and the change. Example:
   `amount <= paid` was changed to `amount < paid`, and no test failed. The agent adds a test or disputes
@@ -2302,6 +2305,9 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - **The settings** are in `[development.planted_bugs]` (see "Set-up"). `severity = "off"` turns the step off.
 - **Local ports.** While StrykerJS runs, the tests that the agent wrote can reach the programs that listen on
   the same computer, for example a local database or `meridian serve`. `severity = "off"` stops it.
+- **A folder for sockets.** PIT talks to its own process over a Unix socket. So the command of PIT gets one new, empty
+  folder `/tmp/pit...` for sockets, and Meridian removes it after the command. The tests cannot reach a socket in
+  another folder, for example that of Docker (live check, 2026-12-27).
 - **The step never fails the gate.** When it has no result, there is no finding, and a note says why:
 
 | "Planted bugs: not done (...)" | What it means | What you do |
@@ -2312,8 +2318,11 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | no Go module for the file | No `go.mod` is in the folder of the file or above it | Nothing |
 | Cargo cannot download or build the workspace | A package that a `Cargo.toml` names is not on crates.io (for example a private one), one member of the workspace does not build on this system, or the code does not compile | Run `cargo test --workspace --no-run` in the clone, with no access of your own. For this workspace, look at the tests in the PR |
 | no Cargo.toml for the file | No `Cargo.toml` is in the folder of the file or above it | Nothing |
+| Maven (or Gradle) cannot download or build the code | A library is not on Maven Central (for example a private one), or the code does not compile | Run `mvn test-compile` or `gradle testClasses` in the clone, with no access of your own. Look at the tests in the PR |
+| no Maven or Gradle module for the file | No `pom.xml` or Gradle build file is above the file, or the build does not name its module | Nothing |
+| Maven (or Gradle) names no Java module | The build has no module with compiled Java code | Nothing |
 | no test file for the changed code | No test file changed, and none imports the changed code. For JavaScript, no test reaches it | Read in the PR if the code needs a test |
-| no tool for them | The note names the files. No tool is there for their language yet, for example Java | Nothing |
+| no tool for them | The note names the files. No tool is there for their language yet, for example Kotlin | Nothing |
 | no vitest or jest | The JavaScript package has another test runner, or its packages are not installed | Nothing, or move the tests to vitest or jest |
 | the time limit | The step used its time before the first result. StrykerJS and Gremlins give their results only at the end. For Rust, the build of the tool, the build of the repo and the first run of the tests come before the first result | Raise `max_minutes`. The step also gets at most half of the time that the gate has left: when that is less, raise `time_cap_seconds` of `coder` (see "The limits") |
 | Cosmic Ray did not start | `uvx` is missing, or it could not fetch the tool | Install `uv`. Look at `allowed_domains` |
@@ -2322,16 +2331,25 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | Gremlins stopped on an error | The tool broke | Nothing: the next gate tries again. If it comes back, make a ticket |
 | cargo-mutants did not start, it needs Rust 1.88 | `cargo` is missing or older than 1.88, or it could not fetch or build the tool | Install Rust 1.88 or newer. Look at `allowed_domains` |
 | cargo-mutants stopped on an error | Cargo cannot read a `Cargo.toml`, the package is not a member of the workspace above it, or the tool broke | Run `cargo metadata` in the folder of the file. If it works and the note comes back, make a ticket |
+| Maven (or Gradle) cannot download the tool | PIT is on Maven Central, and the build could not fetch it | Look at `allowed_domains` |
+| PIT did not start, it needs Java 17 | `java` is missing or older than 17 | Install Java 17 or newer |
+| PIT stopped on an error | The tool broke. On Linux, see "Known limits" | Nothing: the next gate tries again. If it comes back, make a ticket |
+| in the module <name>: ... | A module that uses the changed code gave no result, for example its tests are red. Its tests could catch a bug, so the changed module has no result too | As for the reason after the name, in that module |
 | the tests judged no planted bug | Each planted bug ended at its time limit, or did not compile. Nothing shows that the tests check the code | Look at the tests in the PR |
 | the build leaves the changed files out | Gremlins does not look in a folder such as `_examples` | Nothing |
 | Cosmic Ray gave no result; the tool stopped on an error; git did not list the test files; a file of the tool cannot be written | The tool or its set-up broke. The log of `meridian serve` can have a line "planted bugs (<language>)" with the exit code or the type of the error | Nothing: the next gate tries again. If it comes back, make a ticket |
-| the tool gave no report; the report cannot be read; the report of StrykerJS (or of Gremlins, or of cargo-mutants) cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
+| the tool gave no report; the report cannot be read; the report of StrykerJS (or of Gremlins, of cargo-mutants, or of PIT) cannot be read; the list of the modules cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
 
   A note with a result can have more sentences: "The time limit or the limit of bugs stopped it." (the bugs
   that were tried count; raise `max_minutes` or `max_bugs`), "2 more not shown." (more findings than
   `max_findings_per_file`), "1 test file that fails without a planted bug was left out.", "Cosmic Ray
   stopped early.", "StrykerJS gave no result for <package> (<reason>).", "Gremlins gave no result for <module>
-  (<reason>)." and "cargo-mutants gave no result for <workspace> (<reason>)." (the reasons are those of the table).
+  (<reason>).", "cargo-mutants gave no result for <workspace> (<reason>).", "PIT gave no result for <module>
+  (<reason>)." and "PIT did not run the integration tests (`*IT`)." (the reasons are those of the table).
+  For Java there are two more. "5 bugs of <file> do not count: not all modules that use this code tried it.": the time limit
+  stopped the tests of another module, and these tests could catch the bugs. Raise `max_minutes`. "PIT planted no bug in <file>: the
+  file says that it is generated.": it has `@Generated` (or `@JacocoGenerated`) on a class, or a comment with `Generated by`, `DO NOT EDIT` or `@generated`. If a person wrote
+  the file, change the comment. The findings of these files and lines stay open.
   For Rust there are two more. "Some code of <files> is not in the build of the tests on this system, so its bugs
   do not count.": a `#[cfg(...)]` leaves this code out, for example code for Windows, or a feature that is off.
   No test runs it here, so read it in the PR. "Cargo could not show that some code of <files> is in the build of
@@ -2363,6 +2381,34 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - A Go bug runs in the clone. A test that fails and leaves a file in the module can make the next bug fail too,
   which then counts as caught (low). `t.TempDir()` and `t.Cleanup` prevent it.
 - Gremlins tries one bug at a time: the tests of two could use the same file in the temporary folder.
+- In a Java repo, PIT tries all bugs of each changed class, and Meridian keeps those of the changed lines. A small change
+  in a large class can take a long time. PIT gives its results late, so "the time limit" can have no result. Raise
+  `max_minutes`.
+- A Java bug runs with the tests of its own module, then with those of the modules that use it, until a test catches it.
+  A Java test that starts another process tests the code without the bug.
+- PIT runs the tests itself, not with Surefire. It gets the class path, the JVM arguments, the system properties and the
+  tags (`groups`, `excludedGroups`, `includeTags`, `excludeTags`) of the build. It does not get environment variables of
+  Surefire, excluded test classes, the module path, a Java toolchain of Gradle, or a tag from the command line
+  (`-DexcludedGroups=...`). A test that needs one of these fails: "the tests fail before a bug is planted".
+- For JUnit 4, PIT knows only the full names of categories, and only those on a test class. So the step passes
+  only the excluded ones on, and no expression such as `a.Slow && !a.Db`. PIT then runs more tests than your build. An
+  expression of JUnit 5 tags works.
+- PIT does not run the integration tests of Maven (`*IT`, `*ITCase`), as `mvn test` does not. With Gradle it runs only the
+  tests of the source set `test`. A finding on code that only another test checks is false: the agent disputes it.
+- The step does not read the PIT settings of the repo. PIT plants no bug on code with an annotation whose name ends with
+  `Generated`, `DoNotMutate` or `CoverageIgnore`. When the agent adds such a `@...Generated`, `DoNotMutate` or `CoverageIgnore`, a
+  weakened-check finding shows it. `@Generated("tool")` and `@Generated()` give no such finding. On a class, the note names
+  the file. On a method nothing shows it: look for it in the PR.
+  Hibernate also has a `@Generated` with no argument, for a field that the database fills: the agent disputes that finding (low).
+- A Java bug that ends the tests with an error, for example one that makes the code call `System.exit`, does not count, and no note says so.
+- PIT plants bugs in compiled code. A removed call that only prints (`System.out.println`) can be a finding, and so can an
+  `equals` or `toString` that no test calls. The agent disputes it when a test has no value.
+- Two changed Java files with the same package and name in one module get no planted bugs: the report does not
+  say which file it is. The note names them, and their findings stay open.
+- On Linux, `srt` does not use the setting for a folder of sockets, so PIT probably does not start there: "PIT stopped on an
+  error" then comes in each gate, and a new gate does not help. This is not tested.
+- When a folder has a `pom.xml` and a Gradle build file, the step uses Gradle only when a proof command names it.
+- Android modules, and a `testOutputDirectory` of your own in a `pom.xml`, are not tested with this step.
 - A Go test that builds and starts the program (`go build` in a test) tests the code without the bug, and Go
   measures no coverage in that program. A finding on code that only such a test checks is false: the agent
   disputes it with the name of that test.
@@ -2800,7 +2846,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 - Files: it writes only inside the run folder. It cannot read `~/.config`, `~/.ssh`,
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
-  `~/.pgpass`, `~/.cargo/credentials.toml`, the bare clones, or the folder of another run.
+  `~/.pgpass`, `~/.cargo/credentials.toml`, `~/.m2/settings.xml`, `~/.m2/settings-security.xml`,
+  `~/.gradle/gradle.properties`, `~/.nuget/NuGet`, the bare clones, or the folder of another run.
 - Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo, in a C# repo and for the
   command of StrykerJS (see below). A C# repo also gets the certificate service of macOS (see below).
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
@@ -2811,7 +2858,9 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   a new port and password in each session. Java does not read this variable. So before each
   command the agent's shell runs `java-proxy.sh` (`CLAUDE_ENV_FILE`). It writes the proxy into
   the run's `cache/gradle/gradle.properties` and `cache/m2-settings.xml`, and sets
-  `MAVEN_ARGS=-s <that file>` (Maven 3.9 or later). It also adds `-Djava.io.tmpdir=<run>/cache/tmp` to
+  `MAVEN_ARGS` to `-s <that file> -Daether.connector.basic.threads=1` (Maven 3.9 or later). The second option makes Maven
+  download one file at a time: Maven 3.9 gets a 407 from the proxy when it downloads more at one time. With `-T4` in the
+  `.mvn/maven.config` of the repo, Maven 3.9.11 still gets the 407: use Maven 3.10, which does not have this problem. It also adds `-Djava.io.tmpdir=<run>/cache/tmp` to
   `JAVA_TOOL_OPTIONS`: on macOS Java ignores `TMPDIR`, and the sandbox refuses the folder that it takes. A plain `./gradlew test` or `mvn test` then
   works.
 - Local ports: Gradle opens a local socket for its file locks. So when the clone has `gradlew`,
@@ -2829,6 +2878,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 
 ### Known limits
 
+- On macOS `./mvnw` cannot download Maven in the sandbox: it takes the folder of `mktemp`, which the sandbox refuses. Run
+  `./mvnw -v` one time in your own clone, with your own user. Then each run finds this Maven.
 - "Start again" after a review re-reviews only the new commits, not the whole branch.
 - A repo with submodules, or a tool that writes `core.hooksPath` into the clone (husky), makes
   the run fail. The page shows "The run stopped on an error: The git settings of the clone
@@ -3367,7 +3418,7 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   tools of the test above and the network (PyPI), and uses the same models. It stops after 3600 seconds; the
   first run took 1 minute. Its record is `rule-scenario.json` in the test's temporary folder.
 - `test_planted_bugs_live.py` calls no model. It runs the planted bugs with the real tools, in `srt`, with the
-  real registries. It needs `srt`, `uv`, Node, Go and Rust, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
+  real registries. It needs `srt`, `uv`, Node, Go, Rust, Java, Maven and Gradle, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - `test_languages_live.py` calls no model. It builds and tests a small repo of each language in `srt`, with the real
   registries. It skips a language whose tool is not installed, and all unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,

@@ -66,7 +66,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   With xunit v3, use `dotnet run --project <test project>`. A repo with a `*.csproj` in its base commit gets two
   permissions in the sandbox: local ports, and the certificate service of macOS, through which a program can send data
   out. Each other repo keeps its permissions. A list of your own in `allowed_domains` needs `api.nuget.org`.
+  A run also no longer reads the password files of Maven, Gradle and NuGet in the home folder.
   Tradewind v0.23.0. Core 0.30.0.
+- The gate plants bugs in Java files too, with PIT (MERIDIAN-268), for Maven and Gradle and for JUnit 3, 4, 5 and 6
+  and TestNG. The build files do not change. The machine of `meridian serve` needs Java 17 or newer for a Java repo. The PIT
+  settings of the repo have no effect on this step. A new `DoNotMutate`, `CoverageIgnore` or `@Generated` with no
+  argument is a weakened-check finding. A file that says that it is generated gets no bugs, and the note names it.
+  Maven 3.9 can now download in the sandbox: it takes one file at a time. Core 0.29.0.
 - The gate plants bugs in Rust files too, with cargo-mutants (MERIDIAN-267). Each Cargo workspace of the repo has its
   own run. Code that the build leaves out on the computer of `meridian serve`, for example for Windows, gives no
   finding: the note names the file. The machine of `meridian serve` needs Rust 1.88 or newer for a Rust repo. A

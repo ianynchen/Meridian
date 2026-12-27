@@ -261,23 +261,24 @@ async def run_gate(
             call=lambda command, until: gate.shell(command, path, until),
         )  # fmt: skip
         findings += proof
-        # a settings file of its own: only a tool that asks for local ports gets them
-        ports = Path(tmp) / "local-ports"
-        ports.mkdir()
-        with_ports = workspaces.srt_settings(
-            run,
-            ports,
-            allowed_domains=settings.allowed_domains,
-            permissions=replace(permissions, local_ports=True),
-        )
+
+        async def plant(
+            command: str, until: float, local_ports: bool, sockets: Path | None
+        ) -> tuple[int, str]:
+            # a settings file of its own: only a command that asks for ports or sockets gets them
+            with tempfile.TemporaryDirectory() as own:
+                profile = workspaces.srt_settings(
+                    run, Path(own), allowed_domains=settings.allowed_domains,
+                    permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),
+                    sockets=sockets,
+                )  # fmt: skip
+                return await gate.shell(command, profile, until)
+
         planted = await planted_bugs(
             run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,
             known=known,
             checks_pass=not any(f.source in (_CHECK, PROOF_COMMAND) for f in findings),
-            shell=lambda command, until, local_ports: gate.shell(
-                command, with_ports if local_ports else path, until
-            ),
-            deadline=deadline,
+            shell=plant, deadline=deadline,
         )  # fmt: skip
         findings += planted.findings
 

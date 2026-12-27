@@ -93,7 +93,10 @@ _JAVA = Language(
     test_dirs=frozenset({"testFixtures"}),
     mark=_JVM_MARK,
     silences=r"@(?:file:)?(?:[\w.]+\.)?(?:Disabled(?:(?:On|If|In|For)\w*)?|Ignore"
-    r"|Suppress(?:Warnings|FBWarnings|Lint)?)\b"
+    r"|Suppress(?:Warnings|FBWarnings|Lint)?|\w*(?:DoNotMutate|CoverageIgnore))\b"
+    # PIT leaves this code out. A tool that makes code gives its name as an argument, and TypeORM
+    # has `@Generated()`
+    r"|@(?!com\.google\.protobuf\.)(?:[\w.]+\.)?(?!Grpc)\w*Generated\b(?!\s*\()"
     r"|\bNOPMD\b|\bNOSONAR\b|CHECKSTYLE:OFF"
     r"|<(?:skipTests|maven\.test\.skip|testFailureIgnore)>\s*true"
     r"|\b(?:ignore|isIgnore)Failures(?:\s*=\s*|\.set\(\s*)true",

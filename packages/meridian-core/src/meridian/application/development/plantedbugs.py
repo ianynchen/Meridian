@@ -33,14 +33,15 @@ from meridian.application.development.workspace import RunFolder, Workspaces, hi
 logger = logging.getLogger(__name__)
 
 type Reason = Literal["checks", "baseline", "no_tests", "tool", "report", "time", "runner"]
-#: Runs a command in the clone until a `loop.time()` value, with or without local ports.
-type Shell = Callable[[str, float, bool], Awaitable[tuple[int, str]]]
+#: Runs a command in the clone until a `loop.time()` value, with or without local ports, and with
+#: a folder for Unix sockets or None.
+type Shell = Callable[[str, float, bool, Path | None], Awaitable[tuple[int, str]]]
 
 _REPORT_BYTES = 50 * 1024 * 1024
 _LIMITS = "the time limit or the limit of bugs"
 _CUT = "The time limit or the limit of bugs stopped it."
 #: The code files that the note names when no adapter takes them.
-_CODE = frozenset({".java", ".kt", ".scala", ".rb", ".php", ".cs", ".swift", ".c", ".cc", ".cpp"})
+_CODE = frozenset({".kt", ".scala", ".rb", ".php", ".cs", ".swift", ".c", ".cc", ".cpp"})
 
 
 # -- what an adapter gets and gives
@@ -117,10 +118,11 @@ class Bench(Protocol):
         ...
 
     async def shell(
-        self, command: str, until: float, *, local_ports: bool = False
+        self, command: str, until: float, *, local_ports: bool = False, sockets: Path | None = None
     ) -> tuple[int, str]:
         """The exit code and the cleaned end of the output of a command in the sandbox; a
-        `TimeoutError` at `until`."""
+        `TimeoutError` at `until`. `sockets`: a new folder of the adapter, with no link in its path,
+        where this command can use Unix sockets."""
         ...
 
     def read(self, name: str) -> str:
@@ -153,7 +155,7 @@ async def run_each(
 ) -> Tried:
     """For a tool that runs in the folder of a package or a module: one `run` for each, with its
     number, its folder and the lines of its files. The result has the
-    `bugs`, `complete`, `note` and `left_out` of each. One that
+    `bugs`, `complete`, `note`, `not_tried` and `left_out` of each. One that
     fails does not hide the others. The order of the targets has no effect."""
     folders: dict[PurePosixPath, dict[str, set[int]]] = {}
     for t in targets:
@@ -181,7 +183,8 @@ async def run_each(
         tuple(b for r in results for b in r.bugs),
         complete=all(r.complete for r in results),
         note=" ".join(notes),
-        not_tried={path: why.text for f, why in failed.items() for path in folders[f]},
+        not_tried={path: why for r in results for path, why in r.not_tried.items()}
+        | {path: why.text for f, why in failed.items() for path in folders[f]},
         left_out={line: why for r in results for line, why in r.left_out.items()},
     )
 
@@ -199,9 +202,9 @@ class _Bench:
     call: Shell
 
     async def shell(
-        self, command: str, until: float, *, local_ports: bool = False
+        self, command: str, until: float, *, local_ports: bool = False, sockets: Path | None = None
     ) -> tuple[int, str]:
-        return await self.call(command, until, local_ports)
+        return await self.call(command, until, local_ports, sockets)
 
     def read(self, name: str) -> str:
         # the tests of the agent can write `out`: a link is not followed, a pipe does not block
@@ -372,7 +375,7 @@ async def planted_bugs(
             said.append(f"{clean(result.stopped, hide, prose=True)}.")
         if stop := result.stopped or ("" if result.complete else _LIMITS):
             cut |= {t.path: stop for t in mine}
-        cut |= result.not_tried
+        cut |= {p: clean(why, hide, prose=True) for p, why in result.not_tried.items()}
         left_out |= result.left_out
         if result.note:
             said.append(clean(result.note, hide, prose=True))

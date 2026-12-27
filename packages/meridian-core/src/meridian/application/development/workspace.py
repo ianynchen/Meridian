@@ -51,6 +51,7 @@ HOME_DENY = (
     ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
     ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
     ".cargo/credentials.toml", ".cargo/credentials",  # not all of it: rustup has its programs there
+    ".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".nuget/NuGet",
 )  # fmt: skip
 #: The empty file in the run folder while the clone is lent to a command (the old code, or new
 #: files). The agent can write there: the name is one that nobody picks.
@@ -551,20 +552,25 @@ class Workspaces:
         allowed_domains: Sequence[str],
         permissions: Permissions,
         git_read_only: bool = False,
+        sockets: Path | None = None,
     ) -> Path:
         """The agent's sandbox profile as `srt` settings in `into`: the same write folder, read
         deny list and network list. `into` is a new folder of Meridian's own outside the run
         folder: a check can write the run folder, so it could replace a profile there. With
-        `git_read_only` the clone's `.git` is not writable: no commit, no moved head."""
+        `git_read_only` the clone's `.git` is not writable: no commit, no moved head. `sockets`: a
+        new folder of Meridian's own, with no link in its path, that the command can also write and
+        where it can use Unix sockets."""
         folder = self.folder(run.id)
         deny = [*self.deny_read(run.id), *(Path.home() / n for n in HOME_DENY)]
         network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
         if permissions.local_ports:
             network["allowLocalBinding"] = True
+        if sockets:
+            network["allowUnixSockets"] = [str(sockets)]
         settings: dict[str, object] = {
             "filesystem": {
                 "denyRead": [str(p) for p in dict.fromkeys(deny)],
-                "allowWrite": [str(folder.root)],
+                "allowWrite": [str(p) for p in (folder.root, sockets) if p],
                 "denyWrite": [str(folder.repo / ".git")] if git_read_only else [],
             },
             "network": network,
