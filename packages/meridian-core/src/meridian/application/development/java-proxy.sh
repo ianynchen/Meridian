@@ -13,6 +13,8 @@ if [ -n "${HTTPS_PROXY:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
     # Java refuses Basic proxy auth for HTTPS by default
     printf 'systemProp.jdk.http.auth.tunneling.disabledSchemes=\n'
     printf 'systemProp.jdk.http.auth.proxying.disabledSchemes=\n'
+    # the Kotlin daemon writes in the home folder, which the sandbox refuses
+    printf 'kotlin.compiler.execution.strategy=in-process\n'
   } > "$GRADLE_USER_HOME/gradle.properties.new"
   # a build that runs in the background must never read a half-written file
   mv -f "$GRADLE_USER_HOME/gradle.properties.new" "$GRADLE_USER_HOME/gradle.properties"
@@ -28,5 +30,10 @@ if [ -n "${HTTPS_PROXY:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
   } > "$_m.new"
   mv -f "$_m.new" "$_m"
   export MAVEN_ARGS="-s $_m"
-  unset _p _hp _h _o _u _w _c _s _m
+  # on macOS Java ignores TMPDIR, and the sandbox refuses the folder that it takes: without this no
+  # Java program can make a temporary file (JUnit's @TempDir, the Kotlin compiler)
+  _t="${GRADLE_USER_HOME%/*}/tmp"
+  mkdir -p "$_t"
+  export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }\"-Djava.io.tmpdir=$_t\""
+  unset _p _hp _h _o _u _w _c _s _m _t
 fi

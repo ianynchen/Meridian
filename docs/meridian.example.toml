@@ -46,6 +46,10 @@ allowed_domains = [                       # the hosts that a command of the agen
     "plugins-artifacts.gradle.org",
     "github.com",                         # the Gradle download moves to GitHub
     "release-assets.githubusercontent.com",
+    "proxy.golang.org",
+    "sum.golang.org",
+    "index.crates.io",
+    "static.crates.io",
 ]
 
 [development.planted_bugs]                # the gate plants bugs in the changed code; all optional

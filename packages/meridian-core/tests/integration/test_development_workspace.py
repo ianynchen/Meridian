@@ -15,6 +15,7 @@ from uuid import uuid4
 import anyio
 import pytest
 
+from meridian.application.development import workspace
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow
@@ -84,7 +85,7 @@ async def test_prepare_makes_the_branch_base_and_identity(ws: Workspaces, origin
     assert (folder.repo / "a.txt").exists()
     assert not (folder.repo / ".git" / "objects" / "info" / "alternates").exists()
     assert folder.env["GIT_TERMINAL_PROMPT"] == "0"
-    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE"}
+    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE", "GOFLAGS", "SSL_CERT_FILE"}
     assert all(str(folder.root) in v for k, v in folder.env.items() if k not in own)
     assert (ws._work_dir / "repos" / f"app-{str(repo.id)[:8]}.git").is_dir()
 
@@ -94,7 +95,30 @@ def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspac
     folder = ws.folder(uuid4())
     cache = folder.root / "cache"
     assert folder.env["UV_TOOL_DIR"] == str(cache / "uv-tools")
-    assert folder.env["MAVEN_OPTS"] == f"-Dmaven.repo.local={cache / 'm2'}"
+    assert folder.env["MAVEN_OPTS"].split() == [
+        f"-Dmaven.repo.local={cache / 'm2'}",
+        "-Dkotlin.compiler.daemon=false",  # it writes in the home folder (live check)
+    ]
+    assert folder.env["GOPATH"] == str(cache / "go")
+    assert folder.env["GOCACHE"] == str(cache / "go-build")
+    assert folder.env["GOLANGCI_LINT_CACHE"] == str(cache / "golangci-lint")
+    assert folder.env["CARGO_HOME"] == str(cache / "cargo")
+    # Go makes its module folders read-only: `remove` could not delete the run folder
+    assert folder.env["GOFLAGS"] == "-modcacherw"
+
+
+def test_a_run_gets_the_certificate_file_that_go_and_uv_need(
+    ws: Workspaces, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the macOS sandbox refuses the system's certificate check: OSStatus -26276 (live check)
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    certs = tmp_path / "cert.pem"
+    monkeypatch.setattr(workspace, "_CERTS", certs)
+    assert "SSL_CERT_FILE" not in ws.folder(uuid4()).env  # this computer has no such file
+    certs.write_text("")
+    assert ws.folder(uuid4()).env["SSL_CERT_FILE"] == str(certs)
+    monkeypatch.setenv("SSL_CERT_FILE", "/own/ca.pem")
+    assert ws.folder(uuid4()).env["SSL_CERT_FILE"] == "/own/ca.pem"
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh"])
@@ -118,10 +142,20 @@ def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> Non
                  "https.proxyPassword=p4ss", "http.proxyHost=127.0.0.1",
                  "jdk.http.auth.tunneling.disabledSchemes="):  # fmt: skip
         assert f"systemProp.{line}" in gradle
+    # the Kotlin daemon writes in the home folder: each build would print `e: Daemon … failed`
+    assert "kotlin.compiler.execution.strategy=in-process" in gradle
     maven = (cache / "m2-settings.xml").read_text()
     https = "<protocol>https</protocol><host>127.0.0.1</host><port>51234</port>"
     assert f"{https}<username>u</username><password>p4ss</password>" in maven
     assert "<protocol>http</protocol>" in maven
+    # on macOS Java ignores TMPDIR: its own temporary folder is refused in the sandbox
+    env["JAVA_TOOL_OPTIONS"] = "-javaagent:srt.jar"  # as srt sets it
+    script = '. "$CLAUDE_ENV_FILE" && printf %s "$JAVA_TOOL_OPTIONS"'
+    done = subprocess.run(
+        [shell, "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+    assert done.stdout == f'-javaagent:srt.jar "-Djava.io.tmpdir={cache / "tmp"}"'
+    assert (cache / "tmp").is_dir()
 
 
 def test_without_a_proxy_the_env_file_does_nothing(ws: Workspaces) -> None:
