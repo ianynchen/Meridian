@@ -16,7 +16,7 @@ _DEPENDENCY = "org.apache.maven.plugins:maven-dependency-plugin:3.11.0"
 _CLASSES = "${project.build.outputDirectory}"
 _CLASS_PATH = "class-path"  # the name of a file
 #: Its debug output has the settings of the tests, with the values of the properties: the build
-#: files do not have them.
+#: files do not have them. With `-T4`, which `.mvn/maven.config` can have, those of two modules are mixed.
 _SETTINGS = "/Configuring mojo.*maven-surefire-plugin/,/-- end configuration --/p"
 _SETTING = r"^\[DEBUG\]\s+\([sf]\) {} = (.*?)\n\[DEBUG\]"
 _LATER = re.compile(r"[@$]\{[^}]*\}")  # a property that still has no value
@@ -40,6 +40,11 @@ allprojects { p ->
           module += [main: mains*.path, tests: tests*.path, classPath: classPath*.path]
           module.jar = jar?.get()?.asFile?.path
           module.jvmArgs = testTask ? testTask.allJvmArgs*.toString() : []
+          // of JUnit 5, of JUnit 4 and of TestNG
+          def groups = { names -> names.collectMany {
+            testTask?.options?.hasProperty(it) ? testTask.options."$it" as List : [] } }
+          module.groups = groups(['includeTags', 'includeCategories', 'includeGroups'])
+          module.excludedGroups = groups(['excludeTags', 'excludeCategories', 'excludeGroups'])
           new File(System.getenv('MODULES'), name + '.json').text =
             groovy.json.JsonOutput.toJson(module)
         }
@@ -59,13 +64,17 @@ class Build:
 @dataclass(frozen=True)
 class Module:
     """`main`: the places of its classes, as the class path of another module can name them;
-    `tests`: the folders of its test classes; `class_path` and `jvm_args`: those of its tests."""
+    `tests`: the folders of its test classes; `class_path` and `jvm_args`: those of its tests;
+    `groups` and `excluded_groups`: the tags of JUnit 5, the categories of JUnit 4 or the groups of
+    TestNG that its tests need, or that do not run."""
 
     folder: PurePosixPath
     main: tuple[str, ...]
     tests: tuple[str, ...]
     class_path: tuple[str, ...]
     jvm_args: tuple[str, ...]
+    groups: tuple[str, ...] = ()
+    excluded_groups: tuple[str, ...] = ()
 
 
 def build_of(bench: Bench, path: str) -> Build | None:
@@ -111,7 +120,7 @@ async def modules_of(bench: Bench, n: int, build: Build) -> list[Module]:
     program = _program(bench, build)
     if build.tool == "Maven":
         command = shlex.join(
-            ["-X", "-B", "-f", str(root / "pom.xml"), "-DskipTests", "test",
+            ["-X", "-B", "-T1", "-f", str(root / "pom.xml"), "-DskipTests", "test",
              f"{_DEPENDENCY}:build-classpath", f"-Dmdep.outputFile={out}{_CLASSES}/{_CLASS_PATH}"]
         )  # fmt: skip
         log, settings = (shlex.quote(f"{out}{end}") for end in (".log", ".txt"))
@@ -137,9 +146,12 @@ async def modules_of(bench: Bench, n: int, build: Build) -> list[Module]:
 
 def _maven_modules(bench: Bench, out: Path) -> list[Module]:
     """The place of each file with a class path has the folder of the classes in it."""
-    jvm_args: dict[str, tuple[str, ...]] = {}
+    settings: dict[str, list[tuple[str, ...]]] = {}
     for block in bench.read(f"{out.name}.txt").split("-- end configuration --"):
-        jvm_args.setdefault(_setting(block, "basedir"), _surefire_args(block))
+        settings.setdefault(
+            _setting(block, "basedir"),
+            [_surefire_args(block), _names(block, "groups"), _names(block, "excludedGroups")],
+        )
     found = []
     for file in sorted(out.rglob(_CLASS_PATH)):
         classes = Path("/", file.parent.relative_to(out))
@@ -150,7 +162,11 @@ def _maven_modules(bench: Bench, out: Path) -> list[Module]:
             others = text.split(os.pathsep) if text else []
             found.append(
                 Module(
-                    place, (main,), (tests,), (tests, main, *others), jvm_args.get(str(folder), ())
+                    place,
+                    (main,),
+                    (tests,),
+                    (tests, main, *others),
+                    *settings.get(str(folder), [()]),
                 )
             )
     return found
@@ -159,6 +175,10 @@ def _maven_modules(bench: Bench, out: Path) -> list[Module]:
 def _setting(block: str, name: str) -> str:
     m = re.search(_SETTING.format(name), block, re.MULTILINE | re.DOTALL)
     return m[1] if m else ""
+
+
+def _names(block: str, setting: str) -> tuple[str, ...]:
+    return tuple(x for name in _setting(block, setting).split(",") if (x := name.strip()))
 
 
 def _surefire_args(block: str) -> tuple[str, ...]:
@@ -177,16 +197,16 @@ def _gradle_modules(bench: Bench, out: Path) -> list[Module]:
     for file in sorted(out.glob("*.json")):
         try:
             data = json.loads(bench.read(str(file.relative_to(bench.out))))
-            main, tests, class_path, jvm_args = (
+            main, tests, class_path, *settings = (
                 tuple(str(x) for x in list(data[key]))
-                for key in ("main", "tests", "classPath", "jvmArgs")
+                for key in ["main", "tests", "classPath", "jvmArgs", "groups", "excludedGroups"]
             )
             jar = [str(data["jar"])] if data.get("jar") else []
             place = _in_clone(bench, Path(data["folder"]))
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             raise NotDone("report", "the list of the modules cannot be read") from None
         if place is not None:
-            found.append(Module(place, (*main, *jar), tests, class_path, jvm_args))
+            found.append(Module(place, (*main, *jar), tests, class_path, *settings))
     return found
 
 

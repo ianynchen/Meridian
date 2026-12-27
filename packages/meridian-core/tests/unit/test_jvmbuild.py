@@ -126,6 +126,9 @@ SUREFIRE = """\
 ARGS = """  (s) argLine = @{argLine} ${late}
    -javaagent:/m2/mockito-core-5.jar=a,b
    -Dname="x y"
+[DEBUG]   (s) excludedGroups = slow,
+      needs & db
+[DEBUG]   (f) groups = quick
 [DEBUG]   (s) systemPropertyVariables = {flag=on, dir=/a, b}
 [DEBUG] """
 AGENT = "  (s) argLine = -javaagent:/m2/x-1.0.0-runtime.jar=destfile=/a\n[DEBUG] "
@@ -159,6 +162,7 @@ async def test_the_modules_of_a_maven_build(tmp_path: Path) -> None:
             PurePosixPath("svc/core"), (str(core),), (str(core.with_name("test-classes")),),
             (str(core.with_name("test-classes")), str(core), "/m2/x.jar"),
             ("-javaagent:/m2/mockito-core-5.jar=a,b", "-Dname=x y", "-Dflag=on", "-Ddir=/a, b"),
+            ("quick",), ("slow", "needs & db"),
         ),
         PurePosixPath("svc/a b"): Module(
             PurePosixPath("svc/a b"), (str(app),), (str(app.with_name("test-classes")),),
@@ -168,7 +172,7 @@ async def test_the_modules_of_a_maven_build(tmp_path: Path) -> None:
     }  # fmt: skip
     log = f"{bench.out}/modules-0.log"
     assert bench.asked[0].replace("'", "").replace(str(bench.repo), "REPO") == (
-        "mvn -X -B -f REPO/svc/pom.xml -DskipTests test"
+        "mvn -X -B -T1 -f REPO/svc/pom.xml -DskipTests test"
         " org.apache.maven.plugins:maven-dependency-plugin:3.11.0:build-classpath"
         f" -Dmdep.outputFile={bench.out}/modules-0${{project.build.outputDirectory}}/class-path"
         f" > {log} 2>&1; code=$?;"
@@ -182,7 +186,7 @@ async def test_the_modules_of_a_gradle_build(tmp_path: Path) -> None:
     core = {
         "folder": str(bench.repo / "svc/core"), "main": ["/c/main"], "tests": ["/c/test"],
         "jar": "/c/core.jar", "classPath": ["/c/test", "/c/main"],
-        "jvmArgs": ["-Dflag=x y", "-Xmx512m"],
+        "jvmArgs": ["-Dflag=x y", "-Xmx512m"], "groups": ["quick"], "excludedGroups": ["slow"],
     }  # fmt: skip
 
     def play(command: str) -> int:
@@ -194,7 +198,7 @@ async def test_the_modules_of_a_gradle_build(tmp_path: Path) -> None:
     assert await modules_of(bench, 1, GRADLE) == [
         Module(
             PurePosixPath("svc/core"), ("/c/main", "/c/core.jar"), ("/c/test",),
-            ("/c/test", "/c/main"), ("-Dflag=x y", "-Xmx512m"),
+            ("/c/test", "/c/main"), ("-Dflag=x y", "-Xmx512m"), ("quick",), ("slow",),
         )
     ]  # fmt: skip
     assert shlex.split(bench.asked[0]) == [

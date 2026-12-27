@@ -736,7 +736,7 @@ SERVER = 'Assertions.fail("it needs a server");'
         (
             {"app/src/test/java/core/RedTest.java": FAILS.format("RedTest", SERVER)},
             (),
-            "the tests fail before a bug is planted",
+            "in the module app: the tests fail before a bug is planted",
         ),
         (
             {"app/src/main/java/app/A.java": "package app;\n\nclass A { int n = missing; }\n"},
@@ -807,6 +807,55 @@ async def test_the_time_limit_stops_the_tests_of_pit(step: Step, command: str) -
     assert list(step.folder.root.glob("planted-bugs-*")) == []
 
 
+@pytest.mark.parametrize("command", PLACES)
+async def test_the_time_limit_in_the_tests_of_another_module(step: Step, command: str) -> None:
+    """Those tests could catch the bugs that are left: no finding, and the old ones stay. So do
+    those of a file that says that a tool made it."""
+    build = jvm(command, {"core": (JUNIT_5,), "app": (":core", JUNIT_5)})
+    path, made = (f"core/src/main/java/core/{name}.java" for name in ("Price", "Made"))
+    await step.start(
+        {
+            path: PRICE.format("core"),
+            made: "package core;\n\n@Generated\nclass Made {\n    int n() { return 1 + 2; }\n}\n"
+            "\n@interface Generated {}\n",
+            "core/src/test/java/core/PriceTest.java": FAILS.format(
+                "PriceTest", f"Assertions.{OFF_TEST.replace('; a', '; Assertions.a')}"
+            ),
+            "app/src/test/java/core/SlowTest.java": FAILS.format(
+                "SlowTest", "Thread.sleep(600_000);"
+            ).replace("void t()", "void t() throws Exception"),
+        },
+        build,
+    )
+    line, other = (
+        step.open(path, "if (total > 100) {"),
+        step.open(made, "int n() { return 1 + 2; }"),
+    )
+    file = replace(
+        line, id=uuid4(), line=None, quote=None,
+        scenario="No test runs some changed lines of this file.\nLines: 16.",
+    )  # fmt: skip
+    slow = f"cd {step.folder.repo}/app"
+    planted = await step.go(
+        command, [line, other, file],
+        limit=lambda c: 15 if "pitest.mutationtest" in c and slow in c else 300,
+    )  # fmt: skip
+    why = "not all modules that use this code tried it"
+    assert planted.notes == [
+        (
+            "Planted bugs: 4 of 4 caught. 0 findings. The time limit or the limit of bugs stopped it."
+            f" 5 bugs of {path} do not count: {why}."
+            f" PIT planted no bug in {made}: the file says that it is generated."
+        )
+    ]
+    assert planted.untried == {
+        line.id: why, file.id: why, other.id: "the file says that it is generated",
+    }  # fmt: skip
+
+
+CATEGORY = """<build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>
+<version>3.5.4</version><configuration><excludedGroups>old.Slow</excludedGroups>
+</configuration></plugin></plugins></build></project>"""
 MOCKITO = "org.mockito:mockito-core:5.20.0"
 SUREFIRE = """<build><plugins><plugin><groupId>org.jacoco</groupId>
 <artifactId>jacoco-maven-plugin</artifactId><version>0.8.14</version><executions><execution><goals>
@@ -817,6 +866,7 @@ SUREFIRE = """<build><plugins><plugin><groupId>org.jacoco</groupId>
 <argLine>@{argLine}
   -javaagent:${org.mockito:mockito-core:jar}</argLine>
 <systemPropertyVariables><shop.name>a, b c</shop.name></systemPropertyVariables>
+<excludedGroups>slow &amp; !quick, integration</excludedGroups>
 </configuration></plugin></plugins></build></project>"""
 TEST_TASK = f"""
 val agent = configurations.create("agent")
@@ -824,17 +874,24 @@ dependencies {{ agent("{MOCKITO}") {{ isTransitive = false }} }}
 tasks.test {{
     jvmArgs("-javaagent:${{agent.asPath}}")
     systemProperty("shop.name", "a, b c")
+    useJUnitPlatform {{ excludeTags("slow & !quick", "integration") }}
 }}
 """
 
 
 @pytest.mark.parametrize("command", PLACES)
 async def test_the_tests_have_the_settings_of_the_build(step: Step, command: str) -> None:
-    """Mockito cannot start its agent itself in the sandbox. The agent of JaCoCo has no use."""
-    build = jvm(command, {"core": (JUNIT_5, MOCKITO)})
+    """Mockito cannot start its agent itself in the sandbox. The agent of JaCoCo has no use. The
+    tests with a tag or a category that the build leaves out need a server."""
+    build = jvm(command, {"core": (JUNIT_5, MOCKITO), "old": ("junit:junit:4.13.2",)})
     if command == "mvn test":
-        build["core/pom.xml"] = build["core/pom.xml"].replace("</project>", SUREFIRE)
+        build[".mvn/maven.config"] = "-T4\n"
+        for name, more in (("core", SUREFIRE), ("old", CATEGORY)):
+            build[f"{name}/pom.xml"] = build[f"{name}/pom.xml"].replace("</project>", more)
     else:
+        build["old/build.gradle.kts"] += (
+            '\ntasks.test { useJUnit { excludeCategories("old.Slow") } }\n'
+        )
         text = build["core/build.gradle.kts"]
         build["core/build.gradle.kts"] = text.replace("{ `java", "{ jacoco; `java") + TEST_TASK
     test = (
@@ -846,11 +903,24 @@ async def test_the_tests_have_the_settings_of_the_build(step: Step, command: str
         {
             "core/src/main/java/core/Price.java": PRICE.format("core"),
             "core/src/test/java/core/PriceTest.java": FAILS.format("PriceTest", test),
+            **{
+                f"core/src/test/java/core/{tag}Test.java": FAILS.format(
+                    f"{tag}Test", SERVER
+                ).replace("@Test", f'@Test @Tag("{tag}")')
+                for tag in ("slow", "integration")
+            },
+            "old/src/main/java/old/A.java": "package old;\n\nclass A {\n    int n() { return 7; }\n}\n",
+            "old/src/test/java/old/Slow.java": "package old;\n\ninterface Slow {}\n",
+            "old/src/test/java/old/SlowTest.java": "package old;\nimport org.junit.*;\n"
+            "@org.junit.experimental.categories.Category(Slow.class)\npublic class SlowTest {\n"
+            f"@Test public void t() {{ {SERVER.replace('Assertions', 'Assert')} }}\n}}\n",
+            "old/src/test/java/old/ATest.java": "package old;\nimport org.junit.*;\n"
+            "public class ATest {\n@Test public void t() { Assert.assertEquals(7, new A().n()); }\n}\n",
         },
         build,
     )
     planted = await step.go(command)
-    assert planted.notes == ["Planted bugs: 5 of 9 caught. 1 finding."]
+    assert planted.notes == ["Planted bugs: 6 of 10 caught. 1 finding."]
 
 
 RUST = '[package]\nname = "{}"\nversion = "0.1.0"\nedition = "2021"\n'

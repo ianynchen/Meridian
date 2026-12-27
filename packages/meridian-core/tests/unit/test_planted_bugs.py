@@ -458,6 +458,13 @@ async def test_only_the_lines_that_the_tool_left_out_get_its_reason(plant: Any) 
     }  # fmt: skip
 
 
+async def test_a_line_that_the_tool_left_out_keeps_the_finding_of_its_file(plant: Any) -> None:
+    known = row("a.py", None, scenario="No test runs some changed lines of this file.\nLines: 2.")
+    tried = Tried((bug("a.py", 1),), left_out={("a.py", 2): "not all modules tried it"})
+    planted = await plant(diff({"a.py": {1: "x", 2: "y"}}), Tool(tried), known=[known])
+    assert planted.untried == {known.id: "not all modules tried it"}
+
+
 async def test_a_tool_that_stops_early_blames_no_limit(plant: Any) -> None:
     known = row("a.py", "x")
     tried = Tried((bug("a.py", 2),), stopped="The tool stopped early")

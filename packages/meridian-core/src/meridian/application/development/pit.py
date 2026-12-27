@@ -1,5 +1,6 @@
-"""Planted bugs for Java with PIT (MERIDIAN-268), an `Adapter` of `plantedbugs.py`: starts the tool
-and reads its report. `jvmbuild.py` has the classes and the class paths, which PIT works on."""
+"""Planted bugs for a language of the JVM with PIT (MERIDIAN-268), an `Adapter` of `plantedbugs.py`:
+starts the tool and reads its report. `jvmbuild.py` has the classes and the class paths, which PIT
+works on, and a `Source` such as `javasource.py` reads the changed files."""
 
 import logging
 import os
@@ -10,6 +11,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path, PurePosixPath
+from typing import Protocol
 from xml.etree.ElementTree import Element, ParseError, XMLPullParser
 
 from meridian.application.development.jvmbuild import (
@@ -40,15 +42,6 @@ _NOTHING = "Skipping coverage and analysis as no mutations found"
 _RED = "Mutation testing requires a green suite"
 #: `mvn test` does not run these, and most need something that the sandbox does not have.
 _INTEGRATION = ("*IT", "*ITCase")
-_PACKAGE = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.MULTILINE)
-#: Also a word of a comment: a name with no class does nothing.
-_TYPE = re.compile(r"\b(?:class|interface|enum|record)\s+(\w+)")
-#: An annotation or a comment of the file, so with no space before it.
-_GENERATED = re.compile(
-    r"^@(?:\w+\.)*Generated\b|^(?://|/?\*|\s\*).*\b(?:DO NOT EDIT|@generated)\b"
-    r"|^(?://|/?\*|\s\*)\s*Generated (?:by|from)\b",
-    re.MULTILINE,
-)
 #: What PIT says too short.
 _SAID = {
     "changed conditional boundary": "the limit of the comparison was changed (for example `<` to"
@@ -57,6 +50,9 @@ _SAID = {
 }
 _METHOD = re.compile(r"(?:[^\s/]+/)*([^\s/]+)::(\S+)")
 _TEXT = 300
+#: A category of JUnit 4 is the name of a class. PIT cannot read "a.Slow && !a.Db".
+_CATEGORY = re.compile(r"[\w.$]+")
+_NOT_ALL = "not all modules that use this code tried it"
 
 
 @dataclass(frozen=True)
@@ -96,21 +92,46 @@ class _Tests:
         return "not_caught" if "not_caught" in self.results else "no_test"
 
 
+class Source(Protocol):
+    """What a file of one language says."""
+
+    @property
+    def language(self) -> str: ...
+
+    def takes(self, path: str) -> bool: ...
+
+    def generated(self, text: str) -> bool:
+        """Does it say that a tool made it?"""
+        ...
+
+    def package(self, text: str) -> str: ...
+
+    def types(self, path: str, text: str) -> list[str]:
+        """The names of the types that the compiler makes of the file, with no package."""
+        ...
+
+
 class Pit:
-    language = "java"
+    def __init__(self, source: Source) -> None:
+        self.source = source
+        self.language = source.language
 
     def takes(self, path: str) -> bool:
-        return path.endswith(".java") and not path.endswith("-info.java")
+        return self.source.takes(path)
 
     async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried:
         sources = {
-            path: text
+            path: file.read_text("utf-8", "replace", newline="")
             for path in dict.fromkeys(t.path for t in targets)
             if not (file := bench.repo / path).is_symlink()
-            and not _GENERATED.search(text := file.read_text("utf-8", "replace", newline=""))
         }
+        made = _no_bugs(
+            [path for path, text in sources.items() if self.source.generated(text)],
+            "the file says that it is generated",
+        )
+        sources = {path: text for path, text in sources.items() if path not in made.not_tried}
         if not sources:
-            return Tried(())
+            return made
         builds = {path: build_of(bench, path) for path in sources}
         built: dict[Build | None, _Built | NotDone] = {
             None: NotDone("runner", "no Maven or Gradle module for the file")
@@ -136,17 +157,32 @@ class Pit:
 
         tried = await run_each(
             "PIT", "module", [t for t in targets if t.path in sources], folder_of,
-            partial(_run, bench, sources, {path: built[b] for path, b in builds.items()}),
+            partial(_run, bench, self.source, sources, {path: built[b] for path, b in builds.items()}),
         )  # fmt: skip
         left_out = any(
             not b.integration and any(_integration(m) for m in b.modules)
             for b in built.values()
             if isinstance(b, _Built)
         )
+        notes = [tried.note, made.note]
         if left_out and any(b.result == "no_test" for b in tried.bugs):
-            note = "PIT did not run the integration tests (`*IT`)."
-            return replace(tried, note=f"{tried.note} {note}".strip())
-        return tried
+            notes.append("PIT did not run the integration tests (`*IT`).")
+        return replace(
+            tried,
+            note=" ".join(filter(None, notes)),
+            not_tried={**tried.not_tried, **made.not_tried},
+        )
+
+
+def _no_bugs(paths: Sequence[str], why: str) -> Tried:
+    """What says that these files get no bugs."""
+    note = f"PIT planted no bug in {_some(paths)}: {why}." if paths else ""
+    return Tried((), note=note, not_tried=dict.fromkeys(paths, why))
+
+
+def _some(paths: Sequence[str]) -> str:
+    more = f" and {len(paths) - 3} more" if len(paths) > 3 else ""
+    return ", ".join(paths[:3]) + more
 
 
 def _folder(modules: Sequence[Module], path: str) -> PurePosixPath | None:
@@ -179,7 +215,7 @@ async def _fetch(bench: Bench, build: Build, platform: str | None) -> Path:
 
 
 async def _run(
-    bench: Bench, sources: Mapping[str, str], built: Mapping[str, _Built | NotDone],
+    bench: Bench, source: Source, sources: Mapping[str, str], built: Mapping[str, _Built | NotDone],
     n: int, folder: PurePosixPath, files: Mapping[str, Collection[int]],
 ) -> Tried:  # fmt: skip
     build = built[next(iter(files))]
@@ -189,16 +225,36 @@ async def _run(
     if not modules:
         raise NotDone("runner", "no Maven or Gradle module for the file")
     [own] = [m for m in build.modules if m.folder == folder]
-    places: dict[tuple[str, str], str | None] = {}
+    named: dict[tuple[str, str], list[str]] = {}
     for path in files:
-        key = _package(sources[path]), PurePosixPath(path).name
-        places[key] = None if key in places else path  # of two, no one knows which
+        named.setdefault((source.package(sources[path]), PurePosixPath(path).name), []).append(path)
+    twins = _no_bugs(
+        [path for paths in named.values() if len(paths) > 1 for path in paths],
+        "two files of the module have this package and name",
+    )
+    places = {key: paths[0] for key, paths in named.items() if len(paths) == 1}
+    if not places:
+        return twins
 
     bugs: dict[tuple[str, ...], _Tests] = {}
-    left, judged, stopped = set(files), True, False
+    left, judged, stopped = set(places.values()), True, False
+    left_out: dict[tuple[str, int], str] = {}
     for i, module in enumerate(modules):
-        classes = [name for path in sorted(left) for name in _classes(sources[path])]
-        rows, stopped = await _pit(bench, f"{n}-{i}", module, own, build, classes)
+        classes = [
+            name
+            for path in sorted(left)
+            for name in _classes(source.package(sources[path]), source.types(path, sources[path]))
+        ]
+        try:
+            rows, stopped = await _pit(bench, f"{n}-{i}", module, own, build, classes)
+        except NotDone as why:
+            if module is own:
+                raise
+            name = "root module" if module.folder == PurePosixPath() else f"module {module.folder}"
+            raise NotDone(why.reason, f"in the {name}: {why.text}") from None
+        if stopped and not i and rows and (last := places.get((rows[-1].package, rows[-1].file))):
+            # its last class is not complete, and no one knows what is not there
+            left_out = {(last, line): "the time limit" for line in files[last]}
         for row in rows:
             place = places.get((row.package, row.file))
             if place is None or row.line not in files[place]:
@@ -212,24 +268,34 @@ async def _run(
         left = {b.bug.path for b in bugs.values() if "caught" not in b.results}
         if stopped or not left:
             break
-    tried = [
-        replace(b.bug, result=result) for b in bugs.values() if (result := b.result(len(modules)))
-    ]
+    tried, lost = [], []
+    for b in bugs.values():
+        if result := b.result(len(modules)):
+            tried.append(replace(b.bug, result=result))
+        else:
+            lost.append(b.bug)
     if not tried and stopped:
         raise TimeoutError
     if not judged and all(b.result == "no_test" for b in tried):
         raise NotDone("tool", "the tests judged no planted bug")
-    return Tried(tuple(tried), complete=not stopped)
+    note = ""
+    if lost:
+        said = "1 bug" if len(lost) == 1 else f"{len(lost)} bugs"
+        does = "does" if len(lost) == 1 else "do"
+        paths = list(dict.fromkeys(b.path for b in lost))
+        note = f"{said} of {_some(paths)} {does} not count: {_NOT_ALL}."
+    return Tried(
+        tuple(tried),
+        complete=not stopped,
+        note=" ".join(filter(None, [note, twins.note])),
+        not_tried=twins.not_tried,
+        left_out=left_out | {(b.path, b.line): _NOT_ALL for b in lost},
+    )
 
 
-def _package(source: str) -> str:
-    return m[1] if (m := _PACKAGE.search(source)) else ""
-
-
-def _classes(source: str) -> list[str]:
+def _classes(package: str, types: Sequence[str]) -> list[str]:
     """Globs for the types of a file and those in them."""
-    package = _package(source)
-    names = [f"{package}.{x}" if package else x for x in dict.fromkeys(_TYPE.findall(source))]
+    names = [f"{package}.{x}" if package else x for x in types]
     return [glob for name in names for glob in (name, f"{name}$*")]
 
 
@@ -269,6 +335,8 @@ async def _pit(
         "classPathFile": bench.out / class_path,
         "failWhenNoMutations": "false",
         **({"argLine": " ".join(args)} if args else {}),
+        **_groups("includedGroups", module, module.groups),
+        **_groups("excludedGroups", module, module.excluded_groups),
     }
     # PIT talks to its tests over a socket in the temporary folder. The path of a socket has a limit
     # of 104 characters on macOS, and the run folder is too long for it.
@@ -293,7 +361,7 @@ async def _pit(
             return [], False
         code = -1  # also its help, after a wrong option, ends with 0
     if code:
-        logger.warning("planted bugs (java): PIT failed, exit %d", code)
+        logger.warning("planted bugs (jvm): PIT failed, exit %d", code)
         if _RED in output:
             raise NotDone("baseline", "the tests fail before a bug is planted")
         if "UnsupportedClassVersionError: org/pitest/" in output:
@@ -302,6 +370,19 @@ async def _pit(
     if stopped and not (bench.out / report).exists():
         return [], True
     return read_report(bench.read(report), whole=not stopped), stopped
+
+
+def _groups(option: str, module: Module, names: Sequence[str]) -> dict[str, str]:
+    """JUnit 5 reads an expression of tags itself. PIT compares the categories of JUnit 4, and one
+    that it does not know would leave out all tests."""
+    junit_4 = not _platform(module) and not _testng(module)
+    if not names or (junit_4 and not all(_CATEGORY.fullmatch(x) for x in names)):
+        return {}
+    return {option: ",".join(names)}
+
+
+def _testng(module: Module) -> bool:
+    return any(Path(x).name.startswith("testng-") for x in module.class_path)
 
 
 def _quoted(arg: str) -> str:
@@ -316,7 +397,7 @@ def _for_tests(jars: Path, module: Module) -> list[str]:
     patterns = ["pitest-[0-9]*.jar", "pitest-entry-*.jar"]
     if _platform(module):
         patterns += ["pitest-junit5-plugin-*.jar", "junit-platform-launcher-*.jar"]
-    if any(x.startswith("testng-") for x in names):
+    if _testng(module):
         patterns.append("pitest-testng-plugin-*.jar")
     if len(patterns) == 2 and not any(x.startswith("junit-4") for x in names):
         # PIT does not start with no test library; this one also runs the tests of JUnit 3

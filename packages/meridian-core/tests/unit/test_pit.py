@@ -5,13 +5,14 @@ as given (`live/test_planted_bugs_live.py` runs all)."""
 import re
 import shlex
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from xml.sax.saxutils import escape
 
 import pytest
 
 from meridian.application.development import pit
+from meridian.application.development.javasource import JavaSource
 from meridian.application.development.jvmbuild import Build, Module
 from meridian.application.development.pit import Pit, read_report
 from meridian.application.development.plantedbugs import NotDone, Target, Tried, _Bench
@@ -193,7 +194,7 @@ def results(tried: Tried) -> list[tuple[str, int, str]]:
     ],
 )
 def test_the_files_that_it_takes(path: str, expected: bool) -> None:
-    assert Pit().takes(path) is expected
+    assert Pit(JavaSource()).takes(path) is expected
 
 
 def test_it_is_in_the_list_of_adapters() -> None:
@@ -205,7 +206,7 @@ def test_it_is_in_the_list_of_adapters() -> None:
 
 async def test_pit_runs_the_tests_of_the_module_on_the_changed_classes(repo: Repo) -> None:
     bench = repo.bench(repo.module("core"), tool=[(0, "", report())])
-    tried = await Pit().run(bench, ONE)
+    tried = await Pit(JavaSource()).run(bench, ONE)
 
     assert tried == Tried((Bug(PRICE, 5, CHANGE, "not_caught"),))
     jars = repo.out / "pit-1.13.4/jars"
@@ -232,7 +233,7 @@ async def test_pit_runs_the_tests_of_the_module_on_the_changed_classes(repo: Rep
 
 async def test_gradle_runs_also_the_tests_with_the_name_of_an_integration_test(repo: Repo) -> None:
     bench = repo.bench(repo.module("core"), tool=[(0, "", report())], gradle=True)
-    await Pit().run(bench, ONE)
+    await Pit(JavaSource()).run(bench, ONE)
     assert "--excludedTestClasses" not in bench.asked[0]
 
 
@@ -243,9 +244,30 @@ async def test_the_tests_get_their_jvm_arguments(repo: Repo) -> None:
         "-javaagent:/a.jar=b,c", "-javaagent:/x/org.jacoco.agent-0.8.14.jar=d", '-Dx=y "z"',
     ))  # fmt: skip
     bench = repo.bench(core, tool=[(0, "", report())])
-    await Pit().run(bench, ONE)
+    await Pit(JavaSource()).run(bench, ONE)
     # PIT takes the outer quotes away, and writes the rest in an argument file of Java
     assert bench.option("argLine") == r"""'"-javaagent:/a.jar=b,c"' '"-Dx=y \"z\""'"""
+
+
+@pytest.mark.parametrize(
+    ("jars", "groups", "passed"),
+    [
+        (JUPITER, ("a & !b", "c"), "a & !b,c"),  # JUnit 5 reads the expression
+        (["/m2/junit-4.13.2.jar"], ("shop.Slow", "shop.All$Db"), "shop.Slow,shop.All$Db"),
+        (["/m2/junit-4.13.2.jar"], ("shop.Slow", "shop.A && !shop.B"), None),  # PIT cannot read it
+        (["/m2/testng-7.11.0.jar"], ("slow",), "slow"),
+        (JUPITER, (), None),
+    ],
+)
+async def test_the_groups_of_the_build(
+    repo: Repo, jars: Sequence[str], groups: tuple[str, ...], passed: str | None
+) -> None:
+    core = replace(repo.module("core", jars=jars), groups=groups, excluded_groups=groups)
+    bench = repo.bench(core, tool=[(0, "", report())])
+    await Pit(JavaSource()).run(bench, ONE)
+    words = shlex.split(bench.asked[0])
+    found = [w for w in words if re.match("--(in|ex)cludedGroups", w)]
+    assert found == ([f"--includedGroups={passed}", f"--excludedGroups={passed}"] if passed else [])
 
 
 @pytest.mark.parametrize(
@@ -262,7 +284,7 @@ async def test_the_plugin_of_pit_for_each_test_library(
     repo: Repo, jars: list[str], names: list[str]
 ) -> None:
     bench = repo.bench(repo.module("core", jars=jars), tool=[(0, "", report())])
-    await Pit().run(bench, ONE)
+    await Pit(JavaSource()).run(bench, ONE)
     class_path = (repo.out / "class-path-0-0.txt").read_text()
     own = [Path(x).stem for x in class_path.split("\n") if f"{repo.out}/pit" in x]
     assert own == sorted([*names, "pitest-1.31.1", "pitest-entry-1.31.1"])
@@ -273,7 +295,7 @@ async def test_the_plugin_of_pit_for_each_test_library(
 async def test_all_types_of_a_file_get_bugs(repo: Repo) -> None:
     repo.file(PRICE, f"/* a class of */\n{CODE}record Tax(int n) {{}}\nenum Kind {{ A }}\n")
     bench = repo.bench(repo.module("core"), tool=[(0, "", report())])
-    await Pit().run(bench, ONE)
+    await Pit(JavaSource()).run(bench, ONE)
     assert set(bench.option("targetClasses").split(",")) >= {
         "shop.Price",
         "shop.Tax",
@@ -286,7 +308,7 @@ async def test_a_file_with_no_package(repo: Repo) -> None:
     repo.file(path, "class Main {\n    int x() { return 1; }\n}\n")
     text = report(mutation(line=2, name="Main", file="Main.java", text="removed negation"))
     bench = repo.bench(repo.module("core"), tool=[(0, "", text)])
-    tried = await Pit().run(bench, [Target(path, (2,))])
+    tried = await Pit(JavaSource()).run(bench, [Target(path, (2,))])
     assert bench.option("targetClasses") == "Main,Main$*"
     assert results(tried) == [(path, 2, "not_caught")]
 
@@ -296,16 +318,34 @@ async def test_a_file_with_no_package(repo: Repo) -> None:
     [
         "// Generated by the protocol buffer compiler.  DO NOT EDIT!\n// source: a.proto\n",
         "/**\n * This class is made by x. DO NOT EDIT.\n */\n",
+        "/**\n * Generated by the shop when an order is paid.\n */\n",
         "@Generated(\"x\")\n", "@javax.annotation.processing.Generated(\"x\")\n",
         "// Generated from A.g4 by ANTLR 4.13.2\n",
     ],
 )  # fmt: skip
 async def test_a_generated_file_gets_no_bugs(repo: Repo, head: str) -> None:
-    """With no other file, nothing runs."""
+    """The note names it, and its findings stay open: the comment can be one of a person. With no
+    other file, nothing runs."""
     repo.file(PRICE, CODE.replace("public class", f"{head}public class"))
     bench = repo.bench()
-    assert await Pit().run(bench, ONE) == Tried(())
+    assert await Pit(JavaSource()).run(bench, ONE) == Tried(
+        (), note=f"PIT planted no bug in {PRICE}: the file says that it is generated.",
+        not_tried={PRICE: "the file says that it is generated"},
+    )  # fmt: skip
     assert (bench.asked, repo.fetched) == ([], [])
+
+
+async def test_the_note_names_three_generated_files(repo: Repo) -> None:
+    paths = [f"core/src/main/java/shop/M{i}.java" for i in range(5)]
+    for path in paths:
+        repo.file(path, "package shop;\n\n@Generated\nclass M {}\n")
+    bench = repo.bench(repo.module("core"), tool=[(0, "", report())])
+    tried = await Pit(JavaSource()).run(bench, [*ONE, *(Target(p, (4,)) for p in paths)])
+    assert results(tried) == [(PRICE, 5, "not_caught")]
+    assert list(tried.not_tried) == paths
+    assert tried.note == (
+        f"PIT planted no bug in {', '.join(paths[:3])} and 2 more: the file says that it is generated."
+    )
 
 
 async def test_code_that_makes_code_is_not_generated(repo: Repo) -> None:
@@ -313,7 +353,7 @@ async def test_code_that_makes_code_is_not_generated(repo: Repo) -> None:
     more = '    String s = "// Generated by x";\n    @Generated\n    void x() {}\n}\n'
     repo.file(PRICE, CODE[: CODE.rindex("}")] + more)
     bench = repo.bench(repo.module("core"), tool=[(0, "", report())])
-    assert (await Pit().run(bench, ONE)).bugs
+    assert (await Pit(JavaSource()).run(bench, ONE)).bugs
 
 
 # -- the tests of other modules
@@ -331,7 +371,7 @@ async def test_the_tests_of_another_module_can_catch_a_bug(repo: Repo) -> None:
         repo.module("app", "core"), repo.module("other"), repo.module("core"),
         repo.module("empty", "core", tests=()), tool=[(0, "", first), (0, "", second)],
     )  # fmt: skip
-    tried = await Pit().run(bench, [Target(PRICE, (5, 6, 8)), Target(tax, (4,))])
+    tried = await Pit(JavaSource()).run(bench, [Target(PRICE, (5, 6, 8)), Target(tax, (4,))])
 
     assert sorted(results(tried)) == [
         (PRICE, 5, "caught"), (PRICE, 6, "no_test"), (PRICE, 8, "not_caught"), (tax, 4, "caught"),
@@ -347,13 +387,13 @@ async def test_the_tests_of_another_module_can_catch_a_bug(repo: Repo) -> None:
 async def test_other_modules_are_not_needed_when_all_bugs_are_caught(repo: Repo) -> None:
     text = report(mutation("KILLED"), mutation("NO_COVERAGE", 8))  # line 8 did not change
     bench = repo.bench(repo.module("core"), repo.module("app", "core"), tool=[(0, "", text)])
-    assert results(await Pit().run(bench, ONE)) == [(PRICE, 5, "caught")]
+    assert results(await Pit(JavaSource()).run(bench, ONE)) == [(PRICE, 5, "caught")]
 
 
 async def test_a_module_with_no_tests_at_all(repo: Repo) -> None:
     text = report(mutation("NO_COVERAGE"))
     bench = repo.bench(repo.module("core", tests=()), tool=[(0, "", text)])
-    assert results(await Pit().run(bench, ONE)) == [(PRICE, 5, "no_test")]
+    assert results(await Pit(JavaSource()).run(bench, ONE)) == [(PRICE, 5, "no_test")]
 
 
 async def test_a_module_whose_tests_are_in_another_one(repo: Repo) -> None:
@@ -361,14 +401,14 @@ async def test_a_module_whose_tests_are_in_another_one(repo: Repo) -> None:
         repo.module("core", tests=()), repo.module("tests", "core"),
         tool=[(0, "", report(mutation("KILLED")))],
     )  # fmt: skip
-    assert results(await Pit().run(bench, ONE)) == [(PRICE, 5, "caught")]
+    assert results(await Pit(JavaSource()).run(bench, ONE)) == [(PRICE, 5, "caught")]
 
 
 async def test_a_note_says_that_no_integration_test_ran(repo: Repo) -> None:
     """Such a test can run the line."""
     core = repo.module("core", tests=("PriceIT",))
     bench = repo.bench(core, tool=[(0, "", report(mutation("NO_COVERAGE")))])
-    tried = await Pit().run(bench, ONE)
+    tried = await Pit(JavaSource()).run(bench, ONE)
     assert tried.note == "PIT did not run the integration tests (`*IT`)."
 
 
@@ -382,8 +422,20 @@ async def test_two_files_with_one_name(repo: Repo) -> None:
     repo.file(twin, CODE)
     text = report(mutation(), mutation(name="tax.Price$Inner"), mutation(name="else.Price"))
     bench = repo.bench(repo.module("core"), tool=[(0, "", text)])
-    tried = await Pit().run(bench, [Target(p, (5,)) for p in (PRICE, tax, twin)])
+    tried = await Pit(JavaSource()).run(bench, [Target(p, (5,)) for p in (PRICE, tax, twin)])
     assert results(tried) == [(tax, 5, "not_caught")]
+    why = "two files of the module have this package and name"
+    assert tried.not_tried == {PRICE: why, twin: why}
+    assert tried.note == f"PIT planted no bug in {PRICE}, {twin}: {why}."
+
+
+async def test_only_two_files_with_one_name(repo: Repo) -> None:
+    """Nothing is left to try."""
+    twin = "core/src/extra/java/shop/Price.java"
+    repo.file(twin, CODE)
+    bench = repo.bench(repo.module("core"))
+    tried = await Pit(JavaSource()).run(bench, [*ONE, Target(twin, (5,))])
+    assert (tried.bugs, list(tried.not_tried), bench.asked) == ((), [PRICE, twin], [])
 
 
 async def test_the_same_class_in_two_modules(repo: Repo) -> None:
@@ -391,7 +443,7 @@ async def test_the_same_class_in_two_modules(repo: Repo) -> None:
     repo.file(other, CODE)
     answers = [(0, "", report()), (0, "", report(mutation("KILLED")))]
     bench = repo.bench(repo.module("core"), repo.module("app"), tool=answers)
-    tried = await Pit().run(bench, [Target(PRICE, (5,)), Target(other, (5,))])
+    tried = await Pit(JavaSource()).run(bench, [Target(PRICE, (5,)), Target(other, (5,))])
     assert results(tried) == [(PRICE, 5, "not_caught"), (other, 5, "caught")]
 
 
@@ -431,7 +483,7 @@ def test_the_result_of_each_status(status: str, result: str | None) -> None:
 )  # fmt: skip
 async def test_the_text_of_a_change(repo: Repo, text: str, said: str) -> None:
     bench = repo.bench(repo.module("core"), tool=[(0, "", report(mutation(text=text)))])
-    [bug] = (await Pit().run(bench, ONE)).bugs
+    [bug] = (await Pit(JavaSource()).run(bench, ONE)).bugs
     assert bug.change == f"In `if (total > 100) {{`, {said}"
 
 
@@ -439,7 +491,7 @@ async def test_two_bugs_of_one_line(repo: Repo) -> None:
     """The same change at two places of `a > 1 && b > 2`."""
     text = report(mutation(index=1), mutation("KILLED", index=9))
     bench = repo.bench(repo.module("core"), tool=[(0, "", text)])
-    assert len((await Pit().run(bench, ONE)).bugs) == 2
+    assert len((await Pit(JavaSource()).run(bench, ONE)).bugs) == 2
 
 
 @pytest.mark.parametrize(
@@ -490,7 +542,7 @@ OLD = "java.lang.UnsupportedClassVersionError: org/pitest/mutationtest/commandli
 async def test_no_result_is_not_done(repo: Repo, answer: Answer, reason: str, text: str) -> None:
     bench = repo.bench(repo.module("core"), tool=[answer])
     with pytest.raises(NotDone) as why:
-        await Pit().run(bench, ONE)
+        await Pit(JavaSource()).run(bench, ONE)
     assert (why.value.reason, why.value.text) == (reason, text)
     assert not any(s.exists() for s in bench.sockets)
 
@@ -499,7 +551,7 @@ async def test_classes_with_no_place_for_a_bug(repo: Repo) -> None:
     """PIT then writes no report."""
     said = "PIT >> INFO : Skipping coverage and analysis as no mutations found"
     bench = repo.bench(repo.module("core"), tool=[(0, said, "")])
-    assert await Pit().run(bench, ONE) == Tried(())
+    assert await Pit(JavaSource()).run(bench, ONE) == Tried(())
 
 
 async def test_red_tests_of_another_module(repo: Repo) -> None:
@@ -508,16 +560,19 @@ async def test_red_tests_of_another_module(repo: Repo) -> None:
         repo.module("core"), repo.module("app", "core"), tool=[(0, "", report()), (1, RED, "")]
     )
     with pytest.raises(NotDone) as why:
-        await Pit().run(bench, ONE)
-    assert why.value.text == "the tests fail before a bug is planted"
+        await Pit(JavaSource()).run(bench, ONE)
+    assert why.value.text == "in the module app: the tests fail before a bug is planted"
 
 
 async def test_the_time_limit_keeps_the_bugs_that_were_tried(repo: Repo) -> None:
     """PIT writes its report in parts, so the end can be in the middle of a bug."""
     bench = repo.bench(repo.module("core"), tool=[TimeoutError()])
     bench.cut = report(mutation(), mutation("KILLED", 6), mutation(line=8))[:-150]
-    tried = await Pit().run(bench, [Target(PRICE, (5, 6, 8))])
+    tried = await Pit(JavaSource()).run(bench, [Target(PRICE, (5, 6, 8))])
     assert results(tried) == [(PRICE, 5, "not_caught"), (PRICE, 6, "caught")]
+    assert not tried.complete
+    # the bugs of the last file are not all in the report
+    assert tried.left_out == dict.fromkeys([(PRICE, 5), (PRICE, 6), (PRICE, 8)], "the time limit")
 
 
 async def test_the_time_limit_in_the_tests_of_another_module(repo: Repo) -> None:
@@ -527,13 +582,28 @@ async def test_the_time_limit_in_the_tests_of_another_module(repo: Repo) -> None
         tool=[(0, "", report(mutation("KILLED"), mutation(line=6), mutation(line=8))), TimeoutError()],
     )  # fmt: skip
     bench.cut = report(mutation("KILLED", 6), mutation(line=8))
-    tried = await Pit().run(bench, [Target(PRICE, (5, 6, 8))])
+    tried = await Pit(JavaSource()).run(bench, [Target(PRICE, (5, 6, 8))])
     assert results(tried) == [(PRICE, 5, "caught"), (PRICE, 6, "caught")]
+    assert not tried.complete
+    assert tried.left_out == {(PRICE, 8): "not all modules that use this code tried it"}
+    assert tried.note == (
+        f"1 bug of {PRICE} does not count: not all modules that use this code tried it."
+    )
+
+
+async def test_a_bug_that_stops_the_tests_of_another_module(repo: Repo) -> None:
+    """With no time limit, it has no result too."""
+    bench = repo.bench(repo.module("core"), repo.module("app", "core"), tool=[
+        (0, "", report(mutation("KILLED"), mutation(line=6))), (0, "", report(mutation("RUN_ERROR", 6))),
+    ])  # fmt: skip
+    tried = await Pit(JavaSource()).run(bench, [Target(PRICE, (5, 6))])
+    assert (results(tried), tried.complete) == ([(PRICE, 5, "caught")], True)
+    assert list(tried.left_out) == [(PRICE, 6)]
 
 
 async def test_a_file_with_no_build_is_not_done(repo: Repo) -> None:
     with pytest.raises(NotDone) as why:
-        await Pit().run(FakeBench(repo.repo, repo.out, []), ONE)
+        await Pit(JavaSource()).run(FakeBench(repo.repo, repo.out, []), ONE)
     assert (why.value.reason, why.value.text) == (
         "runner", "no Maven or Gradle module for the file",
     )  # fmt: skip
@@ -546,7 +616,7 @@ async def test_a_build_that_fails_keeps_the_result_of_the_other(repo: Repo) -> N
     broken = NotDone("baseline", "Maven cannot download or build the code")
     repo.builds[Build(PurePosixPath("tools"), "Maven")] = broken
     bench = repo.bench(repo.module("core"), tool=[(0, "", report())])
-    tried = await Pit().run(bench, [Target(other, (5,)), *ONE])
+    tried = await Pit(JavaSource()).run(bench, [Target(other, (5,)), *ONE])
     assert results(tried) == [(PRICE, 5, "not_caught")]
     assert tried.not_tried == {other: broken.text}
     assert tried.note == f"PIT gave no result for tools ({broken.text})."
@@ -561,7 +631,7 @@ async def test_the_jars_of_each_junit_come_one_time(repo: Repo) -> None:
         repo.module("far", jars=("/m2/junit-platform-engine-5.0.0.jar",)),
         tool=[(0, "", report())] * 3,
     )  # fmt: skip
-    await Pit().run(bench, [*ONE, Target(path, (5,))])
+    await Pit(JavaSource()).run(bench, [*ONE, Target(path, (5,))])
     assert sorted(name for name, _ in repo.fetched) == ["pit-1.13.4", "pit-6.0.0"]
     launchers = [a for _, artifacts in repo.fetched for a in artifacts if "launcher" in a]
     assert sorted(re.findall(r"[\d.]+$", a)[0] for a in launchers) == ["1.13.4", "6.0.0"]
