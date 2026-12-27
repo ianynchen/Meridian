@@ -102,7 +102,9 @@ def plant(tmp_path: Path) -> Any:
     clone = Clone(tmp_path)
     clone.folder(RUN.id).repo.mkdir(parents=True)
 
-    async def shell(command: str, until: float, local_ports: bool) -> tuple[int, str]:
+    async def shell(
+        command: str, until: float, local_ports: bool, sockets: Path | None
+    ) -> tuple[int, str]:
         return 0, ""
 
     async def go(

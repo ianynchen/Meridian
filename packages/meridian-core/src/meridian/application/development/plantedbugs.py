@@ -33,8 +33,9 @@ from meridian.application.development.workspace import RunFolder, Workspaces, hi
 logger = logging.getLogger(__name__)
 
 type Reason = Literal["checks", "baseline", "no_tests", "tool", "report", "time", "runner"]
-#: Runs a command in the clone until a `loop.time()` value, with or without local ports.
-type Shell = Callable[[str, float, bool], Awaitable[tuple[int, str]]]
+#: Runs a command in the clone until a `loop.time()` value, with or without local ports, and with
+#: a folder for Unix sockets or None.
+type Shell = Callable[[str, float, bool, Path | None], Awaitable[tuple[int, str]]]
 
 _REPORT_BYTES = 50 * 1024 * 1024
 _LIMITS = "the time limit or the limit of bugs"
@@ -117,10 +118,11 @@ class Bench(Protocol):
         ...
 
     async def shell(
-        self, command: str, until: float, *, local_ports: bool = False
+        self, command: str, until: float, *, local_ports: bool = False, sockets: Path | None = None
     ) -> tuple[int, str]:
         """The exit code and the cleaned end of the output of a command in the sandbox; a
-        `TimeoutError` at `until`."""
+        `TimeoutError` at `until`. `sockets`: a new folder of the adapter, with no link in its path,
+        where this command can use Unix sockets."""
         ...
 
     def read(self, name: str) -> str:
@@ -194,9 +196,9 @@ class _Bench:
     call: Shell
 
     async def shell(
-        self, command: str, until: float, *, local_ports: bool = False
+        self, command: str, until: float, *, local_ports: bool = False, sockets: Path | None = None
     ) -> tuple[int, str]:
-        return await self.call(command, until, local_ports)
+        return await self.call(command, until, local_ports, sockets)
 
     def read(self, name: str) -> str:
         # the tests of the agent can write `out`: a link is not followed, a pipe does not block
