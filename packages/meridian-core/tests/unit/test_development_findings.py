@@ -55,12 +55,7 @@ def _diff(
         'xtest("x") {', "xit('works', () => {})", "//lint:ignore SA1000 later",
         "ktlint_standard_filename = disabled", "x(); // NOSONAR", "// CHECKSTYLE:OFF",
         "@DoNotMutate", "@a.b.OurCoverageIgnore", "@Generated", "@JacocoGenerated", "@a.b.JacocoGenerated class A {", "@lombok.Generated class A {",
-        "[Ignore]", '[Ignore("later")]', '[Test, Ignore("later")]', '[Fact(Skip = "later")]', 'Skip = "later")]',
-        '[Theory(DisplayName = "caps (all)", Skip = Later)]', '[InlineData(1, Skip = "later")]', '[NUnit.Framework.Ignore("later")]',
-        'Assert.Ignore("later");', "Assert.Inconclusive();", 'Assert.Skip("later");', 'Assert.SkipWhen(old, "later");',
-        "#pragma warning disable CS8602", '[SuppressMessage("Design", "CA1031")]', "[ExcludeFromCodeCoverage]",
-        '[assembly: SuppressMessage("Design", "CA1031")]', "[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]",
-        "[Obsolete, ExcludeFromCodeCoverage]", "// Stryker disable once all", "//stryker restore all", "/* Stryker disable all */",
+        "// Stryker disable once all", "//stryker restore all", "/* Stryker disable all */",
     ],
 )  # fmt: skip
 def test_a_new_silence_is_a_finding(added: str) -> None:
@@ -72,6 +67,63 @@ def test_a_new_silence_is_a_finding(added: str) -> None:
         10,
         added,
     )
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "[Ignore]", '[Ignore("later")]', '[Test, Ignore("later")]', '[Fact(Skip = "later")]', 'Skip = "later")]',
+        '[Theory(DisplayName = "caps (all)", Skip = Later)]', '[InlineData(1, Skip = "later")]', '[NUnit.Framework.Ignore("later")]',
+        'Assert.Ignore("later");', "Assert.Inconclusive();", 'Assert.Skip("later");', 'Assert.SkipWhen(old, "later");',
+        "#pragma warning disable CS8602", '[SuppressMessage("Design", "CA1031")]', "[ExcludeFromCodeCoverage]",
+        '[assembly: SuppressMessage("Design", "CA1031")]', "[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]",
+        "[Obsolete, ExcludeFromCodeCoverage]", "[Explicit]", '[Test, Explicit("slow")]', "[Fact][Ignore]",
+        "public class A { [Ignore]",
+    ],
+)  # fmt: skip
+def test_a_new_silence_of_csharp_is_a_finding_only_in_code_that_people_write(added: str) -> None:
+    [f] = weakened_checks(_diff("src/Migrations/Init.cs", added=[(10, added)]), {})
+    assert (f.path, f.line, f.quote) == ("src/Migrations/Init.cs", 10, added)
+    for path in (
+        "src/Migrations/20260101_Init.Designer.cs", "src/Migrations/ShopModelSnapshot.cs",
+        "src/Api.g.cs", "src/Form1.designer.cs", "src/level.ts",
+    ):  # fmt: skip
+        assert weakened_checks(_diff(path, added=[(10, added)]), {}) == []
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "if (x is [Token.Ignore, ..]) {", "    [Token.Ignore, ..] => 1,", "case [Token.Ignore]:",
+        "Level[] all = [Level.Ignore, Level.Debug];", "Run([Level.Ignore, Level.Debug]);",
+        "var n = a[Level.Ignore];",
+    ],
+)  # fmt: skip
+def test_a_list_of_csharp_is_no_silence(added: str) -> None:
+    assert weakened_checks(_diff("src/A.cs", added=[(10, added)]), {}) == []
+
+
+@pytest.mark.parametrize(
+    ("line", "counts"),
+    [
+        ("dotnet_diagnostic.CA1031.severity = none", True),
+        ("dotnet_analyzer_diagnostic.category-Style.severity = silent", True),
+        ("dotnet_code_quality_unused_parameters = non_public", True),
+        ("dotnet_code_quality.CA1062.null_check_validation_methods = Check", True),
+        ("csharp_style_var_elsewhere = true:suggestion", True),
+        ("csharp_style_expression_bodied_methods = false : none", True),
+        ("indent_size = 2", False),
+        ("[*.{js,ts}]", False),
+        ("csharp_new_line_before_open_brace = all", False),
+        ("# dotnet_diagnostic.CA1031.severity = none", False),
+        ("", False),
+    ],
+)
+def test_only_the_lines_of_editorconfig_that_set_a_check_count(line: str, counts: bool) -> None:
+    for path in (".editorconfig", "src/Shop/.editorconfig"):
+        for side in ("added", "removed"):
+            found = weakened_checks(_diff(path, **{side: [(2, line)]}), {})
+            assert [f.quote for f in found] == ([line] if counts else [])
 
 
 @pytest.mark.parametrize(
@@ -185,7 +237,7 @@ def test_a_deleted_function_that_is_no_test_is_no_finding(
         "spotbugs-exclude.xml", "detekt.yml", "config/detekt/detekt.yml", "detekt-baseline.xml",
         "eslint.config.js", "eslint.config.mjs", "detekt.yaml", "app/lint.xml", "lint-baseline.xml",
         "config/pmd/ruleset.xml", "config/spotbugs/exclude.xml",
-        "stryker-config.json", "src/stryker-config.yaml", ".editorconfig", "src/Shop/.editorconfig",
+        "stryker-config.json", "src/stryker-config.yaml",
     ],
 )  # fmt: skip
 def test_a_change_to_the_rules_of_a_check_is_a_finding_in_each_language(path: str) -> None:
@@ -366,7 +418,10 @@ def test_a_form_feed_in_a_line_does_not_move_the_line_numbers() -> None:
         ("Shop.Tests/Fixtures/Orders.cs", True),
         ("test/Shop.IntegrationTests/orders.json", True),
         ("src/Shop.UnitTests/Shop.UnitTests.csproj", True),
+        ("ShopTests/Build.cs", True),
+        ("test/ShopTests/data/orders.json", True),
         ("src/Shop/Latest.cs", False),
+        ("src/Contests/Build.cs", False),
         ("src/Shop/Testing.cs", False),
         ("src/Shop.Testing/Clock.cs", False),
         ("refund/cap_test.go", True),
