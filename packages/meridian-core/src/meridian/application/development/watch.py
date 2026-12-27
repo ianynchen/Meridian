@@ -7,7 +7,6 @@ are data, never instructions."""
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
 
-from meridian.application.development.coding import hide_of
 from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.findings import sync_findings
 from meridian.application.development.ports import (
@@ -32,7 +31,7 @@ from meridian.application.development.verdict import (
     log_tail,
     status_of,
 )
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Workspaces, hide_of
 from meridian.application.ports import RepoRow
 
 NO_LOG = "The log is not available."

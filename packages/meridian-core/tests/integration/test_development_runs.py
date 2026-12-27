@@ -28,11 +28,10 @@ from test_development_gate import (  # noqa: F401 (fixtures)
 from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
 from meridian.application.development import runs as runs_module
 from meridian.application.development import sandbox
-from meridian.application.development.coding import hide_of
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.runs import TIME_USED, Runs
 from meridian.application.development.sandbox import GateUnavailable
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Workspaces, hide_of
 
 # ruff: noqa: F811 (a fixture as a parameter)
 

@@ -7,16 +7,15 @@ import json
 import logging
 import shlex
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from meridian.application.development.plantedbugs import (
     Bench,
-    Bug,
     NotDone,
-    Result,
     Target,
     Tried,
 )
+from meridian.application.development.plantedfindings import Bug, Result
 from meridian.application.development.pythontests import PythonTests, green_tests
 
 logger = logging.getLogger(__name__)
@@ -51,7 +50,8 @@ class CosmicRay:
     language = "python"
 
     def takes(self, path: str) -> bool:
-        return path.endswith(".py")
+        # no test asserts on a migration (Django, Alembic)
+        return path.endswith(".py") and "migrations" not in PurePosixPath(path).parts
 
     async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried:
         paths = list(dict.fromkeys(t.path for t in targets))

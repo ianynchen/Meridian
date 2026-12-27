@@ -9,7 +9,6 @@ import pytest
 from test_development_store import make_tdd, new_run
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.development.coding import FixOutcome
 from meridian.application.development.findings import record_answers, sync_findings
 from meridian.application.development.ports import (
     PLANTED_BUG,
@@ -19,6 +18,7 @@ from meridian.application.development.ports import (
     FindingState,
     NewFinding,
 )
+from meridian.application.development.report import FixOutcome
 
 CI = NewFinding("ci", "important", "The job test failed", quote="boom")
 

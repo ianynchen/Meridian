@@ -29,6 +29,7 @@ _ASK = (
     "Add or correct a test that fails with this change. If the change makes no difference that"
     " matters, dispute this and say why."
 )
+_ASK_FILE = "Add a test that runs these lines and checks what they do, or dispute this and say why."
 
 
 @dataclass(frozen=True)
@@ -58,7 +59,7 @@ def planted_findings(
     for path, texts in lines.items():
         own = [b for b in bugs if b.path == path]
         if unrun := {b.line for b in own if b.result == "no_test"}:
-            text = f"{_NO_TEST}\nLines: {_ranges(unrun)}. {_ASK}"
+            text = f"{_NO_TEST}\nLines: {_ranges(unrun)}. {_ASK_FILE}"
             found.append(NewFinding(PLANTED_BUG, severity, text, path=path))
         changes: dict[int, dict[str, None]] = {}
         for b in own:

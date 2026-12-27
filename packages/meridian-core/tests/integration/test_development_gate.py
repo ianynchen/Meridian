@@ -25,11 +25,11 @@ from meridian.application.development.gate import GateResult, GateUnavailable, r
 from meridian.application.development.plantedbugs import (
     Adapter,
     Bench,
-    Bug,
     NotDone,
     Target,
     Tried,
 )
+from meridian.application.development.plantedfindings import Bug
 from meridian.application.development.ports import DevRunRow, FindingRow
 from meridian.application.development.redproof import ProofTest, proof_tests, red_proof
 from meridian.application.development.settings import DevelopmentSettings, PlantedBugsSettings

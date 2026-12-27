@@ -58,7 +58,6 @@ from meridian.application.development.coding import (
     Outcome,
     RunGone,
     first_line,
-    hide_of,
     skips_check,
     work_orders,
 )
@@ -112,7 +111,7 @@ from meridian.application.development.report import clean
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.verdict import counted
 from meridian.application.development.watch import PrWatch
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Workspaces, hide_of
 from meridian.application.docmodel.queue import INTEGRATION, Tier
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.identity import coder

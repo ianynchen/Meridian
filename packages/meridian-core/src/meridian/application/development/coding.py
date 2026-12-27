@@ -48,15 +48,13 @@ from meridian.application.development.ports import (
 from meridian.application.development.report import (
     FIX_SCHEMA,
     SCHEMA,
+    FixOutcome,
     clean,
     fix_problems,
     gap_of,
     in_clone,
     report_problems,
     test_paths,
-)
-from meridian.application.development.report import (
-    FixOutcome as FixOutcome,  # noqa: PLC0414 (the callers of a round import it here)
 )
 from meridian.application.development.review import findings_text
 from meridian.application.development.sandbox import GateUnavailable, duration
@@ -66,9 +64,7 @@ from meridian.application.development.workspace import (
     CloneState,
     RunFolder,
     Workspaces,
-)
-from meridian.application.development.workspace import (
-    hide_of as hide_of,  # noqa: PLC0414 (the callers of a session import it here)
+    hide_of,
 )
 from meridian.application.docmodel.queue import TIERS, Tier
 from meridian.application.docmodel.work_orders import (

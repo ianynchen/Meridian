@@ -18,7 +18,8 @@ import pytest
 
 from meridian.application.development.cosmic_ray_pick import is_log, pick
 from meridian.application.development.cosmicray import CosmicRay, read_dump
-from meridian.application.development.plantedbugs import Bug, NotDone, Target, Tried, _Bench
+from meridian.application.development.plantedbugs import NotDone, Target, Tried, _Bench
+from meridian.application.development.plantedfindings import Bug
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.pyteststart import pytest_start
 from meridian.application.development.pythontests import PythonTests, green_tests, imports
@@ -554,3 +555,9 @@ def test_python_has_an_adapter() -> None:
     [adapter] = [a for a in ADAPTERS if a.takes("src/a.py")]
     assert adapter.language == "python"
     assert not adapter.takes("src/a.pyi") and not adapter.takes("src/a.ts")
+
+
+def test_it_takes_no_file_of_a_migrations_folder() -> None:
+    assert not CosmicRay().takes("migrations/env.py")
+    assert not CosmicRay().takes("shop/migrations/versions/0002_paid.py")
+    assert CosmicRay().takes("shop/migrations.py")

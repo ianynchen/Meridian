@@ -15,13 +15,11 @@ from meridian.application.development.findings import is_config
 from meridian.application.development.jspackages import package_of, runner_of
 from meridian.application.development.plantedbugs import (
     Bench,
-    Bug,
     NotDone,
-    Result,
     Target,
     Tried,
 )
-from meridian.application.development.plantedfindings import blocks
+from meridian.application.development.plantedfindings import Bug, Result, blocks
 
 logger = logging.getLogger(__name__)
 

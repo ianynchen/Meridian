@@ -21,11 +21,9 @@ from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
 from meridian.application.development.coding import (
     CodingRun,
-    FixOutcome,
     Job,
     RunGone,
     first_line,
-    hide_of,
 )
 from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.decisionstep import DecisionStep
@@ -59,7 +57,7 @@ from meridian.application.development.ports import (
 from meridian.application.development.publish import publish
 from meridian.application.development.readiness import no_code_host, repo_path, ssh_host
 from meridian.application.development.redproof import proof_tests
-from meridian.application.development.report import clean, merge_proof
+from meridian.application.development.report import FixOutcome, clean, merge_proof
 from meridian.application.development.review import (
     Review,
     Reviewer,
@@ -69,6 +67,7 @@ from meridian.application.development.review import (
 from meridian.application.development.reviewers import make_reviewer
 from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.sandbox import NO_CAP
+from meridian.application.development.workspace import hide_of
 from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow, TicketLinkRow

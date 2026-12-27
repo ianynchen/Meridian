@@ -17,16 +17,11 @@ from uuid import UUID
 from meridian.application.development.findings import is_test, parse_diff
 from meridian.application.development.plantedfindings import (
     UNSETTLED,
+    Bug,
     Lines,
     limited,
     planted_findings,
     untried_line,
-)
-from meridian.application.development.plantedfindings import (  # an adapter imports them here
-    Bug as Bug,  # noqa: PLC0414
-)
-from meridian.application.development.plantedfindings import (
-    Result as Result,  # noqa: PLC0414
 )
 from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding
 from meridian.application.development.redproof import ProofTest

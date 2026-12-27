@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import ClassVar
 
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
-from meridian.application.development.coding import Job, RunGone, first_line, hide_of
+from meridian.application.development.coding import Job, RunGone, first_line
 from meridian.application.development.ports import (
     DevelopmentDocuments,
     DevelopmentStore,
@@ -16,6 +16,7 @@ from meridian.application.development.ports import (
     RunState,
 )
 from meridian.application.development.report import clean
+from meridian.application.development.workspace import hide_of
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError
 from meridian.domain.docmodel import Declaration

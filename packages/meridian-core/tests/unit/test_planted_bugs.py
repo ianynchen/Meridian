@@ -14,15 +14,14 @@ import pytest
 
 from meridian.application.development.plantedbugs import (
     Bench,
-    Bug,
     NotDone,
     Planted,
-    Result,
     Stats,
     Target,
     Tried,
     planted_bugs,
 )
+from meridian.application.development.plantedfindings import Bug, Result
 from meridian.application.development.ports import (
     PLANTED_BUG,
     FindingRow,
@@ -282,7 +281,8 @@ async def test_the_lines_that_no_test_runs_are_one_finding_for_the_file(plant: A
     assert planted.findings == [
         NewFinding(
             "gate:planted-bug", "nit",
-            f"No test runs some changed lines of this file.\nLines: 12, 14-20, 30. {ASK}",
+            "No test runs some changed lines of this file.\nLines: 12, 14-20, 30."
+            " Add a test that runs these lines and checks what they do, or dispute this and say why.",
             path="a.py",
         )
     ]  # fmt: skip

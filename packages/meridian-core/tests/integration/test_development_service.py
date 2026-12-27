@@ -32,17 +32,16 @@ from meridian.application.assistants.prompts import code_fresh_prompt, code_prom
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.decisions.links import LinkedDecision
 from meridian.application.development import service as development_service
-from meridian.application.development.coding import CodingRun, FixOutcome, Job
+from meridian.application.development.coding import CodingRun, Job
 from meridian.application.development.decisioncheck import CHECK_SCHEMA
 from meridian.application.development.plantedbugs import (
     Adapter,
     Bench,
-    Bug,
     NotDone,
-    Result,
     Target,
     Tried,
 )
+from meridian.application.development.plantedfindings import Bug, Result
 from meridian.application.development.ports import (
     CiJob,
     CiRun,
@@ -56,7 +55,7 @@ from meridian.application.development.ports import (
     PullText,
 )
 from meridian.application.development.readiness import NOT_SET_UP
-from meridian.application.development.report import FIX_SCHEMA, SCHEMA
+from meridian.application.development.report import FIX_SCHEMA, SCHEMA, FixOutcome
 from meridian.application.development.review import (
     BRIEF_SCHEMA,
     LENS_SCHEMA,

@@ -12,7 +12,8 @@ from typing import Any
 
 import pytest
 
-from meridian.application.development.plantedbugs import Bug, NotDone, Target, _Bench
+from meridian.application.development.plantedbugs import NotDone, Target, _Bench
+from meridian.application.development.plantedfindings import Bug
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.strykerjs import StrykerJs, read_report
 
