@@ -29,23 +29,49 @@ from meridian.application.development.workspace import Workspaces
 
 CONFIG_FILES: tuple[str, ...] = (
     "pyproject.toml", "ruff.toml", "setup.cfg", "tox.ini", ".coveragerc", "biome.json",
-    "tsconfig.json", ".eslintrc*",
+    "tsconfig.json", ".eslintrc*", "eslint.config.*", ".golangci.*", "Cargo.toml", "clippy.toml",
+    ".clippy.toml", "rustfmt.toml", ".rustfmt.toml", "deny.toml", "checkstyle*.xml", "pmd*.xml",
+    "spotbugs*.xml", "detekt*.yml", "detekt*.xml", ".editorconfig",
 )  # fmt: skip
-_SECTIONS = ("tool.ruff", "tool.pytest.ini_options", "tool.coverage", "tool.mypy")
+#: The sections with rules of the checks, for a file that also has other things.
+_SECTIONS = {
+    "pyproject.toml": ("tool.ruff", "tool.pytest.ini_options", "tool.coverage", "tool.mypy"),
+    "Cargo.toml": ("lints", "workspace.lints"),
+}
 #: Each change to these files is a finding: they set the rules of the checks or of the gate's scans.
 _GUARDED_DOCS = ("CLAUDE.md", "AGENTS.md", ".gitleaks.toml", ".gitleaksignore", ".semgrepignore")
 _SILENCES = re.compile(
     r"@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|#\s*noqa|#\s*type:\s*ignore"
     r"|eslint-disable|@ts-(ignore|nocheck)|\b(it|test|describe)\.skip\b|@unittest\.skip"
-    r"|nosemgrep|gitleaks:allow"
+    r"|nosemgrep|gitleaks:allow|#\s*nosec\b"
+    # Go
+    r"|\b(?:[tbf]|T\(\))\.Skip(?:f|Now)?\(|//\s*nolint\b"
+    # Rust
+    r"|#!?\[\s*(?:ignore|allow|expect)\b|#!?\[\s*cfg_attr\([^\]]*\b(?:ignore|allow)\b"
+    # Java and Kotlin, with the build files
+    r"|@(?:file:)?(?:[\w.]+\.)?(?:Disabled(?:(?:On|If|In|For)\w*)?|Ignore"
+    r"|Suppress(?:Warnings|FBWarnings|Lint)?)\b"
+    r"|\bNOPMD\b|\bNOSONAR\b|CHECKSTYLE:OFF|ktlint-disable"
+    r"|<(?:skipTests|maven\.test\.skip|testFailureIgnore)>\s*true|\bignoreFailures\s*=\s*true"
 )
 _PY_TEST = re.compile(r"^\s*(?:async\s+)?def (test_\w+)")
 _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
+_GO_TEST = re.compile(r"^func (?:\([^)]*\) )?((?:Test|Fuzz|Example|Benchmark)\w*)\(")
+#: In Rust, Java and Kotlin, an attribute or an annotation makes the next function a test.
+_TEST_MARK = re.compile(
+    r"^\s*(?:#\[(?:\w+::)*(?:test|rstest)\b"
+    r"|@(?:[\w.]+\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate|Property)\b)"
+)
+_FUNCTION = re.compile(
+    r"^\s*(?:(?:@[\w.]+(?:\([^)]*\))?|#\[[^\]]*\])\s*)*(?:[\w<>\[\]?,.]+\s+)+(`[^`]+`|\w+)\s*\("
+)
 _TEST_FILE = re.compile(
     r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.[mc]?[jt]sx?"
-    r"|[^/]*Test\.(java|kt)|[^/]*_test\.go|[^/]*_spec\.rb)$"
+    r"|[^/]*Tests?\.(java|kt)|[^/]*[a-z0-9]IT\.(java|kt)|[^/]*_test\.go|[^/]*_spec\.rb)$"
 )
 _TEST_DIRS = frozenset({"tests", "__tests__", "test", "spec", "__snapshots__"})
+#: A source set of Gradle: `integrationTest`, `commonTest`.
+_TEST_SET = re.compile(r"[a-z]Test$")
 _DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
@@ -64,13 +90,27 @@ def is_config(path: str) -> bool:
 
 def is_test(path: str) -> bool:
     folders = path.split("/")[:-1]
-    return bool(_TEST_FILE.search(path)) or any(f in _TEST_DIRS for f in folders)
+    return bool(_TEST_FILE.search(path)) or any(
+        f in _TEST_DIRS or _TEST_SET.search(f) for f in folders
+    )
 
 
-def _test_name(text: str) -> str | None:
-    if m := _PY_TEST.match(text):
-        return m[1]
-    return m[2] if (m := _JS_TEST.match(text)) else None
+def _tests(path: str, lines: Iterable[tuple[str, int, str]], sign: str) -> dict[int, str]:
+    """The names of the tests in the added or the removed lines, by the number of their line."""
+    found: dict[int, str] = {}
+    marked, last = False, 0
+    for n, text in ((n, text) for s, n, text in lines if s == sign):
+        marked = bool(_TEST_MARK.match(text)) or (marked and n == last + 1)
+        last = n
+        if marked:  # a test at any place: Rust has them in the code files
+            if m := _FUNCTION.match(text):
+                found[n], marked = m[1].strip("`"), False
+        elif is_test(path):
+            if m := _PY_TEST.match(text) or _GO_TEST.match(text):
+                found[n] = m[1]
+            elif m := _JS_TEST.match(text):
+                found[n] = m[2]
+    return found
 
 
 def parse_diff(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
@@ -107,9 +147,7 @@ def _section(text: str, line: int) -> str:
 
 def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list[NewFinding]:
     files = parse_diff(diff)
-    added_tests = {
-        nm for _, _, ls in files for s, _, t in ls if s == "+" and (nm := _test_name(t)) is not None
-    }
+    added_tests = {name for path, _, ls in files for name in _tests(path, ls, "+").values()}
     found: list[NewFinding] = []
 
     def add(path: str, scenario: str, line: int | None = None, quote: str | None = None) -> None:
@@ -132,13 +170,13 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
         if deleted and is_test(path):
             add(path, f"the test file {path} is deleted")
             continue
+        gone = _tests(path, ls, "-")
         for sign, n, text in ls:
             if is_config(path):
                 side: _Side = "head" if sign == "+" else "base"
-                sec = _section(text_at.get((side, path), ""), n) if base == "pyproject.toml" else ""
-                if base == "pyproject.toml" and not any(
-                    sec == p or sec.startswith(p + ".") for p in _SECTIONS
-                ):
+                rules = _SECTIONS.get(base)
+                sec = _section(text_at.get((side, path), ""), n) if rules else ""
+                if rules and not any(sec == p or sec.startswith(p + ".") for p in rules):
                     continue
                 where = f" in [{sec}]" if sec else ""
                 add(
@@ -149,12 +187,7 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
                 )
             elif sign == "+" and (m := _SILENCES.search(text)):
                 add(path, f'a new "{m[0].strip()}" silences a check at {path}:{n}', n, text.strip())
-            elif (
-                sign == "-"
-                and is_test(path)
-                and (name := _test_name(text))
-                and name not in added_tests
-            ):
+            elif sign == "-" and (name := gone.get(n)) and name not in added_tests:
                 add(path, f"the test {name} is deleted from {path}", n, text.strip())
     return found
 

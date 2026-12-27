@@ -42,6 +42,13 @@ def _diff(
         "x = f()  # noqa: E501", "y = g()  # type: ignore[attr]", "// eslint-disable-next-line",
         "// @ts-ignore", "it.skip('works', () => {})", "@unittest.skip('x')",
         "subprocess.call(cmd, shell=True)  # nosemgrep", "token = 'x'  # gitleaks:allow",
+        't.Skip("later")', "t.SkipNow()", 't.Skipf("on %s", os)', "x() //nolint:errcheck",
+        "#[ignore]", '#[ignore = "slow"]', "#[allow(dead_code)]", "#![allow(clippy::all)]",
+        '#[cfg_attr(ci, ignore)]', "@Disabled", '@Disabled("later")', "@Ignore",
+        "@org.junit.jupiter.api.Disabled", "@DisabledOnOs(OS.MAC)", '@SuppressWarnings("unchecked")',
+        '@Suppress("UNCHECKED_CAST")', "x(); // NOPMD",
+        '@file:Suppress("unused")', "s.T().Skip()", "x() // #nosec G204",
+        "<skipTests>true</skipTests>", "ignoreFailures = true", "x(); // NOSONAR", "// CHECKSTYLE:OFF",
     ],
 )  # fmt: skip
 def test_a_new_silence_is_a_finding(added: str) -> None:
@@ -53,6 +60,77 @@ def test_a_new_silence_is_a_finding(added: str) -> None:
         10,
         added,
     )
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "s.Skip(10)", "rows.skip(1)", "@JsonIgnore", "@JsonIgnoreProperties(\"a\")", "@IgnoreExtraProperties",
+        "#[allowed]", "ignore = true", "@DisabledStyle", "let ignore = 1;",
+    ],
+)  # fmt: skip
+def test_a_line_that_only_looks_like_a_silence_is_no_finding(added: str) -> None:
+    assert weakened_checks(_diff("src/a.x", added=[(10, added)]), {}) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "removed", "name"),
+    [
+        ("refund/cap_test.go", [(4, "func TestCap(t *testing.T) {")], "TestCap"),
+        ("refund/cap_test.go", [(4, "func FuzzCap(f *testing.F) {")], "FuzzCap"),
+        ("refund/cap_test.go", [(4, "func (s *CapSuite) TestCap() {")], "TestCap"),
+        ("tests/cap.rs", [(3, "#[test]"), (4, "fn caps() {")], "caps"),
+        ("src/cap.rs", [(3, "    #[tokio::test]"), (4, "    async fn caps() {")], "caps"),
+        ("src/cap.rs", [(3, "#[test]"), (4, "#[should_panic]"), (5, "fn caps() {")], "caps"),
+        ("src/test/java/CapTest.java", [(3, "    @Test"), (4, "    void caps() {")], "caps"),
+        ("src/test/java/CapTest.java", [(3, "@Test public void caps() {")], "caps"),
+        (
+            "src/test/java/CapTest.java",
+            [(3, "@ParameterizedTest"), (4, "@ValueSource(ints = {1})"), (5, "void caps(int a) {")],
+            "caps",
+        ),
+        ("src/test/kotlin/CapTest.kt", [(3, "@Test"), (4, "fun caps() = runTest {")], "caps"),
+        ("src/test/kotlin/CapTest.kt", [(3, "@Test"), (4, "fun `caps a refund`() {")], "caps a refund"),
+    ],
+)  # fmt: skip
+def test_a_deleted_test_is_a_finding_in_each_language(
+    path: str, removed: list[tuple[int, str]], name: str
+) -> None:
+    [f] = weakened_checks(_diff(path, removed=removed), {})
+    assert f.path == path and f"the test {name} is deleted" in f.scenario
+    # the same test somewhere else in the change is a move
+    moved = _diff(path, removed=removed) + _diff(f"new/{path}", added=removed)
+    assert weakened_checks(moved, {}) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "removed"),
+    [
+        ("src/cap.rs", [(4, "fn caps() {")]),
+        ("src/test/java/CapTest.java", [(4, "private Cap helper() {")]),
+        ("src/test/java/CapTest.java", [(3, "@BeforeEach"), (4, "void set() {")]),
+        ("refund/cap_test.go", [(4, "func helper(t *testing.T) {")]),
+        ("src/refund.go", [(4, "func TestMode() bool {")]),
+    ],
+)
+def test_a_deleted_function_that_is_no_test_is_no_finding(
+    path: str, removed: list[tuple[int, str]]
+) -> None:
+    assert weakened_checks(_diff(path, removed=removed), {}) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".golangci.yml", "a/.golangci.toml", "clippy.toml", ".clippy.toml", "rustfmt.toml",
+        "deny.toml", "checkstyle.xml", "config/checkstyle/checkstyle-suppressions.xml", "pmd.xml",
+        "spotbugs-exclude.xml", "detekt.yml", "config/detekt/detekt.yml", "detekt-baseline.xml",
+        "eslint.config.js", "eslint.config.mjs",
+    ],
+)  # fmt: skip
+def test_a_change_to_the_rules_of_a_check_is_a_finding_in_each_language(path: str) -> None:
+    [f] = weakened_checks(_diff(path, added=[(2, "x: 1")]), {})
+    assert f.path == path and "changes a check" in f.scenario
 
 
 def test_a_deleted_test_function_and_file_are_findings() -> None:
@@ -89,6 +167,13 @@ def test_a_dependency_change_in_pyproject_is_not_a_finding() -> None:
     head = '[project]\ndependencies = [\n  "a",\n]\n'
     diff = _diff("pyproject.toml", added=[(3, '  "a",')])
     assert weakened_checks(diff, {("head", "pyproject.toml"): head}) == []
+
+
+def test_only_the_lints_of_a_cargo_file_are_rules_of_a_check() -> None:
+    text = '[dependencies]\nserde = "1"\n[lints.clippy]\nall = "allow"\n'
+    diff = _diff("Cargo.toml", added=[(2, 'serde = "1"'), (4, 'all = "allow"')])
+    [f] = weakened_checks(diff, {("head", "Cargo.toml"): text})
+    assert f.line == 4 and "in [lints.clippy]" in f.scenario
 
 
 def test_any_change_under_workflows_or_to_claude_md_is_a_finding() -> None:
@@ -176,6 +261,13 @@ def test_a_form_feed_in_a_line_does_not_move_the_line_numbers() -> None:
     [
         ("src/test/java/a/RefundTest.java", True),
         ("lib/RefundTest.kt", True),
+        ("lib/RefundTests.java", True),
+        ("lib/RefundIT.java", True),
+        ("lib/src/integrationTest/kotlin/Fixture.kt", True),
+        ("lib/src/commonTest/kotlin/Fixture.kt", True),
+        ("app/Audit.java", False),
+        ("app/OpenApiSpec.java", False),
+        ("app/AUDIT.java", False),
         ("refund/cap_test.go", True),
         ("spec/cap_spec.rb", True),
         ("src/__snapshots__/Foo.test.tsx.snap", True),
