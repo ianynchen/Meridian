@@ -1176,6 +1176,23 @@ async def test_old_code_goes_back_to_the_head_after_an_error(
     assert not (ws.folder(run.id).root / ".meridian-old-code").exists()
 
 
+async def test_a_lent_clone_starts_and_ends_at_the_head(ws: Workspaces, origin: Path) -> None:
+    run, _, head, clone = await changed_run(ws, origin)
+    at_head = tree(clone)
+    (clone / "src/a.py").write_text("a check left this\n")
+    async with ws.lent(run, head):
+        assert tree(clone) == at_head
+        (clone / "src/a.py").write_text("a planted bug\n")
+        assert (ws.folder(run.id).root / ".meridian-old-code").is_file()
+    assert tree(clone) == at_head
+    assert not (ws.folder(run.id).root / ".meridian-old-code").exists()
+    cm = ws.lent(run, head)
+    await cm.__aenter__()  # a hard stop with a planted bug in the clone
+    (clone / "src/a.py").write_text("a planted bug\n")
+    assert await Workspaces(ws._work_dir).restore_left() == 1
+    assert tree(clone) == at_head
+
+
 async def test_restore_left_repairs_a_clone_after_a_hard_stop(ws: Workspaces, origin: Path) -> None:
     run, base, head, clone = await changed_run(ws, origin)
     at_head = tree(clone)

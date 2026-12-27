@@ -10,6 +10,7 @@ import string
 import subprocess
 import sys
 import time
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
@@ -21,9 +22,17 @@ import pytest
 from meridian.application.assistants.workspace import ENV_ALLOW
 from meridian.application.development import redproof
 from meridian.application.development.gate import GateResult, GateUnavailable, run_gate
-from meridian.application.development.ports import DevRunRow
+from meridian.application.development.plantedbugs import (
+    Adapter,
+    Bench,
+    Bug,
+    NotDone,
+    Target,
+    Tried,
+)
+from meridian.application.development.ports import DevRunRow, FindingRow
 from meridian.application.development.redproof import ProofTest, proof_tests, red_proof
-from meridian.application.development.settings import DevelopmentSettings
+from meridian.application.development.settings import DevelopmentSettings, PlantedBugsSettings
 from meridian.application.development.workspace import Workspaces
 from meridian.application.ports import RepoRow
 
@@ -120,16 +129,18 @@ async def start(ws: Workspaces, origin: Path) -> DevRunRow:
 async def gate(
     ws: Workspaces, run: DevRunRow, check: str = "", plan_checks: tuple[str, ...] = (),
     head: str | None = None, seconds: float = 300, base: str | None = None,
-    tests: tuple[ProofTest, ...] = (),
+    tests: tuple[ProofTest, ...] = (), adapters: tuple[Adapter, ...] = (),
+    known: tuple[FindingRow, ...] = (), planted: PlantedBugsSettings | None = None,
 ) -> GateResult:  # fmt: skip
     settings = DevelopmentSettings(
-        work_dir=ws._work_dir, coder={}, allowed_domains=("pypi.org", "github.com")
-    )
+        work_dir=ws._work_dir, coder={}, allowed_domains=("pypi.org", "github.com"),
+        planted_bugs=planted or PlantedBugsSettings(),
+    )  # fmt: skip
     return await run_gate(
         run=run, folder=ws.folder(run.id), workspaces=ws, settings=settings,
         check_command=check, plan_checks=plan_checks, head=head or await ws.head(run),
         deadline=asyncio.get_running_loop().time() + seconds, base=base,
-        tests=tests,
+        tests=tests, adapters=adapters, known=known,
     )  # fmt: skip
 
 
@@ -665,3 +676,196 @@ async def test_a_proof_command_needs_srt(
     monkeypatch.setattr(shutil, "which", lambda n: None if n == "srt" else which(n))
     with pytest.raises(GateUnavailable, match="needs srt"):
         await gate(ws, changed, tests=(proof_of("true"),))
+
+
+# -- the planted bugs step
+
+
+class FakeTool:
+    """A tool for `.txt` files that a test scripts."""
+
+    language = "text"
+
+    def __init__(self, script: Callable[[Bench], Awaitable[Tried]]) -> None:
+        self.script = script
+        self.targets: list[Target] = []
+
+    def takes(self, path: str) -> bool:
+        return path.endswith(".txt")
+
+    async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried:
+        self.targets = list(targets)
+        return await self.script(bench)
+
+
+async def test_a_planted_bug_that_no_test_catches_is_a_finding(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    root = ws.folder(changed.id).root
+    seen: list[bool] = []
+    outs: list[Path] = []
+
+    async def plants(bench: Bench) -> Tried:
+        outs.append(bench.out)
+        seen.append((root / ".meridian-old-code").is_file())  # a hard stop can be repaired
+        code, tail = await bench.shell(
+            f"echo bug > src/a.txt; echo '{{}}' > {bench.out}/report.json; echo hi; exit 3",
+            bench.deadline,
+        )
+        assert (code, tail, bench.read("report.json")) == (3, "hi", "{}\n")
+        assert (bench.repo / "src/a.txt").read_text() == "bug\n"
+        return Tried(
+            (
+                Bug("src/a.txt", 1, "new", "bug", "not_caught"),
+                Bug("src/a.txt", 1, "new", "old", "caught"),
+            )
+        )
+
+    tool, proof = FakeTool(plants), proof_of("grep -q new src/a.txt")
+    result = await gate(ws, changed, "echo left > src/new.txt", tests=(proof,), adapters=(tool,))
+    # `src/new.txt` is `src/gone.txt` under a new name: no line of it changed
+    assert tool.targets == [Target("src/a.txt", (1,))]
+    [f] = result.findings
+    assert (f.source, f.path, f.line, f.quote) == ("gate:planted-bug", "src/a.txt", 1, "new")
+    assert result.notes == [red(1, 1), "Planted bugs: 1 of 2 caught. 1 findings.", NO_LOCK]
+    [stats] = result.planted
+    assert (stats.language, stats.caught, stats.not_caught) == ("text", 1, 1)
+    assert seen == [True] and at_head(ws, changed)
+    assert outs[0].parent == root and not outs[0].exists()
+
+
+@pytest.mark.parametrize(
+    ("ends", "text"),
+    [
+        ("not done", "the report cannot be read"),
+        ("time", "the time limit"),
+        ("error", "the tool stopped on an error"),
+    ],
+)
+async def test_a_tool_that_fails_gives_a_note_and_a_green_gate(
+    ws: Workspaces, changed: DevRunRow, ends: str, text: str
+) -> None:
+    async def fails(bench: Bench) -> Tried:
+        (bench.repo / "src/a.txt").write_text("bug\n")
+        (bench.repo / "junk.txt").write_text("j\n")
+        if ends == "not done":
+            raise NotDone("report", text)
+        if ends == "error":
+            raise ValueError("boom")
+        await bench.shell("sleep 60", asyncio.get_running_loop().time() + 0.5)
+        raise AssertionError("never")
+
+    result = await gate(ws, changed, adapters=(FakeTool(fails),))
+    assert result.findings == []
+    assert result.notes == [f"Planted bugs: not done ({text})", NO_LOCK]
+    assert at_head(ws, changed)
+
+
+async def test_a_cancel_of_the_planted_bugs_puts_the_clone_back(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    entered = asyncio.Event()
+
+    async def hangs(bench: Bench) -> Tried:
+        (bench.repo / "src/a.txt").write_text("bug\n")
+        entered.set()
+        await bench.shell("sleep 60", bench.deadline)
+        raise AssertionError("never")
+
+    task = asyncio.create_task(gate(ws, changed, adapters=(FakeTool(hangs),)))
+    await asyncio.wait_for(entered.wait(), 30)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert at_head(ws, changed)
+
+
+async def test_a_tool_starts_at_the_head_when_a_check_left_changes(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    seen: list[str] = []
+
+    async def reads(bench: Bench) -> Tried:
+        seen.append((bench.repo / "src/a.txt").read_text())
+        return Tried(())
+
+    await gate(ws, changed, "echo left > src/a.txt", adapters=(FakeTool(reads),))
+    assert seen == ["new\n"]
+
+
+@pytest.mark.parametrize("red_part", ["check", "plan", "proof"])
+async def test_red_checks_start_no_tool(ws: Workspaces, changed: DevRunRow, red_part: str) -> None:
+    tool = FakeTool(lambda _: pytest.fail("the tool ran"))
+    result = await gate(
+        ws, changed, "exit 1" if red_part == "check" else "",
+        ("exit 1",) if red_part == "plan" else (),
+        tests=(proof_of("exit 1"),) if red_part == "proof" else (), adapters=(tool,),
+    )  # fmt: skip
+    assert [f.source for f in result.findings] == [
+        "gate:proof-command" if red_part == "proof" else "gate:check"
+    ]
+    assert "Planted bugs: not done (the checks fail)" in result.notes
+
+
+async def test_a_test_that_proves_nothing_does_not_stop_the_planted_bugs(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    async def none(bench: Bench) -> Tried:
+        return Tried(())
+
+    result = await gate(ws, changed, tests=(proof_of("true"),), adapters=(FakeTool(none),))
+    assert [f.source for f in result.findings] == ["gate:red-proof"]
+    assert "Planted bugs: 0 of 0 caught. 0 findings." in result.notes
+
+
+async def test_only_a_command_that_asks_for_local_ports_gets_them(
+    ws: Workspaces, changed: DevRunRow, tmp_path: Path
+) -> None:
+    seen: list[dict[str, object]] = []
+
+    async def asks(bench: Bench) -> Tried:
+        for local_ports in (False, True, False):
+            await bench.shell("true", bench.deadline, local_ports=local_ports)
+            seen.append(json.loads((tmp_path / "srt.log.settings").read_text()))
+        return Tried(())
+
+    await gate(ws, changed, adapters=(FakeTool(asks),))
+    plain, ports, again = seen
+    assert plain == again and "allowLocalBinding" not in plain["network"]  # type: ignore[operator]
+    assert ports["network"] == {**plain["network"], "allowLocalBinding": True}  # type: ignore[dict-item]
+    assert ports["filesystem"] == plain["filesystem"]
+
+
+@pytest.mark.parametrize("report", ["absent", "link", "pipe", "large"])
+async def test_a_report_that_is_no_plain_file_is_not_read(
+    ws: Workspaces, changed: DevRunRow, report: str, tmp_path: Path
+) -> None:
+    (tmp_path / "secret").write_text("s3cr3t")
+
+    async def reads(bench: Bench) -> Tried:
+        path = bench.out / "report.json"
+        if report == "link":
+            path.symlink_to(tmp_path / "secret")
+        elif report == "pipe":
+            os.mkfifo(path)
+        elif report == "large":
+            with path.open("wb") as file:
+                file.truncate(50 * 1024 * 1024 + 1)
+        bench.read("report.json")
+        raise AssertionError("never")
+
+    result = await asyncio.wait_for(gate(ws, changed, adapters=(FakeTool(reads),)), 30)
+    [stats] = result.planted
+    assert (stats.done, stats.reason) == (False, "report")
+
+
+async def test_planted_bugs_that_are_off_need_no_srt(
+    ws: Workspaces, changed: DevRunRow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    which = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda n: None if n == "srt" else which(n))
+    tool = FakeTool(lambda _: pytest.fail("the tool ran"))
+    off = PlantedBugsSettings(severity="off")
+    assert await gate(ws, changed, adapters=(tool,), planted=off) == GateResult([], [NO_LOCK])
+    with pytest.raises(GateUnavailable, match="needs srt"):
+        await gate(ws, changed, adapters=(tool,))

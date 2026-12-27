@@ -1,18 +1,25 @@
 """The gate (development stage spec, "The gate"), at the head of a run. The repo's check command,
-the plan's checks and the red proof run code that the agent wrote: so they run inside `srt`, with
-the agent's sandbox profile. Then Meridian's code runs gitleaks, the dependency audit and semgrep outside the
+the plan's checks, the red proof and the planted bugs run code that the agent wrote: so they run
+inside `srt`, with the agent's sandbox profile. Then Meridian's code runs gitleaks, the dependency audit and semgrep outside the
 sandbox, on files only and with no credentials. A failure is an Important finding; an audit or
 semgrep result that is also at the base is `pre_existing`."""
 
 import json
 import os
 import tempfile
-from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
-from meridian.application.development.ports import DevRunRow, NewFinding
+from meridian.application.development.plantedbugs import Adapter, Stats, planted_bugs
+from meridian.application.development.ports import (
+    PROOF_COMMAND,
+    DevRunRow,
+    FindingRow,
+    NewFinding,
+)
 from meridian.application.development.redproof import ProofTest, red_proof
 from meridian.application.development.sandbox import (
     GateUnavailable as GateUnavailable,  # noqa: PLC0414 (the callers of the gate import it here)
@@ -23,6 +30,7 @@ from meridian.application.development.workspace import RunFolder, Workspaces, hi
 
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
+_CHECK = "gate:check"
 _LOCKS = ("uv.lock", "package-lock.json")
 _NO_LOCK = "dependency audit: skipped (no uv.lock or package-lock.json)"
 
@@ -31,8 +39,13 @@ type Keyed = list[tuple[object, NewFinding]]  # a key that is the same at the ba
 
 @dataclass(frozen=True)
 class GateResult:
+    """`untried`: the known planted bugs that this gate did not test, with the reason; `planted`:
+    the numbers of that step, for each language."""
+
     findings: list[NewFinding]
     notes: list[str]
+    untried: Mapping[UUID, str] = field(default_factory=dict)
+    planted: list[Stats] = field(default_factory=list)
 
 
 def _regular(path: Path) -> bool:
@@ -84,7 +97,7 @@ class _Gate:
         if not code:
             return None
         failed = clean_output(f"`{command}` failed (exit {code}):", self.hide)
-        return NewFinding("gate:check", "important", f"{failed}\n{tail}".rstrip("\n"))
+        return NewFinding(_CHECK, "important", f"{failed}\n{tail}".rstrip("\n"))
 
     async def gitleaks(self, base: str, head: str) -> list[NewFinding]:
         # gitleaks reads a `.gitleaksignore` in its cwd and in the folder that it scans, even with
@@ -212,16 +225,20 @@ async def run_gate(
     deadline: float,
     base: str | None = None,
     tests: Sequence[ProofTest] = (),
+    known: Sequence[FindingRow] = (),
+    adapters: Sequence[Adapter] = (),
 ) -> GateResult:
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
     time cap of the verb `code`. `base` starts the range of the run's own change (default: the
-    run's base commit). `tests`: the tests of the proof scenarios, for the red proof. A missing
-    tool raises `GateUnavailable` before any step runs."""
+    run's base commit). `tests`: the tests of the proof scenarios, for the red proof. `known`:
+    the run's findings of planted bugs; `adapters`: the tools that plant them. A missing tool
+    raises `GateUnavailable` before any step runs."""
     base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")
     commands = [c for c in (check_command, *plan_checks) if c.strip()]
-    sandbox = bool(commands or tests)
+    planting = bool(adapters) and settings.planted_bugs.severity != "off"
+    sandbox = bool(commands or tests or planting)
     tools = {n: exe(n) for n in (*(["srt"] if sandbox else []), "gitleaks", "semgrep")}
     locks = [n for n in _LOCKS if await workspaces.text_at(run, head, n) is not None]
     if "uv.lock" in locks:
@@ -244,6 +261,22 @@ async def run_gate(
             call=lambda command, until: gate.shell(command, path, until),
         )  # fmt: skip
         findings += proof
+        # a settings file of its own: only a tool that asks for local ports gets them
+        ports = Path(tmp) / "local-ports"
+        ports.mkdir()
+        with_ports = workspaces.srt_settings(
+            run, ports, allowed_domains=settings.allowed_domains, local_binding=True
+        )
+        planted = await planted_bugs(
+            run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,
+            known=known,
+            checks_pass=not any(f.source in (_CHECK, PROOF_COMMAND) for f in findings),
+            shell=lambda command, until, local_ports: gate.shell(
+                command, with_ports if local_ports else path, until
+            ),
+            deadline=deadline,
+        )  # fmt: skip
+        findings += planted.findings
 
     # after the checks: this checks the clone's git settings again before gitleaks reads it
     changed = await workspaces.changed_files(run, base, head)
@@ -254,4 +287,5 @@ async def run_gate(
         async with workspaces.checkout(run, base) as tree:
             old = {key for key, _ in await gate.scans(tree, changed, base)}
         findings += [replace(f, severity="pre_existing") if k in old else f for k, f in new.items()]
-    return GateResult(findings, [x for x in (note, None if locks else _NO_LOCK) if x])
+    notes = [x for x in (note, *planted.notes, None if locks else _NO_LOCK) if x]
+    return GateResult(findings, notes, planted.untried, planted.stats)
