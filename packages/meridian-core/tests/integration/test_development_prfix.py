@@ -7,16 +7,20 @@ import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from uuid import uuid4
 
 import pytest
+from metric_recorder import MetricRecorder
 from test_development_service import (  # noqa: F401
     IDS,
     LIMITS,
     PROVES,
     Ask,
     FakeEngine,
+    FewerBugs,
     Make,
+    PlantedBugs,
     Script,
     Turn,
     _Decided,
@@ -30,6 +34,7 @@ from test_development_service import (  # noqa: F401
     good,
     host,
     make,
+    planted_steps,
     ready,
     remotes,
     reviewed_prs,
@@ -49,8 +54,10 @@ from meridian.application.assistants.prompts import code_fresh_prompt
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.development.actions import Button, actions
 from meridian.application.development.coding import Job, RunGone
+from meridian.application.development.plantedbugs import NotDone
 from meridian.application.development.ports import (
     CAP,
+    PLANTED_BUG,
     RED_PROOF,
     DevRunRow,
     FindingRow,
@@ -61,6 +68,7 @@ from meridian.application.development.review import findings_text
 from meridian.application.development.verdict import decide
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import SystemsService
 
@@ -168,7 +176,7 @@ async def world(
     assert found is not None
     repo = next(r for r in found[1] if r.id == run.repo_id)
     sets = settings(tmp_path)
-    job = Job(engine, sets, Workspaces(sets.work_dir), LIMITS)
+    job = Job(engine, sets, Workspaces(sets.work_dir), LIMITS, adapters=())
     return World(
         meridian_store, engine, service, job, replace(repo, has_ci=True), remotes / "api.git",
         job.workspaces.folder(run.id).repo, tmp_path, run.id,
@@ -891,7 +899,10 @@ async def test_the_dispute_reviewer_gets_no_decisions_part(world: World) -> None
     assert "Decisions in force" not in ask.prompt
 
 
-async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(world: World) -> None:
+@pytest.mark.parametrize("source", [RED_PROOF, PLANTED_BUG])
+async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(
+    world: World, source: str
+) -> None:
     commit(world.remote, "docs/base_only.md", "the base moves")
     world.base_moves()
 
@@ -899,16 +910,16 @@ async def test_the_dispute_after_a_base_merge_has_only_the_runs_own_change(world
         (t.cwd / "tests/test_it.py").write_text("# both\n")
         git(t.cwd, "add", "tests/test_it.py")
         git(t.cwd, "commit", "-q", "--no-edit")
-        sha, [red] = git(t.cwd, "rev-parse", "HEAD"), await world.findings("gate:red-proof")
+        sha, [own] = git(t.cwd, "rev-parse", "HEAD"), await world.findings(source)
         return EngineTurn(True, {"tests": [], "proof": [], "answers": [
             {"id": i, "action": "disputed", "commit": "", "evidence": "a refactor"}
-            if i == str(red.id) else {"id": i, "action": "fixed", "commit": sha, "evidence": ""}
+            if i == str(own.id) else {"id": i, "action": "fixed", "commit": sha, "evidence": ""}
             for i in dict.fromkeys(IDS.findall(t.prompt))
         ]}, None, {"input_tokens": 10})  # fmt: skip
 
     world.engine.scripts[W1] = resolves
     conflict = NewFinding("conflict", "important", "It conflicts in: tests/test_it.py")
-    await world.drive(await world.due(conflict, *proof_finding(await world.run(), RED_PROOF)))
+    await world.drive(await world.due(conflict, *proof_finding(await world.run(), source)))
     [ask] = [a for a in world.engine.asks if a.kind == "answer"]
     assert "+# both" in ask.prompt and "base_only.md" not in ask.prompt
 
@@ -964,6 +975,146 @@ async def test_a_command_corrected_after_the_pr_is_stored_with_no_push(world: Wo
     assert listed(after) == {("tests/test_it.py", PROVES)}
     states = {(f.state, f.closed_sha) for f in await world.findings("gate:proof-command")}
     assert states == {("fixed", run.head_sha)}
+
+
+@pytest.mark.parametrize("decision", ["accept", "keep"])
+async def test_a_dispute_of_a_planted_bug_after_the_pr_starts_no_round(
+    world: World, decision: str, measured: MetricRecorder
+) -> None:
+    async def writes(t: Turn) -> EngineTurn:
+        return all_fixed(t, commit(t.cwd, "src/it.py", "write the code"))
+
+    async def answers(ask: Ask) -> dict[str, object] | None:
+        return {"decision": decision, "reason": "R"} if ask.kind == "answer" else None
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return fix_answer(t, "disputed")
+
+    repo = replace(world.repo, has_ci=False)
+    world.job = replace(world.job, adapters=(PlantedBugs("not_caught"),))
+    world.engine.scripts[W1], world.engine.reviews[W1] = writes, answers
+    await world.drive(await world.due(RED), repo)
+    [ci] = await world.findings("ci")
+    await world.store.set_finding(ci.id, "fixed")
+    world.engine.scripts[W1] = disputes
+    after = await world.drive(await world.due(), repo)
+
+    [f] = await world.findings(PLANTED_BUG)  # the gate of the round has the same bug
+    state = "dispute_accepted" if decision == "accept" else "dispute_rejected"
+    assert (after.state, f.state, f.answer) == ("pr_open", state, "R")
+    [gate] = await world.events("gate")
+    assert gate["findings"] == 0
+    [stats] = cast(list[dict[str, object]], gate["planted"])
+    assert (stats["language"], stats["done"], stats["not_caught"]) == ("python", True, 1)
+    # one gate for each of the two rounds
+    assert planted_steps(measured) == {("python", "done"): 2}
+    [ask] = [a for a in world.engine.asks if a.kind == "answer"]
+    assert "+++ b/src/it.py" in ask.prompt
+    said = decide(
+        ci=None, gate_passed=True, findings=[f], proof=[], tests=[], present=[], mergeable=True,
+        mergeable_state="clean", reviewed=True, review_failed=None,
+    )  # fmt: skip
+    assert said.value == ("passes" if decision == "accept" else "has_issues")
+    judged = {"verdict": said.value, "verdict_sha": after.head_sha}
+    assert await world.store.change_run(after.id, "pr_open", "pr_open", None, **judged)
+    assert not await world.store.fix_due(after.id)
+
+
+async def test_a_planted_bug_fixed_in_part_after_the_pr_is_due_again(world: World) -> None:
+    async def writes(t: Turn) -> EngineTurn:
+        return all_fixed(t, commit(t.cwd, "src/it.py", "write the code"))
+
+    async def better_test(t: Turn) -> EngineTurn:
+        assert "changed to `c`" in t.prompt
+        return all_fixed(t, commit(t.cwd, message="a better test"))
+
+    repo = replace(world.repo, has_ci=False)
+    world.job = replace(world.job, adapters=(FewerBugs(),))
+    world.engine.scripts[W1] = writes
+    await world.drive(await world.due(RED), repo)
+    [ci] = await world.findings("ci")
+    await world.store.set_finding(ci.id, "fixed")
+    world.engine.scripts[W1] = better_test
+    await world.drive(await world.due(), repo)
+    [f] = await world.findings(PLANTED_BUG)
+    assert f.state == "open" and "to `b`" in f.scenario and "to `c`" not in f.scenario
+    assert (await world.due()).state == "fixing"  # it gets a round
+
+
+async def left_untried(world: World) -> DevRunRow:
+    """The run at `pr_open`: its one open finding is a planted bug that a round answered `fixed`
+    and that the gate of the round did not try again."""
+
+    async def writes(t: Turn) -> EngineTurn:
+        return all_fixed(t, commit(t.cwd, "src/it.py", "write the code"))
+
+    world.engine.scripts[W1] = writes
+    repo = replace(world.repo, has_ci=False)
+    late = NotDone("time", "the time limit")
+    world.job = replace(world.job, adapters=(PlantedBugs("not_caught", late),))
+    await world.drive(await world.due(RED), repo)
+    [f] = await world.findings(PLANTED_BUG)
+    assert (f.state, f.stage, f.path) == ("open", "pr", "src/it.py")
+
+    # the next round answers it, and its gate does not try the line
+    async def better_test(t: Turn) -> EngineTurn:
+        assert str(f.id) in t.prompt
+        return all_fixed(t, commit(t.cwd, message="a better test"))
+
+    world.engine.scripts[W1] = better_test
+    after = await world.drive(await world.due(), repo)
+    [kept] = await world.findings(PLANTED_BUG)
+    assert (kept.id, kept.state, kept.closed_sha) == (f.id, "open", None)
+    assert kept.scenario.endswith("\nNot tried again: the time limit")
+
+    [ci] = await world.findings("ci")
+    await world.store.set_finding(ci.id, "fixed")
+    return after
+
+
+async def test_a_planted_bug_after_the_pr_is_closed_only_when_it_was_tried(world: World) -> None:
+    after = await left_untried(world)
+    [f] = await world.findings(PLANTED_BUG)
+    # it waits for the owner: the verdict counts it, and no round is due for it alone
+    judged = {"verdict": "has_issues", "verdict_sha": after.head_sha}
+    assert await world.store.change_run(after.id, "pr_open", "pr_open", None, **judged)
+    assert not await world.store.fix_due(after.id)
+    assert await world.store.take_waiting(5) is None
+
+    # a round for another finding does not give it to the agent; its gate tries the line
+    async def other(t: Turn) -> EngineTurn:
+        assert str(f.id) not in t.prompt
+        return all_fixed(t, commit(t.cwd, message="another test"))
+
+    world.engine.scripts[W1] = other
+    world.job = replace(world.job, adapters=(PlantedBugs("caught"),))
+    due = await world.due(replace(RED, scenario="The CI job b failed"))
+    after = await world.drive(due, replace(world.repo, has_ci=False))
+    [closed] = await world.findings(PLANTED_BUG)
+    assert (closed.state, closed.closed_sha) == ("fixed", after.head_sha)
+    assert "Not tried again" not in closed.scenario
+
+
+async def test_a_retry_of_the_owner_tries_a_planted_bug_that_was_left(
+    world: World, make: Make,  # noqa: F811
+) -> None:  # fmt: skip
+    run = await left_untried(world)
+    # a pass of the gate on this head failed, so the page offers the retry
+    judged = {
+        "verdict": "has_issues", "verdict_sha": run.head_sha,
+        "verdict_reasons": [{"kind": "ci", "text": "The gate has not passed on the head"}],
+    }  # fmt: skip
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, **judged)
+    sessions, tool = len(world.engine.sessions), PlantedBugs("caught")
+    dev = make(adapters=(tool,))
+    await dev.retry(run.tdd_id, W1, operator())
+    await dev.wait_idle()
+    after = await world.run()
+    assert (after.state, after.asked, after.rounds_post) == ("pr_open", False, run.rounds_post)
+    assert (tool.gates, len(world.engine.sessions)) == (1, sessions)  # the gate only
+    [f] = await world.findings(PLANTED_BUG)
+    assert (f.state, f.closed_sha, f.detail) == ("fixed", run.head_sha, {})
+    assert "Not tried again" not in f.scenario
 
 
 async def test_a_round_of_a_repo_with_ci_stores_the_list_and_runs_no_red_proof(

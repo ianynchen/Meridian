@@ -8,11 +8,12 @@ from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import DEFAULT_READ_CHARS, Limits, size_for
 from meridian.application.assistants.engine import AgentEngine
 from meridian.application.assistants.sources import SourceReads, normalize_remote
-from meridian.application.development.coding import Job, hide_of
+from meridian.application.development.coding import Job
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.review import Reviewer
 from meridian.application.development.runs import Runs
 from meridian.application.development.settings import reviewer_tier
+from meridian.application.development.workspace import hide_of
 from meridian.application.ports import RepoRow
 
 

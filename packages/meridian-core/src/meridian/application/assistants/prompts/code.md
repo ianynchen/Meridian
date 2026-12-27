@@ -1,8 +1,8 @@
 ---
 description: The first prompt of a coding run. It gives the repository, the branch, the base, and the paths of the brief and the run report.
-version: 2
-updated: 2026-12-15
-hash: 346295f698e4
+version: 3
+updated: 2026-12-27
+hash: 43a40dc4f3b4
 ---
 # The run
 
@@ -23,7 +23,8 @@ The brief and the run report are outside the clone. Do not copy them into it.
    run. Read `git log --oneline origin/$base..HEAD` and continue from the commits that are
    there. When the brief gives the answer to a design gap, build to that answer. When it lists
    open findings, fix them too.
-3. Build the work order test first: one test for each `proof` scenario.
+3. Build the work order test first: one test for each `proof` scenario. The test of a
+   `rule` scenario generates its inputs: see "Test first" in the system prompt.
 4. Verify: run the check command and the plan checks of the brief, and read your own diff.
 5. Commit, and add to the run report after each commit.
 6. Give your answer: `status`, `summary`, `calls`, `tests` (one entry for each `proof`

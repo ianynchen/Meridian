@@ -13,6 +13,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
+from types import MappingProxyType
 from typing import Literal, cast
 from uuid import UUID
 
@@ -20,11 +21,9 @@ from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
 from meridian.application.development.coding import (
     CodingRun,
-    FixOutcome,
     Job,
     RunGone,
     first_line,
-    hide_of,
 )
 from meridian.application.development.decisionchanges import DecisionChanges
 from meridian.application.development.decisionstep import DecisionStep
@@ -39,10 +38,12 @@ from meridian.application.development.findings import (
     weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
+from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.ports import (
     CAP,
     DECISION,
-    RED_PROOF,
+    JUDGED_BY_CHANGE,
+    PLANTED_BUG,
     CodeHost,
     DevelopmentDocuments,
     DevelopmentStore,
@@ -56,7 +57,7 @@ from meridian.application.development.ports import (
 from meridian.application.development.publish import publish
 from meridian.application.development.readiness import no_code_host, repo_path, ssh_host
 from meridian.application.development.redproof import proof_tests
-from meridian.application.development.report import clean, merge_proof
+from meridian.application.development.report import FixOutcome, clean, merge_proof
 from meridian.application.development.review import (
     Review,
     Reviewer,
@@ -66,6 +67,7 @@ from meridian.application.development.review import (
 from meridian.application.development.reviewers import make_reviewer
 from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.sandbox import NO_CAP
+from meridian.application.development.workspace import hide_of
 from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow, TicketLinkRow
@@ -286,13 +288,19 @@ class ReviewLoop:
             check_command=self._repo.check_command or "", plan_checks=self._brief.checks,
             head=head, deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
             tests=proof_tests(run.report, refs(self._brief.order, "proof")),
+            known=[f for f in await self._store.findings(run.id) if f.source == PLANTED_BUG],
+            adapters=self._job.adapters,
         )  # fmt: skip
         new = await self._sync(
-            result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head
-        )
+            result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head,
+            keep=result.untried,
+        )  # fmt: skip
         self._notes = result.notes
         detail = {"round": self._rounds, "findings": len(new), "notes": result.notes}
+        if result.planted:
+            detail["planted"] = [asdict(s) for s in result.planted]
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
+        planted_ended(result.planted)
         return bool(await self._due())
 
     async def _publish(self) -> tuple[PullRequest, NewEvent] | NewFinding:
@@ -355,12 +363,12 @@ class ReviewLoop:
         self, outcome: FixOutcome, todo: Sequence[FindingRow], head: str
     ) -> set[UUID]:
         """The events of the fix answers, and the reviewer's one answer to each dispute of its
-        own finding, of a red proof finding or of a decision finding; a dispute of another
+        own finding, of one in `JUDGED_BY_CHANGE` or of a decision finding; a dispute of another
         finding of code goes to the owner. Returns the fixed ids."""
 
         async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
             package = ""
-            if f.source == RED_PROOF:
+            if f.source in JUDGED_BY_CHANGE:
                 package = await self._change(head)
             accepted, reason = await (await self._reviewer()).answer(f, text, package)
             return accepted, reason, self._reviewer_actor
@@ -380,13 +388,16 @@ class ReviewLoop:
         await self._sync(found, lambda s: s == "weakened-check", head)
 
     async def _sync(
-        self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str
-    ) -> list[NewFinding]:
+        self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str,
+        keep: Mapping[UUID, str] = MappingProxyType({}),
+    ) -> list[NewFinding]:  # fmt: skip
         """The findings of one check of code: an open one that the check no longer gives is
-        fixed; a known one is not added again. Returns the new ones."""
+        fixed; a known one is not added again; one in `keep` was not tested, so it still waits.
+        Returns the new ones."""
         new, read = await sync_findings(
-            self._store, self._run.id, found, own, head=head, round=self._rounds, stage="pre_pr"
-        )
+            self._store, self._run.id, found, own, head=head, round=self._rounds, stage="pre_pr",
+            keep=keep,
+        )  # fmt: skip
         self._waiting -= read
         return new
 

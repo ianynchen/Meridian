@@ -16,6 +16,7 @@ from meridian.application.assistants.prompts import (
     code_review_system,
     dispute_answer_prompt,
     dispute_decision_prompt,
+    dispute_planted_bug_prompt,
     dispute_red_proof_prompt,
     pr_lens,
     pr_review_prompt,
@@ -29,6 +30,7 @@ from meridian.application.assistants.prompts import (
 from meridian.application.assistants.sources import SourceReads
 from meridian.application.development.ports import (
     DECISION,
+    JUDGED_BY_CHANGE,
     RED_PROOF,
     FindingRow,
     NewFinding,
@@ -330,17 +332,18 @@ class Reviewer:
         self, finding: FindingRow, dispute: str, package: str = ""
     ) -> tuple[bool, str]:
         """(accepted, reason). A lens finding goes back to its lens (`reviewer:<lens>`); the
-        reviewer's own finding has an empty lens. A red proof finding is judged by the brief and
-        the `package` of the run's own change, a decision finding by the text of its decision."""
+        reviewer's own finding has an empty lens. One in `JUDGED_BY_CHANGE` is judged by the
+        brief and the `package` of the run's own change, a decision finding by the text of its
+        decision."""
         text = findings_text([finding])
-        own = finding.source in (RED_PROOF, DECISION) or ":" not in finding.source
+        own = finding.source in JUDGED_BY_CHANGE or ":" not in finding.source
         lens = "" if own else finding.source.removeprefix("reviewer:")
 
         def prompt() -> str:
-            if finding.source == RED_PROOF:
-                return dispute_red_proof_prompt(
-                    self._sources, self._brief, self._instructions, package, text, dispute
-                )
+            if finding.source in JUDGED_BY_CHANGE:
+                red = finding.source == RED_PROOF
+                fill = dispute_red_proof_prompt if red else dispute_planted_bug_prompt
+                return fill(self._sources, self._brief, self._instructions, package, text, dispute)
             if finding.source == DECISION:
                 return dispute_decision_prompt(
                     self._sources, self._brief, self._instructions, text, dispute

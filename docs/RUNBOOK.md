@@ -2002,6 +2002,12 @@ allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
 small = "haiku"
 standard = "sonnet"
 complex = "opus"
+
+[development.planted_bugs]       # the gate plants bugs in the changed code
+severity = "important"           # "important", "nit" or "off"
+max_minutes = 10
+max_bugs = 100
+max_findings_per_file = 7
 ```
 
 - `work_dir` and the whole `[development.coder]` table are required. `parallel` and
@@ -2015,8 +2021,15 @@ complex = "opus"
 - The caches of Go and Cargo are in the run folder, so a `config.toml` in `~/.cargo` is not read. When a
   Rust repo names a toolchain (`rust-toolchain.toml`), install it before the run: a run cannot download it. The dependency
   audit of the gate does not read `go.sum` and `Cargo.lock`: the note says "skipped" (MERIDIAN-272).
-- Each profile that a tier names must have the backend `claude`. Another key in `[development]`
-  or `[development.coder]` stops the start.
+- Each profile that a tier names must have the backend `claude`. Another key in `[development]`,
+  `[development.coder]` or `[development.planted_bugs]` stops the start.
+- `[development.planted_bugs]` and each of its keys are optional; the values above are the
+  defaults. `severity`: "important" is the default: a finding starts a fix round and blocks the merge; "nit" shows the findings, but starts no fix
+  round and does not block; "off" runs no step. The setting holds for new findings: an older open finding
+  keeps its severity, and you overrule it at the merge. `max_minutes` is the time for one gate, and the
+  step also takes at most half of the time that the gate has left. `max_bugs` is the number of
+  Python bugs; StrykerJS has only the time limit. `max_findings_per_file` is the number of
+  findings for one file in the whole run. Each number is a positive integer.
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
   meridian.toml".
 - A repo needs: an SSH URL (`ssh://…` or `git@host:path`); a confirmed check command; a GitHub
@@ -2036,14 +2049,18 @@ complex = "opus"
 
 - The gate needs these tools on the machine of `meridian serve`:
   - always: `gitleaks` and `semgrep` (`brew install gitleaks semgrep`);
-  - when the repo has a check command, the plan has checks or a proof scenario has a test command: `srt`
-    (`npm install -g @anthropic-ai/sandbox-runtime`). The commands of the reviewers need it too: without
+  - when the repo has a check command, the plan has checks, a proof scenario has a test command or the
+    planted bugs are not off: `srt` (`npm install -g @anthropic-ai/sandbox-runtime`). The commands of the reviewers need it too: without
     it the review goes on, but no finding has a proof;
   - only for a repo with `uv.lock`: `uv` and `pip-audit` (`uv tool install pip-audit`);
   - only for a repo with `package-lock.json`: `npm`.
 
   A tool that is missing fails the run with "The gate needs <tool>: install it (see the
   RUNBOOK)".
+- The planted bugs need `uv` (with `uvx`) for a Python repo, and Node with `npx` for a JavaScript or
+  TypeScript repo. If one is missing, the gate does not fail: the note says "not done" (see "The planted
+  bugs"). The gate fetches the tools from PyPI and npm, so a list of your own in `allowed_domains` needs
+  `pypi.org`, `files.pythonhosted.org` and `registry.npmjs.org`.
 
 ### The check command before the coding (MERIDIAN-184)
 
@@ -2101,11 +2118,11 @@ reads the change. It can run commands, and it changes no file of the repo (see "
 run"). Its tier is one above the coder, and never below Sonnet.
 Each finding has a state. The coder fixes the findings in rounds. In rounds 3 to 5 the coder
 runs one tier above the start tier (once). A finding that the coder disputes goes back to the
-reviewer, or to you when the finding is about the code itself. The one exception is a red proof
-finding, which goes to the reviewer (see "The red proof").
+reviewer, or to you when a check of code raised it. Two exceptions go to the reviewer: a red proof
+finding (see "The red proof") and a planted bug (see "The planted bugs").
 
-When no finding is open, the gate runs. It runs the check command of the repo, the red proof (see
-below), then the scanners: `gitleaks` (secrets), `semgrep` (code patterns), and `pip-audit` or `npm audit`
+When no finding is open, the gate runs. It runs the check command of the repo, the red proof and
+the planted bugs (see below), then the scanners: `gitleaks` (secrets), `semgrep` (code patterns), and `pip-audit` or `npm audit`
 (known bad dependencies, for a repo with `uv.lock` or `package-lock.json`). The scanners ignore the repo's own `.gitleaks.toml`, `.gitleaksignore` and
 `nosemgrep` comments. A change to those files is a weakened-check finding. A clean gate pushes
 the branch and opens the pull request.
@@ -2232,7 +2249,7 @@ code. The agent gives the `command` of each test in its report. The design is in
     helps a run that starts later or that you start again. It does not help a PR that is open in a repo
     with CI, because no gate runs there.
   - A service on this machine (`localhost`, for example a database): not allowed, also not with an entry
-    in `allowed_domains`. Only a Gradle repo gets local ports (see "What the agent cannot do").
+    in `allowed_domains`. Only a Gradle repo and the command of StrykerJS get local ports (see "What the agent cannot do").
   - Else overrule the finding at the merge.
 - One command for several tests (low). Example: the command runs a whole file. One red test counts for
   all of its tests. Read the tests in the PR review.
@@ -2247,6 +2264,65 @@ code. The agent gives the `command` of each test in its report. The design is in
 - A rejected red proof finding closes when a later round breaks the same test, and comes back as a new
   one after the repair (low). The verdict stays correct.
 - After a rejected push the finding shows the text of the lost round until the next round (low).
+
+### The planted bugs (MERIDIAN-240)
+
+The red proof shows that a test checks something new. This step shows that the tests check enough: a tool
+makes one small change on a changed line and runs the tests. When no test fails, no test checks that line.
+The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
+
+- **The step.** It runs in each gate, after the red proof and before the scans, in the clone and under
+  `srt`. Cosmic Ray plants the bugs in Python, StrykerJS in JavaScript and TypeScript. `uvx` and `npx`
+  fetch them; your repo does not change. At the end the clone is at its head again. A repo with CI gets no
+  new step after the PR.
+- **Files with no planted bug,** and no note: test files, Python files in a folder `migrations`, and
+  `*.config.*`, `*.setup.*`, `*.stories.*` and `*.d.ts` of JavaScript. No test checks such a file.
+- **What you see.** The note "Planted bugs: 71 of 74 caught. 3 findings." next to the red proof. It counts
+  bugs, and a finding is for a line. A finding `gate:planted-bug` gives the line and the change. Example:
+  `amount <= paid` was changed to `amount < paid`, and no test failed. The agent adds a test or disputes
+  the finding. It is `fixed` only when a later gate tried the line again and a test caught the change, or
+  when the line is gone.
+- **"Not tried again: <reason>"** in a finding. The agent answered it, and the last gate did not try its
+  line. The finding waits for you at the merge: read the test, then overrule it.
+- **A dispute** goes to the reviewer, once. The reviewer accepts when the change makes no difference, when
+  a test that the dispute names catches it, or when the line is not worth a test (the text of a log, or a kind of code that this
+  repo does not test). Accepted: closed. Rejected: it waits for you at the merge.
+- **The settings** are in `[development.planted_bugs]` (see "Set-up"). `severity = "off"` turns the step off.
+- **Local ports.** While StrykerJS runs, the tests that the agent wrote can reach the programs that listen on
+  the same computer, for example a local database or `meridian serve`. `severity = "off"` stops it.
+- **The step never fails the gate.** When it has no result, there is no finding, and a note says why:
+
+| "Planted bugs: not done (...)" | What it means | What you do |
+|---|---|---|
+| the checks fail | A check command or a command of a proof test failed | Nothing. The agent fixes that first, and the next gate runs the step |
+| the tests fail before a bug is planted | The tests of the changed code are red in the sandbox with no change. Example: a test needs a database. For Python, a needed `pytest` flag can also be missing (see "Known limits") | Run these tests in the clone. Correct a test that needs something outside the sandbox |
+| no test file for the changed code | No test file changed, and none imports the changed code. For JavaScript, no test reaches it | Read in the PR if the code needs a test |
+| no tool for them | The note names the files. No tool is there for their language yet, for example Go | Nothing |
+| no vitest or jest | The JavaScript package has another test runner, or its packages are not installed | Nothing, or move the tests to vitest or jest |
+| the time limit | The step used its time before the first result. StrykerJS gives its results only at the end | Raise `max_minutes`. The step also gets at most half of the time that the gate has left: when that is less, raise `time_cap_seconds` of `coder` (see "The limits") |
+| Cosmic Ray did not start | `uvx` is missing, or it could not fetch the tool | Install `uv`. Look at `allowed_domains` |
+| StrykerJS did not start | `npx` is missing, it could not fetch the tool, or the tool stopped on the config of the repo | Install Node. Look at `allowed_domains` |
+| Cosmic Ray gave no result; the tool stopped on an error; git did not list the test files; a file of the tool cannot be written | The tool or its set-up broke. The log of `meridian serve` can have a line "planted bugs (<language>)" with the exit code or the type of the error | Nothing: the next gate tries again. If it comes back, make a ticket |
+| the tool gave no report; the report cannot be read; the report of StrykerJS cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
+
+  A note with a result can have more sentences: "The time limit or the limit of bugs stopped it." (the bugs
+  that were tried count; raise `max_minutes` or `max_bugs`), "2 more not shown." (more findings than
+  `max_findings_per_file`), "1 test file that fails without a planted bug was left out.", "Cosmic Ray
+  stopped early." and "StrykerJS gave no result for <package> (<reason>)." (the reasons are those of the
+  table).
+
+**Known limits.**
+
+- Python runs one bug at a time, and each bug runs all test files that import the changed module. When many
+  test files import it, they can use up the time: "the time limit". Raise `max_minutes`.
+- `pytest` starts as in the command of a proof test, but only with the options that are in a list
+  (`pyteststart.py`), for example `--no-cov`, `-p`, `--ds`, and with each other option of the form
+  `--name=value` that does not choose tests or change the report. A repo that needs another flag gets "the
+  tests fail before a bug is planted". Put the flag in `addopts` of the pytest config.
+- A Python test that reaches the changed code only through another module does not run. The finding is then
+  false: the agent disputes it with the name of that test.
+- In a JavaScript workspace, only the tests of the changed package run.
+- The step was tested on macOS only.
 
 ### The limits
 
@@ -2279,7 +2355,7 @@ A run that reaches a limit fails, and the commits stay. The page shows one of th
 | coded | The agent gave its report and the commits are there. It waits for a slot for the review | Nothing |
 | review | The reviewer reads the change. After the first fix round, the page shows the round | Nothing |
 | fixing | The coder fixes the findings. The page shows the round, the tier, the minutes and the commits (of the whole run, not of the round). After the PR is open it shows "fixing - round n of 5 after the PR · <tier>". With nothing to fix, in a repo with no CI, it shows "fixing - the gate on the new head": this is no round | Nothing |
-| gate | The check command, the red proof and the scans run | Nothing |
+| gate | The check command, the red proof, the planted bugs and the scans run | Nothing |
 | pr_review | Meridian's lenses review the PR (once for each PR). The page shows "PR review · <tier>" | Nothing |
 | pr_decisions | A decision changed, or you asked for a check again, and Meridian checks the PR against the decisions. The page shows "Checking the decisions · <tier>" | Nothing |
 | pr_brief | Meridian writes the review brief of the head that waits on you. The page shows "Writing the review brief · <tier>" | Nothing |
@@ -2513,7 +2589,7 @@ CI, a conflict, a weakened check, a gate finding), the coding agent fixes it. Yo
   gets a new round, also when the refused round was the last one under the cap or after it.
 - **Disputes.** A finding that code raised (`ci`, `conflict`, `weakened-check`, `gate:*`) that
   the agent disputes becomes `disputed` and waits for you. No reviewer answers it, except a dispute of
-  `gate:red-proof` (see "The red proof"). The same holds for your own note (`owner`).
+  `gate:red-proof` (see "The red proof") or `gate:planted-bug` (see "The planted bugs"). The same holds for your own note (`owner`).
 - **Restart.** A `fixing` run with a PR goes back to `pr_open` when `meridian serve` starts or
   stops. A round after the cap that a restart ended starts again, and so does round 5 with a note of
   yours. A `fixing` run without a PR becomes
@@ -2652,7 +2728,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
   `~/.pgpass`, `~/.cargo/credentials.toml`, the bare clones, or the folder of another run.
-- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo (see below).
+- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo and for the command
+  of StrykerJS (see below).
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
   Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0`, `CLAUDE_ENV_FILE`,
   `GOFLAGS=-modcacherw`, `SSL_CERT_FILE` (that of `meridian serve`, else `/etc/ssl/cert.pem` when it
@@ -2667,8 +2744,10 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 - Local ports: Gradle opens a local socket for its file locks. So when the clone has `gradlew`,
   `build.gradle(.kts)` or `settings.gradle(.kts)` at its root, the sandbox lets a command listen
   on a local port. On macOS this also lets the agent connect to every local port of the machine
-  (live check, 2026-12-10), for example `meridian serve` or a browser's debug port. Every other
-  repo gets no local port: a test that starts its own local server fails there.
+  (live check, 2026-12-10), for example `meridian serve` or a browser's debug port. In every
+  other repo only one command gets local ports: that of StrykerJS in the gate, because its processes talk to
+  each other over one (see "The planted bugs"). Each other command gets none: a test that starts its own
+  local server fails there.
 
 ### Known limits
 
@@ -2862,7 +2941,7 @@ With the OTLP address set, `serve` sends these metrics to it, once a minute and 
 LangFuse gets none. The names are those of OpenTelemetry; those with `meridian` are our own, because no
 standard name exists. In Grafana Cloud the names have `_` in place
 of `.`, and a unit suffix: `http.server.request.duration` is `http_server_request_duration_seconds_count`
-(and `_sum`, `_bucket`).
+(and `_sum`, `_bucket`). A counter ends with `_total`: `meridian.planted_bugs` is `meridian_planted_bugs_total`.
 
 | Metric | Question | Attributes |
 | --- | --- | --- |
@@ -2874,6 +2953,9 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.1/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
 | `meridian.evaluation.score` | How good are your real reviews with each version of the review prompt, and the replays of an improvement with the current text and the new ones? (from 0 to 1) | See the table of a score |
+| `meridian.planted_bugs` | How many planted bugs do the tests of a coding run catch? | `meridian.language`, `meridian.result` (`caught`, `not_caught`, `no_test`: no test runs the line) |
+| `meridian.planted_bugs.steps` | In how many gates did the step that plants bugs end, and why not? | `meridian.language`, `meridian.result` (`done`, or the reason: `checks`, `baseline`, `no_tests`, `tool`, `report`, `time`, `runner`) |
+| `meridian.planted_bugs.duration` | How long does the step take? A step that failing checks stop before its start has none | `meridian.language` |
 | `meridian.prompt.info` (always 1) | Which version of each prompt is in use? | `gen_ai.prompt.name` (the file without `.md`), `meridian.prompt.version`, `meridian.prompt.hash` |
 | `system.cpu.utilization` | Is the processor of the machine at its limit? | `state`: `idle`, `user`, `system`; `cpu`: the number of the core |
 | `system.memory.usage` (bytes), `system.memory.utilization` (a part of 1) | Is the memory of the machine at its limit? | `state`: `used`, `free` |
@@ -3202,6 +3284,12 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   agent and Opus for the reviewers: the first test has at least four sessions, the second four of
   Opus. Each test stops after 3600 seconds. Add `-s` to read each finding and its proof; the same
   text is in `proven-findings.json` in the test's temporary folder.
+- `test_rule_scenario_live.py` proves a `rule` scenario from the brief to the PR: the coding agent writes a
+  test with `hypothesis`, the red proof is good, and the gate plants bugs in the new code. It needs the
+  tools of the test above and the network (PyPI), and uses the same models. It stops after 3600 seconds; the
+  first run took 1 minute. Its record is `rule-scenario.json` in the test's temporary folder.
+- `test_planted_bugs_live.py` calls no model. It runs the planted bugs with the real tools, in `srt`, with the
+  real registries. It needs `srt`, `uv` and Node, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,
   prompts, trace id) and sends its trace to both addresses with no text. The addresses are a local
   server. The test stops after 2100 seconds.
@@ -3213,7 +3301,7 @@ subscription, so they cost real usage. Each test stops after 300 seconds; only t
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the traces test, the
 two design tests and the decisions test stop after 2100; the options test after 900, the
 low-level design test after 2100 times the rounds (4 at most), and the two tests of the proven
-findings after 3600. The default model is
+findings and the test of the rule scenario after 3600. The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```

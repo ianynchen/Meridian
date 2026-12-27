@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from meridian.application.docmodel.queue import TIERS, Tier
 
@@ -27,6 +28,18 @@ DEFAULT_DOMAINS = (
 
 
 @dataclass(frozen=True)
+class PlantedBugsSettings:
+    """`[development.planted_bugs]`: the bugs that the gate plants in the changed code. With
+    `severity` "nit" a finding is shown only; with "off" there is no step. `max_minutes` is for
+    one gate; `max_bugs` bounds the Python bugs."""
+
+    severity: Literal["important", "nit", "off"] = "important"
+    max_minutes: int = 10
+    max_bugs: int = 100
+    max_findings_per_file: int = 7
+
+
+@dataclass(frozen=True)
 class DevelopmentSettings:
     """`work_dir` (absolute, outside each Git repository) holds the clones; `coder` gives the
     profile name of each tier; `parallel` is the number of runs at the same time;
@@ -36,6 +49,7 @@ class DevelopmentSettings:
     coder: Mapping[Tier, str]
     parallel: int = 2
     allowed_domains: tuple[str, ...] = DEFAULT_DOMAINS
+    planted_bugs: PlantedBugsSettings = PlantedBugsSettings()
 
 
 def next_tier(tier: Tier) -> Tier:

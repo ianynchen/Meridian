@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BUCKETS = (
+BUCKETS = (
     *(0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0),
     *(1800.0, 3600.0, 7200.0, 21600.0, 43200.0, 86400.0),
 )
@@ -27,7 +27,7 @@ def _duration() -> metrics.Histogram:
         "gen_ai.invoke_agent.duration",
         unit="s",
         description="The duration of a run.",
-        explicit_bucket_boundaries_advisory=_BUCKETS,
+        explicit_bucket_boundaries_advisory=BUCKETS,
     )
 
 

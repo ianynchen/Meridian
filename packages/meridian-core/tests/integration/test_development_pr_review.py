@@ -43,11 +43,11 @@ from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.assistants.prompts import pr_lens, pr_review_system, verify_system
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.coding import Job, hide_of
+from meridian.application.development.coding import Job
 from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding, PullText
 from meridian.application.development.prreview import PrReview, pr_text, verify_text
 from meridian.application.development.review import LENSES
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Workspaces, hide_of
 from meridian.application.docmodel import load_declaration
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import SystemsService

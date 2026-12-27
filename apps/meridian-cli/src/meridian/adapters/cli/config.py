@@ -2,7 +2,7 @@
 
 import subprocess
 import tomllib
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
@@ -20,7 +20,11 @@ from meridian.application.assistants.budget import (
 )
 from meridian.application.assistants.engine import DEFAULT_PROFILE, AgentProfile
 from meridian.application.assistants.sources import SOURCE_NAME
-from meridian.application.development.settings import DEFAULT_DOMAINS, DevelopmentSettings
+from meridian.application.development.settings import (
+    DEFAULT_DOMAINS,
+    DevelopmentSettings,
+    PlantedBugsSettings,
+)
 from meridian.application.docmodel.queue import TIERS
 from meridian.application.identity import operator as parse_operator
 from meridian.application.improvement.improvements import ImprovementSettings
@@ -398,7 +402,7 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
     where = "[development]"
     if not isinstance(raw, dict):
         raise ConfigError(f"{where}: a table is required")
-    for key in raw.keys() - {"work_dir", "coder", "parallel", "allowed_domains"}:
+    for key in raw.keys() - {"work_dir", "coder", "parallel", "allowed_domains", "planted_bugs"}:
         raise ConfigError(f"{where}: unknown key {key!r}")
     try:
         work_dir = Path(_text(raw, "work_dir")).expanduser()
@@ -430,7 +434,31 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
             raise ConfigError(f"{at} {tier}: unknown profile {name!r}")
         if profiles[name].backend != "claude":
             raise ConfigError(f"{at} {tier}: the profile {name} must have the backend claude")
-    return DevelopmentSettings(work_dir, {t: coder[t] for t in TIERS}, parallel, tuple(domains))
+    return DevelopmentSettings(
+        work_dir,
+        {t: coder[t] for t in TIERS},
+        parallel,
+        tuple(domains),
+        _planted_bugs(raw.get("planted_bugs", {})),
+    )
+
+
+def _planted_bugs(raw: object) -> PlantedBugsSettings:
+    """`[development.planted_bugs]`: each key is optional."""
+    where = "[development.planted_bugs]"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where}: a table is required")
+    for key in raw.keys() - {f.name for f in fields(PlantedBugsSettings)}:
+        raise ConfigError(f"{where}: unknown key {key!r}")
+    severity = raw.get("severity", "important")
+    if severity not in ("important", "nit", "off"):
+        raise ConfigError(f'{where} severity: "important", "nit" or "off" is required')
+    for key, value in raw.items():
+        if key != "severity" and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 1
+        ):
+            raise ConfigError(f"{where} {key}: a positive integer is required")
+    return PlantedBugsSettings(**raw)
 
 
 TOKEN_COMMAND_SECONDS = 10

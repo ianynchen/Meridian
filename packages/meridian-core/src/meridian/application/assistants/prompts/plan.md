@@ -1,8 +1,8 @@
 ---
 description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each. It asks the owner its questions first, or writes the whole plan with its clarifications as one suggestion.
-version: 7
-updated: 2026-12-23
-hash: d39378fe7e2b
+version: 8
+updated: 2026-12-27
+hash: 9a3bb4710bf0
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
@@ -169,7 +169,8 @@ Example: "Two people can accept the same block at the same time."
    from end to end. That is the first work order.
 3. For each work order after it: add the flows and contract details that make the next
    group of scenarios pass. Put a negative scenario and a boundary scenario in the work
-   order that builds the flow that they test.
+   order that builds the flow that they test. Put a `rule` scenario in the work order that
+   builds the state or the total that it is about.
 4. For each work order, write `depends_on`: the work orders that build what its scenarios
    need. A scenario that tests an error item needs a flow with an ending that handles the
    item. A scenario that tests a contract detail needs that detail, and a flow that

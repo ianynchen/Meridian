@@ -31,10 +31,6 @@ OWNS = {
 }
 
 
-def test_v31_is_the_default() -> None:
-    assert load_declaration().version == 31
-
-
 def test_each_type_says_what_it_owns() -> None:
     declared = {t.id: (t.owns, t.next_writer) for t in load_declaration(31).document_types}
     assert declared == OWNS

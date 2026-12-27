@@ -6,13 +6,14 @@ from typing import Literal
 from uuid import UUID
 
 from meridian.application.decisions.links import LinkedDecision, joined_to
-from meridian.application.development.coding import Job, hide_of
+from meridian.application.development.coding import Job
 from meridian.application.development.decisioncheck import CheckAnswer, DecisionCheck
 from meridian.application.development.decisionfindings import DecisionFindings
 from meridian.application.development.findings import lines_at
 from meridian.application.development.ports import DevelopmentStore, DevRunRow, FindingRow
 from meridian.application.development.report import clean
 from meridian.application.development.reviewers import make_judge
+from meridian.application.development.workspace import hide_of
 from meridian.application.ports import RepoRow
 
 Stage = Literal["pre_pr", "pr"]

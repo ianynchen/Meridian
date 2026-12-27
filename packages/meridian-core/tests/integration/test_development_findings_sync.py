@@ -9,15 +9,16 @@ import pytest
 from test_development_store import make_tdd, new_run
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.development.coding import FixOutcome
 from meridian.application.development.findings import record_answers, sync_findings
 from meridian.application.development.ports import (
+    PLANTED_BUG,
     PROOF_COMMAND,
     RED_PROOF,
     FindingRow,
     FindingState,
     NewFinding,
 )
+from meridian.application.development.report import FixOutcome
 
 CI = NewFinding("ci", "important", "The job test failed", quote="boom")
 
@@ -319,11 +320,12 @@ async def test_a_rejected_dispute_is_fixed_when_the_check_no_longer_gives_it(
     assert (row.state, row.closed_sha) == after
 
 
-async def test_the_reviewer_answers_only_the_dispute_of_a_red_proof(
+async def test_the_reviewer_answers_only_the_disputes_that_the_change_decides(
     meridian_store: MeridianStore, run_id: UUID
 ) -> None:
     found = [
         proof(RED_PROOF, "a"), proof(PROOF_COMMAND, "a"), NewFinding("gate:check", "important", "S"),
+        replace(PLANTED, detail={"not_tried": "the time limit"}),
     ]  # fmt: skip
     todo = await meridian_store.add_findings(run_id, found, round=1, sha="h1", actor="meridian")
 
@@ -337,5 +339,41 @@ async def test_the_reviewer_answers_only_the_dispute_of_a_red_proof(
     )  # fmt: skip
     assert {f.source: (f.state, f.answer) for f in await rows(meridian_store, run_id)} == {
         RED_PROOF: ("dispute_accepted", "R1 moves it"), PROOF_COMMAND: ("disputed", None),
-        "gate:check": ("disputed", None),
+        "gate:check": ("disputed", None), PLANTED_BUG: ("dispute_accepted", "R1 moves it"),
     }  # fmt: skip
+
+
+PLANTED = NewFinding(PLANTED_BUG, "important", "no test failed", path="a.py", line=1, quote="x")
+
+
+@pytest.mark.parametrize("closes", [True, False])
+@pytest.mark.parametrize("state", ["open", "disputed", "dispute_rejected"])
+async def test_a_finding_that_was_not_tried_again_keeps_its_state_and_says_why(
+    meridian_store: MeridianStore, run_id: UUID, state: FindingState, closes: bool
+) -> None:
+    [f] = await meridian_store.add_findings(run_id, [PLANTED], round=0, sha="h1", actor="meridian")
+    await meridian_store.set_finding(f.id, state)
+    closing: list[UUID] | None = None if closes else []
+
+    async def sync(found: list[NewFinding], keep: dict[UUID, str]) -> tuple[FindingRow, set[UUID]]:
+        _, read = await sync_findings(
+            meridian_store, run_id, found, is_gate, head="h2", round=1, stage="pr", settled=True,
+            closing=closing, keep=keep,
+        )  # fmt: skip
+        [row] = await rows(meridian_store, run_id)
+        return row, read
+
+    for why in ("the checks fail", "the time limit"):  # a new reason replaces the old one
+        row, read = await sync([], {f.id: why})
+        assert (row.state, row.closed_sha, read) == (state, None, set())
+        assert row.scenario == f"no test failed\nNot tried again: {why}"
+        assert row.detail == {"not_tried": why}
+    assert not closing
+    # tried again: the reason goes, also from one whose dispute was answered
+    row, read = await sync([PLANTED], {})
+    assert (row.state, row.scenario, row.detail) == (state, "no test failed", {})
+    assert read == {f.id}
+    await sync([], {f.id: "the time limit"})
+    row, _ = await sync([], {})
+    assert (row.scenario, row.detail) == ("no test failed", {})
+    assert (row.state, closing) == (("fixed", None) if closes else (state, [f.id]))

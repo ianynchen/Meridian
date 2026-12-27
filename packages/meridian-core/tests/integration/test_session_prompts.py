@@ -67,6 +67,7 @@ from meridian.application.decisions.model import UnpinnedRow
 from meridian.application.development.coding import _brief_prompts
 from meridian.application.development.ports import (
     DECISION,
+    PLANTED_BUG,
     RED_PROOF,
     DevEventRow,
     FindingRow,
@@ -479,6 +480,7 @@ def test_the_files_of_the_brief_are_those_of_the_newest_start() -> None:
         ("reviewer", {"code-review-system.md", "dispute-answer.md"}),
         ("reviewer:data", {"pr-review-system.md", "dispute-answer.md", "pr-lens-data.md"}),
         (RED_PROOF, {"code-review-system.md", "dispute-red-proof.md"}),
+        (PLANTED_BUG, {"code-review-system.md", "dispute-planted-bug.md"}),
         (DECISION, {"code-review-system.md", "dispute-decision.md"}),
     ],
 )

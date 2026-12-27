@@ -1008,6 +1008,16 @@ def dispute_red_proof_prompt(
     )  # fmt: skip
 
 
+def dispute_planted_bug_prompt(
+    sources: str, brief: str, instructions: str, package: str, finding: str, dispute: str
+) -> str:
+    """The prompt of the answer to a dispute of a planted bug finding."""
+    return Template(_text("dispute-planted-bug.md")).substitute(
+        sources=sources, brief=brief, instructions=instructions, package=package, finding=finding,
+        dispute=dispute,
+    )  # fmt: skip
+
+
 def dispute_decision_prompt(
     sources: str, brief: str, instructions: str, finding: str, dispute: str
 ) -> str:

@@ -25,7 +25,7 @@ from meridian.application.assistants.budget import (
     ToolLimits,
 )
 from meridian.application.assistants.engine import AgentProfile
-from meridian.application.development.settings import DevelopmentSettings
+from meridian.application.development.settings import DevelopmentSettings, PlantedBugsSettings
 from meridian.application.docmodel.queue import TIERS
 
 GOOD = """
@@ -693,7 +693,9 @@ def test_the_example_file_names_each_setting_that_the_code_knows(tmp_path: Path)
                 "api_key_file", "ref"):  # fmt: skip
         assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not set {key}"
     assert "[[sources]]" in text
-    for key in ("work_dir", "parallel", "allowed_domains", *TIERS):
+    assert "[development.planted_bugs]" in text
+    for key in ("work_dir", "parallel", "allowed_domains", *TIERS,
+                "severity", "max_minutes", "max_bugs", "max_findings_per_file"):  # fmt: skip
         assert re.search(rf"^{key} = ", text, re.MULTILINE), f"the example does not show {key}"
     assert re.search(r"^\[sextant\]\ncommand = .*\nprofile = ", text, re.MULTILINE), "no [sextant]"
     for backend in sorted(BACKENDS):
@@ -943,3 +945,40 @@ def test_a_bad_development_table_refuses_the_start(tmp_path: Path, text: str, ma
     _repo(tmp_path)
     with pytest.raises(ConfigError, match=match):
         load(tmp_path, text.replace("{tmp}", str(tmp_path)))
+
+
+# Intent (MERIDIAN-240): `[development.planted_bugs]` bounds the planted bugs of the gate.
+def planted(table: str) -> str:
+    return development('work_dir = "~/w"') + f"[development.planted_bugs]\n{table}\n"
+
+
+def test_planted_bugs_have_defaults(tmp_path: Path) -> None:
+    found = load(tmp_path, development('work_dir = "~/w"')).development
+    assert found is not None
+    assert found.planted_bugs == PlantedBugsSettings("important", 10, 100, 7)
+
+
+def test_planted_bugs_take_their_own_values(tmp_path: Path) -> None:
+    found = load(tmp_path, planted('severity = "nit"\nmax_minutes = 3')).development
+    assert found is not None
+    assert found.planted_bugs == PlantedBugsSettings("nit", 3, 100, 7)
+
+
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [
+        ("max_bug = 1", "unknown key 'max_bug'"),
+        ('severity = "high"', "severity"),
+        ("max_bugs = 0", "max_bugs"),
+        ("max_minutes = true", "max_minutes"),
+        ('max_findings_per_file = "7"', "max_findings_per_file"),
+    ],
+)
+def test_a_bad_planted_bugs_table_refuses_the_start(tmp_path: Path, table: str, key: str) -> None:
+    with pytest.raises(ConfigError, match=rf"\[development.planted_bugs\].*{key}"):
+        load(tmp_path, planted(table))
+
+
+def test_planted_bugs_must_be_a_table(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match=r"\[development.planted_bugs\]: a table"):
+        load(tmp_path, development('work_dir = "~/w"\nplanted_bugs = 3'))

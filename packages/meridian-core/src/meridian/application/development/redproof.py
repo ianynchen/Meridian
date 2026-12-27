@@ -7,11 +7,10 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from meridian.application.development.coding import hide_of
 from meridian.application.development.findings import is_test
 from meridian.application.development.ports import PROOF_COMMAND, RED_PROOF, DevRunRow, NewFinding
 from meridian.application.development.report import clean, in_clone
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Workspaces, hide_of
 
 #: The limit of a command on the old code: 3 times its time on the new code, plus these seconds.
 EXTRA_SECONDS = 300.0

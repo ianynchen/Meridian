@@ -4,6 +4,9 @@ page shows (pure)."""
 
 import re
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+from uuid import UUID
 
 from meridian.application.development.workspace import CloneState
 from meridian.application.systems.model import strip_userinfo
@@ -84,6 +87,16 @@ FIX_SCHEMA: dict[str, object] = {
 }
 _GAP_FIELDS = ("missing", "touches", "question")
 _SHOWN = 3  # the uncommitted files that a problem names
+
+
+@dataclass(frozen=True)
+class FixOutcome:
+    """The answer of a fix round: for each finding `fixed` with its commit or `disputed` with
+    its evidence; `failed` is one clean line when the round gave no valid answer."""
+
+    answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]]
+    failed: str | None
+    proof: tuple[dict[str, object], ...] = ()  # the test entries that the round changed
 
 
 def gap_of(report: Mapping[str, object]) -> dict[str, str] | None:

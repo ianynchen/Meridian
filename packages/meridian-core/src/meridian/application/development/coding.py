@@ -31,6 +31,8 @@ from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.decisions.links import DecisionLinks
 from meridian.application.development.basecheck import RedBase, base_check
 from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
+from meridian.application.development.plantedbugs import Adapter
+from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import (
     CAP,
     PROOF_COMMAND,
@@ -46,6 +48,7 @@ from meridian.application.development.ports import (
 from meridian.application.development.report import (
     FIX_SCHEMA,
     SCHEMA,
+    FixOutcome,
     clean,
     fix_problems,
     gap_of,
@@ -61,6 +64,7 @@ from meridian.application.development.workspace import (
     CloneState,
     RunFolder,
     Workspaces,
+    hide_of,
 )
 from meridian.application.docmodel.queue import TIERS, Tier
 from meridian.application.docmodel.work_orders import (
@@ -97,6 +101,8 @@ class Job:
     decisions: RunDecisions | None = None
     links: DecisionLinks | None = None
     deferrals: Deferrals | None = None
+    #: The tools that plant bugs in the gate.
+    adapters: Sequence[Adapter] = ADAPTERS
 
 
 @dataclass(frozen=True)
@@ -123,21 +129,6 @@ class Brief:
     files: dict[str, str]
     builds: dict[str, str] = field(default_factory=dict)  # built id -> its TDD section
     prompts: Mapping[str, str] = field(default_factory=dict)  # the files read for `text`
-
-
-@dataclass(frozen=True)
-class FixOutcome:
-    """The answer of a fix round: for each finding `fixed` with its commit or `disputed` with
-    its evidence; `failed` is one clean line when the round gave no valid answer."""
-
-    answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]]
-    failed: str | None
-    proof: tuple[dict[str, object], ...] = ()  # the test entries that the round changed
-
-
-def hide_of(folder: RunFolder) -> tuple[str, ...]:
-    """The forms of the run folder that a text shows as `.`."""
-    return (str(folder.root), os.path.realpath(folder.root))
 
 
 def first_line(error: BaseException) -> str:

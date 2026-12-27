@@ -675,6 +675,71 @@ def test_the_code_prompts_fill_the_run_facts() -> None:
     assert "$" not in text
 
 
+def test_the_low_level_design_says_when_to_write_a_rule_scenario() -> None:
+    text = " ".join(prompts.low_level_design_note().split())
+    [rule] = [p for p in text.split(" - ") if p.startswith("In Integration Scenarios")]
+    assert "Write a `rule` scenario for an AC of the shape `invariant`" in rule
+    assert "a total, a limit or a state that many inputs can break" in rule
+    assert "when two or three examples show the same" in rule
+    assert "the sum of the accepted refunds is never more than the price" in rule
+    assert (
+        '"A loan that the night job creates has no hold" is `invariant`, but nothing varies' in rule
+    )
+    assert "does not take the place of the `positive` and the `negative` scenario" in rule
+
+
+def test_the_plan_puts_a_rule_scenario_where_its_total_or_state_is_built() -> None:
+    steps = " ".join(prompts.plan_note("[C]", "[I]").split("## The steps")[1].split())
+    assert (
+        "Put a `rule` scenario in the work order that builds the state or the total that it is"
+        " about."
+    ) in steps
+
+
+def test_the_code_prompts_prove_a_rule_scenario_with_generated_inputs() -> None:
+    from meridian.application.assistants.prompts import (
+        code_prompt,
+        code_review_system,
+        code_system,
+        pr_lens,
+    )
+
+    test_first = code_system().split("## Test first")[1].split("\n## ")[0]
+    coder = " ".join(test_first.split())
+    assert "Hypothesis for Python, fast-check for JavaScript and TypeScript" in coder
+    assert "Add it to the development dependencies when it is missing" in coder
+    assert "Generate the inputs that the scenario names, in its range" in coder
+    assert "do not repeat the calculation of the code" in coder
+    assert "also add that input as a normal test" in coder
+    # the gate runs the test again, also for each planted bug: it must not change its result
+    assert "gives the same result in each run" in coder
+    for setting in ("`derandomize=True` in Hypothesis", "`seed` in fast-check", "`deadline=None`"):
+        assert setting in coder
+    assert "Start each input from a new state" in coder
+    assert "so small that the test takes a few seconds" in coder
+    # step 2 of "Test first" says that a test that passes at once is wrong; here it can be right
+    assert "already keeps the rule, the test passes at once, and that is right" in coder
+    assert "break the rule by hand, run the test, then undo the change" in coder
+    first = " ".join(code_prompt("r", "b", "main", "/b", "/r").split())
+    assert (
+        'The test of a `rule` scenario generates its inputs: see "Test first" in the system prompt.'
+    ) in first
+    [proof] = [p for p in code_review_system().split("\n- ") if p.startswith("`proof`: met when")]
+    reviewer = " ".join(proof.split())
+    assert "generates the inputs that the scenario names and asserts the rule" in reviewer
+    assert "A test with fixed examples does not meet it" in reviewer
+    assert "a test that repeats the calculation of the code" in reviewer
+    # the review of the PR agrees with the code review
+    lens = " ".join(pr_lens("spec").split())
+    same = (
+        "A `rule` scenario is met only when the test generates the inputs that the scenario names"
+        " and asserts the rule. A test with fixed examples does not meet it, and a test that"
+        " repeats the calculation of the code does not either."
+    )
+    assert same in reviewer and same in lens
+    assert "a `rule` scenario that is not met, is Important" in lens
+
+
 def test_the_code_system_prompt_names_the_record_folder() -> None:
     from meridian.application.assistants.prompts import code_system
 
@@ -705,6 +770,33 @@ def test_the_red_proof_prompts_know_a_command_that_ran_no_test() -> None:
     assert "The output shows that no test ran" in reviewer
     assert "No small correction gives the proof" in reviewer
     assert "The test passed there" not in reviewer
+
+
+def test_the_planted_bug_prompts_agree_on_when_a_dispute_is_right() -> None:
+    from meridian.application.assistants.prompts import code_system, dispute_planted_bug_prompt
+
+    coder = " ".join(code_system().split("- `gate:planted-bug`:")[1].split("- `gate:<")[0].split())
+    assert "Write a test that fails with that change" in coder
+    assert "Do not change the code to make the finding go away" in coder
+    assert "makes no difference that matters" in coder and "name the test" in coder
+    assert "does not test this kind of code" in coder
+    # one change that matters makes the reviewer keep the whole finding, and that is final
+    assert "Write a test for each change that matters, and answer `fixed`" in coder
+    assert "Dispute only when no change in the finding needs a test" in coder
+    assert "the next gate gives the finding again: dispute it then" in coder
+    # "Test first" says that a test that passes at once is wrong; here it is right
+    assert "The test passes on your code" in coder
+    assert "undo the change before you commit" in coder
+    reviewer = " ".join(dispute_planted_bug_prompt("s", "b", "i", "p", "{}", "d").split())
+    for case in ("no difference", "a test catches it", "not worth a test"):
+        assert f", {case}.**" in reviewer
+    assert "Give `accept` only when each change" in reviewer
+    # the finding of a file names lines, not changes
+    assert '"No test runs some changed lines of this file"' in reviewer
+    assert "each line that it names" in reviewer
+    assert '"It is hard to test" is no reason' in reviewer
+    assert "cannot run in the clone" in reviewer
+    assert "only writes a log or the words of a message" in reviewer
 
 
 def test_the_pr_review_prompts_fill_each_variable() -> None:

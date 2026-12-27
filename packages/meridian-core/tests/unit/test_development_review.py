@@ -15,6 +15,7 @@ from meridian.application.assistants.prompts import (
     code_system,
     dispute_answer_prompt,
     dispute_decision_prompt,
+    dispute_planted_bug_prompt,
     dispute_red_proof_prompt,
     pr_lens,
     pr_review_system,
@@ -24,7 +25,13 @@ from meridian.application.assistants.prompts import (
     verify_system,
 )
 from meridian.application.assistants.sources import SourceReads
-from meridian.application.development.ports import DECISION, RED_PROOF, FindingRow, NewFinding
+from meridian.application.development.ports import (
+    DECISION,
+    PLANTED_BUG,
+    RED_PROOF,
+    FindingRow,
+    NewFinding,
+)
 from meridian.application.development.review import (
     BRIEF_SCHEMA,
     DISPUTE_SCHEMA,
@@ -262,6 +269,7 @@ def test_the_prompts_of_the_reviewers_say_how_to_run_and_to_prove() -> None:
     disputes = [
         dispute_answer_prompt("", "s", "i", "{}", "d"),
         dispute_red_proof_prompt("s", "b", "i", "p", "{}", "d"),
+        dispute_planted_bug_prompt("s", "b", "i", "p", "{}", "d"),
     ]
     for text in systems:
         assert "## How to run code" in text and "the run time is used" in text
@@ -343,6 +351,7 @@ def test_each_prompt_function_fills_every_name() -> None:
         re_review_prompt("s", "b", "i", "[]", "fp", "r"),
         dispute_answer_prompt("lens", "s", "i", "{}", "d"),
         dispute_red_proof_prompt("s", "b", "i", "p", "{}", "d"),
+        dispute_planted_bug_prompt("s", "b", "i", "p", "{}", "d"),
         dispute_decision_prompt("s", "b", "i", "{}", "d"),
         code_fix_prompt(1, 3, "[]", ""),
         code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", ""),
@@ -432,17 +441,23 @@ async def test_a_reviewer_findings_dispute_answer_is_unchanged(tmp_path: Path) -
 
 
 @pytest.mark.parametrize(("decision", "accepted"), [("accept", True), ("keep", False)])
-async def test_the_dispute_of_a_red_proof_has_the_brief_and_the_diff(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, decision: str, accepted: bool
-) -> None:
+@pytest.mark.parametrize(
+    ("source", "title"),
+    [(RED_PROOF, "# A dispute of a red proof"), (PLANTED_BUG, "# A dispute of a planted bug")],
+)
+async def test_the_dispute_of_a_finding_judged_by_the_change_has_the_brief_and_the_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, title: str, decision: str,
+    accepted: bool,
+) -> None:  # fmt: skip
     monkeypatch.setattr("meridian.application.development.review.pr_lens", lambda name: 1 / 0)
     engine = _Engine({"decision": decision, "reason": "`R1` moves it"})
-    row = _row(source=RED_PROOF, scenario="THE FINDING", detail={"command": "THE COMMAND"})
+    row = _row(source=source, scenario="THE FINDING", detail={"command": "THE COMMAND"})
     got = await _reviewer(engine, tmp_path).answer(row, "THE DISPUTE", "THE PACKAGE")
     assert got == (accepted, "`R1` moves it")
     [opened], [prompt] = engine.opened, engine.prompts
     assert opened["system_prompt"] == code_review_system()
     assert opened["output_schema"] == DISPUTE_SCHEMA and opened["verb"] == VERB
+    assert prompt.startswith(title)
     for part in (
         "THE BRIEF", "BASE RULES", "THE PACKAGE", "THE FINDING", "THE COMMAND", "THE DISPUTE",
         "- repo@abc123",

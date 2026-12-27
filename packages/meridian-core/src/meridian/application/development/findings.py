@@ -8,12 +8,13 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from fnmatch import fnmatch
+from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.development.coding import FixOutcome
 from meridian.application.development.ports import (
     DECISION,
+    JUDGED_BY_CHANGE,
     PROOF_COMMAND,
     RED_PROOF,
     DevelopmentStore,
@@ -23,6 +24,7 @@ from meridian.application.development.ports import (
     NewEvent,
     NewFinding,
 )
+from meridian.application.development.report import FixOutcome
 from meridian.application.development.workspace import Workspaces
 
 CONFIG_FILES: tuple[str, ...] = (
@@ -40,7 +42,7 @@ _SILENCES = re.compile(
 _PY_TEST = re.compile(r"^\s*(?:async\s+)?def (test_\w+)")
 _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
 _TEST_FILE = re.compile(
-    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.(js|ts|tsx|jsx)"
+    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.[mc]?[jt]sx?"
     r"|[^/]*Test\.(java|kt)|[^/]*_test\.go|[^/]*_spec\.rb)$"
 )
 _TEST_DIRS = frozenset({"tests", "__tests__", "test", "spec", "__snapshots__"})
@@ -51,9 +53,12 @@ _Side = Literal["base", "head"]
 KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
 #: The reviewer answered the dispute of these: a later check never raises them again either.
 _ANSWERED: frozenset[FindingState] = frozenset({"dispute_accepted", "dispute_rejected"})
+LIVE = KNOWN | _ANSWERED
+#: The end of the text of a finding that its check did not test again.
+_NOT_TRIED = re.compile(r"\nNot tried again: [^\n]*\Z")
 
 
-def _is_config(path: str) -> bool:
+def is_config(path: str) -> bool:
     return any(fnmatch(path.rsplit("/", 1)[-1], p) for p in CONFIG_FILES)
 
 
@@ -68,7 +73,7 @@ def _test_name(text: str) -> str | None:
     return m[2] if (m := _JS_TEST.match(text)) else None
 
 
-def _parse(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
+def parse_diff(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
     """(path, deleted, [(sign, line number, text)]) for each file of the diff."""
     files: list[tuple[str, bool, list[tuple[str, int, str]]]] = []
     old = new = 0
@@ -101,7 +106,7 @@ def _section(text: str, line: int) -> str:
 
 
 def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list[NewFinding]:
-    files = _parse(diff)
+    files = parse_diff(diff)
     added_tests = {
         nm for _, _, ls in files for s, _, t in ls if s == "+" and (nm := _test_name(t)) is not None
     }
@@ -128,7 +133,7 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
             add(path, f"the test file {path} is deleted")
             continue
         for sign, n, text in ls:
-            if _is_config(path):
+            if is_config(path):
                 side: _Side = "head" if sign == "+" else "base"
                 sec = _section(text_at.get((side, path), ""), n) if base == "pyproject.toml" else ""
                 if base == "pyproject.toml" and not any(
@@ -265,7 +270,7 @@ async def sync_findings(
     store: DevelopmentStore, run_id: UUID, found: Sequence[NewFinding],
     own: Callable[[str], bool], *, head: str, round: int, stage: Literal["pre_pr", "pr"],
     actor: str = "meridian", refresh: bool = False, settled: bool = False,
-    closing: list[UUID] | None = None,
+    closing: list[UUID] | None = None, keep: Mapping[UUID, str] = MappingProxyType({}),
 ) -> tuple[list[NewFinding], set[UUID]]:  # fmt: skip
     """The findings of one check of code: an open one that the check no longer gives is fixed;
     a known one is not added again. One of the gate, and with `refresh` each one, takes the check's
@@ -274,11 +279,21 @@ async def sync_findings(
     one that the check no longer gives is fixed too: the check itself answered the dispute (a job
     that is green after a re-run). One whose dispute was answered keeps its text and is not added
     again; a rejected one that the check no longer gives is fixed. With `closing`, the ids to fix
-    go there and the caller fixes them. Returns the new ones and the ids of the rows it read."""
+    go there and the caller fixes them. One in `keep` was not tested, for the reason there: it
+    keeps its state, its text says so, and `detail.not_tried` starts no round after the PR. Returns
+    the new ones and the ids of the rows it read, without those in `keep`."""
     rows = [f for f in await store.findings(run_id) if own(f.source)]
     now = dict(keyed(found))
-    live = keyed([f for f in rows if f.state in KNOWN | _ANSWERED])
+    live = keyed([f for f in rows if f.state in LIVE])
     for k, f in live:
+        if why := keep.get(f.id):
+            text = f"{_NOT_TRIED.sub('', f.scenario)}\nNot tried again: {why}"
+            await store.set_finding_detail(f.id, text, {**f.detail, "not_tried": why})
+            continue
+        if "not_tried" in f.detail:  # it was tested now
+            detail = {x: v for x, v in f.detail.items() if x != "not_tried"}
+            f = replace(f, scenario=_NOT_TRIED.sub("", f.scenario), detail=detail)
+            await store.set_finding_detail(f.id, f.scenario, f.detail)
         n = now.get(k)
         if n is None:
             if f.state == "dispute_accepted" or f.state == "disputed" and not settled:
@@ -299,7 +314,7 @@ async def sync_findings(
     new = [f for k, f in keyed(found) if k not in known]
     if new:
         await store.add_findings(run_id, new, round=round, sha=head, actor=actor, stage=stage)
-    return new, {f.id for f in rows}
+    return new, {f.id for f in rows} - keep.keys()
 
 
 async def weakened_findings(
@@ -309,7 +324,7 @@ async def weakened_findings(
     diff = await workspaces.diff0(run, since, head)
     text_at: dict[tuple[_Side, str], str] = {}
     for path in _DIFF_FILE.findall(diff):
-        if _is_config(path):
+        if is_config(path):
             text_at[("base", path)] = await workspaces.text_at(run, since, path) or ""
             text_at[("head", path)] = await workspaces.text_at(run, head, path) or ""
     return weakened_checks(diff, text_at)
@@ -320,10 +335,10 @@ async def record_answers(
     head: str, *, actor: str, round: int, clean: Callable[[str], str],
     answer: Callable[[FindingRow, str], Awaitable[tuple[bool, str, str]]] | None,
 ) -> set[UUID]:  # fmt: skip
-    """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding, of a red proof
-    finding or of a decision finding gets `answer` (accepted, reason, the reviewer's actor); a dispute of another
-    finding of code or of an owner's note, or any dispute with no `answer`, goes to the owner
-    (`disputed`). Returns the fixed ids."""
+    """The events of the fix answers of `todo`. A dispute of a reviewer or lens finding, of one in
+    `JUDGED_BY_CHANGE` or of a decision finding gets `answer` (accepted, reason, the reviewer's
+    actor); a dispute of another finding of code or of an owner's note, or any dispute with no
+    `answer`, goes to the owner (`disputed`). Returns the fixed ids."""
     rows, fixed = {f.id: f for f in todo}, set[UUID]()
     for fid, (action, said) in outcome.answers.items():
         if (f := rows.get(fid)) is None:
@@ -335,7 +350,8 @@ async def record_answers(
             await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
             continue
         await store.add_event(run_id, NewEvent(actor, "dispute", head, detail | {"evidence": text}))
-        answered = f.source in ("reviewer", RED_PROOF, DECISION) or f.source.startswith("reviewer:")
+        judged = f.source in JUDGED_BY_CHANGE or f.source in ("reviewer", DECISION)
+        answered = judged or f.source.startswith("reviewer:")
         if not answered or answer is None:
             await store.set_finding(fid, "disputed", dispute=text)
             continue

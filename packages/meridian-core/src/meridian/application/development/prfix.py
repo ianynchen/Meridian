@@ -7,7 +7,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import replace
+from dataclasses import asdict, replace
 from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
@@ -15,11 +15,9 @@ from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_fo
 from meridian.application.development.coding import (
     Brief,
     CodingRun,
-    FixOutcome,
     Job,
     RunGone,
     first_line,
-    hide_of,
 )
 from meridian.application.development.decisionstep import DecisionStep
 from meridian.application.development.findings import (
@@ -33,10 +31,12 @@ from meridian.application.development.findings import (
     weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
+from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.ports import (
     CAP,
     DECISION,
-    RED_PROOF,
+    JUDGED_BY_CHANGE,
+    PLANTED_BUG,
     DevelopmentDocuments,
     DevelopmentStore,
     DevRunRow,
@@ -44,10 +44,11 @@ from meridian.application.development.ports import (
     NewEvent,
 )
 from meridian.application.development.redproof import proof_tests
-from meridian.application.development.report import clean, merge_proof
+from meridian.application.development.report import FixOutcome, clean, merge_proof
 from meridian.application.development.reviewers import make_reviewer
 from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.sandbox import NO_CAP
+from meridian.application.development.workspace import hide_of
 from meridian.application.docmodel.work_orders import refs
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError
@@ -139,6 +140,7 @@ class PrFixLoop:
         due = [
             f for f in await self._store.findings(run.id)
             if f.state == "open" and f.severity == "important" and f.stage == "pr"
+            and "not_tried" not in f.detail  # it waits for its check or for the owner
         ]  # fmt: skip
         if not due:
             self._round_no = None
@@ -225,7 +227,7 @@ class PrFixLoop:
                 self._job, self._repo, run, head, brief=brief.text, instructions=instructions
             )
             package = ""
-            if f.source == RED_PROOF:
+            if f.source in JUDGED_BY_CHANGE:
                 fork = await self._ws.fork(run, self._repo)  # after the round's base merge
                 package = await self._ws.package(run, fork, head, limit=self._prompt_chars)
             accepted, reason = await reviewer.answer(f, text, package)
@@ -246,14 +248,20 @@ class PrFixLoop:
             plan_checks=brief.checks, head=head,
             deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
             base=fork, tests=proof_tests(run.report, refs(brief.order, "proof")),
+            known=[f for f in await self._store.findings(run.id) if f.source == PLANTED_BUG],
+            adapters=self._job.adapters,
         )  # fmt: skip
         new, _ = await sync_findings(
             self._store, run.id, result.findings,
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
-            stage="pr", settled=True, closing=self._closing,
+            stage="pr", settled=True, closing=self._closing, keep=result.untried,
         )  # fmt: skip
-        detail = {"round": self._round_no, "findings": len(new), "notes": result.notes}
+        detail: dict[str, object] = {"round": self._round_no, "findings": len(new)}
+        detail["notes"] = result.notes
+        if result.planted:
+            detail["planted"] = [asdict(s) for s in result.planted]
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
+        planted_ended(result.planted)
 
     async def _checks(
         self, run: DevRunRow, brief: Brief, fork: str, head: str, report: str,

@@ -37,10 +37,10 @@ from test_work_queue_service import W1
 from meridian.adapters.store import MeridianStore
 from meridian.application.assistants.engine import EngineTurn
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.coding import Job, hide_of
+from meridian.application.development.coding import Job
 from meridian.application.development.ports import DevRunRow, NewEvent, NewFinding
 from meridian.application.development.prbrief import PrBrief
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Workspaces, hide_of
 from meridian.application.docmodel import load_declaration
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import SystemsService

@@ -818,9 +818,13 @@ source in superpowers or pstack.
   points at the output line that shows the wrong result. A finding with no run stays. One difference
   from pstack: Meridian makes the first run itself, at the head under `srt`, so there is no second one.
   Source: pstack `interrogate`.
-- **A mutation check on changed lines.** Later. It finds tests that run the code but assert
-  nothing (mutmut for Python, Stryker for JS and TS, PIT for Java). It costs run time. Source:
-  100x `verify mutate`.
+- **A mutation check on changed lines.** Built (MERIDIAN-240; design
+  `docs/superpowers/specs/2026-12-26-test-strength-design.md`) for Python (Cosmic Ray) and for JavaScript and
+  TypeScript (StrykerJS). It finds tests that run the code but do not check it. Go, Rust, Java and Kotlin
+  come next: see "Tools that plant bugs, by language". Source: 100x `verify mutate`.
+- **Tests on generated inputs.** Built (MERIDIAN-240, the same design). A low-level TDD states a rule that
+  is always true, and the coding agent proves it with Hypothesis or fast-check. Source: 100x
+  (each block of logic has invariants), without its state checker.
 - **A live check of the app for each repo.** Later. A `verify-<app>` recipe that drives the
   real app against the work order's ACs. Today the gate runs only the repo's own checks.
   Source: pstack `create-verification-skill`.
@@ -844,6 +848,24 @@ source in superpowers or pstack.
 - Stacked PRs, merges by the agent and force-push (pstack `shipping`, `autopilot-full`). The
   owner merges, and PRs are never stacked.
 - Commits on main (100x, new projects). The coding agent works on its own branch.
+
+## Tools that plant bugs, by language
+
+For the gate step of MERIDIAN-240. The owner wants the other languages in Meridian too (2026-12-26). Each one
+is one adapter and one ticket, in this order.
+
+| Language | Tool | Changed lines only | Report | Know before the build | Ticket |
+|---|---|---|---|---|---|
+| Python | Cosmic Ray 8.9.0 | a filter on its session | SQLite, `dump` | one bug at a time in the clone | MERIDIAN-240 |
+| JavaScript, TypeScript | StrykerJS 10.2.0 | `--mutate file:from-to` | JSON | opens a local port | MERIDIAN-240 |
+| Go | Gremlins (0.x) | `--diff <ref>` | JSON, `--output` | the tests must pass first; works in the sandbox (tested 2026-12-26) | MERIDIAN-266 |
+| Rust | cargo-mutants | `--in-diff FILE` | `mutants.out/outcomes.json` | works in the sandbox (tested 2026-12-26) | MERIDIAN-267 |
+| Java | PIT | no: by class; filter the report by line | XML with lines | Maven: from the command line; Gradle: a plugin in the build | MERIDIAN-268 |
+| Kotlin | PIT | as Java | as Java | bugs in code that the compiler makes; the filter is in the paid Arcmutate | MERIDIAN-269 |
+| Scala | Stryker4s | no: by file; filter the report by line | JSON | an sbt plugin; `sbt` itself crashes in the sandbox now; not needed yet (owner) | MERIDIAN-270 |
+
+Tools of languages that no repo uses now. From general knowledge, not checked, no ticket: C# Stryker.NET, C and C++
+Mull, PHP Infection, Ruby mutant, Swift Muter.
 
 ## 6. Sources
 
