@@ -2016,11 +2016,11 @@ max_findings_per_file = 7
 - Each profile that a tier names must have the backend `claude`. Another key in `[development]`,
   `[development.coder]` or `[development.planted_bugs]` stops the start.
 - `[development.planted_bugs]` and each of its keys are optional; the values above are the
-  defaults. `severity`: "important" is the default; "nit" shows the findings, but starts no fix
+  defaults. `severity`: "important" is the default: a finding starts a fix round and blocks the merge; "nit" shows the findings, but starts no fix
   round and does not block; "off" runs no step. `max_minutes` is the time for one gate, and the
   step also takes at most half of the time that the gate has left. `max_bugs` is the number of
   Python bugs; StrykerJS has only the time limit. `max_findings_per_file` is the number of
-  findings for one file. Each number is a positive integer.
+  findings for one file in the whole run. Each number is a positive integer.
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
   meridian.toml".
 - A repo needs: an SSH URL (`ssh://…` or `git@host:path`); a confirmed check command; a GitHub
