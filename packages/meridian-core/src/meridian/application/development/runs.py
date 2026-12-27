@@ -122,7 +122,7 @@ class Runs:
                         self._run,
                         Path(tmp),
                         allowed_domains=self._domains,
-                        local_binding=await self._ws.uses_gradle(self._run),
+                        permissions=await self._ws.permissions(self._run),
                         git_read_only=True,
                     )
                     if used := self._used():  # the wait for another session

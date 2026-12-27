@@ -71,6 +71,16 @@ class RunFolder:
     env: dict[str, str]
 
 
+@dataclass(frozen=True)
+class Permissions:
+    """What the sandbox of a run permits besides its folder and its hosts."""
+
+    #: A command may listen on a local port, and so also reach every local port of the machine.
+    local_ports: bool = False
+    #: A command may use the certificate service of macOS. A program can send data out through it.
+    certificates: bool = False
+
+
 def hide_of(folder: RunFolder) -> tuple[str, ...]:
     """The forms of the run folder that a text shows as `.`."""
     return (str(folder.root), os.path.realpath(folder.root))
@@ -112,6 +122,14 @@ class Workspaces:
                 "GOFLAGS": "-modcacherw",  # else its module folders are read-only for `remove`
                 "GOLANGCI_LINT_CACHE": str(cache / "golangci-lint"),  # not XDG on macOS
                 "CARGO_HOME": str(cache / "cargo"),
+                "DOTNET_CLI_HOME": str(cache / "dotnet"),
+                "NUGET_PACKAGES": str(cache / "nuget"),
+                # MSBuild talks to a second process over a Unix socket: refused, and the build hangs
+                "DOTNET_PROCESSOR_COUNT": "1",
+                "UseSharedCompilation": "false",  # no compiler server: the build waits for it
+                "DOTNET_CLI_USE_MSBUILD_SERVER": "0",  # the same for the server of MSBuild
+                "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+                "DOTNET_NOLOGO": "1",
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
@@ -431,16 +449,20 @@ class Workspaces:
             await self._git(clone, "fetch", "--quiet", "--no-tags", "--", str(bare), base)
         return (await self._git(clone, "merge-base", base, "HEAD")).strip()
 
-    async def uses_gradle(self, run: DevRunRow) -> bool:
-        """Gradle needs local binding for its file locks. Only a repo with Gradle at the root of
-        its base commit gets it (owner ruling, MERIDIAN-168): it also lets the agent reach every
-        local port, so a Gradle file that the agent commits never counts."""
+    async def permissions(self, run: DevRunRow) -> Permissions:
+        """Gradle needs local ports for its file locks, `dotnet test` for its test process, and
+        .NET needs the certificate service for NuGet. Only a repo with Gradle at the root, or a C#
+        project in any folder, of its base commit gets them (owner rulings, MERIDIAN-168 and
+        MERIDIAN-274): they also open the machine to the agent, so a file that the agent commits
+        never counts."""
         if run.base_sha is None:
-            return False
+            return Permissions()
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
-        out = await self._git(repo, "ls-tree", "-z", "--name-only", run.base_sha)
-        return not _GRADLE.isdisjoint(out.split("\0"))
+        out = await self._git(repo, "ls-tree", "-r", "-z", "--name-only", run.base_sha)
+        paths = out.split("\0")
+        csharp = any(p.endswith(".csproj") for p in paths)
+        return Permissions(local_ports=csharp or not _GRADLE.isdisjoint(paths), certificates=csharp)
 
     async def head(self, run: DevRunRow) -> str:
         repo = self.folder(run.id).repo
@@ -527,7 +549,7 @@ class Workspaces:
         into: Path,
         *,
         allowed_domains: Sequence[str],
-        local_binding: bool,
+        permissions: Permissions,
         git_read_only: bool = False,
     ) -> Path:
         """The agent's sandbox profile as `srt` settings in `into`: the same write folder, read
@@ -537,9 +559,9 @@ class Workspaces:
         folder = self.folder(run.id)
         deny = [*self.deny_read(run.id), *(Path.home() / n for n in HOME_DENY)]
         network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
-        if local_binding:
+        if permissions.local_ports:
             network["allowLocalBinding"] = True
-        settings = {
+        settings: dict[str, object] = {
             "filesystem": {
                 "denyRead": [str(p) for p in dict.fromkeys(deny)],
                 "allowWrite": [str(folder.root)],
@@ -547,6 +569,8 @@ class Workspaces:
             },
             "network": network,
         }
+        if permissions.certificates:
+            settings["enableWeakerNetworkIsolation"] = True
         path = into / "srt-settings.json"
         with path.open("x") as file:
             json.dump(settings, file)

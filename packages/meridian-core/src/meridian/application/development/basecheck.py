@@ -38,11 +38,11 @@ async def base_check(
     assert run.base_sha is not None  # `prepare` gave it
     srt = exe("srt")
     place = f"{run.base_ref} ({run.base_sha[:7]})"
-    local_binding = await workspaces.uses_gradle(run)
+    permissions = await workspaces.permissions(run)
     deadline = asyncio.get_running_loop().time() + (cap or NO_CAP)
     with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
-            run, Path(tmp), allowed_domains=settings.allowed_domains, local_binding=local_binding
+            run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions
         )
         async with workspaces.scratch(run, run.base_sha, [], wait=deadline):
             try:

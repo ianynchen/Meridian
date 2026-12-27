@@ -62,6 +62,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- A run can build and test a C# repo (MERIDIAN-274): `dotnet build` and `dotnet test` with xunit, NUnit and MSTest.
+  With xunit v3, use `dotnet run --project <test project>`. A repo with a `*.csproj` in its base commit gets two
+  permissions in the sandbox: local ports, and the certificate service of macOS, through which a program can send data
+  out. Each other repo keeps its permissions. A list of your own in `allowed_domains` needs `api.nuget.org`.
+  Tradewind v0.23.0. Core 0.30.0.
 - The gate plants bugs in Rust files too, with cargo-mutants (MERIDIAN-267). Each Cargo workspace of the repo has its
   own run. Code that the build leaves out on the computer of `meridian serve`, for example for Windows, gives no
   finding: the note names the file. The machine of `meridian serve` needs Rust 1.88 or newer for a Rust repo. A

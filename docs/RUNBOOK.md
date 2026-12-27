@@ -1996,7 +1996,7 @@ allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
                    "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org",
                    "plugins-artifacts.gradle.org", "github.com",
                    "release-assets.githubusercontent.com", "proxy.golang.org", "sum.golang.org",
-                   "index.crates.io", "static.crates.io"]
+                   "index.crates.io", "static.crates.io", "api.nuget.org"]
 
 [development.coder]              # each tier names a profile of [agents.profiles]
 small = "haiku"
@@ -2014,13 +2014,20 @@ max_findings_per_file = 7
   `allowed_domains` are optional; the values above are the defaults. `allowed_domains` are the
   only hosts that a command of the agent can reach. The Gradle download moves from
   `services.gradle.org` to `github.com` and `release-assets.githubusercontent.com`.
-- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java and Kotlin (Maven, Gradle), Go, Rust (MERIDIAN-271). The tools of the
-  language must be on the machine of `meridian serve`, for example `go` or `cargo`. Scala with
+- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java and Kotlin (Maven, Gradle), Go, Rust (MERIDIAN-271), C# (MERIDIAN-274). The tools of the
+  language must be on the machine of `meridian serve`, for example `go`, `cargo` or `dotnet`. Scala with
   `sbt` does not work (MERIDIAN-270). A list of your own in `allowed_domains`
   replaces the default list: add the hosts of your languages to it.
 - The caches of Go and Cargo are in the run folder, so a `config.toml` in `~/.cargo` is not read. When a
   Rust repo names a toolchain (`rust-toolchain.toml`), install it before the run: a run cannot download it. The dependency
   audit of the gate does not read `go.sum` and `Cargo.lock`: the note says "skipped" (MERIDIAN-272).
+- C#: install the .NET SDK that the repo needs. .NET builds with one process
+  (`DOTNET_PROCESSOR_COUNT=1`), because MSBuild talks to a second process through a Unix socket, and the sandbox refuses it. So a
+  large solution builds slower, and a test with parallel threads runs slower.
+- C# with xunit v3: `dotnet test` with the Microsoft.Testing.Platform opens a Unix socket and crashes in the sandbox. Use
+  `dotnet run --project <test project>` in the check command of the repo.
+- C# with a private NuGet feed does not work: a run has no credentials, and it does not read the NuGet settings in your home
+  folder. The .NET Framework (Windows only), Unity and MAUI do not work.
 - Each profile that a tier names must have the backend `claude`. Another key in `[development]`,
   `[development.coder]` or `[development.planted_bugs]` stops the start.
 - `[development.planted_bugs]` and each of its keys are optional; the values above are the
@@ -2252,7 +2259,7 @@ code. The agent gives the `command` of each test in its report. The design is in
     helps a run that starts later or that you start again. It does not help a PR that is open in a repo
     with CI, because no gate runs there.
   - A service on this machine (`localhost`, for example a database): not allowed, also not with an entry
-    in `allowed_domains`. Only a Gradle repo and the command of StrykerJS get local ports (see "What the agent cannot do").
+    in `allowed_domains`. Only a Gradle repo, a C# repo and the command of StrykerJS get local ports (see "What the agent cannot do").
   - Else overrule the finding at the merge.
 - One command for several tests (low). Example: the command runs a whole file. One red test counts for
   all of its tests. Read the tests in the PR review.
@@ -2761,7 +2768,7 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 <work_dir>/runs/<run id>/brief.md    what the agent builds from
 <work_dir>/runs/<run id>/report.md   the agent's report of the run
 <work_dir>/runs/<run id>/record/     the full low-level TDD, TDD, FRD and PRD, as Markdown
-<work_dir>/runs/<run id>/cache/      the caches of uv, npm, Gradle and XDG, the tools of uvx
+<work_dir>/runs/<run id>/cache/      the caches of uv, npm, Gradle, NuGet and XDG, the tools of uvx
                                      and the Maven local repository
 ```
 
@@ -2794,11 +2801,11 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
   `~/.pgpass`, `~/.cargo/credentials.toml`, the bare clones, or the folder of another run.
-- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo and for the command
-  of StrykerJS (see below).
+- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo, in a C# repo and for the
+  command of StrykerJS (see below). A C# repo also gets the certificate service of macOS (see below).
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
   Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0`, `CLAUDE_ENV_FILE`,
-  `GOFLAGS=-modcacherw`, `SSL_CERT_FILE` (that of `meridian serve`, else `/etc/ssl/cert.pem` when it
+  `GOFLAGS=-modcacherw`, the settings of .NET (`DOTNET_*`, `UseSharedCompilation=false`), `SSL_CERT_FILE` (that of `meridian serve`, else `/etc/ssl/cert.pem` when it
   exists), and no token.
 - Java: the sandbox opens the network only through a proxy that it names in `HTTPS_PROXY`, with
   a new port and password in each session. Java does not read this variable. So before each
@@ -2809,11 +2816,16 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   works.
 - Local ports: Gradle opens a local socket for its file locks. So when the clone has `gradlew`,
   `build.gradle(.kts)` or `settings.gradle(.kts)` at its root, the sandbox lets a command listen
-  on a local port. On macOS this also lets the agent connect to every local port of the machine
+  on a local port. A C# repo gets the same, because `dotnet test` talks to its test process over a local port. On macOS this also lets the agent connect to every local port of the machine
   (live check, 2026-12-10), for example `meridian serve` or a browser's debug port. In every
   other repo only one command gets local ports: that of StrykerJS in the gate, because its processes talk to
   each other over one (see "The planted bugs"). Each other command gets none: a test that starts its own
   local server fails there.
+- The certificate service (MERIDIAN-274): on macOS, .NET checks a certificate through the service `com.apple.trustd.agent`. The
+  sandbox refuses it, and then NuGet stops with NU1301. So when the base commit of a repo has a `*.csproj` in any
+  folder, the sandbox permits the service (`enableWeakerNetworkIsolation`). A program can send data out through this
+  service, past `allowed_domains`. No other repo gets it, and a `*.csproj` that the agent commits does not count
+  until it is in the base commit of a later run.
 
 ### Known limits
 
@@ -3016,7 +3028,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `db.client.response.returned_rows` | How many rows do the queries return? | `db.system.name`, `db.operation.name` |
 | `http.client.request.duration` | The same for the calls to GitHub and Plane | `http.request.method`, `server.address` (the host), `server.port` (only when it is not the port of the scheme), `http.response.status_code`, `error.type` |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
-| `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.22.1/docs/RUNBOOK.md#metrics) |
+| `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.23.0/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
 | `meridian.evaluation.score` | How good are your real reviews with each version of the review prompt, and the replays of an improvement with the current text and the new ones? (from 0 to 1) | See the table of a score |
 | `meridian.planted_bugs` | How many planted bugs do the tests of a coding run catch? | `meridian.language`, `meridian.result` (`caught`, `not_caught`, `no_test`: no test runs the line) |
@@ -3356,6 +3368,8 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   first run took 1 minute. Its record is `rule-scenario.json` in the test's temporary folder.
 - `test_planted_bugs_live.py` calls no model. It runs the planted bugs with the real tools, in `srt`, with the
   real registries. It needs `srt`, `uv`, Node, Go and Rust, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
+- `test_languages_live.py` calls no model. It builds and tests a small repo of each language in `srt`, with the real
+  registries. It skips a language whose tool is not installed, and all unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,
   prompts, trace id) and sends its trace to both addresses with no text. The addresses are a local
   server. The test stops after 2100 seconds.

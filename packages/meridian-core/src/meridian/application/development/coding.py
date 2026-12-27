@@ -310,6 +310,7 @@ class CodingRun:
         if not await self._store.change_run(run.id, self._state, self._state, event, **fields):
             raise RunGone
         home = Path.home()
+        permissions = await ws.permissions(run)
         workspace = Workspace(
             cwd=folder.repo,
             profile=self._profile,
@@ -318,7 +319,8 @@ class CodingRun:
             allowed_domains=self._job.settings.allowed_domains,
             env=folder.env,
             base_branch=run.base_ref,
-            local_binding=await ws.uses_gradle(run),
+            local_binding=permissions.local_ports,
+            certificate_service=permissions.certificates,
         )
         with session_prompts(files):  # `repair_prompt` is no file: nothing comes later
             self._session = await self._job.engine.open_session(

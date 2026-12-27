@@ -69,7 +69,7 @@ from meridian.application.development.ports import DevRunRow, FindingRow
 from meridian.application.development.report import SCHEMA as CODE_SCHEMA
 from meridian.application.development.review import VERIFY_SCHEMA
 from meridian.application.development.sandbox import exe, shell
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Permissions, Workspaces
 from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService
 
@@ -307,7 +307,7 @@ async def uses(workspaces: Workspaces, run: DevRunRow, tmp_path: Path) -> tuple[
     return await shell(
         f"python3 -c {shlex.quote(USES)}",
         srt=exe("srt"),
-        settings=workspaces.srt_settings(run, into, allowed_domains=(), local_binding=False),
+        settings=workspaces.srt_settings(run, into, allowed_domains=(), permissions=Permissions()),
         folder=workspaces.folder(run.id),
         hide=(),
         deadline=asyncio.get_running_loop().time() + 60,

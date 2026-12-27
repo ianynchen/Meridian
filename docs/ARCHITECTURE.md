@@ -847,6 +847,10 @@ The parts of a run. Each part has one input and one output:
    `Workspaces.scratch` lends the clone to one command: it waits for its turn, puts the clone at the head,
    writes the new files, and at the end puts the clone back and removes the files. The sandbox profile of
    these commands has `.git` read-only.
+   **The permissions of the sandbox** (MERIDIAN-168, MERIDIAN-274). `Workspaces.permissions` gives two, from the files
+   of the base commit only: `local_ports` for Gradle at the root and for a `*.csproj` in any folder, and `certificates`
+   (the certificate service of macOS) only for a `*.csproj`. The agent's session, the check on the base commit, the gate
+   and the commands of a reviewer use the same value.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's
@@ -882,7 +886,7 @@ The parts of a run. Each part has one input and one output:
    commands). `planters.py` has the list of adapters: a new language is one new
    adapter there. A tool with no result raises `NotDone`: a note and no finding, never a failed gate. The
    clone is lent by `Workspaces.lent`, with the marker file of the red proof. Only a command that asks for
-   local ports gets them (StrykerJS), from a settings file of its own. The step also returns the known
+   local ports gets them (StrykerJS), from a settings file of its own; in a Gradle or C# repo each command has them. The step also returns the known
    findings that it did not try (`untried`): `sync_findings` keeps those open, because no test showed
    that they are fixed. `planted_metrics.py` counts the bugs and the steps, with no file name and no code.
 7. **The PR and its verdict** (MERIDIAN-155). Two modules. `verdict.py` (pure code): the CI

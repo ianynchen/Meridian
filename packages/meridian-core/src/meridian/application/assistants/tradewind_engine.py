@@ -382,6 +382,7 @@ class TradewindEngine:
                 env_allow=ENV_ALLOW,
                 env=dict(workspace.env),
                 allow_local_binding=workspace.local_binding,
+                allow_certificate_service=workspace.certificate_service,
             ),
             policy_rules=git_rules(workspace.base_branch),
         )

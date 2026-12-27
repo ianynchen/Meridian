@@ -887,6 +887,7 @@ def test_development_has_defaults(tmp_path: Path) -> None:
                 "sum.golang.org",
                 "index.crates.io",
                 "static.crates.io",
+                "api.nuget.org",
             ),
         )
     )

@@ -7,8 +7,8 @@ from typing import Literal
 
 from meridian.application.docmodel.queue import TIERS, Tier
 
-#: The package registries that the check command of a repo needs: Python, npm, Maven, Gradle, Go
-#: and Rust.
+#: The package registries that the check command of a repo needs: Python, npm, Maven, Gradle, Go,
+#: Rust and NuGet.
 #: The Gradle download moves to GitHub, and Gradle plugins come from plugins-artifacts (live check).
 DEFAULT_DOMAINS = (
     "pypi.org",
@@ -24,6 +24,7 @@ DEFAULT_DOMAINS = (
     "sum.golang.org",
     "index.crates.io",
     "static.crates.io",
+    "api.nuget.org",
 )
 
 

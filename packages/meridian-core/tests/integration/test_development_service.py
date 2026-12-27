@@ -718,8 +718,8 @@ async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
     assert opened["session_id"] == run.session_id
     assert (workspace.cwd, workspace.profile, workspace.writable) == (clone, "sonnet", (root,))
     assert (workspace.base_branch, workspace.allowed_domains) == ("main", DEFAULT_DOMAINS)
-    assert workspace.local_binding is False  # not a Gradle repo
-    assert workspace.env["UV_CACHE_DIR"] == str(root / "cache" / "uv")
+    assert (workspace.local_binding, workspace.certificate_service) == (False, False)
+    assert workspace.env == Workspaces(tmp_path / "work").folder(run.id).env
     home = (".ssh", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
             ".cargo/credentials.toml")  # fmt: skip
     assert {Path.home() / n for n in home} <= set(workspace.deny_read)
@@ -737,16 +737,19 @@ async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
     assert (root / "report.md").exists()
 
 
-async def test_a_gradle_repo_gets_local_binding(
-    make: Make, ready: Integration, engine: FakeEngine, remotes: Path
-) -> None:
-    commit(remotes / "api.git", "gradlew", "gradle")
+@pytest.mark.parametrize(("name", "certificates"), [("gradlew", False), ("Shop.csproj", True)])
+async def test_a_gradle_or_a_csharp_repo_gets_its_permissions(
+    make: Make, ready: Integration, engine: FakeEngine, remotes: Path, name: str,
+    certificates: bool,
+) -> None:  # fmt: skip
+    commit(remotes / "api.git", name, "build")
     dev = make()
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     [opened] = [o for s, o in zip(engine.sessions, engine.opened, strict=True) if s.wo == W1]
     workspace = opened["workspace"]
-    assert isinstance(workspace, Workspace) and workspace.local_binding is True
+    assert isinstance(workspace, Workspace)
+    assert (workspace.local_binding, workspace.certificate_service) == (True, certificates)
 
 
 async def test_two_presses_at_once_make_one_run_for_each_work_order(

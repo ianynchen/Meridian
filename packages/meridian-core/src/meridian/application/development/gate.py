@@ -26,7 +26,7 @@ from meridian.application.development.sandbox import (
 )
 from meridian.application.development.sandbox import call, clean_output, exe, shell
 from meridian.application.development.settings import DevelopmentSettings
-from meridian.application.development.workspace import RunFolder, Workspaces, hide_of
+from meridian.application.development.workspace import Permissions, RunFolder, Workspaces, hide_of
 
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
@@ -248,10 +248,10 @@ async def run_gate(
     gate = _Gate(run, folder, workspaces, tools, deadline)
 
     findings: list[NewFinding] = []
-    local_binding = sandbox and await workspaces.uses_gradle(run)
+    permissions = await workspaces.permissions(run) if sandbox else Permissions()
     with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
-            run, Path(tmp), allowed_domains=settings.allowed_domains, local_binding=local_binding
+            run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions
         )
         for command in commands:
             if finding := await gate.check(command, path):
@@ -265,7 +265,10 @@ async def run_gate(
         ports = Path(tmp) / "local-ports"
         ports.mkdir()
         with_ports = workspaces.srt_settings(
-            run, ports, allowed_domains=settings.allowed_domains, local_binding=True
+            run,
+            ports,
+            allowed_domains=settings.allowed_domains,
+            permissions=replace(permissions, local_ports=True),
         )
         planted = await planted_bugs(
             run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,

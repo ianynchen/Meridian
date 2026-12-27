@@ -20,7 +20,7 @@ from meridian.application.development.ports import PLANTED_BUG, DevRunRow, Findi
 from meridian.application.development.redproof import ProofTest
 from meridian.application.development.sandbox import exe, shell
 from meridian.application.development.settings import DEFAULT_DOMAINS, PlantedBugsSettings
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Permissions, Workspaces
 from meridian.application.ports import RepoRow
 
 OWN_GATE = True
@@ -87,7 +87,10 @@ class Step:
         own.mkdir(exist_ok=True)
         (own / "srt-settings.json").unlink(missing_ok=True)
         return self.workspaces.srt_settings(
-            self.run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=ports
+            self.run,
+            own,
+            allowed_domains=DEFAULT_DOMAINS,
+            permissions=Permissions(local_ports=ports),
         )
 
     async def npm_install(self) -> None:
