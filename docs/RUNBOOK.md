@@ -2001,14 +2001,26 @@ allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
 small = "haiku"
 standard = "sonnet"
 complex = "opus"
+
+[development.planted_bugs]       # the gate plants bugs in the changed code
+severity = "important"           # "important", "nit" or "off"
+max_minutes = 10
+max_bugs = 100
+max_findings_per_file = 7
 ```
 
 - `work_dir` and the whole `[development.coder]` table are required. `parallel` and
   `allowed_domains` are optional; the values above are the defaults. `allowed_domains` are the
   only hosts that a command of the agent can reach. The Gradle download moves from
   `services.gradle.org` to `github.com` and `release-assets.githubusercontent.com`.
-- Each profile that a tier names must have the backend `claude`. Another key in `[development]`
-  or `[development.coder]` stops the start.
+- Each profile that a tier names must have the backend `claude`. Another key in `[development]`,
+  `[development.coder]` or `[development.planted_bugs]` stops the start.
+- `[development.planted_bugs]` and each of its keys are optional; the values above are the
+  defaults. `severity`: "important" is the default; "nit" shows the findings, but starts no fix
+  round and does not block; "off" runs no step. `max_minutes` is the time for one gate, and the
+  step also takes at most half of the time that the gate has left. `max_bugs` is the number of
+  Python bugs; StrykerJS has only the time limit. `max_findings_per_file` is the number of
+  findings for one file. Each number is a positive integer.
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
   meridian.toml".
 - A repo needs: an SSH URL (`ssh://…` or `git@host:path`); a confirmed check command; a GitHub

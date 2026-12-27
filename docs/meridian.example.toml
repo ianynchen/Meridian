@@ -32,7 +32,7 @@ profile = "sonnet"                        # optional; a claude profile, or a lan
                                           # with an Anthropic model; with none, no AI descriptions
 
 # The coding runs of the Plans page (the development stage). Optional: with no table, Meridian
-# starts no coding agent. The settings page does not change these two tables.
+# starts no coding agent. The settings page does not change these tables.
 [development]
 work_dir = "~/meridian-work"              # the clones; an absolute path, outside each Git repository
 parallel = 2                              # the runs at the same time; the default is 2
@@ -47,6 +47,13 @@ allowed_domains = [                       # the hosts that a command of the agen
     "github.com",                         # the Gradle download moves to GitHub
     "release-assets.githubusercontent.com",
 ]
+
+[development.planted_bugs]                # the gate plants bugs in the changed code; all optional
+severity = "important"                    # "nit": shown, but no fix round and no block;
+                                          # "off": no step
+max_minutes = 10                          # for one gate, and at most half of the gate's time left
+max_bugs = 100                            # Python only; StrykerJS has only the time limit
+max_findings_per_file = 7                 # the findings of one file
 
 [development.coder]                       # the profile that codes a work order of each tier;
 small = "haiku"                           # each one a claude profile
