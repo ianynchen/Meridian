@@ -174,13 +174,13 @@ async def test_the_open_lines_of_each_file_come_before_every_other_line(plant: A
 
 async def test_a_note_names_a_file_with_an_open_line_once(plant: Any) -> None:
     lines = {1: "x", 2: "y"}
-    text = diff({"a.go": lines, "b.go": lines, "a.ts": lines, "a.py": lines})
+    text = diff({"a.rs": lines, "b.rs": lines, "a.ts": lines, "a.py": lines})
     planted = await plant(
         text, Tool(), Tool(NotDone("runner", "no vitest"), ".ts", "javascript"),
-        known=[row("a.go", "y"), row("a.ts", "y")],
+        known=[row("a.rs", "y"), row("a.ts", "y")],
     )  # fmt: skip
     assert planted.notes[1:] == [
-        "Planted bugs: not done for a.go, b.go (no tool for them)",
+        "Planted bugs: not done for a.rs, b.rs (no tool for them)",
         "Planted bugs: not done for a.ts (no vitest)",
     ]
 
@@ -207,10 +207,11 @@ async def test_off_runs_nothing_and_closes_nothing(plant: Any) -> None:
 
 
 async def test_code_files_with_no_tool_are_named(plant: Any) -> None:
-    files = {f"{n}.go": {1: "x"} for n in "abcd"}
-    planted = await plant(diff({**files, "a.yaml": {1: "x"}}), Tool())
+    files = {f"{n}.rs": {1: "x"} for n in "abcd"}
+    # the adapter of a language leaves `vendor/a.go` out on purpose
+    planted = await plant(diff({**files, "a.yaml": {1: "x"}, "vendor/a.go": {1: "x"}}), Tool())
     assert planted == Planted(
-        [], ["Planted bugs: not done for a.go, b.go, c.go (no tool for them)"], {}, []
+        [], ["Planted bugs: not done for a.rs, b.rs, c.rs (no tool for them)"], {}, []
     )
 
 

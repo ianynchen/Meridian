@@ -9,6 +9,7 @@ import math
 import re
 import shlex
 from collections.abc import Iterable, Mapping, Sequence
+from functools import partial
 from pathlib import PurePath, PurePosixPath
 
 from meridian.application.development.findings import is_config
@@ -18,6 +19,7 @@ from meridian.application.development.plantedbugs import (
     NotDone,
     Target,
     Tried,
+    run_each,
 )
 from meridian.application.development.plantedfindings import Bug, Result, blocks
 
@@ -48,31 +50,8 @@ class StrykerJs:
         return bool(_CODE.search(path)) and not _SET_UP.search(path) and not is_config(path)
 
     async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried:
-        """One run for each package. The order of the targets has no effect: the report comes only
-        at the end."""
-        packages: dict[PurePosixPath, dict[str, set[int]]] = {}
-        for t in targets:
-            files = packages.setdefault(package_of(bench.repo, t.path), {})
-            files.setdefault(t.path, set()).update(t.lines)
-        bugs: list[Bug] = []
-        failed: dict[PurePosixPath, NotDone] = {}
-        for n, (package, files) in enumerate(packages.items()):
-            try:
-                bugs += await _run(bench, n, package, files)
-            except NotDone as why:
-                failed[package] = why
-            except TimeoutError:
-                failed[package] = NotDone("time", "the time limit")
-        if len(failed) == len(packages):
-            raise next(iter(failed.values()))
-        names = (
-            f"{'the root package' if package == PurePosixPath('.') else package} ({why.text})"
-            for package, why in failed.items()
-        )
-        return Tried(
-            tuple(bugs),
-            note=f"StrykerJS gave no result for {' and '.join(names)}." if failed else "",
-            not_tried={path: why.text for p, why in failed.items() for path in packages[p]},
+        return await run_each(
+            "StrykerJS", "package", targets, partial(package_of, bench.repo), partial(_run, bench)
         )
 
 

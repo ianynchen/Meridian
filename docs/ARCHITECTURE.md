@@ -875,8 +875,8 @@ The parts of a run. Each part has one input and one output:
    tests and the known findings of this step. It chooses the lines (added lines of code files, those of
    open findings first), gives them to an `Adapter`, and makes the note, the numbers and, with
    `plantedfindings.py`, the findings `gate:planted-bug`. An adapter only starts its tool and reads its
-   report: `cosmicray.py` (with `pythontests.py`, `pyteststart.py` and `cosmic_ray_pick.py`) and
-   `strykerjs.py` (with `jspackages.py`). `planters.py` has the list of adapters: a new language is one new
+   report: `cosmicray.py` (with `pythontests.py`, `pyteststart.py` and `cosmic_ray_pick.py`),
+   `strykerjs.py` (with `jspackages.py`) and `gremlins.py`. `planters.py` has the list of adapters: a new language is one new
    adapter there. A tool with no result raises `NotDone`: a note and no finding, never a failed gate. The
    clone is lent by `Workspaces.lent`, with the marker file of the red proof. Only a command that asks for
    local ports gets them (StrykerJS), from a settings file of its own. The step also returns the known
