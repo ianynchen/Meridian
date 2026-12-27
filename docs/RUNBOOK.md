@@ -2336,6 +2336,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - A Go bug whose tests take more than 5 times the time of the tests without a bug counts as caught: it is
   a loop that does not end.
 - The step does not read the `.gremlins.yaml` of the repo. Code that needs a build tag from it gets no planted bug.
+  Gremlins plants no bug on code with a comment `//nomutant:`. When the agent adds one, or changes a
+  `.gremlins.yaml`, a weakened-check finding shows it.
 - Go measures no coverage outside a function. In a package with no test of its own, a changed `const`, `var` or
   `type` there gets no planted bug. A function in a `var` does get one.
 - A Go file that the build leaves out on the computer of `meridian serve` gets no planted bugs, and no note:
