@@ -128,6 +128,7 @@ def bench_of(
         ("src/button.stories.tsx", False),
         ("src/config.ts", True),
         ("src/my.config.d/setup.ts", True),  # only the name of the file counts
+        *((f"src/{x}", True) for x in ("app.config.service.ts", "user.setup.component.ts")),
         ("a.py", False),
     ],
 )

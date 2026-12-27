@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 _VERSION = "10.2.0"
 _CODE = re.compile(r"(?<!\.d)\.(?:[jt]sx?|[mc][jt]s)$")
 #: Files that set up tools: no test asserts on one.
-_SET_UP = re.compile(r"\.(?:config|setup|stories)\.[^/]+$")
+_SET_UP = re.compile(r"\.(?:config|setup|stories)\.[^./]+$")
 _LOG = re.compile(r"\b(?:console|logger|log)\.\w+\(")
 #: In brackets, a character is no pattern. `{` and `}` are plain characters without a comma.
 _PATTERN = re.compile(r"[\[\]()*?]")
