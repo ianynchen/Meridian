@@ -11,6 +11,8 @@ from metric_recorder import MetricRecorder
 
 from meridian.application.assistants.prompt_metrics import measure_prompts
 from meridian.application.assistants.prompts import active_prompts
+from meridian.application.development.planted_metrics import planted_ended
+from meridian.application.development.plantedbugs import Stats
 from meridian.application.improvement.cases import control_cases
 from meridian.application.improvement.score import ReviewScore
 from meridian.application.improvement.telemetry import improvement_run, traced
@@ -19,7 +21,7 @@ DOCS = Path(__file__).resolve().parents[4] / "docs"
 BOARD: dict[str, Any] = json.loads(
     (DOCS.parent / "grafana/meridian.json").read_text(encoding="utf-8")
 )
-UNITS = r"(?:_seconds|_bytes|_ratio)?(?:_count|_bucket|_sum)?"
+UNITS = r"(?:_seconds|_bytes|_ratio)?(?:_total|_count|_bucket|_sum)?"
 
 
 def panels() -> Iterator[dict[str, Any]]:
@@ -76,7 +78,7 @@ def test_each_attribute_is_in_the_runbook() -> None:
 
 def test_a_counter_is_read_from_its_start() -> None:
     """`increase` misses what a new counter starts with, so the first error after a start."""
-    counter = r"\w+_(?:count|bucket|sum)\{[^}]*\}"
+    counter = r"\w+_(?:total|count|bucket|sum)\{[^}]*\}"
     window = r"\$__(?:range|interval)"
     from_start = re.compile(
         rf"\(last_over_time\(({counter})\[({window})\]\)"
@@ -148,3 +150,17 @@ async def test_the_score_and_the_prompts_are_read_by_the_names_that_the_code_mak
         used = set(re.findall(r"(\w+)(?:=~|!~|!=|=)\"", query))
         used |= {n for by in re.findall(r"by \(([^)]*)\)", query) for n in by.split(", ")}
         assert used - {"job"} <= made[metric_name], title
+
+
+def test_the_planted_bugs_are_read_by_the_names_that_the_code_makes(
+    measured: MetricRecorder,
+) -> None:
+    planted_ended([Stats("python", True, None, 1, 1, 1, 1.0)])
+    metric = measured.metrics()[0]["meridian.planted_bugs"]
+    [first, *_] = list(metric.data.data_points)
+    labels = {label.replace(".", "_") for label in first.attributes or {}}
+
+    [query] = [q for title, q in queries() if title == "Planted bugs: caught and not caught"]
+    assert set(re.findall(r"(\w+)\{job=", query)) == {"meridian_planted_bugs_total"}
+    used = {n for by in re.findall(r"by \(([^)]*)\)", query) for n in by.split(", ")}
+    assert used == {"meridian_result"} <= labels

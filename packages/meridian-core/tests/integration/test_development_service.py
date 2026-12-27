@@ -18,6 +18,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import pytest
+from metric_recorder import MetricRecorder
 from test_development_store import make_tdd, new_run
 from test_integration_plan_checks import IWO, W1B, Integration, design  # noqa: F401
 from test_low_level_state import C1, service  # noqa: F401
@@ -2603,7 +2604,7 @@ async def writes_code(t: Turn) -> EngineTurn:
 
 async def test_a_planted_bug_goes_into_a_fix_round_and_is_closed_by_the_next_gate(
     make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
-    host: Host, tools: Tools,
+    host: Host, tools: Tools, measured: MetricRecorder,
 ) -> None:  # fmt: skip
     engine.scripts[W1] = writes_code
     await run_wave(make, ready, adapters=(PlantedBugs("not_caught", "caught"),))
@@ -2613,6 +2614,36 @@ async def test_a_planted_bug_goes_into_a_fix_round_and_is_closed_by_the_next_gat
     assert (f.source, f.path, f.quote) == ("gate:planted-bug", "src/it.py", "x = 1")
     assert (f.state, f.closed_sha) == ("fixed", run.head_sha)
     assert "- Planted bugs: 1 of 1 caught. 0 findings." in host.body(W1)
+    events = await meridian_store.dev_events(run.id)
+    planted = [e.detail["planted"] for e in events if e.kind == "gate"]
+    assert [[(s["language"], s["caught"], s["not_caught"]) for s in g] for g in planted] == [
+        [("python", 0, 1)],
+        [("python", 1, 0)],
+    ]
+    # once for each gate
+    assert planted_steps(measured) == {("python", "done"): 2}
+
+
+def planted_steps(measured: MetricRecorder) -> dict[tuple[object, object], int]:
+    metric = measured.metrics()[0].get("meridian.planted_bugs.steps")
+    points: list[Any] = list(metric.data.data_points) if metric else []
+    return {
+        (p.attributes["meridian.language"], p.attributes["meridian.result"]): p.value
+        for p in points
+    }
+
+
+async def test_a_gate_without_the_step_has_no_planted_numbers(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, measured: MetricRecorder,
+) -> None:  # fmt: skip
+    engine.scripts[W1] = writes_code
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    events = await meridian_store.dev_events(run.id)
+    [detail] = [e.detail for e in events if e.kind == "gate"]
+    assert "planted" not in detail
+    assert planted_steps(measured) == {}
 
 
 async def test_a_planted_bug_that_was_not_tried_again_waits_for_the_owner(

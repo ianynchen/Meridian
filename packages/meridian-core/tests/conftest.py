@@ -8,6 +8,7 @@ from opentelemetry import metrics, trace
 from span_recorder import SpanRecorder
 
 from meridian.application.assistants import prompts, review_score, run_metrics
+from meridian.application.development import planted_metrics
 
 
 @pytest.fixture
@@ -25,7 +26,7 @@ def measured(monkeypatch: pytest.MonkeyPatch) -> Iterator[MetricRecorder]:
     none goes to the next test."""
     recorder = MetricRecorder()
     monkeypatch.setattr(metrics, "get_meter", recorder.provider.get_meter)
-    instruments = (run_metrics._duration, review_score._scores)
+    instruments = (run_metrics._duration, review_score._scores, planted_metrics._instruments)
     for instrument in instruments:
         instrument.cache_clear()
     yield recorder

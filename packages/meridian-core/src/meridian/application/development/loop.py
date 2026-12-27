@@ -40,6 +40,7 @@ from meridian.application.development.findings import (
     weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
+from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.ports import (
     CAP,
     DECISION,
@@ -297,7 +298,10 @@ class ReviewLoop:
         )  # fmt: skip
         self._notes = result.notes
         detail = {"round": self._rounds, "findings": len(new), "notes": result.notes}
+        if result.planted:
+            detail["planted"] = [asdict(s) for s in result.planted]
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
+        planted_ended(result.planted)
         return bool(await self._due())
 
     async def _publish(self) -> tuple[PullRequest, NewEvent] | NewFinding:

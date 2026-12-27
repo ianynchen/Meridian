@@ -7,7 +7,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import replace
+from dataclasses import asdict, replace
 from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
@@ -33,6 +33,7 @@ from meridian.application.development.findings import (
     weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
+from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.ports import (
     CAP,
     DECISION,
@@ -256,8 +257,12 @@ class PrFixLoop:
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
             stage="pr", settled=True, closing=self._closing, keep=result.untried,
         )  # fmt: skip
-        detail = {"round": self._round_no, "findings": len(new), "notes": result.notes}
+        detail: dict[str, object] = {"round": self._round_no, "findings": len(new)}
+        detail["notes"] = result.notes
+        if result.planted:
+            detail["planted"] = [asdict(s) for s in result.planted]
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
+        planted_ended(result.planted)
 
     async def _checks(
         self, run: DevRunRow, brief: Brief, fork: str, head: str, report: str,

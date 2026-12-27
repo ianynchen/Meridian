@@ -7,9 +7,11 @@ import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from uuid import uuid4
 
 import pytest
+from metric_recorder import MetricRecorder
 from test_development_service import (  # noqa: F401
     IDS,
     LIMITS,
@@ -32,6 +34,7 @@ from test_development_service import (  # noqa: F401
     good,
     host,
     make,
+    planted_steps,
     ready,
     remotes,
     reviewed_prs,
@@ -976,7 +979,7 @@ async def test_a_command_corrected_after_the_pr_is_stored_with_no_push(world: Wo
 
 @pytest.mark.parametrize("decision", ["accept", "keep"])
 async def test_a_dispute_of_a_planted_bug_after_the_pr_starts_no_round(
-    world: World, decision: str
+    world: World, decision: str, measured: MetricRecorder
 ) -> None:
     async def writes(t: Turn) -> EngineTurn:
         return all_fixed(t, commit(t.cwd, "src/it.py", "write the code"))
@@ -1001,6 +1004,10 @@ async def test_a_dispute_of_a_planted_bug_after_the_pr_starts_no_round(
     assert (after.state, f.state, f.answer) == ("pr_open", state, "R")
     [gate] = await world.events("gate")
     assert gate["findings"] == 0
+    [stats] = cast(list[dict[str, object]], gate["planted"])
+    assert (stats["language"], stats["done"], stats["not_caught"]) == ("python", True, 1)
+    # one gate for each of the two rounds
+    assert planted_steps(measured) == {("python", "done"): 2}
     [ask] = [a for a in world.engine.asks if a.kind == "answer"]
     assert "+++ b/src/it.py" in ask.prompt
     said = decide(
