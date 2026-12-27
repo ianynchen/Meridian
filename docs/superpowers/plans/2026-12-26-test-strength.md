@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+Approved by the owner on 2026-12-26, with subagents.
+
 **Goal:** The gate plants bugs on the changed lines and gives a finding for each one that no test catches, and a low-level TDD can state a rule that a test proves with generated inputs.
 
 **Architecture:** A new step `planted_bugs` runs in the gate after the red proof, on the clone lent by `Workspaces`. It holds the rules, the limits and the findings; one adapter for each tool (Cosmic Ray, StrykerJS) only starts the tool and reads its report. The rule scenarios are a new version of the document model and changes of prompts.
