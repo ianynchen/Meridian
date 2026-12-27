@@ -56,6 +56,7 @@ class Step:
     def __init__(self, tmp_path: Path) -> None:
         self.tmp = tmp_path
         self.workspaces = Workspaces(tmp_path / "work")
+        self.sockets: list[Path] = []
 
     async def start(
         self, files: dict[str, str], base: dict[str, str] | None = None,
@@ -113,6 +114,7 @@ class Step:
         ) -> tuple[int, str]:
             assert local_ports == ("stryker" in command)
             assert (sockets is not None) == ("pitest.mutationtest" in command)
+            self.sockets += [sockets] if sockets else []
             began = time()
             try:
                 return await shell(
@@ -798,7 +800,6 @@ async def test_the_time_limit_stops_the_tests_of_pit(step: Step, command: str) -
         },
         jvm(command, {"core": (JUNIT_5,)}),
     )
-    before = set(Path("/tmp").glob("pit*"))
     planted = await step.go(command, limit=lambda c: 12 if "pitest.mutationtest" in c else 300)
 
     assert planted.notes == ["Planted bugs: not done (the time limit)"]
@@ -807,7 +808,7 @@ async def test_the_time_limit_stops_the_tests_of_pit(step: Step, command: str) -
         ["ps", "-axo", "command"], capture_output=True, text=True, check=True
     ).stdout
     assert str(step.folder.root) not in commands
-    assert set(Path("/tmp").glob("pit*")) <= before
+    assert step.sockets and not any(folder.exists() for folder in step.sockets)
     assert list(step.folder.root.glob("planted-bugs-*")) == []
 
 
