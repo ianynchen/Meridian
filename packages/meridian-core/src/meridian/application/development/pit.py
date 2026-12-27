@@ -1,5 +1,5 @@
 """Planted bugs for a language of the JVM with PIT (MERIDIAN-268), an `Adapter` of `plantedbugs.py`:
-starts the tool and reads its report. `jvmbuild.py` has the classes and the class paths, which PIT
+starts the tool and joins the results of the modules. `pitreport.py` reads a report. `jvmbuild.py` has the classes and the class paths, which PIT
 works on, and a `Source` such as `javasource.py` reads the changed files."""
 
 import logging
@@ -12,7 +12,6 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Protocol
-from xml.etree.ElementTree import Element, ParseError, XMLPullParser
 
 from meridian.application.development.jvmbuild import (
     Build,
@@ -21,6 +20,7 @@ from meridian.application.development.jvmbuild import (
     fetch,
     modules_of,
 )
+from meridian.application.development.pitreport import Row, read_report
 from meridian.application.development.plantedbugs import Bench, NotDone, Target, Tried, run_each
 from meridian.application.development.plantedfindings import Bug, Result
 
@@ -31,13 +31,6 @@ _JUNIT_5 = "org.pitest:pitest-junit5-plugin:1.2.3"
 _TESTNG = "org.pitest:pitest-testng-plugin:1.0.0"
 _JUNIT_4 = "junit:junit:4.13.2"
 _PLATFORM = re.compile(r"/junit-platform-engine-(\d[^/]*)\.jar$")
-_RESULTS: dict[str, Result] = {
-    "KILLED": "caught",
-    "TIMED_OUT": "caught",
-    "MEMORY_ERROR": "caught",
-    "SURVIVED": "not_caught",
-    "NO_COVERAGE": "no_test",
-}
 _NOTHING = "Skipping coverage and analysis as no mutations found"
 _RED = "Mutation testing requires a green suite"
 #: `mvn test` does not run these, and most need something that the sandbox does not have.
@@ -53,18 +46,6 @@ _TEXT = 300
 #: A category of JUnit 4 is the name of a class. PIT cannot read "a.Slow && !a.Db".
 _CATEGORY = re.compile(r"[\w.$]+")
 _NOT_ALL = "not all modules that use this code tried it"
-
-
-@dataclass(frozen=True)
-class Row:
-    """One bug of a report. `key` is the same in the reports of two modules."""
-
-    key: tuple[str, ...]
-    package: str
-    file: str  # only its name
-    line: int
-    text: str
-    result: Result | None
 
 
 @dataclass(frozen=True)
@@ -335,8 +316,7 @@ async def _pit(
         "classPathFile": bench.out / class_path,
         "failWhenNoMutations": "false",
         **({"argLine": " ".join(args)} if args else {}),
-        **_groups("includedGroups", module, module.groups),
-        **_groups("excludedGroups", module, module.excluded_groups),
+        **_groups(module),
     }
     # PIT talks to its tests over a socket in the temporary folder. The path of a socket has a limit
     # of 104 characters on macOS, and the run folder is too long for it.
@@ -372,13 +352,16 @@ async def _pit(
     return read_report(bench.read(report), whole=not stopped), stopped
 
 
-def _groups(option: str, module: Module, names: Sequence[str]) -> dict[str, str]:
-    """JUnit 5 reads an expression of tags itself. PIT compares the categories of JUnit 4, and one
-    that it does not know would leave out all tests."""
-    junit_4 = not _platform(module) and not _testng(module)
-    if not names or (junit_4 and not all(_CATEGORY.fullmatch(x) for x in names)):
-        return {}
-    return {option: ",".join(names)}
+def _groups(module: Module) -> dict[str, str]:
+    """JUnit 5 reads an expression of tags itself. For JUnit 4, PIT sees only the categories of a
+    class: with the included ones it would leave out a test with its category on a method, and with
+    an expression all tests."""
+    groups = {"includedGroups": module.groups, "excludedGroups": module.excluded_groups}
+    if not _platform(module) and not _testng(module):
+        del groups["includedGroups"]
+        if not all(_CATEGORY.fullmatch(x) for x in module.excluded_groups):
+            return {}
+    return {option: ",".join(names) for option, names in groups.items() if names}
 
 
 def _testng(module: Module) -> bool:
@@ -403,35 +386,3 @@ def _for_tests(jars: Path, module: Module) -> list[str]:
         # PIT does not start with no test library; this one also runs the tests of JUnit 3
         patterns += ["junit-4*.jar", "hamcrest-core-*.jar"]
     return sorted(str(file) for p in patterns for file in jars.glob(p))
-
-
-def read_report(text: str, *, whole: bool) -> list[Row]:
-    """The bugs of a report. PIT writes it in parts: when it is not whole, those before its end."""
-    rows = []
-    parser: XMLPullParser[Element] = XMLPullParser(["end"])
-    try:
-        parser.feed(text)
-        if whole:
-            parser.close()
-        for event in parser.read_events():
-            bug = event[-1]
-            if not isinstance(bug, Element) or bug.tag != "mutation":
-                continue
-            text_of = {child.tag: child.text or "" for child in bug}
-            name, line = text_of["mutatedClass"], text_of["lineNumber"]
-            rows.append(
-                Row(
-                    key=(
-                        name, line, *(text_of[x] for x in ("mutatedMethod", "methodDescription")),
-                        text_of["mutator"], *(x.text or "" for x in bug.iter("index")),
-                    ),
-                    package=name.rpartition(".")[0],
-                    file=text_of["sourceFile"],
-                    line=int(line),
-                    text=text_of["description"],
-                    result=_RESULTS.get(bug.attrib["status"]),
-                )
-            )  # fmt: skip
-    except (ParseError, ValueError, KeyError):
-        raise NotDone("report", "the report of PIT cannot be read") from None
-    return rows

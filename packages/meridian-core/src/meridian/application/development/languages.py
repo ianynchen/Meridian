@@ -96,7 +96,7 @@ _JAVA = Language(
     r"|Suppress(?:Warnings|FBWarnings|Lint)?|\w*(?:DoNotMutate|CoverageIgnore))\b"
     # PIT leaves this code out. A tool that makes code gives its name as an argument, and TypeORM
     # has `@Generated()`
-    r"|@(?!com\.google\.protobuf\.)(?:[\w.]+\.)?Generated\b(?!\s*\()"
+    r"|@(?!com\.google\.protobuf\.)(?:[\w.]+\.)?(?!Grpc)\w*Generated\b(?!\s*\()"
     r"|\bNOPMD\b|\bNOSONAR\b|CHECKSTYLE:OFF"
     r"|<(?:skipTests|maven\.test\.skip|testFailureIgnore)>\s*true"
     r"|\b(?:ignore|isIgnore)Failures(?:\s*=\s*|\.set\(\s*)true",

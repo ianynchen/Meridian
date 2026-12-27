@@ -879,7 +879,7 @@ The parts of a run. Each part has one input and one output:
    report: `cosmicray.py` (with `pythontests.py`, `pyteststart.py` and `cosmic_ray_pick.py`),
    `strykerjs.py` (with `jspackages.py`), `gremlins.py`, `cargomutants.py` (with `cargobuild.py`, which
    asks the compiler if the code of a bug is in the build, and `cargofeatures.py`, which takes the features from the proof
-   commands) and `pit.py` (with `jvmbuild.py`, which gets the classes, the class path and the test settings of each module from Maven or
+   commands) and `pit.py` (with `pitreport.py`, which reads its report, `jvmbuild.py`, which gets the classes, the class path and the test settings of each module from Maven or
    Gradle, and `javasource.py`, which reads the package and the types of a Java file). `planters.py` has the list of adapters: a new language is one new
    adapter there. A tool with no result raises `NotDone`: a note and no finding, never a failed gate. The
    clone is lent by `Workspaces.lent`, with the marker file of the red proof. Only a command that asks for

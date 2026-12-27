@@ -8,7 +8,7 @@ _PACKAGE = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.MULTILINE)
 _TYPE = re.compile(r"\b(?:class|interface|enum|record)\s+(\w+)")
 #: An annotation or a comment of the file, so with no space before it.
 _GENERATED = re.compile(
-    r"^@(?:\w+\.)*Generated\b|^(?://|/?\*|\s\*).*\b(?:DO NOT EDIT|@generated)\b"
+    r"^@(?:\w+\.)*\w*Generated\b|^(?://|/?\*|\s\*).*\b(?:DO NOT EDIT|@generated)\b"
     r"|^(?://|/?\*|\s\*)\s*Generated (?:by|from)\b",
     re.MULTILINE,
 )
