@@ -83,13 +83,15 @@ class Step:
             (self.folder.repo / name).symlink_to(target)
         commit(self.folder.repo, files)
 
-    def settings(self, *, ports: bool, sockets: Path | None = None) -> Path:
+    def settings(
+        self, *, ports: bool, sockets: Path | None = None, certificates: bool = False
+    ) -> Path:
         own = self.tmp / f"own-{ports}"
         own.mkdir(exist_ok=True)
         (own / "srt-settings.json").unlink(missing_ok=True)
         return self.workspaces.srt_settings(
             self.run, own, allowed_domains=DEFAULT_DOMAINS,
-            permissions=Permissions(local_ports=ports), sockets=sockets,
+            permissions=Permissions(local_ports=ports, certificates=certificates), sockets=sockets,
         )  # fmt: skip
 
     async def npm_install(self) -> None:
@@ -106,7 +108,7 @@ class Step:
         limit: Callable[[str], float] = lambda command: 300, seconds: float = 600,
     ) -> Planted:  # fmt: skip
         """`limit`: the seconds that a command of the step gets; `seconds`: those of the step."""
-        gradle = (await self.workspaces.permissions(self.run)).local_ports
+        repo = await self.workspaces.permissions(self.run)
         time = asyncio.get_running_loop().time
 
         async def call(
@@ -119,7 +121,10 @@ class Step:
             try:
                 return await shell(
                     command, srt=exe("srt"),
-                    settings=self.settings(ports=gradle or local_ports, sockets=sockets),
+                    settings=self.settings(
+                        ports=repo.local_ports or local_ports, sockets=sockets,
+                        certificates=repo.certificates,
+                    ),
                     folder=self.folder, hide=(),
                     deadline=min(until, began + limit(command)), lines=40,
                 )  # fmt: skip
@@ -1120,3 +1125,148 @@ async def test_the_time_limit_stops_the_tests_of_cargo_mutants(
     pid = Path(step.folder.env["CARGO_HOME"], "seen.txt").read_text()
     alive = subprocess.run(["ps", "-p", pid], check=False, capture_output=True)  # noqa: ASYNC221
     assert alive.returncode == 1
+
+
+def csproj(*packages: str, uses: str = "", more: str = "") -> str:
+    """`packages`: as `NUnit 5.0.0`."""
+    items = "".join(
+        '<PackageReference Include="{}" Version="{}" />'.format(*p.split()) for p in packages
+    )
+    if uses:
+        items += f'<ProjectReference Include="{uses}" />'
+    return (
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+        f"{more}</PropertyGroup><ItemGroup>{items}</ItemGroup></Project>\n"
+    )
+
+
+TEST_SDK = "Microsoft.NET.Test.Sdk 18.13.0"
+XUNIT = (TEST_SDK, "xunit 2.9.3", "xunit.runner.visualstudio 4.0.2")
+NUNIT = (TEST_SDK, "NUnit 5.0.0", "NUnit3TestAdapter 6.4.0")
+MSTEST = (TEST_SDK, "MSTest.TestFramework 4.5.3", "MSTest.TestAdapter 4.5.3")
+XUNIT_TEST = "using Xunit;\npublic class T {{\n    [Fact] public void Checks() {{ {} }}\n}}\n"
+PRICE_CS = """public static class Price {
+    public static int Off(int total) {
+        if (total > 100) {
+            return total - 10;
+        }
+        return total;
+    }
+    public static int Fee(int n) => n + 5;
+    public static int Tax(int n) => n * 2;
+    public static int Unrun(int n) => n + 1;
+#if WINDOWS
+    public static int Old(int n) => n + 3;
+#endif
+}
+"""
+
+
+def bin_files(repo: Path) -> list[str]:
+    return [str(p) for p in repo.rglob("*stryker*") if p.name != "stryker-config.json"]
+
+
+async def test_the_csharp_projects_of_a_solution(step: Step) -> None:
+    """Three test projects, each with a usual test library, use one project; no test project uses
+    the other one. The settings of the repo would leave each file out."""
+    names = ("xunit", "NUnit", "MSTest")
+    solution = "".join(
+        f'<Project Path="{p}" />'
+        for p in ("src/Shop/Shop.csproj", "src/Alone/Alone.csproj",
+                  *(f"test/{n}.Tests/{n}.Tests.csproj" for n in names))
+    )  # fmt: skip
+    uses = "../../src/Shop/Shop.csproj"
+    await step.start(
+        base={
+            ".gitignore": "bin/\nobj/\n",
+            "stryker-config.json": '{"stryker-config": {"mutate": ["!**/*"]}}',
+            "Shop.slnx": f"<Solution>{solution}</Solution>\n",
+            "src/Shop/Shop.csproj": csproj(),
+            "src/Alone/Alone.csproj": csproj(),
+            **{
+                f"test/{n}.Tests/{n}.Tests.csproj": csproj(*packages, uses=uses)
+                for n, packages in zip(names, (XUNIT, NUNIT, MSTEST), strict=True)
+            },
+        },
+        files={
+            "src/Shop/Price.cs": PRICE_CS,
+            "src/Alone/A.cs": "public static class A {\n    public static int N(int n) => n + 1;\n}\n",
+            "test/xunit.Tests/T.cs": XUNIT_TEST.format("Assert.Equal(191, Price.Off(201));"),
+            "test/NUnit.Tests/T.cs": "using NUnit.Framework;\npublic class T {\n"
+            "    [Test] public void Fee() { Assert.That(Price.Fee(1), Is.EqualTo(6)); }\n}\n",
+            "test/MSTest.Tests/T.cs": "using Microsoft.VisualStudio.TestTools.UnitTesting;\n"
+            "[TestClass] public class T {\n"
+            "    [TestMethod] public void Tax() { Assert.AreEqual(20, Price.Tax(10)); }\n}\n",
+        },
+    )
+    planted = await step.go("dotnet test")
+
+    path = "src/Shop/Price.cs"
+    found = {(f.path, f.line): f.scenario for f in planted.findings}
+    assert set(found) == {(path, 3), (path, None)}
+    assert found[path, 3].startswith(
+        "`total > 100` was changed to `total >= 100`, and no test failed."
+    )
+    assert found[path, None].startswith("No test runs some changed lines of this file.\nLines: 10.")
+    # two on the condition, and one each on the lines 4, 8 and 9
+    [note] = planted.notes
+    assert note == (
+        "Planted bugs: 5 of 7 caught. 2 findings. Stryker.NET gave no result for"
+        " src/Alone/Alone.csproj (no test project refers to the project)."
+    )
+    assert bin_files(step.folder.repo) == []
+
+
+async def test_csharp_with_xunit_v3_and_no_solution(step: Step) -> None:
+    await step.start(
+        base={
+            ".gitignore": "bin/\nobj/\n",
+            "Shop/Shop.csproj": csproj(),
+            "Shop.Tests/Shop.Tests.csproj": csproj(
+                "xunit.v3 4.0.4", uses="../Shop/Shop.csproj", more="<OutputType>Exe</OutputType>"
+            ),
+        },
+        files={
+            "Shop/Price.cs": PRICE_CS,
+            "Shop.Tests/T.cs": XUNIT_TEST.format("Assert.Equal(191, Price.Off(201));"),
+        },
+    )
+    planted = await step.go("dotnet run --project Shop.Tests")
+    assert {(f.path, f.line) for f in planted.findings} == {
+        ("Shop/Price.cs", 3), ("Shop/Price.cs", None),
+    }  # fmt: skip
+    assert planted.notes == ["Planted bugs: 3 of 7 caught. 2 findings."]
+    assert bin_files(step.folder.repo) == []
+
+
+async def test_the_time_limit_stops_the_tests_of_stryker_net(step: Step) -> None:
+    """No process stays behind, and the next tests run the code without a bug."""
+    slow = (
+        "if (Price.Tax(10) != 20) { System.IO.File.WriteAllText(System.Environment."
+        'GetEnvironmentVariable("DOTNET_CLI_HOME") + "/seen.txt", $"{System.Environment.ProcessId}");'
+        " System.Threading.Thread.Sleep(600000); }"
+    )
+    await step.start(
+        base={
+            ".gitignore": "bin/\nobj/\n",
+            "Shop/Shop.csproj": csproj(),
+            "Shop.Tests/Shop.Tests.csproj": csproj(*XUNIT, uses="../Shop/Shop.csproj"),
+        },
+        files={
+            "Shop/Price.cs": "public static class Price {\n"
+            "    public static int Tax(int n) => n * 2;\n}\n",
+            # the tool gives a bug 1.5 times the time of the tests, and some seconds more
+            "Shop.Tests/T.cs": XUNIT_TEST.format(f"{slow} System.Threading.Thread.Sleep(12000);"),
+        },
+    )
+    known = step.open("Shop/Price.cs", "public static int Tax(int n) => n * 2;")
+    planted = await step.go("dotnet test", [known], limit=lambda c: 54 if "stryker" in c else 300)
+    assert planted.notes == ["Planted bugs: not done (the time limit)"]
+    assert planted.untried == {known.id: "the time limit"}
+    pid = Path(step.folder.env["DOTNET_CLI_HOME"], "seen.txt").read_text()
+    alive = subprocess.run(["ps", "-p", pid], check=False, capture_output=True)  # noqa: ASYNC221
+    assert alive.returncode == 1
+    assert bin_files(step.folder.repo) == []
+    [build] = step.folder.repo.glob("Shop/bin/Debug/*/Shop.dll")
+    [used] = step.folder.repo.glob("Shop.Tests/bin/Debug/*/Shop.dll")
+    assert used.read_bytes() == build.read_bytes()

@@ -2071,7 +2071,8 @@ max_findings_per_file = 7
   files are on `storage.googleapis.com`, where each person can put files, so it is not in the list. The gate fetches
   the tools from PyPI, npm, the Go proxy, crates.io and Maven Central, so a list of your own in `allowed_domains`
   needs `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `proxy.golang.org`, `sum.golang.org`,
-  `index.crates.io`, `static.crates.io` and `repo.maven.apache.org`. For Rust, the first gate of a run builds the
+  `index.crates.io`, `static.crates.io` and `repo.maven.apache.org`. A C# repo needs the .NET SDK 10 or newer for this step, and
+  `api.nuget.org`. For Rust, the first gate of a run builds the
   tool: this takes about 1 minute of the time of the step, and more on a busy computer. The next gates use it again.
 
 ### The check command before the coding (MERIDIAN-184)
@@ -2261,7 +2262,7 @@ code. The agent gives the `command` of each test in its report. The design is in
     helps a run that starts later or that you start again. It does not help a PR that is open in a repo
     with CI, because no gate runs there.
   - A service on this machine (`localhost`, for example a database): not allowed, also not with an entry
-    in `allowed_domains`. Only a Gradle repo, a C# repo and the command of StrykerJS get local ports (see "What the agent cannot do").
+    in `allowed_domains`. Only a Gradle repo, a C# repo and the commands of StrykerJS and Stryker.NET get local ports (see "What the agent cannot do").
   - Else overrule the finding at the merge.
 - One command for several tests (low). Example: the command runs a whole file. One red test counts for
   all of its tests. Read the tests in the PR review.
@@ -2286,12 +2287,12 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - **The step.** It runs in each gate, after the red proof and before the scans, in the clone and under
   `srt`. Cosmic Ray plants the bugs in Python, StrykerJS in JavaScript and TypeScript, Gremlins in Go,
   cargo-mutants in Rust, PIT in Java. `uvx`, `npx`, `go install`, `cargo install`, and Maven or Gradle fetch them; your
-  repo does not change. At the end the clone is at its head again. A repo with CI gets no new step after the PR.
+  repo does not change. In C# it is Stryker.NET, and `dotnet tool exec` fetches it. At the end the clone is at its head again. A repo with CI gets no new step after the PR.
 - **Files with no planted bug,** and no note: test files, Python files in a folder `migrations`,
   `*.config.*`, `*.setup.*`, `*.stories.*` and `*.d.ts` of JavaScript, in Go the folder `vendor` and
   each file with the line `// Code generated ... DO NOT EDIT.`, in Rust the folder `vendor`, each file with
   `@generated` in its first five lines, `build.rs`, and the examples and benchmarks, and in Java `package-info.java`
-  and `module-info.java`. No test checks such a file.
+  and `module-info.java`, and in C# `*.g.cs`, `*.Designer.cs` and the folders `Migrations` and `obj`. No test checks such a file.
 - **What you see.** The note "Planted bugs: 71 of 74 caught. 3 findings." next to the red proof. It counts
   bugs, and a finding is for a line. A finding `gate:planted-bug` gives the line and the change. Example:
   `amount <= paid` was changed to `amount < paid`, and no test failed. The agent adds a test or disputes
@@ -2303,7 +2304,7 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   a test that the dispute names catches it, or when the line is not worth a test (the text of a log, or a kind of code that this
   repo does not test). Accepted: closed. Rejected: it waits for you at the merge.
 - **The settings** are in `[development.planted_bugs]` (see "Set-up"). `severity = "off"` turns the step off.
-- **Local ports.** While StrykerJS runs, the tests that the agent wrote can reach the programs that listen on
+- **Local ports.** While StrykerJS or Stryker.NET runs, the tests that the agent wrote can reach the programs that listen on
   the same computer, for example a local database or `meridian serve`. `severity = "off"` stops it.
 - **A folder for sockets.** PIT talks to its own process over a Unix socket. So the command of PIT gets one new, empty
   folder `/tmp/pit...` for sockets, and Meridian removes it after the command. The tests cannot reach a socket in
@@ -2333,12 +2334,19 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | cargo-mutants stopped on an error | Cargo cannot read a `Cargo.toml`, the package is not a member of the workspace above it, or the tool broke | Run `cargo metadata` in the folder of the file. If it works and the note comes back, make a ticket |
 | Maven (or Gradle) cannot download the tool | PIT is on Maven Central, and the build could not fetch it | Look at `allowed_domains` |
 | PIT did not start, it needs Java 17 | `java` is missing or older than 17 | Install Java 17 or newer |
+| no C# project for the file | No `*.csproj` is in the folder of the file or above it, for example a file that two projects link from a shared folder | Nothing. Read in the PR if the tests check the file |
+| no test project refers to the project | No test project of the solution uses the changed C# project | Read in the PR if the code needs a test. If a test project uses it, add it to the nearest solution above the project |
+| Stryker.NET saw no test that runs code of the project | The tests of the test projects run no code of the changed project, or the tool cannot see it | As above |
+| Stryker.NET cannot start the tests | Some test projects use Microsoft.Testing.Platform (for example xunit v3) and others do not: the tool starts only one kind in a run. Or a test project has no runner | Use one kind of runner in the solution |
+| the C# code does not build | The solution, also a project that did not change, does not build in the sandbox, for example with a private NuGet feed | Run `dotnet build` in the clone, with no access of your own |
+| Stryker.NET did not start, it needs the .NET SDK 10 | `dotnet` is missing or older than 10, a `global.json` asks for an older SDK, or the tool cannot be fetched | Install the .NET SDK 10 or newer. Look at `global.json` and `allowed_domains` |
+| Stryker.NET stopped on an error | The tool broke, or it cannot read a project | Nothing: the next gate tries again. If it comes back, make a ticket |
 | PIT stopped on an error | The tool broke. On Linux, see "Known limits" | Nothing: the next gate tries again. If it comes back, make a ticket |
 | in the module <name>: ... | A module that uses the changed code gave no result, for example its tests are red. Its tests could catch a bug, so the changed module has no result too | As for the reason after the name, in that module |
 | the tests judged no planted bug | Each planted bug ended at its time limit, or did not compile. Nothing shows that the tests check the code | Look at the tests in the PR |
 | the build leaves the changed files out | Gremlins does not look in a folder such as `_examples` | Nothing |
 | Cosmic Ray gave no result; the tool stopped on an error; git did not list the test files; a file of the tool cannot be written | The tool or its set-up broke. The log of `meridian serve` can have a line "planted bugs (<language>)" with the exit code or the type of the error | Nothing: the next gate tries again. If it comes back, make a ticket |
-| the tool gave no report; the report cannot be read; the report of StrykerJS (or of Gremlins, of cargo-mutants, or of PIT) cannot be read; the list of the modules cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
+| the tool gave no report; the report cannot be read; the report of StrykerJS (or of Stryker.NET, of Gremlins, of cargo-mutants, or of PIT) cannot be read; the list of the modules cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
 
   A note with a result can have more sentences: "The time limit or the limit of bugs stopped it." (the bugs
   that were tried count; raise `max_minutes` or `max_bugs`), "2 more not shown." (more findings than
@@ -2350,6 +2358,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   stopped the tests of another module, and these tests could catch the bugs. Raise `max_minutes`. "PIT planted no bug in <file>: the
   file says that it is generated.": it has `@Generated` (or `@JacocoGenerated`) on a class, or a comment with `Generated by`, `DO NOT EDIT` or `@generated`. If a person wrote
   the file, change the comment. The findings of these files and lines stay open.
+  For C#: "Stryker.NET gave no result for <project> (<reason>)." and "Stryker.NET planted no bug in <file>: the file says that it is
+  generated.": it has a comment `<auto-generated>` before its first code. If a person wrote the file, remove the comment.
   For Rust there are two more. "Some code of <files> is not in the build of the tests on this system, so its bugs
   do not count.": a `#[cfg(...)]` leaves this code out, for example code for Windows, or a feature that is off.
   No test runs it here, so read it in the PR. "Cargo could not show that some code of <files> is in the build of
@@ -2408,6 +2418,21 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - On Linux, `srt` does not use the setting for a folder of sockets, so PIT probably does not start there: "PIT stopped on an
   error" then comes in each gate, and a new gate does not help. This is not tested.
 - When a folder has a `pom.xml` and a Gradle build file, the step uses Gradle only when a proof command names it.
+- In a C# repo, each changed project has a run of its own, with all test projects of the nearest solution above it that use it. With no
+  solution, Meridian looks at all projects of the clone. Each run builds the full solution, runs the tests two times, and then tries one bug
+  at a time. Stryker.NET gives its results only at the end, so "the time limit" can have no result. Raise `max_minutes`.
+- When a C# test is red, its project gets no result: "the tests fail before a bug is planted". An example is a test in the same solution that
+  needs a database.
+- Code that `#if` leaves out of the Debug build gets no planted bug, and no note. With more than one target framework, the step tries only one.
+- The step does not read the `stryker-config.*` of the repo. Stryker.NET plants no bug on code with `[ExcludeFromCodeCoverage]` or after a
+  comment `// Stryker disable`. When the agent adds one, a weakened-check finding shows it.
+- The step leaves out text literals and the calls of a logger and of `Console.Write` in C#.
+- When a C# file is in two projects, only the tests that use the project above the file run. A finding on code that only a test of the
+  other project checks is false: the agent disputes it (low).
+- `[Ignore]` is also an attribute of some C# libraries, for example of a database or a CSV library. A new one on a property is then a false
+  weakened-check finding (low).
+- When `meridian serve` stops hard during this step, the folders `bin/` of the tests keep a DLL with planted bugs. The next `dotnet build` or
+  `dotnet test` replaces it; `dotnet test --no-build` does not (low).
 - Android modules, and a `testOutputDirectory` of your own in a `pom.xml`, are not tested with this step.
 - A Go test that builds and starts the program (`go build` in a test) tests the code without the bug, and Go
   measures no coverage in that program. A finding on code that only such a test checks is false: the agent
@@ -2849,7 +2874,7 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   `~/.pgpass`, `~/.cargo/credentials.toml`, `~/.m2/settings.xml`, `~/.m2/settings-security.xml`,
   `~/.gradle/gradle.properties`, `~/.nuget/NuGet`, `~/.microsoft/usersecrets`, the bare clones, or the folder of another run.
 - Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo, in a C# repo and for the
-  command of StrykerJS (see below). A C# repo also gets the certificate service of macOS (see below).
+  commands of StrykerJS and Stryker.NET (see below). A C# repo also gets the certificate service of macOS (see below).
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
   Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0`, `CLAUDE_ENV_FILE`,
   `GOFLAGS=-modcacherw`, the settings of .NET (`DOTNET_*`, `UseSharedCompilation=false`), `SSL_CERT_FILE` (that of `meridian serve`, else `/etc/ssl/cert.pem` when it

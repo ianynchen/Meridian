@@ -63,6 +63,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The gate plants bugs in C# files too, with Stryker.NET (MERIDIAN-275), for xunit (2 and v3), NUnit, MSTest and
+  Microsoft.Testing.Platform. Each changed project has its own run, with the tests of all projects that refer to it. The machine of
+  `meridian serve` needs the .NET SDK 10 or newer for this step. A `stryker-config` of the repo has no effect on it. New weakened-check
+  findings: a silenced C# test (`Skip = "..."`, `[Ignore]`, `Assert.Ignore`), `#pragma warning disable`, `[SuppressMessage]`,
+  `[ExcludeFromCodeCoverage]`, a comment `// Stryker disable` (also in JavaScript), and a change to `.editorconfig` or
+  `stryker-config.*`. Core 0.32.0.
 - A run can build and test a C# repo (MERIDIAN-274): `dotnet build` and `dotnet test` with xunit, NUnit and MSTest.
   With xunit v3 or Microsoft.Testing.Platform, use `dotnet run --project <test project>`. A repo with a `*.csproj` in its base commit gets two
   permissions in the sandbox: local ports, and the certificate service of macOS, through which a program can send data

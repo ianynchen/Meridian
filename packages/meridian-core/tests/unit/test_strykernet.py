@@ -367,7 +367,7 @@ NO_ANALYSIS = "Failed to analyze project builds. Stryker cannot continue.\n"
                 None,
             ),
             "tool",
-            "the solution does not build",
+            "the C# code does not build",
         ),
         (
             (155, "The command could not be loaded, possibly because:\n", None),

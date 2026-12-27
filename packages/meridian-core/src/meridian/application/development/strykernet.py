@@ -44,7 +44,7 @@ _STOPS: tuple[tuple[str, Reason, str], ...] = (
     ("Initial test run could not be completed", "baseline", _RED),
     ("No test result reported", "no_tests", "no test file for the changed code"),
     ("Test discovery failed", "runner", "Stryker.NET cannot start the tests"),
-    ("Initial build failed", "tool", "the solution does not build"),
+    ("Initial build failed", "tool", "the C# code does not build"),
 )
 
 
