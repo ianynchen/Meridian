@@ -62,6 +62,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The gate plants bugs in Java files too, with PIT (MERIDIAN-268), for Maven and Gradle and for JUnit 3, 4, 5 and 6
+  and TestNG. The build files do not change. The machine of `meridian serve` needs Java 17 or newer for a Java repo. The PIT
+  settings of the repo have no effect on this step. A new `DoNotMutate` or `CoverageIgnore` is a weakened-check finding.
+  Maven 3.9 can now download in the sandbox: it takes one file at a time. Core 0.29.0.
 - The gate plants bugs in Go files too, with Gremlins (MERIDIAN-266). Each Go module of the repo has its own run.
   The machine of `meridian serve` needs Go 1.27 or newer for a Go repo. A `.gremlins.yaml` has no effect on this
   step. Core 0.27.0.
