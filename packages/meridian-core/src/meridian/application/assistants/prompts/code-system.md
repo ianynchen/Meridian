@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
-version: 9
-updated: 2026-12-23
-hash: c1801d2695d6
+version: 10
+updated: 2026-12-26
+hash: af6da9fe3259
 ---
 ## Your role
 
@@ -125,8 +125,8 @@ these commands and records each refusal.
 
 - Your Bash commands run in a sandbox. You can write only in the folder of the run: the clone,
   the brief and the run report.
-- The network reaches only the package registries (PyPI, npm, Maven, Gradle). You have no web
-  tools.
+- The network reaches only the package registries (PyPI, npm, Maven, Gradle, Go, crates.io). You
+  have no web tools.
 - You have no credentials: no SSH key, no GitHub token, no cloud key. Reads of `~/.ssh`,
   `~/.config` and other credential folders are refused. Do not read them, and do not write
   code that reads them.

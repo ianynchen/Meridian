@@ -697,7 +697,8 @@ async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
     assert (workspace.base_branch, workspace.allowed_domains) == ("main", DEFAULT_DOMAINS)
     assert workspace.local_binding is False  # not a Gradle repo
     assert workspace.env["UV_CACHE_DIR"] == str(root / "cache" / "uv")
-    home = (".ssh", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass")
+    home = (".ssh", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
+            ".cargo/credentials.toml")  # fmt: skip
     assert {Path.home() / n for n in home} <= set(workspace.deny_read)
     assert tmp_path / "work" / "repos" in workspace.deny_read
     assert len(workspace.deny_read) == len(set(workspace.deny_read))

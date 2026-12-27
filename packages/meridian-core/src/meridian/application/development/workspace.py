@@ -42,11 +42,15 @@ _ALLOWED_KEYS = re.compile(
     r"|commit\.gpgsign"
 )
 _CHANGED = "The git settings of the clone changed."
+#: The root certificates as a file. In the macOS sandbox Go and uv cannot ask the system to check a
+#: certificate (OSStatus -26276, live check); with this file they check it themselves.
+_CERTS = Path("/etc/ssl/cert.pem")
 _JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
 #: The credential files and folders under the owner's home that a session never reads.
 HOME_DENY = (
     ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
     ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
+    ".cargo/credentials.toml", ".cargo/credentials",  # not all of it: rustup has its programs there
 )  # fmt: skip
 #: The empty file in the run folder while the clone is lent to a command (the old code, or new
 #: files). The agent can write there: the name is one that nobody picks.
@@ -84,6 +88,7 @@ class Workspaces:
     def folder(self, run_id: UUID) -> RunFolder:
         root = self._work_dir / "runs" / str(run_id)
         cache = root / "cache"
+        certs = os.environ.get("SSL_CERT_FILE") or (str(_CERTS) if _CERTS.is_file() else None)
         return RunFolder(
             root=root,
             repo=root / "repo",
@@ -93,13 +98,20 @@ class Workspaces:
             env={
                 "UV_CACHE_DIR": str(cache / "uv"),
                 "UV_TOOL_DIR": str(cache / "uv-tools"),  # `uvx` installs its tools here
-                "MAVEN_OPTS": f"-Dmaven.repo.local={cache / 'm2'}",
+                # the Kotlin daemon of Maven writes in the home folder and needs a local port
+                "MAVEN_OPTS": f"-Dmaven.repo.local={cache / 'm2'} -Dkotlin.compiler.daemon=false",
                 "npm_config_cache": str(cache / "npm"),
                 "GRADLE_USER_HOME": str(cache / "gradle"),
+                "GOPATH": str(cache / "go"),
+                "GOCACHE": str(cache / "go-build"),
+                "GOFLAGS": "-modcacherw",  # else its module folders are read-only for `remove`
+                "GOLANGCI_LINT_CACHE": str(cache / "golangci-lint"),  # not XDG on macOS
+                "CARGO_HOME": str(cache / "cargo"),
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
                 "CLAUDE_ENV_FILE": str(_JAVA_PROXY),  # Gradle and Maven get the sandbox proxy
+                **({"SSL_CERT_FILE": certs} if certs else {}),
             },
         )
 
