@@ -484,6 +484,27 @@ async def test_the_reason_for_a_go_module_with_no_result(
     assert planted.notes == [f"Planted bugs: not done ({reason})"]
 
 
+async def test_one_go_bug_at_a_time(step: Step) -> None:
+    """The tests of two bugs would share a file with a fixed name in the temporary folder, and
+    fail: a false "caught"."""
+    names = ("Add", "Sum", "More")
+    functions = (f"func {n}(a, b int) int {{\n\treturn a + b\n}}\n" for n in names)
+    await step.start(
+        {
+            "go.mod": GO_MOD.format("app"),
+            "a.go": "package app\n\n" + "\n".join(functions),
+            "a_test.go": 'package app\n\nimport (\n\t"os"\n\t"path/filepath"\n\t"strconv"\n'
+            '\t"testing"\n\t"time"\n)\n\nfunc TestStore(t *testing.T) {\n'
+            f"\t{'; '.join(f'{n}(1, 2)' for n in names)}\n"
+            '\tp, id := filepath.Join(os.TempDir(), "app-test.txt"), strconv.Itoa(os.Getpid())\n'
+            "\tos.WriteFile(p, []byte(id), 0o600)\n\ttime.Sleep(300 * time.Millisecond)\n"
+            "\tif b, _ := os.ReadFile(p); string(b) != id {\n\t\tt.Fatal()\n\t}\n}\n",
+        }
+    )
+    planted = await step.go("go test ./...")
+    assert planted.notes[0].startswith("Planted bugs: 0 of 3 caught.")
+
+
 @pytest.mark.parametrize(
     ("slow", "seconds"),
     [("Next(1) == 2", 30), ("Next(1) != 2", 50)],

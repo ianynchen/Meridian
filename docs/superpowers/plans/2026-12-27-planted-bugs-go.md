@@ -74,7 +74,8 @@ the live test `test_planted_bugs_live.py` (a Go case: module in a subfolder, a t
 - [ ] Results: `KILLED`, `TIMED OUT` and `RUN TIMED OUT` caught, `LIVED` not caught, `NOT COVERED` no test, all others left out.
 - [ ] `change` from `original` and `mutated`, short, as in `strykerjs.py`.
 - [ ] The report counts when it is there and can be read, also with an exit code that is not 0.
-- [ ] Reasons: "failed to gather coverage" is `NotDone("baseline", "the tests fail before a bug is planted")`.
+- [ ] Reasons (`baseline`): red tests give "the tests fail before a bug is planted"; another "failed to gather coverage"
+  gives "Go cannot download, build or test the module".
 - [ ] Generated files are left out before the run.
 - [ ] The dashboard and the metrics need no change (the language is an attribute): check it.
 - [ ] Commit.

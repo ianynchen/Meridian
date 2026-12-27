@@ -85,12 +85,13 @@ async def _run(bench: Bench, n: int, module: PurePosixPath, files: Collection[st
     # The tests of a bug are in a process group of their own, so the end of the command does not
     # stop them: the tool does, on a signal. TMPDIR: the first run of the tests has no such stop, and
     # leaves files. `/dev/null`: the `.gremlins.yaml` of the repo could turn the run off. `-i` and
-    # `--coverpkg`: also the tests of the other packages of the module.
+    # `--coverpkg`: also the tests of the other packages of the module. The tool halves `--workers`:
+    # one bug at a time, because the tests of two share the files with a fixed name in TMPDIR.
     left = bench.deadline - asyncio.get_running_loop().time() - _STOP
     code, output = await bench.shell(
         f"export TMPDIR={out} && cd {shlex.quote(str(bench.repo / module))} || exit;"
         f" {out}/gremlins unleash --config /dev/null --diff {shlex.quote(bench.base)}"
-        f" --coverpkg ./... -i --workers 4 --output {out}/{report}{exclude} & tool=$!;"
+        f" --coverpkg ./... -i --workers 2 --output {out}/{report}{exclude} & tool=$!;"
         f" (sleep {max(left, 0):.0f}; kill $tool) >/dev/null 2>&1 & wait $tool",
         bench.deadline,
     )
@@ -117,8 +118,7 @@ def read_report(text: str, module: PurePath) -> list[Bug]:
     bugs = []
     try:
         data = json.loads(text)
-        if nothing := _NOTHING.get(data["verdict"].get("exit_code")):
-            raise NotDone("tool", nothing)
+        nothing = _NOTHING.get(data["verdict"].get("exit_code"))
         for file in data["files"] or ():  # null with no bug
             path = str(module / file["file_name"])
             for bug in file["mutations"]:
@@ -129,6 +129,8 @@ def read_report(text: str, module: PurePath) -> list[Bug]:
                 # they are there only when the bug ran
                 old, new = _short(bug.get("original", "")), _short(bug.get("mutated", ""))
                 bugs.append(Bug(path, int(bug["line"]), f"`{old}` was changed to `{new}`", result))
+        if nothing and all(b.result == "caught" for b in bugs):  # only by the time limit
+            raise NotDone("tool", nothing)
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         raise NotDone("report", "the report of Gremlins cannot be read") from None
     return bugs

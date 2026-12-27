@@ -2344,7 +2344,10 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   for example `a_linux.go` on macOS, or a file with a build tag of its own.
 - A Go bug runs in the clone. A test that fails and leaves a file in the module can make the next bug fail too,
   which then counts as caught (low). `t.TempDir()` and `t.Cleanup` prevent it.
-- Gremlins tries two bugs at a time. More did not make it much faster, because each one runs `go test ./...`.
+- Gremlins tries one bug at a time: the tests of two could use the same file in the temporary folder.
+- A Go test that builds and starts the program (`go build` in a test) tests the code without the bug, and Go
+  measures no coverage in that program. A finding on code that only such a test checks is false: the agent
+  disputes it with the name of that test.
 - The step was tested on macOS only.
 
 ### The limits

@@ -133,7 +133,7 @@ async def test_the_tool_runs_in_the_module_on_the_change(tmp_path: Path) -> None
     assert re.sub(r"sleep \d+", "sleep N", command) == (
         f"export TMPDIR={bench.out} && cd {bench.repo / 'svc'} || exit;"
         f" {bench.out}/gremlins unleash --config /dev/null"
-        " --diff abc123 --coverpkg ./... -i --workers 4"
+        " --diff abc123 --coverpkg ./... -i --workers 2"
         f" --output {bench.out}/report-0.json & tool=$!;"
         " (sleep N; kill $tool) >/dev/null 2>&1 & wait $tool"
     )
@@ -209,6 +209,13 @@ def test_the_text_of_a_change_is_short() -> None:
     assert bug.change == f"`x := f(a, b+c)` was changed to `{'y' * 300}`"
 
 
+def test_a_line_that_no_test_runs_next_to_bugs_with_no_verdict() -> None:
+    text = report("b.go", mutation("TIMED OUT"), mutation("NOT COVERED", 7), exit_code=19)
+    assert [(b.line, b.result) for b in read_report(text, Path())] == [
+        (4, "caught"), (7, "no_test"),
+    ]  # fmt: skip
+
+
 def test_a_run_with_no_place_for_a_bug() -> None:
     assert read_report('{"files": null, "verdict": {"pass": true, "tested": 0}}', Path()) == []
 
@@ -255,9 +262,13 @@ NO_GO = "Go cannot download, build or test the module"
         ((1, f"{NO_COVERAGE}download modules: exit status 1", ""), "baseline", NO_GO),
         ((1, "ERROR: x", ""), "tool", "Gremlins stopped on an error"),
         ((130, "", ""), "time", "the time limit"),
-        ((1, "", report(exit_code=19)), "tool", "the tests judged no planted bug"),
         (
-            (1, "", report(exit_code=20)),
+            (1, "", report("b.go", mutation("TIMED OUT"), exit_code=19)),
+            "tool",
+            "the tests judged no planted bug",
+        ),
+        (
+            (1, "", report("b.go", mutation("SKIPPED"), exit_code=20)),
             "tool",
             "the build leaves the changed files out",
         ),
