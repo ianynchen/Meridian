@@ -65,6 +65,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and StrykerJS for JavaScript and TypeScript. Meridian fetches them at each gate; your repo does not
   change. The machine of `meridian serve` needs `uv` for a Python repo and Node with `npx` for a
   JavaScript or TypeScript repo. If a tool is missing, the note says "not done" and the gate goes on.
+  The gate now needs `srt` for each repo while the planted bugs are not off, also for one with no check command.
   New settings in `[development.planted_bugs]`: `severity`, `max_minutes`, `max_bugs` and
   `max_findings_per_file`; `severity = "off"` turns the step off. New metrics and a new panel: import the
   dashboard file again. See `docs/RUNBOOK.md`, "The planted bugs".

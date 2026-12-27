@@ -2025,7 +2025,8 @@ max_findings_per_file = 7
   `[development.coder]` or `[development.planted_bugs]` stops the start.
 - `[development.planted_bugs]` and each of its keys are optional; the values above are the
   defaults. `severity`: "important" is the default: a finding starts a fix round and blocks the merge; "nit" shows the findings, but starts no fix
-  round and does not block; "off" runs no step. `max_minutes` is the time for one gate, and the
+  round and does not block; "off" runs no step. The setting holds for new findings: an older open finding
+  keeps its severity, and you overrule it at the merge. `max_minutes` is the time for one gate, and the
   step also takes at most half of the time that the gate has left. `max_bugs` is the number of
   Python bugs; StrykerJS has only the time limit. `max_findings_per_file` is the number of
   findings for one file in the whole run. Each number is a positive integer.
@@ -2248,7 +2249,7 @@ code. The agent gives the `command` of each test in its report. The design is in
     helps a run that starts later or that you start again. It does not help a PR that is open in a repo
     with CI, because no gate runs there.
   - A service on this machine (`localhost`, for example a database): not allowed, also not with an entry
-    in `allowed_domains`. Only a Gradle repo gets local ports (see "What the agent cannot do").
+    in `allowed_domains`. Only a Gradle repo and the command of StrykerJS get local ports (see "What the agent cannot do").
   - Else overrule the finding at the merge.
 - One command for several tests (low). Example: the command runs a whole file. One red test counts for
   all of its tests. Read the tests in the PR review.
@@ -2285,6 +2286,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   a test that the dispute names catches it, or when the line is not worth a test (the text of a log, or a kind of code that this
   repo does not test). Accepted: closed. Rejected: it waits for you at the merge.
 - **The settings** are in `[development.planted_bugs]` (see "Set-up"). `severity = "off"` turns the step off.
+- **Local ports.** While StrykerJS runs, the tests that the agent wrote can reach the programs that listen on
+  the same computer, for example a local database or `meridian serve`. `severity = "off"` stops it.
 - **The step never fails the gate.** When it has no result, there is no finding, and a note says why:
 
 | "Planted bugs: not done (...)" | What it means | What you do |
@@ -2723,7 +2726,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
   `~/.pgpass`, `~/.cargo/credentials.toml`, the bare clones, or the folder of another run.
-- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo (see below).
+- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo and for the command
+  of StrykerJS (see below).
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
   Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0`, `CLAUDE_ENV_FILE`,
   `GOFLAGS=-modcacherw`, `SSL_CERT_FILE` (that of `meridian serve`, else `/etc/ssl/cert.pem` when it
@@ -2738,8 +2742,10 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 - Local ports: Gradle opens a local socket for its file locks. So when the clone has `gradlew`,
   `build.gradle(.kts)` or `settings.gradle(.kts)` at its root, the sandbox lets a command listen
   on a local port. On macOS this also lets the agent connect to every local port of the machine
-  (live check, 2026-12-10), for example `meridian serve` or a browser's debug port. Every other
-  repo gets no local port: a test that starts its own local server fails there.
+  (live check, 2026-12-10), for example `meridian serve` or a browser's debug port. In every
+  other repo only one command gets local ports: that of StrykerJS in the gate, because its processes talk to
+  each other over one (see "The planted bugs"). Each other command gets none: a test that starts its own
+  local server fails there.
 
 ### Known limits
 

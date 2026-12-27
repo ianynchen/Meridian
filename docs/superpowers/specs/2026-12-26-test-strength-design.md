@@ -258,3 +258,5 @@ Where this list and the text above disagree, this list is right. The numbers are
   review has the same rule as the code review.
 - **R24.** The test of a rule has a fixed seed, no time limit for one input, a new state for each input, and takes a few
   seconds: a test with random inputs makes the gate and CI unstable.
+- **R25.** Cosmic Ray plants no bug in the Python files of a folder named `migrations` (Django, Alembic): no test
+  asserts on them, so they give only disputes. Not tested then: a data migration that is written by hand.
