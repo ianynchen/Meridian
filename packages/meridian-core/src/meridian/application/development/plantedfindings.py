@@ -77,13 +77,18 @@ def planted_findings(
 
 def _ranges(lines: Iterable[int]) -> str:
     """ "12, 14-20" """
-    out: list[list[int]] = []
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in blocks(lines))
+
+
+def blocks(lines: Iterable[int]) -> list[tuple[int, int]]:
+    """The first and the last line of each group of lines with no line between them."""
+    out: list[tuple[int, int]] = []
     for n in sorted(lines):
         if out and out[-1][1] == n - 1:
-            out[-1][1] = n
+            out[-1] = (out[-1][0], n)
         else:
-            out.append([n, n])
-    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
+            out.append((n, n))
+    return out
 
 
 @dataclass(frozen=True)

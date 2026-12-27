@@ -3,6 +3,7 @@
 It calls no model. It skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`; never in CI."""
 
 import asyncio
+import json
 import os
 import subprocess
 from collections.abc import Callable, Sequence
@@ -75,28 +76,44 @@ class Step:
         self.folder = self.workspaces.folder(run.id)
         commit(self.folder.repo, files)
 
+    def settings(self, *, ports: bool) -> Path:
+        own = self.tmp / f"own-{ports}"
+        own.mkdir(exist_ok=True)
+        (own / "srt-settings.json").unlink(missing_ok=True)
+        return self.workspaces.srt_settings(
+            self.run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=ports
+        )
+
+    async def npm_install(self) -> None:
+        """What the coding agent did; git ignores the result."""
+        code, output = await shell(
+            "npm install --no-audit --no-fund", srt=exe("srt"),
+            settings=self.settings(ports=False), folder=self.folder, hide=(),
+            deadline=asyncio.get_running_loop().time() + 300, lines=40,
+        )  # fmt: skip
+        assert code == 0, output
+
     async def go(
         self, command: str, known: Sequence[FindingRow] = (),
         limit: Callable[[str], float] = lambda command: 300,
     ) -> Planted:  # fmt: skip
         """`limit`: the seconds that a command of the step gets."""
-        own = self.tmp / "own"
-        own.mkdir()
-        settings = self.workspaces.srt_settings(
-            self.run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=False
-        )
+        plain, with_ports = self.settings(ports=False), self.settings(ports=True)
         time = asyncio.get_running_loop().time
 
         async def call(command: str, until: float, local_ports: bool) -> tuple[int, str]:
-            assert not local_ports
+            assert local_ports == ("stryker" in command)
             began = time()
             try:
                 return await shell(
-                    command, srt=exe("srt"), settings=settings, folder=self.folder, hide=(),
+                    command, srt=exe("srt"), settings=with_ports if local_ports else plain,
+                    folder=self.folder, hide=(),
                     deadline=min(until, began + limit(command)), lines=40,
                 )  # fmt: skip
             finally:
-                kind = next((w for w in ("init ", "exec ", "dump.") if w in command), "other")
+                kind = next(
+                    (w for w in ("init ", "exec ", "dump.", "stryker") if w in command), "other"
+                )
                 print(f"{kind}: {time() - began:.1f} s")
 
         assert self.run.base_sha
@@ -204,3 +221,93 @@ async def test_the_time_limit_stops_a_bug_that_never_ends(step: Step) -> None:
         ["ps", "-axo", "command"], capture_output=True, text=True, check=True
     ).stdout
     assert str(step.folder.root) not in commands
+
+
+def package(name: str, **more: object) -> str:
+    return json.dumps({"name": name, "version": "1.0.0", "private": True, **more})
+
+
+REFUND = """export function allowed(amount: number, paid: number): boolean {
+  if (amount <= paid) {
+    return true;
+  }
+  return false;
+}
+
+export function unused(n: number): number {
+  return n + 1;
+}
+"""
+
+
+async def test_the_javascript_packages_of_a_workspace(step: Step) -> None:
+    """npm puts the packages of a workspace in its root, and a config extends one above it."""
+    await step.start(
+        {
+            ".gitignore": "node_modules\n",
+            "package.json": package("root", workspaces=["packages/*"]),
+            "tsconfig.base.json": '{"compilerOptions": {"strict": true}}',
+            "vitest.shared.ts": 'import { defineConfig } from "vitest/config";\n'
+            'export default defineConfig({ resolve: { alias: { "@one": "/one" } } });\n',
+            "packages/web/package.json": package(
+                "web", type="module", devDependencies={"vitest": "4.1.12"}
+            ),
+            "packages/web/tsconfig.json": '{"extends": "../../tsconfig.base.json"}',
+            "packages/web/vitest.config.ts": 'export { default } from "../../vitest.shared";\n',
+            "packages/web/src/app/[id]/refund.ts": REFUND,
+            "packages/web/src/refund.test.ts": 'import { expect, test } from "vitest";\n'
+            'import { allowed } from "./app/[id]/refund";\n\n'
+            'test("allowed", () => {\n  expect(allowed(1, 2)).toBe(true);\n'
+            "  expect(allowed(3, 2)).toBe(false);\n});\n",
+            "packages/old/package.json": package("old", devDependencies={"jest": "30.5.2"}),
+            "packages/old/src/less.js": "exports.less = (a, b) => a < b;\n",
+            "packages/old/src/less.test.js": 'const { less } = require("./less");\n\n'
+            'test("less", () => {\n  expect(less(1, 2)).toBe(true);\n'
+            "  expect(less(3, 2)).toBe(false);\n});\n",
+        }
+    )
+    await step.npm_install()
+    planted = await step.go("npm test")
+
+    found = {(f.path, f.line): f.scenario for f in planted.findings}
+    web, old = "packages/web/src/app/[id]/refund.ts", "packages/old/src/less.js"
+    assert set(found) == {(web, 2), (web, None), (old, 1)}
+    asks = "and no test failed. Add or correct"
+    assert found[web, 2].startswith(f"`amount <= paid` was changed to `amount < paid`, {asks}")
+    assert found[web, None].startswith("No test runs some changed lines of this file.\nLines: 8-9.")
+    assert found[old, 1].startswith(f"`a < b` was changed to `a <= b`, {asks}")
+    [stats] = planted.stats
+    assert (stats.done, stats.not_caught, stats.no_test) == (True, 2, 2)
+    assert stats.caught > 5
+    [note] = planted.notes
+    assert note == (
+        f"Planted bugs: {stats.caught} of {stats.caught + 4} caught. 3 findings."
+        " StrykerJS gave no result for the root package (no vitest or jest)."
+    )
+
+
+async def test_the_time_limit_stops_the_test_processes_of_stryker(step: Step) -> None:
+    """Also a process that a test started."""
+    pids = 'import { spawn } from "node:child_process";\nimport { writeFileSync } from "node:fs";\n'
+    await step.start(
+        {
+            ".gitignore": "node_modules\n",
+            "package.json": package("web", type="module", devDependencies={"vitest": "4.1.12"}),
+            "a.ts": "export const next = (n: number) => n + 1;\n",
+            "a.test.ts": f'import {{ test }} from "vitest";\n{pids}import {{ next }} from "./a";\n\n'
+            'test("next", () => {\n  const child = spawn("sleep", ["600"]);\n'
+            '  writeFileSync("../pids.txt", `${process.pid} ${process.ppid} ${child.pid}`);\n'
+            "  while (next(1)) {}\n});\n",
+        }
+    )
+    await step.npm_install()
+    planted = await step.go("npm test", limit=lambda c: 25)
+
+    assert planted.notes == ["Planted bugs: not done (the time limit)"]
+    seen = (step.folder.root / "pids.txt").read_text().split()
+    assert len(seen) == 3
+    alive = subprocess.run(  # noqa: ASYNC221
+        ["ps", "-o", "pid,command", "-p", ",".join(seen)],
+        check=False, capture_output=True, text=True,
+    ).stdout.splitlines()[1:]  # fmt: skip
+    assert alive == []

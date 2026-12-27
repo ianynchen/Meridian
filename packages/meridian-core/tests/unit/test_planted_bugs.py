@@ -385,6 +385,15 @@ async def test_a_tool_that_stops_early_blames_no_limit(plant: Any) -> None:
     assert planted.untried == {known.id: "The tool stopped early"}
 
 
+async def test_a_tool_can_leave_out_some_of_its_files(plant: Any) -> None:
+    """Their findings stay, also those of a whole file; those of the other files close."""
+    known = [row(p, q, line=1) for p in ("a.py", "b.py") for q in ("x", None)]
+    tried = Tried((bug("a.py", 1),), note="No b.", not_tried={"b.py": "b is red"})
+    planted = await plant(diff({"a.py": {1: "x"}, "b.py": {1: "x"}}), Tool(tried), known=known)
+    assert planted.untried == {known[2].id: "b is red", known[3].id: "b is red"}
+    assert note(planted) == "Planted bugs: 1 of 1 caught. 0 findings. No b."
+
+
 async def test_a_line_that_is_gone_counts_as_tried(plant: Any) -> None:
     known = [row("a.py", "gone"), row("b.py", "x"), row("a.py", "y", "dispute_accepted")]
     planted = await plant(

@@ -57,7 +57,7 @@ LIVE = KNOWN | _ANSWERED
 _NOT_TRIED = re.compile(r"\nNot tried again: [^\n]*\Z")
 
 
-def _is_config(path: str) -> bool:
+def is_config(path: str) -> bool:
     return any(fnmatch(path.rsplit("/", 1)[-1], p) for p in CONFIG_FILES)
 
 
@@ -132,7 +132,7 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
             add(path, f"the test file {path} is deleted")
             continue
         for sign, n, text in ls:
-            if _is_config(path):
+            if is_config(path):
                 side: _Side = "head" if sign == "+" else "base"
                 sec = _section(text_at.get((side, path), ""), n) if base == "pyproject.toml" else ""
                 if base == "pyproject.toml" and not any(
@@ -323,7 +323,7 @@ async def weakened_findings(
     diff = await workspaces.diff0(run, since, head)
     text_at: dict[tuple[_Side, str], str] = {}
     for path in _DIFF_FILE.findall(diff):
-        if _is_config(path):
+        if is_config(path):
             text_at[("base", path)] = await workspaces.text_at(run, since, path) or ""
             text_at[("head", path)] = await workspaces.text_at(run, head, path) or ""
     return weakened_checks(diff, text_at)

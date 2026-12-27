@@ -9,7 +9,7 @@ import os
 import stat
 import tempfile
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Literal, Protocol
 from uuid import UUID
@@ -66,12 +66,14 @@ class Target:
 class Tried:
     """`complete` is False when the time or `max_bugs` cut the tool; `note` is one sentence for
     the owner, for example about test files that were left out. `stopped`: the tool ended by itself
-    before its last bug, for example "Cosmic Ray stopped early"."""
+    before its last bug, for example "Cosmic Ray stopped early". `not_tried`: the reason for each
+    file that has no result, when others have one."""
 
     bugs: tuple[Bug, ...]
     complete: bool = True
     note: str = ""
     stopped: str = ""
+    not_tried: Mapping[str, str] = field(default_factory=dict)
 
 
 class NotDone(Exception):
@@ -325,6 +327,7 @@ async def planted_bugs(
             said.append(f"{clean(result.stopped, hide, prose=True)}.")
         if stop := result.stopped or ("" if result.complete else _LIMITS):
             cut |= {t.path: stop for t in mine}
+        cut |= result.not_tried
         if result.note:
             said.append(clean(result.note, hide, prose=True))
 
