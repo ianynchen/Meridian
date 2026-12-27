@@ -29,7 +29,8 @@ Two known methods find this:
 
 - A mutation score or a target percentage.
 - A mutation tool of our own.
-- The other languages now. The owner wants them in Meridian: one ticket each after this one, in the order Go (266), Rust
+- The other languages in this PR. The owner wants them enabled (2026-12-26), so they come directly after it, with one
+  ticket and one PR each, in the order Go (266), Rust
   (267), Java (268), Kotlin (269), Scala (270). The tools: `docs/research/coding-and-review.md`, "Tools that plant bugs, by
   language".
 - A check of code that the work order did not change.
@@ -114,8 +115,7 @@ list: path, line, the change, and `caught`, `not caught` or `no test runs it`.
   command (decision 5). Effect: during this command, the tests that the agent wrote can reach the programs that listen on the
   same computer, for example a local database.
 - **`uvx` cannot check certificates** in the sandbox with uv 0.14: "invalid peer certificate". The
-  run's environment gets `SSL_CERT_FILE=/etc/ssl/cert.pem` when that file exists and the variable is not set.
-  This also repairs a coding run that must download a Python package.
+  run's environment gets `SSL_CERT_FILE` with MERIDIAN-271, which also enables Go and Rust repos in a run.
 
 ### The finding
 

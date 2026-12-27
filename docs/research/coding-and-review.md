@@ -854,11 +854,11 @@ is one adapter and one ticket, in this order.
 |---|---|---|---|---|---|
 | Python | Cosmic Ray 8.9.0 | a filter on its session | SQLite, `dump` | one bug at a time in the clone | MERIDIAN-240 |
 | JavaScript, TypeScript | StrykerJS 10.2.0 | `--mutate file:from-to` | JSON | opens a local port | MERIDIAN-240 |
-| Go | Gremlins (0.x) | `--diff <ref>` | JSON, `--output` | the tests must pass first; the Go registry is not in `allowed_domains` | MERIDIAN-266 |
-| Rust | cargo-mutants | `--in-diff FILE` | `mutants.out/outcomes.json` | the Rust registry is not in `allowed_domains` | MERIDIAN-267 |
+| Go | Gremlins (0.x) | `--diff <ref>` | JSON, `--output` | the tests must pass first; works in the sandbox (tested 2026-12-26) | MERIDIAN-266 |
+| Rust | cargo-mutants | `--in-diff FILE` | `mutants.out/outcomes.json` | works in the sandbox (tested 2026-12-26) | MERIDIAN-267 |
 | Java | PIT | no: by class; filter the report by line | XML with lines | Maven: from the command line; Gradle: a plugin in the build | MERIDIAN-268 |
 | Kotlin | PIT | as Java | as Java | bugs in code that the compiler makes; the filter is in the paid Arcmutate | MERIDIAN-269 |
-| Scala | Stryker4s | no: by file; filter the report by line | JSON | an sbt plugin | MERIDIAN-270 |
+| Scala | Stryker4s | no: by file; filter the report by line | JSON | an sbt plugin; `sbt` itself crashes in the sandbox now | MERIDIAN-270 |
 
 Tools of languages that no repo uses now. From general knowledge, not checked, no ticket: C# Stryker.NET, C and C++
 Mull, PHP Infection, Ruby mutant, Swift Muter.

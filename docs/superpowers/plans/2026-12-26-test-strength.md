@@ -20,6 +20,7 @@
 - Only the command of StrykerJS gets `allowLocalBinding`.
 - Each command of a tool runs in `srt` through `sandbox.shell`. A report file is data that the agent could change: open it with no link followed, at most 50 MB, and clean each text (`report.clean`) before it goes into a finding.
 - No file name and no code in a metric or a log.
+- The next adapters (Go 266, Rust 267, Java 268, Kotlin 269, Scala 270) come directly after this plan, one PR each. So nothing outside an adapter names a tool or a language, but the place that makes the list of adapters.
 - One responsibility for each file: rules in `plantedbugs.py`, one file for each adapter, telemetry in its own file.
 - Tests with the real tools are `live` tests: local only, never in CI. Only `_test` databases. Run no command that deletes files outside a test's own `tmp_path`.
 - Each prompt that changes gets a new `version`, `updated` and `hash`, by the way that the repo has for it.
@@ -154,13 +155,13 @@ class Stats:
 
 **Files:**
 - Create: `cosmicray.py`; `cosmic_ray_pick.py` (runs in the tool's own Python, never imported by Meridian: `cosmicray.py` copies its text into `bench.out`)
-- Modify: `workspace.py` (`RunFolder.env`), `gate.py` or the place that makes the adapters
-- Test: `unit/test_cosmicray.py`, `live/test_planted_bugs_live.py`, `integration/test_development_workspace.py`
+- Modify: `gate.py` or the place that makes the adapters
+- Test: `unit/test_cosmicray.py`, `live/test_planted_bugs_live.py`
 
 **Interfaces:** Consumes `Adapter`, `Bench`, `Target`, `Tried`, `Bug`, `NotDone`. Produces `class CosmicRay` (an `Adapter`, `language = "python"`, takes `*.py`).
 
 **Rules that the tests pin:**
-1. `SSL_CERT_FILE=/etc/ssl/cert.pem` is in the environment of a run when that file exists and `SSL_CERT_FILE` is not set in Meridian's own environment.
+1. `uvx` needs `SSL_CERT_FILE` in the environment of a run: it is there with MERIDIAN-271 (merge main first). Change nothing for it here.
 2. **Test files:** `changed_tests` and `proof_paths` that are `.py` (required), and each other test file of the head that imports a changed module (optional). The import is read with `ast` (`import a.b`, `from a.b import c` gives `a.b` and `a.b.c`); it matches a changed file when the dotted path of the file, or of its package for `__init__.py`, ends with that name. A relative import and a file that `ast` cannot read do not match. None at all: `NotDone("no_tests", "no test file for the changed code")`.
 3. **pytest starts** with the text of the first proof command up to and with the word `pytest`. So `cd packages/x && uv run pytest tests/test_a.py` gives `cd packages/x && uv run pytest`. Else `uv run pytest` with a `uv.lock` at the root, else `.venv/bin/python -m pytest`, else `python -m pytest`. Test files are given as absolute paths, quoted, so that each start folder works. Options: `-q -x -p no:cacheprovider`, environment `PYTHONDONTWRITEBYTECODE=1`.
 4. **Baseline** with `-rfE` and no `-x`: exit 0 goes on. Red only in optional files: they are left out, the note names how many, and the baseline runs once more. Else `NotDone("baseline", "the tests fail before a bug is planted")`.
