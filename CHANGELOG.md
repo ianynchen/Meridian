@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- The gate sees a silenced or deleted test, and a change to the rules of the checks, in Go, Rust, Java
+  and Kotlin repos too (MERIDIAN-273). Before, a new `t.Skip()`, `#[ignore]` or `@Disabled` gave no
+  finding. Core 0.26.1.
 - A Java test or build can make a temporary file in a run on macOS, and a Kotlin repo builds (MERIDIAN-271).
   Before, the sandbox refused Java's temporary folder.
 - A run can build and test a Go or a Rust repo that has dependencies (MERIDIAN-271). Before, the sandbox refused the

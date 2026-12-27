@@ -7,11 +7,17 @@ import re
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
-from fnmatch import fnmatch
 from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
+from meridian.application.development.languages import (
+    check_sections,
+    is_config,
+    is_test,
+    silence,
+    tests_in,
+)
 from meridian.application.development.ports import (
     DECISION,
     JUDGED_BY_CHANGE,
@@ -27,25 +33,8 @@ from meridian.application.development.ports import (
 from meridian.application.development.report import FixOutcome
 from meridian.application.development.workspace import Workspaces
 
-CONFIG_FILES: tuple[str, ...] = (
-    "pyproject.toml", "ruff.toml", "setup.cfg", "tox.ini", ".coveragerc", "biome.json",
-    "tsconfig.json", ".eslintrc*",
-)  # fmt: skip
-_SECTIONS = ("tool.ruff", "tool.pytest.ini_options", "tool.coverage", "tool.mypy")
 #: Each change to these files is a finding: they set the rules of the checks or of the gate's scans.
 _GUARDED_DOCS = ("CLAUDE.md", "AGENTS.md", ".gitleaks.toml", ".gitleaksignore", ".semgrepignore")
-_SILENCES = re.compile(
-    r"@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|#\s*noqa|#\s*type:\s*ignore"
-    r"|eslint-disable|@ts-(ignore|nocheck)|\b(it|test|describe)\.skip\b|@unittest\.skip"
-    r"|nosemgrep|gitleaks:allow"
-)
-_PY_TEST = re.compile(r"^\s*(?:async\s+)?def (test_\w+)")
-_JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
-_TEST_FILE = re.compile(
-    r"(^|/)(test_[^/]*\.py|[^/]*_test\.py|[^/]*\.(test|spec)\.[mc]?[jt]sx?"
-    r"|[^/]*Test\.(java|kt)|[^/]*_test\.go|[^/]*_spec\.rb)$"
-)
-_TEST_DIRS = frozenset({"tests", "__tests__", "test", "spec", "__snapshots__"})
 _DIFF_FILE = re.compile(r"^diff --git a/.* b/(.+)$", re.MULTILINE)
 _HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _Side = Literal["base", "head"]
@@ -56,21 +45,6 @@ _ANSWERED: frozenset[FindingState] = frozenset({"dispute_accepted", "dispute_rej
 LIVE = KNOWN | _ANSWERED
 #: The end of the text of a finding that its check did not test again.
 _NOT_TRIED = re.compile(r"\nNot tried again: [^\n]*\Z")
-
-
-def is_config(path: str) -> bool:
-    return any(fnmatch(path.rsplit("/", 1)[-1], p) for p in CONFIG_FILES)
-
-
-def is_test(path: str) -> bool:
-    folders = path.split("/")[:-1]
-    return bool(_TEST_FILE.search(path)) or any(f in _TEST_DIRS for f in folders)
-
-
-def _test_name(text: str) -> str | None:
-    if m := _PY_TEST.match(text):
-        return m[1]
-    return m[2] if (m := _JS_TEST.match(text)) else None
 
 
 def parse_diff(diff: str) -> list[tuple[str, bool, list[tuple[str, int, str]]]]:
@@ -105,10 +79,14 @@ def _section(text: str, line: int) -> str:
     return name
 
 
+def _lines(changes: Iterable[tuple[str, int, str]], sign: str) -> list[tuple[int, str]]:
+    return [(n, text) for s, n, text in changes if s == sign]
+
+
 def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list[NewFinding]:
     files = parse_diff(diff)
     added_tests = {
-        nm for _, _, ls in files for s, _, t in ls if s == "+" and (nm := _test_name(t)) is not None
+        name for path, _, ls in files for name in tests_in(path, _lines(ls, "+"))[0].values()
     }
     found: list[NewFinding] = []
 
@@ -132,13 +110,16 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
         if deleted and is_test(path):
             add(path, f"the test file {path} is deleted")
             continue
+        gone, unmarked = tests_in(path, _lines(ls, "-"))
+        if len(unmarked) > len(tests_in(path, _lines(ls, "+"))[1]):
+            n, text = unmarked[0]
+            add(path, f"a test in {path} no longer runs: its mark is removed", n, text.strip())
         for sign, n, text in ls:
             if is_config(path):
                 side: _Side = "head" if sign == "+" else "base"
-                sec = _section(text_at.get((side, path), ""), n) if base == "pyproject.toml" else ""
-                if base == "pyproject.toml" and not any(
-                    sec == p or sec.startswith(p + ".") for p in _SECTIONS
-                ):
+                rules = check_sections(path)
+                sec = _section(text_at.get((side, path), ""), n) if rules else ""
+                if rules and not any(sec == p or sec.startswith(p + ".") for p in rules):
                     continue
                 where = f" in [{sec}]" if sec else ""
                 add(
@@ -147,14 +128,9 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
                     n,
                     text.strip(),
                 )
-            elif sign == "+" and (m := _SILENCES.search(text)):
-                add(path, f'a new "{m[0].strip()}" silences a check at {path}:{n}', n, text.strip())
-            elif (
-                sign == "-"
-                and is_test(path)
-                and (name := _test_name(text))
-                and name not in added_tests
-            ):
+            elif sign == "+" and (silenced := silence(text)):
+                add(path, f'a new "{silenced}" silences a check at {path}:{n}', n, text.strip())
+            elif sign == "-" and (name := gone.get(n)) and name not in added_tests:
                 add(path, f"the test {name} is deleted from {path}", n, text.strip())
     return found
 

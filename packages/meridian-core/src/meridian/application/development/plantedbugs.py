@@ -14,7 +14,8 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, Protocol
 from uuid import UUID
 
-from meridian.application.development.findings import is_test, parse_diff
+from meridian.application.development.findings import parse_diff
+from meridian.application.development.languages import is_test
 from meridian.application.development.plantedfindings import (
     UNSETTLED,
     Bug,
