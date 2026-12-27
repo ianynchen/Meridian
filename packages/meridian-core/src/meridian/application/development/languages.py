@@ -1,7 +1,7 @@
 """What the gate knows about each language (MERIDIAN-273): its test files, how a test starts in a
 line, what silences a test or a check, and the files with the rules of its checks. A new language is
-one `Language` in `LANGUAGES`; only the tools
-that plant bugs know one in other files."""
+one `Language` in `LANGUAGES`, and `_FUNCTION` when its functions have a new form. The tools that
+plant bugs have their own files."""
 
 import re
 from collections.abc import Iterable, Mapping
@@ -109,6 +109,7 @@ _KOTLIN = Language(
         _KOTEST,
     ),
     mark=_JVM_MARK,
+    # with those of Java: the silences of all languages count in each file
     silences=r"ktlint-disable|\bktlint_\w+\s*=\s*disabled|\.config\([^)]*\benabled\s*=\s*false"
     r"|\bx(?:test|it|should|context|describe)\(",
     config=("detekt*.y*ml", "detekt*.xml"),
