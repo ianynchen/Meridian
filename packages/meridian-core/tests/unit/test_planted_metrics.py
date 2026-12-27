@@ -46,6 +46,19 @@ def test_each_language_counts_its_bugs_its_result_and_its_time(measured: MetricR
     assert (bounds[0], bounds[-1], len(bounds)) == (0.1, 86400, 18)
 
 
+def test_a_step_that_failing_checks_stop_counts_and_has_no_duration(
+    measured: MetricRecorder,
+) -> None:
+    planted_ended([DONE, Stats("typescript", False, "checks", 0, 0, 0, 0.0)])
+    steps = points(measured, "meridian.planted_bugs.steps", "{step}")
+    assert [(a["meridian.language"], a["meridian.result"], p.value) for a, p in steps] == [
+        ("python", "done", 1),
+        ("typescript", "checks", 1),
+    ]
+    times = points(measured, "meridian.planted_bugs.duration", "s")
+    assert [(a, p.count) for a, p in times] == [({"meridian.language": "python"}, 1)]
+
+
 def test_each_language_has_one_log_line_with_the_numbers(
     measured: MetricRecorder, caplog: pytest.LogCaptureFixture
 ) -> None:

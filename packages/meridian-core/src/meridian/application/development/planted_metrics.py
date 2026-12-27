@@ -54,6 +54,7 @@ def planted_ended(stats: Sequence[Stats]) -> None:
             ):
                 bugs.add(count, language | {"meridian.result": name})
             steps.add(1, language | {"meridian.result": result})
-            duration.record(one.seconds, language)
+            if one.reason != "checks":  # it did not start: 0 s would lower the percentiles
+                duration.record(one.seconds, language)
         except Exception as error:  # noqa: BLE001 - a metric never breaks a gate
             logger.warning("The planted bugs are not counted: %s", type(error).__name__)
