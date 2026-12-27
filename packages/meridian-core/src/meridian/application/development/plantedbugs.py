@@ -62,7 +62,7 @@ class Tried:
     the owner, for example about test files that were left out. `stopped`: the tool ended by itself
     before its last bug, for example "Cosmic Ray stopped early". `not_tried`: the reason for each
     file that has no result, when others have one. `left_out`: the reason for each line (path, number)
-    whose bugs do not count."""
+    with a bug that does not count or that had no time."""
 
     bugs: tuple[Bug, ...]
     complete: bool = True

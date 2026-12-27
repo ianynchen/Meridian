@@ -653,8 +653,8 @@ async def test_rust_features_and_moved_files(step: Step) -> None:
         },
         files={
             "svc/a/src/one.rs": new,
-            "svc/a/src/moved.rs": new,
-            "svc/a/src/lib.rs": "pub mod moved;\npub mod one;\n",
+            "svc/a/src/moved it.rs": new,
+            "svc/a/src/lib.rs": '#[path = "moved it.rs"]\npub mod moved;\npub mod one;\n',
             "svc/a/tests/all.rs": '#![cfg(feature = "full")]\n#[test]\nfn all() {\n'
             "    assert_eq!((a::one::f3(1), a::moved::f3(1)), (68, 68));\n}\n",
             "tools/src/lib.rs": f"{ADD_RS}\n#[test]\nfn t() {{\n    assert_eq!(add(2, 3), 5);\n}}\n",
@@ -729,9 +729,12 @@ async def test_the_time_limit_stops_the_tests_of_cargo_mutants(
             "    sleep(Duration::from_secs(8));\n}\n",
         }
     )
-    planted = await step.go("cargo test", seconds=70)
+    known = step.open("src/lib.rs", "a + b")
+    planted = await step.go("cargo test", [known], seconds=70)
 
     assert planted.notes == [note]
+    # two of the bugs on the line were caught, the others had no time
+    assert planted.untried == {known.id: "the time limit"}
     pid = Path(step.folder.env["CARGO_HOME"], "seen.txt").read_text()
     alive = subprocess.run(["ps", "-p", pid], check=False, capture_output=True)  # noqa: ASYNC221
     assert alive.returncode == 1

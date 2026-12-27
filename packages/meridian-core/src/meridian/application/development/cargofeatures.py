@@ -70,10 +70,10 @@ def _options(words: Sequence[str]) -> set[str]:
     found = set()
     rest = iter(words)
     for word in rest:
-        name, equals, value = word.partition("=")
         if word in ("--all-features", "--no-default-features"):
             found.add(word)
-        elif word in ("--features", "-F") or (name == "--features" and equals):
-            names = re.split(r"[\s,]+", value if equals else next(rest, ""))
+        elif word == "--features" or word.startswith(("--features=", "-F")):
+            value = word.removeprefix("--features").removeprefix("-F").removeprefix("=")
+            names = re.split(r"[\s,]+", value or next(rest, ""))
             found |= {x for x in names if _FEATURE.fullmatch(x)}
     return found

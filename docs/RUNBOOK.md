@@ -2364,9 +2364,10 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - A Rust bug whose tests take more than 5 times the time of the tests without a bug (at least 20 seconds) counts
   as caught: it is a loop that does not end.
 - cargo-mutants has no result "no test runs this line": each bug that no test catches is a finding for its line.
-- The step tests a Rust repo with the features of the proof commands: it takes `--features`, `-F`, `--all-features` and
-  `--no-default-features` from each `cargo test`. When no proof command names a feature, it uses the default
-  features. A test that needs another one (`#![cfg(feature = "full")]`, `required-features`) then does not run, and a
+- The step tests a Rust repo with the features of the proof commands: it takes `--features`, `-F` and `--all-features`
+  from each `cargo test`. It uses `--no-default-features` only when each `cargo test` has it. When no proof command
+  names a feature, it uses the default features. A cargo command inside `make`, a script or `sh -c` gives no features.
+  A test that needs another feature (`#![cfg(feature = "full")]`, `required-features`) then does not run, and a
   finding on code that only this test checks is false: the agent disputes it with the name of that test. A feature
   that no package of the workspace has is left out, also one of a dependency (`--features serde/derive`).
 - When `--all-features` is in a proof command for one package, the step uses it for the full workspace. If two features

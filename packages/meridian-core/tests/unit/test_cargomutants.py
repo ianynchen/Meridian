@@ -60,7 +60,8 @@ def failed(phase: str) -> str:
 @dataclass
 class FakeBench:
     """Each run of the tool has an answer: its exit code, its output and its report, or an error.
-    `builds`: the exit code of each build with the marks, and the marks that it names."""
+    `builds`: the exit code of each build with the marks, and the marks that it names. `planned`:
+    the list that the tool writes before the first bug."""
 
     repo: Path
     out: Path
@@ -78,6 +79,7 @@ class FakeBench:
     deadline: float = 1e9
     asked: list[str] = field(default_factory=list)
     install: int = 0  # the exit code
+    planned: str = "[]"
     others: list[str] = field(default_factory=list)
     marked: list[dict[str, str]] = field(default_factory=list)  # the files of each build
 
@@ -118,6 +120,7 @@ class FakeBench:
             folder = Path(words[words.index("--output") + 1], "mutants.out")
             folder.mkdir(parents=True)
             (folder / "outcomes.json").write_text(text)
+            (folder / "mutants.json").write_text(self.planned)
         return code, output
 
     def _build(self, command: str) -> tuple[int, str]:
@@ -190,7 +193,7 @@ async def test_the_tool_runs_in_the_workspace_on_the_change(tmp_path: Path) -> N
     assert result == Tried((Bug("svc/a/src/b.rs", 2, CHANGE, "not_caught"),))
     # the lines that the step gave, so a moved file has only those that changed
     assert (bench.out / "0.diff").read_text() == (
-        "--- a/a/src/b.rs\n+++ b/a/src/b.rs\n@@ -1,0 +2,1 @@\n+    if total > 100 {\n"
+        "--- a/a/src/b.rs\t\n+++ b/a/src/b.rs\t\n@@ -1,0 +2,1 @@\n+    if total > 100 {\n"
     )
     # not in the clone, where a `rust-toolchain.toml` can name an older Rust
     assert bench.others[1] == (
@@ -211,7 +214,8 @@ async def test_odd_names_are_quoted(tmp_path: Path) -> None:
     files = {"it's a; id/Cargo.toml": "", name: CODE}
     bench = bench_of(tmp_path, files, (2, "", report(outcome(file='src/a "b.rs'))))
     result = await CargoMutants().run(bench, [Target(name, (2,))])
-    assert '\n+++ b/src/a "b.rs\n' in (bench.out / "0.diff").read_text()
+    # with no tab, the tool does not find a name with a space
+    assert '\n+++ b/src/a "b.rs\t\n' in (bench.out / "0.diff").read_text()
     assert [b.path for b in result.bugs] == [name]
     assert list(bench.marked[0]) == [name]
 
@@ -262,6 +266,7 @@ KNOWN = {"a": ["full", "it", "default"], "b": ["full"]}
         # a feature that no package of this workspace has; not the syntax of a feature
         (["cargo test --features none,b/it,it"], "--features=a/it"),
         (["cargo test --features '$(id),--config=x,it;id'"], ""),
+        (["cargo test -Fit", "cargo test -F=full"], "--features=a/full,a/it,b/full"),
         (["cargo test --no-default-features"], "--no-default-features"),
         # the default features are in the union
         (["cargo test --no-default-features -F it", "cargo test"], "--features=a/it"),
@@ -375,6 +380,44 @@ async def test_the_bugs_before_the_time_limit_count(tmp_path: Path) -> None:
     bench = bench_of(tmp_path, ONE, (1, CUT, report()))
     result = await CargoMutants().run(bench, [Target(FILE, (2,))])
     assert result == Tried((Bug(FILE, 2, CHANGE, "not_caught"),), complete=False)
+
+
+def planned(name: object, first: object, last: object, file: object = "src/b.rs") -> object:
+    """A bug of `mutants.json`, which has more keys than the same bug in the report."""
+    span = {"start": {"line": first, "column": 1}, "end": {"line": last, "column": 9}}
+    return {"name": name, "file": file, "span": span, "diff": "--- a"}
+
+
+async def test_a_line_with_a_bug_that_the_time_limit_left_out_was_not_tried(tmp_path: Path) -> None:
+    """Also when another bug on it has a result. "x" is in the report."""
+    bench = bench_of(tmp_path, ONE, (1, CUT, report()))
+    bench.planned = json.dumps(
+        [planned("x", 2, 2), planned("y", 3, 3), planned("z", 4, 6), planned("w", 1, 9, "src/c.rs")]
+    )
+    result = await CargoMutants().run(bench, [Target(FILE, (2, 3, 5, 6))])
+    assert result.left_out == {(FILE, n): "the time limit" for n in (3, 5, 6)}
+
+
+async def test_the_planned_bugs_of_a_full_run_are_not_read(tmp_path: Path) -> None:
+    bench = bench_of(tmp_path, ONE, (2, "", report()))
+    bench.planned = "x"
+    assert (await CargoMutants().run(bench, [Target(FILE, (2,))])).left_out == {}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "{", "1", '{"a": 1}', "[1]", "[{}]", json.dumps([planned([], 1, 2)]),
+     json.dumps([planned("y", "1", 2)]), json.dumps([planned("y", 1, 2, 3)]), "[" * 100_000],
+)  # fmt: skip
+async def test_planned_bugs_that_cannot_be_read(tmp_path: Path, text: str) -> None:
+    """The tests of the agent can write the file."""
+    bench = bench_of(tmp_path, ONE, (1, CUT, report()))
+    bench.planned = text
+    with pytest.raises(NotDone) as why:
+        await CargoMutants().run(bench, [Target(FILE, (2,))])
+    assert (why.value.reason, why.value.text) == (
+        "report", "the report of cargo-mutants cannot be read",
+    )  # fmt: skip
 
 
 # -- no result

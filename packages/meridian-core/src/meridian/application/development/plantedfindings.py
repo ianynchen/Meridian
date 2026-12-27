@@ -136,15 +136,16 @@ def untried_line(
     if f.quote is None:  # the finding of a file
         return cut if texts else None
     quote = f.quote.strip()
-    for n in (n for n, text in texts.items() if text == quote):  # equal lines: each of them
+    lines = [n for n, text in texts.items() if text == quote]
+    tried = not lines
+    for n in lines:  # equal lines: each of them
+        if why := left_out.get((f.path or "", n)):
+            return why
         own = [b for b in bugs if b.path == f.path and b.covers(n)]
-        starts = {b.result for b in own if b.line == n}
-        if "no_test" in starts:
+        if any(b.result == "no_test" and b.line == n for b in own):
             return "no test runs this line"
-        # a bug that starts above has a finding there, so it decides only when no other bug can
-        if not starts and any(b.result == "not_caught" for b in own):
-            return "no test catches a planted bug that also changes this line"
-        if not own:
-            why = left_out.get((f.path or "", n))
-            return why or cut or "the tool planted no bug on this line"
-    return None
+        if cut and not own:
+            return cut
+        tried |= bool(own)
+    # one result is enough: an equal line can be where the tool plants nothing, as in a test
+    return None if tried else "the tool planted no bug on this line"

@@ -41,6 +41,7 @@ _STOP = 10
 _GENERATED = re.compile(r"\A(?:.*\n){0,4}.*@generated")
 _NOT_BUILT = "not in the build of the tests on this system"
 _TEXT = 300
+_UNREADABLE = "the report of cargo-mutants cannot be read"
 
 
 class CargoMutants:
@@ -132,9 +133,14 @@ async def _run(
             raise TimeoutError
         if not code:  # no place for a bug on the changed lines
             return Tried(())
-    found = read_report(bench.read(report), workspace, files, sources)
+    text = bench.read(report)
+    found = read_report(text, workspace, files, sources)
     if stopped and not found:
         raise TimeoutError
+    untested = set[tuple[str, int]]()
+    if stopped:
+        planned = bench.read(f"{n}/mutants.out/mutants.json")
+        untested = _untested(planned, text, workspace, files)
     ends = {end for _, end in found if end}
     absent, sure = await not_in_build(bench, n, workspace, sources, ends, features)
     names = sorted({path for path, _, _ in absent})
@@ -153,7 +159,8 @@ async def _run(
         tuple(bug for bug, end in found if end not in absent),
         complete=not stopped,
         note=note,
-        left_out={
+        left_out=dict.fromkeys(untested, "the time limit")
+        | {
             (bug.path, line): why
             for bug, end in found
             if end in absent
@@ -171,7 +178,8 @@ def _diff(
     out = []
     for path, source in sources.items():
         name, lines = PurePosixPath(path).relative_to(workspace), source.split("\n")
-        out += [f"--- a/{name}", f"+++ b/{name}"]
+        # as git: with no tab, the tool does not find a name with a space
+        out += [f"--- a/{name}\t", f"+++ b/{name}\t"]
         for a, b in blocks(files[path]):
             out += [f"@@ -{a - 1},0 +{a},{b - a + 1} @@", *(f"+{x}" for x in lines[a - 1 : b])]
     return "\n".join([*out, ""])
@@ -214,8 +222,28 @@ def read_report(
             change = _change(mutant, lines)
             found.append((Bug(path, line, change, result, last if last > line else None), end))
     except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
-        raise NotDone("report", "the report of cargo-mutants cannot be read") from None
+        raise NotDone("report", _UNREADABLE) from None
     return found
+
+
+def _untested(
+    planned: str, report: str, workspace: PurePosixPath, files: Mapping[str, Collection[int]]
+) -> set[tuple[str, int]]:
+    """The changed lines of the bugs that the tool planned before the first one, and that have no
+    result in its report. The name of a bug has its place and its change."""
+    try:
+        outcomes = [x["scenario"] for x in json.loads(report)["outcomes"]]
+        done = {x["Mutant"]["name"] for x in outcomes if x != "Baseline"}
+        return {
+            (path, n)
+            for mutant in json.loads(planned)
+            if mutant["name"] not in done
+            for path in [str(workspace / mutant["file"])]
+            for n in files.get(path, ())
+            if mutant["span"]["start"]["line"] <= n <= mutant["span"]["end"]["line"]
+        }
+    except (ValueError, KeyError, TypeError, RecursionError):
+        raise NotDone("report", _UNREADABLE) from None
 
 
 def _change(mutant: Any, lines: list[str]) -> str:

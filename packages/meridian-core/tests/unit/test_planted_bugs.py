@@ -395,9 +395,7 @@ def body(line: int, last: int, result: Result = "caught") -> Bug:
         ([body(2, 4)], None),
         ([body(3, 3)], "the tool planted no bug on this line"),
         ([body(2, 4), bug("a.py", 3, "not_caught")], None),  # `again`: see the findings
-        ([body(2, 4, "not_caught")], "no test catches a planted bug that also changes this line"),
-        # the bugs that start on the line decide: the other one has a finding of its own
-        ([body(2, 4, "not_caught"), bug("a.py", 3)], None),
+        ([body(2, 4, "not_caught")], None),  # it has a finding of its own
     ],
 )
 async def test_a_finding_whose_bug_moved_to_an_earlier_line_was_tried(
@@ -416,8 +414,37 @@ async def test_an_equal_line_inside_the_body_of_a_bug_was_tried(plant: Any) -> N
     text = diff({"a.py": {1: "same", 2: "x", 5: "y", 6: "same"}})
     planted = await plant(text, Tool([body(1, 2), body(5, 6)]), known=[known])
     assert (planted.findings, planted.untried) == ([], {})
-    planted = await plant(text, Tool([body(1, 2)]), known=[known])
-    assert planted.untried == {known.id: "the tool planted no bug on this line"}
+
+
+@pytest.mark.parametrize(
+    ("tried", "reason"),
+    [
+        # no language but Rust has a bug on more than one line
+        (Tried((bug("a.py", 1),)), None),
+        (Tried((bug("a.py", 6),)), None),
+        (Tried((body(1, 2),)), None),
+        (Tried((bug("a.py", 2),)), "the tool planted no bug on this line"),
+        (Tried((bug("a.py", 1), bug("a.py", 6, "no_test"))), "no test runs this line"),
+        (Tried((bug("a.py", 1),), complete=False), "the time limit or the limit of bugs"),
+        (Tried((bug("a.py", 1),), left_out={("a.py", 6): "not in the build"}), "not in the build"),
+    ],
+)
+async def test_an_equal_line_with_no_bug_does_not_keep_a_finding(
+    plant: Any, tried: Tried, reason: str | None
+) -> None:
+    """The text is also on a line where the tool plants nothing, for example in a test."""
+    known = row("a.py", "same")
+    text = diff({"a.py": {1: "same", 2: "x", 5: "y", 6: "same"}})
+    planted = await plant(text, Tool(tried), known=[known])
+    assert planted.untried == ({known.id: reason} if reason else {})
+
+
+async def test_a_line_that_the_tool_left_out_was_not_tried(plant: Any) -> None:
+    """Another bug on it was caught, but the time limit came before the last one."""
+    known = row("a.py", "y")
+    tried = Tried((body(1, 2),), complete=False, left_out={("a.py", 2): "the time limit"})
+    planted = await plant(diff({"a.py": {1: "x", 2: "y"}}), Tool(tried), known=[known])
+    assert planted.untried == {known.id: "the time limit"}
 
 
 async def test_only_the_lines_that_the_tool_left_out_get_its_reason(plant: Any) -> None:
