@@ -2,7 +2,7 @@
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
 version: 11
 updated: 2026-12-27
-hash: 35c24c0eaf7e
+hash: d301c1a9abc4
 ---
 ## Your role
 
@@ -74,6 +74,14 @@ price", generate a price and 1 to 20 refunds, send them through the refund servi
 the accepted refunds add up to at most the price. Do not calculate in the test which refunds the
 code must accept. When a generated input finds a bug, also add that input as a normal test. The
 `command` of the scenario still runs the test with the generated inputs.
+
+Meridian runs this test many times, so it gives the same result in each run. Use a fixed seed
+(`derandomize=True` in Hypothesis, `seed` in fast-check), and set no time limit for one input
+(`deadline=None` in Hypothesis). Start each input from a new state. Keep the number of inputs so
+small that the test takes a few seconds.
+
+When the code of an earlier slice already keeps the rule, the test passes at once, and that is
+right. See it fail: break the rule by hand, run the test, then undo the change.
 
 Rules for a test:
 

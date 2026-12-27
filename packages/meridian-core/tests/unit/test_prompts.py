@@ -711,6 +711,15 @@ def test_the_code_prompts_prove_a_rule_scenario_with_generated_inputs() -> None:
     assert "Generate the inputs that the scenario names, in its range" in coder
     assert "do not repeat the calculation of the code" in coder
     assert "also add that input as a normal test" in coder
+    # the gate runs the test again, also for each planted bug: it must not change its result
+    assert "gives the same result in each run" in coder
+    for setting in ("`derandomize=True` in Hypothesis", "`seed` in fast-check", "`deadline=None`"):
+        assert setting in coder
+    assert "Start each input from a new state" in coder
+    assert "so small that the test takes a few seconds" in coder
+    # step 2 of "Test first" says that a test that passes at once is wrong; here it can be right
+    assert "already keeps the rule, the test passes at once, and that is right" in coder
+    assert "break the rule by hand, run the test, then undo the change" in coder
     first = " ".join(code_prompt("r", "b", "main", "/b", "/r").split())
     assert (
         'The test of a `rule` scenario generates its inputs: see "Test first" in the system prompt.'
@@ -721,10 +730,14 @@ def test_the_code_prompts_prove_a_rule_scenario_with_generated_inputs() -> None:
     assert "A test with fixed examples does not meet it" in reviewer
     assert "a test that repeats the calculation of the code" in reviewer
     # the review of the PR agrees with the code review
-    assert (
+    lens = " ".join(pr_lens("spec").split())
+    same = (
         "A `rule` scenario is met only when the test generates the inputs that the scenario names"
-        " and asserts the rule."
-    ) in " ".join(pr_lens("spec").split())
+        " and asserts the rule. A test with fixed examples does not meet it, and a test that"
+        " repeats the calculation of the code does not either."
+    )
+    assert same in reviewer and same in lens
+    assert "a `rule` scenario that is not met, is Important" in lens
 
 
 def test_the_code_system_prompt_names_the_record_folder() -> None:

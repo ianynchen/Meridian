@@ -14,8 +14,8 @@ RULE_GUIDANCE = (
 )
 RULE_QUESTION = (
     " Does each realized `invariant` criterion whose inputs can vary, and each total, limit or"
-    " state that many inputs can break, have a `rule` scenario? Raise nothing when two or three"
-    " examples show the same."
+    " state that many inputs can break, have a `rule` scenario? Ask for no `rule` scenario when"
+    " two or three examples show the same."
 )
 EXACT = "Is each `expected` exact (the result and the state after"
 RULE_EXACT = "; for a `rule` scenario: the rule, with its exact limit when it has one"
