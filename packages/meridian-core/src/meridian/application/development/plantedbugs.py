@@ -41,7 +41,7 @@ _REPORT_BYTES = 50 * 1024 * 1024
 _LIMITS = "the time limit or the limit of bugs"
 _CUT = "The time limit or the limit of bugs stopped it."
 #: The code files that the note names when no adapter takes them.
-_CODE = frozenset({".kt", ".scala", ".rb", ".php", ".swift", ".c", ".cc", ".cpp"})
+_CODE = frozenset({".scala", ".rb", ".php", ".swift", ".c", ".cc", ".cpp"})
 
 
 # -- what an adapter gets and gives
