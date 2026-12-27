@@ -859,6 +859,34 @@ async def test_a_report_that_is_no_plain_file_is_not_read(
     assert (stats.done, stats.reason) == (False, "report")
 
 
+@pytest.mark.parametrize("left", ["file", "link", "folder"])
+async def test_a_tools_file_is_written_only_to_a_new_place(
+    ws: Workspaces, changed: DevRunRow, left: str, tmp_path: Path
+) -> None:
+    """The tests of the agent can write the folder of the reports."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    async def writes(bench: Bench) -> Tried:
+        bench.write("a.json", "x")
+        assert bench.read("a.json") == "x"
+        if left == "file":
+            (bench.out / "b.json").touch()
+        elif left == "link":
+            (bench.out / "b.json").symlink_to(outside / "b.json")
+        else:
+            bench.out.rename(bench.out.with_name("other"))
+            bench.out.symlink_to(outside)
+        bench.write("b.json", "y")
+        raise AssertionError("never")
+
+    result = await gate(ws, changed, adapters=(FakeTool(writes),))
+    assert result.notes == [
+        "Planted bugs: not done (a file of the tool cannot be written)", NO_LOCK
+    ]  # fmt: skip
+    assert list(outside.iterdir()) == []
+
+
 async def test_planted_bugs_that_are_off_need_no_srt(
     ws: Workspaces, changed: DevRunRow, monkeypatch: pytest.MonkeyPatch
 ) -> None:

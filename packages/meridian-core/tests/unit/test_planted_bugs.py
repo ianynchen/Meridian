@@ -377,6 +377,14 @@ async def test_a_finding_is_tried_only_when_each_bug_on_its_line_was_caught(
     assert planted.untried == ({known.id: reason} if reason else {})
 
 
+async def test_a_tool_that_stops_early_blames_no_limit(plant: Any) -> None:
+    known = row("a.py", "x")
+    tried = Tried((bug("a.py", 2),), stopped="The tool stopped early")
+    planted = await plant(diff({"a.py": {1: "x", 2: "y"}}), Tool(tried), known=[known])
+    assert note(planted) == "Planted bugs: 1 of 1 caught. 0 findings. The tool stopped early."
+    assert planted.untried == {known.id: "The tool stopped early"}
+
+
 async def test_a_line_that_is_gone_counts_as_tried(plant: Any) -> None:
     known = [row("a.py", "gone"), row("b.py", "x"), row("a.py", "y", "dispute_accepted")]
     planted = await plant(

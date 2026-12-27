@@ -1,5 +1,5 @@
-"""The Python tests for the planted bugs (MERIDIAN-240): which test files run, how pytest starts
-in this repo, and the baseline: the tests are green before a bug is planted."""
+"""The Python tests for the planted bugs (MERIDIAN-240): which test files run, and the baseline:
+the tests are green before a bug is planted. `pyteststart.py` has how pytest starts."""
 
 import ast
 import asyncio
@@ -12,19 +12,18 @@ from pathlib import Path, PurePosixPath
 
 from meridian.application.development.findings import is_test
 from meridian.application.development.plantedbugs import Bench, NotDone
+from meridian.application.development.pyteststart import pytest_start
 
 logger = logging.getLogger(__name__)
 
-#: The word that starts pytest: not `pytest-cov`, not `pytest.ini`, not the package of `--with`.
-_PYTEST = re.compile(r"(?<!--with )(?<![\w.=-])pytest(?![\w./=-])")
 _RED = re.compile(r"^(?:FAILED|ERROR) (?:\.\./)*(.+?\.py)(?=::| - |$)", re.MULTILINE)
 _NO_TESTS = 5  # pytest's exit code when it finds no test
 
 
 @dataclass(frozen=True)
 class PythonTests:
-    """`start`: the shell text that starts pytest; `files`: from the root of the clone;
-    `seconds`: the time of a green run; `note`: about files that were left out, or ""."""
+    """`start`: the shell text that starts pytest; `files`: from the root of the clone, first
+    those that `-x` must reach first; `seconds`: the time of a green run; `note`: about files that were left out, or ""."""
 
     start: str
     files: tuple[str, ...]
@@ -67,7 +66,7 @@ async def green_tests(bench: Bench, changed: Sequence[str]) -> PythonTests:
         began = time()
         # to a file: `shell` gives only the last lines, and a list of red tests can be long
         report = shlex.quote(str(bench.out / "baseline.txt"))
-        command = tests.command(bench.repo, "-rfE --continue-on-collection-errors")
+        command = tests.command(bench.repo, "-rfE --color=no --continue-on-collection-errors")
         code, _ = await bench.shell(f"{{ {command}; }} > {report} 2>&1", bench.deadline)
         if code == 0:
             return PythonTests(start, tests.files, time() - began, tests.note)
@@ -80,18 +79,6 @@ async def green_tests(bench: Bench, changed: Sequence[str]) -> PythonTests:
         red = now_red
         files = [f for f in files if f not in red]
     raise NotDone("no_tests", "no test file for the changed code")
-
-
-def pytest_start(commands: Sequence[str], repo: Path) -> str:
-    """As in the first proof command that calls pytest: it just ran in this clone."""
-    for command in commands:
-        if m := _PYTEST.search(command):
-            return command[: m.end()]
-    if (repo / "uv.lock").is_file():
-        return "uv run pytest"
-    if (repo / ".venv/bin/python").exists():
-        return ".venv/bin/python -m pytest"
-    return "python -m pytest"
 
 
 def imports(text: str, changed: Collection[str]) -> bool:

@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-_LOG = re.compile(r"\b(log|logger|logging)\.\w+\(")
+_LOG = re.compile(r"(?i)\b_*(log|logger|logging)\.\w+\(")
 _LEFT_OUT = re.compile(r"BitOr|RemoveDecorator|ReplaceComparisonOperator_.*Is(Not)?(_|$)")
 #: The first that matches the operator's name is its place on a line. The edge of a comparison
 #: (`<=` to `<`) is before the other comparisons: tests miss it most easily.

@@ -96,7 +96,7 @@ class Step:
                     deadline=min(until, began + limit(command)), lines=40,
                 )  # fmt: skip
             finally:
-                kind = next((w for w in ("init", "exec", "dump") if f" {w} " in command), "other")
+                kind = next((w for w in ("init ", "exec ", "dump.") if w in command), "other")
                 print(f"{kind}: {time() - began:.1f} s")
 
         assert self.run.base_sha

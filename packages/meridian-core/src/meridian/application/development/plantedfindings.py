@@ -116,18 +116,18 @@ def limited(found: Sequence[NewFinding], known: Sequence[FindingRow], most: int)
 
 
 def untried_line(
-    f: FindingRow, texts: Mapping[int, str], bugs: Sequence[Bug], *, cut: bool
+    f: FindingRow, texts: Mapping[int, str], bugs: Sequence[Bug], *, cut: str | None
 ) -> str | None:
     """Why the line of `f`, which the step does not give again, was not tried; None when a test
-    caught each bug on it, or when it is gone. `texts`: the changed lines of its file."""
-    left = "the time limit or the limit of bugs"
+    caught each bug on it, or when it is gone. `texts`: the changed lines of its file;
+    `cut`: what stopped the tool before its last bug."""
     if f.quote is None:  # the finding of a file
-        return left if texts and cut else None
+        return cut if texts else None
     quote = f.quote.strip()
     for n in (n for n, text in texts.items() if text == quote):  # equal lines: each of them
         results = {b.result for b in bugs if (b.path, b.line) == (f.path, n)}
         if "no_test" in results:
             return "no test runs this line"
         if not results:
-            return left if cut else "the tool planted no bug on this line"
+            return cut or "the tool planted no bug on this line"
     return None

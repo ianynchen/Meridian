@@ -41,6 +41,7 @@ type Reason = Literal["checks", "baseline", "no_tests", "tool", "report", "time"
 type Shell = Callable[[str, float, bool], Awaitable[tuple[int, str]]]
 
 _REPORT_BYTES = 50 * 1024 * 1024
+_LIMITS = "the time limit or the limit of bugs"
 _CUT = "The time limit or the limit of bugs stopped it."
 #: The code files that the note names when no adapter takes them.
 _CODE = frozenset(
@@ -64,11 +65,13 @@ class Target:
 @dataclass(frozen=True)
 class Tried:
     """`complete` is False when the time or `max_bugs` cut the tool; `note` is one sentence for
-    the owner, for example about test files that were left out."""
+    the owner, for example about test files that were left out. `stopped`: the tool ended by itself
+    before its last bug, for example "Cosmic Ray stopped early"."""
 
     bugs: tuple[Bug, ...]
     complete: bool = True
     note: str = ""
+    stopped: str = ""
 
 
 class NotDone(Exception):
@@ -121,6 +124,11 @@ class Bench(Protocol):
         """A report in `out`. `NotDone` when it is absent, a link or too large."""
         ...
 
+    def write(self, name: str, text: str) -> None:
+        """A new file in `out`. `NotDone` when something is there: a test of the agent, which can
+        write `out`, made it."""
+        ...
+
 
 class Adapter(Protocol):
     """One tool. `run` may raise `NotDone`, or let a `TimeoutError` of `shell` go up."""
@@ -160,6 +168,19 @@ class _Bench:
             if not stat.S_ISREG(info.st_mode) or info.st_size > _REPORT_BYTES:
                 raise NotDone("report", "the report cannot be read")
             return file.read().decode("utf-8", "replace")
+
+    def write(self, name: str, text: str) -> None:
+        # this runs outside the sandbox: a link in `out`, or in place of `out`, is not followed
+        try:
+            folder = os.open(self.out, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+            finally:
+                os.close(folder)
+        except OSError:
+            raise NotDone("tool", "a file of the tool cannot be written") from None
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(text)
 
 
 # -- the step
@@ -272,7 +293,8 @@ async def planted_bugs(
     now = time()
     until = min(now + 60 * settings.max_minutes, now + (deadline - now) / 2)
     bugs: list[Bug] = []
-    stats, said, failed, cut = [], [], list[tuple[Adapter, str]](), set[str]()
+    at_limit = False
+    stats, said, failed, cut = [], [], list[tuple[Adapter, str]](), dict[str, str]()
     for adapter, mine in groups:
         began = time()
         with _out(folder) as out:
@@ -298,8 +320,11 @@ async def planted_bugs(
         stats.append(
             Stats(adapter.language, True, None, n["caught"], n["not_caught"], n["no_test"], seconds)
         )
-        if not result.complete:
-            cut |= {t.path for t in mine}
+        at_limit |= not result.complete
+        if result.stopped:
+            said.append(f"{clean(result.stopped, hide, prose=True)}.")
+        if stop := result.stopped or ("" if result.complete else _LIMITS):
+            cut |= {t.path: stop for t in mine}
         if result.note:
             said.append(clean(result.note, hide, prose=True))
 
@@ -311,7 +336,7 @@ async def planted_bugs(
             f" {kept.shown} finding{'' if kept.shown == 1 else 's'}."
         )
         more = [f"{kept.hidden} more not shown."] if kept.hidden else []
-        notes.insert(0, " ".join([text, *more, *([_CUT] if cut else []), *said]))
+        notes.insert(0, " ".join([text, *more, *([_CUT] if at_limit else []), *said]))
 
     untried: dict[UUID, str] = {}
     for f in waiting:
@@ -321,7 +346,7 @@ async def planted_bugs(
             if path in lines and not any(a.takes(path) for a in adapters):
                 why = "no tool for this file"
             else:
-                why = untried_line(f, lines.get(path, {}), bugs, cut=path in cut)
+                why = untried_line(f, lines.get(path, {}), bugs, cut=cut.get(path))
         if why:
             untried[f.id] = why
     return Planted(kept.findings, notes, untried, stats)

@@ -25,6 +25,17 @@ _UVX = "uvx --from cosmic-ray==8.9.0"
 _PICK = Path(__file__).with_name("cosmic_ray_pick.py")
 #: For the read of the results, after the limit of the step.
 _DUMP_SECONDS = 60.0
+#: `cosmic-ray dump` for each session, in one process: each start of the tool takes 0.4 s.
+_DUMP = """
+import sys
+from cosmic_ray.cli import cli
+for session in sys.argv[1:]:
+    try:
+        cli(["dump", session])
+    except SystemExit as end:
+        if end.code:
+            raise
+"""
 _RESULTS: dict[str, Result] = {"killed": "caught", "survived": "not_caught"}
 #: The tool starts each test command in a session of its own, so a stop of the tool at the time
 #: limit does not reach it, and a bug that never ends would run for ever. This ends the command's
@@ -47,10 +58,10 @@ class CosmicRay:
         def out(name: str) -> str:
             return shlex.quote(str(bench.out / name))
 
-        (bench.out / "config.toml").write_text(_config(tests, bench.repo, paths))
+        bench.write("config.toml", _config(tests, bench.repo, paths))
         given = {"targets": [(t.path, t.lines) for t in targets], "most": bench.max_bugs}
-        (bench.out / "targets.json").write_text(json.dumps(given))
-        (bench.out / "pick.py").write_text(_PICK.read_text())
+        bench.write("targets.json", json.dumps(given))
+        bench.write("pick.py", _PICK.read_text())
         code, _ = await bench.shell(
             f"{_UVX} cosmic-ray init {out('config.toml')} {out('all.sqlite')} &&"
             f" {_UVX} python {out('pick.py')} {out('all.sqlite')} {out('targets.json')}",
@@ -63,15 +74,12 @@ class CosmicRay:
         if not count:
             return Tried((), note=tests.note)
         sessions = " ".join(out(f"pick-{i}.sqlite") for i in range(count))
-
-        def each(command: str) -> str:
-            return f"for s in {sessions}; do {_UVX} cosmic-ray {command} || exit; done"
-
         late = False
         try:
             # `uvx` puts its own Python first on PATH: the tests need the PATH from before it
             code, _ = await bench.shell(
-                f'export MERIDIAN_PATH="$PATH"; {each(f'exec {out("config.toml")} "$s"')}',
+                f'export MERIDIAN_PATH="$PATH"; for s in {sessions}; do'
+                f' {_UVX} cosmic-ray exec {out("config.toml")} "$s" || exit; done',
                 bench.deadline,
             )
         except TimeoutError:
@@ -79,7 +87,9 @@ class CosmicRay:
         if code:
             logger.warning("planted bugs (python): Cosmic Ray stopped, exit %d", code)
         until = asyncio.get_running_loop().time() + _DUMP_SECONDS
-        dumped, _ = await bench.shell(f"{{ {each('dump "$s"')}; }} > {out('dump.jsonl')}", until)
+        dumped, _ = await bench.shell(
+            f"{_UVX} python -c {shlex.quote(_DUMP)} {sessions} > {out('dump.jsonl')}", until
+        )
         if dumped:
             raise _unreadable()
         bugs = read_dump(bench.read("dump.jsonl"))
@@ -89,11 +99,19 @@ class CosmicRay:
                 if late
                 else NotDone("tool", "Cosmic Ray gave no result")
             )
-        return Tried(tuple(bugs), complete=not (cut or late or code), note=tests.note)
+        return Tried(
+            tuple(bugs),
+            complete=not (cut or late),
+            note=tests.note,
+            stopped="Cosmic Ray stopped early" if code else "",
+        )
 
 
 def _config(tests: PythonTests, repo: Path, paths: Sequence[str]) -> str:
-    command = f'export PATH="$MERIDIAN_PATH"; {_WATCH} {tests.command(repo, "-x")}'
+    # no output: a child that a test leaves would hold the tool's pipe until the timeout
+    command = (
+        f'export PATH="$MERIDIAN_PATH"; {_WATCH} {{ {tests.command(repo, "-x")}; }} >/dev/null 2>&1'
+    )
     # a JSON text or list of texts is also a TOML one
     return (
         "[cosmic-ray]\n"

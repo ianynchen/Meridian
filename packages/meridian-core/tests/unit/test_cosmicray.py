@@ -4,8 +4,11 @@ commands of `uvx` are not run, the test plays them (`live/test_planted_bugs_live
 
 import asyncio
 import json
+import os
+import shlex
 import subprocess
 import sys
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,14 +18,10 @@ import pytest
 
 from meridian.application.development.cosmic_ray_pick import is_log, pick
 from meridian.application.development.cosmicray import CosmicRay, read_dump
-from meridian.application.development.plantedbugs import Bug, NotDone, Target, Tried
+from meridian.application.development.plantedbugs import Bug, NotDone, Target, Tried, _Bench
 from meridian.application.development.planters import ADAPTERS
-from meridian.application.development.pythontests import (
-    PythonTests,
-    green_tests,
-    imports,
-    pytest_start,
-)
+from meridian.application.development.pyteststart import pytest_start
+from meridian.application.development.pythontests import PythonTests, green_tests, imports
 
 PYTEST = f"{sys.executable} -m pytest"
 #: A line that `cosmic-ray dump` 8.9.0 printed.
@@ -75,6 +74,9 @@ class FakeBench:
         if not path.exists():
             raise NotDone("report", "the tool gave no report")
         return path.read_text()
+
+    def write(self, name: str, text: str) -> None:
+        _Bench.write(self, name, text)  # type: ignore[arg-type]  # the real one: it needs `out`
 
 
 def bench_of(
@@ -144,6 +146,9 @@ async def test_the_changed_the_proof_and_the_importing_test_files_run(tmp_path: 
         "tests/test_changed.py", "tests/test_proof.py", "tests/sub/test_imports.py"
     )  # fmt: skip
     assert (tests.start, tests.note) == (PYTEST, "")
+    # with `-x`, the tests that know the change best stop a bug first
+    given = [shlex.quote(str(bench.repo / f)) for f in tests.files]
+    assert tests.command(bench.repo, "-x").endswith(" " + " ".join(given))
     assert 0 < tests.seconds < 60
 
 
@@ -181,6 +186,30 @@ async def test_no_test_file_is_not_done(tmp_path: Path, changed: list[str]) -> N
         (["uv run --with pytest-cov pytest a.py"], "uv run --with pytest-cov pytest"),
         (["npm test"], "python -m pytest"),
         (["cat pytest.ini"], "python -m pytest"),
+        # the options of the repo stay; the choice of the tests, the early stop and the report go
+        (["pytest --no-cov tests/test_a.py::test_a"], "pytest --no-cov"),
+        (["pytest tests/test_a.py::test_a[x-1] --no-cov"], "pytest --no-cov"),
+        (["pytest -c conf.ini tests/test_a.py"], "pytest -c conf.ini"),
+        (
+            ["pytest --ds=shop.settings -p shop.plugin a.py"],
+            "pytest --ds=shop.settings -p shop.plugin",
+        ),
+        (["pytest --ds shop.settings a.py"], "pytest --ds shop.settings"),
+        (["pytest --no-cov tests"], "pytest --no-cov"),
+        (["pytest -m slow -k 'a or b' -s a.py"], "pytest -s"),
+        (["pytest -mslow -ka a.py"], "pytest"),
+        (["pytest -xvs -qq -rA -r fE --maxfail 1 --maxfail=1 --lf --ff a.py"], "pytest -s"),
+        (["pytest --deselect a.py::b --ignore=c.py -n 4 -- a.py"], "pytest -n 4"),
+        (["pytest -o 'addopts=-m \"a b\"' a.py"], "pytest -o 'addopts=-m \"a b\"'"),
+        (["pytest --no-cov 2>&1 | tail -n 5"], "pytest --no-cov"),
+        (["pytest --no-cov a.py && cd x && npm test --y"], "pytest --no-cov"),
+        (["pytest --no-cov; echo --y"], "pytest --no-cov"),
+        # a text that cannot be cut there
+        (["(cd x && pytest a.py)", "uv run pytest b.py"], "uv run pytest"),
+        (["sh -c 'cd x && pytest a.py'", "uv run pytest b.py"], "uv run pytest"),
+        (["pytest 'a.py", "uv run pytest b.py"], "uv run pytest"),
+        (["{ cd x; pytest a.py; }"], "python -m pytest"),
+        (["(cd x && make) && pytest a.py"], "(cd x && make) && pytest"),
         ([], "python -m pytest"),
     ],
 )
@@ -228,6 +257,31 @@ async def test_a_red_file_that_only_imports_the_module_is_left_out(tmp_path: Pat
     tests = await green_tests(bench_of(tmp_path, files, changed_tests=["test_a.py"]), ["shop.py"])
     assert tests.files == ("test_a.py", "test_d.py")
     assert tests.note == "2 test files that fail without a planted bug were left out."
+
+
+async def test_the_options_of_the_proof_command_are_in_the_baseline(tmp_path: Path) -> None:
+    """Without its own option, the tests of this repo are red."""
+    files = {
+        "shop.py": "x = 1\n",
+        "conftest.py": "def pytest_addoption(parser):\n    parser.addoption('--db')\n",
+        "test_a.py": "def test_a(request):\n    assert request.config.getoption('--db') == 'x y'\n",
+    }
+    bench = bench_of(
+        tmp_path, files, changed_tests=["test_a.py"],
+        proof_commands=[f"{PYTEST} test_a.py::test_a --db='x y' -k test_a"],
+    )  # fmt: skip
+    assert (await green_tests(bench, ["shop.py"])).start == f"{PYTEST} '--db=x y'"
+
+
+async def test_a_red_file_is_found_in_a_report_with_colours(tmp_path: Path) -> None:
+    files = {
+        "shop.py": "x = 1\n",
+        "pytest.ini": "[pytest]\naddopts = --color=yes\n",
+        "test_a.py": OK,
+        "test_b.py": "import shop\n" + RED,
+    }
+    tests = await green_tests(bench_of(tmp_path, files, changed_tests=["test_a.py"]), ["shop.py"])
+    assert tests.files == ("test_a.py",)
 
 
 @pytest.mark.parametrize(
@@ -320,6 +374,11 @@ def test_the_bugs_are_in_the_order_of_the_targets() -> None:
         ("    logger.info('x', 1)", True),
         ("self.log.debug(1)", True),
         ("logging.warning(1 + 2)", True),
+        ("_logger.info(1)", True),
+        ("self._log.debug(1)", True),
+        ("LOG.info(1)", True),
+        ("__LOGGER.info(1)", True),
+        ("dialog.show(1)", False),
         ("math.log(2)", False),
         ("catalog.add(1)", False),
     ],
@@ -382,6 +441,51 @@ async def test_a_run_gives_what_the_tool_found(bench: FakeBench) -> None:
     assert [u == bench.deadline for _, u in bench.asked] == [True, True, False]
     given = json.loads((bench.out / "targets.json").read_text())
     assert given == {"targets": [["src/refund.py", [2, 3]]], "most": 100}
+
+
+@pytest.mark.parametrize("name", ["config.toml", "targets.json", "pick.py"])
+async def test_a_link_that_a_test_made_is_not_followed(
+    bench: FakeBench, tmp_path: Path, name: str
+) -> None:
+    """The tests of the agent run in the baseline, and can write in `out`."""
+    outside = tmp_path / "outside"
+    (bench.repo / "test_refund.py").write_text(
+        f"import os\n\n\ndef test_a():\n    os.symlink({str(outside)!r}, {str(bench.out / name)!r})\n"
+    )
+    with pytest.raises(NotDone) as why:
+        await run(bench)
+    assert why.value.reason == "tool"
+    assert not outside.exists()
+
+
+async def test_a_child_that_a_test_leaves_does_not_hold_the_tool(bench: FakeBench) -> None:
+    """The command of the tests, as the tool starts it: a child with the command's own output."""
+    bench.proof_commands = [f"{PYTEST} -s"]
+    (bench.repo / "test_refund.py").write_text(
+        "import os, subprocess\n\n\ndef test_a():\n"
+        "    if 'MERIDIAN_PATH' in os.environ:\n        subprocess.Popen(['sleep', '20'])\n"
+    )
+    await run(bench)
+    config = tomllib.loads((bench.out / "config.toml").read_text())["cosmic-ray"]
+    done = await asyncio.to_thread(
+        subprocess.run, shlex.split(config["test-command"]), cwd=bench.repo, capture_output=True,
+        env={**os.environ, "MERIDIAN_PATH": os.environ["PATH"]}, start_new_session=True, timeout=10,
+    )  # fmt: skip
+    assert done.returncode == 0
+
+
+async def test_the_tool_that_stops_early_says_so(bench: FakeBench) -> None:
+    bench.uvx[1] = (3, {})
+    assert await run(bench) == Tried((SURVIVED,), stopped="Cosmic Ray stopped early")
+
+
+async def test_all_sessions_are_read_by_one_process(bench: FakeBench) -> None:
+    bench.uvx[0] = (0, {"picked.json": '{"sessions": 2, "cut": false}'})
+    targets = [Target("src/refund.py", (2,)), Target("src/refund.py", (3,))]
+    await CosmicRay().run(bench, targets)
+    [_, _, (command, _)] = bench.asked
+    assert command.count("uvx") == 1 and " for " not in f" {command} "
+    assert "pick-0.sqlite" in command and "pick-1.sqlite" in command
 
 
 async def test_the_limit_of_bugs_is_not_complete(bench: FakeBench) -> None:
