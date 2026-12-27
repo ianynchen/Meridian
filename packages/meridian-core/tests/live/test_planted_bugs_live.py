@@ -722,7 +722,10 @@ async def test_the_java_modules_of_a_repo(step: Step, command: str) -> None:
     [stats] = planted.stats
     assert (stats.done, stats.not_caught) == (True, 3)
     [note] = planted.notes
-    assert note.startswith(f"Planted bugs: {stats.caught} of ") and note.endswith("7 findings.")
+    assert note.startswith(f"Planted bugs: {stats.caught} of ") and note.endswith(
+        " 7 findings. PIT planted no bug in core/src/main/java/core/Made.java: the file says that it is"
+        " generated."
+    )
 
 
 FAILS = "package core;\nimport org.junit.jupiter.api.*;\nclass {} {{ @Test void t() {{ {} }} }}\n"
