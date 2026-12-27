@@ -6,10 +6,10 @@ import pytest
 from meridian.application.development.findings import (
     check_quotes,
     finding_key,
-    is_test,
     merge_same,
     weakened_checks,
 )
+from meridian.application.development.languages import is_test
 from meridian.application.development.ports import PROOF_COMMAND, RED_PROOF, NewFinding
 
 

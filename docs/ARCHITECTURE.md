@@ -793,7 +793,8 @@ The parts of a run. Each part has one input and one output:
    `agent:coder`). The final state write is tried again until it lands. At `meridian serve`
    start and stop, each `coding` run becomes `interrupted`.
 6. **Review and gate** (MERIDIAN-154). `findings.py`: the findings of a run and
-   their states. `review.py`: the reviewer, one turn that reads and runs commands, one tier above the coder. `gate.py`:
+   their states. `languages.py`: what the gate knows about each language, one entry for each: test files,
+   how a test starts, what silences a check, the config files of the checks (MERIDIAN-273). `review.py`: the reviewer, one turn that reads and runs commands, one tier above the coder. `gate.py`:
    the check command, the red proof, the planted bugs and the scanners. `publish.py`: the push (under the repo lock) and the
    pull request. `loop.py`: the order of them. A `coded` run takes a slot as `review`. The loop
    goes from `review` to `fixing` and back while an Important finding is open, also one that
