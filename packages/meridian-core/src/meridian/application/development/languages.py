@@ -140,7 +140,7 @@ _CSHARP = Language(
     silences_in=r"(?<!\.g)(?<!\.[Dd]esigner)(?<!ModelSnapshot)\.cs$",
     config=("stryker-config.*", ".editorconfig"),
     config_lines={
-        ".editorconfig": r"^\s*dotnet_(?:diagnostic\.|analyzer_diagnostic\.|code_quality)"
+        ".editorconfig": r"^\s*(?:dotnet_(?:diagnostic\.|analyzer_diagnostic\.|code_quality)|generated_code\b)"
         r"|^\s*[^#;\s].*:\s*(?:none|silent|suggestion|warning|error)\s*$"
     },
 )

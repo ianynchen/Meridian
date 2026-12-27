@@ -297,25 +297,27 @@ def rates(tmp_path: Path, *mutants: object) -> tuple[int, str, dict[str, object]
 
 
 async def test_all_tests_run_for_a_bug_that_the_first_run_did_not_catch(tmp_path: Path) -> None:
-    """The first run ties code that runs once only to the first test that starts it."""
+    """The first run ties code that runs once only to the first test that starts it, and to no test
+    when that one is skipped (line 6)."""
     table, killed = (5, (16, 21), "3 / 4"), mutant("Killed", 11, (27, 32), "n - 1")
+    fixture = 6, (9, 18), "return null;"
     delay, unrun = (9, (9, 36), ";"), (13, (9, 18), "return 0;")
     first = rates(
         tmp_path, mutant("Survived", *table), killed, mutant("Survived", *delay, end=10),
-        mutant("NoCoverage", *unrun),
+        mutant("NoCoverage", *unrun), mutant("NoCoverage", *fixture),
     )  # fmt: skip
     again = rates(
         tmp_path, mutant("Killed", *table), mutant("Survived", *delay, end=10),
-        mutant("Survived", *unrun),
+        mutant("Survived", *unrun), mutant("Killed", *fixture),
     )  # fmt: skip
     bench = bench_of(tmp_path, FILES | {PATH: RATES}, first, again=again)
     tried = await StrykerNet().run(bench, [Target(PATH, tuple(range(1, 15)))])
     assert [(b.line, b.result) for b in tried.bugs] == [
-        (5, "caught"), (11, "caught"), (9, "not_caught"), (13, "no_test"),
+        (5, "caught"), (11, "caught"), (9, "not_caught"), (13, "no_test"), (6, "caught"),
     ]  # fmt: skip
     one, two = bench.configs
     starts = [0, *(i + 1 for i, c in enumerate(RATES) if c == "\n")]
-    spans = "".join(f"{{{starts[a - 1]}..{starts[b]}}}" for a, b in ((5, 5), (9, 10), (13, 13)))
+    spans = "".join(f"{{{starts[a - 1]}..{starts[b]}}}" for a, b in ((5, 6), (9, 10), (13, 13)))
     assert two == one | {
         "coverage-analysis": "off", "mutate": [f"{bench.repo}/{PATH}{spans}"],
     }  # fmt: skip

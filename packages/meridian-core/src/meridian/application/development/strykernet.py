@@ -142,7 +142,8 @@ async def _run(
         lines = defaultdict[str, set[int]](set)
         for m in left:
             lines[m.bug.path].update(range(m.bug.line, m.last_line + 1))
-        # all tests for each bug: slow, so only for these
+        # all tests for each bug: slow, so only for these. Also one with "no test": the tool loses the
+        # coverage of a fixture when the first test after it is skipped
         again = {_key(m): m.bug.result for m in await stryker(f"{n}-all", "off", lines)}
         if not again.keys() >= {_key(m) for m in left}:
             raise NotDone("report", "the two runs of Stryker.NET do not have the same bugs")

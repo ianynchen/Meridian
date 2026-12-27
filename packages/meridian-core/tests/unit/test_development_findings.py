@@ -111,6 +111,7 @@ def test_a_list_of_csharp_is_no_silence(added: str) -> None:
         ("dotnet_code_quality_unused_parameters = non_public", True),
         ("dotnet_code_quality.CA1062.null_check_validation_methods = Check", True),
         ("csharp_style_var_elsewhere = true:suggestion", True),
+        ("generated_code = true", True),
         ("csharp_style_expression_bodied_methods = false : none", True),
         ("indent_size = 2", False),
         ("[*.{js,ts}]", False),

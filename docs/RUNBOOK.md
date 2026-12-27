@@ -2424,7 +2424,7 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   solution, Meridian looks at all projects of the clone. Each run builds the full solution, runs the tests, and then tries one bug
   at a time. Stryker.NET gives its results only at the end, so "the time limit" can have no result. Raise `max_minutes`.
 - In C#, the first run tries a bug only with the tests that ran its code. The tool ties code that runs once, for example the start of a
-  web app, to the first test only. So a second run tries each bug that no test caught with ALL tests of the projects. Many such
+  web app, to the first test only, and to no test when that one is skipped. So a second run tries each bug that no test caught with ALL tests of the projects. Many such
   bugs and slow tests need much time. With no result of the second run, the project has no result.
 - With Microsoft.Testing.Platform (for example xunit v3) there is no second run: the tool runs each test alone to see which code it runs. One
   test process stays for all bugs. A bug in code that runs once, for example a method that fills a `Lazy` value, can stay for the next bugs, which
@@ -2438,7 +2438,7 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   comment `// Stryker disable`. When the agent adds one, a weakened-check finding shows it.
 - The step leaves out text literals, the calls of a logger and of `Console.Write`, and the value in `ConfigureAwait(false)` in C#.
 - In an `.editorconfig`, only a line that sets a check gives a weakened-check finding (`dotnet_diagnostic.`, `dotnet_analyzer_diagnostic.`,
-  `dotnet_code_quality`, or a value that ends with `:none`, `:silent`, `:suggestion`, `:warning` or `:error`). The silences of C# count only
+  `dotnet_code_quality`, `generated_code`, or a value that ends with `:none`, `:silent`, `:suggestion`, `:warning` or `:error`). The silences of C# count only
   in `.cs` files, and not in `*.g.cs`, `*.Designer.cs` and `*ModelSnapshot.cs`, which a tool makes.
 - When a C# file is in two projects, only the tests that use the project above the file run. A finding on code that only a test of the
   other project checks is false: the agent disputes it (low).
