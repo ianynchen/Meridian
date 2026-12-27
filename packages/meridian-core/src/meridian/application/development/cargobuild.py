@@ -4,7 +4,7 @@ no test can catch those. The compiler answers: a `compile_error!` in such a func
 
 import re
 import shlex
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from itertools import count
 from pathlib import PurePosixPath
 
@@ -22,10 +22,13 @@ async def not_in_build(
     workspace: PurePosixPath,
     sources: Mapping[str, str],
     functions: Collection[End],
+    features: Sequence[str],
 ) -> tuple[set[End], bool]:
     """The functions that no build of the tests names, and False when the build failed for another
     reason, so that they can be in it. The clone is at its head before and after each build."""
     left = {str(i): end for i, end in enumerate(sorted(functions))}
+    build = ["cargo", "build", "--workspace", "--tests", "--keep-going", "--message-format=json"]
+    build += features
     # an error in one package stops those that depend on it: without the marks that gave an
     # error, the next build comes further
     for n in count():
@@ -45,7 +48,7 @@ async def not_in_build(
             code, _ = await bench.shell(
                 f"cd {shlex.quote(str(bench.repo / workspace))} && git checkout -q HEAD -- . &&"
                 f" {' && '.join(copies)} &&"
-                " cargo build --workspace --tests --keep-going --message-format=json"
+                f" {shlex.join(build)}"
                 f" > {shlex.quote(str(bench.out / answers))}; code=$?;"
                 " git checkout -q HEAD -- .; exit $code",
                 bench.deadline,

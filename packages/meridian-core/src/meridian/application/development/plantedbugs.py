@@ -61,13 +61,15 @@ class Tried:
     """`complete` is False when the time or `max_bugs` cut the tool; `note` is one sentence for
     the owner, for example about test files that were left out. `stopped`: the tool ended by itself
     before its last bug, for example "Cosmic Ray stopped early". `not_tried`: the reason for each
-    file that has no result, when others have one."""
+    file that has no result, when others have one. `left_out`: the reason for each line (path, number)
+    whose bugs do not count."""
 
     bugs: tuple[Bug, ...]
     complete: bool = True
     note: str = ""
     stopped: str = ""
     not_tried: Mapping[str, str] = field(default_factory=dict)
+    left_out: Mapping[tuple[str, int], str] = field(default_factory=dict)
 
 
 class NotDone(Exception):
@@ -150,7 +152,8 @@ async def run_each(
     run: Callable[[int, PurePosixPath, Mapping[str, set[int]]], Awaitable[Tried]],
 ) -> Tried:
     """For a tool that runs in the folder of a package or a module: one `run` for each, with its
-    number, its folder and the lines of its files. The result has all but `stopped` of each. One that
+    number, its folder and the lines of its files. The result has the
+    `bugs`, `complete`, `note` and `left_out` of each. One that
     fails does not hide the others. The order of the targets has no effect."""
     folders: dict[PurePosixPath, dict[str, set[int]]] = {}
     for t in targets:
@@ -174,14 +177,12 @@ async def run_each(
     notes = [r.note for r in results if r.note]
     if failed:
         notes.append(f"{tool} gave no result for {' and '.join(names)}.")
-    not_tried = {path: why.text for f, why in failed.items() for path in folders[f]}
-    for r in results:
-        not_tried |= r.not_tried
     return Tried(
         tuple(b for r in results for b in r.bugs),
         complete=all(r.complete for r in results),
         note=" ".join(notes),
-        not_tried=not_tried,
+        not_tried={path: why.text for f, why in failed.items() for path in folders[f]},
+        left_out={line: why for r in results for line, why in r.left_out.items()},
     )
 
 
@@ -340,6 +341,7 @@ async def planted_bugs(
     bugs: list[Bug] = []
     at_limit = False
     stats, said, failed, cut = [], [], list[tuple[Adapter, str]](), dict[str, str]()
+    left_out = dict[tuple[str, int], str]()
     for adapter, mine in groups:
         began = time()
         with _out(folder) as out:
@@ -371,6 +373,7 @@ async def planted_bugs(
         if stop := result.stopped or ("" if result.complete else _LIMITS):
             cut |= {t.path: stop for t in mine}
         cut |= result.not_tried
+        left_out |= result.left_out
         if result.note:
             said.append(clean(result.note, hide, prose=True))
 
@@ -392,7 +395,9 @@ async def planted_bugs(
             if path in lines and not any(a.takes(path) for a in adapters):
                 why = "no tool for this file"
             else:
-                why = untried_line(f, lines.get(path, {}), bugs, cut=cut.get(path))
+                why = untried_line(
+                    f, lines.get(path, {}), bugs, cut=cut.get(path), left_out=left_out
+                )
         if why:
             untried[f.id] = why
     return Planted(kept.findings, notes, untried, stats)

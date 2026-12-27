@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from meridian.application.development.cargobuild import End, not_in_build
+from meridian.application.development.cargofeatures import feature_options
 from meridian.application.development.plantedbugs import (
     Bench,
     NotDone,
@@ -19,7 +20,7 @@ from meridian.application.development.plantedbugs import (
     Tried,
     run_each,
 )
-from meridian.application.development.plantedfindings import Bug, Result
+from meridian.application.development.plantedfindings import Bug, Result, blocks
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,8 @@ async def _run(
     sources = {
         path: text
         for path in files
-        if not (file := bench.repo / path).is_symlink()  # the tool stops on one
+        if PurePosixPath(path).is_relative_to(workspace)  # the tool does not look outside
+        and not (file := bench.repo / path).is_symlink()  # the tool stops on one
         and not _GENERATED.match(text := file.read_text("utf-8", "replace", newline=""))
     }
     if not sources:
@@ -110,13 +112,13 @@ async def _run(
     # the end of the command does not stop them: the tool does, on a signal. A tenth of the time is
     # for `not_in_build`.
     left = (bench.deadline - asyncio.get_running_loop().time()) * 0.9 - _STOP
-    changed = " ".join(shlex.quote(f":(top,literal){path}") for path in sources)
+    bench.write(f"{n}.diff", _diff(workspace, files, sources))
+    features = await feature_options(bench, n, workspace)
     code, output = await bench.shell(
-        f"cd {shlex.quote(str(bench.repo / workspace))} && git -c core.quotepath=off diff"
-        " --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --relative -U0"
-        f" {shlex.quote(bench.base)} -- {changed} > {out}/{n}.diff || exit;"
+        f"cd {shlex.quote(str(bench.repo / workspace))} || exit;"
         f' "$CARGO_HOME"/bin/cargo-mutants mutants --no-config --in-place --in-diff {out}/{n}.diff'
-        f" --workspace --cargo-arg=--workspace --output {out}/{n} & tool=$!;"
+        f" {shlex.join(['--workspace', '--cargo-arg=--workspace', *features])}"
+        f" --output {out}/{n} & tool=$!;"
         f" (sleep {max(left, 0):.0f}; kill $tool) >/dev/null 2>&1 & wait $tool",
         bench.deadline,
     )
@@ -134,7 +136,7 @@ async def _run(
     if stopped and not found:
         raise TimeoutError
     ends = {end for _, end in found if end}
-    absent, sure = await not_in_build(bench, n, workspace, sources, ends)
+    absent, sure = await not_in_build(bench, n, workspace, sources, ends, features)
     names = sorted({path for path, _, _ in absent})
     shown = ", ".join(names[:3])
     if not names:
@@ -151,8 +153,28 @@ async def _run(
         tuple(bug for bug, end in found if end not in absent),
         complete=not stopped,
         note=note,
-        not_tried=dict.fromkeys(names, why),
+        left_out={
+            (bug.path, line): why
+            for bug, end in found
+            if end in absent
+            for line in files[bug.path]
+            if bug.covers(line)
+        },
     )
+
+
+def _diff(
+    workspace: PurePosixPath, files: Mapping[str, Collection[int]], sources: Mapping[str, str]
+) -> str:
+    """The changed lines that the step gave, as a diff for the tool. One from git for these files
+    has each line of a file that was moved."""
+    out = []
+    for path, source in sources.items():
+        name, lines = PurePosixPath(path).relative_to(workspace), source.split("\n")
+        out += [f"--- a/{name}", f"+++ b/{name}"]
+        for a, b in blocks(files[path]):
+            out += [f"@@ -{a - 1},0 +{a},{b - a + 1} @@", *(f"+{x}" for x in lines[a - 1 : b])]
+    return "\n".join([*out, ""])
 
 
 def read_report(
@@ -180,7 +202,7 @@ def read_report(
                 continue
             first, last = mutant["span"]["start"]["line"], mutant["span"]["end"]["line"]
             line = min((n for n in files[path] if first <= n <= last), default=None)
-            if line is None:  # the tool also takes the lines next to a deleted one
+            if line is None:
                 continue
             lines = sources[path].split("\n")
             end = None
@@ -189,7 +211,8 @@ def read_report(
                 end = path, place["line"], place["column"]
                 if lines[end[1] - 1][end[2] - 2] != "}":
                     raise ValueError
-            found.append((Bug(path, line, _change(mutant, lines), result), end))
+            change = _change(mutant, lines)
+            found.append((Bug(path, line, change, result, last if last > line else None), end))
     except (ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
         raise NotDone("report", "the report of cargo-mutants cannot be read") from None
     return found

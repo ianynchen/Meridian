@@ -632,6 +632,43 @@ async def test_the_rust_workspaces_of_a_repo(step: Step) -> None:
     )
 
 
+async def test_rust_features_and_moved_files(step: Step) -> None:
+    """The tests need the features of the proof command: one that only one package has, and one
+    that no package of the other workspace has. Two files moved, one from outside the workspace."""
+    parts = [
+        f"pub fn f{i}(a: i64) -> i64 {{\n    let b = a + {i};\n    b * 2\n}}\n" for i in range(9)
+    ]
+    old, new = "".join(parts), "".join(parts).replace("a + 3;", "a + 33;")
+    await step.start(
+        base={
+            ".gitignore": "target\n",
+            "shared/one.rs": old,
+            "svc/a/src/two.rs": old,
+            "svc/a/src/lib.rs": "",
+            "svc/Cargo.toml": '[workspace]\nmembers = ["a", "b"]\n',
+            "svc/a/Cargo.toml": RUST.format("a") + "[features]\nfull = []\n",
+            "svc/b/Cargo.toml": RUST.format("b"),
+            "svc/b/src/lib.rs": "",
+            "tools/Cargo.toml": RUST.format("tools"),
+        },
+        files={
+            "svc/a/src/one.rs": new,
+            "svc/a/src/moved.rs": new,
+            "svc/a/src/lib.rs": "pub mod moved;\npub mod one;\n",
+            "svc/a/tests/all.rs": '#![cfg(feature = "full")]\n#[test]\nfn all() {\n'
+            "    assert_eq!((a::one::f3(1), a::moved::f3(1)), (68, 68));\n}\n",
+            "tools/src/lib.rs": f"{ADD_RS}\n#[test]\nfn t() {{\n    assert_eq!(add(2, 3), 5);\n}}\n",
+        },
+    )
+    for name in ("shared/one.rs", "svc/a/src/two.rs"):
+        git(step.folder.repo, "rm", "-q", name)
+    git(step.folder.repo, "commit", "-q", "-m", "moved")
+    planted = await step.go("cd svc && cargo test --features full")
+    [stats] = planted.stats
+    # on each moved file: three on the body, two on the `+`; five on `add`
+    assert (planted.notes, stats.caught) == (["Planted bugs: 15 of 15 caught. 0 findings."], 15)
+
+
 ADD_RS = "pub fn add(a: i64, b: i64) -> i64 {\n    a + b\n}\n"
 TEST_RS = "#[test]\nfn t() {{\n    {}\n}}\n"
 

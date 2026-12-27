@@ -36,12 +36,17 @@ _ASK_FILE = "Add a test that runs these lines and checks what they do, or disput
 class Bug:
     """One planted bug, as a tool reports it: `path` from the root of the clone, `line` from 1 at
     the head. `change` is the start of a sentence in Markdown that the adapter keeps short, for example
-    "`a <= b` was changed to `a < b`"; the finding goes on with ", and no test failed."."""
+    "`a <= b` was changed to `a < b`"; the finding goes on with ", and no test failed.". `last`: the
+    last line that it changes, when that is not `line`."""
 
     path: str
     line: int
     change: str
     result: Result
+    last: int | None = None
+
+    def covers(self, line: int) -> bool:
+        return self.line <= line <= (self.last or self.line)
 
 
 def planted_findings(
@@ -122,18 +127,24 @@ def limited(found: Sequence[NewFinding], known: Sequence[FindingRow], most: int)
 
 
 def untried_line(
-    f: FindingRow, texts: Mapping[int, str], bugs: Sequence[Bug], *, cut: str | None
-) -> str | None:
+    f: FindingRow, texts: Mapping[int, str], bugs: Sequence[Bug], *, cut: str | None,
+    left_out: Mapping[tuple[str, int], str],
+) -> str | None:  # fmt: skip
     """Why the line of `f`, which the step does not give again, was not tried; None when a test
     caught each bug on it, or when it is gone. `texts`: the changed lines of its file;
-    `cut`: what stopped the tool before its last bug."""
+    `cut`: what stopped the tool before its last bug; `left_out`: as in `Tried`."""
     if f.quote is None:  # the finding of a file
         return cut if texts else None
     quote = f.quote.strip()
     for n in (n for n, text in texts.items() if text == quote):  # equal lines: each of them
-        results = {b.result for b in bugs if (b.path, b.line) == (f.path, n)}
-        if "no_test" in results:
+        own = [b for b in bugs if b.path == f.path and b.covers(n)]
+        starts = {b.result for b in own if b.line == n}
+        if "no_test" in starts:
             return "no test runs this line"
-        if not results:
-            return cut or "the tool planted no bug on this line"
+        # a bug that starts above has a finding there, so it decides only when no other bug can
+        if not starts and any(b.result == "not_caught" for b in own):
+            return "no test catches a planted bug that also changes this line"
+        if not own:
+            why = left_out.get((f.path or "", n))
+            return why or cut or "the tool planted no bug on this line"
     return None

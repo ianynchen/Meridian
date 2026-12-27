@@ -69,6 +69,7 @@ class FakeBench:
         default_factory=lambda: [(101, range(9))]
     )
     roots: dict[str, str] = field(default_factory=dict)  # the workspace of a package
+    features: dict[str, list[str]] | None = None  # of each package, for `cargo metadata`
     proof_commands: Sequence[str] = ()
     proof_paths: Sequence[str] = ()
     changed_tests: Sequence[str] = ()
@@ -91,6 +92,16 @@ class FakeBench:
             found = [self.roots.get(x, x) for x in names]
             lines = [str((self.repo / x).resolve() / "Cargo.toml") if x else "" for x in found]
             Path(shlex.split(command)[-1]).write_text("\n".join([*lines, ""]))
+            return 0, ""
+        if "cargo metadata" in command:
+            self.others.append(command)
+            if self.features is None:
+                return 101, ""
+            packages = [
+                {"name": p, "features": {x: [] for x in names}}
+                for p, names in self.features.items()
+            ]
+            Path(shlex.split(command)[-1]).write_text(json.dumps({"packages": packages}))
             return 0, ""
         if "cargo install" in command:
             self.others.append(command)
@@ -177,6 +188,10 @@ async def test_the_tool_runs_in_the_workspace_on_the_change(tmp_path: Path) -> N
     result = await CargoMutants().run(bench, [Target("svc/a/src/b.rs", (2,))])
 
     assert result == Tried((Bug("svc/a/src/b.rs", 2, CHANGE, "not_caught"),))
+    # the lines that the step gave, so a moved file has only those that changed
+    assert (bench.out / "0.diff").read_text() == (
+        "--- a/a/src/b.rs\n+++ b/a/src/b.rs\n@@ -1,0 +2,1 @@\n+    if total > 100 {\n"
+    )
     # not in the clone, where a `rust-toolchain.toml` can name an older Rust
     assert bench.others[1] == (
         f"cd {bench.out} && cargo install --locked --version 27.1.0 cargo-mutants"
@@ -184,9 +199,7 @@ async def test_the_tool_runs_in_the_workspace_on_the_change(tmp_path: Path) -> N
     # `--workspace` for cargo too: a red test of another package stops the run before a bug
     [command] = bench.asked
     assert re.sub(r"sleep \d+", "sleep N", command) == (
-        f"cd {bench.repo / 'svc'} && git -c core.quotepath=off diff --no-ext-diff --no-textconv"
-        " --no-color --src-prefix=a/ --dst-prefix=b/ --relative -U0 abc123 --"
-        f" ':(top,literal)svc/a/src/b.rs' > {bench.out}/0.diff || exit;"
+        f"cd {bench.repo / 'svc'} || exit;"
         ' "$CARGO_HOME"/bin/cargo-mutants mutants --no-config --in-place'
         f" --in-diff {bench.out}/0.diff --workspace --cargo-arg=--workspace"
         f" --output {bench.out}/0 & tool=$!; (sleep N; kill $tool) >/dev/null 2>&1 & wait $tool"
@@ -198,7 +211,7 @@ async def test_odd_names_are_quoted(tmp_path: Path) -> None:
     files = {"it's a; id/Cargo.toml": "", name: CODE}
     bench = bench_of(tmp_path, files, (2, "", report(outcome(file='src/a "b.rs'))))
     result = await CargoMutants().run(bench, [Target(name, (2,))])
-    assert f":(top,literal){name}" in shlex.split(bench.asked[0])
+    assert '\n+++ b/src/a "b.rs\n' in (bench.out / "0.diff").read_text()
     assert [b.path for b in result.bugs] == [name]
     assert list(bench.marked[0]) == [name]
 
@@ -213,7 +226,7 @@ async def test_a_generated_file_and_a_link_get_no_bugs(tmp_path: Path) -> None:
     (bench.repo / "svc/src/link.rs").symlink_to("b.rs")
     names = ("b", "pb", "gen", "link")
     await CargoMutants().run(bench, [Target(f"svc/src/{n}.rs", (1,)) for n in names])
-    asked = re.findall(r"\)svc/src/(\w+)", bench.asked[0])
+    asked = re.findall(r"^\+\+\+ b/src/(\w+)", (bench.out / "0.diff").read_text(), re.MULTILINE)
     assert asked == ["b", "gen"]
 
 
@@ -221,6 +234,63 @@ async def test_only_generated_files_run_nothing(tmp_path: Path) -> None:
     bench = bench_of(tmp_path, {"Cargo.toml": "", "a.rs": f"// @generated\n{CODE}"})
     assert await CargoMutants().run(bench, [Target("a.rs", (2,))]) == Tried(())
     assert bench.asked == []
+
+
+async def test_a_member_outside_the_folder_of_its_workspace_gets_no_bugs(tmp_path: Path) -> None:
+    """The tool does not look there."""
+    files = {"ws/Cargo.toml": "", "lib/Cargo.toml": "", "lib/src/b.rs": CODE}
+    bench = bench_of(tmp_path, files)
+    bench.roots = {"lib": "ws"}
+    assert await CargoMutants().run(bench, [Target("lib/src/b.rs", (2,))]) == Tried(())
+    assert bench.asked == []
+
+
+# -- the features of the proof commands
+
+
+KNOWN = {"a": ["full", "it", "default"], "b": ["full"]}
+
+
+@pytest.mark.parametrize(
+    ("commands", "options"),
+    [
+        (["cargo test"], ""),
+        (["cargo test --all-features -- --features=full"], "--all-features"),
+        (["cd svc && X=1 cargo +nightly test --features full"], "--features=a/full,b/full"),
+        (["cargo nextest run -F it", "cargo t --features=a/full"], "--features=a/full,a/it"),
+        (['~/.cargo/bin/cargo test --features "it b/full"; true'], "--features=a/it,b/full"),
+        # a feature that no package of this workspace has; not the syntax of a feature
+        (["cargo test --features none,b/it,it"], "--features=a/it"),
+        (["cargo test --features '$(id),--config=x,it;id'"], ""),
+        (["cargo test --no-default-features"], "--no-default-features"),
+        # the default features are in the union
+        (["cargo test --no-default-features -F it", "cargo test"], "--features=a/it"),
+        (["echo --features it", "cargo run --features it", "cargo test 'x", "cargo test -F"], ""),
+        (["cargo test -p a | grep --all-features"], ""),
+    ],
+)
+async def test_the_features_of_the_proof_commands(
+    tmp_path: Path, commands: list[str], options: str
+) -> None:
+    """For the tests of the bugs and for the check of the build."""
+    bench = bench_of(tmp_path, ONE, (2, "", report()))
+    bench.proof_commands, bench.features = commands, KNOWN
+    asked: list[str] = []
+    real = bench._build
+    bench._build = lambda c: (asked.append(c), real(c))[1]  # type: ignore[method-assign]
+    await CargoMutants().run(bench, [Target(FILE, (2,))])
+    more = f" {options}" if options else ""
+    assert f" --workspace --cargo-arg=--workspace{more} --output " in bench.asked[0]
+    assert f"--message-format=json{more} >" in asked[0]
+
+
+async def test_a_workspace_with_no_list_of_features_runs_without_them(tmp_path: Path) -> None:
+    """`cargo metadata` fails, and the tool gives the reason."""
+    bench = bench_of(tmp_path, ONE, (1, "Error: x", ""))
+    bench.proof_commands = ["cargo test --features it"]
+    with pytest.raises(NotDone, match="cargo-mutants stopped on an error"):
+        await CargoMutants().run(bench, [Target(FILE, (2,))])
+    assert "--features" not in bench.asked[0]
 
 
 # -- the report
@@ -261,7 +331,7 @@ async def test_the_line_of_a_bug_is_the_first_changed_line_that_it_replaces(
     """The tool also takes a bug next to a deleted line, which is no line of the change."""
     body, next_to = outcome(span=(2, 5, 5, 40), new="0", genre="FnValue"), outcome()
     result = await tried(tmp_path, body, next_to, lines=(3, 5))
-    assert [(b.line, b.change[:11]) for b in result.bugs] == [(3, "The body of")]
+    assert [(b.line, b.change[:11], b.last) for b in result.bugs] == [(3, "The body of", 5)]
 
 
 @pytest.mark.parametrize(
@@ -418,7 +488,7 @@ async def test_code_that_is_not_in_the_build_gets_no_bugs(tmp_path: Path) -> Non
     assert result == Tried(
         (IN_BUILD,),
         note=f"Some code of src/b.rs is {why}, so its bugs do not count.",
-        not_tried={"src/b.rs": why},
+        left_out={("src/b.rs", 3): why},
     )
 
 

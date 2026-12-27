@@ -2062,8 +2062,8 @@ max_findings_per_file = 7
   (see "The planted bugs"). An older Go cannot fetch a newer one in the sandbox: the files are on
   `storage.googleapis.com`, where each person can put files, so it is not in the list. The gate fetches the tools from PyPI, npm, the Go proxy and crates.io, so a list of your own
   in `allowed_domains` needs `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `proxy.golang.org`,
-  `sum.golang.org`, `index.crates.io` and `static.crates.io`. For Rust, the first gate of a run builds the tool: this takes 20 to 45
-  seconds of the time of the step. The next gates use it again.
+  `sum.golang.org`, `index.crates.io` and `static.crates.io`. For Rust, the first gate of a run builds the tool: this takes about 1
+  minute of the time of the step, and more on a busy computer. The next gates use it again.
 
 ### The check command before the coding (MERIDIAN-184)
 
@@ -2364,7 +2364,17 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - A Rust bug whose tests take more than 5 times the time of the tests without a bug (at least 20 seconds) counts
   as caught: it is a loop that does not end.
 - cargo-mutants has no result "no test runs this line": each bug that no test catches is a finding for its line.
-- The step tests a Rust repo with its default features only. It does not read the `.cargo/mutants.toml` of the repo.
+- The step tests a Rust repo with the features of the proof commands: it takes `--features`, `-F`, `--all-features` and
+  `--no-default-features` from each `cargo test`. When no proof command names a feature, it uses the default
+  features. A test that needs another one (`#![cfg(feature = "full")]`, `required-features`) then does not run, and a
+  finding on code that only this test checks is false: the agent disputes it with the name of that test. A feature
+  that no package of the workspace has is left out, also one of a dependency (`--features serde/derive`).
+- When `--all-features` is in a proof command for one package, the step uses it for the full workspace. If two features
+  do not build together, the note says "Cargo cannot download or build the workspace".
+- A Rust test that starts the program of another package of the workspace (for example `target/debug/app` from a
+  package `e2e`) can test an old program: cargo builds the program only for the tests of its own package. A finding on code that
+  only such a test checks can be false: the agent disputes it with the name of that test.
+- The step does not read the `.cargo/mutants.toml` of the repo.
   cargo-mutants plants no bug on code with `#[mutants::skip]`, in an `unsafe` function or in a function
   `new`. When the agent adds `mutants::skip` or `mutants::exclude_re`, or changes a `mutants.toml`, a
   weakened-check finding shows it.
@@ -2372,7 +2382,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   the build leaves the code out. The agent disputes it (low).
 - When a Rust repo makes each warning an error (`#![deny(warnings)]`), a bug that causes a warning does not
   compile. It is left out, so there are fewer bugs.
-- cargo-mutants does not find a Rust file that `#[path = "../..."]` or a link to a folder brings in from another folder. It
+- cargo-mutants does not find a Rust file that `#[path = "../..."]` or a link to a folder brings in from another folder, and
+  not a member of the workspace that is outside its folder (`members = ["../lib"]`). Such a file
   gets no planted bug, and no note.
 - A Rust bug runs in the clone. A test that fails and leaves a file there can make the next bug fail too, which then
   counts as caught (low). A temporary folder for each test prevents it.
