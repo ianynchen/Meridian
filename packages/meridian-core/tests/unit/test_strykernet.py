@@ -33,11 +33,14 @@ FILES = {
 }  # fmt: skip
 
 
-def mutant(status: str, line: int, columns: tuple[int, int], replacement: str) -> dict[str, Any]:
+def mutant(
+    status: str, line: int, columns: tuple[int, int], replacement: str, *,
+    static: bool = False, end: int = 0,
+) -> dict[str, Any]:  # fmt: skip
     return {
-        "id": "1", "mutatorName": "X", "replacement": replacement, "status": status,
+        "id": "1", "mutatorName": "X", "replacement": replacement, "status": status, "static": static,
         "location": {
-            "start": {"line": line, "column": columns[0]}, "end": {"line": line, "column": columns[1]},
+            "start": {"line": line, "column": columns[0]}, "end": {"line": end or line, "column": columns[1]},
         },
     }  # fmt: skip
 
@@ -62,13 +65,16 @@ FAILED = f"{START}Stryker.NET failed to mutate your project. For more informatio
 
 @dataclass
 class FakeBench:
-    """`tool` has an answer for each run of Stryker.NET: its exit code, its output and the files of its
-    report, or an error. `mtp`: what MSBuild says about the test projects."""
+    """`tool` has an answer for each first run of Stryker.NET: its exit code, its output and the files
+    of its report, or an error. `again`: the answer of the second run of a project, or None when it
+    says the same. `mtp`: what MSBuild says about the test projects."""
 
     repo: Path
     out: Path
     tool: list[tuple[int, str, dict[str, object] | str | None] | Exception]
     mtp: bool = False
+    again: tuple[int, str, dict[str, object] | str | None] | Exception | None = None
+    last: tuple[int, str, dict[str, object] | str | None] | Exception | None = None
     proof_commands: Sequence[str] = ()
     proof_paths: Sequence[str] = ()
     changed_tests: Sequence[str] = ()
@@ -91,7 +97,11 @@ class FakeBench:
         for dll in self.repo.rglob("bin/Shop.dll"):
             dll.rename(f"{dll}.stryker-unchanged")
             dll.write_text("with bugs")
-        answer = self.tool.pop(0)
+        if config["stryker-config"]["coverage-analysis"] == "off":
+            answer = self.again or self.last
+        else:
+            answer = self.last = self.tool.pop(0)
+        assert answer
         if isinstance(answer, Exception):
             raise answer
         code, output, files = answer
@@ -115,6 +125,7 @@ def bench_of(
     files: dict[str, str],
     *tool: tuple[int, str, dict[str, object] | str | None] | Exception,
     mtp: bool = False,
+    again: tuple[int, str, dict[str, object] | str | None] | Exception | None = None,
 ) -> FakeBench:
     repo, out = tmp_path / "repo", tmp_path / "out"
     repo.mkdir()
@@ -122,11 +133,11 @@ def bench_of(
     for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_bytes(text.encode())
-    return FakeBench(repo.resolve(), out, list(tool), mtp)
+    return FakeBench(repo.resolve(), out, list(tool), mtp, again)
 
 
-def file(mutants: Sequence[object] = MUTANTS) -> dict[str, object]:
-    return {"language": "cs", "source": PRICE, "mutants": mutants}
+def file(mutants: Sequence[object] = MUTANTS, source: str = PRICE) -> dict[str, object]:
+    return {"language": "cs", "source": source, "mutants": mutants}
 
 
 def good(tmp_path: Path, path: str = PATH) -> tuple[int, str, dict[str, object]]:
@@ -174,7 +185,7 @@ async def test_the_run_of_a_project_in_a_solution(tmp_path: Path, mtp: bool) -> 
     tried = await StrykerNet().run(bench, [Target(PATH, (9,)), Target(PATH, (3, 4))])
 
     assert tried == Tried(BUGS)
-    (ask, *_), (command, until, local_ports) = bench.asked
+    (ask, *_), (command, until, local_ports) = bench.asked[:2]
     assert "dotnet restore" in ask and "App.slnx" in ask
     assert "-getProperty:IsTestingPlatformApplication" in ask
     assert "tests/Shop.Tests/Shop.Tests.csproj" in ask
@@ -182,20 +193,22 @@ async def test_the_run_of_a_project_in_a_solution(tmp_path: Path, mtp: bool) -> 
         f"cd {bench.repo} && dotnet tool exec dotnet-stryker@5.2.0 --yes -- -f {bench.out}/"
     )
     assert (until, local_ports) == (bench.deadline, True)
-    assert bench.configs == [
+    assert bench.configs[0] == (
         {
             "solution": f"{bench.repo}/App.slnx",
             "project": f"{bench.repo}/{SHOP}",
             # characters: the lines 3 and 4, and the line 9
             "mutate": [f"{bench.repo}/{PATH}{{67..125}}{{200..222}}"],
             "test-runner": "mtp" if mtp else "vstest",
+            "coverage-analysis": "perTestInIsolation" if mtp else "perTest",
+            "disable-mix-mutants": True,
             "reporters": ["json"],
             "concurrency": 1,
             "break-on-initial-test-failure": True,
             "ignore-mutations": ["string"],
             "ignore-methods": ["*logger.*", "_log.*", "log.*", "Console.Write*"],
         }
-    ]
+    )
 
 
 async def test_a_repo_with_no_solution(tmp_path: Path) -> None:
@@ -203,7 +216,7 @@ async def test_a_repo_with_no_solution(tmp_path: Path) -> None:
     files = {k: v for k, v in FILES.items() if k != "App.slnx"}
     bench = bench_of(tmp_path, files, good(tmp_path))
     assert (await StrykerNet().run(bench, [Target(PATH, (3,))])).bugs == BUGS
-    [config] = bench.configs
+    config = bench.configs[0]
     assert "solution" not in config
     assert config["test-projects"] == [
         f"{bench.repo}/{x}"
@@ -222,8 +235,8 @@ async def test_each_project_has_its_run_and_the_solution_is_asked_once(tmp_path:
     assert tried.note == (
         f"Stryker.NET gave no result for {SHOP} (the tests fail before a bug is planted)."
     )
-    assert ["stryker" in x[0] for x in bench.asked] == [False, True, True]
-    assert [c["project"] for c in bench.configs] == [
+    assert ["stryker" in x[0] for x in bench.asked] == [False, True, True, True]
+    assert [c["project"] for c in bench.configs[:2]] == [
         f"{bench.repo}/{x}" for x in (SHOP, "src/Api/Api.csproj")
     ]
 
@@ -237,7 +250,7 @@ async def test_each_project_has_its_run_and_the_solution_is_asked_once(tmp_path:
     ],
 )
 async def test_a_range_is_in_the_characters_of_dotnet(tmp_path: Path, text: str, span: str) -> None:
-    bench = bench_of(tmp_path, FILES | {PATH: text}, good(tmp_path))
+    bench = bench_of(tmp_path, FILES | {PATH: text}, rates(tmp_path))
     await StrykerNet().run(bench, [Target(PATH, (2,))])
     assert bench.configs[0]["mutate"] == [f"{bench.repo}/{PATH}{span}"]
 
@@ -256,6 +269,123 @@ async def test_the_dll_of_the_build_comes_back(tmp_path: Path) -> None:
         assert not list(bench.repo.rglob("*.stryker-unchanged"))
         bench.out = tmp_path / "out2"
         bench.out.mkdir(exist_ok=True)
+
+
+# -- the tests of a bug
+
+#: As in the review: code that runs once, and calls with `ConfigureAwait`.
+RATES = """public static class Price {
+    private static readonly Lazy<Dictionary<int, int>> Table = new(() => Load());
+    private static Dictionary<int, int> Load() {
+        var t = new Dictionary<int, int>();
+        t[1] = 3 * 4;
+        return t;
+    }
+    public static async Task<int> Slow(int n) {
+        await Task.Delay(1)
+            .ConfigureAwait(false);
+        var a = await Add(n + 1).ConfigureAwait(continueOnCapturedContext: false);
+        await Fill(false).ConfigureAwait(false);
+        return a;
+    }
+}
+"""
+
+
+def rates(tmp_path: Path, *mutants: object) -> tuple[int, str, dict[str, object]]:
+    return 0, START, {f"{(tmp_path / 'repo').resolve()}/{PATH}": file(mutants, RATES)}
+
+
+async def test_all_tests_run_for_a_bug_that_the_first_run_did_not_catch(tmp_path: Path) -> None:
+    """The first run ties code that runs once only to the first test that starts it."""
+    table, killed = (5, (16, 21), "3 / 4"), mutant("Killed", 11, (27, 32), "n - 1")
+    delay, unrun = (9, (9, 36), ";"), (13, (9, 18), "return 0;")
+    first = rates(
+        tmp_path, mutant("Survived", *table), killed, mutant("Survived", *delay, end=10),
+        mutant("NoCoverage", *unrun),
+    )  # fmt: skip
+    again = rates(
+        tmp_path, mutant("Killed", *table), mutant("Survived", *delay, end=10),
+        mutant("Survived", *unrun),
+    )  # fmt: skip
+    bench = bench_of(tmp_path, FILES | {PATH: RATES}, first, again=again)
+    tried = await StrykerNet().run(bench, [Target(PATH, tuple(range(1, 15)))])
+    assert [(b.line, b.result) for b in tried.bugs] == [
+        (5, "caught"), (11, "caught"), (9, "not_caught"), (13, "no_test"),
+    ]  # fmt: skip
+    one, two = bench.configs
+    starts = [0, *(i + 1 for i, c in enumerate(RATES) if c == "\n")]
+    spans = "".join(f"{{{starts[a - 1]}..{starts[b]}}}" for a, b in ((5, 5), (9, 10), (13, 13)))
+    assert two == one | {
+        "coverage-analysis": "off", "mutate": [f"{bench.repo}/{PATH}{spans}"],
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("mtp", [False, True])
+async def test_there_is_no_second_run_without_need(tmp_path: Path, mtp: bool) -> None:
+    status = "Survived" if mtp else "Killed"
+    one = rates(tmp_path, mutant(status, 5, (16, 21), "3 / 4"))
+    bench = bench_of(tmp_path, FILES | {PATH: RATES}, one, mtp=mtp)
+    assert len((await StrykerNet().run(bench, [Target(PATH, (5,))])).bugs) == 1
+    assert len(bench.configs) == 1
+
+
+@pytest.mark.parametrize(
+    ("again", "reason"),
+    [
+        (TimeoutError(), "time"),
+        ((1, f"{FAILED}Initial testrun has failing tests.\n", None), "baseline"),
+        ((0, START, {}), "report"),  # it does not have the bug
+    ],
+)
+async def test_no_finding_is_left_without_the_second_run(
+    tmp_path: Path, again: tuple[int, str, dict[str, object] | None] | Exception, reason: str
+) -> None:
+    bench = bench_of(tmp_path, FILES, good(tmp_path), again=again)
+    with pytest.raises(NotDone) as why:
+        await StrykerNet().run(bench, [Target(PATH, (3,))])
+    assert why.value.reason == reason
+
+
+async def test_a_bug_in_a_static_value_makes_the_result_of_mtp_false(tmp_path: Path) -> None:
+    """One test process stays for all bugs: after `5 - 5`, the tests of the later bugs fail."""
+    source = "public static class Price {\n    public static readonly int Max = 5 + 5;\n}\n"
+    path = f"{(tmp_path / 'repo').resolve()}/{PATH}"
+
+    def answer(status: str) -> tuple[int, str, dict[str, object]]:
+        return 0, START, {path: file([mutant(status, 2, (38, 43), "5 - 5", static=True)], source)}
+
+    for status, mtp, done in (
+        ("Killed", True, False), ("Survived", True, False), ("Ignored", True, True),
+        ("Killed", False, True),
+    ):  # fmt: skip
+        folder = tmp_path / f"{status}{mtp}"
+        folder.mkdir()
+        bench = bench_of(folder, FILES | {PATH: source}, answer(status), mtp=mtp)
+        if done:
+            await StrykerNet().run(bench, [Target(PATH, (2,))])
+            continue
+        with pytest.raises(NotDone) as why:
+            await StrykerNet().run(bench, [Target(PATH, (2,))])
+        assert (why.value.reason, why.value.text) == (
+            "runner",
+            "a bug in a static value makes the results of Microsoft.Testing.Platform false",
+        )
+
+
+async def test_the_boolean_of_configure_await_gets_no_bug(tmp_path: Path) -> None:
+    """No usual test can see it. The other bugs in the call stay."""
+    one = rates(
+        tmp_path, mutant("Survived", 10, (29, 34), "true"), mutant("Killed", 11, (27, 32), "n - 1"),
+        mutant("Survived", 11, (76, 81), "true"), mutant("Killed", 12, (20, 25), "true"),
+        mutant("Survived", 12, (42, 47), "true"),
+    )  # fmt: skip
+    bench = bench_of(tmp_path, FILES | {PATH: RATES}, one)
+    tried = await StrykerNet().run(bench, [Target(PATH, (10, 11, 12))])
+    assert [(b.line, b.change) for b in tried.bugs] == [
+        (11, "`n + 1` was changed to `n - 1`"), (12, "`false` was changed to `true`"),
+    ]  # fmt: skip
+    assert len(bench.configs) == 1
 
 
 # -- files with no bugs
@@ -279,7 +409,7 @@ async def test_a_generated_file_gets_no_bugs_and_a_note(tmp_path: Path, head: st
     assert (tried.note, tried.not_tried) == (note, {PATH: why})
     # with no other file, nothing runs
     assert await StrykerNet().run(bench, targets[:1]) == Tried((), note=note, not_tried={PATH: why})
-    assert len(bench.configs) == 1
+    assert len(bench.configs) == 2
 
 
 async def test_the_mark_of_a_generated_file_counts_only_before_the_code(tmp_path: Path) -> None:

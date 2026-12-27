@@ -8,13 +8,14 @@ import logging
 import os
 import re
 import shlex
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import Path, PurePosixPath
 
 from meridian.application.development.dotnetprojects import project_of, projects_of, solution_of
-from meridian.application.development.mutationreport import read_report
+from meridian.application.development.mutationreport import Mutant, read_report
 from meridian.application.development.plantedbugs import (
     Bench,
     NotDone,
@@ -35,6 +36,8 @@ _HEAD = re.compile(r"(?:\s+|(?://|#)[^\n]*|/\*.*?\*/)*", re.DOTALL)
 _GENERATED = re.compile("<auto-?generated")
 _WHY_GENERATED = "the file says that it is generated"
 _LOGS = ("*logger.*", "_log.*", "log.*", "Console.Write*")
+#: No usual test sees the argument of this call. Text that comes before a bug.
+_AWAIT = re.compile(r"\bConfigureAwait\(\s*(?:\w+:\s*)?$")
 _BLIND = "test coverage capture failed"
 _NO_ANALYSIS = "Failed to analyze project builds"
 _RED = "the tests fail before a bug is planted"
@@ -100,6 +103,8 @@ async def _run(
     if solution not in runners:
         restored = [solution] if solution else projects
         runners[solution] = await _runner(bench, repo, place, restored, projects)
+    mtp = runners[solution] == "mtp"
+
     options = {
         **(
             {"solution": str(repo / solution)}
@@ -107,17 +112,57 @@ async def _run(
             else {"test-projects": [str(repo / p) for p in projects]}
         ),
         "project": str(repo / project),
-        "mutate": [
-            f"{repo / path}{_ranges(sources[path], lines)}" for path, lines in files.items()
-        ],
         "test-runner": runners[solution],
         "reporters": ["json"],
         "concurrency": 1,  # the tests of two bugs could share a file or a port
+        # else a bug in the start of a web app makes the test of another bug fail
+        "disable-mix-mutants": True,
         "break-on-initial-test-failure": True,
         "ignore-mutations": ["string"],
         "ignore-methods": _LOGS,
     }
-    config, log, report = f"config-{n}.json", f"log-{n}.txt", f"report-{n}"
+
+    async def stryker(
+        name: str, coverage: str, wanted: Mapping[str, Iterable[int]]
+    ) -> list[Mutant]:
+        mutate = [f"{repo / p}{_ranges(sources[p], lines)}" for p, lines in wanted.items()]
+        own = {**options, "coverage-analysis": coverage, "mutate": mutate}
+        return await _stryker(bench, repo, place, name, own)
+
+    # By default code that runs once, as the start of a web app, has only the first test that starts
+    # it. With `mtp` one process stays for all bugs, so its other modes are wrong.
+    found = await stryker(f"{n}", "perTestInIsolation" if mtp else "perTest", files)
+    if mtp and any(m.static for m in found):
+        raise NotDone(
+            "runner",
+            "a bug in a static value makes the results of Microsoft.Testing.Platform false",
+        )
+    left = [m for m in found if m.bug.result != "caught"]
+    if left and not mtp:
+        lines = defaultdict[str, set[int]](set)
+        for m in left:
+            lines[m.bug.path].update(range(m.bug.line, m.last_line + 1))
+        # all tests for each bug: slow, so only for these
+        again = {_key(m): m.bug.result for m in await stryker(f"{n}-all", "off", lines)}
+        if not again.keys() >= {_key(m) for m in left}:
+            raise NotDone("report", "the two runs of Stryker.NET do not have the same bugs")
+        caught = {key for key, result in again.items() if result == "caught"}
+        found = [
+            replace(m, bug=replace(m.bug, result="caught")) if _key(m) in caught else m
+            for m in found
+        ]
+    return Tried(tuple(m.bug for m in found))
+
+
+def _key(m: Mutant) -> tuple[object, ...]:
+    return m.bug.path, m.bug.line, m.column, m.last_line, m.replacement
+
+
+async def _stryker(
+    bench: Bench, repo: Path, place: Path, name: str, options: Mapping[str, object]
+) -> list[Mutant]:
+    """One run of the tool."""
+    config, log, report = f"config-{name}.json", f"log-{name}.txt", f"report-{name}"
     bench.write(config, json.dumps({"stryker-config": options}))
     paths = [shlex.quote(str(bench.out / name)) for name in (config, report, log)]
     try:
@@ -130,11 +175,15 @@ async def _run(
     finally:
         _put_back(repo)
     _check(code, " ".join(bench.read(log).split()))  # its lines have at most 80 characters
-    bugs = read_report(
+    mutants = read_report(
         bench.read(f"{report}/reports/mutation-report.json"), "Stryker.NET",
         lambda name: os.path.relpath(name, repo),
     )  # fmt: skip
-    return Tried(tuple(bugs))
+    return [
+        m
+        for m in mutants
+        if m.replacement not in ("true", "false") or not _AWAIT.search(m.text[: m.column - 1])
+    ]
 
 
 async def _runner(

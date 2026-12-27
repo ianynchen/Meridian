@@ -53,9 +53,8 @@ def report(name: str = "src/a.ts", mutants: Sequence[object] = MUTANTS) -> str:
 
 def read_report(text: str, package: Path) -> list[Bug]:
     """As the adapter reads it."""
-    return mutationreport.read_report(
-        text, "StrykerJS", lambda name: str(package / name), skip=_LOG
-    )
+    mutants = mutationreport.read_report(text, "StrykerJS", lambda name: str(package / name))
+    return [m.bug for m in mutants if not _LOG.search(m.text)]
 
 
 @dataclass

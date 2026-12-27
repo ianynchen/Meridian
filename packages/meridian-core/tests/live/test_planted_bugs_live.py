@@ -1127,7 +1127,7 @@ async def test_the_time_limit_stops_the_tests_of_cargo_mutants(
     assert alive.returncode == 1
 
 
-def csproj(*packages: str, uses: str = "", more: str = "") -> str:
+def csproj(*packages: str, uses: str = "", more: str = "", sdk: str = "Microsoft.NET.Sdk") -> str:
     """`packages`: as `NUnit 5.0.0`."""
     items = "".join(
         '<PackageReference Include="{}" Version="{}" />'.format(*p.split()) for p in packages
@@ -1135,7 +1135,7 @@ def csproj(*packages: str, uses: str = "", more: str = "") -> str:
     if uses:
         items += f'<ProjectReference Include="{uses}" />'
     return (
-        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
+        f'<Project Sdk="{sdk}"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
         f"{more}</PropertyGroup><ItemGroup>{items}</ItemGroup></Project>\n"
     )
 
@@ -1158,6 +1158,22 @@ PRICE_CS = """public static class Price {
 #if WINDOWS
     public static int Old(int n) => n + 3;
 #endif
+}
+"""
+
+#: Its start runs once for all tests of the class.
+WEB_CS = """var app = WebApplication.CreateBuilder(args).Build();
+var prices = new List<int> { 5, 7 };
+app.MapGet("/first", () => prices[0]);
+app.MapGet("/count", () => prices.Count(p => p > 5));
+app.Run();
+public partial class Program;
+"""
+WEB_TEST = """using Microsoft.AspNetCore.Mvc.Testing;
+using Xunit;
+public class T(WebApplicationFactory<Program> web) : IClassFixture<WebApplicationFactory<Program>> {
+    [Fact] public async Task First() => Assert.Equal("5", await web.CreateClient().GetStringAsync("/first"));
+    [Fact] public async Task Count() => Assert.Equal("1", await web.CreateClient().GetStringAsync("/count"));
 }
 """
 
@@ -1215,6 +1231,24 @@ async def test_the_csharp_projects_of_a_solution(step: Step) -> None:
         " src/Alone/Alone.csproj (no test project refers to the project)."
     )
     assert bin_files(step.folder.repo) == []
+
+
+async def test_a_csharp_web_app_that_starts_once_for_its_tests(step: Step) -> None:
+    """The tool ties the code of the start to the first test only. Good tests give no finding."""
+    usings = "<ImplicitUsings>enable</ImplicitUsings>"
+    await step.start(
+        base={
+            ".gitignore": "bin/\nobj/\n",
+            "Web/Web.csproj": csproj(sdk="Microsoft.NET.Sdk.Web", more=usings),
+            "Web.Tests/Web.Tests.csproj": csproj(
+                *XUNIT, "Microsoft.AspNetCore.Mvc.Testing 11.0.0",
+                uses="../Web/Web.csproj", more=usings,
+            ),
+        },
+        files={"Web/Program.cs": WEB_CS, "Web.Tests/T.cs": WEB_TEST},
+    )  # fmt: skip
+    planted = await step.go("dotnet test")
+    assert planted.notes == ["Planted bugs: 6 of 6 caught. 0 findings."]
 
 
 async def test_csharp_with_xunit_v3_and_no_solution(step: Step) -> None:

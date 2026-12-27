@@ -70,8 +70,8 @@ async def _run(
         logger.warning("planted bugs (javascript): StrykerJS gave no report, exit %d", code)
         raise _why(output)
     # the paths of the report start at the package
-    bugs = read_report(bench.read(report), "StrykerJS", lambda name: str(package / name), skip=_LOG)
-    return Tried(tuple(bugs))
+    mutants = read_report(bench.read(report), "StrykerJS", lambda name: str(package / name))
+    return Tried(tuple(m.bug for m in mutants if not _LOG.search(m.text)))
 
 
 async def _start(

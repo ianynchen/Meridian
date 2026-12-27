@@ -2338,6 +2338,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | no test project refers to the project | No test project of the solution uses the changed C# project | Read in the PR if the code needs a test. If a test project uses it, add it to the nearest solution above the project |
 | Stryker.NET saw no test that runs code of the project | The tests of the test projects run no code of the changed project, or the tool cannot see it | As above |
 | Stryker.NET cannot start the tests | Some test projects use Microsoft.Testing.Platform (for example xunit v3) and others do not: the tool starts only one kind in a run. Or a test project has no runner | Use one kind of runner in the solution |
+| a bug in a static value makes the results of Microsoft.Testing.Platform false | A changed line gives a static value of C# (`static readonly int Max = 5 + 5;`), and the tests use Microsoft.Testing.Platform (for example xunit v3). There one test process stays for all bugs, so this bug also stays for the next ones | Read in the PR if the tests check the project |
+| the two runs of Stryker.NET do not have the same bugs | The second run did not try a bug that no test caught in the first one | Nothing: the next gate tries again. If it comes back, make a ticket |
 | the C# code does not build | The solution, also a project that did not change, does not build in the sandbox, for example with a private NuGet feed | Run `dotnet build` in the clone, with no access of your own |
 | Stryker.NET did not start, it needs the .NET SDK 10 | `dotnet` is missing or older than 10, a `global.json` asks for an older SDK, or the tool cannot be fetched | Install the .NET SDK 10 or newer. Look at `global.json` and `allowed_domains` |
 | Stryker.NET stopped on an error | The tool broke, or it cannot read a project | Nothing: the next gate tries again. If it comes back, make a ticket |
@@ -2419,14 +2421,25 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   error" then comes in each gate, and a new gate does not help. This is not tested.
 - When a folder has a `pom.xml` and a Gradle build file, the step uses Gradle only when a proof command names it.
 - In a C# repo, each changed project has a run of its own, with all test projects of the nearest solution above it that use it. With no
-  solution, Meridian looks at all projects of the clone. Each run builds the full solution, runs the tests two times, and then tries one bug
+  solution, Meridian looks at all projects of the clone. Each run builds the full solution, runs the tests, and then tries one bug
   at a time. Stryker.NET gives its results only at the end, so "the time limit" can have no result. Raise `max_minutes`.
+- In C#, the first run tries a bug only with the tests that ran its code. The tool ties code that runs once, for example the start of a
+  web app, to the first test only. So a second run tries each bug that no test caught with ALL tests of the projects. Many such
+  bugs and slow tests need much time. With no result of the second run, the project has no result.
+- With Microsoft.Testing.Platform (for example xunit v3) there is no second run: the tool runs each test alone to see which code it runs. One
+  test process stays for all bugs. A bug in code that runs once, for example a method that fills a `Lazy` value, can stay for the next bugs, which
+  then look caught. The step sees this only for a static value that the tool marks: then the project has no result.
+- When a C# change adds a line in the middle of an old statement, for example `.OrderBy(...)` in a chain of calls, the line can get no
+  planted bug, and no note says so: the tool plants the bug on the full statement, which has old lines.
 - When a C# test is red, its project gets no result: "the tests fail before a bug is planted". An example is a test in the same solution that
   needs a database.
 - Code that `#if` leaves out of the Debug build gets no planted bug, and no note. With more than one target framework, the step tries only one.
 - The step does not read the `stryker-config.*` of the repo. Stryker.NET plants no bug on code with `[ExcludeFromCodeCoverage]` or after a
   comment `// Stryker disable`. When the agent adds one, a weakened-check finding shows it.
-- The step leaves out text literals and the calls of a logger and of `Console.Write` in C#.
+- The step leaves out text literals, the calls of a logger and of `Console.Write`, and the value in `ConfigureAwait(false)` in C#.
+- In an `.editorconfig`, only a line that sets a check gives a weakened-check finding (`dotnet_diagnostic.`, `dotnet_analyzer_diagnostic.`,
+  `dotnet_code_quality`, or a value that ends with `:none`, `:silent`, `:suggestion`, `:warning` or `:error`). The silences of C# count only
+  in `.cs` files, and not in `*.g.cs`, `*.Designer.cs` and `*ModelSnapshot.cs`, which a tool makes.
 - When a C# file is in two projects, only the tests that use the project above the file run. A finding on code that only a test of the
   other project checks is false: the agent disputes it (low).
 - `[Ignore]` is also an attribute of some C# libraries, for example of a database or a CSV library. A new one on a property is then a false

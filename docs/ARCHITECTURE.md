@@ -892,6 +892,9 @@ The parts of a run. Each part has one input and one output:
    settings file of its own; in a Gradle or C# repo each command has the local ports. The step also returns the known
    findings that it did not try (`untried`): `sync_findings` keeps those open, because no test showed
    that they are fixed. `planted_metrics.py` counts the bugs and the steps, with no file name and no code.
+   `strykernet.py` has two rules, because Stryker.NET ties code that runs once to one test only. With VSTest, a second run tries each
+   bug that no test caught with all tests; with no second result the project is `NotDone`. With Microsoft.Testing.Platform, whose one
+   process stays for all bugs, the coverage is `perTestInIsolation`, and a bug that the report marks `static` makes the project `NotDone`.
 7. **The PR and its verdict** (MERIDIAN-155). Two modules. `verdict.py` (pure code): the CI
    result of the Actions runs and the commit statuses (`running`, `green`, `red`), the verdict
    (`checking`, `passes`, `has_issues`) and its reasons, the text of the commit status and the
