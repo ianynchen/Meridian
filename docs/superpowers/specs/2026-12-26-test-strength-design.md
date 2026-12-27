@@ -236,3 +236,25 @@ Meridian loads none of these libraries. The repo's own test command runs them.
 ## Left to the builder
 
 File and function names, the exact list of left-out changes in each tool's own terms, and the texts of the prompts.
+
+## Changed while building
+
+Where this list and the text above disagree, this list is right. The numbers are those of the build's record.
+
+- **R9.** Cosmic Ray gets one session for each file and group of lines, not one filter on one session: the tool
+  runs the bugs of a session in random order, and the lines of open findings must come first.
+- **R10.** On a line with a comparison, the change of the edge (`<=` to `<`) comes first.
+- **R14.** Only listed options of the proof command's `pytest` are kept, and each `--name=value` that does not
+  choose tests or change the report. A repo that needs another flag gets "not done".
+- **R16.** StrykerJS changes the files in the lent clone (`inPlace`), not in a copy: a copy does not find the
+  `node_modules` of a workspace.
+- **R17.** StrykerJS plants no bug in `*.config.*` files: no test reaches them.
+- **R18.** When no test reaches any changed file of a JavaScript package, the note says "no test file for the changed
+  code" and there is no finding, as for Python.
+- **R19.** StrykerJS also plants no bug in `*.setup.*` and `*.stories.*` files.
+- **R22.** The example with no rule in the prompt is "A loan that the night job creates has no hold", not the PRD
+  example above: a test keeps the words of the evaluation cases out of the prompts.
+- **R23.** The review criterion `plannable` says what an exact `expected` is for a `rule` scenario, and the PR
+  review has the same rule as the code review.
+- **R24.** The test of a rule has a fixed seed, no time limit for one input, a new state for each input, and takes a few
+  seconds: a test with random inputs makes the gate and CI unstable.

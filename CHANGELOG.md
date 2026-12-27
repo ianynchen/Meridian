@@ -59,6 +59,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The gate plants bugs (MERIDIAN-240). A tool makes one small change on a changed line, for example `<=`
+  to `<`, and runs the tests. A line whose bug no test catches is an Important finding: the coding agent
+  adds a test or disputes it, and the reviewer answers the dispute. The tools are Cosmic Ray for Python
+  and StrykerJS for JavaScript and TypeScript. Meridian fetches them at each gate; your repo does not
+  change. The machine of `meridian serve` needs `uv` for a Python repo and Node with `npx` for a
+  JavaScript or TypeScript repo. If a tool is missing, the note says "not done" and the gate goes on.
+  New settings in `[development.planted_bugs]`: `severity`, `max_minutes`, `max_bugs` and
+  `max_findings_per_file`; `severity = "off"` turns the step off. New metrics and a new panel: import the
+  dashboard file again. See `docs/RUNBOOK.md`, "The planted bugs".
+- A low-level TDD can state a rule that is always true (MERIDIAN-240): an Integration Scenario of the kind
+  `rule`. The coding agent proves it with a test on generated inputs (Hypothesis, fast-check), and adds
+  the library to the development dependencies of the repo. Document model v32; documents that exist stay
+  on their version. Core 0.26.0; CLI 0.14.0.
 - An improvement of the review prompt also reviews TDDs and your own documents (MERIDIAN-264). There are
   seven control documents, two of them TDDs. At its start it reads your judged PRDs, FRDs and TDDs: the
   newest one of a type takes the place of a control document in the check, or is added to the learning

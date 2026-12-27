@@ -818,9 +818,13 @@ source in superpowers or pstack.
   points at the output line that shows the wrong result. A finding with no run stays. One difference
   from pstack: Meridian makes the first run itself, at the head under `srt`, so there is no second one.
   Source: pstack `interrogate`.
-- **A mutation check on changed lines.** Later. It finds tests that run the code but assert
-  nothing (mutmut for Python, Stryker for JS and TS, PIT for Java). It costs run time. Source:
-  100x `verify mutate`.
+- **A mutation check on changed lines.** Built (MERIDIAN-240; design
+  `docs/superpowers/specs/2026-12-26-test-strength-design.md`) for Python (Cosmic Ray) and for JavaScript and
+  TypeScript (StrykerJS). It finds tests that run the code but do not check it. Go, Rust, Java and Kotlin
+  come next: see "Tools that plant bugs, by language". Source: 100x `verify mutate`.
+- **Tests on generated inputs.** Built (MERIDIAN-240, the same design). A low-level TDD states a rule that
+  is always true, and the coding agent proves it with Hypothesis or fast-check. Source: 100x
+  (each block of logic has invariants), without its state checker.
 - **A live check of the app for each repo.** Later. A `verify-<app>` recipe that drives the
   real app against the work order's ACs. Today the gate runs only the repo's own checks.
   Source: pstack `create-verification-skill`.

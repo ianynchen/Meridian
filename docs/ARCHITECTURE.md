@@ -510,7 +510,8 @@ local path.
   decide as the TDD does (section Decisions); a decision of a PRD or FRD waits for a design
   (`AwaitingDesign`) until the decisions run of the ratified TDD proposes its scope.
   Document model v31 (MERIDIAN-256): each document type says what it owns (`owns`) and who
-  writes next from it (`next_writer`); only the appraisal reads the two keys.
+  writes next from it (`next_writer`); only the appraisal reads the two keys. Document model v32
+  (MERIDIAN-240): an Integration Scenario can be a `rule`, which a test on generated inputs proves.
 - Pin proposals (migration `0052-pin-proposals`, MERIDIAN-234). `decision_proposal` gets the columns
   `domain` and `reason`: the one-time pass (`application/decisions/pin_pass.py`, action
   `pin-propose`) proposes what an old decision applies to, and stores it here. "Not pinned" = a
@@ -793,7 +794,7 @@ The parts of a run. Each part has one input and one output:
    start and stop, each `coding` run becomes `interrupted`.
 6. **Review and gate** (MERIDIAN-154). `findings.py`: the findings of a run and
    their states. `review.py`: the reviewer, one turn that reads and runs commands, one tier above the coder. `gate.py`:
-   the check command and the scanners. `publish.py`: the push (under the repo lock) and the
+   the check command, the red proof, the planted bugs and the scanners. `publish.py`: the push (under the repo lock) and the
    pull request. `loop.py`: the order of them. A `coded` run takes a slot as `review`. The loop
    goes from `review` to `fixing` and back while an Important finding is open, also one that
    the gate found. Then it goes to `gate` and `pr_open`. A failure ends in `failed`.
@@ -869,6 +870,18 @@ The parts of a run. Each part has one input and one output:
    `dispute_rejected`; `sync_findings` raises neither again, and closes a rejected one that the
    check no longer gives. A known `gate:*` finding takes the check's new text and detail; an answered
    one keeps its text.
+   **The planted bugs** (MERIDIAN-240, `plantedbugs.py`, `planted_bugs`) are a step of `run_gate`, after
+   the red proof and before the scans. Its input is the clone at the head, the base commit, the proof
+   tests and the known findings of this step. It chooses the lines (added lines of code files, those of
+   open findings first), gives them to an `Adapter`, and makes the note, the numbers and, with
+   `plantedfindings.py`, the findings `gate:planted-bug`. An adapter only starts its tool and reads its
+   report: `cosmicray.py` (with `pythontests.py`, `pyteststart.py` and `cosmic_ray_pick.py`) and
+   `strykerjs.py` (with `jspackages.py`). `planters.py` has the list of adapters: a new language is one new
+   adapter there. A tool with no result raises `NotDone`: a note and no finding, never a failed gate. The
+   clone is lent by `Workspaces.lent`, with the marker file of the red proof. Only a command that asks for
+   local ports gets them (StrykerJS), from a settings file of its own. The step also returns the known
+   findings that it did not try (`untried`): `sync_findings` keeps those open, because no test showed
+   that they are fixed. `planted_metrics.py` counts the bugs and the steps, with no file name and no code.
 7. **The PR and its verdict** (MERIDIAN-155). Two modules. `verdict.py` (pure code): the CI
    result of the Actions runs and the commit statuses (`running`, `green`, `red`), the verdict
    (`checking`, `passes`, `has_issues`) and its reasons, the text of the commit status and the
