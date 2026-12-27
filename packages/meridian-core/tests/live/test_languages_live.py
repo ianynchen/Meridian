@@ -36,6 +36,32 @@ RUST = {
 }
 
 
+JAVA = {
+    "pom.xml": """<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+<groupId>e</groupId><artifactId>refund</artifactId><version>1</version>
+<properties><maven.compiler.release>21</maven.compiler.release></properties>
+<dependencies><dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId>
+<version>5.11.4</version><scope>test</scope></dependency></dependencies>
+<build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin>
+</plugins></build></project>""",
+    # `@TempDir`: a Java program must be able to make a temporary file
+    "src/test/java/RefundTest.java": "import java.nio.file.*;\nimport org.junit.jupiter.api.Test;\n"
+    "import org.junit.jupiter.api.io.TempDir;\nclass RefundTest {\n  @TempDir Path dir;\n"
+    '  @Test void t() throws Exception { Files.writeString(dir.resolve("a"), "x"); }\n}\n',
+}
+KOTLIN = {
+    "settings.gradle.kts": 'rootProject.name = "refund"\n',
+    "build.gradle.kts": 'plugins { kotlin("jvm") version "2.3.0" }\nrepositories { mavenCentral() }\n'
+    'dependencies { testImplementation(kotlin("test")) }\ntasks.test { useJUnitPlatform() }\n'
+    "java {\n  sourceCompatibility = JavaVersion.VERSION_21\n"
+    "  targetCompatibility = JavaVersion.VERSION_21\n}\nkotlin { compilerOptions { jvmTarget.set("
+    "org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21) } }\n",
+    "src/main/kotlin/Refund.kt": "fun allowed(a: Int, p: Int): Boolean = a <= p\n",
+    "src/test/kotlin/RefundTest.kt": "import kotlin.test.*\n"
+    "class RefundTest { @Test fun t() { assertTrue(allowed(1, 2) && !allowed(3, 2)) } }\n",
+}
+
+
 def make_run() -> DevRunRow:
     return DevRunRow(
         id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(),
@@ -54,8 +80,10 @@ def make_run() -> DevRunRow:
         ("go", GO, "go mod tidy && go test ./..."),
         ("cargo", RUST, "cargo test -q"),
         ("uvx", {}, "uvx --from iniconfig==2.1.0 python -c 'import iniconfig'"),
+        ("mvn", JAVA, "mvn -q -B test"),
+        ("gradle", KOTLIN, "gradle --no-daemon -q test"),
     ],
-    ids=["go", "rust", "python"],
+    ids=["go", "rust", "python", "java", "kotlin"],
 )
 async def test_a_repo_with_a_dependency_builds_and_tests(
     tmp_path: Path, tool: str, files: dict[str, str], command: str
@@ -72,7 +100,7 @@ async def test_a_repo_with_a_dependency_builds_and_tests(
     own = tmp_path / "own"
     own.mkdir()
     settings = workspaces.srt_settings(
-        run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=False
+        run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=tool == "gradle"
     )
 
     code, out = await shell(

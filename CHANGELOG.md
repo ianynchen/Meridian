@@ -12,6 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- A Java test or build can make a temporary file in a run on macOS, and a Kotlin repo builds (MERIDIAN-271).
+  Before, the sandbox refused Java's temporary folder.
 - A run can build and test a Go or a Rust repo that has dependencies (MERIDIAN-271). Before, the sandbox refused the
   registries and the caches in the home folder. A Python run can download packages again: with uv 0.14 on
   macOS, each download in the sandbox failed on the certificate. A list of your own in `allowed_domains`

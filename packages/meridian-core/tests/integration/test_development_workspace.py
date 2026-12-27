@@ -143,6 +143,14 @@ def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> Non
     https = "<protocol>https</protocol><host>127.0.0.1</host><port>51234</port>"
     assert f"{https}<username>u</username><password>p4ss</password>" in maven
     assert "<protocol>http</protocol>" in maven
+    # on macOS Java ignores TMPDIR: its own temporary folder is refused in the sandbox
+    env["JAVA_TOOL_OPTIONS"] = "-javaagent:srt.jar"  # as srt sets it
+    script = '. "$CLAUDE_ENV_FILE" && printf %s "$JAVA_TOOL_OPTIONS"'
+    done = subprocess.run(
+        [shell, "-c", script], env=env, capture_output=True, text=True, check=True
+    )
+    assert done.stdout == f"-javaagent:srt.jar -Djava.io.tmpdir={cache / 'tmp'}"
+    assert (cache / "tmp").is_dir()
 
 
 def test_without_a_proxy_the_env_file_does_nothing(ws: Workspaces) -> None:

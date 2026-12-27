@@ -2008,9 +2008,9 @@ complex = "opus"
   `allowed_domains` are optional; the values above are the defaults. `allowed_domains` are the
   only hosts that a command of the agent can reach. The Gradle download moves from
   `services.gradle.org` to `github.com` and `release-assets.githubusercontent.com`.
-- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java (Maven, Gradle), Go, Rust (MERIDIAN-271). The tools of the
-  language must be on the machine of `meridian serve`, for example `go` or `cargo`. Kotlin uses Gradle or
-  Maven. Scala with `sbt` does not work yet (MERIDIAN-270). A list of your own in `allowed_domains`
+- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java and Kotlin (Maven, Gradle), Go, Rust (MERIDIAN-271). The tools of the
+  language must be on the machine of `meridian serve`, for example `go` or `cargo`. Scala with
+  `sbt` does not work (MERIDIAN-270). A list of your own in `allowed_domains`
   replaces the default list: add the hosts of your languages to it.
 - The caches of Go and Cargo are in the run folder, so a `config.toml` in `~/.cargo` is not read. When a
   Rust repo names a toolchain (`rust-toolchain.toml`), install it before the run: a run cannot download it. The dependency
@@ -2661,7 +2661,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   a new port and password in each session. Java does not read this variable. So before each
   command the agent's shell runs `java-proxy.sh` (`CLAUDE_ENV_FILE`). It writes the proxy into
   the run's `cache/gradle/gradle.properties` and `cache/m2-settings.xml`, and sets
-  `MAVEN_ARGS=-s <that file>` (Maven 3.9 or later). A plain `./gradlew test` or `mvn test` then
+  `MAVEN_ARGS=-s <that file>` (Maven 3.9 or later). It also adds `-Djava.io.tmpdir=<run>/cache/tmp` to
+  `JAVA_TOOL_OPTIONS`: on macOS Java ignores `TMPDIR`, and the sandbox refuses the folder that it takes. A plain `./gradlew test` or `mvn test` then
   works.
 - Local ports: Gradle opens a local socket for its file locks. So when the clone has `gradlew`,
   `build.gradle(.kts)` or `settings.gradle(.kts)` at its root, the sandbox lets a command listen

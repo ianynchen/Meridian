@@ -28,5 +28,10 @@ if [ -n "${HTTPS_PROXY:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
   } > "$_m.new"
   mv -f "$_m.new" "$_m"
   export MAVEN_ARGS="-s $_m"
-  unset _p _hp _h _o _u _w _c _s _m
+  # on macOS Java ignores TMPDIR, and the sandbox refuses the folder that it takes: without this no
+  # Java program can make a temporary file (JUnit's @TempDir, the Kotlin compiler)
+  _t="${GRADLE_USER_HOME%/*}/tmp"
+  mkdir -p "$_t"
+  export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Djava.io.tmpdir=$_t"
+  unset _p _hp _h _o _u _w _c _s _m _t
 fi
