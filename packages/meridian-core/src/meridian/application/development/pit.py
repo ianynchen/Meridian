@@ -1,4 +1,4 @@
-"""Planted bugs for a language of the JVM with PIT (MERIDIAN-268), an `Adapter` of `plantedbugs.py`:
+"""Planted bugs for a language of the JVM with PIT (MERIDIAN-268, MERIDIAN-269), an `Adapter` of `plantedbugs.py`:
 starts the tool and joins the results of the modules. `pitreport.py` reads a report. `jvmbuild.py` has the classes and the class paths, which PIT
 works on, and a `Source` such as `javasource.py` reads the changed files."""
 
@@ -62,15 +62,17 @@ class _Tests:
     """What the tests of each module said about one bug."""
 
     bug: Bug
+    row: Row
     results: list[Result] = field(default_factory=list)
+
+    def so_far(self) -> Result:
+        order: tuple[Result, ...] = ("caught", "not_caught", "no_test")
+        return next(r for r in order if r in self.results)
 
     def result(self, modules: int) -> Result | None:
         """None when a module that did not say it could still catch the bug."""
-        if "caught" in self.results:
-            return "caught"
-        if len(self.results) < modules:
-            return None
-        return "not_caught" if "not_caught" in self.results else "no_test"
+        found = self.so_far()
+        return found if found == "caught" or len(self.results) >= modules else None
 
 
 class Source(Protocol):
@@ -89,6 +91,11 @@ class Source(Protocol):
 
     def types(self, path: str, text: str) -> list[str]:
         """The names of the types that the compiler makes of the file, with no package."""
+        ...
+
+    def not_real(self, text: str, rows: Sequence[Row]) -> Mapping[tuple[str, ...], str]:
+        """The keys of the bugs of the file that do not count. With a reason, no one knows, and the
+        findings of the line stay open; "" for code that only the compiler makes."""
         ...
 
 
@@ -220,6 +227,7 @@ async def _run(
     bugs: dict[tuple[str, ...], _Tests] = {}
     left, judged, stopped = set(places.values()), True, False
     left_out: dict[tuple[str, int], str] = {}
+    not_real: dict[tuple[str, ...], str] = {}
     for i, module in enumerate(modules):
         classes = [
             name
@@ -244,34 +252,55 @@ async def _run(
                 judged = False
                 continue
             change = _change(sources[place], row)
-            tests = bugs.setdefault(row.key, _Tests(Bug(place, row.line, change, row.result)))
+            tests = bugs.setdefault(row.key, _Tests(Bug(place, row.line, change, row.result), row))
             tests.results.append(row.result)
-        left = {b.bug.path for b in bugs.values() if "caught" not in b.results}
+        not_real = _not_real(source, sources, bugs)
+        left = {
+            b.bug.path
+            for key, b in bugs.items()
+            if "caught" not in b.results and not_real.get(key) != ""
+        }
         if stopped or not left:
             break
-    tried, lost = [], []
-    for b in bugs.values():
-        if result := b.result(len(modules)):
+    tried: list[Bug] = []
+    lost: dict[str, list[Bug]] = {}
+    for key, b in bugs.items():
+        result = b.result(len(modules))
+        if reason := not_real.get(key, "" if result else _NOT_ALL):
+            lost.setdefault(reason, []).append(b.bug)
+        elif result and key not in not_real:
             tried.append(replace(b.bug, result=result))
-        else:
-            lost.append(b.bug)
     if not tried and stopped:
         raise TimeoutError
     if not judged and all(b.result == "no_test" for b in tried):
         raise NotDone("tool", "the tests judged no planted bug")
-    note = ""
-    if lost:
-        said = "1 bug" if len(lost) == 1 else f"{len(lost)} bugs"
-        does = "does" if len(lost) == 1 else "do"
-        paths = list(dict.fromkeys(b.path for b in lost))
-        note = f"{said} of {_some(paths)} {does} not count: {_NOT_ALL}."
+    notes = []
+    for reason, those in lost.items():
+        said = "1 bug" if len(those) == 1 else f"{len(those)} bugs"
+        does = "does" if len(those) == 1 else "do"
+        paths = list(dict.fromkeys(b.path for b in those))
+        notes.append(f"{said} of {_some(paths)} {does} not count: {reason}.")
     return Tried(
         tuple(tried),
         complete=not stopped,
-        note=" ".join(filter(None, [note, twins.note])),
+        note=" ".join(filter(None, [*notes, twins.note])),
         not_tried=twins.not_tried,
-        left_out=left_out | {(b.path, b.line): _NOT_ALL for b in lost},
+        left_out=left_out
+        | {(b.path, b.line): reason for reason, those in lost.items() for b in those},
     )
+
+
+def _not_real(
+    source: Source, sources: Mapping[str, str], bugs: Mapping[tuple[str, ...], _Tests]
+) -> dict[tuple[str, ...], str]:
+    rows: dict[str, list[Row]] = {}
+    for b in bugs.values():
+        rows.setdefault(b.bug.path, []).append(replace(b.row, result=b.so_far()))
+    return {
+        key: why
+        for path, own in rows.items()
+        for key, why in source.not_real(sources[path], own).items()
+    }
 
 
 def _classes(package: str, types: Sequence[str]) -> list[str]:

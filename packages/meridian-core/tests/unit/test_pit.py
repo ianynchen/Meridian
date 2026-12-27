@@ -1,4 +1,4 @@
-"""The Java adapter of the planted bugs (MERIDIAN-268): which classes and which tests, the command and
+"""The adapter of the planted bugs for the JVM (MERIDIAN-268, MERIDIAN-269): which classes and which tests, the command and
 the read of the report of PIT. No tool is run, the test plays them, with the modules of the build
 as given (`live/test_planted_bugs_live.py` runs all)."""
 
@@ -14,6 +14,7 @@ import pytest
 from meridian.application.development import pit
 from meridian.application.development.javasource import JavaSource
 from meridian.application.development.jvmbuild import Build, Module
+from meridian.application.development.kotlinsource import KotlinSource
 from meridian.application.development.pit import Pit
 from meridian.application.development.pitreport import read_report
 from meridian.application.development.plantedbugs import NotDone, Target, Tried, _Bench
@@ -39,7 +40,7 @@ PRICE = "core/src/main/java/shop/Price.java"
 
 def mutation(
     status: str = "SURVIVED", line: object = 5, name: str = "shop.Price", file: str = "Price.java",
-    text: str = "changed conditional boundary", index: int = 1,
+    text: str = "changed conditional boundary", index: object = 1,
 ) -> str:  # fmt: skip
     """What PIT 1.31.1 writes."""
     return (
@@ -509,7 +510,7 @@ async def test_two_bugs_of_one_line(repo: Repo) -> None:
     "text",
     [
         "", "[]", report()[:-20], report(mutation(line="x")), report(mutation(line="")),
-        report("<mutation status='KILLED'/>"), report("<mutation/>"),
+        report("<mutation status='KILLED'/>"), report("<mutation/>"), report(mutation(index="x")),
         '<!DOCTYPE a [<!ENTITY b "c">]><a>&d;</a>',
     ],
 )  # fmt: skip
@@ -517,6 +518,43 @@ def test_a_text_of_another_form_cannot_be_read(text: str) -> None:
     with pytest.raises(NotDone) as why:
         read_report(text, whole=True)
     assert (why.value.reason, why.value.text) == ("report", "the report of PIT cannot be read")
+
+
+# -- the bugs that the source does not count
+
+KOTLIN = "core/src/main/kotlin/shop/Price.kt"
+FALSE = "removed call to kotlin/jvm/internal/Intrinsics::checkNotNull"
+
+
+def in_kotlin(status: str, line: int, text: str = "x", index: int = 1) -> str:
+    return mutation(status, line, "shop.PriceKt", "Price.kt", text, index)
+
+
+async def test_a_bug_in_the_code_of_the_compiler_is_no_bug(repo: Repo) -> None:
+    """The tests of another module do not run for it, and nothing is said."""
+    repo.file(KOTLIN, "package shop\n\nfun off(s: String?) = s!!.length\n")
+    text = report(in_kotlin("KILLED", 3), in_kotlin("SURVIVED", 3, FALSE, 2))
+    bench = repo.bench(repo.module("core"), repo.module("app", "core"), tool=[(0, "", text)])
+    tried = await Pit(KotlinSource()).run(bench, [Target(KOTLIN, (3,))])
+    assert (results(tried), tried.note, tried.left_out) == ([(KOTLIN, 3, "caught")], "", {})
+    assert bench.option("targetClasses") == "shop.PriceKt,shop.PriceKt$*"
+
+
+async def test_a_bug_in_an_inline_function_has_no_result(repo: Repo) -> None:
+    """A test in Java can run it, so the tests of all modules say if it counts."""
+    repo.file(KOTLIN, "package shop\n\ninline fun off(n: Int) = n + 1\nfun off(s: String) = 1\n")
+    first = report(in_kotlin("NO_COVERAGE", 3), in_kotlin("NO_COVERAGE", 3, index=2),
+                   in_kotlin("SURVIVED", 4))  # fmt: skip
+    second = report(in_kotlin("SURVIVED", 3), in_kotlin("NO_COVERAGE", 3, index=2),
+                    in_kotlin("KILLED", 4))  # fmt: skip
+    bench = repo.bench(
+        repo.module("core"), repo.module("app", "core"), tool=[(0, "", first), (0, "", second)]
+    )
+    tried = await Pit(KotlinSource()).run(bench, [Target(KOTLIN, (3, 4))])
+    assert results(tried) == [(KOTLIN, 3, "not_caught"), (KOTLIN, 4, "caught")]
+    why = "the compiler copies the code of an `inline` function to each call"
+    assert tried.left_out == {(KOTLIN, 3): why}
+    assert tried.note == f"1 bug of {KOTLIN} does not count: {why}."
 
 
 # -- no result

@@ -820,8 +820,8 @@ source in superpowers or pstack.
   Source: pstack `interrogate`.
 - **A mutation check on changed lines.** Built (MERIDIAN-240; design
   `docs/superpowers/specs/2026-12-26-test-strength-design.md`) for Python (Cosmic Ray) and for JavaScript and
-  TypeScript (StrykerJS), then for Go (Gremlins, MERIDIAN-266), Rust (cargo-mutants, MERIDIAN-267) and Java (PIT,
-  MERIDIAN-268). It finds tests that run the code but do not check it. Kotlin comes next: see "Tools that plant bugs, by
+  TypeScript (StrykerJS), then for Go (Gremlins, MERIDIAN-266), Rust (cargo-mutants, MERIDIAN-267), and Java and Kotlin (PIT,
+  MERIDIAN-268, MERIDIAN-269). It finds tests that run the code but do not check it. See "Tools that plant bugs, by
   language". Source: 100x `verify mutate`.
 - **Tests on generated inputs.** Built (MERIDIAN-240, the same design). A low-level TDD states a rule that
   is always true, and the coding agent proves it with Hypothesis or fast-check. Source: 100x
@@ -862,7 +862,7 @@ is one adapter and one ticket, in this order.
 | Go | Gremlins 0.10.2 | `--diff <ref>` | JSON, `--output`, with the text of the change | one run for each module, in its place (`go test -overlay`); it needs Go 1.27 | MERIDIAN-266 |
 | Rust | cargo-mutants 27.1.0 | `--in-diff FILE` | JSON, `mutants.out/outcomes.json`, after each bug | one run for each workspace, in its place; it does not know `#[cfg(...)]`, so the compiler is asked; it needs Rust 1.88 | MERIDIAN-267 |
 | Java | PIT 1.31.1 | no: by class; filter the report by line | XML with lines | started from its own command line, with the class path from Maven or from an init script of Gradle; it opens a Unix socket; it needs Java 17 | MERIDIAN-268 |
-| Kotlin | PIT | as Java | as Java | bugs in code that the compiler makes; the filter is in the paid Arcmutate | MERIDIAN-269 |
+| Kotlin | PIT 1.31.1 | as Java | as Java | bugs in code that the compiler makes: the full filter is in the paid Arcmutate, so `kotlinsource.py` has its own; an `inline fun` has no result | MERIDIAN-269 |
 | Scala | Stryker4s | no: by file; filter the report by line | JSON | an sbt plugin; `sbt` itself crashes in the sandbox now; not needed yet (owner) | MERIDIAN-270 |
 
 Tools of languages that no repo uses now. From general knowledge, not checked, no ticket: C# Stryker.NET, C and C++

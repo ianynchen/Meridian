@@ -926,6 +926,247 @@ async def test_the_tests_have_the_settings_of_the_build(step: Step, command: str
     assert planted.notes == ["Planted bugs: 6 of 10 caught. 1 finding."]
 
 
+KOTLIN = "2.5.0"
+KOTLIN_TEST = f"org.jetbrains.kotlin:kotlin-test-junit5:{KOTLIN}"
+KOTEST = "io.kotest:kotest-runner-junit5-jvm:6.3.0"
+COROUTINES = "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0"
+
+
+def kotlin(command: str, modules: dict[str, tuple[str, ...]]) -> dict[str, str]:
+    """`jvm` with the Kotlin plugin; each module can have files of both languages."""
+    files = jvm(command, modules)
+    more = {"org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0"}
+    if command == "gradle test":
+        needs = "".join(f'implementation("{n}")\n' for n in more)
+        for name in modules:
+            files[f"{name}/build.gradle.kts"] = (
+                files[f"{name}/build.gradle.kts"]
+                .replace("`java-library`", 'kotlin("jvm")')
+                .replace("dependencies {\n", f"dependencies {{\n{needs}")
+            )
+        root = f'plugins {{ kotlin("jvm") version "{KOTLIN}" apply false }}\n'
+        return {**files, "build.gradle.kts": root}
+    more.add(f"org.jetbrains.kotlin:kotlin-stdlib:{KOTLIN}")
+    needs = "".join(
+        "<dependency><groupId>{}</groupId><artifactId>{}</artifactId><version>{}</version>"
+        "</dependency>".format(*n.split(":"))
+        for n in sorted(more)
+    )
+    # as in the guide of Kotlin: its compiler first, for the Java code that uses the Kotlin code
+    first = "".join(
+        f"<execution><id>{goal}</id><phase>{phase}</phase><goals><goal>{goal}</goal></goals>"
+        "<configuration><sourceDirs>"
+        f"{''.join(f'<sourceDir>src/{of}/{x}</sourceDir>' for x in ('kotlin', 'java'))}"
+        "</sourceDirs></configuration></execution>"
+        for goal, phase, of in (
+            ("compile", "process-sources", "main"),
+            ("test-compile", "process-test-sources", "test"),
+        )
+    )
+    files["pom.xml"] = files["pom.xml"].replace(
+        "</project>",
+        f"<dependencies>{needs}</dependencies><build><plugins><plugin>"
+        "<groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-plugin</artifactId>"
+        f"<version>{KOTLIN}</version><configuration><jvmTarget>17</jvmTarget></configuration>"
+        f"<executions>{first}</executions></plugin></plugins></build></project>",
+    )
+    return files
+
+
+FORMS_KT = """package core
+
+import kotlinx.coroutines.delay
+
+data class Order(val id: Int, val name: String?, val tags: List<String> = listOf())
+
+sealed interface Shape {
+    val side: Int
+    fun around(): Int = side * 4
+}
+data object Dot : Shape { override val side = 0 }
+class Square(override val side: Int) : Shape
+
+enum class Kind { SMALL, LARGE }
+
+object Counter {
+    fun up(n: Int) = n + 2
+}
+
+class Late {
+    lateinit var name: String
+    private lateinit var own: String
+    fun size() = name.length
+
+    companion object {
+        fun twice(n: Int) = n * 2
+    }
+}
+
+@JvmInline
+value class Cents(val n: Int) {
+    fun plus(other: Cents) = Cents(n + other.n)
+}
+
+fun area(shape: Shape): Int = when (shape) {
+    is Dot -> 0
+    is Square -> shape.side * shape.side
+}
+
+fun size(kind: Kind): Int = when (kind) {
+    Kind.SMALL -> 1
+    Kind.LARGE -> 2
+}
+
+fun label(order: Order): String = order.name?.trim() ?: "none"
+
+fun total(orders: List<Order>): Int = orders.filter { it.id > 1 }.sumOf { it.id }
+
+fun adder(k: Int): (Int) -> Int = { it + k }
+
+fun greet(name: String, times: Int = 2): String {
+    require(times > 0) { "times" }
+    return "hi $name".repeat(times)
+}
+
+fun String.loud(): String = uppercase() + "!"
+
+fun file(path: java.io.File): String = path.absoluteFile.name
+
+internal fun hidden(n: Int): Int = n - 1
+
+inline fun both(f: () -> Int): Int = f() + f()
+
+interface Repo {
+    suspend fun put(n: Int)
+    suspend fun get(n: Int): Int?
+}
+
+suspend fun later(repo: Repo, n: Int): Int {
+    val a = repo.get(n) ?: return -1
+    delay(1)
+    return a + 1
+}
+
+suspend fun save(repo: Repo, n: Int) {
+    repo.put(n)
+    repo.put(n + 1)
+}
+
+suspend fun last(repo: Repo, n: Int) {
+    repo.put(n)
+}
+
+fun weak(a: String, b: String, n: Int): Int = if (a == b && n > 3) 1 else 2
+
+suspend fun never(n: Int): Int {
+    delay(1)
+    return n + 1
+}
+"""
+FORMS_TEST = """package core
+
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+
+class Fake : Repo {
+    val all = mutableListOf<Int>()
+    override suspend fun put(n: Int) { all.add(n) }
+    override suspend fun get(n: Int): Int? = if (n == 0) null else n * 10
+}
+
+class FormsTest {
+    @Test fun `all forms`() {
+        val orders = listOf(Order(1, null), Order(2, " a "), Order(3, ""))
+        assertEquals(listOf(0, 9), listOf(Dot, Square(3)).map { area(it) })
+        assertEquals(12, Square(3).around())
+        assertEquals(listOf(1, 2), Kind.entries.map { size(it) })
+        assertEquals(listOf("none", "a", ""), orders.map { label(it) })
+        assertEquals(5, total(orders))
+        assertEquals(5, adder(2)(3))
+        assertEquals("hi ahi a", greet("a")); assertEquals("hi a", greet("a", 1))
+        assertFailsWith<IllegalArgumentException> { greet("a", 0) }
+        assertEquals("A!", "a".loud()); assertEquals("A", file(java.io.File("x/A")))
+        assertEquals(1, hidden(2)); assertEquals(2, both { 1 }); assertEquals(3, Counter.up(1))
+        assertEquals(3, Late().also { it.name = "abc" }.size()); assertEquals(4, Late.twice(2))
+        assertEquals(3, Cents(1).plus(Cents(2)).n)
+    }
+
+    @Test fun suspended() = runTest {
+        val repo = Fake()
+        assertEquals(-1, later(repo, 0)); assertEquals(11, later(repo, 1))
+        save(repo, 1); last(repo, 3)
+        assertEquals(listOf(1, 2, 3), repo.all)
+    }
+
+    @Test fun weakly() { assertEquals(1, weak("a", "a", 9)); assertEquals(2, weak("a", "b", 9)) }
+}
+"""
+
+
+@pytest.mark.parametrize("command", PLACES)
+async def test_the_kotlin_modules_of_a_repo(step: Step, command: str) -> None:
+    """The forms of Kotlin, the tests of Kotest, and tests in Java of Kotlin code and the reverse."""
+    modules = {
+        "core": (KOTLIN_TEST, COROUTINES), "mixed": (JUNIT_5, KOTLIN_TEST),
+        "app": (":mixed", JUNIT_5), "kot": (KOTEST,),
+    }  # fmt: skip
+    forms, tools = (f"core/src/main/kotlin/core/{n}.kt" for n in ("Forms", "my-tools"))
+    main = "mixed/src/main/{}/mixed/{}".format
+    await step.start(
+        base={**kotlin(command, modules), ".gitignore": "target/\nbuild/\n.gradle/\n.kotlin/\n"},
+        files={
+            forms: FORMS_KT,
+            "core/src/test/kotlin/core/FormsTest.kt": FORMS_TEST,
+            tools: "package core\n\nfun tool(n: Int) = n + 1\n\nclass Hammer { fun hit(n: Int) = n + 2 }\n"
+            "class Saw { fun cut(n: Int) = n - 2 }\n",
+            "core/src/main/kotlin/core/Named.kt": '@file:JvmName("Shown")\n\npackage core\n\n'
+            "fun named(n: Int) = n + 1\n",
+            "core/src/main/kotlin/core/Part.kt": '@file:JvmName("Many")\n@file:JvmMultifileClass\n\n'
+            "package core\n\nfun part(n: Int) = n + 1\n",
+            "core/src/main/kotlin/core/Made.kt": "// Generated by a tool\npackage core\n\n"
+            "fun made(n: Int) = n + 1\n",
+            "core/src/test/kotlin/core/ToolsTest.kt": "package core\n\nimport kotlin.test.*\n\n"
+            "class ToolsTest {\n@Test fun t() {\nassertEquals(2, tool(1)); assertEquals(3, Hammer().hit(1))\n"
+            "Saw().cut(1); assertEquals(2, named(1)); part(1)\n}\n}\n",
+            main("kotlin", "Tax.kt"): "package mixed\n\nclass Tax { fun of(n: Int) = n / 5 }\n\n"
+            "inline fun forJava(n: Int) = n + 1\n\nfun far(n: Int) = n + 1\n",
+            main("java", "Bill.java"): "package mixed;\n\npublic class Bill {\n"
+            "    public static int of(int n) {\n        return n + new Tax().of(n);\n    }\n}\n",
+            "mixed/src/test/java/mixed/TaxTest.java": f"package mixed;\n{TEST_5}class TaxTest {{\n"
+            "@Test void t() { assertEquals(2, new Tax().of(10)); assertEquals(2, TaxKt.forJava(1)); }\n}\n",
+            "mixed/src/test/kotlin/mixed/BillTest.kt": "package mixed\n\nimport kotlin.test.*\n\n"
+            "class BillTest { @Test fun t() = assertEquals(12, Bill.of(10)) }\n",
+            "app/src/test/java/app/FarTest.java": f"package app;\n{TEST_5}class FarTest {{\n"
+            "@Test void t() { assertEquals(2, mixed.TaxKt.far(1)); }\n}\n",
+            "kot/src/main/kotlin/kot/Fee.kt": "package kot\n\nfun fee(n: Int) = if (n > 100) n - 10 else n\n",
+            "kot/src/test/kotlin/kot/FeeTest.kt": "package kot\n\nimport io.kotest.core.spec.style.*\n"
+            "import io.kotest.matchers.shouldBe\n\n"
+            'class FeeTest : StringSpec({ "a fee" { fee(200) shouldBe 190; fee(5) shouldBe 5 } })\n',
+        },
+    )  # fmt: skip
+    line = FORMS_KT.split("\n").index
+    never = line("suspend fun never(n: Int): Int {") + 2
+    known = replace(step.open(forms, ""), line=None, quote=None)
+    planted = await step.go(command, [known])
+
+    found = {(f.path, f.line): f.scenario for f in planted.findings}
+    weak = line("fun weak(a: String, b: String, n: Int): Int = if (a == b && n > 3) 1 else 2") + 1
+    assert set(found) == {
+        (forms, weak), (forms, None), (tools, 6), ("core/src/main/kotlin/core/Part.kt", 6),
+        ("kot/src/main/kotlin/kot/Fee.kt", 3),
+    }  # fmt: skip
+    assert "the limit of the comparison was changed" in found[forms, weak]
+    assert "the condition was reversed" not in found[forms, weak]
+    assert f"\nLines: {never}-{never + 1}. " in found[forms, None]
+    assert [(s.language, s.done) for s in planted.stats] == [("java", True), ("kotlin", True)]
+    [note] = planted.notes
+    assert note.endswith(
+        f" 5 findings. 2 bugs of {forms} do not count: the compiler copies the code of an `inline`"
+        " function to each call. PIT planted no bug in core/src/main/kotlin/core/Made.kt: the file says"
+        " that it is generated."
+    )
+
+
 RUST = '[package]\nname = "{}"\nversion = "0.1.0"\nedition = "2021"\n'
 REFUND_RS = """pub mod net;
 #[cfg(feature = "extra")]

@@ -62,6 +62,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The gate plants bugs in Kotlin files too, with PIT (MERIDIAN-269), for Maven and Gradle, and for JUnit, `kotlin.test` and
+  Kotest. A bug in code that only the compiler makes gives no finding. A bug in an `inline` function has no result: the note
+  names the file. The machine of `meridian serve` needs Java 17 or newer for a Kotlin repo. Core 0.30.0.
 - The gate plants bugs in Java files too, with PIT (MERIDIAN-268), for Maven and Gradle and for JUnit 3, 4, 5 and 6
   and TestNG. The build files do not change. The machine of `meridian serve` needs Java 17 or newer for a Java repo. The PIT
   settings of the repo have no effect on this step. A new `DoNotMutate`, `CoverageIgnore` or `@Generated` with no
