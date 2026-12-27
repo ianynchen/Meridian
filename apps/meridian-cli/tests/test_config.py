@@ -881,6 +881,10 @@ def test_development_has_defaults(tmp_path: Path) -> None:
                 "plugins-artifacts.gradle.org",
                 "github.com",
                 "release-assets.githubusercontent.com",
+                "proxy.golang.org",
+                "sum.golang.org",
+                "index.crates.io",
+                "static.crates.io",
             ),
         )
     )

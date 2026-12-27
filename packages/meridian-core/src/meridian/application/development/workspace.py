@@ -50,6 +50,7 @@ _JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
 HOME_DENY = (
     ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
     ".git-credentials", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
+    ".cargo/credentials.toml", ".cargo/credentials",  # not all of it: rustup has its programs there
 )  # fmt: skip
 #: The empty file in the run folder while the clone is lent to a command (the old code, or new
 #: files). The agent can write there: the name is one that nobody picks.
@@ -103,6 +104,7 @@ class Workspaces:
                 "GOPATH": str(cache / "go"),
                 "GOCACHE": str(cache / "go-build"),
                 "GOFLAGS": "-modcacherw",  # else its module folders are read-only for `remove`
+                "GOLANGCI_LINT_CACHE": str(cache / "golangci-lint"),  # not XDG on macOS
                 "CARGO_HOME": str(cache / "cargo"),
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),

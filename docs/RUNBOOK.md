@@ -2008,12 +2008,12 @@ complex = "opus"
   `allowed_domains` are optional; the values above are the defaults. `allowed_domains` are the
   only hosts that a command of the agent can reach. The Gradle download moves from
   `services.gradle.org` to `github.com` and `release-assets.githubusercontent.com`.
-- The languages that a run can build and test in the sandbox (each one checked with a real repo that has a
-  dependency): Python, JavaScript and TypeScript, Java (Maven, Gradle), Go, Rust (MERIDIAN-271). The tools of the
+- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java (Maven, Gradle), Go, Rust (MERIDIAN-271). The tools of the
   language must be on the machine of `meridian serve`, for example `go` or `cargo`. Kotlin uses Gradle or
   Maven. Scala with `sbt` does not work yet (MERIDIAN-270). A list of your own in `allowed_domains`
   replaces the default list: add the hosts of your languages to it.
-- The caches of Go and Cargo are in the run folder, so a `config.toml` in `~/.cargo` is not read. The dependency
+- The caches of Go and Cargo are in the run folder, so a `config.toml` in `~/.cargo` is not read. When a
+  Rust repo names a toolchain (`rust-toolchain.toml`), install it before the run: a run cannot download it. The dependency
   audit of the gate does not read `go.sum` and `Cargo.lock`: the note says "skipped" (MERIDIAN-272).
 - Each profile that a tier names must have the backend `claude`. Another key in `[development]`
   or `[development.coder]` stops the start.
@@ -2651,11 +2651,12 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 - Files: it writes only inside the run folder. It cannot read `~/.config`, `~/.ssh`,
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
-  `~/.pgpass`, the bare clones, or the folder of another run.
+  `~/.pgpass`, `~/.cargo/credentials.toml`, the bare clones, or the folder of another run.
 - Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo (see below).
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
-  Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0` and `CLAUDE_ENV_FILE`, and no
-  token.
+  Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0`, `CLAUDE_ENV_FILE`,
+  `GOFLAGS=-modcacherw`, `SSL_CERT_FILE` (that of `meridian serve`, else `/etc/ssl/cert.pem` when it
+  exists), and no token.
 - Java: the sandbox opens the network only through a proxy that it names in `HTTPS_PROXY`, with
   a new port and password in each session. Java does not read this variable. So before each
   command the agent's shell runs `java-proxy.sh` (`CLAUDE_ENV_FILE`). It writes the proxy into

@@ -98,6 +98,7 @@ def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspac
     assert folder.env["MAVEN_OPTS"] == f"-Dmaven.repo.local={cache / 'm2'}"
     assert folder.env["GOPATH"] == str(cache / "go")
     assert folder.env["GOCACHE"] == str(cache / "go-build")
+    assert folder.env["GOLANGCI_LINT_CACHE"] == str(cache / "golangci-lint")
     assert folder.env["CARGO_HOME"] == str(cache / "cargo")
     # Go makes its module folders read-only: `remove` could not delete the run folder
     assert folder.env["GOFLAGS"] == "-modcacherw"
