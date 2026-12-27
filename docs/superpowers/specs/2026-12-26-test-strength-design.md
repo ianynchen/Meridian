@@ -2,7 +2,7 @@
 
 Builds on the red proof (`2026-12-15-red-proof-design.md`, MERIDIAN-169). Parent spec:
 `2026-12-09-development-stage-design.md`. Research: `docs/research/coding-and-review.md` §2.8 (100x),
-§2.9 (pstack).
+§2.9 (pstack). Approved by the owner on 2026-12-26.
 
 ## Why
 
@@ -49,6 +49,8 @@ Two known methods find this:
    tool. Not taken: the agent plants the bugs; our own tool for all languages (Google's way: an own
    tool for ten languages).
 4. "We can relax the constraints if we have to": see "Settings".
+5. The command of StrykerJS may use local ports (`allowLocalBinding`). Not taken: no planted bugs for JavaScript and
+   TypeScript.
 
 ## Part 1: planted bugs
 
@@ -106,9 +108,9 @@ list: path, line, the change, and `caught`, `not caught` or `no test runs it`.
 
 - **StrykerJS opens a local port.** The sandbox refuses that. Only the command of StrykerJS gets
   `allowLocalBinding`, in a settings file of its own. Today only Gradle repos have it (owner ruling, MERIDIAN-168),
-  because a command with it can reach each local port. **This design extends that ruling to this one
-  command, and needs the owner's approval for it.** Effect: during this command, the tests that the agent wrote can reach the
-  programs that listen on the same computer, for example a local database. Without the approval, JavaScript and TypeScript get "not done".
+  because a command with it can reach each local port. The owner extended that ruling to this one
+  command (decision 5). Effect: during this command, the tests that the agent wrote can reach the programs that listen on the
+  same computer, for example a local database.
 - **`uvx` cannot check certificates** in the sandbox with uv 0.14: "invalid peer certificate". The
   run's environment gets `SSL_CERT_FILE=/etc/ssl/cert.pem` when that file exists and the variable is not set.
   This also repairs a coding run that must download a Python package.
