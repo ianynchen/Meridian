@@ -186,24 +186,31 @@ async def test_no_test_file_is_not_done(tmp_path: Path, changed: list[str]) -> N
         (["uv run --with pytest-cov pytest a.py"], "uv run --with pytest-cov pytest"),
         (["npm test"], "python -m pytest"),
         (["cat pytest.ini"], "python -m pytest"),
-        # the options of the repo stay; the choice of the tests, the early stop and the report go
+        # only the options that a repo can need to run its tests stay
         (["pytest --no-cov tests/test_a.py::test_a"], "pytest --no-cov"),
         (["pytest tests/test_a.py::test_a[x-1] --no-cov"], "pytest --no-cov"),
-        (["pytest -c conf.ini tests/test_a.py"], "pytest -c conf.ini"),
+        (["pytest --no-cov tests/unit"], "pytest --no-cov"),
+        (["pytest -xq --no-cov tests/unit"], "pytest --no-cov"),
         (
-            ["pytest --ds=shop.settings -p shop.plugin a.py"],
-            "pytest --ds=shop.settings -p shop.plugin",
+            ["pytest --reuse-db --nomigrations --no-migrations a.py"],
+            "pytest --reuse-db --nomigrations --no-migrations",
         ),
-        (["pytest --ds shop.settings a.py"], "pytest --ds shop.settings"),
-        (["pytest --no-cov tests"], "pytest --no-cov"),
-        (["pytest -m slow -k 'a or b' -s a.py"], "pytest -s"),
-        (["pytest -mslow -ka a.py"], "pytest"),
-        (["pytest -xvs -qq -rA -r fE --maxfail 1 --maxfail=1 --lf --ff a.py"], "pytest -s"),
-        (["pytest --deselect a.py::b --ignore=c.py -n 4 -- a.py"], "pytest -n 4"),
+        (["pytest -W error::DeprecationWarning a.py"], "pytest -W error::DeprecationWarning"),
+        (["pytest -c tests/conf.ini -p no:x a.py"], "pytest -c tests/conf.ini -p no:x"),
+        (["pytest -cconf.ini -pno:x a.py"], "pytest -cconf.ini -pno:x"),
+        (["pytest --ds x --rootdir tests a.py"], "pytest --ds x --rootdir tests"),
+        (["pytest --ds=x --import-mode=importlib a.py"], "pytest --ds=x --import-mode=importlib"),
         (["pytest -o 'addopts=-m \"a b\"' a.py"], "pytest -o 'addopts=-m \"a b\"'"),
-        (["pytest --no-cov 2>&1 | tail -n 5"], "pytest --no-cov"),
-        (["pytest --no-cov a.py && cd x && npm test --y"], "pytest --no-cov"),
-        (["pytest --no-cov; echo --y"], "pytest --no-cov"),
+        (["pytest --env=test --db 'x' a.py"], "pytest --env=test"),
+        (["pytest --cov=src --cov-fail-under=80 --cov a.py"], "pytest"),
+        (["pytest --maxfail=1 --deselect=a.py::b --ignore=c.py --ignore-glob=d a.py"], "pytest"),
+        (["pytest --junitxml=a --junit-xml=a --color=yes --tb=no --durations=5 a.py"], "pytest"),
+        (["pytest --durations-min=1 --verbosity=2 --show-capture=no a.py"], "pytest"),
+        (["pytest -m slow -k 'a or b' -s -n auto -xvs -rA --lf --unknown -- a.py"], "pytest"),
+        (["pytest -c"], "pytest"),
+        (["pytest --no-cov 2>&1 | tail -c 5"], "pytest --no-cov"),
+        (["pytest --no-cov a.py && cd x && npm test --no-cov"], "pytest --no-cov"),
+        (["pytest --no-cov; echo --no-cov"], "pytest --no-cov"),
         # a text that cannot be cut there
         (["(cd x && pytest a.py)", "uv run pytest b.py"], "uv run pytest"),
         (["sh -c 'cd x && pytest a.py'", "uv run pytest b.py"], "uv run pytest"),
@@ -450,7 +457,8 @@ async def test_a_link_that_a_test_made_is_not_followed(
     """The tests of the agent run in the baseline, and can write in `out`."""
     outside = tmp_path / "outside"
     (bench.repo / "test_refund.py").write_text(
-        f"import os\n\n\ndef test_a():\n    os.symlink({str(outside)!r}, {str(bench.out / name)!r})\n"
+        "import os\n\n\ndef test_a():\n"
+        f"    os.symlink({str(outside)!r}, {str(bench.out / name)!r})\n"
     )
     with pytest.raises(NotDone) as why:
         await run(bench)
@@ -460,7 +468,7 @@ async def test_a_link_that_a_test_made_is_not_followed(
 
 async def test_a_child_that_a_test_leaves_does_not_hold_the_tool(bench: FakeBench) -> None:
     """The command of the tests, as the tool starts it: a child with the command's own output."""
-    bench.proof_commands = [f"{PYTEST} -s"]
+    (bench.repo / "pytest.ini").write_text("[pytest]\naddopts = -s\n")
     (bench.repo / "test_refund.py").write_text(
         "import os, subprocess\n\n\ndef test_a():\n"
         "    if 'MERIDIAN_PATH' in os.environ:\n        subprocess.Popen(['sleep', '20'])\n"

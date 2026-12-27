@@ -22,6 +22,8 @@ from meridian.application.development.pythontests import PythonTests, green_test
 logger = logging.getLogger(__name__)
 
 _UVX = "uvx --from cosmic-ray==8.9.0"
+#: With `-I`, no file of the clone or of `out` can hide a module of the tool, such as `json.py`.
+_PYTHON = f"{_UVX} python -I"
 _PICK = Path(__file__).with_name("cosmic_ray_pick.py")
 #: For the read of the results, after the limit of the step.
 _DUMP_SECONDS = 60.0
@@ -64,7 +66,7 @@ class CosmicRay:
         bench.write("pick.py", _PICK.read_text())
         code, _ = await bench.shell(
             f"{_UVX} cosmic-ray init {out('config.toml')} {out('all.sqlite')} &&"
-            f" {_UVX} python {out('pick.py')} {out('all.sqlite')} {out('targets.json')}",
+            f" {_PYTHON} {out('pick.py')} {out('all.sqlite')} {out('targets.json')}",
             bench.deadline,
         )
         if code:
@@ -88,7 +90,7 @@ class CosmicRay:
             logger.warning("planted bugs (python): Cosmic Ray stopped, exit %d", code)
         until = asyncio.get_running_loop().time() + _DUMP_SECONDS
         dumped, _ = await bench.shell(
-            f"{_UVX} python -c {shlex.quote(_DUMP)} {sessions} > {out('dump.jsonl')}", until
+            f"{_PYTHON} -c {shlex.quote(_DUMP)} {sessions} > {out('dump.jsonl')}", until
         )
         if dumped:
             raise _unreadable()

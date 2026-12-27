@@ -5,25 +5,28 @@ for a look at the repo's files)."""
 import re
 import shlex
 from collections.abc import Sequence
+from itertools import takewhile
 from pathlib import Path
 
 #: The word that starts pytest: not `pytest-cov`, not `pytest.ini`, not the package of `--with`.
 _PYTEST = re.compile(r"(?<!--with )(?<![\w.=-])pytest(?![\w./=-])")
 _OPERATORS = "();<>|&"
-#: The number of a redirect (`2>&1`), which is not a word of the command.
-_REDIRECT = re.compile(r"(?<=\s)\d(?=[<>])")
-#: A word that names tests, and so is not the value of the option before it.
-_TESTS = re.compile(r"\.py$|::|(^|/)tests?/?$")
-#: These choose tests, stop early or change the report; `--cache-clear` needs the plugin that the
-#: step switches off.
-_DROPPED = frozenset(
+#: Only options that a repo can need to run its tests are kept: a list, because a word after an
+#: unknown option can be its value or a path.
+_FLAGS = frozenset({"--no-cov", "--reuse-db", "--nomigrations", "--no-migrations"})
+_SHORT = ("-c", "-p", "-o", "-W")
+_WITH_VALUE = frozenset(
     {
-        "--", "--exitfirst", "--lf", "--last-failed", "--ff", "--failed-first", "--nf",
-        "--new-first", "--sw", "--stepwise", "--cache-clear", "--quiet", "--verbose",
-        "--no-summary",
+        *_SHORT, "--config-file", "--override-ini", "--pythonwarnings", "--rootdir",
+        "--confcutdir", "--import-mode", "--ds", "--dc",
     }
 )  # fmt: skip
-_DROPPED_WITH_VALUE = frozenset({"--maxfail", "--deselect", "--ignore", "--ignore-glob"})
+#: Not kept as `--name=value`: these choose tests, stop early, or change the report or the coverage.
+_LEFT_OUT = re.compile(
+    r"--(maxfail|deselect|ignore|ignore-glob|cov|cov-.*|junit-?xml|junit-?prefix|color"
+    r"|code-highlight|tb|durations|durations-min|verbosity|show-capture|pastebin|report-log"
+    r"|last-failed-no-failures|lfnf)"
+)
 
 
 def pytest_start(commands: Sequence[str], repo: Path) -> str:
@@ -64,41 +67,18 @@ def _is_whole(start: str) -> bool:
 
 
 def _options(rest: str) -> list[str]:
-    """The options to keep, from the text after `pytest` up to the next shell operator. The list of
-    the options with a value is not known (plugins add some), so a word after a kept option is its
-    value unless it names tests."""
+    """The options to keep, from the text after `pytest` up to the next shell operator."""
     kept: list[str] = []
-    drop_next = takes_value = False
-    for word in _words(_REDIRECT.sub("", rest)):
-        if _is_operator(word):
-            break
-        if drop_next:
-            drop_next = False
-        elif not word.startswith("-"):
-            if takes_value and not _TESTS.search(word):
-                kept.append(word)
-            takes_value = False
-        else:
-            option, drop_next = _option(word)
-            kept += option
-            takes_value = bool(option) and "=" not in word
-    return kept
-
-
-def _option(word: str) -> tuple[list[str], bool]:
-    """What to keep of an option, and whether the next word is the value of a dropped one."""
-    if word.startswith("--"):
+    words = takewhile(lambda w: not _is_operator(w), _words(rest))
+    for word in words:
         name, equals, _ = word.partition("=")
-        if name in _DROPPED_WITH_VALUE:
-            return [], not equals
-        return ([] if name in _DROPPED else [word]), False
-    letters = ""
-    for i, letter in enumerate(word[1:], 1):
-        if letter in "kmr":  # the rest of the word, or the next word, is its value
-            return ([f"-{letters}"] if letters else []), i == len(word) - 1
-        if letter in "copnW":
-            letters += word[i:]
-            break
-        if letter not in "xqv":
-            letters += letter
-    return ([f"-{letters}"] if letters else []), False
+        if word in _WITH_VALUE:
+            if value := next(words, ""):
+                kept += [word, value]
+        elif (
+            word in _FLAGS
+            or word.startswith(_SHORT)  # `-cX`
+            or (name.startswith("--") and equals and not _LEFT_OUT.fullmatch(name))
+        ):
+            kept.append(word)
+    return kept

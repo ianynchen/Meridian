@@ -23,7 +23,8 @@ _NO_TESTS = 5  # pytest's exit code when it finds no test
 @dataclass(frozen=True)
 class PythonTests:
     """`start`: the shell text that starts pytest; `files`: from the root of the clone, first
-    those that `-x` must reach first; `seconds`: the time of a green run; `note`: about files that were left out, or ""."""
+    those that `-x` must reach first; `seconds`: the time of a green run; `note`: about files that
+    were left out, or ""."""
 
     start: str
     files: tuple[str, ...]

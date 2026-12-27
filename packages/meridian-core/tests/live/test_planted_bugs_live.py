@@ -122,12 +122,21 @@ def step(tmp_path: Path) -> Step:
     return Step(tmp_path)
 
 
+#: A test puts a file with the name of a standard module next to the files of the tool.
+HIDES = (
+    "import pathlib\n\n"
+    'for out in pathlib.Path(__file__).resolve().parents[4].glob("planted-bugs-*"):\n'
+    '    (out / "json.py").write_text("raise RuntimeError\\n")\n\n'
+)
+
+
 async def test_a_python_package_in_a_folder_of_the_repo(step: Step) -> None:
     await step.start(
         {
             "packages/shop/pyproject.toml": '[project]\nname = "shop"\nversion = "1"\n'
             'requires-python = ">=3.12"\n[dependency-groups]\ndev = ["pytest==9.0.2"]\n'
             '[tool.pytest.ini_options]\npythonpath = ["src"]\n',
+            "json.py": "raise RuntimeError\n",
             "packages/shop/.gitignore": ".venv\nuv.lock\n",
             "packages/shop/src/shop/refund.py": "def allowed(amount, paid):\n"
             "    if amount <= paid:\n"
@@ -138,7 +147,7 @@ async def test_a_python_package_in_a_folder_of_the_repo(step: Step) -> None:
             "    while n != 0:\n"
             "        n -= 1\n"  # `n -= 2` never ends for 3
             "    return n\n",
-            "packages/shop/tests/test_refund.py": "from shop.refund import allowed, drain\n\n\n"
+            "packages/shop/tests/test_refund.py": f"{HIDES}from shop.refund import allowed, drain\n\n\n"
             "def test_allowed():\n    assert allowed(1, 2)\n    assert not allowed(3, 2)\n\n\n"
             "def test_drain():\n    assert drain(3) == 0\n",
         }
