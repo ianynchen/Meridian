@@ -121,17 +121,31 @@ _KOTLIN = Language(
     config=("detekt*.y*ml", "detekt*.xml"),
     config_dir=r"(^|/)config/detekt/",
 )
+#: The start of an attribute, also after another one in the same brackets: `[Test, Ignore("x")]`.
+_CS_ATTRIBUTE = r"(?<![\w)])\[(?:\w+:\s*)?(?:[^\]]*,\s*)?(?:[\w.]+\.)?"
+_CSHARP = Language(
+    code=r"\.cs$",
+    test_file=r"Tests?\.cs$|(^|/)[^/]+\.\w*Tests?/",
+    mark=rf"^\s*{_CS_ATTRIBUTE}(?:\w*Fact|\w*Theory|Test|TestCase\w*|\w*TestMethod)\s*[\](,]",
+    silences=rf"{_CS_ATTRIBUTE}(?:Ignore|SuppressMessage|ExcludeFromCodeCoverage)\s*[\](,]"
+    r"|\bSkip\s*=\s*\"|\[\w*(?:Fact|Theory)\(.*\bSkip\s*="
+    r"|\bAssert\.(?:Ignore|Inconclusive|Skip(?:When|Unless)?)\("
+    r"|#\s*pragma\s+warning\s+disable\b|(?i:/[/*]\s*Stryker\s*(?:disable|restore)\b)",
+    config=("stryker-config.*", ".editorconfig"),
+)
 _RUBY = Language(code=r"\.rb$", test_file=r"_spec\.rb$")
 
-LANGUAGES = (_PYTHON, _JAVASCRIPT, _GO, _RUST, _JAVA, _KOTLIN, _RUBY)
+LANGUAGES = (_PYTHON, _JAVASCRIPT, _GO, _RUST, _JAVA, _KOTLIN, _CSHARP, _RUBY)
 
 _TEST_DIRS = frozenset({"tests", "test", "spec"}).union(*(x.test_dirs for x in LANGUAGES))
 #: For the scanners of the gate, which read each language.
 _SCANNERS = r"nosemgrep|gitleaks:allow|#\s*nosec\b"
 _SILENCES = re.compile("|".join([_SCANNERS, *(x.silences for x in LANGUAGES if x.silences)]))
+#: The marks before a function in its line are `@A("x")`, `#[a]` and `[A("x")]`.
 _FUNCTION = re.compile(
-    r"^\s*(?:(?:@[\w.]+(?:\((?:\"[^\"]*\"|[^()\"])*\))?|#\[[^\]]*\])\s*)*(?:pub\([^)]*\)\s+)?"
-    r"(?:[\w<>\[\]?,.]+\s+)+(`[^`]+`|\w+)\s*(?:<[^>]*>)?\s*\("
+    r"^\s*(?:(?:@[\w.]+(?:\((?:\"[^\"]*\"|[^()\"])*\))?|#\[[^\]]*\]"
+    r"|\[(?:\"(?:\\.|[^\"\\])*\"|\[[^\]]*\]|[^\[\]\"])*\])\s*)*(?:pub\([^)]*\)\s+)?"
+    r"(?:(?!\[)[\w<>\[\]?,.]+\s+)+(`[^`]+`|\w+)\s*(?:<[^>]*>)?\s*\("
 )
 
 

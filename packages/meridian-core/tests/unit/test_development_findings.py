@@ -55,6 +55,12 @@ def _diff(
         'xtest("x") {', "xit('works', () => {})", "//lint:ignore SA1000 later",
         "ktlint_standard_filename = disabled", "x(); // NOSONAR", "// CHECKSTYLE:OFF",
         "@DoNotMutate", "@a.b.OurCoverageIgnore", "@Generated", "@JacocoGenerated", "@a.b.JacocoGenerated class A {", "@lombok.Generated class A {",
+        "[Ignore]", '[Ignore("later")]', '[Test, Ignore("later")]', '[Fact(Skip = "later")]', 'Skip = "later")]',
+        '[Theory(DisplayName = "caps (all)", Skip = Later)]', '[InlineData(1, Skip = "later")]', '[NUnit.Framework.Ignore("later")]',
+        'Assert.Ignore("later");', "Assert.Inconclusive();", 'Assert.Skip("later");', 'Assert.SkipWhen(old, "later");',
+        "#pragma warning disable CS8602", '[SuppressMessage("Design", "CA1031")]', "[ExcludeFromCodeCoverage]",
+        '[assembly: SuppressMessage("Design", "CA1031")]', "[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]",
+        "[Obsolete, ExcludeFromCodeCoverage]", "// Stryker disable once all", "//stryker restore all", "/* Stryker disable all */",
     ],
 )  # fmt: skip
 def test_a_new_silence_is_a_finding(added: str) -> None:
@@ -76,6 +82,9 @@ def test_a_new_silence_is_a_finding(added: str) -> None:
         "import org.junit.jupiter.api.Disabled", "import org.junit.Ignore", "list.Skip(10)", "t.Skip(10)",
         "@CoverageIgnored", '@Generated("x")', "@javax.annotation.Generated(", "@GeneratedValue",
         "@com.google.protobuf.Generated", "@GrpcGenerated", "@ExcludeFromJacocoGeneratedReport", "@io.grpc.stub.annotations.GrpcGenerated", "@Generated()", "ignoreFailures = false", 'test("x").config(enabled = true) {', "indent_size = 2",
+        "[JsonIgnore]", "[BsonIgnoreExtraElements]", "[IgnoreDataMember]", "query.Skip(10).Take(5)", "new Page { Skip = 10 }",
+        "if (page.Skip == 0)", "#pragma warning restore CS8602", "#pragma once", "using Stryker.Core;", "rows[Ignore]",
+        "[Fact]", "Assert.Equal(1, 2);",
     ],
 )  # fmt: skip
 def test_a_line_that_only_looks_like_a_silence_is_no_finding(added: str) -> None:
@@ -107,6 +116,18 @@ def test_a_line_that_only_looks_like_a_silence_is_no_finding(added: str) -> None
         ("src/tests.rs", [(3, "#[test]"), (4, "pub(crate) fn caps() {")], "caps"),
         ("src/cap.rs", [(3, "#[test_case(1; \"one\")]"), (4, "fn caps<'a>(n: &'a str) {")], "caps"),
         ("src/test/java/CapTest.java", [(3, '@Test @DisplayName("caps (all)") void caps() {')], "caps"),
+        ("Shop.Tests/Caps.cs", [(3, "    [Fact]"), (4, "    public async Task Caps()")], "Caps"),
+        ("Shop.Tests/Caps.cs", [(3, "[Fact] public void Caps() {")], "Caps"),
+        ("Shop.Tests/Caps.cs", [(3, '[Fact(DisplayName = "caps (all)")] public void Caps()')], "Caps"),
+        ("Shop.Tests/Caps.cs", [(3, "[TestCase(new[] { 1, 2 }, 3)] public void Caps(int[] a, int b)")], "Caps"),
+        ("Shop.Tests/Caps.cs", [(3, '[Test, Category("slow")]'), (4, "public void Caps()")], "Caps"),
+        ("Shop.Tests/Caps.cs", [(3, '[Category("slow"), Test]'), (4, "public void Caps()")], "Caps"),
+        (
+            "src/CapsTests.cs",
+            [(3, "[Theory]"), (4, "[InlineData(1, 2)]"), (5, "public void Caps(int a, int b) =>")],
+            "Caps",
+        ),
+        ("src/CapsTest.cs", [(3, "[TestMethod]"), (4, "[DataRow(1)]"), (5, "public void Caps(int a)")], "Caps"),
         # git can start the hunk at the function and end it at the mark of the next test
         ("src/cap.rs", [(4, "fn caps() {"), (5, "    ok();"), (6, "}"), (7, "#[test]")], "caps"),
     ],
@@ -143,6 +164,9 @@ def test_a_deleted_test_is_a_finding_in_each_language(
             ],
         ),
         ("src/test/kotlin/CapTest.kt", [(4, 'withClue("caps") {')]),
+        ("Shop.Tests/Caps.cs", [(3, "[SetUp]"), (4, "public void Set() {")]),
+        ("Shop.Tests/Caps.cs", [(3, "[TestClass]"), (4, "public class Caps(int a) {")]),
+        ("src/Caps.cs", [(3, "[Test]"), (4, "public void Caps() {")]),
         ("src/test/java/CapTest.java", [(4, '@Property(name = "mail.host", value = "x")')]),
     ],
 )
@@ -161,6 +185,7 @@ def test_a_deleted_function_that_is_no_test_is_no_finding(
         "spotbugs-exclude.xml", "detekt.yml", "config/detekt/detekt.yml", "detekt-baseline.xml",
         "eslint.config.js", "eslint.config.mjs", "detekt.yaml", "app/lint.xml", "lint-baseline.xml",
         "config/pmd/ruleset.xml", "config/spotbugs/exclude.xml",
+        "stryker-config.json", "src/stryker-config.yaml", ".editorconfig", "src/Shop/.editorconfig",
     ],
 )  # fmt: skip
 def test_a_change_to_the_rules_of_a_check_is_a_finding_in_each_language(path: str) -> None:
@@ -173,6 +198,8 @@ def test_a_change_to_the_rules_of_a_check_is_a_finding_in_each_language(path: st
     [
         ("src/cap.rs", "#[test]", "#[tokio::test]"),
         ("src/test/java/CapTest.java", "    @Test", "    @ParameterizedTest"),
+        ("Shop.Tests/Caps.cs", "    [Fact]", "    [Theory]"),
+        ("Shop.Tests/Caps.cs", '    [TestCase(1, "a")]', "    [Test]"),
     ],
 )
 def test_a_function_that_is_no_longer_a_test_is_a_finding(path: str, mark: str, other: str) -> None:
@@ -334,6 +361,14 @@ def test_a_form_feed_in_a_line_does_not_move_the_line_numbers() -> None:
         ("app/Audit.java", False),
         ("app/OpenApiSpec.java", False),
         ("app/AUDIT.java", False),
+        ("src/Shop/PriceTests.cs", True),
+        ("src/Shop/PriceTest.cs", True),
+        ("Shop.Tests/Fixtures/Orders.cs", True),
+        ("test/Shop.IntegrationTests/orders.json", True),
+        ("src/Shop.UnitTests/Shop.UnitTests.csproj", True),
+        ("src/Shop/Latest.cs", False),
+        ("src/Shop/Testing.cs", False),
+        ("src/Shop.Testing/Clock.cs", False),
         ("refund/cap_test.go", True),
         ("spec/cap_spec.rb", True),
         ("src/__snapshots__/Foo.test.tsx.snap", True),
