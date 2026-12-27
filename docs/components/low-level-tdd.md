@@ -607,7 +607,7 @@ A list section after Error Handling. Fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | text, required | one line |
-| `kind` | tag: `positive`, `negative`, `boundary`; required | |
+| `kind` | tag: `positive`, `negative`, `boundary`, `rule` (v32); required | |
 | `given` | text, required | the state before |
 | `input` | text, required | the call or event |
 | `expected` | text, required | the exact result and the state after |
@@ -629,6 +629,13 @@ covers:   AC-PRI-021.2, CD-PRI-03, EH-PRI-02
   or the design have a limit (a size, a count, a time, a state edge). Example of a
   boundary: "a part of exactly the configured size is not split; one character more makes
   two parts".
+- **A rule that many inputs can break** has a `rule` scenario (v32, MERIDIAN-240): an
+  `invariant` AC whose inputs can vary, or a total, a limit or a state of the component. `given`
+  is the state, `input` is what varies and its range, `expected` is what holds for each such
+  input. Example: given "an order of any price", input "1 to 20 refunds of any amount",
+  expected "the sum of the accepted refunds is never more than the price". None when two or
+  three examples show the same. It does not take the place of the `positive` and the
+  `negative` scenario. The prompt and the review (`plannable`) decide this; code does not.
 - **Each AC of those FRs** is covered by a scenario. An AC always belongs to an FR (the FRD
   `acceptance-criteria.requirement` ref goes only to Functional Requirements), so no NFR
   comes in this way.

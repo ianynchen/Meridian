@@ -100,6 +100,19 @@ def test_a_good_plan_has_no_finding() -> None:
     assert check_against_parent(D, plan(RENEW, REMIND), {"low-level-tdd": LOW}) == []
 
 
+def test_a_work_order_can_name_a_rule_scenario_in_its_proof() -> None:
+    rule = {**META, "id": "IS-LIB3-03", "name": "renewals", "kind": "rule",
+            "contracts": ["CD-LIB3-01"]}  # fmt: skip
+    scenarios = (*LOW.structured["integration-scenarios"], rule)
+    low = LOW.model_copy(
+        update={"structured": {**LOW.structured, "integration-scenarios": scenarios}}
+    )
+    unnamed = check_against_parent(D, plan(RENEW, REMIND), {"low-level-tdd": low})
+    assert [f.code for f in unnamed] == ["ref-uncovered"] and "IS-LIB3-03" in unnamed[0].message
+    named = plan(RENEW | {"proof": ["IS-LIB3-01", "IS-LIB3-03"]}, REMIND)
+    assert check_against_parent(D, named, {"low-level-tdd": low}) == []
+
+
 def test_a_work_order_needs_a_proof_or_a_reason() -> None:
     neither = {k: v for k, v in RENEW.items() if k != "proof"}
     [finding] = own(neither)

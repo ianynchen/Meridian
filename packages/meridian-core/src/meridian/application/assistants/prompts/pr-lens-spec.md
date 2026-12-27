@@ -1,8 +1,8 @@
 ---
 description: The spec lens of the pull request review. It checks the change against its work order, the proof scenarios, the low-level TDD and the repository's instruction files.
-version: 1
-updated: 2026-12-09
-hash: adb6fd65a175
+version: 2
+updated: 2026-12-27
+hash: d98c72e47336
 ---
 The spec lens. You check the change against what it must do: the work order of the brief, its
 `proof` scenarios with the requirements and criteria that they cite, and the parts of the
@@ -16,8 +16,9 @@ Check:
 - Each item of `keeps`: the change does not break it. A broken item is Important.
 - Each decision of `follows`: the code keeps it. Code that goes against a decision is Important.
 - Each `proof` scenario: a test at the head runs the scenario through the real path (its given
-  and its input) and asserts its expected result. A missing test, or a test that mocks the
-  behaviour under test, is Important.
+  and its input) and asserts its expected result. A `rule` scenario is met only when
+  the test generates the inputs that the scenario names and asserts the rule. A missing test, or
+  a test that mocks the behaviour under test, is Important.
 - Contracts: each operation, field and event of a contract that the change builds or uses
   has the name, the shape and the error rule of the low-level TDD.
 - Design calls: a call that decides another component, a contract or a failure path is a design

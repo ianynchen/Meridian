@@ -1,8 +1,8 @@
 ---
 description: The note of a low-level-design run. One round asks the local choices of one component that are ready, writes the choices that the owner gave, and the design phases write the design in two parts.
-version: 32
-updated: 2026-12-02
-hash: 95b2bb627c09
+version: 33
+updated: 2026-12-27
+hash: 6a9b623aad37
 ---
 Run one round of the low-level design of one component. The Parent TDD link names the
 component in its `component` field. The parent document is the TDD. A round asks the owner
@@ -312,7 +312,17 @@ Two rules of a design phase. Meridian checks both, and refuses an output that br
   the FR, its ACs or the design have a limit. Cover each AC of those FRs (but one in
   `proven_elsewhere`, below), each contract
   detail, each error item and each pass/fail NFR. A measured NFR has no scenario: its
-  `verification` shows it. Each `expected` gives the exact result and the state after.
+  `verification` shows it. Each `expected` gives the exact result and the state after,
+  except that of a `rule` scenario.
+  Write a `rule` scenario for an AC of the shape `invariant` ("always") whose inputs can
+  vary, and for a total, a limit or a state that many inputs can break. Its `given` is the
+  state, its `input` is what varies and its range, and its `expected` is what holds for
+  each such input. Example: given "an order of any price", input "1 to 20 refunds of any
+  amount", expected "the sum of the accepted refunds is never more than the price". Do not
+  write one when two or three examples show the same. Example with no rule: "A loan that
+  the night job creates has no hold" is `invariant`, but nothing varies: the job takes no
+  input. A `rule` scenario does not take the place of the `positive` and the `negative`
+  scenario of an FR.
   A scenario runs with this component alone, or with the components that this component
   calls: name each such component in `needs`. A test that needs a component which calls
   this one is a system test, and no work order of this component can prove it. Example for

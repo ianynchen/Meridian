@@ -400,6 +400,20 @@ async def test_phase_1_refuses_a_phase_2_section(
     assert "Phase: design 1" in session.prompts[0]
 
 
+async def test_phase_2_writes_a_rule_scenario(
+    service: AuthoringService, meridian_store: MeridianStore
+):
+    low_id = await with_summary(service, meridian_store)
+    rule = copy.deepcopy(SCENARIO)
+    rule["item"] |= {"name": "The page is never too large.", "kind": "rule",
+                     "input": "Any page size.", "expected": "At most 50 rows."}  # fmt: skip
+    _, runs = runner(service, suggest([*DESIGN_2, rule]))
+    run = await runs.start_low_level_design(low_id)
+    await runs.wait_idle()
+    done = await service.get_run(run.id)
+    assert (done.state, done.attempts) == ("succeeded", 1)
+
+
 async def test_phase_2_writes_scenarios_and_refuses_phase_1_sections(
     service: AuthoringService, meridian_store: MeridianStore
 ):

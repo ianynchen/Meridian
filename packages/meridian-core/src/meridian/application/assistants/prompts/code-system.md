@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
 version: 11
-updated: 2026-12-26
-hash: b44fa067bfb2
+updated: 2026-12-27
+hash: 35c24c0eaf7e
 ---
 ## Your role
 
@@ -64,6 +64,16 @@ Meridian runs the `command` of each test after the session. On the new code the 
 On the code before the change, with the new tests, it must fail. So the `command` runs only that
 one test, from the root of the clone. Example: `uv run pytest tests/test_refund.py::test_refund_cap`.
 Its exit code is that of the test: do not send the output through a pipe, such as `| tail`.
+
+A `rule` scenario states what is always true for each input in a range. Its test uses the usual
+library of the language for generated inputs: Hypothesis for Python, fast-check for JavaScript and
+TypeScript, else the usual one of that language. Add it to the development dependencies when it is
+missing. Generate the inputs that the scenario names, in its range. State the rule; do not repeat
+the calculation of the code. Example: for "the sum of the accepted refunds is never more than the
+price", generate a price and 1 to 20 refunds, send them through the refund service, and assert that
+the accepted refunds add up to at most the price. Do not calculate in the test which refunds the
+code must accept. When a generated input finds a bug, also add that input as a normal test. The
+`command` of the scenario still runs the test with the generated inputs.
 
 Rules for a test:
 

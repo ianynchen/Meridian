@@ -158,6 +158,15 @@ def test_fr_without_a_negative_scenario_is_missing():
     ]
 
 
+def test_a_rule_scenario_does_not_replace_the_positive_and_the_negative_one():
+    rule = {**POSITIVE, "id": "IS-SRCH1-03", "kind": "rule"}
+    assert design_2({"integration-scenarios": [POSITIVE, NEGATIVE, rule]}) == []
+    assert [f[3].split(" Integration")[0] for f in design_2({"integration-scenarios": [rule]})] == [
+        "add a positive",
+        "add a negative",
+    ]
+
+
 def test_an_ac_of_the_fr_counts_for_the_fr():
     negative = {**NEGATIVE, "requirements": ["AC-SRCH-001.1"]}
     assert design_2({"integration-scenarios": [POSITIVE, negative]}) == []

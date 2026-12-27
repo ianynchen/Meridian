@@ -155,7 +155,8 @@ yet. A rule is left out or done later only with a very good reason and the owner
    from end to end. That is work order 1.
 3. For each work order after it: add the flows and contract details that make the next
    group of scenarios pass. Put a negative scenario and a boundary scenario in the work
-   order that builds the flow that they test.
+   order that builds the flow that they test. Put a `rule` scenario in the work order that
+   builds the state or the total that it is about.
 4. For each work order, write `depends_on`: the work orders that build what its scenarios
    need.
 5. For each work order, write in `builds` the modules and data entities that it makes, and
