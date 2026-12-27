@@ -102,7 +102,9 @@ def plant(tmp_path: Path) -> Any:
     clone = Clone(tmp_path)
     clone.folder(RUN.id).repo.mkdir(parents=True)
 
-    async def shell(command: str, until: float, local_ports: bool) -> tuple[int, str]:
+    async def shell(
+        command: str, until: float, local_ports: bool, sockets: Path | None
+    ) -> tuple[int, str]:
         return 0, ""
 
     async def go(
@@ -174,13 +176,13 @@ async def test_the_open_lines_of_each_file_come_before_every_other_line(plant: A
 
 async def test_a_note_names_a_file_with_an_open_line_once(plant: Any) -> None:
     lines = {1: "x", 2: "y"}
-    text = diff({"a.java": lines, "b.java": lines, "a.ts": lines, "a.py": lines})
+    text = diff({"a.kt": lines, "b.kt": lines, "a.ts": lines, "a.py": lines})
     planted = await plant(
         text, Tool(), Tool(NotDone("runner", "no vitest"), ".ts", "javascript"),
-        known=[row("a.java", "y"), row("a.ts", "y")],
+        known=[row("a.kt", "y"), row("a.ts", "y")],
     )  # fmt: skip
     assert planted.notes[1:] == [
-        "Planted bugs: not done for a.java, b.java (no tool for them)",
+        "Planted bugs: not done for a.kt, b.kt (no tool for them)",
         "Planted bugs: not done for a.ts (no vitest)",
     ]
 
@@ -207,14 +209,14 @@ async def test_off_runs_nothing_and_closes_nothing(plant: Any) -> None:
 
 
 async def test_code_files_with_no_tool_are_named(plant: Any) -> None:
-    files = {f"{n}.java": {1: "x"} for n in "abcd"}
+    files = {f"{n}.kt": {1: "x"} for n in "abcd"}
     # the adapter of a language leaves `vendor/a.go` out on purpose
     planted = await plant(
         diff({"vendor/a.go": {1: "x"}, "vendor/x/a.rs": {1: "x"}, "a.yaml": {1: "x"}, **files}),
         Tool(),
     )
     assert planted == Planted(
-        [], ["Planted bugs: not done for a.java, b.java, c.java (no tool for them)"], {}, []
+        [], ["Planted bugs: not done for a.kt, b.kt, c.kt (no tool for them)"], {}, []
     )
 
 
@@ -454,6 +456,13 @@ async def test_only_the_lines_that_the_tool_left_out_get_its_reason(plant: Any) 
     assert planted.untried == {
         known[0].id: "not in the build", known[1].id: "the tool planted no bug on this line",
     }  # fmt: skip
+
+
+async def test_a_line_that_the_tool_left_out_keeps_the_finding_of_its_file(plant: Any) -> None:
+    known = row("a.py", None, scenario="No test runs some changed lines of this file.\nLines: 2.")
+    tried = Tried((bug("a.py", 1),), left_out={("a.py", 2): "not all modules tried it"})
+    planted = await plant(diff({"a.py": {1: "x", 2: "y"}}), Tool(tried), known=[known])
+    assert planted.untried == {known.id: "not all modules tried it"}
 
 
 async def test_a_tool_that_stops_early_blames_no_limit(plant: Any) -> None:

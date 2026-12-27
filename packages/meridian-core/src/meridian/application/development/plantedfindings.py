@@ -134,7 +134,12 @@ def untried_line(
     caught each bug on it, or when it is gone. `texts`: the changed lines of its file;
     `cut`: what stopped the tool before its last bug; `left_out`: as in `Tried`."""
     if f.quote is None:  # the finding of a file
-        return cut if texts else None
+        # of a line that is not in the change now, nothing is left to try
+        return (
+            next((why for n in texts if (why := left_out.get((f.path or "", n)))), cut)
+            if texts
+            else None
+        )
     quote = f.quote.strip()
     lines = [n for n, text in texts.items() if text == quote]
     tried = not lines

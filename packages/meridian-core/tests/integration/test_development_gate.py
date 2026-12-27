@@ -836,6 +836,33 @@ async def test_only_a_command_that_asks_for_local_ports_gets_them(
     assert ports["filesystem"] == plain["filesystem"]
 
 
+@pytest.mark.parametrize("gradle", [False, True])
+async def test_only_a_command_that_gives_a_folder_for_sockets_gets_it(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, gradle: bool
+) -> None:
+    """Its tests have the local ports that the other commands of the repo have."""
+    commit(origin, {"gradlew": "x\n"} if gradle else {"a.txt": "x\n"})
+    run = await start(ws, origin)
+    commit(ws.folder(run.id).repo, {"src/a.txt": "new\n"})
+    seen: list[dict[str, dict[str, object]]] = []
+    folder = tmp_path / "sockets"
+
+    async def asks(bench: Bench) -> Tried:
+        for sockets in (None, folder, folder, None):
+            await bench.shell("true", bench.deadline, sockets=sockets)
+            seen.append(json.loads((tmp_path / "srt.log.settings").read_text()))
+        return Tried(())
+
+    result = await gate(ws, run, adapters=(FakeTool(asks),))
+    assert "Planted bugs: 0 of 0 caught. 0 findings." in result.notes
+    plain, own, twice, again = seen
+    assert plain == again and own == twice and "allowUnixSockets" not in plain["network"]
+    assert plain["network"].get("allowLocalBinding", False) is gradle
+    assert own["network"] == {**plain["network"], "allowUnixSockets": [str(folder)]}
+    write = [str(ws.folder(run.id).root), str(folder)]
+    assert own["filesystem"] == {**plain["filesystem"], "allowWrite": write}
+
+
 @pytest.mark.parametrize("report", ["absent", "link", "pipe", "large"])
 async def test_a_report_that_is_no_plain_file_is_not_read(
     ws: Workspaces, changed: DevRunRow, report: str, tmp_path: Path

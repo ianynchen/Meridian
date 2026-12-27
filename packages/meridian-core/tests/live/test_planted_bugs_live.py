@@ -82,12 +82,12 @@ class Step:
             (self.folder.repo / name).symlink_to(target)
         commit(self.folder.repo, files)
 
-    def settings(self, *, ports: bool) -> Path:
+    def settings(self, *, ports: bool, sockets: Path | None = None) -> Path:
         own = self.tmp / f"own-{ports}"
         own.mkdir(exist_ok=True)
         (own / "srt-settings.json").unlink(missing_ok=True)
         return self.workspaces.srt_settings(
-            self.run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=ports
+            self.run, own, allowed_domains=DEFAULT_DOMAINS, local_binding=ports, sockets=sockets
         )
 
     async def npm_install(self) -> None:
@@ -104,15 +104,19 @@ class Step:
         limit: Callable[[str], float] = lambda command: 300, seconds: float = 600,
     ) -> Planted:  # fmt: skip
         """`limit`: the seconds that a command of the step gets; `seconds`: those of the step."""
-        plain, with_ports = self.settings(ports=False), self.settings(ports=True)
+        gradle = await self.workspaces.uses_gradle(self.run)
         time = asyncio.get_running_loop().time
 
-        async def call(command: str, until: float, local_ports: bool) -> tuple[int, str]:
+        async def call(
+            command: str, until: float, local_ports: bool, sockets: Path | None
+        ) -> tuple[int, str]:
             assert local_ports == ("stryker" in command)
+            assert (sockets is not None) == ("pitest.mutationtest" in command)
             began = time()
             try:
                 return await shell(
-                    command, srt=exe("srt"), settings=with_ports if local_ports else plain,
+                    command, srt=exe("srt"),
+                    settings=self.settings(ports=gradle or local_ports, sockets=sockets),
                     folder=self.folder, hide=(),
                     deadline=min(until, began + limit(command)), lines=40,
                 )  # fmt: skip
@@ -127,6 +131,9 @@ class Step:
                             "stryker",
                             "gremlins",
                             "go test",
+                            "pitest.",
+                            "mvn",
+                            "gradle",
                             "cargo install",
                             "cargo-mutants",
                             "cargo build",
@@ -544,6 +551,379 @@ async def test_the_time_limit_stops_the_tests_of_gremlins(
     assert list(step.folder.root.glob("planted-bugs-*")) == []
     alive = subprocess.run(["ps", "-p", pid], check=False, capture_output=True)  # noqa: ASYNC221
     assert alive.returncode == 1
+
+
+PLACES = {"mvn test": "Maven", "gradle test": "Gradle"}
+JUNIT_5 = "org.junit.jupiter:junit-jupiter:5.13.4"
+
+
+def jvm(command: str, modules: dict[str, tuple[str, ...]]) -> dict[str, str]:
+    """The build files of a repo: the needs of each module, `:name` for another module."""
+    if command == "gradle test":
+        kind = {"junit:junit:4.13.2": "useJUnit()", "org.testng:testng:7.11.0": "useTestNG()"}
+        files = {"settings.gradle.kts": f"include({', '.join(f'"{m}"' for m in modules)})\n"}
+        for name, needs in modules.items():
+            lines = [
+                f'implementation(project("{n}"))' if n[0] == ":" else f'testImplementation("{n}")'
+                for n in needs
+            ]
+            if JUNIT_5 in needs:
+                lines.append('testRuntimeOnly("org.junit.platform:junit-platform-launcher")')
+            use = next((kind[n] for n in needs if n in kind), "useJUnitPlatform()")
+            files[f"{name}/build.gradle.kts"] = (
+                "plugins { `java-library` }\nrepositories { mavenCentral() }\n"
+                f"dependencies {{\n{'\n'.join(lines)}\n}}\ntasks.test {{ {use} }}\n"
+            )
+        return files
+    head = '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
+    own = "<groupId>x</groupId><artifactId>{}</artifactId><version>1</version>"
+    files = {
+        "pom.xml": f"{head}{own.format('root')}<packaging>pom</packaging><properties>"
+        "<maven.compiler.release>17</maven.compiler.release><project.build.sourceEncoding>UTF-8"
+        "</project.build.sourceEncoding></properties><modules>"
+        f"{''.join(f'<module>{m}</module>' for m in modules)}</modules></project>"
+    }
+    for name, needs in modules.items():
+        parts = [n.split(":") if n[0] != ":" else ["x", n[1:], "1"] for n in needs]
+        dependencies = "".join(
+            f"<dependency><groupId>{g}</groupId><artifactId>{a}</artifactId><version>{v}</version>"
+            f"{'' if g == 'x' else '<scope>test</scope>'}</dependency>"
+            for g, a, v in parts
+        )
+        files[f"{name}/pom.xml"] = (
+            f"{head}<parent>{own.format('root')}</parent><artifactId>{name}</artifactId>"
+            f"<dependencies>{dependencies}</dependencies></project>"
+        )
+    return files
+
+
+PRICE = """package {0};
+
+public class Price {{
+    public static int off(int total) {{
+        if (total > 100) {{
+            return total - 10;
+        }}
+        return total;
+    }}
+
+    public static int twice(int n) {{
+        return n * 2;
+    }}
+
+    public static int unused(int n) {{
+        return n + 1;
+    }}
+}}
+"""
+JAVA_FORMS = """package core;
+
+import java.util.List;
+import java.util.function.IntSupplier;
+
+public class Forms {
+    enum Kind { SMALL, LARGE }
+
+    record Item(String name, int price) {
+        Item {
+            if (price < 0) {
+                throw new IllegalArgumentException();
+            }
+        }
+    }
+
+    class Inner {
+        IntSupplier late(int n) {
+            return () -> n + 1;
+        }
+    }
+
+    static List<Integer> cheap(List<Integer> prices, int most) {
+        return prices.stream().filter(p -> p < most).toList();
+    }
+
+    static int size(Kind kind) {
+        return switch (kind) {
+            case SMALL -> 1;
+            case LARGE -> 2;
+        };
+    }
+}
+
+class Second {
+    static int plus(int a) {
+        assert a != 7;
+        return a + 1;
+    }
+}
+"""
+TEST_5 = "import org.junit.jupiter.api.*;\nimport static org.junit.jupiter.api.Assertions.*;\n"
+OFF_TEST = "assertEquals(190, Price.off(200)); assertEquals(5, Price.off(5));"
+
+
+@pytest.mark.parametrize("command", PLACES)
+async def test_the_java_modules_of_a_repo(step: Step, command: str) -> None:
+    """The three test libraries, and a class that only the tests of another module run."""
+    modules = {
+        "core": (JUNIT_5,), "app": (":core", JUNIT_5), "old": ("junit:junit:4.13.2",),
+        "ng": ("org.testng:testng:7.11.0",), "bare": (),
+    }  # fmt: skip
+    source = "{0}/src/main/java/{0}/Price.java".format
+    test = "{0}/src/test/java/{0}/{1}.java".format
+    before = PRICE.format("app")
+    await step.start(
+        base={**jvm(command, modules), ".gitignore": "target/\nbuild/\n.gradle/\n",
+              source("app"): before},
+        files={
+            **{source(m): PRICE.format(m) for m in ("core", "old", "ng", "bare")},
+            # only the changed line gets bugs
+            source("app"): before.replace("n * 2", "core.Price.twice(n) + 4"),
+            "core/src/main/java/core/Forms.java": JAVA_FORMS,
+            "core/src/main/java/core/Made.java": "package core;\n\n@Deprecated\n// x\n"
+            "@javax.annotation.processing.Generated(\"x\")\n"
+            "class Made {\n    int n() { return 1 + 2; }\n}\n",
+            test("core", "PriceTest"): f"package core;\n{TEST_5}class PriceTest {{\n"
+            f"@Nested class In {{ @Test void t() {{ {OFF_TEST} }} }}\n}}\n",
+            test("core", "FormsTest"): f"package core;\nimport java.util.List;\n{TEST_5}"
+            "class FormsTest {\n@org.junit.jupiter.api.io.TempDir java.io.File dir;\n@Test void t() {\n"
+            "assertTrue(dir.isDirectory());\n"
+            "assertThrows(IllegalArgumentException.class, () -> new Forms.Item(\"a\", -1));\n"
+            "new Forms.Item(\"a\", 0);\n"
+            "assertEquals(3, new Forms().new Inner().late(2).getAsInt());\n"
+            "assertEquals(List.of(1), Forms.cheap(List.of(1, 5, 9), 5));\n"
+            "assertEquals(1, Forms.size(Forms.Kind.SMALL));\n"
+            "assertEquals(2, Forms.size(Forms.Kind.LARGE));\n"
+            "assertEquals(2, Second.plus(1));\n}\n}\n",
+            test("app", "AppTest"): f"package app;\n{TEST_5}class AppTest {{\n"
+            "@Test void t() { assertEquals(8, Price.twice(2)); }\n}\n",
+            test("old", "PriceTest"): "package old;\nimport org.junit.*;\n"
+            "import static org.junit.Assert.*;\npublic class PriceTest {\n"
+            f"@Test public void t() {{ {OFF_TEST} }}\n}}\n",
+            test("ng", "PriceTest"): "package ng;\nimport org.testng.annotations.*;\n"
+            "import static org.testng.Assert.*;\npublic class PriceTest {\n"
+            f"@Test public void t() {{ {OFF_TEST} }}\n}}\n",
+        },
+    )  # fmt: skip
+    planted = await step.go(command)
+
+    weak = {(source(m), 5) for m in ("core", "old", "ng")}
+    untested = {(source(m), None) for m in ("core", "old", "ng", "bare")}
+    found = {(f.path, f.line): f.scenario for f in planted.findings}
+    assert set(found) == weak | untested
+    assert found[source("core"), 5].startswith(
+        "In `if (total > 100) {`, the limit of the comparison was changed (for example `<` to `<=`),"
+        " and no test failed. Add or correct"
+    )
+    lines = {m: found[source(m), None].partition("\n")[2][:16] for m in modules if m != "app"}
+    assert lines == {
+        "core": "Lines: 16. Add a", "old": "Lines: 12, 16. A", "ng": "Lines: 12, 16. A",
+        "bare": "Lines: 5-6, 8, 1",
+    }  # fmt: skip
+    [stats] = planted.stats
+    assert (stats.done, stats.not_caught) == (True, 3)
+    [note] = planted.notes
+    assert note.startswith(f"Planted bugs: {stats.caught} of ") and note.endswith(
+        " 7 findings. PIT planted no bug in core/src/main/java/core/Made.java: the file says that it is"
+        " generated."
+    )
+
+
+FAILS = "package core;\nimport org.junit.jupiter.api.*;\nclass {} {{ @Test void t() {{ {} }} }}\n"
+SERVER = 'Assertions.fail("it needs a server");'
+
+
+@pytest.mark.parametrize("command", PLACES)
+@pytest.mark.parametrize(
+    ("files", "more", "reason"),
+    [
+        (
+            {"app/src/test/java/core/RedTest.java": FAILS.format("RedTest", SERVER)},
+            (),
+            "in the module app: the tests fail before a bug is planted",
+        ),
+        (
+            {"app/src/main/java/app/A.java": "package app;\n\nclass A { int n = missing; }\n"},
+            (),
+            "{} cannot download or build the code",
+        ),
+        ({}, ("com.example.private:dep:1.0.0",), "{} cannot download or build the code"),
+    ],
+    ids=["a red test of another module", "code that does not compile", "no dependency"],
+)
+async def test_the_reason_for_java_code_with_no_result(
+    step: Step, command: str, files: dict[str, str], more: tuple[str, ...], reason: str
+) -> None:
+    build = jvm(command, {"core": (JUNIT_5,), "app": (":core", JUNIT_5, *more)})
+    await step.start({"core/src/main/java/core/Price.java": PRICE.format("core"), **files}, build)
+    planted = await step.go(command)
+    assert planted.notes == [f"Planted bugs: not done ({reason.format(PLACES[command])})"]
+
+
+@pytest.mark.parametrize("command", PLACES)
+async def test_an_integration_test_that_maven_does_not_run(step: Step, command: str) -> None:
+    """Gradle runs it: it is in the folder of the tests."""
+    path = "core/src/main/java/core/Price.java"
+    await step.start(
+        {
+            path: PRICE.format("core"),
+            "core/src/test/java/core/PriceTest.java": FAILS.format(
+                "PriceTest", "Assertions.assertEquals(190, Price.off(200));"
+            ),
+            "core/src/test/java/core/PriceIT.java": FAILS.format(
+                "PriceIT", "Assertions.assertEquals(4, Price.twice(2));"
+            ),
+        },
+        jvm(command, {"core": (JUNIT_5,)}),
+    )
+    planted = await step.go(command)
+    [note] = planted.notes
+    text = next(f.scenario for f in planted.findings if f.line is None)
+    if command == "mvn test":
+        assert note.endswith(". PIT did not run the integration tests (`*IT`).")
+        assert "\nLines: 8, 12, 16. " in text
+    else:
+        assert "integration" not in note and "\nLines: 8, 16. " in text
+
+
+@pytest.mark.parametrize("command", PLACES)
+async def test_the_time_limit_stops_the_tests_of_pit(step: Step, command: str) -> None:
+    """No process and no file of the tool stays behind."""
+    await step.start(
+        {
+            "core/src/main/java/core/Price.java": PRICE.format("core"),
+            "core/src/test/java/core/PriceTest.java": FAILS.format(
+                "PriceTest", "Price.off(2); Thread.sleep(600_000);"
+            ).replace("void t()", "void t() throws Exception"),
+        },
+        jvm(command, {"core": (JUNIT_5,)}),
+    )
+    before = set(Path("/tmp").glob("pit*"))
+    planted = await step.go(command, limit=lambda c: 12 if "pitest.mutationtest" in c else 300)
+
+    assert planted.notes == ["Planted bugs: not done (the time limit)"]
+    await asyncio.sleep(1)
+    commands = subprocess.run(  # noqa: ASYNC221
+        ["ps", "-axo", "command"], capture_output=True, text=True, check=True
+    ).stdout
+    assert str(step.folder.root) not in commands
+    assert set(Path("/tmp").glob("pit*")) <= before
+    assert list(step.folder.root.glob("planted-bugs-*")) == []
+
+
+@pytest.mark.parametrize("command", PLACES)
+async def test_the_time_limit_in_the_tests_of_another_module(step: Step, command: str) -> None:
+    """Those tests could catch the bugs that are left: no finding, and the old ones stay. So do
+    those of a file that says that a tool made it."""
+    build = jvm(command, {"core": (JUNIT_5,), "app": (":core", JUNIT_5)})
+    path, made = (f"core/src/main/java/core/{name}.java" for name in ("Price", "Made"))
+    await step.start(
+        {
+            path: PRICE.format("core"),
+            made: "package core;\n\n@Generated\nclass Made {\n    int n() { return 1 + 2; }\n}\n"
+            "\n@interface Generated {}\n",
+            "core/src/test/java/core/PriceTest.java": FAILS.format(
+                "PriceTest", f"Assertions.{OFF_TEST.replace('; a', '; Assertions.a')}"
+            ),
+            "app/src/test/java/core/SlowTest.java": FAILS.format(
+                "SlowTest", "Thread.sleep(600_000);"
+            ).replace("void t()", "void t() throws Exception"),
+        },
+        build,
+    )
+    line, other = (
+        step.open(path, "if (total > 100) {"),
+        step.open(made, "int n() { return 1 + 2; }"),
+    )
+    file = replace(
+        line, id=uuid4(), line=None, quote=None,
+        scenario="No test runs some changed lines of this file.\nLines: 16.",
+    )  # fmt: skip
+    slow = f"cd {step.folder.repo}/app"
+    planted = await step.go(
+        command, [line, other, file],
+        limit=lambda c: 15 if "pitest.mutationtest" in c and slow in c else 300,
+    )  # fmt: skip
+    why = "not all modules that use this code tried it"
+    assert planted.notes == [
+        (
+            "Planted bugs: 4 of 4 caught. 0 findings. The time limit or the limit of bugs stopped it."
+            f" 5 bugs of {path} do not count: {why}."
+            f" PIT planted no bug in {made}: the file says that it is generated."
+        )
+    ]
+    assert planted.untried == {
+        line.id: why, file.id: why, other.id: "the file says that it is generated",
+    }  # fmt: skip
+
+
+CATEGORY = """<build><plugins><plugin><artifactId>maven-surefire-plugin</artifactId>
+<version>3.5.4</version><configuration><excludedGroups>old.Slow</excludedGroups>
+</configuration></plugin></plugins></build></project>"""
+MOCKITO = "org.mockito:mockito-core:5.20.0"
+SUREFIRE = """<build><plugins><plugin><groupId>org.jacoco</groupId>
+<artifactId>jacoco-maven-plugin</artifactId><version>0.8.14</version><executions><execution><goals>
+<goal>prepare-agent</goal></goals></execution></executions></plugin>
+<plugin><artifactId>maven-dependency-plugin</artifactId><executions><execution><goals>
+<goal>properties</goal></goals></execution></executions></plugin>
+<plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.4</version><configuration>
+<argLine>@{argLine}
+  -javaagent:${org.mockito:mockito-core:jar}</argLine>
+<systemPropertyVariables><shop.name>a, b c</shop.name></systemPropertyVariables>
+<excludedGroups>slow &amp; !quick, integration</excludedGroups>
+</configuration></plugin></plugins></build></project>"""
+TEST_TASK = f"""
+val agent = configurations.create("agent")
+dependencies {{ agent("{MOCKITO}") {{ isTransitive = false }} }}
+tasks.test {{
+    jvmArgs("-javaagent:${{agent.asPath}}")
+    systemProperty("shop.name", "a, b c")
+    useJUnitPlatform {{ excludeTags("slow & !quick", "integration") }}
+}}
+"""
+
+
+@pytest.mark.parametrize("command", PLACES)
+async def test_the_tests_have_the_settings_of_the_build(step: Step, command: str) -> None:
+    """Mockito cannot start its agent itself in the sandbox. The agent of JaCoCo has no use. The
+    tests with a tag or a category that the build leaves out need a server."""
+    build = jvm(command, {"core": (JUNIT_5, MOCKITO), "old": ("junit:junit:4.13.2",)})
+    if command == "mvn test":
+        build[".mvn/maven.config"] = "-T4\n"
+        for name, more in (("core", SUREFIRE), ("old", CATEGORY)):
+            build[f"{name}/pom.xml"] = build[f"{name}/pom.xml"].replace("</project>", more)
+    else:
+        build["old/build.gradle.kts"] += (
+            '\ntasks.test { useJUnit { excludeCategories("old.Slow") } }\n'
+        )
+        text = build["core/build.gradle.kts"]
+        build["core/build.gradle.kts"] = text.replace("{ `java", "{ jacoco; `java") + TEST_TASK
+    test = (
+        "Assertions.assertNotNull(org.mockito.Mockito.mock(Price.class)); "
+        'Assertions.assertEquals("a, b c", System.getProperty("shop.name")); '
+        "Assertions.assertEquals(190, Price.off(200)); Assertions.assertEquals(100, Price.off(100));"
+    )
+    await step.start(
+        {
+            "core/src/main/java/core/Price.java": PRICE.format("core"),
+            "core/src/test/java/core/PriceTest.java": FAILS.format("PriceTest", test),
+            **{
+                f"core/src/test/java/core/{tag}Test.java": FAILS.format(
+                    f"{tag}Test", SERVER
+                ).replace("@Test", f'@Test @Tag("{tag}")')
+                for tag in ("slow", "integration")
+            },
+            "old/src/main/java/old/A.java": "package old;\n\nclass A {\n    int n() { return 7; }\n}\n",
+            "old/src/test/java/old/Slow.java": "package old;\n\ninterface Slow {}\n",
+            "old/src/test/java/old/SlowTest.java": "package old;\nimport org.junit.*;\n"
+            "@org.junit.experimental.categories.Category(Slow.class)\npublic class SlowTest {\n"
+            f"@Test public void t() {{ {SERVER.replace('Assertions', 'Assert')} }}\n}}\n",
+            "old/src/test/java/old/ATest.java": "package old;\nimport org.junit.*;\n"
+            "public class ATest {\n@Test public void t() { Assert.assertEquals(7, new A().n()); }\n}\n",
+        },
+        build,
+    )
+    planted = await step.go(command)
+    assert planted.notes == ["Planted bugs: 6 of 10 caught. 1 finding."]
 
 
 RUST = '[package]\nname = "{}"\nversion = "0.1.0"\nedition = "2021"\n'

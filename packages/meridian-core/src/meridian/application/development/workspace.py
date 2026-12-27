@@ -529,20 +529,25 @@ class Workspaces:
         allowed_domains: Sequence[str],
         local_binding: bool,
         git_read_only: bool = False,
+        sockets: Path | None = None,
     ) -> Path:
         """The agent's sandbox profile as `srt` settings in `into`: the same write folder, read
         deny list and network list. `into` is a new folder of Meridian's own outside the run
         folder: a check can write the run folder, so it could replace a profile there. With
-        `git_read_only` the clone's `.git` is not writable: no commit, no moved head."""
+        `git_read_only` the clone's `.git` is not writable: no commit, no moved head. `sockets`: a
+        new folder of Meridian's own, with no link in its path, that the command can also write and
+        where it can use Unix sockets."""
         folder = self.folder(run.id)
         deny = [*self.deny_read(run.id), *(Path.home() / n for n in HOME_DENY)]
         network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
         if local_binding:
             network["allowLocalBinding"] = True
+        if sockets:
+            network["allowUnixSockets"] = [str(sockets)]
         settings = {
             "filesystem": {
                 "denyRead": [str(p) for p in dict.fromkeys(deny)],
-                "allowWrite": [str(folder.root)],
+                "allowWrite": [str(p) for p in (folder.root, sockets) if p],
                 "denyWrite": [str(folder.repo / ".git")] if git_read_only else [],
             },
             "network": network,
