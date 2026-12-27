@@ -84,7 +84,7 @@ list: path, line, the change, and `caught`, `not caught` or `no test runs it`.
 | | Python | JavaScript, TypeScript |
 |---|---|---|
 | Tool | Cosmic Ray 8.9.0 | StrykerJS 10.2.0 |
-| Fetched with | `uvx`; the repo does not change | `npx` or `pnpm dlx`, by the lock file; the repo does not change |
+| Fetched with | `uvx`; the repo does not change | `npx`, also in a pnpm repo (tested); the repo does not change |
 | Test runner | pytest | vitest or jest, at the repo's version |
 | Changed lines | a filter on the tool's session (its documented interface) | `--mutate file:from-to` |
 | Tests that run | see "Which Python tests run" | the tests that reach the line (`perTest`) |
@@ -100,7 +100,8 @@ list: path, line, the change, and `caught`, `not caught` or `no test runs it`.
   that imports a changed module. The last group covers a refactor whose tests did not change: without it, each bug there
   would be a false finding. A file of the last group that is red in the baseline is left out, and the note says so. No test
   file at all: "not done (no test file for the changed code)".
-- **How pytest starts.** `uv run pytest` with a `uv.lock`, else the `.venv` of the clone, else `python -m
+- **How pytest starts.** As in the first command of a proof scenario that calls pytest: the red proof just ran it
+  in this clone. Else `uv run pytest` with a `uv.lock`, else the `.venv` of the clone, else `python -m
   pytest`.
 - **Another runner or language** gives "Planted bugs: not done for <files> (no tool for them)".
 
@@ -165,7 +166,7 @@ No file name and no code go into a metric or a log.
 ```toml
 [development.planted_bugs]
 severity = "important"       # "nit": shown, but no fix round and no block; "off": no step
-max_minutes = 10             # for one gate, inside the gate's own time limit
+max_minutes = 10             # for one gate, and at most half of the time that the gate has left
 max_bugs = 100               # Python; StrykerJS has only the time limit
 max_findings_per_file = 7
 ```
