@@ -53,6 +53,7 @@ def _diff(
         "isIgnoreFailures = true", "ignoreFailures.set(true)", 'test("x").config(enabled = false) {',
         'xtest("x") {', "xit('works', () => {})", "//lint:ignore SA1000 later",
         "ktlint_standard_filename = disabled", "x(); // NOSONAR", "// CHECKSTYLE:OFF",
+        "@DoNotMutate", "@a.b.OurCoverageIgnore",
     ],
 )  # fmt: skip
 def test_a_new_silence_is_a_finding(added: str) -> None:
@@ -72,7 +73,7 @@ def test_a_new_silence_is_a_finding(added: str) -> None:
         "s.Skip(10)", "rows.skip(1)", "@JsonIgnore", "@JsonIgnoreProperties(\"a\")", "@IgnoreExtraProperties",
         "#[allowed]", "ignore = true", "@DisabledStyle", "let ignore = 1;",
         "import org.junit.jupiter.api.Disabled", "import org.junit.Ignore", "list.Skip(10)", "t.Skip(10)",
-        "ignoreFailures = false", 'test("x").config(enabled = true) {', "indent_size = 2",
+        "@CoverageIgnored", "ignoreFailures = false", 'test("x").config(enabled = true) {', "indent_size = 2",
     ],
 )  # fmt: skip
 def test_a_line_that_only_looks_like_a_silence_is_no_finding(added: str) -> None:

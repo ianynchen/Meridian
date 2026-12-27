@@ -91,7 +91,7 @@ _JAVA = Language(
     test_dirs=frozenset({"testFixtures"}),
     mark=_JVM_MARK,
     silences=r"@(?:file:)?(?:[\w.]+\.)?(?:Disabled(?:(?:On|If|In|For)\w*)?|Ignore"
-    r"|Suppress(?:Warnings|FBWarnings|Lint)?)\b"
+    r"|Suppress(?:Warnings|FBWarnings|Lint)?|\w*(?:DoNotMutate|CoverageIgnore))\b"
     r"|\bNOPMD\b|\bNOSONAR\b|CHECKSTYLE:OFF"
     r"|<(?:skipTests|maven\.test\.skip|testFailureIgnore)>\s*true"
     r"|\b(?:ignore|isIgnore)Failures(?:\s*=\s*|\.set\(\s*)true",
