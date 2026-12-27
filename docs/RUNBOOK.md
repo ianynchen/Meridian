@@ -2028,7 +2028,7 @@ max_findings_per_file = 7
   round and does not block; "off" runs no step. The setting holds for new findings: an older open finding
   keeps its severity, and you overrule it at the merge. `max_minutes` is the time for one gate, and the
   step also takes at most half of the time that the gate has left. `max_bugs` is the number of
-  Python bugs; StrykerJS and Gremlins have only the time limit. `max_findings_per_file` is the number of
+  Python bugs; StrykerJS, Gremlins and cargo-mutants have only the time limit. `max_findings_per_file` is the number of
   findings for one file in the whole run. Each number is a positive integer.
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
   meridian.toml".
@@ -2058,11 +2058,12 @@ max_findings_per_file = 7
   A tool that is missing fails the run with "The gate needs <tool>: install it (see the
   RUNBOOK)".
 - The planted bugs need `uv` (with `uvx`) for a Python repo, Node with `npx` for a JavaScript or
-  TypeScript repo, and Go 1.27 or newer for a Go repo. If one is missing, the gate does not fail: the note says "not done"
+  TypeScript repo, Go 1.27 or newer for a Go repo, and Rust 1.88 or newer for a Rust repo. If one is missing, the gate does not fail: the note says "not done"
   (see "The planted bugs"). An older Go cannot fetch a newer one in the sandbox: the files are on
-  `storage.googleapis.com`, where each person can put files, so it is not in the list. The gate fetches the tools from PyPI, npm and the Go proxy, so a list of your own
-  in `allowed_domains` needs `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `proxy.golang.org`
-  and `sum.golang.org`.
+  `storage.googleapis.com`, where each person can put files, so it is not in the list. The gate fetches the tools from PyPI, npm, the Go proxy and crates.io, so a list of your own
+  in `allowed_domains` needs `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `proxy.golang.org`,
+  `sum.golang.org`, `index.crates.io` and `static.crates.io`. For Rust, the first gate of a run builds the tool: this takes 20 to 45
+  seconds of the time of the step. The next gates use it again.
 
 ### The check command before the coding (MERIDIAN-184)
 
@@ -2274,12 +2275,13 @@ makes one small change on a changed line and runs the tests. When no test fails,
 The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 
 - **The step.** It runs in each gate, after the red proof and before the scans, in the clone and under
-  `srt`. Cosmic Ray plants the bugs in Python, StrykerJS in JavaScript and TypeScript, Gremlins in Go. `uvx`,
-  `npx` and `go install` fetch them; your repo does not change. At the end the clone is at its head again. A repo with CI gets no
+  `srt`. Cosmic Ray plants the bugs in Python, StrykerJS in JavaScript and TypeScript, Gremlins in Go,
+  cargo-mutants in Rust. `uvx`, `npx`, `go install` and `cargo install` fetch them; your repo does not change. At the end the clone is at its head again. A repo with CI gets no
   new step after the PR.
 - **Files with no planted bug,** and no note: test files, Python files in a folder `migrations`,
-  `*.config.*`, `*.setup.*`, `*.stories.*` and `*.d.ts` of JavaScript, and in Go the folder `vendor` and
-  each file with the line `// Code generated ... DO NOT EDIT.` No test checks such a file.
+  `*.config.*`, `*.setup.*`, `*.stories.*` and `*.d.ts` of JavaScript, in Go the folder `vendor` and
+  each file with the line `// Code generated ... DO NOT EDIT.`, and in Rust the folder `vendor`, each file with
+  `@generated` in its first five lines, `build.rs`, and the examples and benchmarks. No test checks such a file.
 - **What you see.** The note "Planted bugs: 71 of 74 caught. 3 findings." next to the red proof. It counts
   bugs, and a finding is for a line. A finding `gate:planted-bug` gives the line and the change. Example:
   `amount <= paid` was changed to `amount < paid`, and no test failed. The agent adds a test or disputes
@@ -2298,27 +2300,36 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | "Planted bugs: not done (...)" | What it means | What you do |
 |---|---|---|
 | the checks fail | A check command or a command of a proof test failed | Nothing. The agent fixes that first, and the next gate runs the step |
-| the tests fail before a bug is planted | The tests of the changed code are red in the sandbox with no change. Examples: a test needs a database, or it opens a port on the same computer (a Go test with `httptest.NewServer`). For Python, a needed `pytest` flag can also be missing (see "Known limits") | Run these tests in the clone. Correct a test that needs something outside the sandbox |
+| the tests fail before a bug is planted | The tests of the changed code are red in the sandbox with no change. Examples: a test needs a database, or it opens a port on the same computer (a Go test with `httptest.NewServer`, a Rust test with `TcpListener::bind`). For Python, a needed `pytest` flag can also be missing (see "Known limits") | Run these tests in the clone. Correct a test that needs something outside the sandbox |
 | Go cannot download, build or test the module | A module that `go.mod` names is not on the Go proxy (for example a private one, also when `vendor` has it), or the code does not compile | Look at `go mod download` in the clone, with no access of your own. For this module, look at the tests in the PR |
 | no Go module for the file | No `go.mod` is in the folder of the file or above it | Nothing |
+| Cargo cannot download or build the workspace | A package that a `Cargo.toml` names is not on crates.io (for example a private one), one member of the workspace does not build on this system, or the code does not compile | Run `cargo test --workspace --no-run` in the clone, with no access of your own. For this workspace, look at the tests in the PR |
+| no Cargo.toml for the file | No `Cargo.toml` is in the folder of the file or above it | Nothing |
 | no test file for the changed code | No test file changed, and none imports the changed code. For JavaScript, no test reaches it | Read in the PR if the code needs a test |
-| no tool for them | The note names the files. No tool is there for their language yet, for example Rust | Nothing |
+| no tool for them | The note names the files. No tool is there for their language yet, for example Java | Nothing |
 | no vitest or jest | The JavaScript package has another test runner, or its packages are not installed | Nothing, or move the tests to vitest or jest |
-| the time limit | The step used its time before the first result. StrykerJS and Gremlins give their results only at the end | Raise `max_minutes`. The step also gets at most half of the time that the gate has left: when that is less, raise `time_cap_seconds` of `coder` (see "The limits") |
+| the time limit | The step used its time before the first result. StrykerJS and Gremlins give their results only at the end. For Rust, the build of the tool, the build of the repo and the first run of the tests come before the first result | Raise `max_minutes`. The step also gets at most half of the time that the gate has left: when that is less, raise `time_cap_seconds` of `coder` (see "The limits") |
 | Cosmic Ray did not start | `uvx` is missing, or it could not fetch the tool | Install `uv`. Look at `allowed_domains` |
 | StrykerJS did not start | `npx` is missing, it could not fetch the tool, or the tool stopped on the config of the repo | Install Node. Look at `allowed_domains` |
 | Gremlins did not start, it needs Go 1.27 | `go` is missing or older than 1.27, or it could not fetch the tool | Install Go 1.27 or newer. Look at `allowed_domains` |
 | Gremlins stopped on an error | The tool broke | Nothing: the next gate tries again. If it comes back, make a ticket |
+| cargo-mutants did not start, it needs Rust 1.88 | `cargo` is missing or older than 1.88, or it could not fetch or build the tool | Install Rust 1.88 or newer. Look at `allowed_domains` |
+| cargo-mutants stopped on an error | Cargo cannot read a `Cargo.toml`, the package is not a member of the workspace above it, or the tool broke | Run `cargo metadata` in the folder of the file. If it works and the note comes back, make a ticket |
 | the tests judged no planted bug | Each planted bug ended at its time limit, or did not compile. Nothing shows that the tests check the code | Look at the tests in the PR |
 | the build leaves the changed files out | Gremlins does not look in a folder such as `_examples` | Nothing |
 | Cosmic Ray gave no result; the tool stopped on an error; git did not list the test files; a file of the tool cannot be written | The tool or its set-up broke. The log of `meridian serve` can have a line "planted bugs (<language>)" with the exit code or the type of the error | Nothing: the next gate tries again. If it comes back, make a ticket |
-| the tool gave no report; the report cannot be read; the report of StrykerJS (or of Gremlins) cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
+| the tool gave no report; the report cannot be read; the report of StrykerJS (or of Gremlins, or of cargo-mutants) cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
 
   A note with a result can have more sentences: "The time limit or the limit of bugs stopped it." (the bugs
   that were tried count; raise `max_minutes` or `max_bugs`), "2 more not shown." (more findings than
   `max_findings_per_file`), "1 test file that fails without a planted bug was left out.", "Cosmic Ray
-  stopped early.", "StrykerJS gave no result for <package> (<reason>)." and "Gremlins gave no result for <module>
-  (<reason>)." (the reasons are those of the table).
+  stopped early.", "StrykerJS gave no result for <package> (<reason>).", "Gremlins gave no result for <module>
+  (<reason>)." and "cargo-mutants gave no result for <workspace> (<reason>)." (the reasons are those of the table).
+  For Rust there are two more. "Some code of <files> is not in the build of the tests on this system, so its bugs
+  do not count.": a `#[cfg(...)]` leaves this code out, for example code for Windows, or a feature that is off.
+  No test runs it here, so read it in the PR. "Cargo could not show that some code of <files> is in the build of
+  the tests, so its bugs that no test caught do not count.": the check of this did not end in time, or the build
+  failed. Raise `max_minutes`.
 
 **Known limits.**
 
@@ -2348,6 +2359,23 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - A Go test that builds and starts the program (`go build` in a test) tests the code without the bug, and Go
   measures no coverage in that program. A finding on code that only such a test checks is false: the agent
   disputes it with the name of that test.
+- In a Rust repo, each bug runs all tests of its workspace, also the tests in the documentation, and only of its
+  workspace. When they are slow, the time limit stops the step. The bugs that were tried count.
+- A Rust bug whose tests take more than 5 times the time of the tests without a bug (at least 20 seconds) counts
+  as caught: it is a loop that does not end.
+- cargo-mutants has no result "no test runs this line": each bug that no test catches is a finding for its line.
+- The step tests a Rust repo with its default features only. It does not read the `.cargo/mutants.toml` of the repo.
+  cargo-mutants plants no bug on code with `#[mutants::skip]`, in an `unsafe` function or in a function
+  `new`. When the agent adds `mutants::skip` or `mutants::exclude_re`, or changes a `mutants.toml`, a
+  weakened-check finding shows it.
+- A `#[cfg(...)]` on one statement, or on a `const` with no function: a bug in this code can give a false finding when
+  the build leaves the code out. The agent disputes it (low).
+- When a Rust repo makes each warning an error (`#![deny(warnings)]`), a bug that causes a warning does not
+  compile. It is left out, so there are fewer bugs.
+- cargo-mutants does not find a Rust file that `#[path = "../..."]` or a link to a folder brings in from another folder. It
+  gets no planted bug, and no note.
+- A Rust bug runs in the clone. A test that fails and leaves a file there can make the next bug fail too, which then
+  counts as caught (low). A temporary folder for each test prevents it.
 - The step was tested on macOS only.
 
 ### The limits
@@ -3315,7 +3343,7 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   tools of the test above and the network (PyPI), and uses the same models. It stops after 3600 seconds; the
   first run took 1 minute. Its record is `rule-scenario.json` in the test's temporary folder.
 - `test_planted_bugs_live.py` calls no model. It runs the planted bugs with the real tools, in `srt`, with the
-  real registries. It needs `srt`, `uv`, Node and Go, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
+  real registries. It needs `srt`, `uv`, Node, Go and Rust, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,
   prompts, trace id) and sends its trace to both addresses with no text. The addresses are a local
   server. The test stops after 2100 seconds.
