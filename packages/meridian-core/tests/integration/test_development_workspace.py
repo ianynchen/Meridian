@@ -95,7 +95,10 @@ def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspac
     folder = ws.folder(uuid4())
     cache = folder.root / "cache"
     assert folder.env["UV_TOOL_DIR"] == str(cache / "uv-tools")
-    assert folder.env["MAVEN_OPTS"] == f"-Dmaven.repo.local={cache / 'm2'}"
+    assert folder.env["MAVEN_OPTS"].split() == [
+        f"-Dmaven.repo.local={cache / 'm2'}",
+        "-Dkotlin.compiler.daemon=false",  # it writes in the home folder (live check)
+    ]
     assert folder.env["GOPATH"] == str(cache / "go")
     assert folder.env["GOCACHE"] == str(cache / "go-build")
     assert folder.env["GOLANGCI_LINT_CACHE"] == str(cache / "golangci-lint")

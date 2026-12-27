@@ -62,6 +62,27 @@ KOTLIN = {
 }
 
 
+KOTLIN_MAVEN = {
+    "pom.xml": JAVA["pom.xml"]
+    .replace(
+        "<dependencies>",
+        "<dependencies><dependency><groupId>org.jetbrains.kotlin</groupId>"
+        "<artifactId>kotlin-test-junit5</artifactId><version>2.3.0</version></dependency>",
+    )
+    .replace(
+        "<build><plugins>",
+        "<build><sourceDirectory>src/main/kotlin</sourceDirectory>"
+        "<testSourceDirectory>src/test/kotlin</testSourceDirectory><plugins><plugin>"
+        "<groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-plugin</artifactId>"
+        "<version>2.3.0</version><configuration><jvmTarget>21</jvmTarget></configuration>"
+        "<executions><execution><id>c</id><goals><goal>compile</goal></goals></execution>"
+        "<execution><id>t</id><goals><goal>test-compile</goal></goals></execution></executions>"
+        "</plugin>",
+    ),
+    **{k: v for k, v in KOTLIN.items() if k.endswith(".kt")},
+}
+
+
 def make_run() -> DevRunRow:
     return DevRunRow(
         id=uuid4(), tdd_id=uuid4(), plan_id=uuid4(), plan_revision_id=uuid4(),
@@ -82,8 +103,9 @@ def make_run() -> DevRunRow:
         ("uvx", {}, "uvx --from iniconfig==2.1.0 python -c 'import iniconfig'"),
         ("mvn", JAVA, "mvn -q -B test"),
         ("gradle", KOTLIN, "gradle --no-daemon -q test"),
+        ("mvn", KOTLIN_MAVEN, "mvn -q -B test"),
     ],
-    ids=["go", "rust", "python", "java", "kotlin"],
+    ids=["go", "rust", "python", "java", "kotlin-gradle", "kotlin-maven"],
 )
 async def test_a_repo_with_a_dependency_builds_and_tests(
     tmp_path: Path, tool: str, files: dict[str, str], command: str

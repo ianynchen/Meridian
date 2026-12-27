@@ -98,7 +98,8 @@ class Workspaces:
             env={
                 "UV_CACHE_DIR": str(cache / "uv"),
                 "UV_TOOL_DIR": str(cache / "uv-tools"),  # `uvx` installs its tools here
-                "MAVEN_OPTS": f"-Dmaven.repo.local={cache / 'm2'}",
+                # the Kotlin daemon of Maven writes in the home folder and needs a local port
+                "MAVEN_OPTS": f"-Dmaven.repo.local={cache / 'm2'} -Dkotlin.compiler.daemon=false",
                 "npm_config_cache": str(cache / "npm"),
                 "GRADLE_USER_HOME": str(cache / "gradle"),
                 "GOPATH": str(cache / "go"),
