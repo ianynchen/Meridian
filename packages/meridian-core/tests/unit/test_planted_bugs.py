@@ -150,10 +150,40 @@ async def test_the_line_of_an_open_finding_comes_first_where_it_is_now(plant: An
     text = diff({"a.py": {1: "x"}, "b.py": {2: "new", 7: "    if a <= b:", 8: "z"}})
     known = row("b.py", "if a <= b:")
     planted = await plant(text, tool, known=[known, row("a.py", "x", "disputed")])
-    assert tool.targets == [Target("b.py", (7, 2, 8)), Target("a.py", (1,))]
+    assert tool.targets == [Target("b.py", (7,)), Target("a.py", (1,)), Target("b.py", (2, 8))]
     [f] = planted.findings
     assert (f.path, f.line, f.quote) == ("b.py", 7, "if a <= b:")
     assert known.id not in planted.untried
+
+
+async def test_the_open_lines_of_each_file_come_before_every_other_line(plant: Any) -> None:
+    class Cut(Tool):
+        async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried:
+            self.targets = list(targets)
+            asked = [bug(t.path, n) for t in targets for n in t.lines]
+            return Tried(tuple(asked[: bench.max_bugs]), complete=False)
+
+    tool = Cut()
+    text = diff({"a.py": {1: "x", 2: "y", 3: "z"}, "b.py": {1: "w", 5: "v"}})
+    known = [row("a.py", "z"), row("b.py", "v")]
+    planted = await plant(text, tool, known=known, max_bugs=2)
+    assert tool.targets == [
+        Target("a.py", (3,)), Target("b.py", (5,)), Target("a.py", (1, 2)), Target("b.py", (1,)),
+    ]  # fmt: skip
+    assert planted.untried == {}  # both fixes were tried
+
+
+async def test_a_note_names_a_file_with_an_open_line_once(plant: Any) -> None:
+    lines = {1: "x", 2: "y"}
+    text = diff({"a.go": lines, "b.go": lines, "a.ts": lines, "a.py": lines})
+    planted = await plant(
+        text, Tool(), Tool(NotDone("runner", "no vitest"), ".ts", "javascript"),
+        known=[row("a.go", "y"), row("a.ts", "y")],
+    )  # fmt: skip
+    assert planted.notes[1:] == [
+        "Planted bugs: not done for a.go, b.go (no tool for them)",
+        "Planted bugs: not done for a.ts (no vitest)",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -239,7 +269,7 @@ async def test_one_finding_for_each_line_that_no_test_checks(plant: Any) -> None
             path="a.py", line=3, quote="if a <= b:",
         )
     ]  # fmt: skip
-    assert note(planted) == "Planted bugs: 2 of 4 caught. 1 findings."
+    assert note(planted) == "Planted bugs: 2 of 4 caught. 1 finding."
     [stats] = planted.stats
     assert (stats.language, stats.done, stats.reason) == ("python", True, None)
     assert (stats.caught, stats.not_caught, stats.no_test) == (2, 2, 0)

@@ -64,6 +64,7 @@ from meridian.application.development.review import findings_text
 from meridian.application.development.verdict import decide
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
+from meridian.application.identity import operator
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import SystemsService
 
@@ -969,15 +970,18 @@ async def test_a_command_corrected_after_the_pr_is_stored_with_no_push(world: Wo
     assert states == {("fixed", run.head_sha)}
 
 
-async def test_a_planted_bug_after_the_pr_is_closed_only_when_it_was_tried(world: World) -> None:
+async def left_untried(world: World) -> DevRunRow:
+    """The run at `pr_open`: its one open finding is a planted bug that a round answered `fixed`
+    and that the gate of the round did not try again."""
+
     async def writes(t: Turn) -> EngineTurn:
         return all_fixed(t, commit(t.cwd, "src/it.py", "write the code"))
 
     world.engine.scripts[W1] = writes
     repo = replace(world.repo, has_ci=False)
     late = NotDone("time", "the time limit")
-    world.job = replace(world.job, adapters=(PlantedBugs("not_caught", late, "caught"),))
-    after = await world.drive(await world.due(RED), repo)
+    world.job = replace(world.job, adapters=(PlantedBugs("not_caught", late),))
+    await world.drive(await world.due(RED), repo)
     [f] = await world.findings(PLANTED_BUG)
     assert (f.state, f.stage, f.path) == ("open", "pr", "src/it.py")
 
@@ -992,9 +996,15 @@ async def test_a_planted_bug_after_the_pr_is_closed_only_when_it_was_tried(world
     assert (kept.id, kept.state, kept.closed_sha) == (f.id, "open", None)
     assert kept.scenario.endswith("\nNot tried again: the time limit")
 
-    # it waits for the owner: the verdict counts it, and no round is due for it alone
     [ci] = await world.findings("ci")
     await world.store.set_finding(ci.id, "fixed")
+    return after
+
+
+async def test_a_planted_bug_after_the_pr_is_closed_only_when_it_was_tried(world: World) -> None:
+    after = await left_untried(world)
+    [f] = await world.findings(PLANTED_BUG)
+    # it waits for the owner: the verdict counts it, and no round is due for it alone
     judged = {"verdict": "has_issues", "verdict_sha": after.head_sha}
     assert await world.store.change_run(after.id, "pr_open", "pr_open", None, **judged)
     assert not await world.store.fix_due(after.id)
@@ -1006,10 +1016,34 @@ async def test_a_planted_bug_after_the_pr_is_closed_only_when_it_was_tried(world
         return all_fixed(t, commit(t.cwd, message="another test"))
 
     world.engine.scripts[W1] = other
-    after = await world.drive(await world.due(replace(RED, scenario="The CI job b failed")), repo)
+    world.job = replace(world.job, adapters=(PlantedBugs("caught"),))
+    due = await world.due(replace(RED, scenario="The CI job b failed"))
+    after = await world.drive(due, replace(world.repo, has_ci=False))
     [closed] = await world.findings(PLANTED_BUG)
     assert (closed.state, closed.closed_sha) == ("fixed", after.head_sha)
     assert "Not tried again" not in closed.scenario
+
+
+async def test_a_retry_of_the_owner_tries_a_planted_bug_that_was_left(
+    world: World, make: Make,  # noqa: F811
+) -> None:  # fmt: skip
+    run = await left_untried(world)
+    # a pass of the gate on this head failed, so the page offers the retry
+    judged = {
+        "verdict": "has_issues", "verdict_sha": run.head_sha,
+        "verdict_reasons": [{"kind": "ci", "text": "The gate has not passed on the head"}],
+    }  # fmt: skip
+    assert await world.store.change_run(run.id, "pr_open", "pr_open", None, **judged)
+    sessions, tool = len(world.engine.sessions), PlantedBugs("caught")
+    dev = make(adapters=(tool,))
+    await dev.retry(run.tdd_id, W1, operator())
+    await dev.wait_idle()
+    after = await world.run()
+    assert (after.state, after.asked, after.rounds_post) == ("pr_open", False, run.rounds_post)
+    assert (tool.gates, len(world.engine.sessions)) == (1, sessions)  # the gate only
+    [f] = await world.findings(PLANTED_BUG)
+    assert (f.state, f.closed_sha, f.detail) == ("fixed", run.head_sha, {})
+    assert "Not tried again" not in f.scenario
 
 
 async def test_a_round_of_a_repo_with_ci_stores_the_list_and_runs_no_red_proof(

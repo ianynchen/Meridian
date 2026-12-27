@@ -53,7 +53,9 @@ _CODE = frozenset(
 
 @dataclass(frozen=True)
 class Target:
-    """One changed code file, with its added lines in the order to try."""
+    """Added lines of one changed code file. The targets are in the order to try, and a path can
+    come twice: first each file with only the lines of its open findings, then each file with its
+    other lines. A tool that has a limit keeps this order; one that has none may join them."""
 
     path: str
     lines: tuple[int, ...]
@@ -188,17 +190,14 @@ class Planted:
 
 
 def _targets(lines: Lines, known: Sequence[FindingRow]) -> list[Target]:
-    """The files and lines to try, those of an open finding first: a limit cuts the end."""
+    """The lines of the open findings of each file, then the other lines: a limit cuts the end."""
     first = {(f.path, f.quote.strip()) for f in known if f.state == "open" and f.quote}
-
-    def later(path: str, n: int) -> bool:
-        return (path, lines[path][n]) not in first
-
-    found = [
-        Target(path, tuple(sorted(texts, key=lambda n: (later(path, n), n))))
+    return [
+        Target(path, own)
+        for is_open in (True, False)
         for path, texts in lines.items()
+        if (own := tuple(n for n in sorted(texts) if ((path, texts[n]) in first) is is_open))
     ]
-    return sorted(found, key=lambda t: later(t.path, t.lines[0]))
 
 
 async def _run(
@@ -254,7 +253,7 @@ async def planted_bugs(
     hide = hide_of(folder)
 
     def not_done(text: str, paths: Sequence[str] = ()) -> str:
-        names = ", ".join(clean(p, hide, prose=True) for p in paths[:3])
+        names = ", ".join(clean(p, hide, prose=True) for p in list(dict.fromkeys(paths))[:3])
         return f"Planted bugs: not done {f'for {names} ' if names else ''}({text})"
 
     notes = []  # of the parts with no result
@@ -309,7 +308,7 @@ async def planted_bugs(
     if len(failed) < len(groups):
         text = (
             f"Planted bugs: {sum(b.result == 'caught' for b in bugs)} of {len(bugs)} caught."
-            f" {kept.shown} findings."
+            f" {kept.shown} finding{'' if kept.shown == 1 else 's'}."
         )
         more = [f"{kept.hidden} more not shown."] if kept.hidden else []
         notes.insert(0, " ".join([text, *more, *([_CUT] if cut else []), *said]))

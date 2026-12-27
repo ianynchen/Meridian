@@ -727,7 +727,7 @@ async def test_a_planted_bug_that_no_test_catches_is_a_finding(
     assert tool.targets == [Target("src/a.txt", (1,))]
     [f] = result.findings
     assert (f.source, f.path, f.line, f.quote) == ("gate:planted-bug", "src/a.txt", 1, "new")
-    assert result.notes == [red(1, 1), "Planted bugs: 1 of 2 caught. 1 findings.", NO_LOCK]
+    assert result.notes == [red(1, 1), "Planted bugs: 1 of 2 caught. 1 finding.", NO_LOCK]
     [stats] = result.planted
     assert (stats.language, stats.caught, stats.not_caught) == ("text", 1, 1)
     assert seen == [True] and at_head(ws, changed)
