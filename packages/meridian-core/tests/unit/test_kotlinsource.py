@@ -2,6 +2,8 @@
 code that the compiler makes. The rows are those of PIT 1.31.1 on classes of Kotlin 2.5.0
 (`live/test_planted_bugs_live.py` runs the tools)."""
 
+from dataclasses import replace
+
 import pytest
 
 from meridian.application.development.kotlinsource import KotlinSource
@@ -229,7 +231,6 @@ def test_a_suspend_function_that_no_test_runs() -> None:
 
 
 def test_a_suspend_function_that_gives_unit_with_no_type() -> None:
-    """Only one that gives `Unit` has the check with its return after the last call."""
     text = "suspend fun put(s: String) = withContext(Dispatchers.IO) { dao.save(s) }"
     rows = [
         row("put", NOT, "caught", descriptor=SUSPEND, index=39),
@@ -237,6 +238,24 @@ def test_a_suspend_function_that_gives_unit_with_no_type() -> None:
         row("put", NULL, descriptor=SUSPEND, index=45),
     ]
     assert not_real(text, *rows) == [None, None, ""]
+
+
+def test_a_scope_function_with_a_result_in_a_suspend_function() -> None:
+    """Its last call has that check too, and the test does not check the result."""
+    text = "suspend fun name(s: String): String = with(s.trim()) { api.name(this) }"
+    check = row("name", NOT, "not_caught", index=30, descriptor=SUSPEND)
+    first = row("name", NULL, "caught", index=31, descriptor=SUSPEND)
+    result = row("name", NULL, "not_caught", index=40, descriptor=SUSPEND)
+    assert not_real(text, check, first, result) == ["", None, None]
+    inferred = text.replace(": String = with", " = with")
+    assert not_real(inferred, check, first, result) == ["", None, ""]
+    # the test always stops at the call, so its result comes back another way
+    stopped = [
+        replace(r, result=x) for r, x in ((check, "caught"), (first, "caught"), (result, "no_test"))
+    ]
+    assert not_real(text, *stopped) == [None, None, ""]
+    never = [replace(r, result="no_test") for r in (check, first, result)]
+    assert not_real(text, *never)[0] is None
 
 
 def test_a_suspend_function_on_one_line_with_a_weak_test() -> None:
@@ -273,11 +292,20 @@ def test_a_method_that_the_compiler_makes_two_times() -> None:
     for one, two in [
         (row("gross", name="Priced$DefaultImpls", line=3), row("gross", name="Priced", line=2)),
         (row("show", name="Tag", line=3), row("show-impl", name="Tag", line=2)),
-        # of `@JvmStatic`
-        (row("cap", name="Shop", line=3), row("cap", name="Shop$Companion", line=2)),
     ]:
         assert not_real(text, one, two) == ["", None]
         assert not_real(text, one) == [None]
+
+
+def test_the_second_method_of_jvm_static() -> None:
+    text = "class Price { companion object Rules { @JvmStatic fun cap(n: Int) = minOf(n, 3) } }"
+    twin = row("cap", name="Price")
+    assert not_real(text, twin, row("cap", result="caught", name="Price$Rules")) == ["", None]
+    # one with the same name and other parameters is a method of a person
+    other = row("cap", result="caught", name="Price$Rules", descriptor="(Ljava/lang/String;)I")
+    assert not_real(text, twin, other) == [None, None]
+    plain = text.replace("@JvmStatic ", "")
+    assert not_real(plain, twin, row("cap", result="caught", name="Price$Rules")) == [None, None]
 
 
 def test_the_methods_of_jvm_overloads() -> None:

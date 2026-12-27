@@ -2411,6 +2411,9 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   - In a one-line lambda such as `withContext(...) { store.load(id).name }`, a test that does not check the result gives no finding.
   - "Replaced return value with null" on the last line of a `withContext { ... }` whose value no one uses is false: the agent disputes it.
   - An `inline fun` gets a result only from a test in Java that calls it. A `reified` one gets no planted bug, and no note.
+  - These give false findings, which the agent disputes: a loop with a step (`for (i in 0 until n step 2)`), `read { }` and `write { }` of a
+    `ReentrantReadWriteLock`, and, with Kotlin 2.0, the last line of a function with `@JvmOverloads` and a body in `{ }`.
+  - A class with its name in backticks gets no planted bugs, and no note.
   - The step does not know an `inline fun` with a `@JvmName` of its own: the agent disputes "No test runs some changed lines".
 - A bug in a `suspend fun` can make a test wait and never end. Each one waits for the time limit of PIT, so a file with many coroutines
   takes some minutes. Raise `max_minutes`.

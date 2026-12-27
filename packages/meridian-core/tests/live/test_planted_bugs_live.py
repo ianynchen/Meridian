@@ -1151,11 +1151,15 @@ class Shop(private val dao: Dao) {
 
     suspend fun name(id: Int): String = dao.load(id).name
 
+    suspend fun scoped(id: Int): Item = with(dao) { load(id) }
+
+    suspend fun waited(id: Int): Item = with(dao) { load(id) }
+
     fun title(name: String): String {
         return "the class of $name"
     }
 
-    companion object {
+    companion object Rules {
         @JvmStatic
         fun cap(n: Int) = minOf(n, 3)
     }
@@ -1181,6 +1185,7 @@ class ShopTest {
         val rows = Rows(wait); val shop = Shop(rows); val item = Item(1, "a")
         assertEquals(item, shop.one(1)); shop.put(item); assertEquals(listOf(item), rows.all)
         assertEquals(listOf(item), shop.all(listOf(1))); assertEquals(item, shop.blocking(1))
+        if (wait) assertEquals(item, shop.waited(1))
     } }
 
     @Test fun plain() {
@@ -1190,7 +1195,7 @@ class ShopTest {
         assertEquals(Item(1), Json.decodeFromString<Item>(Json.encodeToString(Item(1))))
     }
 
-    @Test fun weakly() = runTest { val shop = Shop(Rows(true)); shop.strict(1); shop.name(1) }
+    @Test fun weakly() = runTest { val shop = Shop(Rows(true)); shop.strict(1); shop.name(1); Shop(Rows(false)).scoped(1) }
 }
 """
 
@@ -1247,24 +1252,24 @@ async def test_the_kotlin_modules_of_a_repo(step: Step, command: str) -> None:
 
     found = {(f.path, f.line): f.scenario for f in planted.findings}
     weak = line("fun weak(a: String, b: String, n: Int): Int = if (a == b && n > 3) 1 else 2") + 1
-    strict, name, title = (
+    strict, name, scoped, title = (
         next(n for n, text in enumerate(SHOP_KT.split("\n"), 1) if part in text)
-        for part in ("fun strict", "fun name", 'return "the class')
+        for part in ("fun strict", "fun name", "fun scoped", 'return "the class')
     )
     assert set(found) == {
         (forms, weak), (forms, None), (tools, 6), ("core/src/main/kotlin/core/Part.kt", 6),
-        ("kot/src/main/kotlin/kot/Fee.kt", 3), *((shop, n) for n in (strict, name, None)),
+        ("kot/src/main/kotlin/kot/Fee.kt", 3), *((shop, n) for n in (strict, name, scoped, None)),
     }  # fmt: skip
     assert "the limit of the comparison was changed" in found[forms, weak]
     assert "the condition was reversed" not in found[forms, weak]
     assert f"\nLines: {never - 3}, {never}-{never + 1}. " in found[forms, None]
     assert "removed call to `ResultKt.throwOnFailure`" in found[shop, strict]
-    assert "replaced return value" in found[shop, name]
+    assert "replaced return value" in found[shop, name] and "replaced return" in found[shop, scoped]
     assert f"\nLines: {title}. " in found[shop, None]
     assert [(s.language, s.done) for s in planted.stats] == [("java", True), ("kotlin", True)]
     [note] = planted.notes
     assert note.endswith(
-        f" 8 findings. 2 bugs of {forms} do not count: the compiler copies the code of an `inline`"
+        f" 9 findings. 2 bugs of {forms} do not count: the compiler copies the code of an `inline`"
         " function to each call. PIT planted no bug in core/src/main/kotlin/core/Made.kt: the file says"
         " that it is generated."
     )

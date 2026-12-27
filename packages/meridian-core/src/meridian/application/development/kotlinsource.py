@@ -116,8 +116,12 @@ def _state(row: Row, text: str, lines: Sequence[str], rows: Sequence[Row]) -> bo
         return row.result == "not_caught" and (i + 1 in nulls or nulls.get(i + 4) in first)
     if not row.text.startswith(_NULL):
         return of_state(row)
-    if any(r.text == _NOT and int(r.key[5]) + 1 in nulls for r in own):
-        return True  # only a function that gives `Unit` has a check with its return
+    has_check = any(r.text == _NOT and int(r.key[5]) + 1 in nulls for r in own)
+    # a function that gives `Unit`, or one that gives the result of its last call: that return is of
+    # a person, and has no test when the test stops at the call
+    with_result = re.match(r"\s*:\s*(?!Unit\b)", _after(row, text, lines))
+    if has_check and (row.result == "no_test" or not with_result):
+        return True
     if row.key[2] == _LAMBDA:
         return row.line in first or lines[row.line - 1].lstrip().startswith("}")
     return (row.line in first and row.result == "no_test") or _gives_unit(row, text, lines)
@@ -126,11 +130,16 @@ def _state(row: Row, text: str, lines: Sequence[str], rows: Sequence[Row]) -> bo
 def _second(row: Row, text: str, line: str, rows: Sequence[Row]) -> bool:
     """Is it one of two methods with the same code, of which the tests call only the other?"""
     name, _, method, descriptor, *_ = row.key
-    twins = {(name, f"{method}-impl"), (f"{name}$Companion", method)}
+    twins = {(name, f"{method}-impl")}
     if name.endswith("$DefaultImpls"):
         twins.add((name.removesuffix("$DefaultImpls"), method))
     if any((r.key[0], r.key[2]) in twins for r in rows):
         return True
+    if "@JvmStatic" in text and any(
+        r.key[2:4] == (method, descriptor) and re.fullmatch(rf"{re.escape(name)}\$\w+", r.key[0])
+        for r in rows
+    ):
+        return True  # the method of the companion, which can have a name
     if "@JvmOverloads" not in text or not _starts(method, line):
         return False
     # one with fewer parameters, for Java
@@ -162,14 +171,19 @@ def _of_interface(row: Row, line: str) -> bool:
 
 def _gives_unit(row: Row, text: str, lines: Sequence[str]) -> bool:
     """Does the function give no result? It has `{` or `: Unit` after its parameters."""
+    return bool(re.match(r"\s*(?:\{|:\s*Unit\b)", _after(row, text, lines)))
+
+
+def _after(row: Row, text: str, lines: Sequence[str]) -> str:
+    """The text after the parameters of the function; empty for a lambda."""
     start = _function(text, lines, row.line, _simple(row.key[2]))
     if not start:
-        return False
+        return ""
     depth, i = 1, start.end()
     while depth and i < len(text):
         depth += {"(": 1, ")": -1}.get(text[i], 0)
         i += 1
-    return bool(re.match(r"\s*(?:\{|:\s*Unit\b)", text[i:]))
+    return text[i:]
 
 
 def _function(text: str, lines: Sequence[str], line: int, name: str) -> re.Match[str] | None:
