@@ -64,13 +64,13 @@ _JS_TEST = re.compile(r"""^\s*(?:it|test)\((['"])(.+?)\1""")
 _GO_TEST = re.compile(r"^func (?:\([^)]*\) )?((?:Test|Fuzz|Example|Benchmark)\w*)\(")
 _GO_SUBTEST = re.compile(r"^\s*\w+\.Run\(\"(.+?)\"")
 _KOTEST = re.compile(
-    r"^\s*(?:(?:should|context|describe|feature|scenario|expect|given|then)\()?\"(.+?)\"\)?"
+    r"^\s*(?:(?:should|context|describe|feature|scenario|expect|given|then|Given|When|Then|And)\()?\"(.+?)\"\)?"
     r"(?:\.config\(.*\))?\s*(?:-\s*)?\{"
 )
 #: In Rust, Java and Kotlin, an attribute or an annotation makes the next function a test.
 _TEST_MARK = re.compile(
     r"^\s*(?:#\[(?:\w+::)*(?:test|rstest|test_case|wasm_bindgen_test|quickcheck)\b"
-    r"|@(?:[\w.]+\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate|Property)\b)"
+    r"|@(?:[\w.]+\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate|Property(?!\(\s*name\b))\b)"
 )
 _FUNCTION = re.compile(
     r"^\s*(?:(?:@[\w.]+(?:\((?:\"[^\"]*\"|[^()\"])*\))?|#\[[^\]]*\])\s*)*(?:pub\([^)]*\)\s+)?"

@@ -98,6 +98,7 @@ def test_a_line_that_only_looks_like_a_silence_is_no_finding(added: str) -> None
         ("src/test/kotlin/CapTest.kt", [(3, "@Test"), (4, "fun `caps a refund`() {")], "caps a refund"),
         ("src/test/kotlin/CapTest.kt", [(4, 'should("caps a refund") {')], "caps a refund"),
         ("src/test/kotlin/CapTest.kt", [(4, '    "caps a refund" {')], "caps a refund"),
+        ("src/test/kotlin/CapTest.kt", [(4, '    Then("caps a refund") {')], "caps a refund"),
         ("refund/cap_test.go", [(4, '	t.Run("caps", func(t *testing.T) {')], "caps"),
         ("src/tests.rs", [(3, "#[test]"), (4, "pub(crate) fn caps() {")], "caps"),
         ("src/cap.rs", [(3, "#[test_case(1; \"one\")]"), (4, "fn caps<'a>(n: &'a str) {")], "caps"),
@@ -138,6 +139,7 @@ def test_a_deleted_test_is_a_finding_in_each_language(
             ],
         ),
         ("src/test/kotlin/CapTest.kt", [(4, 'withClue("caps") {')]),
+        ("src/test/java/CapTest.java", [(4, '@Property(name = "mail.host", value = "x")')]),
     ],
 )
 def test_a_deleted_function_that_is_no_test_is_no_finding(
