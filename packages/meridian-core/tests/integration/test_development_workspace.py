@@ -142,6 +142,8 @@ def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> Non
                  "https.proxyPassword=p4ss", "http.proxyHost=127.0.0.1",
                  "jdk.http.auth.tunneling.disabledSchemes="):  # fmt: skip
         assert f"systemProp.{line}" in gradle
+    # the Kotlin daemon writes in the home folder: each build would print `e: Daemon … failed`
+    assert "kotlin.compiler.execution.strategy=in-process" in gradle
     maven = (cache / "m2-settings.xml").read_text()
     https = "<protocol>https</protocol><host>127.0.0.1</host><port>51234</port>"
     assert f"{https}<username>u</username><password>p4ss</password>" in maven
@@ -152,7 +154,7 @@ def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> Non
     done = subprocess.run(
         [shell, "-c", script], env=env, capture_output=True, text=True, check=True
     )
-    assert done.stdout == f"-javaagent:srt.jar -Djava.io.tmpdir={cache / 'tmp'}"
+    assert done.stdout == f"-javaagent:srt.jar \"-Djava.io.tmpdir={cache / 'tmp'}\""
     assert (cache / "tmp").is_dir()
 
 
