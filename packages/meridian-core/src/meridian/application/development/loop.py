@@ -13,6 +13,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
+from types import MappingProxyType
 from typing import Literal, cast
 from uuid import UUID
 
@@ -42,6 +43,7 @@ from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
     CAP,
     DECISION,
+    PLANTED_BUG,
     RED_PROOF,
     CodeHost,
     DevelopmentDocuments,
@@ -286,10 +288,13 @@ class ReviewLoop:
             check_command=self._repo.check_command or "", plan_checks=self._brief.checks,
             head=head, deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
             tests=proof_tests(run.report, refs(self._brief.order, "proof")),
+            known=[f for f in await self._store.findings(run.id) if f.source == PLANTED_BUG],
+            adapters=self._job.adapters,
         )  # fmt: skip
         new = await self._sync(
-            result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head
-        )
+            result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head,
+            keep=result.untried,
+        )  # fmt: skip
         self._notes = result.notes
         detail = {"round": self._rounds, "findings": len(new), "notes": result.notes}
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
@@ -380,13 +385,16 @@ class ReviewLoop:
         await self._sync(found, lambda s: s == "weakened-check", head)
 
     async def _sync(
-        self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str
-    ) -> list[NewFinding]:
+        self, found: Sequence[NewFinding], own: Callable[[str], bool], head: str,
+        keep: Mapping[UUID, str] = MappingProxyType({}),
+    ) -> list[NewFinding]:  # fmt: skip
         """The findings of one check of code: an open one that the check no longer gives is
-        fixed; a known one is not added again. Returns the new ones."""
+        fixed; a known one is not added again; one in `keep` was not tested, so it still waits.
+        Returns the new ones."""
         new, read = await sync_findings(
-            self._store, self._run.id, found, own, head=head, round=self._rounds, stage="pre_pr"
-        )
+            self._store, self._run.id, found, own, head=head, round=self._rounds, stage="pre_pr",
+            keep=keep,
+        )  # fmt: skip
         self._waiting -= read
         return new
 

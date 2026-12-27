@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from fnmatch import fnmatch
+from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
@@ -52,6 +53,8 @@ KNOWN: frozenset[FindingState] = frozenset({"open", "disputed"})
 #: The reviewer answered the dispute of these: a later check never raises them again either.
 _ANSWERED: frozenset[FindingState] = frozenset({"dispute_accepted", "dispute_rejected"})
 LIVE = KNOWN | _ANSWERED
+#: The end of the text of a finding that its check did not test again.
+_NOT_TRIED = re.compile(r"\nNot tried again: [^\n]*\Z")
 
 
 def _is_config(path: str) -> bool:
@@ -266,7 +269,7 @@ async def sync_findings(
     store: DevelopmentStore, run_id: UUID, found: Sequence[NewFinding],
     own: Callable[[str], bool], *, head: str, round: int, stage: Literal["pre_pr", "pr"],
     actor: str = "meridian", refresh: bool = False, settled: bool = False,
-    closing: list[UUID] | None = None,
+    closing: list[UUID] | None = None, keep: Mapping[UUID, str] = MappingProxyType({}),
 ) -> tuple[list[NewFinding], set[UUID]]:  # fmt: skip
     """The findings of one check of code: an open one that the check no longer gives is fixed;
     a known one is not added again. One of the gate, and with `refresh` each one, takes the check's
@@ -275,11 +278,21 @@ async def sync_findings(
     one that the check no longer gives is fixed too: the check itself answered the dispute (a job
     that is green after a re-run). One whose dispute was answered keeps its text and is not added
     again; a rejected one that the check no longer gives is fixed. With `closing`, the ids to fix
-    go there and the caller fixes them. Returns the new ones and the ids of the rows it read."""
+    go there and the caller fixes them. One in `keep` was not tested, for the reason there: it
+    keeps its state, its text says so, and `detail.not_tried` starts no round after the PR. Returns
+    the new ones and the ids of the rows it read, without those in `keep`."""
     rows = [f for f in await store.findings(run_id) if own(f.source)]
     now = dict(keyed(found))
     live = keyed([f for f in rows if f.state in LIVE])
     for k, f in live:
+        if why := keep.get(f.id):
+            text = f"{_NOT_TRIED.sub('', f.scenario)}\nNot tried again: {why}"
+            await store.set_finding_detail(f.id, text, {**f.detail, "not_tried": why})
+            continue
+        if "not_tried" in f.detail:  # it was tested now
+            detail = {x: v for x, v in f.detail.items() if x != "not_tried"}
+            f = replace(f, scenario=_NOT_TRIED.sub("", f.scenario), detail=detail)
+            await store.set_finding_detail(f.id, f.scenario, f.detail)
         n = now.get(k)
         if n is None:
             if f.state == "dispute_accepted" or f.state == "disputed" and not settled:
@@ -300,7 +313,7 @@ async def sync_findings(
     new = [f for k, f in keyed(found) if k not in known]
     if new:
         await store.add_findings(run_id, new, round=round, sha=head, actor=actor, stage=stage)
-    return new, {f.id for f in rows}
+    return new, {f.id for f in rows} - keep.keys()
 
 
 async def weakened_findings(

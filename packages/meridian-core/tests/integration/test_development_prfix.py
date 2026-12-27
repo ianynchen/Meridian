@@ -17,6 +17,7 @@ from test_development_service import (  # noqa: F401
     Ask,
     FakeEngine,
     Make,
+    PlantedBugs,
     Script,
     Turn,
     _Decided,
@@ -49,8 +50,10 @@ from meridian.application.assistants.prompts import code_fresh_prompt
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.development.actions import Button, actions
 from meridian.application.development.coding import Job, RunGone
+from meridian.application.development.plantedbugs import NotDone
 from meridian.application.development.ports import (
     CAP,
+    PLANTED_BUG,
     RED_PROOF,
     DevRunRow,
     FindingRow,
@@ -168,7 +171,7 @@ async def world(
     assert found is not None
     repo = next(r for r in found[1] if r.id == run.repo_id)
     sets = settings(tmp_path)
-    job = Job(engine, sets, Workspaces(sets.work_dir), LIMITS)
+    job = Job(engine, sets, Workspaces(sets.work_dir), LIMITS, adapters=())
     return World(
         meridian_store, engine, service, job, replace(repo, has_ci=True), remotes / "api.git",
         job.workspaces.folder(run.id).repo, tmp_path, run.id,
@@ -964,6 +967,49 @@ async def test_a_command_corrected_after_the_pr_is_stored_with_no_push(world: Wo
     assert listed(after) == {("tests/test_it.py", PROVES)}
     states = {(f.state, f.closed_sha) for f in await world.findings("gate:proof-command")}
     assert states == {("fixed", run.head_sha)}
+
+
+async def test_a_planted_bug_after_the_pr_is_closed_only_when_it_was_tried(world: World) -> None:
+    async def writes(t: Turn) -> EngineTurn:
+        return all_fixed(t, commit(t.cwd, "src/it.py", "write the code"))
+
+    world.engine.scripts[W1] = writes
+    repo = replace(world.repo, has_ci=False)
+    late = NotDone("time", "the time limit")
+    world.job = replace(world.job, adapters=(PlantedBugs("not_caught", late, "caught"),))
+    after = await world.drive(await world.due(RED), repo)
+    [f] = await world.findings(PLANTED_BUG)
+    assert (f.state, f.stage, f.path) == ("open", "pr", "src/it.py")
+
+    # the next round answers it, and its gate does not try the line
+    async def better_test(t: Turn) -> EngineTurn:
+        assert str(f.id) in t.prompt
+        return all_fixed(t, commit(t.cwd, message="a better test"))
+
+    world.engine.scripts[W1] = better_test
+    after = await world.drive(await world.due(), repo)
+    [kept] = await world.findings(PLANTED_BUG)
+    assert (kept.id, kept.state, kept.closed_sha) == (f.id, "open", None)
+    assert kept.scenario.endswith("\nNot tried again: the time limit")
+
+    # it waits for the owner: the verdict counts it, and no round is due for it alone
+    [ci] = await world.findings("ci")
+    await world.store.set_finding(ci.id, "fixed")
+    judged = {"verdict": "has_issues", "verdict_sha": after.head_sha}
+    assert await world.store.change_run(after.id, "pr_open", "pr_open", None, **judged)
+    assert not await world.store.fix_due(after.id)
+    assert await world.store.take_waiting(5) is None
+
+    # a round for another finding does not give it to the agent; its gate tries the line
+    async def other(t: Turn) -> EngineTurn:
+        assert str(f.id) not in t.prompt
+        return all_fixed(t, commit(t.cwd, message="another test"))
+
+    world.engine.scripts[W1] = other
+    after = await world.drive(await world.due(replace(RED, scenario="The CI job b failed")), repo)
+    [closed] = await world.findings(PLANTED_BUG)
+    assert (closed.state, closed.closed_sha) == ("fixed", after.head_sha)
+    assert "Not tried again" not in closed.scenario
 
 
 async def test_a_round_of_a_repo_with_ci_stores_the_list_and_runs_no_red_proof(

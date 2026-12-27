@@ -283,7 +283,8 @@ class DevelopmentStore(Protocol):
         cleared: one ask, one take), else a due `pr_open` run becomes `fixing`, else a `coded` run
         becomes `review`, else a `waiting` run becomes `coding`. A `pr_open` run is due when it has
         a `pr_number` and a `has_issues` verdict for its `head_sha`, and one of these holds: a
-        round is due (`rounds_post` under `CAP` and an open Important finding of stage `pr`); it
+        round is due (`rounds_post` under `CAP` and an open Important finding of stage `pr` with no
+        `detail.not_tried`); it
         has no such finding, its repo has `has_ci = false` and no `gate` event is for `head_sha`
         and no `failed` event without a `round`, `pr_review`, `brief` or `decisions` (a gate-only
         pass); it is `asked`. The same UPDATE adds 1 to `rounds_post` when it has such a finding,

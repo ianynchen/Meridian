@@ -31,6 +31,8 @@ from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.decisions.links import DecisionLinks
 from meridian.application.development.basecheck import RedBase, base_check
 from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
+from meridian.application.development.plantedbugs import Adapter
+from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import (
     CAP,
     PROOF_COMMAND,
@@ -103,6 +105,8 @@ class Job:
     decisions: RunDecisions | None = None
     links: DecisionLinks | None = None
     deferrals: Deferrals | None = None
+    #: The tools that plant bugs in the gate.
+    adapters: Sequence[Adapter] = ADAPTERS
 
 
 @dataclass(frozen=True)

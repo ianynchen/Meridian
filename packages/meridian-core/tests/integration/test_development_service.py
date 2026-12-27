@@ -8,12 +8,13 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import pytest
@@ -29,8 +30,18 @@ from meridian.application.assistants.engine import EngineTurn, Workspace
 from meridian.application.assistants.prompts import code_fresh_prompt, code_prompt, code_system
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.decisions.links import LinkedDecision
-from meridian.application.development.coding import CodingRun, FixOutcome
+from meridian.application.development import service as development_service
+from meridian.application.development.coding import CodingRun, FixOutcome, Job
 from meridian.application.development.decisioncheck import CHECK_SCHEMA
+from meridian.application.development.plantedbugs import (
+    Adapter,
+    Bench,
+    Bug,
+    NotDone,
+    Result,
+    Target,
+    Tried,
+)
 from meridian.application.development.ports import (
     CiJob,
     CiRun,
@@ -61,7 +72,12 @@ from meridian.application.development.service import (
     DevelopmentView,
     _ticket,
 )
-from meridian.application.development.settings import DEFAULT_DOMAINS, DevelopmentSettings
+from meridian.application.development.settings import (
+    DEFAULT_DOMAINS,
+    DevelopmentSettings,
+    PlantedBugsSettings,
+)
+from meridian.application.development.verdict import counted
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
@@ -539,6 +555,7 @@ async def make(
     engine: FakeEngine,
     host: Host,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[Make]:
     made: list[DevelopmentService] = []
 
@@ -553,10 +570,16 @@ async def make(
         links: object = None,
         deferrals: object = None,
         promoted: object = None,
+        adapters: tuple[Adapter, ...] = (),  # never the real tools: they need the network
+        severity: Literal["important", "nit"] = "important",
     ) -> DevelopmentService:
+        monkeypatch.setattr(development_service, "Job", partial(Job, adapters=adapters))
+        sets = replace(
+            settings(tmp_path, parallel), planted_bugs=PlantedBugsSettings(severity=severity)
+        )
         dev = DevelopmentService(
             store, service, tickets,  # type: ignore[arg-type]
-            load_declaration(), engine, settings(tmp_path, parallel) if set_up else None,  # type: ignore[arg-type]
+            load_declaration(), engine, sets if set_up else None,  # type: ignore[arg-type]
             limits, poll_seconds=poll, hosts={"github.com": host}, portal_origin=ORIGIN,
             decisions=decisions, links=links, deferrals=deferrals,  # type: ignore[arg-type]
             promoted=promoted,  # type: ignore[arg-type]
@@ -2534,6 +2557,97 @@ async def test_the_dispute_of_a_proof_command_goes_to_the_owner(
     [f] = await meridian_store.findings(run.id)
     assert (f.source, f.state, f.answer) == ("gate:proof-command", "disputed", None)
     assert engine.of_kind(W1) == ["review"]
+
+
+class PlantedBugs:
+    """A fake tool for `.py` files: each gate takes the next of `results`, and the last one stays.
+    A result is that of a bug on each line, or why the step is not done."""
+
+    language = "python"
+
+    def __init__(self, *results: Result | NotDone) -> None:
+        self.results = list(results)
+        self.gates = 0
+
+    def takes(self, path: str) -> bool:
+        return path.endswith(".py")
+
+    async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried:
+        now = self.results[min(self.gates, len(self.results) - 1)]
+        self.gates += 1
+        if isinstance(now, NotDone):
+            raise now
+        return Tried(tuple(Bug(t.path, n, "a", "b", now) for t in targets for n in t.lines))
+
+
+async def writes_code(t: Turn) -> EngineTurn:
+    """One line of code and its test; each finding answered `fixed` by a better test."""
+    if t.session.schema is FIX_SCHEMA:
+        return all_fixed(t, commit(t.cwd, message="a better test"))
+    with_file(t, "src/it.py", "x = 1\n")
+    commit(t.cwd)
+    return answer(t.proof)
+
+
+async def test_a_planted_bug_goes_into_a_fix_round_and_is_closed_by_the_next_gate(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    host: Host, tools: Tools,
+) -> None:  # fmt: skip
+    engine.scripts[W1] = writes_code
+    await run_wave(make, ready, adapters=(PlantedBugs("not_caught", "caught"),))
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre) == ("pr_open", 1)
+    [f] = await meridian_store.findings(run.id)
+    assert (f.source, f.path, f.quote) == ("gate:planted-bug", "src/it.py", "x = 1")
+    assert (f.state, f.closed_sha) == ("fixed", run.head_sha)
+    assert "- Planted bugs: 1 of 1 caught. 0 findings." in host.body(W1)
+
+
+async def test_a_planted_bug_that_was_not_tried_again_waits_for_the_owner(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    engine.scripts[W1] = writes_code
+    tool = PlantedBugs("not_caught", NotDone("time", "the time limit"))
+    await run_wave(make, ready, adapters=(tool,))
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.rounds_pre, tool.gates) == ("pr_open", 1, 2)  # no second round
+    [f] = await meridian_store.findings(run.id)
+    assert (f.state, f.closed_sha) == ("open", None)
+    assert f.scenario.endswith("\nNot tried again: the time limit")
+    assert counted(f)
+
+
+@pytest.mark.parametrize("last", [NotDone("time", "the time limit"), "caught"])
+async def test_a_rejected_planted_bug_stays_rejected_until_it_was_tried(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools, last: Result | NotDone,
+) -> None:  # fmt: skip
+    async def script(t: Turn) -> EngineTurn:
+        if t.session.schema is not FIX_SCHEMA:
+            return await writes_code(t)
+        [f] = await meridian_store.findings((await run_of(meridian_store, ready.tdd, W1)).id)
+        await meridian_store.set_finding(f.id, "dispute_rejected", dispute="d", answer="no")
+        return all_fixed(t, commit(t.cwd, message="another test"))
+
+    engine.scripts[W1] = script
+    await run_wave(make, ready, adapters=(PlantedBugs("not_caught", last),))
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [f] = await meridian_store.findings(run.id)
+    assert (run.state, f.state) == ("pr_open", "fixed" if last == "caught" else "dispute_rejected")
+    assert f.scenario.endswith("Not tried again: the time limit") is (last != "caught")
+
+
+async def test_a_nit_of_the_planted_bugs_starts_no_round(
+    make: Make, ready: Integration, engine: FakeEngine, meridian_store: MeridianStore,
+    tools: Tools,
+) -> None:  # fmt: skip
+    engine.scripts[W1] = writes_code
+    await run_wave(make, ready, adapters=(PlantedBugs("not_caught"),), severity="nit")
+    run = await run_of(meridian_store, ready.tdd, W1)
+    [f] = await meridian_store.findings(run.id)
+    assert (run.state, run.rounds_pre, f.severity, f.state) == ("pr_open", 0, "nit", "open")
+    assert not counted(f)
 
 
 async def test_two_equal_silencing_lines_in_one_file_are_two_findings(

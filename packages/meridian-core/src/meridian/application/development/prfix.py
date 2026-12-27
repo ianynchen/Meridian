@@ -36,6 +36,7 @@ from meridian.application.development.gate import GateUnavailable, run_gate
 from meridian.application.development.ports import (
     CAP,
     DECISION,
+    PLANTED_BUG,
     RED_PROOF,
     DevelopmentDocuments,
     DevelopmentStore,
@@ -139,6 +140,7 @@ class PrFixLoop:
         due = [
             f for f in await self._store.findings(run.id)
             if f.state == "open" and f.severity == "important" and f.stage == "pr"
+            and "not_tried" not in f.detail  # it waits for its check or for the owner
         ]  # fmt: skip
         if not due:
             self._round_no = None
@@ -246,11 +248,13 @@ class PrFixLoop:
             plan_checks=brief.checks, head=head,
             deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
             base=fork, tests=proof_tests(run.report, refs(brief.order, "proof")),
+            known=[f for f in await self._store.findings(run.id) if f.source == PLANTED_BUG],
+            adapters=self._job.adapters,
         )  # fmt: skip
         new, _ = await sync_findings(
             self._store, run.id, result.findings,
             lambda s: s.startswith("gate:") and s != "gate:push", head=head, round=self._n,
-            stage="pr", settled=True, closing=self._closing,
+            stage="pr", settled=True, closing=self._closing, keep=result.untried,
         )  # fmt: skip
         detail = {"round": self._round_no, "findings": len(new), "notes": result.notes}
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))

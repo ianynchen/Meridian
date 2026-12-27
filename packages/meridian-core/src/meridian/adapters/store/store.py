@@ -162,10 +162,11 @@ def _yoyo_uri(dsn: str, schema: str) -> str:
 
 
 def _due_finding(run: str) -> str:
-    """`run` (an alias of `dev_run`) has an open Important finding of stage `pr`."""
+    """`run` (an alias of `dev_run`) has an open Important finding of stage `pr` that a round can take:
+    one that its check did not test again waits for the owner."""
     return (
         f"EXISTS (SELECT 1 FROM {{s}}.dev_finding WHERE run_id = {run}.id AND state = 'open'"
-        " AND severity = 'important' AND stage = 'pr')"
+        " AND severity = 'important' AND stage = 'pr' AND detail->>'not_tried' IS NULL)"
     )
 
 
