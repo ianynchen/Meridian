@@ -2275,6 +2275,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   `srt`. Cosmic Ray plants the bugs in Python, StrykerJS in JavaScript and TypeScript. `uvx` and `npx`
   fetch them; your repo does not change. At the end the clone is at its head again. A repo with CI gets no
   new step after the PR.
+- **Files with no planted bug,** and no note: test files, Python files in a folder `migrations`, and
+  `*.config.*`, `*.setup.*`, `*.stories.*` and `*.d.ts` of JavaScript. No test checks such a file.
 - **What you see.** The note "Planted bugs: 71 of 74 caught. 3 findings." next to the red proof. It counts
   bugs, and a finding is for a line. A finding `gate:planted-bug` gives the line and the change. Example:
   `amount <= paid` was changed to `amount < paid`, and no test failed. The agent adds a test or disputes
