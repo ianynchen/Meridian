@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "meridian-core"
-version = "0.27.0"
+version = "0.28.0"
 description = "Meridian's library (ARCHITECTURE §6): domain, application, and the store/integrations adapter modules."
 requires-python = ">=3.13"
 dependencies = [
@@ -61,6 +61,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+tmp_path_retention_policy = "failed"  # the folder of a green test does not stay on the disk
 testpaths = ["tests"]
 markers = [
     "fresh_schema: the test gets its own migrated schema (it changes the schema)",

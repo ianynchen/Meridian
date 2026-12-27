@@ -43,7 +43,8 @@ def _diff(
         "// @ts-ignore", "it.skip('works', () => {})", "@unittest.skip('x')",
         "subprocess.call(cmd, shell=True)  # nosemgrep", "token = 'x'  # gitleaks:allow",
         't.Skip("later")', "t.SkipNow()", 't.Skipf("on %s", os)', "x() //nolint:errcheck",
-        "return a + b //nomutant:all",
+        "return a + b //nomutant:all", "#[mutants::skip]", "#[cfg_attr(test, mutants::skip)]",
+        '#[mutants::exclude_re("with 0")]',
         "#[ignore]", '#[ignore = "slow"]', "#[allow(dead_code)]", "#![allow(clippy::all)]",
         '#[cfg_attr(ci, ignore)]', "@Disabled", '@Disabled("later")', "@Ignore",
         "@org.junit.jupiter.api.Disabled", "@DisabledOnOs(OS.MAC)", '@SuppressWarnings("unchecked")',
@@ -153,7 +154,7 @@ def test_a_deleted_function_that_is_no_test_is_no_finding(
     "path",
     [
         ".golangci.yml", "a/.golangci.toml", ".gremlins.yaml", "svc/.gremlins.toml", ".gremlins",
-        "clippy.toml", ".clippy.toml", "rustfmt.toml",
+        ".cargo/mutants.toml", "clippy.toml", ".clippy.toml", "rustfmt.toml",
         "deny.toml", "checkstyle.xml", "config/checkstyle/checkstyle-suppressions.xml", "pmd.xml",
         "spotbugs-exclude.xml", "detekt.yml", "config/detekt/detekt.yml", "detekt-baseline.xml",
         "eslint.config.js", "eslint.config.mjs", "detekt.yaml", "app/lint.xml", "lint-baseline.xml",

@@ -62,6 +62,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The gate plants bugs in Rust files too, with cargo-mutants (MERIDIAN-267). Each Cargo workspace of the repo has its
+  own run. Code that the build leaves out on the computer of `meridian serve`, for example for Windows, gives no
+  finding: the note names the file. The machine of `meridian serve` needs Rust 1.88 or newer for a Rust repo. A
+  `.cargo/mutants.toml` has no effect on this step. A new `mutants::skip` is a weakened-check finding. Core 0.28.0.
 - The gate plants bugs in Go files too, with Gremlins (MERIDIAN-266). Each Go module of the repo has its own run.
   The machine of `meridian serve` needs Go 1.27 or newer for a Go repo. A `.gremlins.yaml` has no effect on this
   step. Core 0.27.0.
