@@ -2,11 +2,12 @@
 and the commands of a reviewer. Also the parts that the gate's other tools share with it."""
 
 import asyncio
+import contextlib
 import os
 import re
 import shutil
 import tempfile
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -97,6 +98,18 @@ async def call(
     return process.returncode or 0, text, errors
 
 
+@contextlib.asynccontextmanager
+async def own_folder(parent: Path, prefix: str) -> AsyncIterator[Path]:
+    """A new folder that a sandboxed command can write, deleted after. Not `TemporaryDirectory`:
+    when a delete is refused, it repairs the mode by path, and a hostile command can lead that path
+    out of the folder. A folder that a command leaves read-only stays."""
+    path = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    try:
+        yield path
+    finally:
+        await asyncio.to_thread(shutil.rmtree, path, True)
+
+
 async def shell(
     command: str,
     *,
@@ -112,11 +125,11 @@ async def shell(
     first = folder.env["CLAUDE_ENV_FILE"]  # as the agent's shell does
     _TEMP.mkdir(exist_ok=True)
     # else the tools of all runs leave their files in one folder that nobody empties
-    with tempfile.TemporaryDirectory(dir=_TEMP, ignore_cleanup_errors=True) as own:
+    async with own_folder(_TEMP, "mrd-") as own:
         code, out, _ = await call(
             [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
             cwd=folder.repo,
-            env=env | folder.env | {"CLAUDE_CODE_TMPDIR": own},
+            env=env | folder.env | {"CLAUDE_CODE_TMPDIR": str(own)},
             deadline=deadline,
             merge=True,
         )

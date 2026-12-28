@@ -6,7 +6,6 @@ import logging
 import os
 import re
 import shlex
-import tempfile
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -23,6 +22,7 @@ from meridian.application.development.jvmbuild import (
 from meridian.application.development.pitreport import Row, read_report
 from meridian.application.development.plantedbugs import Bench, NotDone, Target, Tried, run_each
 from meridian.application.development.plantedfindings import Bug, Result
+from meridian.application.development.sandbox import own_folder
 
 logger = logging.getLogger(__name__)
 
@@ -349,7 +349,7 @@ async def _pit(
     }
     # PIT talks to its tests over a socket in the temporary folder. The path of a socket has a limit
     # of 104 characters on macOS, and the run folder is too long for it.
-    with tempfile.TemporaryDirectory(prefix="pit", dir="/tmp", ignore_cleanup_errors=True) as tmp:
+    async with own_folder(Path("/tmp"), "pit") as tmp:
         sockets = Path(os.path.realpath(tmp))
         command = shlex.join(
             ["java", f"-Djava.io.tmpdir={sockets}", "-cp", f"{jars}/*",
