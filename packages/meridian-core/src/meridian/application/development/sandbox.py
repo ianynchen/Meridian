@@ -20,6 +20,8 @@ _USERINFO = re.compile(r"://[^/@\s]+@")
 _PROXY_SECRET = re.compile(r"(_PROXY_PASSWORD=|Proxy-Authorization: Basic )\S+")
 #: The deadline of a command when the verb `code` has no time cap.
 NO_CAP = 365 * 86400.0
+#: `srt` lets each command write here. A short path: a Unix socket can have only 104 characters.
+_TEMP = Path("/tmp/claude")
 _LATE = "The gate reached the time limit of the run."
 
 
@@ -108,11 +110,14 @@ async def shell(
     """The exit code of a command in the sandbox, and the cleaned last lines of its output."""
     env = {k: v for k, v in os.environ.items() if any(fnmatchcase(k, p) for p in ENV_ALLOW)}
     first = folder.env["CLAUDE_ENV_FILE"]  # as the agent's shell does
-    code, out, _ = await call(
-        [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
-        cwd=folder.repo,
-        env=env | folder.env,
-        deadline=deadline,
-        merge=True,
-    )
+    _TEMP.mkdir(exist_ok=True)
+    # else the tools of all runs leave their files in one folder that nobody empties
+    with tempfile.TemporaryDirectory(dir=_TEMP, ignore_cleanup_errors=True) as own:
+        code, out, _ = await call(
+            [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
+            cwd=folder.repo,
+            env=env | folder.env | {"CLAUDE_CODE_TMPDIR": own},
+            deadline=deadline,
+            merge=True,
+        )
     return code, clean_output("\n".join(out.splitlines()[-lines:]), hide)
