@@ -1,0 +1,47 @@
+#!/bin/sh
+# Runs the tests of a finished iPhone or Mac app outside the sandbox, when the owner permits it:
+#   meridian-app-test --platform ios|mac [--only TARGET[/CLASS[/METHOD]]]... [BUILD_FOLDER]
+# BUILD_FOLDER is the -derivedDataPath of `xcodebuild build-for-testing`; without it,
+# $MERIDIAN_APP_BUILD. It asks Meridian through files (see `apptests.py`), prints the output of the
+# tests and ends with their exit code.
+unset CDPATH
+fail() { echo "meridian-app-test: $1"; exit 1; }
+_usage='use: meridian-app-test --platform ios|mac [--only TARGET[/CLASS[/METHOD]]]... [BUILD_FOLDER]'
+_line='
+'
+_platform= _only= _build=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --platform) [ $# -gt 1 ] || fail "$_usage"; _platform=$2; shift ;;
+    --only) [ $# -gt 1 ] || fail "$_usage"; _only=$_only$2$_line; shift ;;
+    -*) fail "$_usage" ;;
+    *) [ -z "$_build" ] || fail "$_usage"; _build=$1 ;;
+  esac
+  shift
+done
+[ -n "${MERIDIAN_APP_BUILD:-}" ] || fail "it works only in a run of Meridian on a Mac"
+: "${_build:=$MERIDIAN_APP_BUILD}"
+_folder=$(cd -- "$_build" 2>/dev/null && pwd -P) || fail "there is no folder $_build: build for testing first"
+
+_cache=${MERIDIAN_APP_BUILD%/*}
+_run=${_cache%/*}
+_results=${_run%/*/*}/app-tests/${_run##*/}
+mkdir -p "$_cache/app-tests"
+_me=$(mktemp "$_cache/app-tests/XXXXXXXXXX") || fail "it cannot write in $_cache"
+trap 'rm -f "$_me" "$_me".*' EXIT
+trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+touch "$_me.alive"
+printf '%s\n%s\n%s' "$_platform" "$_folder" "$_only" > "$_me.new"
+mv "$_me.new" "$_me.request"
+
+_answer=$_results/${_me##*/}
+_last= _quiet=0
+while [ ! -f "$_answer.exit" ]; do
+  touch "$_me.alive"
+  _now=$(cat "$_results/alive" 2>/dev/null)
+  if [ "$_now" = "$_last" ]; then _quiet=$((_quiet + 1)); else _quiet=0; _last=$_now; fi
+  [ $_quiet -lt 7 ] || fail "Meridian does not answer: it runs no app tests now"
+  sleep 1
+done
+cat "$_answer.out"
+exit "$(cat "$_answer.exit")"

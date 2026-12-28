@@ -51,11 +51,18 @@ def clean_output(text: str, hide: Sequence[str]) -> str:
 
 
 async def call(
-    argv: Sequence[str], *, cwd: Path, env: dict[str, str], deadline: float, merge: bool = False
+    argv: Sequence[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    deadline: float,
+    merge: bool = False,
+    last: int | None = None,
 ) -> tuple[int, str, str]:
     """The exit code, the output and the errors. The whole process group is killed at the end,
     also after a timeout or a cancel: no sandboxed process stays behind. Known limit: a child that
-    made its own session is not in the group and can live on."""
+    made its own session is not in the group and can live on. `last`: read only that many bytes from
+    the end of each."""
     left = deadline - asyncio.get_running_loop().time()
     if left <= 0:
         raise TimeoutError(_LATE)
@@ -79,10 +86,11 @@ async def call(
         # `pread` does not move the position, which a child that lives on shares;
         # the database refuses a text with a NUL character
         text, errors = (
-            os.pread(f.fileno(), os.fstat(f.fileno()).st_size, 0)
+            os.pread(f.fileno(), size if last is None else last, max(0, size - (last or size)))
             .decode("utf-8", "replace")
             .replace("\0", "")
             for f in (out, err)
+            for size in (os.fstat(f.fileno()).st_size,)
         )
     return process.returncode or 0, text, errors
 
