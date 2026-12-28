@@ -12,6 +12,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- A command in the sandbox leaves no temporary files on the computer (MERIDIAN-290). Before, all commands shared `/tmp/claude`, which nobody
+  empties: each gate of a C# repo left 32 MB there. You can delete the old files in `/tmp/claude` when no run works. Core 0.36.1.
+- A hostile command can no longer lead the delete of its temporary folder to a file outside the sandbox (MERIDIAN-290). The steps that plant bugs
+  had this defect. Core 0.36.1.
 - The gate sees a silenced test, a deleted test and the changed code in a file with a letter that is not ASCII in its
   name, for example `test_größe.py` (MERIDIAN-279). Before, it did not find the file. Core 0.36.0.
 - When a tool that plants bugs ends or reaches its time limit, Meridian also ends the processes that the tool left behind,
