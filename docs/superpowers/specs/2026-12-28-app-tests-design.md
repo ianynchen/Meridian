@@ -1,6 +1,6 @@
 # Tests of iPhone and Mac apps: design (MERIDIAN-280)
 
-Status: waits for the owner's approval.
+Status: approved by the owner, 2026-12-28.
 
 ## Why
 
