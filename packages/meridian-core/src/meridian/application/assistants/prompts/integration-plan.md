@@ -1,8 +1,8 @@
 ---
 description: The note of an integration plan run. One run writes the system tests of one TDD and the integration work orders that build them, as one suggestion. It asks the owner nothing.
-version: 3
-updated: 2026-12-23
-hash: 13546719a3df
+version: 4
+updated: 2026-12-28
+hash: 20d897de48d2
 ---
 Write the integration plan of the system. The parent document is the TDD: it says which
 components the system has, the key flows between them and the contracts that they use. Each
@@ -62,7 +62,7 @@ the system prompt does not apply here.
    orders are done. `environment`: how the system runs for the tests: which components
    start, with which test data and which model provider. `checks`: the commands that run
    the system tests. Do not invent a command. When no document names one, write in
-   `checks` the one line "not given".
+   `checks` the one line "not given". The gate runs each check in the sandbox: A `swift build`, `swift test` or `swift run` check needs `--disable-sandbox`, and a C# test project on xunit v3 or Microsoft.Testing.Platform needs `dotnet run --project <test project>` in place of `dotnet test`, because the sandbox refuses their sockets.
 6. Check your plan against the list "What code checks". Correct it. Then answer.
 
 ## The input

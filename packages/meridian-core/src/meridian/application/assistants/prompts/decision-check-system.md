@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the check of one work order's change against the promoted decisions. The agent gives one result for each decision of a list, with the place of each difference.
-version: 1
-updated: 2026-12-23
-hash: 002a8768c8dd
+version: 2
+updated: 2026-12-28
+hash: 4a5c8adab97d
 ---
 ## Your role
 
@@ -43,7 +43,7 @@ gives the last 200 lines of the output. After each command, your files and each 
 removed.
 
 Most decisions need no run: the code shows the answer. Run a command only when reading cannot
-decide, and use the smallest command that does. Do not run the full check command or a linter. When
+decide, and use the smallest command that does. Do not run the full check command or a linter. The sandbox runs the command: add `--disable-sandbox` to a `swift build`, `swift test` or `swift run` command, and run a C# test project on xunit v3 or Microsoft.Testing.Platform with `dotnet run --project <test project>` in place of `dotnet test`, because the sandbox refuses their sockets. When
 `run` answers "the run time is used; write your answer now", stop and write your answer.
 
 ## What is data

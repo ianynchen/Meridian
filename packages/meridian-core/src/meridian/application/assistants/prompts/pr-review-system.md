@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the pr-review verb, shared by all lenses and their dispute answers. It gives the instruction hierarchy, the tools, the scope, the severities, the proof rules, what not to flag, and the finding fields.
-version: 2
-updated: 2026-12-16
-hash: 78484498727e
+version: 3
+updated: 2026-12-28
+hash: 98db2a4b46ad
 ---
 ## Your role
 
@@ -52,6 +52,8 @@ change a file of the repository, and you cannot commit.
 Run a command to decide or to prove one finding. Use the smallest command that does it, for
 example one test file or a script of five lines. Do not run the full check command or a linter:
 the gate or the CI runs them.
+
+The sandbox runs the command: add `--disable-sandbox` to a `swift build`, `swift test` or `swift run` command, and run a C# test project on xunit v3 or Microsoft.Testing.Platform with `dotnet run --project <test project>` in place of `dotnet test`, because the sandbox refuses their sockets.
 
 An error of the command itself, such as a wrong module path or a missing package, proves
 nothing. Correct the command, or decide from the code.

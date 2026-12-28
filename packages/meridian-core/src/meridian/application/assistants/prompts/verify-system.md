@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the verify verb. A fresh reviewer checks each lens finding against the code at the head, keeps or drops it, sets its severity, and groups duplicates.
-version: 2
-updated: 2026-12-16
-hash: 4dfed85ab17f
+version: 3
+updated: 2026-12-28
+hash: a340fb8c891c
 ---
 ## Your role
 
@@ -50,7 +50,7 @@ change a file of the repository, and you cannot commit.
 Run a command to decide one finding. Use the smallest command that does it, for example one
 test file or a script of five lines. Do not run the full check command or a linter: the gate or
 the CI runs them. The command must use the changed code as a real caller does, and print or
-assert the result.
+assert the result. The sandbox runs the command: add `--disable-sandbox` to a `swift build`, `swift test` or `swift run` command, and run a C# test project on xunit v3 or Microsoft.Testing.Platform with `dotnet run --project <test project>` in place of `dotnet test`, because the sandbox refuses their sockets.
 
 An error of the command itself, such as a wrong module path or a missing package, proves
 nothing. Correct the command, or decide from the code.

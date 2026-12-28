@@ -760,6 +760,26 @@ def test_the_prompts_of_the_sandbox_give_the_option_that_swift_needs(name: str) 
     assert "add `--disable-sandbox` to `swift build`, `swift test` and `swift run`" in text
 
 
+# the gate runs a plan check as it is, and the coder cannot change the plan: the planner must know
+# the sandbox rules for the check commands (MERIDIAN-278)
+@pytest.mark.parametrize("name", ["plan.md", "integration-plan.md"])
+def test_the_plan_prompts_give_the_sandbox_rules_for_the_check_commands(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert "`swift build`, `swift test` or `swift run` check needs `--disable-sandbox`" in text
+    assert "`dotnet run --project <test project>` in place of `dotnet test`" in text
+
+
+# the reviewers' `run` tool starts the same sandbox as the gate (MERIDIAN-278)
+@pytest.mark.parametrize(
+    "name",
+    ["code-review-system.md", "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
+)  # fmt: skip
+def test_the_reviewer_prompts_with_the_run_tool_give_the_sandbox_rules(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert "add `--disable-sandbox` to a `swift build`, `swift test` or `swift run` command" in text
+    assert "`dotnet run --project <test project>` in place of `dotnet test`" in text
+
+
 def test_the_code_system_prompt_names_the_record_folder() -> None:
     from meridian.application.assistants.prompts import code_system
 
