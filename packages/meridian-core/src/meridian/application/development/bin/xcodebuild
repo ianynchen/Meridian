@@ -13,6 +13,7 @@ for _a in "$@"; do
   case $_a in
     -scheme | -testProductsPath | -xctestrun) _needs=1 ;;
     -derivedDataPath) _own=1 ;;
+    -create-xcframework) exec /usr/bin/xcodebuild "$@" ;;  # it builds nothing, and refuses the options below
   esac
 done
 if [ -n "$_needs" ] && [ -z "$_own" ]; then set -- "$@" -derivedDataPath "$MERIDIAN_APP_BUILD"; fi

@@ -267,17 +267,18 @@ FIXED = [
     ("args", "build_folder"),
     [(["-version"], False), (["-list"], False), (["-target", "Demo", "build"], False),
      (["build-for-testing", "-scheme", "My App", "-destination", "generic/platform=macOS"], True),
-     (["-scheme", "Demo", "-derivedDataPath", "own dir"], False)],
+     (["-scheme", "Demo", "-derivedDataPath", "own dir"], False),
+     (["-create-xcframework", "-library", "a.a", "-output", "A.xcframework"], None)],
 )  # fmt: skip
 def test_the_xcodebuild_of_a_run_adds_what_the_sandbox_needs(
-    tmp_path: Path, args: list[str], build_folder: bool
+    tmp_path: Path, args: list[str], build_folder: bool | None
 ) -> None:
     # the real one refuses -derivedDataPath without a scheme, and when it is there twice (live check)
     real = tmp_path / "real"
     real.write_text('#!/bin/sh\nenv\nfor a in "$@"; do echo "arg=$a"; done\nexit 65\n')
     real.chmod(0o755)
     text = (BIN / "xcodebuild").read_text()
-    assert os.access(BIN / "xcodebuild", os.X_OK) and text.count("/usr/bin/xcodebuild") == 1
+    assert os.access(BIN / "xcodebuild", os.X_OK) and text.count("exec /usr/bin/xcodebuild") == 2
     bin_ = tmp_path / "pkg" / "bin"
     bin_.mkdir(parents=True)
     (bin_ / "xcodebuild").write_text(text.replace("/usr/bin/xcodebuild", str(real)))
@@ -290,7 +291,9 @@ def test_the_xcodebuild_of_a_run_adds_what_the_sandbox_needs(
     assert (done.returncode, done.stderr) == (65, "")
     lines = done.stdout.splitlines()
     own = ["-derivedDataPath", str(build)] if build_folder else []
-    assert [x[4:] for x in lines if x.startswith("arg=")] == [*args, *own, *FIXED]
+    # -create-xcframework (None) refuses each option that it does not know (live check)
+    fixed = [] if build_folder is None else FIXED
+    assert [x[4:] for x in lines if x.startswith("arg=")] == [*args, *own, *fixed]
     got = dict(x.split("=", 1) for x in lines)
     assert got["CFFIXED_USER_HOME"] == str(build.parent / "home")
     assert got["SWIFTPM_MODULECACHE_OVERRIDE"] == str(build.parent / "swift-modules")
@@ -301,7 +304,8 @@ def test_the_xcodebuild_of_a_run_adds_what_the_sandbox_needs(
 
 def test_the_agent_program_itself_keeps_the_home_of_the_owner(ws: Workspaces) -> None:
     # its sign-in is there: with another home no session opens
-    assert "CFFIXED_USER_HOME" not in ws.folder(uuid4()).env
+    xcode = {"CFFIXED_USER_HOME", "SWIFTPM_MODULECACHE_OVERRIDE", "XCODE_XCCONFIG_FILE"}
+    assert xcode.isdisjoint(ws.folder(uuid4()).env)
 
 
 async def test_no_identity_fails(ws: Workspaces, origin: Path, owner_config: Path) -> None:
