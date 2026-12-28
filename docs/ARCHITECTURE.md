@@ -911,6 +911,8 @@ The parts of a run. Each part has one input and one output:
    `xcmutate.py` runs the tool once for each package, in a copy that the tool makes of the repo. It downloads the tool for each run and
    checks its checksum, because the tests of the package before could change it. It gives the tool a config of its own, because a file
    of the repo could turn the bugs off. The tool writes its logs in the account's temp folder, so `swift_temp` has the name `xcmutate-*.log`.
+   After each tool the step ends every process whose command line has the folder of that tool (`processes.py`): a planted bug can make a
+   test that never ends, and `swift test` starts it in a process group of its own.
 7. **The PR and its verdict** (MERIDIAN-155). Two modules. `verdict.py` (pure code): the CI
    result of the Actions runs and the commit statuses (`running`, `green`, `red`), the verdict
    (`checking`, `passes`, `has_issues`) and its reasons, the text of the commit status and the
