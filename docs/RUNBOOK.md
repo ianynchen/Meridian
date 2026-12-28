@@ -1682,7 +1682,7 @@ file (for example `~/meridian-scratch`).
 
 - **Save** calls `PUT /settings`. The file changes only where a value changed, and the
   running service uses the new settings at once. The page says "Saved. New runs use these
-  settings; runs in progress keep the settings they started with."
+  settings; runs in progress keep the settings they started with. The switch for app tests acts at once."
 - **Read-only fields:** `operator` and `portal_origin`. Change these in `meridian.toml`, then
   restart `meridian serve`. The database settings are not on the page.
 - **409** (`meridian.toml changed since you opened the page`): you or a tool edited the file
@@ -2063,7 +2063,7 @@ max_findings_per_file = 7
 - Each step of a work order (the coding session, the review with its gate, a step on the pull request) reads the
   `[development]` settings when it starts, and keeps them until it ends. Example: you switch `swift_temp_folder` off while the
   agent codes. The agent can build until its end, and then the gate cannot. `app_tests_outside_sandbox` is different: a save
-  acts at once, also in a step that goes.
+  acts at once, also in a step that goes. A test that already started goes on to its end after you switch it off.
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
   control is off, and the API answers 409 "The run has started".
 
@@ -2117,6 +2117,8 @@ For a Mac app use `-destination platform=macOS` and `--platform mac`.
   not find this program, and then the build can fail.
 - The second step runs the tests of the last build outside the sandbox. Each `meridian-app-test` needs a new build before it. No test
   that ran is a failure. `--only 'ShopTests/Prices'` selects tests.
+- When the scheme has more than one test plan, add `-testPlan 'NAME'` to the build. Without it the build makes one product for each
+  plan, and the second step fails. To test two plans, write the two steps one time for each plan.
 - An iPhone test gets a new simulator, and Meridian deletes it at the end of the step. Mac tests run one at a time in all runs.
 - The run page shows each start in the audit trail, for example "App tests ran outside the sandbox: iPhone, 12 tests, passed, 41 s".
 - With the switch off the second step fails and says why. If the check command has this step, a new run then stops at the check on
@@ -2131,7 +2133,13 @@ data of a copy of the app on this Mac.
 
 - UI tests: Meridian skips them, and the output says so. `xcodebuild test`, a real iPhone, and signing for the App Store.
 - A repo that makes its Xcode project with a tool (XcodeGen, Tuist) and does not commit it.
-- CocoaPods is not tested.
+- CocoaPods is not tested, and its registry (`cdn.cocoapods.org`) is not in the default `allowed_domains`.
+- An app only for the iPad: the simulator is always an iPhone.
+- A Mac app with push notifications, iCloud or an App Group: the build stops with "requires a provisioning profile". The same app
+  builds for the iPhone simulator, and a Mac app with only App Sandbox builds. To build such a Mac app, put `CODE_SIGN_ENTITLEMENTS=`
+  (with no value) at the end of the `xcodebuild` command, before the `&&`. We checked this with push notifications. The cost: the app
+  is then built without its entitlements file. When this file turns App Sandbox on, the tests run without App Sandbox and do not use
+  the container of the app. App Sandbox stays on when the build setting `ENABLE_APP_SANDBOX` turns it on. Meridian does not do this by itself.
 - The first work order of a new app has no check of the app: the base branch has no Xcode project yet. The next work orders have it
   after the merge.
 
@@ -3013,14 +3021,16 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 - The temp folder for Swift (MERIDIAN-278): on macOS, Swift saves its files through the temp folder of the account that runs
   `meridian serve` (`getconf DARWIN_USER_TEMP_DIR`). It ignores `TMPDIR`. So when the base commit of a repo has a `Package.swift`
   in any folder, and `swift_temp_folder` is on, a run can write these names there: `swbuild.tmp.*`, `TemporaryDirectory.*`,
-  `dsymutil-*`, `swift-generated-sources` and `TemporaryItems`. All other names stay closed. This is important: the folder also
+  `dsymutil-*`, `swift-generated-sources` and `TemporaryItems`. For a repo with no `.xcodeproj`, all other names stay closed. This is important: the folder also
   holds `xcrun_db`, which tells macOS which program `git` and `clang` start, and the sockets of the sandbox. A write there could
   let a program leave the sandbox. Only commands in the sandbox can write there: the Write and Edit tools of the agent cannot. Other programs of the
-  account can also keep temporary files in the five places, and a Swift run can change those. Swift and Xcode are such programs:
+  account can also keep temporary files in these five places, and a Swift run can change those. Swift and Xcode are such programs:
   outside the sandbox they start small programs from `TemporaryDirectory.*`. So do not build Swift yourself while a run works on a
   repo that you do not trust (MERIDIAN-282), or switch `swift_temp_folder` off. A `Package.swift` that the agent commits does not count until it is in the base commit of a later run.
   A repo with an `.xcodeproj` in the base commit gets these names too, and the names of Xcode: `actool-*`, `ibtoold-*`,
-  `Untitled-*.uicatalog*`, and names that are a UUID, also with `.storyboard` or `.xib`.
+  `Untitled-*.uicatalog*`, and names that are a UUID, also with `.storyboard` or `.xib`. All other names stay closed. Many programs use
+  a UUID as the name of a temporary file, so an Xcode run can also change such files of other programs (MERIDIAN-282).
+  `swift_temp_folder = false` stops all of this, and then no Swift package and no app builds in a run.
 
 ### Known limits
 
