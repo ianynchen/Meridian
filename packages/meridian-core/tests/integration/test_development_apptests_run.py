@@ -401,6 +401,7 @@ async def test_the_start_removes_the_simulators_of_a_crash_only_with_the_lock(
 ) -> None:
     first = make()
     await first.start()
+    await first.wait_idle()  # else its own clean-up can see what comes next
     assert not mac.lines("xcrun")  # nothing was left
     left_by_a_crash(mac)
     second: DevelopmentService = make()
