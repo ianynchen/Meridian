@@ -90,7 +90,7 @@ class AppTests:
         self._mac = mac or asyncio.Lock()
         #: Held while a run that a crash left is cleaned: a new step of that run comes after it.
         self._cleaning = asyncio.Lock()
-        self._xcode: bool | None = None  # None: not asked yet, or no answer
+        self._xcode = False  # True: Xcode was there one time
 
     @contextlib.asynccontextmanager
     async def serve(
@@ -144,8 +144,8 @@ class AppTests:
             await asyncio.to_thread(shutil.rmtree, own, True)
 
     async def has_xcode(self) -> bool:
-        """Asked one time: Meridian sees an Xcode that comes later after its next start."""
-        if self._xcode is None:
+        """Only a yes is kept: the owner can correct `xcode-select` while Meridian runs."""
+        if not self._xcode:
             self._xcode = await appletools.has_xcode()
         return self._xcode
 

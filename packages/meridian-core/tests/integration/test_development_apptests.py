@@ -573,7 +573,21 @@ async def test_without_xcode_only_the_folder_goes_and_the_command_says_why(
             assert code == 1 and "only on a Mac with Xcode" in out
     assert not own.exists() and not mac.starts and not caplog.records
     asked = [json.loads(x) for x in mac.lines("xcrun")]
-    assert asked == ([["--find", "simctl"]] if kind == "stub" else [])  # one time
+    # each time again: the owner can correct `xcode-select` while Meridian runs
+    assert asked == ([["--find", "simctl"]] * 4 if kind == "stub" else [])
+
+
+async def test_an_xcode_that_comes_later_needs_no_restart(mac: Mac) -> None:
+    mac.set(stub="")
+    folder = mac.new_run()
+    async with mac.serve(folder):
+        code, out = await ask(folder, "--platform", "mac")
+        assert code == 1 and "only on a Mac with Xcode" in out
+        (mac.tools / "stub").unlink()  # `xcode-select` is right now
+        for _ in range(2):
+            mac.build(folder)
+            assert (await ask(folder, "--platform", "mac"))[0] == 0
+    assert mac.lines("xcrun").count('["--find", "simctl"]') == 2  # a yes is kept
 
 
 async def test_an_xcrun_that_hangs_is_not_a_mac_without_xcode(
