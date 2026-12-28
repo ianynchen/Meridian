@@ -234,6 +234,32 @@ async def test_no_file_of_the_gate_is_where_a_swift_run_can_write(
     assert not any(p.exists() for p in places)
 
 
+async def test_the_tools_outside_the_sandbox_get_a_temp_folder_that_no_run_can_write(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a Swift run at the same time could change the temporary files of a scan
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    log = tmp_path / "tmpdir.log"
+    show = f'[ -d "$TMPDIR" ] && echo "${{0##*/}} $TMPDIR" >> "{log}"\n'
+    for name, answer in (
+        ("gitleaks",
+         'while [ $# -gt 0 ]; do [ "$1" = --report-path ] && printf "[]" > "$2"; shift; done\n'),
+        ("uv", "echo a==1\n"),
+        ("pip-audit", "echo '{}'\n"),
+        ("npm", "echo '{}'\n"),
+        ("semgrep", "echo '{}'\n"),
+    ):  # fmt: skip
+        tool(bin_dir, name, show + answer)
+    run = await start(ws, origin)
+    commit(ws.folder(run.id).repo, {"uv.lock": "x\n", "package-lock.json": "{}\n"})
+    assert (await gate(ws, run)).findings == []
+    seen = [line.split(" ", 1) for line in log.read_text().splitlines()]
+    assert [name for name, _ in seen] == ["gitleaks", "uv", "pip-audit", "npm", "semgrep"]
+    folders = [Path(folder) for _, folder in seen]
+    assert {f.parent for f in folders} == {ws._work_dir / "own"}
+    assert not any(f.exists() for f in folders)
+
+
 async def test_the_switch_takes_the_temp_folder_from_the_gate(
     ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
