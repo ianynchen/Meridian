@@ -20,13 +20,21 @@ from meridian.application.assistants.engine import DEFAULT_PROFILE, Workspace
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.development import workspace as workspace_module
 from meridian.application.development.settings import DEFAULT_DOMAINS
-from meridian.application.development.workspace import Workspaces, swift_temp_globs, user_temp
+from meridian.application.development.workspace import (
+    Workspaces,
+    swift_temp_globs,
+    user_temp,
+    xcode_temp_globs,
+)
 
-# yes/no only. The probe tries three names in the real account temp (where srt/CLI sockets live): a
-# Swift pattern, the socket form, and another outsider. Only the Swift one may be writable.
+# yes/no only. The probe tries names in the real account temp (where srt/CLI sockets live): a Swift
+# pattern, a UUID (Xcode, MERIDIAN-280), one that is a character longer, the socket form, and another
+# outsider. Only the first two may be writable.
+_ID = "0000m280-0000-0000-0000-000000000000"
 _PROBE = (
     'can() { (: > "$1") 2>/dev/null && echo yes || echo no; }; '
     'echo "swift=$(can "$T/swbuild.tmp.m278probe") '
+    f'uuid=$(can "$T/{_ID}") longer=$(can "$T/{_ID}0") '
     'socket=$(can "$T/srt-mux-0-0.sock") other=$(can "$T/m278-outsider")" > ../out.txt'
 )
 
@@ -42,11 +50,12 @@ async def test_the_socket_name_is_not_writable_in_a_swift_session(
     (folder.repo / "Package.swift").write_text("// swift-tools-version: 6.0\n")
     workspace = Workspace(
         cwd=folder.repo, profile=DEFAULT_PROFILE,
-        writable=(folder.root,), sandbox_writable=swift_temp_globs(), deny_read=(),
+        writable=(folder.root,), sandbox_writable=swift_temp_globs() + xcode_temp_globs(),
+        deny_read=(),
         allowed_domains=DEFAULT_DOMAINS, base_branch="main", env=folder.env,
     )  # fmt: skip
     schema = {"type": "object", "properties": {"done": {"type": "boolean"}}, "required": ["done"]}
-    probe = temp / "swbuild.tmp.m278probe"
+    probes = (temp / "swbuild.tmp.m278probe", temp / _ID)
     try:
         async with asyncio.timeout(TIME_CAP_SECONDS):
             session = await engine.open_session(
@@ -61,10 +70,12 @@ async def test_the_socket_name_is_not_writable_in_a_swift_session(
             finally:
                 await session.close()
     finally:
-        probe.unlink(missing_ok=True)
+        for probe in probes:
+            probe.unlink(missing_ok=True)
     assert turn.ok, turn.reason
     answers = dict(p.split("=", 1) for p in (folder.root / "out.txt").read_text().split())
     assert answers["swift"] == "yes", answers  # Swift can write its own temp names
+    assert (answers["uuid"], answers["longer"]) == ("yes", "no"), answers  # `?` is one character
     assert answers["socket"] == "no", answers  # but not a socket name in the account temp
     assert answers["other"] == "no", answers  # nor any other name there
 

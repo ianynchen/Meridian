@@ -7,11 +7,13 @@ import os
 import shutil
 import sys
 import tempfile
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from xcode_app import APP, IOS, MAC
 
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.sandbox import exe, shell
@@ -20,6 +22,7 @@ from meridian.application.development.workspace import (
     Permissions,
     Workspaces,
     swift_temp_globs,
+    xcode_temp_globs,
 )
 
 OWN_GATE = True
@@ -165,6 +168,7 @@ PERMISSIONS = {
     "gradle": Permissions(local_ports=True),
     "dotnet": Permissions(local_ports=True, certificates=True),
     "swift": Permissions(swift_temp=swift_temp_globs()),
+    "xcode": Permissions(swift_temp=swift_temp_globs() + xcode_temp_globs()),
 }
 
 
@@ -181,8 +185,8 @@ def make_run() -> DevRunRow:
 
 
 async def in_sandbox(
-    tmp_path: Path, files: dict[str, str], command: str, permissions: Permissions,
-    *, git_read_only: bool = False,
+    tmp_path: Path, files: Mapping[str, str | bytes], command: str, permissions: Permissions,
+    *, git_read_only: bool = False, seconds: int = 120,
 ) -> tuple[Workspaces, UUID, int, str]:  # fmt: skip
     """`command` in the sandbox of a new run with `files`: its exit code and its output."""
     workspaces = Workspaces(tmp_path / "work")
@@ -191,7 +195,7 @@ async def in_sandbox(
     folder.repo.mkdir(parents=True)
     for name, text in files.items():
         (folder.repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder.repo / name).write_text(text)
+        (folder.repo / name).write_bytes(text if isinstance(text, bytes) else text.encode())
 
     with tempfile.TemporaryDirectory() as own:
         settings = workspaces.srt_settings(
@@ -200,7 +204,7 @@ async def in_sandbox(
         )  # fmt: skip
         code, out = await shell(
             command, srt=exe("srt"), settings=settings, folder=folder, hide=(),
-            deadline=asyncio.get_running_loop().time() + 120, lines=60,
+            deadline=asyncio.get_running_loop().time() + seconds, lines=60,
         )  # fmt: skip
     return workspaces, run.id, code, out
 
@@ -295,3 +299,31 @@ async def test_swift_cannot_build_with_the_switch_off(tmp_path: Path) -> None:
     # when this test is red, Swift does not need the permission any more: remove it
     _, _, code, out = await in_sandbox(tmp_path, SWIFT, SWIFT_TEST, Permissions())
     assert code != 0 and "unable to write manifest" in out
+
+
+xcode = pytest.mark.skipif(
+    not Path("/Applications/Xcode.app").exists() or not swift_temp_globs(), reason="no Xcode"
+)
+
+
+@xcode
+@pytest.mark.parametrize("command", [IOS, MAC], ids=["ios", "mac"])
+async def test_an_app_builds_for_its_tests(tmp_path: Path, command: str) -> None:
+    workspaces, run_id, code, out = await in_sandbox(
+        tmp_path, APP, command, PERMISSIONS["xcode"], seconds=540
+    )
+    assert code == 0 and "** TEST BUILD SUCCEEDED **" in out, out
+    folder = workspaces.folder(run_id)
+    products = folder.root / "cache" / "app-build" / "Build" / "Products"
+    assert len(list(products.glob("*.xctestrun"))) == 1
+    # only the lock file of the packages is new in the clone, below the project
+    assert {p.name for p in folder.repo.iterdir()} == {"Demo", "DemoTests", "Demo.xcodeproj"}
+    await workspaces.remove(run_id)
+    assert not folder.root.exists()
+
+
+@xcode
+async def test_an_app_does_not_build_with_only_the_names_of_swift(tmp_path: Path) -> None:
+    # when this test is red, Xcode does not need its own names any more: remove them
+    _, _, code, out = await in_sandbox(tmp_path, APP, IOS, PERMISSIONS["swift"], seconds=540)
+    assert code != 0 and "TEST BUILD FAILED" in out, out

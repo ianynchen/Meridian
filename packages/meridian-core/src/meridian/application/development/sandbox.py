@@ -99,9 +99,9 @@ async def shell(
 ) -> tuple[int, str]:
     """The exit code of a command in the sandbox, and the cleaned last lines of its output."""
     env = {k: v for k, v in os.environ.items() if any(fnmatchcase(k, p) for p in ENV_ALLOW)}
-    java = folder.env["CLAUDE_ENV_FILE"]  # Gradle and Maven get the sandbox's proxy
+    first = folder.env["CLAUDE_ENV_FILE"]  # as the agent's shell does
     code, out, _ = await call(
-        [srt, "--settings", str(settings), "sh", "-c", f'. "{java}"; {command}'],
+        [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
         cwd=folder.repo,
         env=env | folder.env,
         deadline=deadline,

@@ -2934,7 +2934,7 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   exists), and no token.
 - Java: the sandbox opens the network only through a proxy that it names in `HTTPS_PROXY`, with
   a new port and password in each session. Java does not read this variable. So before each
-  command the agent's shell runs `java-proxy.sh` (`CLAUDE_ENV_FILE`). It writes the proxy into
+  command the agent's shell runs `command-env.sh` (`CLAUDE_ENV_FILE`). It writes the proxy into
   the run's `cache/gradle/gradle.properties` and `cache/m2-settings.xml`, and sets
   `MAVEN_ARGS` to `-s <that file> -Daether.connector.basic.threads=1` (Maven 3.9 or later). The second option makes Maven
   download one file at a time: Maven 3.9 gets a 407 from the proxy when it downloads more at one time. With `-T4` in the

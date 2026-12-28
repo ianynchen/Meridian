@@ -1,6 +1,20 @@
-# The agent's shell runs this file before each command (CLAUDE_ENV_FILE). Java tools do not read
-# HTTPS_PROXY, and the sandbox gives its proxy a new port and password in each session: so this
-# writes them into the run's own Gradle and Maven settings.
+# Each command reads this file first (CLAUDE_ENV_FILE), in sh, bash or zsh. The agent program itself
+# does not: its sign-in needs the real home folder.
+
+# macOS: Xcode keeps its caches and settings in the home folder, which the sandbox refuses, and it
+# ignores HOME.
+if [ -d /System/Library ] && [ -n "${GRADLE_USER_HOME:-}" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  _r="${GRADLE_USER_HOME%/*}"
+  export CFFIXED_USER_HOME="$_r/home"
+  # Xcode ignores CLANG_MODULE_CACHE_PATH for the manifest of a package
+  export SWIFTPM_MODULECACHE_OVERRIDE="$_r/swift-modules"
+  export XCODE_XCCONFIG_FILE="${CLAUDE_ENV_FILE%/*}/sandbox.xcconfig"
+  export MERIDIAN_APP_BUILD="$_r/app-build"  # for -derivedDataPath
+  unset _r
+fi
+
+# Java tools do not read HTTPS_PROXY, and the sandbox gives its proxy a new port and password in each
+# session: so this writes them into the run's own Gradle and Maven settings.
 if [ -n "${HTTPS_PROXY:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
   _p=${HTTPS_PROXY#*://}; _p=${_p%/}; _hp=${_p##*@}; _h=${_hp%:*}; _o=${_hp##*:}; _u=; _w=
   case $_p in *@*) _c=${_p%@*}; _u=${_c%%:*}; _w=${_c#*:} ;; esac
@@ -36,5 +50,7 @@ if [ -n "${HTTPS_PROXY:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
   _t="${GRADLE_USER_HOME%/*}/tmp"
   mkdir -p "$_t"
   export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }\"-Djava.io.tmpdir=$_t\""
+  # Java also reads CFFIXED_USER_HOME, but its tools need the real home (the Maven wrapper)
+  [ -z "${CFFIXED_USER_HOME:-}" ] || JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS \"-Duser.home=$HOME\""
   unset _p _hp _h _o _u _w _c _s _m _t
 fi
