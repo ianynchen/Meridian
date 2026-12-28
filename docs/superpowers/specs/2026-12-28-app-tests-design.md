@@ -18,7 +18,8 @@ only for repos with an Xcode project.
 
 ## Not in this work
 
-- A real iPhone, signing for the App Store, and UI tests of a Mac app (they need a macOS permission from a person).
+- A real iPhone, and signing for the App Store.
+- UI tests. On a Mac they need a permission from a person. Meridian skips a UI test target, and the output says so.
 - A repo without an `.xcodeproj` in Git, because a tool makes it (XcodeGen, Tuist).
 - Planted bugs in Swift (MERIDIAN-279). A virtual machine for each run (MERIDIAN-142).
 
@@ -28,6 +29,12 @@ only for repos with an Xcode project.
 2. `xcodebuild test-without-building -xctestrun <file>` outside the sandbox then runs those tests: both pass.
 3. A test that runs so can read and write files of the account, and it can reach any website.
 4. `xcodebuild test` in the sandbox fails, also with the Apple test services permitted.
+5. A more real app (an image catalog, a package from GitHub, a script phase) also builds in the sandbox for both platforms, with:
+   - `CFFIXED_USER_HOME`, a home folder of the run's own: Xcode keeps the manifests of packages in `~/Library/Caches`;
+   - `-clonedSourcePackagesDirPath` and `-packageCachePath` in the run folder, and `-IDEPackageSupportDisableManifestSandbox=YES`
+     and `-IDEPackageSupportDisablePluginExecutionSandbox=YES`, because macOS refuses a sandbox in a sandbox;
+   - more names in the temp folder, for the image tool: `actool-*`, `ibtoold-*`, `Untitled-*.uicatalog*`, and names that are a UUID.
+6. Not tested: macros, a project with a development team, and a storyboard.
 
 ## Approaches
 
@@ -41,23 +48,35 @@ only for repos with an Xcode project.
 A check command of a repo is then, for example:
 
     xcodebuild build-for-testing -scheme Shop -destination 'generic/platform=iOS Simulator' -derivedDataPath "$APP_BUILD" &&
-    meridian-app-test --platform ios
+    meridian-app-test --platform ios "$APP_BUILD"
 
 - **`AppTests`** is a new component with one job: it runs the tests of one run outside the sandbox. It takes a request from the run folder,
   checks it, starts `xcodebuild test-without-building`, and writes the output and the exit code back.
 - **`meridian-app-test`** is the small command in the sandbox. It writes the request, waits, prints the output and ends with the same exit
   code. The two talk through files in the run folder, so the sandbox needs no new permission.
-- **A request has only** the platform (`ios` or `mac`) and optional names of tests. The product must be in the run folder, also after links are followed.
+- **A request has only** the platform (`ios` or `mac`), the build folder and optional names of tests. The product must be in the run folder, also after links are followed.
   Meridian makes the command itself; no text of the agent becomes an option.
+- **No old result:** the build folder must have exactly one test product (`.xctestrun`). Meridian removes it after its tests, so a build that failed
+  cannot pass with the product of an earlier build. A start in which no test ran is a failure.
 - **The environment** outside holds only what `xcodebuild` needs. No key or token of Meridian is in it.
-- **Simulator:** each run gets a simulator of its own and Meridian deletes it at the end, so that two runs do not disturb each other.
-- **Time:** the limit of the command that asked is also the limit here. At the limit, Meridian stops the tests and the app.
+- **Simulator:** each step of a run (coding session, gate, review) gets a simulator of its own, and Meridian deletes it at the end of the step.
+  At its start, Meridian deletes those that a crash left; it knows them by their name.
+- **Mac app:** only one Mac test at a time in all runs. The app keeps its bundle ID, so its tests see the settings and data of a copy that
+  the owner has installed. The text of the switch says this.
+- **Time:** the helper command gives a sign of life each second. When it stops (a time limit, a cancel), Meridian stops the tests and the app. The time
+  limits of the steps do not change.
 - **When it is permitted:** macOS, the switch on, and an Xcode project in the **base commit**. A project that the agent adds does not count.
   If it is not permitted, the command says why and fails.
 - **Record:** the run page shows each start outside the sandbox: the time, the platform and the result.
+- **Switch off during a run:** Meridian reads the switch for each request, so nothing new starts after you switch it off. This is stricter than the Swift
+  switch, which acts for each step.
+- **Check command of a repo:** a change of the switch does not change the saved check command. With the switch off, `meridian-app-test` fails and says why,
+  so a new run stops at the check on the base commit. The proposal of a check command sees the Xcode projects and their shared schemes.
 - **Switch:** `app_tests_outside_sandbox = false` in `[development]`, and on the Settings page, section Development. Its text says what a test can reach.
-- **Swift temp names:** a repo with an Xcode project also gets the permission of MERIDIAN-278, with the switch that exists.
-- **Prompts:** the check proposal, the coding session and the reviewers learn the two steps, only when the tests are permitted.
+- **Building:** a repo with an Xcode project gets the permission of MERIDIAN-278 and the names of fact 5, with the switch that exists (`swift_temp_folder`). So it
+  also builds with the new switch off. Other programs can also use a UUID as a name, so a run can change such temporary files (as in MERIDIAN-282).
+  The settings of fact 5 are in the environment of the run where Xcode permits it, else in the prompts.
+- **Prompts:** the check proposal, the two plan prompts, the coding session and the reviewers learn the two steps, only when the tests are permitted.
 
 ## What the switch means for safety
 
@@ -68,6 +87,7 @@ The text of the switch says this. Use it only for repos that you trust.
 ## How we prove it
 
 - Unit tests for the request checks, the limits, the record and each of the three conditions.
+- First, before the rest: the facts "not tested" above, in a real sandbox. If one fails, stop and change the design.
 - Live, not in CI: a sample iPhone app and a sample Mac app pass and fail as expected in the gate; with the switch off nothing starts outside;
   a real Claude session runs the tests; two runs at the same time.
 
