@@ -9,6 +9,7 @@ import logging
 import os
 import shutil
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -29,6 +30,8 @@ from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.decisions.deferrals import Deferrals, deferral_line
 from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.decisions.links import DecisionLinks
+from meridian.application.development.appserve import app_tests_open
+from meridian.application.development.apptests import AppTests
 from meridian.application.development.basecheck import RedBase, base_check
 from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
 from meridian.application.development.plantedbugs import Adapter
@@ -102,6 +105,8 @@ class Job:
     deferrals: Deferrals | None = None
     #: The tools that plant bugs in the gate.
     adapters: Sequence[Adapter] = ADAPTERS
+    #: One for all runs, not a copy: a save of its switch acts at once. None: no app test runs.
+    app_tests: AppTests | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +196,13 @@ class CodingRun:
         base = await self._job.workspaces.prepare(self._run, self._repo)
         first_start = self._run.base_sha is None  # no session of the run opened yet
         self._run = replace(self._run, base_sha=base)
+        async with self._app_tests():  # for the check on the base commit and the session
+            return await self._code(first_start)
+
+    def _app_tests(self) -> AbstractAsyncContextManager[None]:
+        return app_tests_open(self._job.app_tests, self._job.workspaces, self._store, self._run)
+
+    async def _code(self, first_start: bool) -> Outcome:
         events = await self._store.dev_events(self._run.id)
         command = self._repo.check_command or ""
         if first_start and command.strip() and skips_check(events):
@@ -430,7 +442,8 @@ class CodingRun:
             )
 
         with run_step(f"fix {round}"):
-            reason = await self._guarded(prompt.text, reopen, check)
+            async with self._app_tests():
+                reason = await self._guarded(prompt.text, reopen, check)
         if reason is not None or self.report is None:
             return FixOutcome({}, clean(reason or "The session gave no report.", self._hide))
         answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]] = {}

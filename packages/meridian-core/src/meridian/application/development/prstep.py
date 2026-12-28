@@ -4,9 +4,11 @@ contract for their ends. Each end, also a failure, puts the run back in `pr_open
 
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from typing import ClassVar
 
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
+from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.coding import Job, RunGone, first_line
 from meridian.application.development.ports import (
     DevelopmentDocuments,
@@ -81,6 +83,10 @@ class PrStep:
 
     async def _run_step(self) -> None:
         raise NotImplementedError
+
+    def _app_tests(self) -> AbstractAsyncContextManager[None]:
+        """Around all sessions of the step that can run a command."""
+        return app_tests_open(self._job.app_tests, self._ws, self._store, self._run)
 
     async def _failed(self, reason: str) -> None:
         """No result; a `failed` event on the head, which the taker does not take again."""

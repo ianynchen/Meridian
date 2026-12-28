@@ -519,6 +519,27 @@ async def test_the_simulators_of_a_crash_are_deleted(mac: Mac) -> None:
     assert not (mac.results / left).exists()
 
 
+async def test_a_step_waits_while_the_simulators_of_its_run_are_deleted(
+    mac: Mac, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run can go on in the first second after the start of Meridian."""
+    folder = mac.new_run()
+    (mac.results / folder.root.name).mkdir(parents=True)
+    deleting, go = asyncio.Event(), asyncio.Event()
+
+    async def slow(run: str) -> None:
+        deleting.set()
+        await go.wait()
+
+    monkeypatch.setattr(appletools, "delete_simulators", slow)
+    cleaning = asyncio.create_task(mac.apps.remove_left_simulators())
+    await deleting.wait()
+    asyncio.get_running_loop().call_later(0.5, go.set)
+    async with mac.serve(folder):
+        assert cleaning.done()  # else it deletes the folder and the simulator of this step
+        assert (await ask(folder, "--platform", "mac"))[0] == 0
+
+
 @pytest.mark.parametrize("step", [True, False])
 async def test_a_mac_without_xcode_only_loses_the_folder(
     mac: Mac, monkeypatch: pytest.MonkeyPatch, step: bool

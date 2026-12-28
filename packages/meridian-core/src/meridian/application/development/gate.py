@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -229,11 +230,13 @@ async def run_gate(
     tests: Sequence[ProofTest] = (),
     known: Sequence[FindingRow] = (),
     adapters: Sequence[Adapter] = (),
+    app_tests: AbstractAsyncContextManager[None] | None = None,
 ) -> GateResult:
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
     time cap of the verb `code`. `base` starts the range of the run's own change (default: the
     run's base commit). `tests`: the tests of the proof scenarios, for the red proof. `known`:
-    the run's findings of planted bugs; `adapters`: the tools that plant them. A missing tool
+    the run's findings of planted bugs; `adapters`: the tools that plant them.
+    `app_tests`: open for the checks and the red proof, not for the planted bugs. A missing tool
     raises `GateUnavailable` before any step runs."""
     base = base or run.base_sha
     if base is None:
@@ -259,13 +262,14 @@ async def run_gate(
         path = workspaces.srt_settings(
             run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions
         )
-        for command in commands:
-            if finding := await gate.check(command, path):
-                findings.append(finding)
-        proof, note = await red_proof(
-            run, workspaces, tests, base=base, head=head, deadline=deadline,
-            call=lambda command, until: gate.shell(command, path, until),
-        )  # fmt: skip
+        async with app_tests or nullcontext():
+            for command in commands:
+                if finding := await gate.check(command, path):
+                    findings.append(finding)
+            proof, note = await red_proof(
+                run, workspaces, tests, base=base, head=head, deadline=deadline,
+                call=lambda command, until: gate.shell(command, path, until),
+            )  # fmt: skip
         findings += proof
 
         async def plant(

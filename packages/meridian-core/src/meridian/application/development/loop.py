@@ -12,6 +12,7 @@ import json
 import logging
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, dataclass, replace
 from types import MappingProxyType
 from typing import Literal, cast
@@ -19,6 +20,7 @@ from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
+from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.coding import (
     CodingRun,
     Job,
@@ -169,7 +171,8 @@ class ReviewLoop:
             head = await self._ws.head(self._run)
             for finding_id in gone:
                 await self._store.set_finding(finding_id, "fixed", closed_sha=head)
-        await self._review()
+        async with self._app_tests():
+            await self._review()
         while True:
             await self._fix_rounds()
             if await self._gate():
@@ -251,31 +254,39 @@ class ReviewLoop:
             outcome = await coding.fix(n, todo, proof=refs(self._brief.order, "proof"))
             if outcome.failed is not None:
                 raise _Stop(f"The fix round {n} gave no answer: {outcome.failed}")
-            run = await self._fresh()  # the tier and the session of the round
-            head = await self._ws.head(run)
-            fixed = await self._answers(outcome, todo, head)
-            # the round's `proof` entries replace those of their scenarios in the report
-            stored: dict[str, object] = {}
-            if outcome.proof:
-                old = run.report if isinstance(run.report, Mapping) else {}
-                stored["report"] = merge_proof(old, outcome.proof)
-            if not fixed:
-                self._rounds = n - 1
-                await self._move("review", rounds_pre=n - 1, **stored)
-            else:
-                await self._move("review", **stored)
-            assert run.reviewed_sha is not None  # step 1 set it
-            # also a round of disputes only: a dispute can come with a commit (a test)
-            await self._re_review(
-                [f for f in todo if f.id in fixed and f.source == "reviewer"],
-                run.reviewed_sha, head, _text(coding.report),
-            )  # fmt: skip
-            if rows := [f for f in todo if f.id in fixed and f.source == DECISION]:
-                judged, _ = await self._decisions().of_findings(
-                    rows, await self._change(head), head, round=self._rounds, stage="pre_pr"
-                )
-                self._waiting -= judged
-            await self._weakened(head)
+            async with self._app_tests():
+                await self._after_round(coding, outcome, todo)
+
+    async def _after_round(
+        self, coding: CodingRun, outcome: FixOutcome, todo: Sequence[FindingRow]
+    ) -> None:
+        """The answers of the round `self._rounds`, and the reviews of its commits."""
+        n = self._rounds
+        run = await self._fresh()  # the tier and the session of the round
+        head = await self._ws.head(run)
+        fixed = await self._answers(outcome, todo, head)
+        # the round's `proof` entries replace those of their scenarios in the report
+        stored: dict[str, object] = {}
+        if outcome.proof:
+            old = run.report if isinstance(run.report, Mapping) else {}
+            stored["report"] = merge_proof(old, outcome.proof)
+        if not fixed:
+            self._rounds = n - 1
+            await self._move("review", rounds_pre=n - 1, **stored)
+        else:
+            await self._move("review", **stored)
+        assert run.reviewed_sha is not None  # step 1 set it
+        # also a round of disputes only: a dispute can come with a commit (a test)
+        await self._re_review(
+            [f for f in todo if f.id in fixed and f.source == "reviewer"],
+            run.reviewed_sha, head, _text(coding.report),
+        )  # fmt: skip
+        if rows := [f for f in todo if f.id in fixed and f.source == DECISION]:
+            judged, _ = await self._decisions().of_findings(
+                rows, await self._change(head), head, round=self._rounds, stage="pre_pr"
+            )
+            self._waiting -= judged
+        await self._weakened(head)
 
     async def _gate(self) -> bool:
         """Step 3: the gate at the head; True when its Important finding goes into a round."""
@@ -289,7 +300,7 @@ class ReviewLoop:
             head=head, deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
             tests=proof_tests(run.report, refs(self._brief.order, "proof")),
             known=[f for f in await self._store.findings(run.id) if f.source == PLANTED_BUG],
-            adapters=self._job.adapters,
+            adapters=self._job.adapters, app_tests=self._app_tests(),
         )  # fmt: skip
         new = await self._sync(
             result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head,
@@ -325,6 +336,10 @@ class ReviewLoop:
         return pushed
 
     # -- the parts of the steps
+
+    def _app_tests(self) -> AbstractAsyncContextManager[None]:
+        """For the reviews of a step, or for the gate; a coding session opens its own."""
+        return app_tests_open(self._job.app_tests, self._ws, self._store, self._run)
 
     async def _re_review(
         self, todo: Sequence[FindingRow], since: str, head: str, report: str

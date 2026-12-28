@@ -8,6 +8,7 @@ import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import { projectOf } from "@/lib/projects";
 import {
+  appTestsLine,
   baseCheckOutput,
   briefLine,
   changedLine,
@@ -476,7 +477,9 @@ function Audit({ v }: { v: WorkOrder }) {
             <span>{who(e.actor)}</span>
             {e.sha && <span className="wo-mono">{sha7(e.sha)}</span>}
             {Object.keys(e.detail).length > 0 && (
-              <span className="wo-detail">{JSON.stringify(e.detail)}</span>
+              <span className="wo-detail">
+                {appTestsLine(e) ?? JSON.stringify(e.detail)}
+              </span>
             )}
           </li>
         ))}

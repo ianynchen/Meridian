@@ -303,31 +303,35 @@ class PrReview(PrStep):
         checks = run.decisions_sha != head  # else the loop before the PR checked this head
         if checks:
             ends["check_asked"] = False  # the full check answers it
-        try:
-            async with asyncio.TaskGroup() as group:  # a failure cancels the others
-                tasks = [group.create_task(lens(n)) for n in names]
-                if checks:
-                    group.create_task(decisions())
-        except ExceptionGroup as failed:
-            raise failed.exceptions[0] from None
-        reviews = [t.result() for t in tasks]
-        found = [f for r in reviews for f in r.findings]
-        left, by_code = check_quotes(found, await lines_at(ws, run, found, head))
-        ranges = hunks(diff0)
-        ids = [
-            (f"F{n}", replace(f, detail={**f.detail, "outside_hunks": outside_hunks(f, ranges)}))
-            for n, f in enumerate(left, 1)
-        ]
-        verifier, actor = reviewer()
-        kept: list[tuple[str, NewFinding]] = []
-        dropped: list[tuple[NewFinding, str]] = []
-        if ids:
-            given = verify_text([(i, f, bool(f.detail["outside_hunks"])) for i, f in ids])
+        async with self._app_tests():
             try:
-                entries, groups = await verifier.verify(package, given)
-            except ReviewFailed as error:
-                raise Stop(f"The verifier gave no answer: {first_line(error)}") from error
-            kept, dropped = apply_verify(ids, entries, groups, self._clean)
+                async with asyncio.TaskGroup() as group:  # a failure cancels the others
+                    tasks = [group.create_task(lens(n)) for n in names]
+                    if checks:
+                        group.create_task(decisions())
+            except ExceptionGroup as failed:
+                raise failed.exceptions[0] from None
+            reviews = [t.result() for t in tasks]
+            found = [f for r in reviews for f in r.findings]
+            left, by_code = check_quotes(found, await lines_at(ws, run, found, head))
+            ranges = hunks(diff0)
+            ids = [
+                (
+                    f"F{n}",
+                    replace(f, detail={**f.detail, "outside_hunks": outside_hunks(f, ranges)}),
+                )
+                for n, f in enumerate(left, 1)
+            ]
+            verifier, actor = reviewer()
+            kept: list[tuple[str, NewFinding]] = []
+            dropped: list[tuple[NewFinding, str]] = []
+            if ids:
+                given = verify_text([(i, f, bool(f.detail["outside_hunks"])) for i, f in ids])
+                try:
+                    entries, groups = await verifier.verify(package, given)
+                except ReviewFailed as error:
+                    raise Stop(f"The verifier gave no answer: {first_line(error)}") from error
+                kept, dropped = apply_verify(ids, entries, groups, self._clean)
         rows = await add_reviewer_findings(
             self._store, run.id, [f for _, f in kept], [], head=head, round=0, actor=actor,
             clean=self._clean, stage="pr",

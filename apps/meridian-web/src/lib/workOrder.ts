@@ -32,6 +32,16 @@ export function baseCheckOutput(v: WorkOrder): string | null {
   return typeof output === "string" && output.trim() ? output : null;
 }
 
+/** One start of app tests outside the sandbox, as the audit trail says it; null for another event. */
+export function appTestsLine(e: WorkOrder["events"][number]): string | null {
+  if (e.kind !== "app_tests") return null;
+  const { platform, ran, exit, seconds } = e.detail;
+  // Meridian writes a negative exit code when it stopped the tests
+  const result =
+    exit === 0 ? "passed" : Number(exit) < 0 ? "stopped" : "failed";
+  return `App tests ran outside the sandbox: ${platform === "ios" ? "iPhone" : "Mac"}, ${ran} ${ran === 1 ? "test" : "tests"}, ${result}, ${Math.round(Number(seconds))} s`;
+}
+
 /** The question before a merge with open issues; null when one press merges. */
 export function mergeQuestion(
   v: WorkOrder,

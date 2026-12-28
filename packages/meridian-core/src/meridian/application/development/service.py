@@ -53,6 +53,7 @@ from meridian.application.development.actions import (
     retried,
     waits,
 )
+from meridian.application.development.apptests import AppTests
 from meridian.application.development.coding import (
     CodingRun,
     Job,
@@ -354,6 +355,9 @@ class DevelopmentService:
         self._every = poll_seconds
         self._job: Job | None = None
         self._secret_files: tuple[Path, ...] = ()
+        #: By work folder: a run that goes stays in its folder after a save of another one.
+        self._app_tests: dict[Path, AppTests] = {}
+        self._mac_tests = asyncio.Lock()  # one Mac app test at a time, in all folders
         self._decisions, self._links, self._deferrals = decisions, links, deferrals
         self._section = DecisionSection(links, promoted)
         self._set(engine, settings, limits, secret_files)
@@ -379,6 +383,11 @@ class DevelopmentService:
     ) -> None:
         # added, never replaced: the trackers keep the tokens of the start after a settings save
         self._secret_files = tuple(dict.fromkeys([*self._secret_files, *secret_files]))
+        if settings is not None and settings.work_dir not in self._app_tests:
+            results = Workspaces(settings.work_dir).app_results
+            self._app_tests[settings.work_dir] = AppTests(results, self._mac_tests)
+        for apps in self._app_tests.values():  # at once, also for the runs that go
+            apps.on = settings is not None and settings.app_tests_outside_sandbox
         if settings is None:
             self._job = None
             return
@@ -386,8 +395,9 @@ class DevelopmentService:
         workspaces = self._job.workspaces if same and self._job else Workspaces(settings.work_dir)
         workspaces.secret_files = self._secret_files
         self._job = Job(
-            engine, settings, workspaces, limits, self._decisions, self._links, self._deferrals
-        )
+            engine, settings, workspaces, limits, self._decisions, self._links, self._deferrals,
+            app_tests=self._app_tests[settings.work_dir],
+        )  # fmt: skip
 
     def use_engine(
         self,
@@ -397,7 +407,8 @@ class DevelopmentService:
         *,
         secret_files: Sequence[Path],
     ) -> None:
-        """A settings save: the next run takes them; a run that goes keeps its own."""
+        """A settings save: the next run takes them; a run that goes keeps its own,
+        but the switch of the app tests acts at once."""
         self._set(engine, settings, limits, secret_files)
         self._fill_soon()
 
@@ -937,6 +948,8 @@ class DevelopmentService:
                 await self._job.workspaces.restore_left()
             except Exception:  # a failed repair must not stop the start
                 logger.exception("the clones that a hard stop left were not repaired")
+            # with the lock: no other Meridian has a run here. A task: simctl can be slow
+            self._spawn(self._app_tests[self._job.settings.work_dir].remove_left_simulators())
         self._fill_soon()
         self._poll = asyncio.create_task(self._polling())
 

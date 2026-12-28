@@ -80,13 +80,16 @@ async def _stop(task: asyncio.Task[None] | asyncio.Task[tuple[int, str]]) -> Non
 
 
 class AppTests:
-    def __init__(self, results: Path) -> None:
-        """`results`: `Workspaces.app_results`. The command knows that place."""
+    def __init__(self, results: Path, mac: asyncio.Lock | None = None) -> None:
+        """`results`: `Workspaces.app_results`. The command knows that place. `mac`: the lock that
+        the instances of one Meridian share, one instance for each work folder."""
         self.on = False  # the owner's switch, read for each request
         self._results = results
         self._served: set[str] = set()
         #: The app of a Mac test sees the settings of its bundle ID: one at a time in all runs.
-        self._mac = asyncio.Lock()
+        self._mac = mac or asyncio.Lock()
+        #: Held while a run that a crash left is cleaned: a new step of that run comes after it.
+        self._cleaning = asyncio.Lock()
 
     @contextlib.asynccontextmanager
     async def serve(
@@ -96,9 +99,10 @@ class AppTests:
         test, app or simulator of it is left. `project`: the base commit has an Xcode project.
         One at a time for each run."""
         name = folder.root.name
-        if name in self._served:
-            raise RuntimeError("the app tests of this run are already open")
-        self._served.add(name)
+        async with self._cleaning:
+            if name in self._served:
+                raise RuntimeError("the app tests of this run are already open")
+            self._served.add(name)
         try:
             own = self._results / name
             left = own.exists()  # an earlier step or a crash could not delete its simulators
@@ -122,8 +126,10 @@ class AppTests:
             return
         for left in list(self._results.iterdir()):
             with contextlib.suppress(ValueError):
-                if str(UUID(left.name)) == left.name and left.name not in self._served:
-                    await _clean(left)
+                if str(UUID(left.name)) == left.name:
+                    async with self._cleaning:
+                        if left.name not in self._served:
+                            await _clean(left)
 
 
 async def _clean(own: Path) -> None:
