@@ -10,7 +10,7 @@ from meridian.application.development.sandbox import own_folder, shell
 from meridian.application.development.workspace import RunFolder
 
 #: What `srt` does with the temp folder. Without the setting, all commands get the same one.
-_SRT = '#!/bin/sh\nexport TMPDIR="${CLAUDE_CODE_TMPDIR:-../shared}"\nshift 2\nexec "$@"\n'
+_SRT = '#!/bin/sh\necho "$TMPDIR" > srt-temp\nexport TMPDIR="${CLAUDE_CODE_TMPDIR:-../shared}"\nshift 2\nexec "$@"\n'
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +35,7 @@ async def _run(tmp_path: Path, command: str, name: str = "run", seconds: float =
     try:
         code, _ = await shell(
             f'echo "$TMPDIR" > where; mkdir "$TMPDIR/a"; echo x > "$TMPDIR/a/b"; {command}',
-            srt=str(srt), settings=repo, folder=folder, hide=(),
+            srt=str(srt), settings=tmp_path / "own" / "s.json", folder=folder, hide=(),
             deadline=asyncio.get_running_loop().time() + seconds, lines=5,
         )  # fmt: skip
         assert code == 3
@@ -62,6 +62,13 @@ async def test_two_commands_do_not_share_it(tmp_path: Path) -> None:
         _run(tmp_path, "exit 3", "one"), _run(tmp_path, "exit 3", "two")
     )
     assert one.resolve() != two.resolve()
+
+
+async def test_srt_puts_its_socket_beside_its_settings(tmp_path: Path) -> None:
+    """No command can write that folder, and the caller deletes it. When Meridian stops `srt`, its
+    socket stays."""
+    await _run(tmp_path, "exit 3")
+    assert (tmp_path / "run" / "srt-temp").read_text().strip() == str(tmp_path / "own")
 
 
 async def test_the_delete_follows_no_link_and_repairs_no_mode(tmp_path: Path) -> None:

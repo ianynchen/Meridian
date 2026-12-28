@@ -129,7 +129,9 @@ async def shell(
         code, out, _ = await call(
             [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
             cwd=folder.repo,
-            env=env | folder.env | {"CLAUDE_CODE_TMPDIR": str(own)},
+            # TMPDIR is for `srt` itself: when the group is killed, its socket stays behind. The
+            # folder of the settings goes too, and no command can write in it.
+            env=env | folder.env | {"CLAUDE_CODE_TMPDIR": str(own), "TMPDIR": str(settings.parent)},
             deadline=deadline,
             merge=True,
         )
