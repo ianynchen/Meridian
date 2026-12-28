@@ -34,7 +34,7 @@ _RESULTS: dict[str, Result] = {
 _NO_CODE = "outside a function body"
 #: The seconds that the tool has to stop its tests, and its exit code then.
 _STOP = 10
-_STOPPED = 130
+_STOPPED = (130, 143)  # the tool caught the signal, or had not started to listen
 #: The exit codes of a run with a report but no result.
 _NOTHING = {
     19: "the tests judged no planted bug",
@@ -95,7 +95,7 @@ async def _run(bench: Bench, n: int, module: PurePosixPath, files: Collection[st
         f" (sleep {max(left, 0):.0f}; kill $tool) >/dev/null 2>&1 & wait $tool",
         bench.deadline,
     )
-    if code == _STOPPED:
+    if code in _STOPPED:
         raise TimeoutError
     if not (bench.out / report).exists():
         logger.warning("planted bugs (go): Gremlins gave no report, exit %d", code)
