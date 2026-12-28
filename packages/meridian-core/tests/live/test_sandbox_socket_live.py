@@ -20,6 +20,7 @@ from test_languages_live import make_run
 from meridian.application.development.sandbox import exe, shell
 from meridian.application.development.workspace import Permissions, Workspaces, swift_temp_globs
 
+OWN_GATE = True
 pytestmark = pytest.mark.skipif(
     os.environ.get("MERIDIAN_RUN_SANDBOX_LIVE") != "1", reason="MERIDIAN_RUN_SANDBOX_LIVE is not 1"
 )

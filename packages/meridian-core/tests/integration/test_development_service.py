@@ -446,7 +446,8 @@ SWIFT_GLOBS = tuple(
     str(TEMP / n)
     for n in (
         "swbuild.tmp.*", "swbuild.tmp.*/**/*", "TemporaryDirectory.*",
-        "TemporaryDirectory.*/**/*", "swift-generated-sources", "TemporaryItems",
+        "TemporaryDirectory.*/**/*", "dsymutil-*", "dsymutil-*/**/*",
+        "swift-generated-sources", "TemporaryItems",
     )
 )  # fmt: skip
 ORIGIN = "https://portal.test"

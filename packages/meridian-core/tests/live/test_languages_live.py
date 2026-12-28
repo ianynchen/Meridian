@@ -221,9 +221,10 @@ async def in_sandbox(
         ("dotnet", XUNIT_V3, "dotnet run --project Shop.Tests"),
         ("swift", SWIFT, SWIFT_TEST),
         ("swift", SWIFT_TWO, f"{SWIFT_TEST} --package-path app && {SWIFT_TEST} --package-path lib"),
+        ("swift", SWIFT, "swift build --disable-sandbox -c release"),
     ],
     ids=["go", "rust", "python", "npm", "pnpm", "java", "kotlin-gradle", "kotlin-maven",
-         "csharp-xunit", "csharp-nunit", "csharp-mstest", "csharp-xunit-v3", "swift", "swift-two"],
+         "csharp-xunit", "csharp-nunit", "csharp-mstest", "csharp-xunit-v3", "swift", "swift-two", "swift-release"],
 )  # fmt: skip
 async def test_a_repo_with_a_dependency_builds_and_tests(
     tmp_path: Path, tool: str, files: dict[str, str], command: str

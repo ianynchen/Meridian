@@ -1672,7 +1672,8 @@ The portal's Settings page (`/settings`, the last item of the main menu) edits
 (`[agents]`); then each agent type, with its verbs under it. Each row has a name, its key in
 the file and a line on what it does. An empty box of a verb shows the value in effect in
 grey, and under it the layer that set it (for example "from Reviewer"). Then the sources and
-the scratch folder. A limit field takes a whole number, `none` (no limit) or nothing (not
+the scratch folder. The section "Development" has the switch for Swift runs; it is not there when the file has no
+`[development]` table. A limit field takes a whole number, `none` (no limit) or nothing (not
 set; the key leaves the file). The time cap is in minutes on the page and takes a decimal
 too (30 is `time_cap_seconds = 1800` in the file; 1.5 is 90). A wrong entry marks the field and turns Save off.
 The model of a profile offers the known models of its backend, and takes any other model id.
@@ -1992,6 +1993,7 @@ watches the PR and gives it a verdict (MERIDIAN-155), and you merge it from the 
 [development]
 work_dir = "~/meridian-work"     # an absolute folder, outside every Git repository
 parallel = 2                     # runs at the same time (default 2)
+swift_temp_folder = true         # Swift repos on macOS; also on the Settings page (default true)
 allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
                    "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org",
                    "plugins-artifacts.gradle.org", "github.com",
@@ -2014,7 +2016,7 @@ max_findings_per_file = 7
   `allowed_domains` are optional; the values above are the defaults. `allowed_domains` are the
   only hosts that a command of the agent can reach. The Gradle download moves from
   `services.gradle.org` to `github.com` and `release-assets.githubusercontent.com`.
-- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java and Kotlin (Maven, Gradle), Go, Rust (MERIDIAN-271), C# (MERIDIAN-274). The tools of the
+- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java and Kotlin (Maven, Gradle), Go, Rust (MERIDIAN-271), C# (MERIDIAN-274), Swift packages (MERIDIAN-278). The tools of the
   language must be on the machine of `meridian serve`, for example `go`, `cargo` or `dotnet`. Scala with
   `sbt` does not work (MERIDIAN-270). A list of your own in `allowed_domains`
   replaces the default list: add the hosts of your languages to it.
@@ -2028,6 +2030,13 @@ max_findings_per_file = 7
   `dotnet run --project <test project>` in the check command of the repo.
 - C# with a private NuGet feed does not work: a run has no credentials, and it does not read the NuGet settings in your home
   folder. The .NET Framework (Windows only), Unity and MAUI do not work.
+- Swift packages: install Xcode, or the command line tools with a Swift that has the test libraries. The check command of the
+  repo needs `--disable-sandbox` for `swift build`, `swift test` and `swift run`: Swift starts a sandbox of its own, and macOS
+  refuses a sandbox in a sandbox. On macOS the runs also need the setting `swift_temp_folder` (see "What the agent cannot
+  do"). With the setting off, the build stops with "unable to write manifest". Dependencies come from `github.com`; for another
+  host add it to `allowed_domains`. A dependency in a private repo does not work: a run has no credentials. Apps for iPhone and
+  Mac (an Xcode project) are not supported yet (MERIDIAN-280), and the gate plants no bugs in Swift files yet (MERIDIAN-279).
+  Swift on Linux is not tested.
 - Each profile that a tier names must have the backend `claude`. Another key in `[development]`,
   `[development.coder]` or `[development.planted_bugs]` stops the start.
 - `[development.planted_bugs]` and each of its keys are optional; the values above are the
@@ -2048,9 +2057,11 @@ max_findings_per_file = 7
 - Set `git config --global user.name` and `user.email` once. The commits of the agent use your
   name and email, and `commit.gpgsign=false` in the clone. Without them the run fails. The page
   shows "The run stopped on an error: Set git user.name and user.email".
-- Edit `[development]` in `meridian.toml` only. The Settings page keeps it when it saves.
-  A restart of `meridian serve` applies a change. A run that goes keeps the settings it
-  started with.
+- Edit `[development]` in `meridian.toml`, then restart `meridian serve`. Only `swift_temp_folder` is on the Settings page
+  (section "Development"), and a save there needs no restart. The page keeps the other keys when it saves.
+- Each step of a work order (the coding session, the review with its gate, a step on the pull request) reads the
+  `[development]` settings when it starts, and keeps them until it ends. Example: you switch `swift_temp_folder` off while the
+  agent codes. The agent can build until its end, and then the gate cannot.
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
   control is off, and the API answers 409 "The run has started".
 
@@ -2904,7 +2915,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   refuses (`Bash: <command>` or `Read: <path>`), is an event of the run. A refusal of the
   operating system's sandbox inside the output of a command ("Operation not permitted") is not
   an event: that text can also come from a harmless command.
-- Files: it writes only inside the run folder. It cannot read `~/.config`, `~/.ssh`,
+- Files: it writes only inside the run folder, and in a Swift repo on macOS also in a few places of the temp folder (see below).
+  It cannot read `~/.config`, `~/.ssh`,
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
   `~/.pgpass`, `~/.cargo/credentials.toml`, `~/.m2/settings.xml`, `~/.m2/settings-security.xml`,
@@ -2936,6 +2948,13 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   folder, the sandbox permits the service (`enableWeakerNetworkIsolation`). A program can send data out through this
   service, past `allowed_domains`. No other repo gets it, and a `*.csproj` that the agent commits does not count
   until it is in the base commit of a later run.
+- The temp folder for Swift (MERIDIAN-278): on macOS, Swift saves its files through the temp folder of the account that runs
+  `meridian serve` (`getconf DARWIN_USER_TEMP_DIR`). It ignores `TMPDIR`. So when the base commit of a repo has a `Package.swift`
+  in any folder, and `swift_temp_folder` is on, a run can write these names there: `swbuild.tmp.*`, `TemporaryDirectory.*`,
+  `dsymutil-*`, `swift-generated-sources` and `TemporaryItems`. All other names stay closed. This is important: the folder also
+  holds `xcrun_db`, which tells macOS which program `git` and `clang` start, and the sockets of the sandbox. A write there could
+  let a program leave the sandbox. Other programs of the account can also keep temporary files in the five places, and a Swift run can
+  change those. A `Package.swift` that the agent commits does not count until it is in the base commit of a later run.
 
 ### Known limits
 

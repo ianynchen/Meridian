@@ -31,9 +31,9 @@ export function DevelopmentFields({
             </label>
             <p id="swift_temp_folder-help" className="hint">
               Swift cannot build in the sandbox without it. A run gets only the
-              four places that Swift uses there, but other programs can also
-              keep temporary files in them. Only on macOS, and only for a repo
-              with a <code>Package.swift</code> file.
+              places that Swift uses there, but other programs can also keep
+              temporary files in them. Only on macOS, and only for a repo with a{" "}
+              <code>Package.swift</code> file.
             </p>
           </div>
         </div>

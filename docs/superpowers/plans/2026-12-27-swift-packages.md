@@ -74,7 +74,7 @@ a Swift run could change the sandbox settings of a different step. So these fold
   ```
   Development
   Swift    [x] Let Swift runs write in the temp folder of this account
-           Swift cannot build in the sandbox without it. A run gets only the four places that Swift
+           Swift cannot build in the sandbox without it. A run gets only the places that Swift
            uses there, but other programs can also keep temporary files in them. Only on macOS, and
            only for a repo with a Package.swift file.
   ```

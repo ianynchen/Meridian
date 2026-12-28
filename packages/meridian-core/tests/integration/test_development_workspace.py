@@ -30,12 +30,13 @@ NONE = Permissions()
 GRADLE = Permissions(local_ports=True)
 CSHARP = Permissions(local_ports=True, certificates=True)
 TEMP = Path("/temp/of/the/account")
-# the six narrow patterns under TEMP, as `swift_temp_globs` builds them
+# the narrow patterns under TEMP, as `swift_temp_globs` builds them
 SWIFT_GLOBS = tuple(
     str(TEMP / n)
     for n in (
         "swbuild.tmp.*", "swbuild.tmp.*/**/*", "TemporaryDirectory.*",
-        "TemporaryDirectory.*/**/*", "swift-generated-sources", "TemporaryItems",
+        "TemporaryDirectory.*/**/*", "dsymutil-*", "dsymutil-*/**/*",
+        "swift-generated-sources", "TemporaryItems",
     )
 )  # fmt: skip
 SWIFT = Permissions(swift_temp=SWIFT_GLOBS)
@@ -364,6 +365,7 @@ def test_the_swift_temp_patterns_match_only_swifts_own_names(
         "swbuild.tmp.ab/x/y.o",
         "TemporaryDirectory.ab",
         "TemporaryDirectory.ab/z",
+        "dsymutil-1a2b",
         "swift-generated-sources",
         "TemporaryItems",
     ):
