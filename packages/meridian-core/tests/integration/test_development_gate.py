@@ -234,6 +234,28 @@ async def test_no_file_of_the_gate_is_where_a_swift_run_can_write(
     assert not any(p.exists() for p in places)
 
 
+async def test_srt_does_not_get_a_temp_folder_that_a_swift_run_can_write(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # srt puts its proxy socket in TMPDIR; a Swift run can write the account's temp folder, so a
+    # socket there would let a command reach a Unix socket outside the sandbox through srt
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    # the account's temp folder, as the process has it and as the Swift permission allows
+    monkeypatch.setenv("TMPDIR", str(temp))
+    monkeypatch.setattr(workspace, "user_temp", lambda: temp)
+    commit(origin, {"Package.swift": "x\n"})
+    run = await start(ws, origin)
+    await gate(ws, run, "true")
+    settings = json.loads((tmp_path / "srt.log.settings").read_text())
+    env = dict(
+        x.split("=", 1) for x in (tmp_path / "srt.log.env").read_text().splitlines() if "=" in x
+    )
+    assert str(tmp_path / "temp") in settings["filesystem"]["allowWrite"]  # a Swift run
+    tmpdir = Path(env["TMPDIR"])
+    assert not any(tmpdir.is_relative_to(w) for w in settings["filesystem"]["allowWrite"])
+
+
 async def test_the_tools_outside_the_sandbox_get_a_temp_folder_that_no_run_can_write(
     ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -154,6 +154,11 @@ class Workspaces:
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
+                # srt and the Claude CLI put their proxy socket in TMPDIR; a Swift run can write
+                # the account's temp folder, and a socket there lets a command reach a Unix socket
+                # outside the sandbox through srt. /tmp no run can write, and its path is short
+                # enough for an AF_UNIX socket (the account's temp folder is too long).
+                "TMPDIR": "/tmp",
                 "CLAUDE_ENV_FILE": str(_JAVA_PROXY),  # Gradle and Maven get the sandbox proxy
                 **({"SSL_CERT_FILE": certs} if certs else {}),
             },

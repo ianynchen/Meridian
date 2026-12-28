@@ -97,7 +97,11 @@ async def test_prepare_makes_the_branch_base_and_identity(ws: Workspaces, origin
     assert (folder.repo / "a.txt").exists()
     assert not (folder.repo / ".git" / "objects" / "info" / "alternates").exists()
     assert folder.env["GIT_TERMINAL_PROMPT"] == "0"
-    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE", "GOFLAGS", "SSL_CERT_FILE",
+    # srt and the Claude CLI put their proxy socket in TMPDIR; a run can write the account's temp
+    # folder (Swift), so TMPDIR is /tmp, which no run can write and whose path is short enough for
+    # an AF_UNIX socket
+    assert folder.env["TMPDIR"] == "/tmp"
+    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE", "GOFLAGS", "SSL_CERT_FILE", "TMPDIR",
            "DOTNET_PROCESSOR_COUNT", "UseSharedCompilation", "DOTNET_CLI_USE_MSBUILD_SERVER",
            "DOTNET_CLI_TELEMETRY_OPTOUT", "DOTNET_NOLOGO"}  # fmt: skip
     assert all(str(folder.root) in v for k, v in folder.env.items() if k not in own)
