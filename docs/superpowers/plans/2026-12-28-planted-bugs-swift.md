@@ -117,7 +117,7 @@ only in the sandbox, and all that knows it is one file. Muter stays the way back
 ## Known limits (recorded, not built)
 
 - **An app (`.xcodeproj`) gets no planted bugs,** only its Swift packages do. The tests of an app do not run in the
-  sandbox (MERIDIAN-280), so this needs a run outside it: a ticket of its own. Its files get the note "no Swift package
+  sandbox (MERIDIAN-280), so this needs a run outside it: MERIDIAN-288. Its files get the note "no Swift package
   for the file".
 - A package that builds only for iOS (`import UIKit`): `swift build` fails, and the note says so.
 - Linux: the tool has releases for it, not tested here. It belongs to the cloud work (MERIDIAN-142).
