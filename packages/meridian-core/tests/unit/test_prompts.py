@@ -755,6 +755,8 @@ def test_the_prompts_of_the_sandbox_name_nuget_and_the_command_for_the_testing_p
 def test_the_prompts_of_the_sandbox_give_the_option_that_swift_needs(name: str) -> None:
     # Swift starts a sandbox of its own, and macOS refuses a sandbox in a sandbox (live check)
     text = " ".join(prompts._text(name).split())
+    # else the model can take a Swift package for one that the network does not reach
+    assert "NuGet) and GitHub for Swift packages" in text
     assert "add `--disable-sandbox` to `swift build`, `swift test` and `swift run`" in text
 
 
