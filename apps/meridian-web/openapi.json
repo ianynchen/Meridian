@@ -1465,6 +1465,17 @@
       "DevelopmentBody": {
         "description": "The keys of `[development]` that the page changes; the others stay in the file only.",
         "properties": {
+          "app_tests_outside_sandbox": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Tests Outside Sandbox"
+          },
           "swift_temp_folder": {
             "title": "Swift Temp Folder",
             "type": "boolean"

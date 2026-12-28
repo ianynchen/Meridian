@@ -10,6 +10,11 @@ MAX_CHARS = 20_000
 _LOCK_FILES = ("uv.lock", "poetry.lock", "package-lock.json", "pnpm-lock.yaml", "yarn.lock")
 _LOCK_NOTE = "[the file exists; its text is not given]"  # the agent needs only that it exists
 _ROOT_FILES = ("CLAUDE.md", "AGENTS.md", "Makefile", "pyproject.toml", "package.json")
+_PROJECT_NOTE = "[an Xcode project; its text is not given]"
+_PROJECT_DEPTH = 3  # folders above the project
+_PROJECT_SKIP = {".git", "node_modules", "Pods", "Carthage", ".build"}  # not the repo's own
+_MAX_NAMES = 20  # projects, and schemes of one project: the first ones
+_MAX_NAME = 200
 
 
 def _candidates(root: Path) -> list[Path]:
@@ -18,6 +23,42 @@ def _candidates(root: Path) -> list[Path]:
     if not github.is_symlink() and not workflows.is_symlink() and workflows.is_dir():
         found += [p for p in workflows.iterdir() if p.suffix in (".yml", ".yaml")]
     return found
+
+
+def _plain(name: str) -> bool:
+    """A name that can go in a prompt: short, with no control or other hidden character."""
+    return len(name) <= _MAX_NAME and name.isprintable()
+
+
+def _xcode_projects(root: Path) -> list[Path]:
+    """The `.xcodeproj` folders, the ones nearest to the root first."""
+    found: list[Path] = []
+    level = [root]
+    for _ in range(_PROJECT_DEPTH + 1):
+        folders = [
+            p
+            for folder in level
+            for p in sorted(folder.iterdir())
+            if p.name not in _PROJECT_SKIP and not p.is_symlink() and p.is_dir()
+        ]
+        found += [p for p in folders if p.suffix == ".xcodeproj"]
+        level = [p for p in folders if p.suffix != ".xcodeproj"]
+    return [p for p in found if _plain(p.relative_to(root).as_posix())][:_MAX_NAMES]
+
+
+def _schemes(project: Path) -> str:
+    """The note of a project, and one line for each shared scheme: names only, no text of a file."""
+    shared = project / "xcshareddata"
+    folder = shared / "xcschemes"
+    names: list[str] = []
+    if not shared.is_symlink() and not folder.is_symlink() and folder.is_dir():
+        names = sorted(
+            p.stem
+            for p in folder.iterdir()
+            if p.suffix == ".xcscheme" and _plain(p.stem) and not p.is_symlink() and p.is_file()
+        )
+    lines = [f"shared scheme: {name}" for name in names[:_MAX_NAMES]]
+    return "\n".join([_PROJECT_NOTE, *(lines or ["It has no shared scheme."])])
 
 
 def _text(path: Path) -> str:
@@ -30,13 +71,16 @@ def check_files(root: Path) -> tuple[tuple[str, str], ...]:
     """`(path relative to root, text)` of each file the proposal reads, sorted by path:
     `README*`, `CLAUDE.md`, `AGENTS.md`, `Makefile`, `pyproject.toml` and `package.json` at
     the root, and `.github/workflows/*.yml` and `*.yaml`. Each lock file at the root that
-    exists is listed too, with a note in place of its text. Bad UTF-8 becomes U+FFFD. A text
-    over `MAX_CHARS` is cut and ends with the line `[cut: <n> characters more]`."""
+    exists is listed too, with a note in place of its text, and each Xcode project at most
+    `_PROJECT_DEPTH` folders deep, with the names of its shared schemes. Bad UTF-8 becomes
+    U+FFFD. A text over `MAX_CHARS` is cut and ends with the line
+    `[cut: <n> characters more]`."""
     found = [p for p in _candidates(root) if p.is_file() and not p.is_symlink()]
     files = [(p.relative_to(root).as_posix(), _text(p)) for p in found]
     files += [
         (n, _LOCK_NOTE) for n in _LOCK_FILES if (root / n).is_file() and not (root / n).is_symlink()
     ]
+    files += [(p.relative_to(root).as_posix(), _schemes(p)) for p in _xcode_projects(root)]
     return tuple(sorted(files))
 
 

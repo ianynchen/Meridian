@@ -773,6 +773,32 @@ def test_the_prompts_that_name_commands_give_the_rules_of_the_sandbox(name: str)
     assert "`dotnet run --project <test project>`, not `dotnet test`" in text
 
 
+# Apple's tools start an app outside the sandbox, so its tests need a command of Meridian's own
+# (MERIDIAN-280). Each place that names or runs a command must know both steps.
+@pytest.mark.parametrize(
+    "name",
+    ["check-propose-system.md", "code-system.md", "plan.md", "integration-plan.md",
+     "code-review-system.md", "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
+)  # fmt: skip
+def test_the_prompts_that_name_commands_give_the_two_steps_of_an_app_test(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert (
+        "`xcodebuild build-for-testing -scheme Shop -destination 'generic/platform=iOS Simulator'"
+        " && meridian-app-test --platform ios`" in text
+    )
+    assert "`-destination platform=macOS` and `--platform mac`" in text
+    # the wrapper of the run is found by its plain name, and it gives the build folder
+    assert "never `xcrun xcodebuild`, a full path or a login shell" in text
+    assert "Give `-scheme`, and no `-derivedDataPath`" in text
+    assert "`xcodebuild test` does not work in the sandbox, and UI tests do not run" in text
+    assert "needs a new build before it" in text
+    # a plan check and the check command run all tests; a session also runs one of them
+    whole = name in ("check-propose-system.md", "plan.md", "integration-plan.md")
+    assert whole or "`--only 'Target/Suite/name(arg:)'`, with the quotes" in text
+    assert "switch for app tests is off" in text  # the words of the refusal
+    assert "only build" in text or "only the build" in text
+
+
 def test_the_code_system_prompt_names_the_record_folder() -> None:
     from meridian.application.assistants.prompts import code_system
 

@@ -244,7 +244,8 @@ def _write_development(
         return
     if old is None:
         raise SettingsRefused("development is not set up in meridian.toml")
-    _put(doc["development"], "swift_temp_folder", new.swift_temp_folder, old.swift_temp_folder)
+    for key, value in new.model_dump(exclude_none=True).items():
+        _put(doc["development"], key, value, getattr(old, key))
 
 
 def _write_sources(doc: Container, edits: SettingsIn, old: SettingsOut) -> None:
@@ -347,7 +348,10 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
         sources=[SourceBody(**entry) for entry in raw.get("sources", [])],
         scratch_dir=raw["scratch_dir"],
         development=(
-            DevelopmentBody(swift_temp_folder=cfg.development.swift_temp_folder)
+            DevelopmentBody(
+                swift_temp_folder=cfg.development.swift_temp_folder,
+                app_tests_outside_sandbox=cfg.development.app_tests_outside_sandbox,
+            )
             if cfg.development
             else None
         ),

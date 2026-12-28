@@ -100,8 +100,11 @@ it("toRequest drops the read-only keys and keeps version", () => {
   expect(body.version).toBe("abc");
 });
 
-it("toRequest sends the switch of development", () => {
-  const development = { swift_temp_folder: false };
+it("toRequest sends the switches of development", () => {
+  const development = {
+    swift_temp_folder: false,
+    app_tests_outside_sandbox: true,
+  };
   expect(toRequest({ ...sample, development }).development).toEqual(
     development,
   );

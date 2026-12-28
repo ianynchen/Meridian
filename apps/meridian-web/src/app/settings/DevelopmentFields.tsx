@@ -24,7 +24,7 @@ export function DevelopmentFields({
                 checked={values.swift_temp_folder}
                 aria-describedby="swift_temp_folder-help"
                 onChange={(e) =>
-                  onChange({ swift_temp_folder: e.target.checked })
+                  onChange({ ...values, swift_temp_folder: e.target.checked })
                 }
               />
               Let Swift runs write in the temp folder of this account
@@ -33,7 +33,34 @@ export function DevelopmentFields({
               Swift cannot build in the sandbox without it. A run gets only the
               places that Swift uses there, but other programs can also keep
               temporary files in them. Only on macOS, and only for a repo with a{" "}
-              <code>Package.swift</code> file.
+              <code>Package.swift</code> file or an Xcode project.
+            </p>
+          </div>
+        </div>
+        <div>
+          <span className="row-label">App tests</span>
+          <div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={values.app_tests_outside_sandbox ?? false}
+                aria-describedby="app_tests_outside_sandbox-help"
+                onChange={(e) =>
+                  onChange({
+                    ...values,
+                    app_tests_outside_sandbox: e.target.checked,
+                  })
+                }
+              />
+              Run the tests of iPhone and Mac apps outside the sandbox
+            </label>
+            <p id="app_tests_outside_sandbox-help" className="hint">
+              A test can then read each file of this account, also
+              Meridian&apos;s keys, and use the network. Use it only for repos
+              that you trust. The tests of a Mac app use the settings and data
+              of a copy of the app on this Mac. A change is also for the runs
+              that go now. After a change, update the check command of each app
+              repo. Only on macOS, and only for a repo with an Xcode project.
             </p>
           </div>
         </div>

@@ -424,8 +424,11 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
     if not isinstance(domains, list) or not all(isinstance(d, str) and d for d in domains):
         raise ConfigError(f"{where} allowed_domains: a list of host names is required")
     swift_temp_folder = raw.get("swift_temp_folder", True)
+    app_tests = raw.get("app_tests_outside_sandbox", False)
     if not isinstance(swift_temp_folder, bool):
         raise ConfigError(f"{where} swift_temp_folder: true or false is required")
+    if not isinstance(app_tests, bool):
+        raise ConfigError(f"{where} app_tests_outside_sandbox: true or false is required")
     coder, at = raw.get("coder"), "[development.coder]"
     if not isinstance(coder, dict):
         raise ConfigError(f"{at}: a table of tier = profile name is required")
@@ -446,6 +449,7 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
         tuple(domains),
         _planted_bugs(raw.get("planted_bugs", {})),
         swift_temp_folder,
+        app_tests,
     )
 
 

@@ -1,8 +1,8 @@
 ---
 description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each. It asks the owner its questions first, or writes the whole plan with its clarifications as one suggestion.
-version: 9
+version: 10
 updated: 2026-12-28
-hash: 100775a36e25
+hash: a3b2a3fa7815
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
@@ -189,6 +189,14 @@ Example: "Two people can accept the same block at the same time."
    `--disable-sandbox`: macOS refuses a sandbox in a sandbox. Run a C# test project that uses xunit v3
    or Microsoft.Testing.Platform with `dotnet run --project <test project>`, not `dotnet test`: the
    sandbox refuses its socket.
+   Test an iPhone or a Mac app in two steps, in one check:
+   `xcodebuild build-for-testing -scheme Shop -destination 'generic/platform=iOS Simulator' && meridian-app-test --platform ios`
+   (a Mac app: `-destination platform=macOS` and `--platform mac`). Write `xcodebuild`, never
+   `xcrun xcodebuild`, a full path or a login shell. Give `-scheme`, and no `-derivedDataPath`.
+   `xcodebuild test` does not work in the sandbox, and UI tests do not run. Each
+   `meridian-app-test` needs a new build before it. The check fails when the owner's switch for
+   app tests is off: then give only the build. Both steps need an Xcode project that is already
+   in the base branch: when there is none yet, give no check for the app.
 7. Check your plan against the list "What code checks". Correct it. Then answer.
 
 ## What code checks

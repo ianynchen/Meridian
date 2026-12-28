@@ -914,6 +914,24 @@ def test_the_swift_switch_is_on_until_the_file_says_off(
     assert found.swift_temp_folder is on
 
 
+# Intent (MERIDIAN-280, owner 2026-12-28): "a switch on the Settings page that is off by default".
+@pytest.mark.parametrize(
+    ("line", "on"),
+    [
+        ("", False),
+        ("app_tests_outside_sandbox = true", True),
+        ("app_tests_outside_sandbox = false", False),
+    ],
+)
+def test_the_app_test_switch_is_off_until_the_file_says_on(
+    tmp_path: Path, line: str, on: bool
+) -> None:
+    found = load(tmp_path, development(f'work_dir = "{tmp_path}/w"\n{line}')).development
+    assert found is not None
+    assert found.app_tests_outside_sandbox is on
+    assert found.swift_temp_folder is True
+
+
 @pytest.mark.parametrize(
     ("text", "match"),
     [
@@ -927,6 +945,14 @@ def test_the_swift_switch_is_on_until_the_file_says_off(
         (
             development('work_dir = "{tmp}/w"\nswift_temp_folder = "no"'),
             r"\[development\] swift_temp_folder: true or false is required",
+        ),
+        (
+            development('work_dir = "{tmp}/w"\napp_tests_outside_sandbox = "yes"'),
+            r"\[development\] app_tests_outside_sandbox: true or false is required",
+        ),
+        (
+            development('work_dir = "{tmp}/w"\napp_tests_outside_sandbox = 1'),
+            r"\[development\] app_tests_outside_sandbox: true or false is required",
         ),
         (
             development('work_dir = "{tmp}/w"\nswift_temp_folder = 0'),

@@ -503,10 +503,14 @@ def with_development(path: Path, tmp_path: Path) -> Path:
     return path
 
 
+def body(*, swift: bool = True, app_tests: bool = False) -> DevelopmentBody:
+    return DevelopmentBody(swift_temp_folder=swift, app_tests_outside_sandbox=app_tests)
+
+
 async def test_the_swift_switch_is_on_when_the_file_does_not_name_it(
     with_development: Path,
 ) -> None:
-    assert (await read(with_development)).development == DevelopmentBody(swift_temp_folder=True)
+    assert (await read(with_development)).development == body(swift=True)
 
 
 async def test_the_swift_switch_off_is_one_new_line_in_the_file(with_development: Path) -> None:
@@ -515,7 +519,7 @@ async def test_the_swift_switch_off_is_one_new_line_in_the_file(with_development
     e = await edits(with_development)
     e.development = DevelopmentBody(swift_temp_folder=False)
     out = await SettingsFile(with_development, applied).save(e)
-    assert out.development == DevelopmentBody(swift_temp_folder=False)
+    assert out.development == body(swift=False)
     after = with_development.read_text(encoding="utf-8")
     lines = [line for line in after.splitlines() if line]  # tomlkit can move a blank line
     lines.remove("swift_temp_folder = false")
@@ -530,7 +534,7 @@ async def test_the_swift_switch_on_again_keeps_the_comment_of_its_line(
     off = text.replace("parallel = 3\n", "swift_temp_folder = false   # mine\nparallel = 3\n")
     with_development.write_text(off, encoding="utf-8")
     e = await edits(with_development)
-    assert e.development == DevelopmentBody(swift_temp_folder=False)
+    assert e.development == body(swift=False)
     e.development = DevelopmentBody(swift_temp_folder=True)
     await SettingsFile(with_development, ignore).save(e)
     assert with_development.read_text(encoding="utf-8") == off.replace(
@@ -561,7 +565,7 @@ async def test_a_save_with_no_swift_value_keeps_the_switch_off(with_development:
     e.development = None
     e.agents.web_lookups = True
     out = await SettingsFile(with_development, ignore).save(e)
-    assert out.development == DevelopmentBody(swift_temp_folder=False)
+    assert out.development == body(swift=False)
 
 
 async def test_the_swift_switch_needs_a_development_table(path: Path) -> None:
@@ -574,3 +578,34 @@ async def test_the_swift_switch_needs_a_development_table(path: Path) -> None:
         await SettingsFile(path, applied).save(e)
     assert path.read_bytes() == before
     assert applied == []
+
+
+# Intent (MERIDIAN-280): the owner turns the app tests on, on the page; nothing else changes.
+async def test_the_app_test_switch_on_is_one_new_line_in_the_file(with_development: Path) -> None:
+    before = with_development.read_text(encoding="utf-8")
+    applied = Applied()
+    e = await edits(with_development)
+    assert e.development == body(app_tests=False)
+    e.development = body(app_tests=True)
+    out = await SettingsFile(with_development, applied).save(e)
+    assert out.development == body(app_tests=True)
+    lines = [x for x in with_development.read_text(encoding="utf-8").splitlines() if x]
+    lines.remove("app_tests_outside_sandbox = true")
+    assert lines == [line for line in before.splitlines() if line]
+    assert [c.development.app_tests_outside_sandbox for c in applied if c.development] == [True]
+
+
+# A client from before the switch sends only the Swift value.
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_save_with_only_the_swift_value_keeps_the_app_test_switch(
+    with_development: Path, on: bool
+) -> None:
+    text = with_development.read_text(encoding="utf-8")
+    line = f"app_tests_outside_sandbox = {str(on).lower()}   # mine\n"
+    text = text.replace("parallel = 3\n", line)
+    with_development.write_text(text, encoding="utf-8")
+    e = await edits(with_development)
+    e.development = DevelopmentBody(swift_temp_folder=False)
+    out = await SettingsFile(with_development, ignore).save(e)
+    assert out.development == body(swift=False, app_tests=on)
+    assert line in with_development.read_text(encoding="utf-8")

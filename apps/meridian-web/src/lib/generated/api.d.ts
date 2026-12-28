@@ -2360,6 +2360,8 @@ export interface components {
          * @description The keys of `[development]` that the page changes; the others stay in the file only.
          */
         DevelopmentBody: {
+            /** App Tests Outside Sandbox */
+            app_tests_outside_sandbox?: boolean | null;
             /** Swift Temp Folder */
             swift_temp_folder: boolean;
         };
