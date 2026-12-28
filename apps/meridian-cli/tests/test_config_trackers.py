@@ -64,6 +64,18 @@ def test_a_missing_or_empty_token_file_names_the_host(tmp_path: Path) -> None:
         parse(tmp_path, entry("github.com", "github", f'token_file = "{token(tmp_path, " \n")}"'))
 
 
+def test_the_config_names_the_secret_files_that_it_read(tmp_path: Path) -> None:
+    path, key = token(tmp_path), tmp_path / "key"
+    key.write_text("k\n", encoding="utf-8")
+    config = parse(
+        tmp_path,
+        entry("github.com", "github", f'token_file = "{path}"')
+        + entry("app.plane.so", "plane", f'token_command = ["{sys.executable}", "-c", "print(1)"]')
+        + f'[agents.profiles.l]\nbackend = "langchain"\nmodel = "m"\napi_key_file = "{key}"\n',
+    )
+    assert config.secret_files == (key, Path(path))
+
+
 def test_a_token_command_gives_the_token(tmp_path: Path) -> None:
     cmd = f'["{sys.executable}", "-c", "print(\'tok-1\')"]'
     got = parse(tmp_path, entry("github.com", "github", f"token_command = {cmd}")).trackers

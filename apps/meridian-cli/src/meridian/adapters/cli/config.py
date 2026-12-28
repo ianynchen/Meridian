@@ -4,6 +4,7 @@ import subprocess
 import tomllib
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
+from typing import Any
 
 from meridian.adapters.integrations.ticket_systems import TICKET_SYSTEMS
 from meridian.application.assistants.actions.table import (
@@ -100,6 +101,7 @@ class MeridianConfig:
     improve_start: str = "manual"
     improve_after: int = ImprovementSettings.after
     improve_rounds: int = ImprovementSettings.rounds
+    secret_files: tuple[Path, ...] = ()  # each api_key_file and token_file
 
 
 def _limit(value: object, key: str, where: str) -> int | None:
@@ -544,6 +546,13 @@ def _trackers(raw: object, run_command: bool) -> dict[str, TrackerSettings]:
     return trackers
 
 
+def _secret_files(data: dict[str, Any]) -> tuple[Path, ...]:
+    """The files of the keys and the tokens in `data`, which the readers accepted."""
+    names = [p.get("api_key_file") for p in data.get("agents", {}).get("profiles", {}).values()]
+    names += [t.get("token_file") for t in data.get("trackers", [])]
+    return tuple(dict.fromkeys(Path(n).expanduser().absolute() for n in names if n is not None))
+
+
 def load_config(path: Path) -> MeridianConfig:
     path = path.expanduser()
     try:
@@ -660,4 +669,5 @@ def parse_config(text: str, where: str, *, resolve_tokens: bool = False) -> Meri
         improve_start=improve_start,
         improve_after=_count(table, "improve_after", ImprovementSettings.after, 1000),
         improve_rounds=_count(table, "improve_rounds", ImprovementSettings.rounds, 50),
+        secret_files=_secret_files(data),
     )

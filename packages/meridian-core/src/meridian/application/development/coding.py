@@ -60,7 +60,6 @@ from meridian.application.development.review import findings_text
 from meridian.application.development.sandbox import GateUnavailable, duration
 from meridian.application.development.settings import DevelopmentSettings, next_tier
 from meridian.application.development.workspace import (
-    HOME_DENY,
     CloneState,
     RunFolder,
     Workspaces,
@@ -309,14 +308,13 @@ class CodingRun:
         run, folder, ws = self._run, self._folder, self._job.workspaces
         if not await self._store.change_run(run.id, self._state, self._state, event, **fields):
             raise RunGone
-        home = Path.home()
         permissions = await ws.permissions(run, swift_temp=self._job.settings.swift_temp_folder)
         workspace = Workspace(
             cwd=folder.repo,
             profile=self._profile,
             writable=(folder.root,),
             sandbox_writable=permissions.swift_temp,
-            deny_read=tuple(dict.fromkeys([*ws.deny_read(run.id), *(home / n for n in HOME_DENY)])),
+            deny_read=ws.deny_read(run.id),
             allowed_domains=self._job.settings.allowed_domains,
             env=folder.env,
             base_branch=run.base_ref,

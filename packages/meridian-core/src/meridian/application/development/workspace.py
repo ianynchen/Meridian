@@ -56,6 +56,7 @@ HOME_DENY = (
     ".cargo/credentials.toml", ".cargo/credentials",  # not all of it: rustup has its programs there
     ".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties", ".nuget/NuGet",
     ".microsoft/usersecrets",
+    "Library/Keychains",  # else `security find-generic-password -w` shows a password (live check)
 )  # fmt: skip
 #: The empty file in the run folder while the clone is lent to a command (the old code, or new
 #: files). The agent can write there: the name is one that nobody picks.
@@ -130,8 +131,10 @@ class CloneState:
 
 
 class Workspaces:
-    def __init__(self, work_dir: Path) -> None:
+    def __init__(self, work_dir: Path, secret_files: Sequence[Path] = ()) -> None:
+        """`secret_files`: Meridian's own configuration, token and key files. No run reads them."""
         self._work_dir = work_dir
+        self.secret_files = tuple(secret_files)  # a settings save adds to them
         self._locks: dict[UUID, asyncio.Lock] = {}
         self._clone_locks: dict[UUID, asyncio.Lock] = {}  # one for each run's clone
 
@@ -587,7 +590,9 @@ class Workspaces:
     def deny_read(self, run_id: UUID) -> tuple[Path, ...]:
         runs = self._work_dir / "runs"
         others = sorted(p for p in runs.iterdir() if p.name != str(run_id)) if runs.is_dir() else []
-        return (self._work_dir / "repos", *others)
+        home = [Path.home() / n for n in HOME_DENY]
+        # Tradewind and `srt` also refuse the file that a link leads to
+        return tuple(dict.fromkeys([self._work_dir / "repos", *others, *home, *self.secret_files]))
 
     def srt_settings(
         self,
@@ -606,7 +611,6 @@ class Workspaces:
         new folder of Meridian's own, with no link in its path, that the command can also write and
         where it can use Unix sockets."""
         folder = self.folder(run.id)
-        deny = [*self.deny_read(run.id), *(Path.home() / n for n in HOME_DENY)]
         network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
         if permissions.local_ports:
             network["allowLocalBinding"] = True
@@ -614,7 +618,7 @@ class Workspaces:
             network["allowUnixSockets"] = [str(sockets)]
         settings: dict[str, object] = {
             "filesystem": {
-                "denyRead": [str(p) for p in dict.fromkeys(deny)],
+                "denyRead": [str(p) for p in self.deny_read(run.id)],
                 "allowWrite": [
                     str(folder.root),
                     *permissions.swift_temp,

@@ -2920,7 +2920,12 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
   `~/.pgpass`, `~/.cargo/credentials.toml`, `~/.m2/settings.xml`, `~/.m2/settings-security.xml`,
-  `~/.gradle/gradle.properties`, `~/.nuget/NuGet`, `~/.microsoft/usersecrets`, the bare clones, or the folder of another run.
+  `~/.gradle/gradle.properties`, `~/.nuget/NuGet`, `~/.microsoft/usersecrets`, `~/Library/Keychains` (the
+  passwords of macOS), the bare clones, or the folder of another run. It also cannot read Meridian's own secret files, wherever they
+  are: the configuration file of `meridian serve`, each `token_file` and each `api_key_file`. When one of these is a link, the
+  file that it leads to is refused too. A file that a `token_command` reads is not in this list: keep it in one of the
+  folders above, or use `token_file`. A new file is refused from the next session or check. A dependency from a private git host
+  over HTTPS does not install in a run when its password is in the keychain.
 - Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo, in a C# repo and for the
   commands of StrykerJS and Stryker.NET (see below). A C# repo also gets the certificate service of macOS (see below).
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of

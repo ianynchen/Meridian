@@ -595,6 +595,7 @@ async def make(
             limits, poll_seconds=poll, hosts={"github.com": host}, portal_origin=ORIGIN,
             decisions=decisions, links=links, deferrals=deferrals,  # type: ignore[arg-type]
             promoted=promoted,  # type: ignore[arg-type]
+            secret_files=(tmp_path / "meridian.toml",),
         )  # fmt: skip
         made.append(dev)
         return dev
@@ -734,8 +735,9 @@ async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
     assert workspace.env == Workspaces(tmp_path / "work").folder(run.id).env
     home = (".ssh", ".zsh_history", ".bash_history", ".kube", ".gnupg", ".pgpass",
             ".cargo/credentials.toml", ".m2/settings.xml", ".m2/settings-security.xml",
-            ".gradle/gradle.properties", ".nuget/NuGet", ".microsoft/usersecrets")  # fmt: skip
+            ".gradle/gradle.properties", ".nuget/NuGet", ".microsoft/usersecrets", "Library/Keychains")  # fmt: skip
     assert {Path.home() / n for n in home} <= set(workspace.deny_read)
+    assert tmp_path / "meridian.toml" in workspace.deny_read
     assert tmp_path / "work" / "repos" in workspace.deny_read
     assert len(workspace.deny_read) == len(set(workspace.deny_read))
     [session] = engine.of(W1)
@@ -993,13 +995,16 @@ async def test_a_settings_save_does_not_change_a_run_that_goes(
     await dev.start_wave(ready.tdd, 1, operator())
     await engine.started(W1)
     second = FakeEngine()
-    dev.use_engine(second, settings(tmp_path, 1), LIMITS)
+    dev.use_engine(second, settings(tmp_path, 1), LIMITS, secret_files=(tmp_path / "new.key",))
     gate.set()
     await dev.wait_idle()
     assert [s.wo for s in engine.sessions] == [W1]
     assert sorted(s.wo for s in second.sessions) == sorted([W1B, W3])
+    for opened in second.opened:  # the files of the start stay refused: their tokens are in use
+        denied = opened["workspace"].deny_read  # type: ignore[attr-defined]
+        assert {tmp_path / "meridian.toml", tmp_path / "new.key"} <= set(denied)
 
-    dev.use_engine(second, None, LIMITS)
+    dev.use_engine(second, None, LIMITS, secret_files=())
     view = await view_of(dev, ready.tdd)
     assert (view.start.why, view.parallel) == (NOT_SET_UP, 0)
 
@@ -1229,10 +1234,10 @@ async def test_start_again_is_off_with_its_reason(
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     run = await run_of(meridian_store, ready.tdd, W1)
-    dev.use_engine(broken, None, LIMITS)
+    dev.use_engine(broken, None, LIMITS, secret_files=())
     with pytest.raises(DevelopmentRefused, match=f"^{NOT_SET_UP}$"):
         await dev.start_again(run.id, operator())
-    dev.use_engine(broken, settings(tmp_path, 3), LIMITS)
+    dev.use_engine(broken, settings(tmp_path, 3), LIMITS, secret_files=())
     await dev.pause(ready.tdd, operator())
     with pytest.raises(DevelopmentRefused, match="^Development is paused$"):
         await dev.start_again(run.id, operator())
@@ -2082,7 +2087,9 @@ async def test_a_saved_swift_switch_does_not_change_the_step_that_goes(
     await dev.start_wave(ready.tdd, 1, operator())
     await asyncio.wait_for(reviewing.wait(), 30)
     second = FakeEngine()
-    dev.use_engine(second, replace(settings(tmp_path, 1), swift_temp_folder=False), LIMITS)
+    dev.use_engine(
+        second, replace(settings(tmp_path, 1), swift_temp_folder=False), LIMITS, secret_files=()
+    )
     saved.set()
     await dev.wait_idle()
     after = json.loads((seen / "after.json").read_text())["filesystem"]["allowWrite"]
