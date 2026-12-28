@@ -1672,7 +1672,7 @@ The portal's Settings page (`/settings`, the last item of the main menu) edits
 (`[agents]`); then each agent type, with its verbs under it. Each row has a name, its key in
 the file and a line on what it does. An empty box of a verb shows the value in effect in
 grey, and under it the layer that set it (for example "from Reviewer"). Then the sources and
-the scratch folder. The section "Development" has the switch for Swift runs; it is not there when the file has no
+the scratch folder. The section "Development" has two switches, for Swift runs and for app tests; it is not there when the file has no
 `[development]` table. A limit field takes a whole number, `none` (no limit) or nothing (not
 set; the key leaves the file). The time cap is in minutes on the page and takes a decimal
 too (30 is `time_cap_seconds = 1800` in the file; 1.5 is 90). A wrong entry marks the field and turns Save off.
@@ -1993,7 +1993,8 @@ watches the PR and gives it a verdict (MERIDIAN-155), and you merge it from the 
 [development]
 work_dir = "~/meridian-work"     # an absolute folder, outside every Git repository
 parallel = 2                     # runs at the same time (default 2)
-swift_temp_folder = true         # Swift repos on macOS; also on the Settings page (default true)
+swift_temp_folder = true         # Swift and Xcode repos on macOS; also on the Settings page (default true)
+app_tests_outside_sandbox = false  # tests of iPhone and Mac apps; also on the Settings page (default false)
 allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
                    "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org",
                    "plugins-artifacts.gradle.org", "github.com",
@@ -2016,7 +2017,7 @@ max_findings_per_file = 7
   `allowed_domains` are optional; the values above are the defaults. `allowed_domains` are the
   only hosts that a command of the agent can reach. The Gradle download moves from
   `services.gradle.org` to `github.com` and `release-assets.githubusercontent.com`.
-- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java and Kotlin (Maven, Gradle), Go, Rust (MERIDIAN-271), C# (MERIDIAN-274), Swift packages (MERIDIAN-278). The tools of the
+- The languages that a run can build and test in the sandbox: Python, JavaScript and TypeScript, Java and Kotlin (Maven, Gradle), Go, Rust (MERIDIAN-271), C# (MERIDIAN-274), Swift packages (MERIDIAN-278), apps for iPhone and Mac (MERIDIAN-280). The tools of the
   language must be on the machine of `meridian serve`, for example `go`, `cargo` or `dotnet`. Scala with
   `sbt` does not work (MERIDIAN-270). A list of your own in `allowed_domains`
   replaces the default list: add the hosts of your languages to it.
@@ -2034,9 +2035,9 @@ max_findings_per_file = 7
   repo needs `--disable-sandbox` for `swift build`, `swift test` and `swift run`: Swift starts a sandbox of its own, and macOS
   refuses a sandbox in a sandbox. On macOS the runs also need the setting `swift_temp_folder` (see "What the agent cannot
   do"). With the setting off, the build stops with "unable to write manifest". Dependencies come from `github.com`; for another
-  host add it to `allowed_domains`. A dependency in a private repo does not work: a run has no credentials. Apps for iPhone and
-  Mac (an Xcode project) are not supported yet (MERIDIAN-280), and the gate plants no bugs in Swift files yet (MERIDIAN-279).
-  Swift on Linux is not tested.
+  host add it to `allowed_domains`. A dependency in a private repo does not work: a run has no credentials. The gate plants no
+  bugs in Swift files yet (MERIDIAN-279). Swift on Linux is not tested.
+- Apps for iPhone and Mac (an Xcode project): see "The tests of iPhone and Mac apps".
 - Each profile that a tier names must have the backend `claude`. Another key in `[development]`,
   `[development.coder]` or `[development.planted_bugs]` stops the start.
 - `[development.planted_bugs]` and each of its keys are optional; the values above are the
@@ -2057,11 +2058,12 @@ max_findings_per_file = 7
 - Set `git config --global user.name` and `user.email` once. The commits of the agent use your
   name and email, and `commit.gpgsign=false` in the clone. Without them the run fails. The page
   shows "The run stopped on an error: Set git user.name and user.email".
-- Edit `[development]` in `meridian.toml`, then restart `meridian serve`. Only `swift_temp_folder` is on the Settings page
-  (section "Development"), and a save there needs no restart. The page keeps the other keys when it saves.
+- Edit `[development]` in `meridian.toml`, then restart `meridian serve`. Only `swift_temp_folder` and
+  `app_tests_outside_sandbox` are on the Settings page (section "Development"), and a save there needs no restart. The page keeps the other keys when it saves.
 - Each step of a work order (the coding session, the review with its gate, a step on the pull request) reads the
   `[development]` settings when it starts, and keeps them until it ends. Example: you switch `swift_temp_folder` off while the
-  agent codes. The agent can build until its end, and then the gate cannot.
+  agent codes. The agent can build until its end, and then the gate cannot. `app_tests_outside_sandbox` is different: a save
+  acts at once, also in a step that goes.
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
   control is off, and the API answers 409 "The run has started".
 
@@ -2085,6 +2087,57 @@ max_findings_per_file = 7
   `index.crates.io`, `static.crates.io` and `repo.maven.apache.org`. A C# repo needs the .NET SDK 10 or newer for this step, and
   `api.nuget.org`. For Rust, the first gate of a run builds the
   tool: this takes about 1 minute of the time of the step, and more on a busy computer. The next gates use it again.
+
+### The tests of iPhone and Mac apps (MERIDIAN-280)
+
+A run builds an app in the sandbox. Apple's tools start an app only outside the sandbox. So the command
+`meridian-app-test` asks Meridian to run the finished tests there. Your switch permits this; it is off by default.
+
+**Set-up** on the machine of `meridian serve`:
+
+1. Install Xcode, and open it one time to accept its licence. The command line tools alone are not sufficient.
+2. For an iPhone app, install an iOS simulator: Xcode, Settings, Components.
+3. `xcode-select -p` must show a folder in Xcode, for example `/Applications/Xcode.app/Contents/Developer`. If it does not, run
+   `sudo xcode-select -s /Applications/Xcode.app`. Meridian needs no restart after this.
+4. Commit the Xcode project (`.xcodeproj`) with a shared scheme to the base branch.
+5. Keep `swift_temp_folder` on: the build needs it.
+6. For the tests, turn on "App tests" on the Settings page, or set `app_tests_outside_sandbox = true`.
+7. Then update the check command of the repo.
+
+**The check command** has two steps, in one command. For an iPhone app:
+
+```
+xcodebuild build-for-testing -scheme 'Shop' -destination 'generic/platform=iOS Simulator' && meridian-app-test --platform ios
+```
+
+For a Mac app use `-destination platform=macOS` and `--platform mac`.
+
+- The first step builds in the sandbox. `xcodebuild` is there a small program of Meridian, which adds the options that the sandbox
+  needs. So give `-scheme`, and do not give `-derivedDataPath`. `xcrun xcodebuild`, a full path or a login shell (`bash -l`) does
+  not find this program, and then the build can fail.
+- The second step runs the tests of the last build outside the sandbox. Each `meridian-app-test` needs a new build before it. No test
+  that ran is a failure. `--only 'ShopTests/Prices'` selects tests.
+- An iPhone test gets a new simulator, and Meridian deletes it at the end of the step. Mac tests run one at a time in all runs.
+- The run page shows each start in the audit trail, for example "App tests ran outside the sandbox: iPhone, 12 tests, passed, 41 s".
+- With the switch off the second step fails and says why. If the check command has this step, a new run then stops at the check on
+  the base commit. To only build, remove the second step from the check command.
+
+**What the switch opens.** A test is code that the agent writes. Outside the sandbox it has the rights of your account: it can read,
+change and delete each file, also Meridian's keys, start programs, and use the network. The rules of "What the agent cannot do" do not
+hold for it. Turn the switch on only when you trust all repos with an Xcode project. The tests of a Mac app also use the settings and
+data of a copy of the app on this Mac.
+
+**What does not work:**
+
+- UI tests: Meridian skips them, and the output says so. `xcodebuild test`, a real iPhone, and signing for the App Store.
+- A repo that makes its Xcode project with a tool (XcodeGen, Tuist) and does not commit it.
+- CocoaPods is not tested.
+- The first work order of a new app has no check of the app: the base branch has no Xcode project yet. The next work orders have it
+  after the merge.
+
+**After a hard kill of Meridian** (`kill -9`, a power loss), `xcodebuild` and a Mac app can go on until their tests end. A simulator
+with the name `meridian-<run id>-<number>` stays. The next start of `meridian serve` deletes it, but looks only in the present
+`work_dir`. After a change of `work_dir`, delete it by hand: `xcrun simctl delete <name>`.
 
 ### The check command before the coding (MERIDIAN-184)
 
@@ -2915,7 +2968,7 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   refuses (`Bash: <command>` or `Read: <path>`), is an event of the run. A refusal of the
   operating system's sandbox inside the output of a command ("Operation not permitted") is not
   an event: that text can also come from a harmless command.
-- Files: it writes only inside the run folder, and in a Swift repo on macOS also in a few places of the temp folder (see below).
+- Files: it writes only inside the run folder, and in a Swift or an Xcode repo on macOS also in a few places of the temp folder (see below).
   It cannot read `~/.config`, `~/.ssh`,
   `~/.claude`, `~/.codex`, `~/.aws`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.netrc`,
   `~/.git-credentials`, `~/.zsh_history`, `~/.bash_history`, `~/.kube`, `~/.gnupg`,
@@ -2932,6 +2985,10 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0`, `CLAUDE_ENV_FILE`,
   `GOFLAGS=-modcacherw`, the settings of .NET (`DOTNET_*`, `UseSharedCompilation=false`), `SSL_CERT_FILE` (that of `meridian serve`, else `/etc/ssl/cert.pem` when it
   exists), and no token.
+- The tests of an app run outside the sandbox when you permit it. No rule of this part holds for them: see "The tests of iPhone and Mac
+  apps".
+- Programs of Meridian (macOS): `command-env.sh`, which the agent's shell reads before each command, puts Meridian's `xcodebuild` and
+  `meridian-app-test` first in `PATH`, and sets `MERIDIAN_APP_BUILD` to `<run>/cache/app-build`, the folder of an app build.
 - Java: the sandbox opens the network only through a proxy that it names in `HTTPS_PROXY`, with
   a new port and password in each session. Java does not read this variable. So before each
   command the agent's shell runs `command-env.sh` (`CLAUDE_ENV_FILE`). It writes the proxy into
@@ -2962,6 +3019,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   account can also keep temporary files in the five places, and a Swift run can change those. Swift and Xcode are such programs:
   outside the sandbox they start small programs from `TemporaryDirectory.*`. So do not build Swift yourself while a run works on a
   repo that you do not trust (MERIDIAN-282), or switch `swift_temp_folder` off. A `Package.swift` that the agent commits does not count until it is in the base commit of a later run.
+  A repo with an `.xcodeproj` in the base commit gets these names too, and the names of Xcode: `actool-*`, `ibtoold-*`,
+  `Untitled-*.uicatalog*`, and names that are a UUID, also with `.storyboard` or `.xib`.
 
 ### Known limits
 
@@ -3508,6 +3567,11 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   real registries. It needs `srt`, `uv`, Node, Go, Rust, Java, Maven and Gradle, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - `test_languages_live.py` calls no model. It builds and tests a small repo of each language in `srt`, with the real
   registries. It skips a language whose tool is not installed, and all unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
+- `test_app_tests_live.py` and `test_app_gate_live.py` call no model. They build a small iPhone and Mac app in `srt` and run its tests
+  outside, the second through the gate: a pass, a failure, the switch off, and two runs at the same time. They need Xcode, an iOS
+  simulator and `MERIDIAN_RUN_SANDBOX_LIVE=1`; the second also needs `gitleaks` and `semgrep`. Use at most `-n 3`.
+- `test_app_session_live.py` proves that a real coder (Sonnet) builds and tests an iPhone app with only what its prompt says. It
+  needs the tools of the test above. It stops after 3600 seconds. Add `-s` to read each tool call of the coder.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,
   prompts, trace id) and sends its trace to both addresses with no text. The addresses are a local
   server. The test stops after 2100 seconds.
@@ -3519,7 +3583,7 @@ subscription, so they cost real usage. Each test stops after 300 seconds; only t
 describe test (`test_a_real_describe_suggests_entries_with_checked_evidence`), the traces test, the
 two design tests and the decisions test stop after 2100; the options test after 900, the
 low-level design test after 2100 times the rounds (4 at most), and the two tests of the proven
-findings and the test of the rule scenario after 3600. The default model is
+findings, the test of the rule scenario and the test of the app session after 3600. The default model is
 `claude-haiku-5-5`; set `MERIDIAN_LIVE_MODEL` to use another.
 
 ```
