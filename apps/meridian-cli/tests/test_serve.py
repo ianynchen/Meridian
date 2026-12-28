@@ -722,11 +722,30 @@ async def test_a_settings_save_gives_development_a_new_engine_and_the_new_settin
             _recorded(dev._job.engine) is made[3]
             and dev._job.settings.work_dir == tmp_path / "work"
         )
+        assert tmp_path / "meridian.toml" in dev._job.workspaces.deny_read(uuid4())
         await dev.wait_idle()
         await asyncio.sleep(0.05)  # the old engine closes when no run goes
         # [runner, development] at the start, then the same pair again; the old pair closes
         assert [e.closed for e in made] == [1, 1, 0, 0]
     assert [e.closed for e in made] == [1, 1, 1, 1]
+
+
+async def test_development_refuses_the_configuration_and_its_token_files(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    token = tmp_path / "github.token"
+    token.write_text("t\n", encoding="utf-8")
+    at_start = DEVELOPMENT.format(work=tmp_path / "work")
+    at_start += f'[[trackers]]\nhost = "github.com"\nkind = "github"\ntoken_file = "{token}"\n'
+    config = tmp_path / "meridian.toml"
+    config.write_text(_config_text(test_dsn, tmp_path) + at_start, encoding="utf-8")
+    async with AsyncExitStack() as stack:
+        deps = await prepare(
+            load_config(config), stack, schema_name=scratch_schema,
+            binnacle_schema=binnacle_schema, config_path=config,
+        )  # fmt: skip
+        assert deps.development is not None and deps.development._job is not None
+        assert {config, token} <= set(deps.development._job.workspaces.deny_read(uuid4()))
 
 
 async def test_prepare_builds_development_that_is_not_set_up_and_does_not_start_it(

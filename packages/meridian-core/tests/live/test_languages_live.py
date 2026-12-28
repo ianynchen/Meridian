@@ -5,6 +5,7 @@ It calls no model. It skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`; never in CI.""
 import asyncio
 import os
 import shutil
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -239,6 +240,36 @@ async def test_a_repo_with_a_dependency_builds_and_tests(
     await workspaces.remove(run_id)
     # a read-only cache would stay for ever
     assert not workspaces.folder(run_id).root.exists()
+
+
+async def test_a_command_cannot_read_a_secret_file_or_the_keychain(tmp_path: Path) -> None:
+    secret = tmp_path / "etc" / "github.token"
+    secret.parent.mkdir()
+    secret.write_text("only-a-test-value\n")
+    link = tmp_path / "link.token"
+    link.symlink_to(secret)
+    workspaces = Workspaces(tmp_path / "work", (link,))
+    run = make_run()
+    folder = workspaces.folder(run.id)
+    folder.repo.mkdir(parents=True)
+    own = tmp_path / "own"
+    own.mkdir()
+    settings = workspaces.srt_settings(
+        run, own, allowed_domains=(), permissions=Permissions(certificates=True)
+    )
+
+    async def output(command: str) -> str:
+        _, out = await shell(
+            command, srt=exe("srt"), settings=settings, folder=folder, hide=(),
+            deadline=asyncio.get_running_loop().time() + 60, lines=40,
+        )  # fmt: skip
+        return out
+
+    assert "ready" in await output("echo ready")
+    assert "only-a-test-value" not in await output(f"cat {link}; cat {secret}")
+    if sys.platform == "darwin":
+        out = await output("ls ~/Library/Keychains && echo open")
+        assert "open" not in out.split() and "not permitted" in out
 
 
 swift = pytest.mark.skipif(

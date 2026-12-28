@@ -305,7 +305,7 @@ async def prepare(
     promoted = PromotedDecisions(binnacle, catalog)
     development, use_development = _development(
         config, store, service, tickets, declaration, make_engine, stack, decisions,
-        links, deferrals, promoted, trace_client,
+        links, deferrals, promoted, trace_client, config_path,
     )  # fmt: skip
     improvements, use_improvements = _improvements(
         config, store, versions, declaration, make_engine, stack,
@@ -379,10 +379,16 @@ def _development(
     deferrals: Deferrals,
     promoted: PromotedDecisions,
     trace_client: TraceClient | None,
+    config_path: Path | None,
 ) -> tuple[DevelopmentService, Callable[[MeridianConfig], None]]:
     """The development service with its own engine, and the settings save for it. A save makes
     a new engine; the old one closes when no run goes (a run keeps the engine it started with).
     Only `serve` starts the service."""
+
+    def secret_files(used: MeridianConfig) -> list[Path]:
+        own = [config_path.expanduser().absolute()] if config_path else []  # it holds the DSN
+        return [*own, *used.secret_files]
+
     current = _engine(config, make_engine, store, declaration)
     open_engines = [current]
     retiring: set[asyncio.Task[None]] = set()
@@ -394,6 +400,7 @@ def _development(
         store, service, tickets, declaration, current, config.development,
         config.limits, hosts=code_hosts(config.trackers, client), portal_origin=config.portal_origin,
         decisions=decisions, links=links, deferrals=deferrals, promoted=promoted,
+        secret_files=secret_files(config),
     )  # fmt: skip
 
     async def close(engine: ClosableEngine) -> None:
@@ -409,7 +416,7 @@ def _development(
         nonlocal current
         old, current = current, _engine(new, make_engine, store, declaration)
         open_engines.append(current)
-        development.use_engine(current, new.development, new.limits)
+        development.use_engine(current, new.development, new.limits, secret_files=secret_files(new))
         task = asyncio.create_task(retire(old))
         retiring.add(task)
         task.add_done_callback(retiring.discard)

@@ -116,6 +116,7 @@ async def dev_deps(
         DevelopmentSettings(tmp_path / "work", coder, 1),  # type: ignore[arg-type]
         {"code": Limits(time_cap_seconds=60.0, tool_calls=400, max_attempts=3)},
         hosts={"github.com": PullHost()},  # type: ignore[dict-item]
+        secret_files=(),
     )  # fmt: skip
     yield replace(deps, development=dev)
     await dev.aclose()

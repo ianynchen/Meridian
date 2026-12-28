@@ -21,6 +21,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping, S
 from contextvars import Context
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -337,12 +338,13 @@ class DevelopmentService:
         links: DecisionLinks | None = None,
         deferrals: Deferrals | None = None,
         promoted: PromotedDecisions | None = None,
+        secret_files: Sequence[Path],
     ) -> None:
         """`poll_seconds`: the time between two polls, and the age at which a ticket status
         that the page reads is read again. `hosts`: the pull requests of each repo host;
         `portal_origin`: the portal of the PR body's link; `decisions`, `links` and `deferrals`:
         what a run needs of the promoted decisions (all None: no part in a brief, no check);
-        `promoted`: their texts on the work order page."""
+        `promoted`: their texts on the work order page; `secret_files`: see `Workspaces`."""
         self._store = store
         self._hosts = hosts or {}
         self._origin = portal_origin.rstrip("/")
@@ -351,9 +353,10 @@ class DevelopmentService:
         self._declaration = declaration
         self._every = poll_seconds
         self._job: Job | None = None
+        self._secret_files: tuple[Path, ...] = ()
         self._decisions, self._links, self._deferrals = decisions, links, deferrals
         self._section = DecisionSection(links, promoted)
-        self._set(engine, settings, limits)
+        self._set(engine, settings, limits, secret_files)
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
         self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
         self._tasks: set[asyncio.Task[None]] = set()
@@ -372,12 +375,16 @@ class DevelopmentService:
         engine: AgentEngine,
         settings: DevelopmentSettings | None,
         limits: Mapping[str, Limits],
+        secret_files: Sequence[Path],
     ) -> None:
+        # added, never replaced: the trackers keep the tokens of the start after a settings save
+        self._secret_files = tuple(dict.fromkeys([*self._secret_files, *secret_files]))
         if settings is None:
             self._job = None
             return
         same = self._job is not None and self._job.settings.work_dir == settings.work_dir
         workspaces = self._job.workspaces if same and self._job else Workspaces(settings.work_dir)
+        workspaces.secret_files = self._secret_files
         self._job = Job(
             engine, settings, workspaces, limits, self._decisions, self._links, self._deferrals
         )
@@ -387,9 +394,11 @@ class DevelopmentService:
         engine: AgentEngine,
         settings: DevelopmentSettings | None,
         limits: Mapping[str, Limits],
+        *,
+        secret_files: Sequence[Path],
     ) -> None:
         """A settings save: the next run takes them; a run that goes keeps its own."""
-        self._set(engine, settings, limits)
+        self._set(engine, settings, limits, secret_files)
         self._fill_soon()
 
     # -- the page

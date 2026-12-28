@@ -741,7 +741,9 @@ async def test_deny_read_and_remove(ws: Workspaces, origin: Path) -> None:
     a, b = make_run(repo), make_run(repo)
     await ws.prepare(a, repo)
     await ws.prepare(b, repo)
-    assert set(ws.deny_read(a.id)) == {ws._work_dir / "repos", ws.folder(b.id).root}
+    home = {Path.home() / n for n in HOME_DENY}
+    assert set(ws.deny_read(a.id)) - home == {ws._work_dir / "repos", ws.folder(b.id).root}
+    assert Path.home() / "Library/Keychains" in home
     await ws.remove(a.id)
     assert not ws.folder(a.id).root.exists()
     await ws.remove(a.id)  # twice is fine
@@ -1724,7 +1726,7 @@ async def test_the_srt_settings_hold_only_the_permissions_of_the_repo(
     run, _, clone = await scratch_run(ws, origin)
     path = ws.srt_settings(run, tmp_path, allowed_domains=["pypi.org"], permissions=permissions)
     network: dict[str, object] = {"allowedDomains": ["pypi.org"], "deniedDomains": []}
-    deny = [ws._work_dir / "repos", *(Path.home() / n for n in HOME_DENY)]
+    deny = ws.deny_read(run.id)
     assert json.loads(path.read_text()) == {
         "filesystem": {
             "denyRead": [str(p) for p in deny],

@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- A run no longer reads the passwords in the macOS keychain, or Meridian's own secret files, wherever they are: the
+  configuration file, each `token_file` and each `api_key_file` (MERIDIAN-283). Before, only known places in the home folder were
+  refused, so a command could read `/etc/meridian/meridian.toml` or a password with the program `security`. Core 0.34.0, CLI 0.15.1.
 - `git replace` in the clone of a run no longer changes what Meridian and the secret scan see in a commit (MERIDIAN-274).
 - The gate sees a silenced or deleted test, and a change to the rules of the checks, in Go, Rust, Java
   and Kotlin repos too (MERIDIAN-273). Before, a new `t.Skip()`, `#[ignore]` or `@Disabled` gave no
