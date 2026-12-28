@@ -73,7 +73,9 @@ async def test_the_socket_name_is_not_writable_in_a_swift_session(
         for probe in probes:
             probe.unlink(missing_ok=True)
     assert turn.ok, turn.reason
-    answers = dict(p.split("=", 1) for p in (folder.root / "out.txt").read_text().split())
+    out = folder.root / "out.txt"
+    assert out.is_file(), turn  # the model did not run the command: its answer says why
+    answers = dict(p.split("=", 1) for p in out.read_text().split())
     assert answers["swift"] == "yes", answers  # Swift can write its own temp names
     assert (answers["uuid"], answers["longer"]) == ("yes", "no"), answers  # `?` is one character
     assert answers["socket"] == "no", answers  # but not a socket name in the account temp

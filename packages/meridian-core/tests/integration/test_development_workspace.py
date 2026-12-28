@@ -207,15 +207,11 @@ def test_the_java_tools_get_the_sandbox_proxy(ws: Workspaces, shell: str) -> Non
     assert "<protocol>http</protocol>" in maven
     # on macOS Java ignores TMPDIR: its own temporary folder is refused in the sandbox
     env["JAVA_TOOL_OPTIONS"] = "-javaagent:srt.jar"  # as srt sets it
-    env["HOME"] = "/the/owner"
     script = '. "$CLAUDE_ENV_FILE" && printf %s "$JAVA_TOOL_OPTIONS"'
     done = subprocess.run(
         [shell, "-c", script], env=env, capture_output=True, text=True, check=True
     )
-    # on macOS Java takes its home from CFFIXED_USER_HOME: it keeps the owner's, where the Maven
-    # wrapper and the Java toolchains are
-    home = ' "-Duser.home=/the/owner"' if sys.platform == "darwin" else ""
-    assert done.stdout == f'-javaagent:srt.jar "-Djava.io.tmpdir={cache / "tmp"}"{home}'
+    assert done.stdout == f'-javaagent:srt.jar "-Djava.io.tmpdir={cache / "tmp"}"'
     assert (cache / "tmp").is_dir()
 
 
@@ -229,38 +225,83 @@ def test_without_a_proxy_the_env_file_does_nothing(ws: Workspaces) -> None:
     assert not (folder.root / "cache").exists()
 
 
-XCODE_ENV = (
-    "CFFIXED_USER_HOME", "SWIFTPM_MODULECACHE_OVERRIDE", "XCODE_XCCONFIG_FILE",
-    "MERIDIAN_APP_BUILD",
-)  # fmt: skip
+BIN = Path(workspace.__file__).with_name("bin")
 
 
 @pytest.mark.parametrize("shell", ["sh", "bash", "zsh"])
-def test_each_command_gets_the_settings_of_xcode_on_macos(ws: Workspaces, shell: str) -> None:
+def test_on_macos_a_command_gets_only_the_programs_of_meridian_and_the_build_folder(
+    ws: Workspaces, shell: str
+) -> None:
+    # nothing else changes: another home folder would reach Java, Swift and each other program
     if not shutil.which(shell):
         pytest.skip(f"no {shell}")
     folder = ws.folder(uuid4())
-    cache = folder.root / "cache"
-    env = {**folder.env, "PATH": os.environ["PATH"]}
-    script = '. "$CLAUDE_ENV_FILE" && env'
+    env = {**folder.env, "PATH": os.environ["PATH"], "HOME": "/the/owner"}
+
+    def after(script: str) -> dict[str, str]:
+        done = subprocess.run(
+            [shell, "-euc", f"{script}env"], env=env, capture_output=True, text=True, check=True
+        )
+        assert done.stderr == ""
+        return dict(line.split("=", 1) for line in done.stdout.splitlines())
+
+    read = '. "$CLAUDE_ENV_FILE" && '
+    new = {}
+    if sys.platform == "darwin":
+        new = {
+            "PATH": f"{BIN}:{env['PATH']}",
+            "MERIDIAN_APP_BUILD": str(folder.root / "cache" / "app-build"),
+        }
+    assert after(read) == after("") | new
+    assert after(read * 2) == after("") | new  # two times: once in PATH
+
+
+FIXED = [
+    "-IDEPackageSupportDisableManifestSandbox=YES",
+    "-IDEPackageSupportDisablePluginExecutionSandbox=YES",
+    "-skipMacroValidation", "-skipPackagePluginValidation",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("args", "build_folder"),
+    [(["-version"], False), (["-list"], False), (["-target", "Demo", "build"], False),
+     (["build-for-testing", "-scheme", "My App", "-destination", "generic/platform=macOS"], True),
+     (["-scheme", "Demo", "-derivedDataPath", "own dir"], False)],
+)  # fmt: skip
+def test_the_xcodebuild_of_a_run_adds_what_the_sandbox_needs(
+    tmp_path: Path, args: list[str], build_folder: bool
+) -> None:
+    # the real one refuses -derivedDataPath without a scheme, and when it is there twice (live check)
+    real = tmp_path / "real"
+    real.write_text('#!/bin/sh\nenv\nfor a in "$@"; do echo "arg=$a"; done\nexit 65\n')
+    real.chmod(0o755)
+    text = (BIN / "xcodebuild").read_text()
+    assert os.access(BIN / "xcodebuild", os.X_OK) and text.count("/usr/bin/xcodebuild") == 1
+    bin_ = tmp_path / "pkg" / "bin"
+    bin_.mkdir(parents=True)
+    (bin_ / "xcodebuild").write_text(text.replace("/usr/bin/xcodebuild", str(real)))
+    (bin_ / "xcodebuild").chmod(0o755)
+    build = tmp_path / "my cache" / "app-build"
     done = subprocess.run(
-        [shell, "-euc", script], env=env, capture_output=True, text=True, check=True
-    )
-    assert done.stderr == ""
-    got = dict(line.split("=", 1) for line in done.stdout.splitlines())
-    if sys.platform != "darwin":
-        assert not set(XCODE_ENV) & set(got)
-        return
-    config = Path(workspace.__file__).with_name("sandbox.xcconfig")
-    assert [got[name] for name in XCODE_ENV] == [
-        str(cache / "home"), str(cache / "swift-modules"), str(config), str(cache / "app-build")
-    ]  # fmt: skip
-    assert config.is_file()
+        ["sh", "-c", 'xcodebuild "$@"', "sh", *args], check=False, capture_output=True, text=True,
+        env={"PATH": f"{bin_}:{os.environ['PATH']}", "MERIDIAN_APP_BUILD": str(build)},
+    )  # fmt: skip
+    assert (done.returncode, done.stderr) == (65, "")
+    lines = done.stdout.splitlines()
+    own = ["-derivedDataPath", str(build)] if build_folder else []
+    assert [x[4:] for x in lines if x.startswith("arg=")] == [*args, *own, *FIXED]
+    got = dict(x.split("=", 1) for x in lines)
+    assert got["CFFIXED_USER_HOME"] == str(build.parent / "home")
+    assert got["SWIFTPM_MODULECACHE_OVERRIDE"] == str(build.parent / "swift-modules")
+    config = Path(got["XCODE_XCCONFIG_FILE"])
+    assert config.resolve() == (tmp_path / "pkg" / "sandbox.xcconfig").resolve()
+    assert (BIN.parent / "sandbox.xcconfig").is_file()
 
 
 def test_the_agent_program_itself_keeps_the_home_of_the_owner(ws: Workspaces) -> None:
     # its sign-in is there: with another home no session opens
-    assert not set(XCODE_ENV) & set(ws.folder(uuid4()).env)
+    assert "CFFIXED_USER_HOME" not in ws.folder(uuid4()).env
 
 
 async def test_no_identity_fails(ws: Workspaces, origin: Path, owner_config: Path) -> None:

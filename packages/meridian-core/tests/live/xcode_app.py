@@ -59,13 +59,9 @@ _INFO = '"info":{"author":"xcode","version":1}'
 _IMAGES = "Demo/Assets.xcassets"
 _PNG = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"
 
-#: The options that the environment of a run cannot give. macOS refuses a sandbox in a sandbox: the
-#: manifest of a package and its build plugins run without a second one. Nobody can click "Trust" for
-#: a macro.
+#: As the CI of a repo writes it: `bin/xcodebuild` adds what the sandbox needs.
 BUILD = (
     "xcodebuild build-for-testing -project Demo.xcodeproj -scheme Demo"
-    ' -derivedDataPath "$MERIDIAN_APP_BUILD" -IDEPackageSupportDisableManifestSandbox=YES'
-    " -IDEPackageSupportDisablePluginExecutionSandbox=YES -skipMacroValidation"
     " -destination 'generic/platform={}'"
 )
 IOS, MAC = BUILD.format("iOS Simulator"), BUILD.format("macOS")

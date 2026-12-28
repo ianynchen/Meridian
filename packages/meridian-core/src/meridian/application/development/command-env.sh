@@ -1,16 +1,13 @@
 # Each command reads this file first (CLAUDE_ENV_FILE), in sh, bash or zsh. The agent program itself
-# does not: its sign-in needs the real home folder.
+# does not.
 
-# macOS: Xcode keeps its caches and settings in the home folder, which the sandbox refuses, and it
-# ignores HOME.
+# macOS: the programs of Meridian come first (`bin/xcodebuild`), and the folder for a build of an app.
 if [ -d /System/Library ] && [ -n "${GRADLE_USER_HOME:-}" ] && [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-  _r="${GRADLE_USER_HOME%/*}"
-  export CFFIXED_USER_HOME="$_r/home"
-  # Xcode ignores CLANG_MODULE_CACHE_PATH for the manifest of a package
-  export SWIFTPM_MODULECACHE_OVERRIDE="$_r/swift-modules"
-  export XCODE_XCCONFIG_FILE="${CLAUDE_ENV_FILE%/*}/sandbox.xcconfig"
-  export MERIDIAN_APP_BUILD="$_r/app-build"  # for -derivedDataPath
-  unset _r
+  case $PATH: in
+    "${CLAUDE_ENV_FILE%/*}/bin:"*) ;;
+    *) export PATH="${CLAUDE_ENV_FILE%/*}/bin:$PATH" ;;
+  esac
+  export MERIDIAN_APP_BUILD="${GRADLE_USER_HOME%/*}/app-build"
 fi
 
 # Java tools do not read HTTPS_PROXY, and the sandbox gives its proxy a new port and password in each
@@ -50,7 +47,5 @@ if [ -n "${HTTPS_PROXY:-}" ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
   _t="${GRADLE_USER_HOME%/*}/tmp"
   mkdir -p "$_t"
   export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }\"-Djava.io.tmpdir=$_t\""
-  # Java also reads CFFIXED_USER_HOME, but its tools need the real home (the Maven wrapper)
-  [ -z "${CFFIXED_USER_HOME:-}" ] || JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS \"-Duser.home=$HOME\""
   unset _p _hp _h _o _u _w _c _s _m _t
 fi
