@@ -462,3 +462,7 @@ async def test_only_a_csharp_repo_gives_a_reviewer_the_certificate_service(
     settings = json.loads((tmp_path / "srt.log.settings").read_text())
     assert settings.get("enableWeakerNetworkIsolation", False) is csharp
     assert settings["network"].get("allowLocalBinding", False) is csharp
+    # outside every folder that a run can write
+    assert Path((tmp_path / "srt.log").read_text().splitlines()[2]).parent.parent == (
+        ws._work_dir / "own"
+    )

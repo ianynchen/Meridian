@@ -3,7 +3,6 @@ clone and in the sandbox, and the code check of a finding's proof against the ou
 reviewer saw."""
 
 import asyncio
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,7 +115,7 @@ class Runs:
         code: int | None
         try:
             # the settings are outside every folder that srt lets the command write
-            with tempfile.TemporaryDirectory() as tmp:
+            with self._ws.own() as tmp:
                 async with self._ws.scratch(self._run, self._head, new, wait=self._end):
                     settings = self._ws.srt_settings(
                         self._run,

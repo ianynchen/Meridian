@@ -171,7 +171,7 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     assert argv[3:] == ["sh", "-c", f'. "{folder.env["CLAUDE_ENV_FILE"]}"; true']
     settings = json.loads((tmp_path / "srt.log.settings").read_text())
     # outside every allowWrite folder, so no check can replace it; removed after the gate
-    assert not Path(argv[2]).is_relative_to(ws._work_dir) and not Path(argv[2]).exists()
+    assert Path(argv[2]).parent.parent == ws._work_dir / "own" and not Path(argv[2]).exists()
     assert settings["filesystem"]["allowWrite"] == [str(folder.root)]
     assert str(Path.home() / ".ssh") in settings["filesystem"]["denyRead"]
     assert str(ws._work_dir / "repos") in settings["filesystem"]["denyRead"]
@@ -188,6 +188,40 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
         k in folder.env or any(fnmatchcase(k, p) for p in ENV_ALLOW) for k in env.keys() - shell
     )
     assert {k: env[k] for k in folder.env} == folder.env
+
+
+async def test_no_file_of_the_gate_is_in_the_temp_folder_of_the_account(
+    ws: Workspaces, changed: DevRunRow, bin_dir: Path, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    # a Swift run can write there: it could change the sandbox settings of another step, empty the
+    # report of the secrets or change the list of the dependency audit
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path / "temp"))
+    (tmp_path / "temp").mkdir()
+    commit(ws.folder(changed.id).repo, {"uv.lock": "x\n"})
+    log = tmp_path / "own.log"
+    tool(bin_dir, "srt", f'echo "$2" >> "{log}"\nshift 2\nexec "$@"\n')
+    tool(
+        bin_dir, "gitleaks",
+        'while [ $# -gt 0 ]; do case "$1" in\n'
+        f'--config) echo "$2" >> "{log}";;\n'
+        f'--report-path) echo "$2" >> "{log}"; printf "[]" > "$2";;\nesac; shift; done\n',
+    )  # fmt: skip
+    tool(bin_dir, "uv", "echo a==1\n")
+    tool(bin_dir, "pip-audit", f'echo "$PWD/$6" >> "{log}"\nprintf \'{{"dependencies": []}}\'\n')
+
+    async def plants(bench: Bench) -> Tried:
+        await bench.shell("true", bench.deadline)
+        return Tried(())
+
+    await gate(ws, changed, "true", adapters=(FakeTool(plants),))
+    places = [Path(x) for x in log.read_text().splitlines()]
+    assert [p.name for p in places] == [
+        "srt-settings.json", "srt-settings.json", "gitleaks.toml", "gitleaks.json",
+        "requirements.txt",
+    ]  # fmt: skip
+    own = (ws._work_dir / "own").resolve()
+    assert all(p.resolve().parent.parent == own and not p.exists() for p in places)
 
 
 async def test_a_failing_check_is_an_important_finding_with_a_clean_tail(

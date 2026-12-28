@@ -6,7 +6,6 @@ semgrep result that is also at the base is `pre_existing`."""
 
 import json
 import os
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -102,7 +101,7 @@ class _Gate:
     async def gitleaks(self, base: str, head: str) -> list[NewFinding]:
         # gitleaks reads a `.gitleaksignore` in its cwd and in the folder that it scans, even with
         # --config (live check): both are a folder of Meridian's own; GIT_DIR names the history
-        with tempfile.TemporaryDirectory() as tmp:
+        with self.ws.own() as tmp:
             report, config = Path(tmp) / "gitleaks.json", Path(tmp) / "gitleaks.toml"
             # Meridian's own config: a `.gitleaks.toml` that the agent commits is never read
             config.write_text("[extend]\nuseDefault = true\n")
@@ -152,7 +151,7 @@ class _Gate:
         )  # fmt: skip
         if code:
             raise _failed("uv export", code, err, self.hide)
-        with tempfile.TemporaryDirectory() as tmp:
+        with self.ws.own() as tmp:
             (Path(tmp) / "requirements.txt").write_text(out)
             code, out, err = await self.call(
                 [self.tools["pip-audit"], "--no-deps", "--disable-pip", "--format", "json",
@@ -251,7 +250,7 @@ async def run_gate(
 
     findings: list[NewFinding] = []
     permissions = await workspaces.permissions(run) if sandbox else Permissions()
-    with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
+    with workspaces.own() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
             run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions
         )
@@ -268,7 +267,7 @@ async def run_gate(
             command: str, until: float, local_ports: bool, sockets: Path | None
         ) -> tuple[int, str]:
             # a settings file of its own: only a command that asks for ports or sockets gets them
-            with tempfile.TemporaryDirectory() as own:
+            with workspaces.own() as own:
                 profile = workspaces.srt_settings(
                     run, Path(own), allowed_domains=settings.allowed_domains,
                     permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),

@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -139,6 +140,13 @@ class Workspaces:
                 **({"SSL_CERT_FILE": certs} if certs else {}),
             },
         )
+
+    def own(self) -> tempfile.TemporaryDirectory[str]:
+        """A new folder for files of Meridian that no run can write, removed at the end. Not in the
+        temp folder of the account: a run of a Swift repo can write there."""
+        parent = self._work_dir / "own"
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return tempfile.TemporaryDirectory(dir=parent)
 
     async def _git(
         self,

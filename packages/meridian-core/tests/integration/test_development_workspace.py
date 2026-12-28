@@ -1604,6 +1604,22 @@ async def test_a_merge_in_progress_ends_in_scratch(ws: Workspaces, origin: Path)
     assert sh(clone, "status", "--porcelain") == ""
 
 
+async def test_meridians_own_folder_is_private_new_and_outside_every_run(
+    ws: Workspaces, origin: Path
+) -> None:
+    run, _, _ = await scratch_run(ws, origin)
+    denied = ws.deny_read(run.id)
+    with ws.own() as one, ws.own() as two:
+        assert one != two
+        for path in (Path(one), Path(two)):
+            assert path.parent == ws._work_dir / "own"
+            assert path.stat().st_mode & 0o777 == path.parent.stat().st_mode & 0o777 == 0o700
+        # the readers of the work folder do not take it for a run
+        assert ws.deny_read(run.id) == denied
+        assert await ws.restore_left() == 0
+    assert list((ws._work_dir / "own").iterdir()) == []
+
+
 async def test_srt_settings_deny_writing_git_only_when_asked(
     ws: Workspaces, origin: Path, tmp_path: Path
 ) -> None:
