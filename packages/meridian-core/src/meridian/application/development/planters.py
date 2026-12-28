@@ -8,6 +8,7 @@ from meridian.application.development.kotlinsource import KotlinSource
 from meridian.application.development.pit import Pit
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.strykerjs import StrykerJs
+from meridian.application.development.strykernet import StrykerNet
 
 ADAPTERS: tuple[Adapter, ...] = (
     CosmicRay(),
@@ -16,4 +17,5 @@ ADAPTERS: tuple[Adapter, ...] = (
     CargoMutants(),
     Pit(JavaSource()),
     Pit(KotlinSource()),
+    StrykerNet(),
 )

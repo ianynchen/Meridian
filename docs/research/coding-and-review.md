@@ -863,9 +863,10 @@ is one adapter and one ticket, in this order.
 | Rust | cargo-mutants 27.1.0 | `--in-diff FILE` | JSON, `mutants.out/outcomes.json`, after each bug | one run for each workspace, in its place; it does not know `#[cfg(...)]`, so the compiler is asked; it needs Rust 1.88 | MERIDIAN-267 |
 | Java | PIT 1.31.1 | no: by class; filter the report by line | XML with lines | started from its own command line, with the class path from Maven or from an init script of Gradle; it opens a Unix socket; it needs Java 17 | MERIDIAN-268 |
 | Kotlin | PIT 1.31.1 | as Java | as Java | bugs in code that the compiler makes: the full filter is in the paid Arcmutate, so `kotlinsource.py` has its own; an `inline fun` has no result | MERIDIAN-269 |
+| C# | Stryker.NET 5.2.0 | `mutate`: `file{from..to}`, in characters | JSON, the schema of StrykerJS, only at the end | one run for each changed project; MSBuild says if the tests need the runner `mtp`; "coverage capture failed" makes the full report false; `perTest` ties code that runs once to one test, so the survivors get a second run with `off`; two bugs in one test run (the default) give a false "Killed", so `disable-mix-mutants`; `mtp` keeps one process for all bugs, so `perTestInIsolation` and no static bugs; it leaves files in `bin/`; it needs the .NET SDK 10 | MERIDIAN-275 |
 | Scala | Stryker4s | no: by file; filter the report by line | JSON | an sbt plugin; `sbt` itself crashes in the sandbox now; not needed yet (owner) | MERIDIAN-270 |
 
-Tools of languages that no repo uses now. From general knowledge, not checked, no ticket: C# Stryker.NET, C and C++
+Tools of languages that no repo uses now. From general knowledge, not checked, no ticket: C and C++
 Mull, PHP Infection, Ruby mutant, Swift Muter.
 
 ## 6. Sources

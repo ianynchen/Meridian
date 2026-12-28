@@ -12,10 +12,11 @@ from typing import Any
 
 import pytest
 
+from meridian.application.development import mutationreport
 from meridian.application.development.plantedbugs import NotDone, Target, _Bench
 from meridian.application.development.plantedfindings import Bug
 from meridian.application.development.planters import ADAPTERS
-from meridian.application.development.strykerjs import StrykerJs, read_report
+from meridian.application.development.strykerjs import _LOG, StrykerJs
 
 SOURCE = (
     "export const allowed = (amount: number, paid: number) => amount <= paid;\n"
@@ -48,6 +49,12 @@ MUTANTS = [
 def report(name: str = "src/a.ts", mutants: Sequence[object] = MUTANTS) -> str:
     file = {"language": "typescript", "source": SOURCE, "mutants": mutants}
     return json.dumps({"schemaVersion": "1.0", "files": {name: file}})
+
+
+def read_report(text: str, package: Path) -> list[Bug]:
+    """As the adapter reads it."""
+    mutants = mutationreport.read_report(text, "StrykerJS", lambda name: str(package / name))
+    return [m.bug for m in mutants if not _LOG.search(m.text)]
 
 
 @dataclass

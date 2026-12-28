@@ -15,6 +15,7 @@ from meridian.application.development.languages import (
     check_sections,
     is_config,
     is_test,
+    sets_check,
     silence,
     tests_in,
 )
@@ -116,6 +117,8 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
             add(path, f"a test in {path} no longer runs: its mark is removed", n, text.strip())
         for sign, n, text in ls:
             if is_config(path):
+                if not sets_check(path, text):
+                    continue
                 side: _Side = "head" if sign == "+" else "base"
                 rules = check_sections(path)
                 sec = _section(text_at.get((side, path), ""), n) if rules else ""
@@ -128,7 +131,7 @@ def weakened_checks(diff: str, text_at: Mapping[tuple[_Side, str], str]) -> list
                     n,
                     text.strip(),
                 )
-            elif sign == "+" and (silenced := silence(text)):
+            elif sign == "+" and (silenced := silence(path, text)):
                 add(path, f'a new "{silenced}" silences a check at {path}:{n}', n, text.strip())
             elif sign == "-" and (name := gone.get(n)) and name not in added_tests:
                 add(path, f"the test {name} is deleted from {path}", n, text.strip())

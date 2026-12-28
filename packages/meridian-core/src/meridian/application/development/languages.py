@@ -21,9 +21,11 @@ class Language:
     mark: str = ""  # an attribute or an annotation that makes the next function a test
     tests_in_code: bool = False  # a mark also counts in a file that is no test file
     silences: str = ""  # also in the build files of the language, so in each file
+    silences_in: str = ""  # only in these files, when not in each file
     config: tuple[str, ...] = ()  # names of files with the rules of the checks
     config_dir: str = ""
     sections: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # only these have rules
+    config_lines: Mapping[str, str] = field(default_factory=dict)  # only these lines have rules
 
 
 _PYTHON = Language(
@@ -44,7 +46,9 @@ _JAVASCRIPT = Language(
     test_dirs=frozenset({"__tests__", "__snapshots__"}),
     tests=(_IT,),
     silences=r"eslint-disable|@ts-(ignore|nocheck)|\b(it|test|describe)\.skip\b"
-    r"|\bx(?:test|it|describe)\(",
+    r"|\bx(?:test|it|describe)\("
+    # StrykerJS and Stryker.NET
+    r"|(?i:/[/*]\s*Stryker\s*(?:disable|restore)\b)",
     config=("biome.json", "tsconfig.json", ".eslintrc*", "eslint.config.*"),
 )
 _GO = Language(
@@ -121,17 +125,40 @@ _KOTLIN = Language(
     config=("detekt*.y*ml", "detekt*.xml"),
     config_dir=r"(^|/)config/detekt/",
 )
+#: The start of an attribute, also after another one in the same brackets: `[Test, Ignore("x")]`.
+#: `x is [Token.Ignore, ..]` and `[Token.Ignore, ..] => 1` are lists.
+_CS_ATTRIBUTE = r"(?:^|(?<=[\]{};]))\s*\[(?!.*\]\s*=>)(?:\w+:\s*)?(?:[^\]]*,\s*)?(?:[\w.]+\.)?"
+_CSHARP = Language(
+    code=r"\.cs$",
+    test_file=r"Tests?\.cs$|(^|/)(?:[^/]*Tests|[^/]+\.\w*Test)/",
+    mark=rf"^\s*{_CS_ATTRIBUTE}(?:\w*Fact|\w*Theory|Test|TestCase\w*|\w*TestMethod)\s*[\](,]",
+    silences=rf"{_CS_ATTRIBUTE}(?:Ignore|Explicit|SuppressMessage|ExcludeFromCodeCoverage)\s*[\](,]"
+    r"|\bSkip\s*=\s*\"|\[\w*(?:Fact|Theory)\(.*\bSkip\s*="
+    r"|\bAssert\.(?:Ignore|Inconclusive|Skip(?:When|Unless)?)\("
+    r"|#\s*pragma\s+warning\s+disable\b",
+    # not what a tool makes: `dotnet ef migrations add` writes a pragma in each `*.Designer.cs`
+    silences_in=r"(?<!\.g)(?<!\.[Dd]esigner)(?<!ModelSnapshot)\.cs$",
+    config=("stryker-config.*", ".editorconfig"),
+    config_lines={
+        ".editorconfig": r"^\s*(?:dotnet_(?:diagnostic\.|analyzer_diagnostic\.|code_quality)|generated_code\b)"
+        r"|^\s*[^#;\s].*:\s*(?:none|silent|suggestion|warning|error)\s*$"
+    },
+)
 _RUBY = Language(code=r"\.rb$", test_file=r"_spec\.rb$")
 
-LANGUAGES = (_PYTHON, _JAVASCRIPT, _GO, _RUST, _JAVA, _KOTLIN, _RUBY)
+LANGUAGES = (_PYTHON, _JAVASCRIPT, _GO, _RUST, _JAVA, _KOTLIN, _CSHARP, _RUBY)
 
 _TEST_DIRS = frozenset({"tests", "test", "spec"}).union(*(x.test_dirs for x in LANGUAGES))
 #: For the scanners of the gate, which read each language.
 _SCANNERS = r"nosemgrep|gitleaks:allow|#\s*nosec\b"
-_SILENCES = re.compile("|".join([_SCANNERS, *(x.silences for x in LANGUAGES if x.silences)]))
+_SILENCES = re.compile(
+    "|".join([_SCANNERS, *(x.silences for x in LANGUAGES if x.silences and not x.silences_in)])
+)
+#: The marks before a function in its line are `@A("x")`, `#[a]` and `[A("x")]`.
 _FUNCTION = re.compile(
-    r"^\s*(?:(?:@[\w.]+(?:\((?:\"[^\"]*\"|[^()\"])*\))?|#\[[^\]]*\])\s*)*(?:pub\([^)]*\)\s+)?"
-    r"(?:[\w<>\[\]?,.]+\s+)+(`[^`]+`|\w+)\s*(?:<[^>]*>)?\s*\("
+    r"^\s*(?:(?:@[\w.]+(?:\((?:\"[^\"]*\"|[^()\"])*\))?|#\[[^\]]*\]"
+    r"|\[(?:\"(?:\\.|[^\"\\])*\"|\[[^\]]*\]|[^\[\]\"])*\])\s*)*(?:pub\([^)]*\)\s+)?"
+    r"(?:(?!\[)[\w<>\[\]?,.]+\s+)+(`[^`]+`|\w+)\s*(?:<[^>]*>)?\s*\("
 )
 
 
@@ -155,9 +182,17 @@ def check_sections(path: str) -> tuple[str, ...]:
     return next((x.sections[name] for x in LANGUAGES if name in x.sections), ())
 
 
-def silence(text: str) -> str | None:
+def sets_check(path: str, text: str) -> bool:
+    """If a line of a config file can set a rule of a check."""
+    name = path.rsplit("/", 1)[-1]
+    return all(re.search(x.config_lines.get(name, ""), text) for x in LANGUAGES)
+
+
+def silence(path: str, text: str) -> str | None:
     """The part of a line that silences a test or a check."""
-    return m[0].strip() if (m := _SILENCES.search(text)) else None
+    own = (x.silences for x in LANGUAGES if x.silences_in and re.search(x.silences_in, path))
+    m = _SILENCES.search(text) or next(filter(None, (re.search(p, text) for p in own)), None)
+    return m[0].strip() if m else None
 
 
 def tests_in(

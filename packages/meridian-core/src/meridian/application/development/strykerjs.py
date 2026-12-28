@@ -1,6 +1,6 @@
 """Planted bugs for JavaScript and TypeScript with StrykerJS (MERIDIAN-240), an `Adapter` of
-`plantedbugs.py`: starts the tool and reads its report. `jspackages.py` has the package of a file
-and its test runner."""
+`plantedbugs.py`: starts the tool. `mutationreport.py` reads its report, `jspackages.py` has the
+package of a file and its test runner."""
 
 import asyncio
 import json
@@ -10,10 +10,11 @@ import re
 import shlex
 from collections.abc import Iterable, Mapping, Sequence
 from functools import partial
-from pathlib import PurePath, PurePosixPath
+from pathlib import PurePosixPath
 
 from meridian.application.development.jspackages import package_of, runner_of
 from meridian.application.development.languages import is_config
+from meridian.application.development.mutationreport import read_report
 from meridian.application.development.plantedbugs import (
     Bench,
     NotDone,
@@ -21,7 +22,7 @@ from meridian.application.development.plantedbugs import (
     Tried,
     run_each,
 )
-from meridian.application.development.plantedfindings import Bug, Result, blocks
+from meridian.application.development.plantedfindings import blocks
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +33,6 @@ _SET_UP = re.compile(r"\.(?:config|setup|stories)\.[^./]+$")
 _LOG = re.compile(r"\b(?:console|logger|log)\.\w+\(")
 #: In brackets, a character is no pattern. `{` and `}` are plain characters without a comma.
 _PATTERN = re.compile(r"[\[\]()*?]")
-_RESULTS: dict[str, Result] = {
-    "Killed": "caught",
-    "Timeout": "caught",
-    "Survived": "not_caught",
-    "NoCoverage": "no_test",
-}
-_TEXT = 120
 #: StrykerJS ends with it after each problem of the first run but a red test.
 _UNCLEAR = "Something went wrong in the initial test run"
 
@@ -75,7 +69,9 @@ async def _run(
     if code or not (bench.out / report).exists():
         logger.warning("planted bugs (javascript): StrykerJS gave no report, exit %d", code)
         raise _why(output)
-    return Tried(tuple(read_report(bench.read(report), package)))
+    # the paths of the report start at the package
+    mutants = read_report(bench.read(report), "StrykerJS", lambda name: str(package / name))
+    return Tried(tuple(m.bug for m in mutants if not _LOG.search(m.text)))
 
 
 async def _start(
@@ -122,32 +118,3 @@ def _why(output: str) -> NotDone:
     if "No tests were executed" in output:
         return NotDone("no_tests", "no test file for the changed code")
     return NotDone("tool", "StrykerJS did not start")
-
-
-def read_report(text: str, package: PurePath) -> list[Bug]:
-    """The bugs of a report in the mutation testing report schema, whose paths start at the
-    package. A bug that could not run and one on the line of a log call are left out."""
-    bugs = []
-    try:
-        for name, file in json.loads(text)["files"].items():
-            source = file["source"].split("\n")
-            for mutant in file["mutants"]:
-                if (result := _RESULTS.get(mutant["status"])) is None:
-                    continue
-                start, end = mutant["location"]["start"], mutant["location"]["end"]
-                line = int(start["line"])
-                if _LOG.search(source[line - 1]):
-                    continue
-                before = source[line - 1 : end["line"]]
-                before[-1] = before[-1][: end["column"] - 1]
-                before[0] = before[0][start["column"] - 1 :]
-                old, new = _short("\n".join(before)), _short(mutant["replacement"])
-                change = f"`{old}` was changed to `{new}`"
-                bugs.append(Bug(str(package / name), line, change, result))
-    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
-        raise NotDone("report", "the report of StrykerJS cannot be read") from None
-    return bugs
-
-
-def _short(text: str) -> str:
-    return " ".join(text.split())[:_TEXT]

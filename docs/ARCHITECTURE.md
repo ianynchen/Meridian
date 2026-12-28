@@ -881,16 +881,20 @@ The parts of a run. Each part has one input and one output:
    open findings first), gives them to an `Adapter`, and makes the note, the numbers and, with
    `plantedfindings.py`, the findings `gate:planted-bug`. An adapter only starts its tool and reads its
    report: `cosmicray.py` (with `pythontests.py`, `pyteststart.py` and `cosmic_ray_pick.py`),
-   `strykerjs.py` (with `jspackages.py`), `gremlins.py`, `cargomutants.py` (with `cargobuild.py`, which
+   `strykerjs.py` (with `jspackages.py`), `strykernet.py` (with `dotnetprojects.py`, which finds the project of a file and its
+   solution; `mutationreport.py` reads the reports of both Stryker tools), `gremlins.py`, `cargomutants.py` (with `cargobuild.py`, which
    asks the compiler if the code of a bug is in the build, and `cargofeatures.py`, which takes the features from the proof
    commands) and `pit.py` (with `pitreport.py`, which reads its report, `jvmbuild.py`, which gets the classes, the class path and the test settings of each module from Maven or
    Gradle, and `javasource.py` and `kotlinsource.py`, which read the package and the types of a file and say which bugs are only in code that the compiler makes). `planters.py` has the list of adapters: a new language is one new
    adapter there. A tool with no result raises `NotDone`: a note and no finding, never a failed gate. The
    clone is lent by `Workspaces.lent`, with the marker file of the red proof. Only a command that asks for
-   local ports gets them (StrykerJS, and a build with Gradle), and only one that gives a folder for Unix sockets gets it (PIT), each from a
+   local ports gets them (StrykerJS, Stryker.NET, and a build with Gradle), and only one that gives a folder for Unix sockets gets it (PIT), each from a
    settings file of its own; in a Gradle or C# repo each command has the local ports. The step also returns the known
    findings that it did not try (`untried`): `sync_findings` keeps those open, because no test showed
    that they are fixed. `planted_metrics.py` counts the bugs and the steps, with no file name and no code.
+   `strykernet.py` has two rules, because Stryker.NET ties code that runs once to one test only. With VSTest, a second run tries each
+   bug that no test caught with all tests; with no second result the project is `NotDone`. With Microsoft.Testing.Platform, whose one
+   process stays for all bugs, the coverage is `perTestInIsolation`, and a bug that the report marks `static` makes the project `NotDone`.
 7. **The PR and its verdict** (MERIDIAN-155). Two modules. `verdict.py` (pure code): the CI
    result of the Actions runs and the commit statuses (`running`, `green`, `red`), the verdict
    (`checking`, `passes`, `has_issues`) and its reasons, the text of the commit status and the
