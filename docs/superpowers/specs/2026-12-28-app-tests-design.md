@@ -34,7 +34,7 @@ only for repos with an Xcode project.
    - `-clonedSourcePackagesDirPath` and `-packageCachePath` in the run folder, and `-IDEPackageSupportDisableManifestSandbox=YES`
      and `-IDEPackageSupportDisablePluginExecutionSandbox=YES`, because macOS refuses a sandbox in a sandbox;
    - more names in the temp folder, for the image tool: `actool-*`, `ibtoold-*`, `Untitled-*.uicatalog*`, and names that are a UUID.
-6. Not tested: macros, a project with a development team, and a storyboard.
+6. Macros, a project with a developer team, storyboards and xib files also build. The plan has a table of what each needs.
 
 ## Approaches
 
