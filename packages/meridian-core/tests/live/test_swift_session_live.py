@@ -27,7 +27,7 @@ async def test_a_session_builds_and_tests_a_swift_package(
         (folder.repo / name).write_text(text)
     workspace = Workspace(
         cwd=folder.repo, profile=DEFAULT_PROFILE,
-        writable=(folder.root, *(Path(p) for p in globs)), deny_read=(),
+        writable=(folder.root,), sandbox_writable=globs, deny_read=(),
         allowed_domains=DEFAULT_DOMAINS, base_branch="main", env=folder.env,
     )  # fmt: skip
     schema = {"type": "object", "properties": {"done": {"type": "boolean"}}, "required": ["done"]}

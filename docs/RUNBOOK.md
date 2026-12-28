@@ -2953,8 +2953,10 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   in any folder, and `swift_temp_folder` is on, a run can write these names there: `swbuild.tmp.*`, `TemporaryDirectory.*`,
   `dsymutil-*`, `swift-generated-sources` and `TemporaryItems`. All other names stay closed. This is important: the folder also
   holds `xcrun_db`, which tells macOS which program `git` and `clang` start, and the sockets of the sandbox. A write there could
-  let a program leave the sandbox. Other programs of the account can also keep temporary files in the five places, and a Swift run can
-  change those. A `Package.swift` that the agent commits does not count until it is in the base commit of a later run.
+  let a program leave the sandbox. Only commands in the sandbox can write there: the Write and Edit tools of the agent cannot. Other programs of the
+  account can also keep temporary files in the five places, and a Swift run can change those. Swift and Xcode are such programs:
+  outside the sandbox they start small programs from `TemporaryDirectory.*`. So do not build Swift yourself while a run works on a
+  repo that you do not trust (MERIDIAN-282), or switch `swift_temp_folder` off. A `Package.swift` that the agent commits does not count until it is in the base commit of a later run.
 
 ### Known limits
 

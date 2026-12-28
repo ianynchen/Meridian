@@ -2041,8 +2041,9 @@ async def test_each_command_of_a_swift_repo_gets_the_temp_folder_with_the_switch
     workspace = opened["workspace"]
     assert isinstance(workspace, Workspace)
     root = workspace.cwd.parent
-    extra = tuple(Path(g) for g in SWIFT_GLOBS) if on else ()
-    assert workspace.writable == (root, *extra)
+    # not in `writable`: that also opens the Write tool, which does not run in the sandbox
+    assert workspace.writable == (root,)
+    assert workspace.sandbox_writable == (SWIFT_GLOBS if on else ())
     write: dict[str, set[tuple[str, ...]]] = {}
     for path in seen.glob("*.json"):
         folders = json.loads(path.read_text())["filesystem"]["allowWrite"]
@@ -2089,7 +2090,7 @@ async def test_a_saved_swift_switch_does_not_change_the_step_that_goes(
     [opened] = [o for s, o in zip(second.sessions, second.opened, strict=True) if s.wo == W1B]
     workspace = opened["workspace"]
     assert isinstance(workspace, Workspace)
-    assert not any(str(TEMP) in str(p) for p in workspace.writable)
+    assert workspace.sandbox_writable == ()
 
 
 class _Decided:

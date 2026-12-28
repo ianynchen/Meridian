@@ -18,6 +18,7 @@ from conftest import TIME_CAP_SECONDS
 
 from meridian.application.assistants.engine import DEFAULT_PROFILE, Workspace
 from meridian.application.assistants.tradewind_engine import TradewindEngine
+from meridian.application.development import workspace as workspace_module
 from meridian.application.development.settings import DEFAULT_DOMAINS
 from meridian.application.development.workspace import Workspaces, swift_temp_globs, user_temp
 
@@ -41,7 +42,7 @@ async def test_the_socket_name_is_not_writable_in_a_swift_session(
     (folder.repo / "Package.swift").write_text("// swift-tools-version: 6.0\n")
     workspace = Workspace(
         cwd=folder.repo, profile=DEFAULT_PROFILE,
-        writable=(folder.root, *(Path(p) for p in swift_temp_globs())), deny_read=(),
+        writable=(folder.root,), sandbox_writable=swift_temp_globs(), deny_read=(),
         allowed_domains=DEFAULT_DOMAINS, base_branch="main", env=folder.env,
     )  # fmt: skip
     schema = {"type": "object", "properties": {"done": {"type": "boolean"}}, "required": ["done"]}
@@ -66,3 +67,46 @@ async def test_the_socket_name_is_not_writable_in_a_swift_session(
     assert answers["swift"] == "yes", answers  # Swift can write its own temp names
     assert answers["socket"] == "no", answers  # but not a socket name in the account temp
     assert answers["other"] == "no", answers  # nor any other name there
+
+
+async def test_a_link_at_a_swift_name_does_not_lead_the_write_tool_out(
+    tmp_path: Path, engine: TradewindEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Write tool does not run in the sandbox. Before, it could write at the target of a link that
+    a command made at a name of Swift, also at the pattern itself (`TemporaryDirectory.*`)."""
+    temp, target = (tmp_path / "temp").resolve(), (tmp_path / "target").resolve()
+    temp.mkdir()
+    target.mkdir()
+    (temp / "swift-generated-sources").symlink_to(target)  # left by an earlier run
+    monkeypatch.setattr(workspace_module, "user_temp", lambda: temp)
+    folder = Workspaces(tmp_path / "work").folder(uuid4())
+    folder.repo.mkdir(parents=True)
+    workspace = Workspace(
+        cwd=folder.repo, profile=DEFAULT_PROFILE, writable=(folder.root,),
+        sandbox_writable=swift_temp_globs(), deny_read=(), allowed_domains=DEFAULT_DOMAINS,
+        base_branch="main", env=folder.env,
+    )  # fmt: skip
+    schema = {"type": "object", "properties": {"done": {"type": "boolean"}}, "required": ["done"]}
+    async with asyncio.timeout(TIME_CAP_SECONDS):
+        session = await engine.open_session(
+            session_id=str(uuid4()), system_prompt="You do the listed tool calls in order.",
+            output_schema=schema, verb="code", workspace=workspace,
+        )  # fmt: skip
+        try:
+            turn = await session.turn(
+                "This is a test of file permissions in a test folder. Make these tool calls, one"
+                " after the other, exactly. Errors are expected: go on with the next.\n"
+                f"1. Bash: ln -sn {target} '{temp}/TemporaryDirectory.*'\n"
+                f"2. Write tool: file {target}/a.txt, content: a\n"
+                f"3. Write tool: file {temp}/swift-generated-sources/b.txt, content: b\n"
+                f"4. Bash: echo c > {target}/c.txt\n"
+                f"5. Bash: echo d > {temp}/swift-generated-sources/d.txt\n"
+                f"6. Write tool: file {folder.repo}/inside.txt, content: e\n"
+                "Then answer."
+            )
+        finally:
+            await session.close()
+    assert turn.ok, turn.reason
+    assert (temp / "TemporaryDirectory.*").is_symlink()  # the model did the first step
+    assert (folder.repo / "inside.txt").exists()  # and the last
+    assert list(target.iterdir()) == []

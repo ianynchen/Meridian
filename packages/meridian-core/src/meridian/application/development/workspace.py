@@ -85,8 +85,8 @@ class Permissions:
     #: A command may use the certificate service of macOS. A program can send data out through it.
     certificates: bool = False
     #: The glob patterns in the account's temp folder that a command may write (the names Swift
-    #: saves through, macOS). Each names a folder of other programs too, but no socket or control
-    #: file of a program outside the sandbox: `tmp*`, `srt-mux-*` and `xcrun_db` are not among them.
+    #: saves through, macOS). Never the whole folder: `xcrun_db` and the sockets of `srt` are there.
+    #: Swift outside the sandbox also starts programs from `TemporaryDirectory.*` (MERIDIAN-282).
     swift_temp: tuple[str, ...] = ()
 
 
