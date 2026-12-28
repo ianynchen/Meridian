@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
 
@@ -17,7 +17,12 @@ import pytest
 
 from meridian.application.development import workspace
 from meridian.application.development.ports import DevRunRow
-from meridian.application.development.workspace import HOME_DENY, Permissions, Workspaces
+from meridian.application.development.workspace import (
+    HOME_DENY,
+    Permissions,
+    Workspaces,
+    swift_temp_globs,
+)
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError
 
@@ -25,7 +30,15 @@ NONE = Permissions()
 GRADLE = Permissions(local_ports=True)
 CSHARP = Permissions(local_ports=True, certificates=True)
 TEMP = Path("/temp/of/the/account")
-SWIFT = Permissions(user_temp=TEMP)
+# the six narrow patterns under TEMP, as `swift_temp_globs` builds them
+SWIFT_GLOBS = tuple(
+    str(TEMP / n)
+    for n in (
+        "swbuild.tmp.*", "swbuild.tmp.*/**/*", "TemporaryDirectory.*",
+        "TemporaryDirectory.*/**/*", "swift-generated-sources", "TemporaryItems",
+    )
+)  # fmt: skip
+SWIFT = Permissions(swift_temp=SWIFT_GLOBS)
 
 
 @pytest.fixture
@@ -97,11 +110,7 @@ async def test_prepare_makes_the_branch_base_and_identity(ws: Workspaces, origin
     assert (folder.repo / "a.txt").exists()
     assert not (folder.repo / ".git" / "objects" / "info" / "alternates").exists()
     assert folder.env["GIT_TERMINAL_PROMPT"] == "0"
-    # srt and the Claude CLI put their proxy socket in TMPDIR; a run can write the account's temp
-    # folder (Swift), so TMPDIR is /tmp, which no run can write and whose path is short enough for
-    # an AF_UNIX socket
-    assert folder.env["TMPDIR"] == "/tmp"
-    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE", "GOFLAGS", "SSL_CERT_FILE", "TMPDIR",
+    own = {"GIT_TERMINAL_PROMPT", "CLAUDE_ENV_FILE", "GOFLAGS", "SSL_CERT_FILE",
            "DOTNET_PROCESSOR_COUNT", "UseSharedCompilation", "DOTNET_CLI_USE_MSBUILD_SERVER",
            "DOTNET_CLI_TELEMETRY_OPTOUT", "DOTNET_NOLOGO"}  # fmt: skip
     assert all(str(folder.root) in v for k, v in folder.env.items() if k not in own)
@@ -333,6 +342,44 @@ async def test_only_a_gradle_a_csharp_or_a_swift_repo_gets_permissions(
     # the switch is for the temp folder only
     off = NONE if expected == SWIFT else expected
     assert await ws.permissions(run, swift_temp=False) == off
+
+
+def test_the_swift_temp_patterns_match_only_swifts_own_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the whole point of the narrow permission: a socket or control file of a program outside the
+    # sandbox (srt's proxy, xcrun's db, a tempfile folder) is not matched, so a Swift run cannot
+    # swap it; `X.*/**` alone does not open the subfolders, so each folder needs two patterns
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("os.confstr", lambda name: str(TEMP) + "/")
+    globs = swift_temp_globs()
+    assert globs == SWIFT_GLOBS
+
+    def matched(name: str) -> bool:
+        return any(PurePosixPath(str(TEMP / name)).full_match(g) for g in globs)
+
+    # the names Swift writes
+    for name in (
+        "swbuild.tmp.ab",
+        "swbuild.tmp.ab/x/y.o",
+        "TemporaryDirectory.ab",
+        "TemporaryDirectory.ab/z",
+        "swift-generated-sources",
+        "TemporaryItems",
+    ):
+        assert matched(name), name
+    # a socket or control file of a program outside the sandbox, or a name next to Swift's own:
+    # never matched (an exact name like swift-generated-sources does not cover a longer name)
+    for name in (
+        "srt-mux-123-0.sock",
+        "xcrun_db",
+        "tmp0a1b2c",
+        "tradewind-tp-xyz",
+        "srt-settings.json",
+        "gitleaks.json",
+        "swift-generated-sources.x",
+    ):
+        assert not matched(name), name
 
 
 async def test_a_swift_repo_gets_no_permission_on_another_system(
@@ -1656,22 +1703,6 @@ async def test_a_merge_in_progress_ends_in_scratch(ws: Workspaces, origin: Path)
     assert sh(clone, "status", "--porcelain") == ""
 
 
-async def test_meridians_own_folder_is_private_new_and_outside_every_run(
-    ws: Workspaces, origin: Path
-) -> None:
-    run, _, _ = await scratch_run(ws, origin)
-    denied = ws.deny_read(run.id)
-    with ws.own() as one, ws.own() as two:
-        assert one != two
-        for path in (Path(one), Path(two)):
-            assert path.parent == ws._work_dir / "own"
-            assert path.stat().st_mode & 0o777 == path.parent.stat().st_mode & 0o777 == 0o700
-        # the readers of the work folder do not take it for a run
-        assert ws.deny_read(run.id) == denied
-        assert await ws.restore_left() == 0
-    assert list((ws._work_dir / "own").iterdir()) == []
-
-
 async def test_srt_settings_deny_writing_git_only_when_asked(
     ws: Workspaces, origin: Path, tmp_path: Path
 ) -> None:
@@ -1695,7 +1726,7 @@ async def test_the_srt_settings_hold_only_the_permissions_of_the_repo(
     assert json.loads(path.read_text()) == {
         "filesystem": {
             "denyRead": [str(p) for p in deny],
-            "allowWrite": [str(clone.parent), *([str(TEMP)] if permissions == SWIFT else [])],
+            "allowWrite": [str(clone.parent), *(SWIFT_GLOBS if permissions == SWIFT else ())],
             "denyWrite": [],
         },
         "network": network | ({"allowLocalBinding": True} if permissions.local_ports else {}),

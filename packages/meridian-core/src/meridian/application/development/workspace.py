@@ -15,7 +15,6 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -85,9 +84,10 @@ class Permissions:
     local_ports: bool = False
     #: A command may use the certificate service of macOS. A program can send data out through it.
     certificates: bool = False
-    #: The temp folder of the account, which a command may write: also the temporary files of other
-    #: programs of the account.
-    user_temp: Path | None = None
+    #: The glob patterns in the account's temp folder that a command may write (the names Swift
+    #: saves through, macOS). Each names a folder of other programs too, but no socket or control
+    #: file of a program outside the sandbox: `tmp*`, `srt-mux-*` and `xcrun_db` are not among them.
+    swift_temp: tuple[str, ...] = ()
 
 
 def user_temp() -> Path | None:
@@ -96,6 +96,23 @@ def user_temp() -> Path | None:
         return None
     path = os.confstr(_USER_TEMP_DIR)
     return Path(os.path.realpath(path)) if path else None
+
+
+#: The names in the account's temp folder that a Swift build and test write (traced with FSEvents
+#: and the real sandbox). A folder and its contents are two patterns: `X.*/**` alone does not open
+#: the subfolders. `TemporaryItems` is each atomic save of Foundation; `swift-generated-sources`
+#: the macros of Swift Testing.
+_SWIFT_TEMP = (
+    "swbuild.tmp.*", "swbuild.tmp.*/**/*",
+    "TemporaryDirectory.*", "TemporaryDirectory.*/**/*",
+    "swift-generated-sources", "TemporaryItems",
+)  # fmt: skip
+
+
+def swift_temp_globs() -> tuple[str, ...]:
+    """The allowWrite patterns Swift needs in the account's temp folder; () on another system."""
+    temp = user_temp()
+    return tuple(str(temp / name) for name in _SWIFT_TEMP) if temp else ()
 
 
 def hide_of(folder: RunFolder) -> tuple[str, ...]:
@@ -154,22 +171,10 @@ class Workspaces:
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
-                # srt and the Claude CLI put their proxy socket in TMPDIR; a Swift run can write
-                # the account's temp folder, and a socket there lets a command reach a Unix socket
-                # outside the sandbox through srt. /tmp no run can write, and its path is short
-                # enough for an AF_UNIX socket (the account's temp folder is too long).
-                "TMPDIR": "/tmp",
                 "CLAUDE_ENV_FILE": str(_JAVA_PROXY),  # Gradle and Maven get the sandbox proxy
                 **({"SSL_CERT_FILE": certs} if certs else {}),
             },
         )
-
-    def own(self) -> tempfile.TemporaryDirectory[str]:
-        """A new folder for files of Meridian that no run can write, removed at the end. Not in the
-        temp folder of the account: a run of a Swift repo can write there."""
-        parent = self._work_dir / "own"
-        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        return tempfile.TemporaryDirectory(dir=parent)
 
     async def _git(
         self,
@@ -484,11 +489,12 @@ class Workspaces:
 
     async def permissions(self, run: DevRunRow, *, swift_temp: bool) -> Permissions:
         """Gradle needs local ports for its file locks, `dotnet test` for its test process, and
-        .NET needs the certificate service for NuGet. On macOS Swift saves each file through the
-        temp folder of the account, whatever TMPDIR says; `swift_temp` is the owner's switch for it.
-        Only a repo with Gradle at the root, or a C# project or a Swift package in any folder, of
-        its base commit gets them (owner rulings, MERIDIAN-168, MERIDIAN-274 and MERIDIAN-278): they
-        also open the machine to the agent, so a file that the agent commits never counts."""
+        .NET needs the certificate service for NuGet. On macOS Swift saves each file through a few
+        names of the account's temp folder, whatever TMPDIR says; `swift_temp` is the owner's switch
+        for it. Only a repo with Gradle at the root, or a C# project or a Swift package in any
+        folder, of its base commit gets them (owner rulings, MERIDIAN-168, MERIDIAN-274 and
+        MERIDIAN-278): they also open the machine to the agent, so a file the agent commits never
+        counts."""
         if run.base_sha is None:
             return Permissions()
         repo = self.folder(run.id).repo
@@ -500,7 +506,7 @@ class Workspaces:
         return Permissions(
             local_ports=csharp or not _GRADLE.isdisjoint(paths),
             certificates=csharp,
-            user_temp=user_temp() if swift else None,
+            swift_temp=swift_temp_globs() if swift else (),
         )
 
     async def head(self, run: DevRunRow) -> str:
@@ -608,7 +614,11 @@ class Workspaces:
         settings: dict[str, object] = {
             "filesystem": {
                 "denyRead": [str(p) for p in dict.fromkeys(deny)],
-                "allowWrite": [str(p) for p in (folder.root, permissions.user_temp, sockets) if p],
+                "allowWrite": [
+                    str(folder.root),
+                    *permissions.swift_temp,
+                    *([str(sockets)] if sockets else []),
+                ],
                 "denyWrite": [str(folder.repo / ".git")] if git_read_only else [],
             },
             "network": network,

@@ -45,7 +45,8 @@ class DevelopmentSettings:
     """`work_dir` (absolute, outside each Git repository) holds the clones; `coder` gives the
     profile name of each tier; `parallel` is the number of runs at the same time;
     `allowed_domains` are the hosts that a command of the agent can reach; with `swift_temp_folder`
-    the commands of a Swift repo can write in the temp folder of the account (macOS)."""
+    a Swift repo's commands can write the few names that Swift uses in the account's temp folder
+    (macOS)."""
 
     work_dir: Path
     coder: Mapping[Tier, str]

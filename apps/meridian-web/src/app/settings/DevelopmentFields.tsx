@@ -30,10 +30,10 @@ export function DevelopmentFields({
               Let Swift runs write in the temp folder of this account
             </label>
             <p id="swift_temp_folder-help" className="hint">
-              Swift cannot build in the sandbox without it. A run can then also
-              change the temporary files of other programs of this account. Only
-              on macOS, and only for a repo with a <code>Package.swift</code>{" "}
-              file.
+              Swift cannot build in the sandbox without it. A run gets only the
+              four places that Swift uses there, but other programs can also
+              keep temporary files in them. Only on macOS, and only for a repo
+              with a <code>Package.swift</code> file.
             </p>
           </div>
         </div>

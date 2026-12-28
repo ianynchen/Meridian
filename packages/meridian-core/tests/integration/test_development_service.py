@@ -442,6 +442,13 @@ async def ready(
 
 Make = Callable[..., DevelopmentService]
 TEMP = Path("/temp/of/the/account")
+SWIFT_GLOBS = tuple(
+    str(TEMP / n)
+    for n in (
+        "swbuild.tmp.*", "swbuild.tmp.*/**/*", "TemporaryDirectory.*",
+        "TemporaryDirectory.*/**/*", "swift-generated-sources", "TemporaryItems",
+    )
+)  # fmt: skip
 ORIGIN = "https://portal.test"
 
 
@@ -2032,8 +2039,9 @@ async def test_each_command_of_a_swift_repo_gets_the_temp_folder_with_the_switch
     [opened] = [o for s, o in zip(engine.sessions, engine.opened, strict=True) if s.wo == W1]
     workspace = opened["workspace"]
     assert isinstance(workspace, Workspace)
-    root, temp = workspace.cwd.parent, (TEMP,) if on else ()
-    assert workspace.writable == (root, *temp)
+    root = workspace.cwd.parent
+    extra = tuple(Path(g) for g in SWIFT_GLOBS) if on else ()
+    assert workspace.writable == (root, *extra)
     write: dict[str, set[tuple[str, ...]]] = {}
     for path in seen.glob("*.json"):
         folders = json.loads(path.read_text())["filesystem"]["allowWrite"]
@@ -2041,7 +2049,8 @@ async def test_each_command_of_a_swift_repo_gets_the_temp_folder_with_the_switch
             command = path.with_suffix("").read_text().split("; ")[-1]
             write.setdefault(command, set()).add(tuple(folders))
     assert {"make check", "echo reviewer"} <= write.keys()
-    assert set().union(*write.values()) == {(str(root), *map(str, temp))}
+    expected = (str(root), *(SWIFT_GLOBS if on else ()))
+    assert set().union(*write.values()) == {expected}
 
 
 async def test_a_saved_swift_switch_does_not_change_the_step_that_goes(
@@ -2075,11 +2084,11 @@ async def test_a_saved_swift_switch_does_not_change_the_step_that_goes(
     saved.set()
     await dev.wait_idle()
     after = json.loads((seen / "after.json").read_text())["filesystem"]["allowWrite"]
-    assert str(TEMP) in after
+    assert SWIFT_GLOBS[0] in after
     [opened] = [o for s, o in zip(second.sessions, second.opened, strict=True) if s.wo == W1B]
     workspace = opened["workspace"]
     assert isinstance(workspace, Workspace)
-    assert TEMP not in workspace.writable
+    assert not any(str(TEMP) in str(p) for p in workspace.writable)
 
 
 class _Decided:

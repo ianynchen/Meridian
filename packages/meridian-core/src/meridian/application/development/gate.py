@@ -6,6 +6,7 @@ semgrep result that is also at the base is `pre_existing`."""
 
 import json
 import os
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -28,7 +29,7 @@ from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.workspace import Permissions, RunFolder, Workspaces, hide_of
 
 #: The environment of the tools outside the sandbox: no credential of the owner.
-_OUTSIDE_ENV = ("PATH", "HOME", "LANG")
+_OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
 _CHECK = "gate:check"
 _LOCKS = ("uv.lock", "package-lock.json")
 _NO_LOCK = "dependency audit: skipped (no uv.lock or package-lock.json)"
@@ -77,14 +78,8 @@ class _Gate:
         self.hide = hide_of(folder)
         self.env = {k: os.environ[k] for k in _OUTSIDE_ENV if k in os.environ}
 
-    async def call(
-        self, argv: Sequence[str], cwd: Path, env: Mapping[str, str] | None = None
-    ) -> tuple[int, str, str]:
-        """A tool outside the sandbox. `env`: more variables for it. Its temporary files are in a
-        folder that no run can write."""
-        with self.ws.own() as tmp:
-            own = {**self.env, "TMPDIR": tmp, **(env or {})}
-            return await call(argv, cwd=cwd, env=own, deadline=self.deadline)
+    async def call(self, argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
+        return await call(argv, cwd=cwd, env=self.env, deadline=self.deadline)
 
     async def shell(self, command: str, settings: Path, deadline: float) -> tuple[int, str]:
         return await shell(
@@ -107,16 +102,19 @@ class _Gate:
     async def gitleaks(self, base: str, head: str) -> list[NewFinding]:
         # gitleaks reads a `.gitleaksignore` in its cwd and in the folder that it scans, even with
         # --config (live check): both are a folder of Meridian's own; GIT_DIR names the history
-        with self.ws.own() as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             report, config = Path(tmp) / "gitleaks.json", Path(tmp) / "gitleaks.toml"
             # Meridian's own config: a `.gitleaks.toml` that the agent commits is never read
             config.write_text("[extend]\nuseDefault = true\n")
-            code, _, err = await self.call(
+            code, _, err = await call(
                 [self.tools["gitleaks"], "git", "--no-banner", "--redact", "--config", str(config),
                  "--report-format", "json", "--report-path", str(report), "--log-opts",
                  f"{base}..{head}", tmp],
-                Path(tmp),
-                {"GIT_DIR": str(self.folder.repo / ".git"), "GIT_NO_REPLACE_OBJECTS": "1"},
+                cwd=Path(tmp),
+                env=self.env | {
+                    "GIT_DIR": str(self.folder.repo / ".git"), "GIT_NO_REPLACE_OBJECTS": "1",
+                },
+                deadline=self.deadline,
             )  # fmt: skip
             try:
                 leaks = json.loads(report.read_text())
@@ -154,7 +152,7 @@ class _Gate:
         )  # fmt: skip
         if code:
             raise _failed("uv export", code, err, self.hide)
-        with self.ws.own() as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "requirements.txt").write_text(out)
             code, out, err = await self.call(
                 [self.tools["pip-audit"], "--no-deps", "--disable-pip", "--format", "json",
@@ -257,7 +255,7 @@ async def run_gate(
         if sandbox
         else Permissions()
     )
-    with workspaces.own() as tmp:  # outside every folder that srt lets a check write
+    with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
             run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions
         )
@@ -274,7 +272,7 @@ async def run_gate(
             command: str, until: float, local_ports: bool, sockets: Path | None
         ) -> tuple[int, str]:
             # a settings file of its own: only a command that asks for ports or sockets gets them
-            with workspaces.own() as own:
+            with tempfile.TemporaryDirectory() as own:
                 profile = workspaces.srt_settings(
                     run, Path(own), allowed_domains=settings.allowed_domains,
                     permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),

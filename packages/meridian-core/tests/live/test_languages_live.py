@@ -5,6 +5,7 @@ It calls no model. It skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`; never in CI.""
 import asyncio
 import os
 import shutil
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -17,7 +18,7 @@ from meridian.application.development.settings import DEFAULT_DOMAINS
 from meridian.application.development.workspace import (
     Permissions,
     Workspaces,
-    user_temp,
+    swift_temp_globs,
 )
 
 OWN_GATE = True
@@ -162,7 +163,7 @@ SWIFT_TEST = "swift test --disable-sandbox"
 PERMISSIONS = {
     "gradle": Permissions(local_ports=True),
     "dotnet": Permissions(local_ports=True, certificates=True),
-    "swift": Permissions(user_temp=user_temp()),
+    "swift": Permissions(swift_temp=swift_temp_globs()),
 }
 
 
@@ -190,7 +191,8 @@ async def in_sandbox(
     for name, text in files.items():
         (folder.repo / name).parent.mkdir(parents=True, exist_ok=True)
         (folder.repo / name).write_text(text)
-    with workspaces.own() as own:
+
+    with tempfile.TemporaryDirectory() as own:
         settings = workspaces.srt_settings(
             run, Path(own), allowed_domains=DEFAULT_DOMAINS, permissions=permissions,
             git_read_only=git_read_only,
@@ -239,7 +241,7 @@ async def test_a_repo_with_a_dependency_builds_and_tests(
 
 
 swift = pytest.mark.skipif(
-    not shutil.which("swift") or user_temp() is None, reason="no swift, or not macOS"
+    not shutil.which("swift") or not swift_temp_globs(), reason="no swift, or not macOS"
 )
 
 

@@ -2,6 +2,7 @@
 (MERIDIAN-184): a check that is red before any change is not the agent's to repair."""
 
 import asyncio
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,7 +40,7 @@ async def base_check(
     place = f"{run.base_ref} ({run.base_sha[:7]})"
     permissions = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
     deadline = asyncio.get_running_loop().time() + (cap or NO_CAP)
-    with workspaces.own() as tmp:  # outside every folder that srt lets a check write
+    with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
             run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions
         )

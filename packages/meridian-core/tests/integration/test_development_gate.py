@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 import pytest
@@ -172,7 +172,7 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     assert argv[3:] == ["sh", "-c", f'. "{folder.env["CLAUDE_ENV_FILE"]}"; true']
     settings = json.loads((tmp_path / "srt.log.settings").read_text())
     # outside every allowWrite folder, so no check can replace it; removed after the gate
-    assert Path(argv[2]).parent.parent == ws._work_dir / "own" and not Path(argv[2]).exists()
+    assert not Path(argv[2]).is_relative_to(folder.root) and not Path(argv[2]).exists()
     assert settings["filesystem"]["allowWrite"] == [str(folder.root)]
     assert str(Path.home() / ".ssh") in settings["filesystem"]["denyRead"]
     assert str(ws._work_dir / "repos") in settings["filesystem"]["denyRead"]
@@ -191,11 +191,12 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     assert {k: env[k] for k in folder.env} == folder.env
 
 
-async def test_no_file_of_the_gate_is_where_a_swift_run_can_write(
+async def test_the_swift_permission_does_not_name_a_gate_file_or_a_socket(
     ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # it could change the sandbox settings of another step, empty the report of the secrets or
-    # change the list of the dependency audit
+    # the gate keeps its sandbox settings, gitleaks report and audit list in the account temp (a
+    # `tmp*` folder); srt keeps its proxy socket there too. None of those names is a Swift pattern,
+    # so a Swift run cannot change them to leave the sandbox or hide a secret.
     temp = tmp_path.resolve() / "temp"
     temp.mkdir()
     monkeypatch.setattr("tempfile.tempdir", str(temp))
@@ -203,18 +204,11 @@ async def test_no_file_of_the_gate_is_where_a_swift_run_can_write(
     commit(origin, {"Package.swift": "x\n", "src/a.txt": "old\n"})
     run = await start(ws, origin)
     commit(ws.folder(run.id).repo, {"src/a.txt": "new\n", "uv.lock": "x\n"})
-    log, seen = tmp_path / "own.log", tmp_path / "seen"
+    seen = tmp_path / "seen"
     seen.mkdir()
-    tool(bin_dir, "srt",
-         f'echo "$2" >> "{log}"\ncp "$2" "{seen}/$$.json"\nshift 2\nexec "$@"\n')  # fmt: skip
-    tool(
-        bin_dir, "gitleaks",
-        'while [ $# -gt 0 ]; do case "$1" in\n'
-        f'--config) echo "$2" >> "{log}";;\n'
-        f'--report-path) echo "$2" >> "{log}"; printf "[]" > "$2";;\nesac; shift; done\n',
-    )  # fmt: skip
+    tool(bin_dir, "srt", f'cp "$2" "{seen}/$$.json"\nshift 2\nexec "$@"\n')
     tool(bin_dir, "uv", "echo a==1\n")
-    tool(bin_dir, "pip-audit", f'echo "$PWD/$6" >> "{log}"\nprintf \'{{"dependencies": []}}\'\n')
+    tool(bin_dir, "pip-audit", "printf '{\"dependencies\": []}'\n")
 
     async def plants(bench: Bench) -> Tried:
         await bench.shell("true", bench.deadline)
@@ -222,64 +216,16 @@ async def test_no_file_of_the_gate_is_where_a_swift_run_can_write(
 
     await gate(ws, run, "true", adapters=(FakeTool(plants),))
     settings = [json.loads(p.read_text()) for p in seen.iterdir()]
-    write = [str(ws.folder(run.id).root), str(temp)]
-    assert [s["filesystem"]["allowWrite"] for s in settings] == [write, write]
-    places = [Path(x) for x in log.read_text().splitlines()]
-    assert [p.name for p in places] == [
-        "srt-settings.json", "srt-settings.json", "gitleaks.toml", "gitleaks.json",
-        "requirements.txt",
-    ]  # fmt: skip
-    assert not any(p.resolve().is_relative_to(Path(w).resolve()) for p in places for w in write)
-    assert {p.resolve().parent.parent for p in places} == {(ws._work_dir / "own").resolve()}
-    assert not any(p.exists() for p in places)
-
-
-async def test_srt_does_not_get_a_temp_folder_that_a_swift_run_can_write(
-    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # srt puts its proxy socket in TMPDIR; a Swift run can write the account's temp folder, so a
-    # socket there would let a command reach a Unix socket outside the sandbox through srt
-    temp = tmp_path / "temp"
-    temp.mkdir()
-    # the account's temp folder, as the process has it and as the Swift permission allows
-    monkeypatch.setenv("TMPDIR", str(temp))
-    monkeypatch.setattr(workspace, "user_temp", lambda: temp)
-    commit(origin, {"Package.swift": "x\n"})
-    run = await start(ws, origin)
-    await gate(ws, run, "true")
-    settings = json.loads((tmp_path / "srt.log.settings").read_text())
-    env = dict(
-        x.split("=", 1) for x in (tmp_path / "srt.log.env").read_text().splitlines() if "=" in x
+    assert settings and all(
+        s["filesystem"]["allowWrite"][0] == str(ws.folder(run.id).root) for s in settings
     )
-    assert str(tmp_path / "temp") in settings["filesystem"]["allowWrite"]  # a Swift run
-    tmpdir = Path(env["TMPDIR"])
-    assert not any(tmpdir.is_relative_to(w) for w in settings["filesystem"]["allowWrite"])
-
-
-async def test_the_tools_outside_the_sandbox_get_a_temp_folder_that_no_run_can_write(
-    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # a Swift run at the same time could change the temporary files of a scan
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
-    log = tmp_path / "tmpdir.log"
-    show = f'[ -d "$TMPDIR" ] && echo "${{0##*/}} $TMPDIR" >> "{log}"\n'
-    for name, answer in (
-        ("gitleaks",
-         'while [ $# -gt 0 ]; do [ "$1" = --report-path ] && printf "[]" > "$2"; shift; done\n'),
-        ("uv", "echo a==1\n"),
-        ("pip-audit", "echo '{}'\n"),
-        ("npm", "echo '{}'\n"),
-        ("semgrep", "echo '{}'\n"),
-    ):  # fmt: skip
-        tool(bin_dir, name, show + answer)
-    run = await start(ws, origin)
-    commit(ws.folder(run.id).repo, {"uv.lock": "x\n", "package-lock.json": "{}\n"})
-    assert (await gate(ws, run)).findings == []
-    seen = [line.split(" ", 1) for line in log.read_text().splitlines()]
-    assert [name for name, _ in seen] == ["gitleaks", "uv", "pip-audit", "npm", "semgrep"]
-    folders = [Path(folder) for _, folder in seen]
-    assert {f.parent for f in folders} == {ws._work_dir / "own"}
-    assert not any(f.exists() for f in folders)
+    globs = [g for s in settings for g in s["filesystem"]["allowWrite"][1:]]
+    assert globs and all(
+        Path(g).is_relative_to(temp) for g in globs
+    )  # the Swift patterns, under temp
+    # the gate's own files (a tempfile folder under temp) and a srt socket are not matched
+    for name in ("tmp0a1b2c/srt-settings.json", "srt-mux-123-0.sock", "xcrun_db", "gitleaks.json"):
+        assert not any(PurePosixPath(str(temp / name)).full_match(g) for g in globs), name
 
 
 async def test_the_switch_takes_the_temp_folder_from_the_gate(
@@ -288,10 +234,11 @@ async def test_the_switch_takes_the_temp_folder_from_the_gate(
     monkeypatch.setattr(workspace, "user_temp", lambda: Path("/temp"))
     commit(origin, {"Package.swift": "x\n"})
     run = await start(ws, origin)
-    for on, temp in ((True, ["/temp"]), (False, [])):
+    globs = [g for g in workspace.swift_temp_globs()]
+    for on, extra in ((True, globs), (False, [])):
         await gate(ws, run, "true", swift_temp=on)
         settings = json.loads((tmp_path / "srt.log.settings").read_text())
-        assert settings["filesystem"]["allowWrite"] == [str(ws.folder(run.id).root), *temp]
+        assert settings["filesystem"]["allowWrite"] == [str(ws.folder(run.id).root), *extra]
 
 
 async def test_a_failing_check_is_an_important_finding_with_a_clean_tail(

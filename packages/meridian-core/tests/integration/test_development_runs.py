@@ -464,10 +464,6 @@ async def test_only_a_csharp_repo_gives_a_reviewer_the_certificate_service(
     settings = json.loads((tmp_path / "srt.log.settings").read_text())
     assert settings.get("enableWeakerNetworkIsolation", False) is csharp
     assert settings["network"].get("allowLocalBinding", False) is csharp
-    # outside every folder that a run can write
-    assert Path((tmp_path / "srt.log").read_text().splitlines()[2]).parent.parent == (
-        ws._work_dir / "own"
-    )
 
 
 @pytest.mark.parametrize("on", [True, False])
@@ -482,5 +478,6 @@ async def test_a_reviewer_of_a_swift_repo_gets_the_temp_folder_with_the_switch_o
     assert await runs.run(command="echo ok", files=[]) == "run 1: exit 0\nok"
     files = json.loads((tmp_path / "srt.log.settings").read_text())["filesystem"]
     folder = ws.folder(run.id)
-    assert files["allowWrite"] == [str(folder.root), *(["/temp"] if on else [])]
+    extra = list(workspace.swift_temp_globs()) if on else []
+    assert files["allowWrite"] == [str(folder.root), *extra]
     assert files["denyWrite"] == [str(folder.repo / ".git")]

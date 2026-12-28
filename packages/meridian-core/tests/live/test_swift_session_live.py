@@ -12,21 +12,22 @@ from test_languages_live import SWIFT, SWIFT_TEST
 from meridian.application.assistants.engine import DEFAULT_PROFILE, Workspace
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.development.settings import DEFAULT_DOMAINS
-from meridian.application.development.workspace import Workspaces, user_temp
+from meridian.application.development.workspace import Workspaces, swift_temp_globs
 
 
 async def test_a_session_builds_and_tests_a_swift_package(
     tmp_path: Path, engine: TradewindEngine
 ) -> None:
-    temp = user_temp()
-    if temp is None or not shutil.which("swift"):
+    globs = swift_temp_globs()
+    if not globs or not shutil.which("swift"):
         pytest.skip("no swift, or not macOS")
     folder = Workspaces(tmp_path / "work").folder(uuid4())
     for name, text in SWIFT.items():
         (folder.repo / name).parent.mkdir(parents=True, exist_ok=True)
         (folder.repo / name).write_text(text)
     workspace = Workspace(
-        cwd=folder.repo, profile=DEFAULT_PROFILE, writable=(folder.root, temp), deny_read=(),
+        cwd=folder.repo, profile=DEFAULT_PROFILE,
+        writable=(folder.root, *(Path(p) for p in globs)), deny_read=(),
         allowed_domains=DEFAULT_DOMAINS, base_branch="main", env=folder.env,
     )  # fmt: skip
     schema = {"type": "object", "properties": {"done": {"type": "boolean"}}, "required": ["done"]}

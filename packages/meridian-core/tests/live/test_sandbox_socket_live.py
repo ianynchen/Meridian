@@ -1,60 +1,66 @@
-"""The proxy socket of `srt` is not in a folder that a Swift run can write (MERIDIAN-278, C1).
+"""A Swift run cannot swap `srt`'s proxy socket or any other name in the account temp (MERIDIAN-278, C1).
 
-Real `srt`. A run with the Swift permission can write the account's temp folder. `srt` puts its
-proxy socket `srt-mux-<pid>-0.sock` in its own `TMPDIR` (sandbox-runtime `mux-proxy.js`). If that
-is the account's temp folder, a command could swap the socket for a link to a Unix socket outside
-the sandbox (Docker, ssh-agent) and reach it through `srt`. The fix gives `srt` `TMPDIR=/tmp`, which
-no run can write and whose path is short enough for an AF_UNIX socket.
+Real `srt`. `srt` puts its proxy socket `srt-mux-<pid>-0.sock` in its own TMPDIR, the account's
+temp folder. A run with the Swift permission can write that folder only through Swift's own names
+(`swbuild.tmp.*`, `TemporaryDirectory.*`, ...). The socket's name is not one of them, so a command
+cannot swap the socket for a link to a Unix socket outside the sandbox (Docker, ssh-agent) and reach
+it through `srt`. This is why the permission is these patterns, not the whole temp folder.
 
 Opt-in with `MERIDIAN_RUN_SANDBOX_LIVE=1`; never in CI."""
 
 import asyncio
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
 from test_languages_live import make_run
 
 from meridian.application.development.sandbox import exe, shell
-from meridian.application.development.workspace import Permissions, Workspaces, user_temp
+from meridian.application.development.workspace import Permissions, Workspaces, swift_temp_globs
 
-OWN_GATE = True
 pytestmark = pytest.mark.skipif(
     os.environ.get("MERIDIAN_RUN_SANDBOX_LIVE") != "1", reason="MERIDIAN_RUN_SANDBOX_LIVE is not 1"
 )
 
-# yes/no only, so `shell`'s path cleaning does not mask the answer. `MUX_DIR` is where srt puts its
-# socket (its own TMPDIR); `ACCOUNT_TEMP` is the folder the Swift permission opens.
+# yes/no only, so `shell`'s path cleaning does not mask the answer. The probe tries to create three
+# names directly in the account temp: one Swift pattern (a build needs it), the exact form of srt's
+# socket, and another outsider name. Only the Swift one may be writable.
 _PROBE = (
-    'can() { t="$1/.m278-probe-$$"; (: > "$t") 2>/dev/null && { rm -f "$t"; echo yes; } || echo no; }\n'
-    'echo "account=$(can "$ACCOUNT_TEMP")"\n'
-    'echo "muxdir=$(can "$MUX_DIR")"\n'
+    'can() { (: > "$1") 2>/dev/null && echo yes || echo no; }\n'
+    'echo "swift=$(can "$TEMP/swbuild.tmp.m278probe")"\n'
+    'echo "socket=$(can "$TEMP/srt-mux-0-0.sock")"\n'
+    'echo "other=$(can "$TEMP/m278-outsider")"\n'
 )
 
 
-async def test_the_srt_socket_dir_is_not_writable_by_a_swift_run(tmp_path: Path) -> None:
-    temp = user_temp()
-    if temp is None or not shutil.which("srt"):
+async def test_a_swift_run_cannot_write_the_srt_socket_or_other_names_in_the_temp(
+    tmp_path: Path,
+) -> None:
+    temp = swift_temp_globs()
+    if not temp or not shutil.which("srt"):
         pytest.skip("not macOS, or no srt")
+    account = Path(temp[0]).parent  # the account temp folder the patterns sit under
     workspaces = Workspaces(tmp_path / "work")
     run = make_run()
     folder = workspaces.folder(run.id)
     folder.repo.mkdir(parents=True)
-    assert folder.env["TMPDIR"] == str(temp) or folder.env["TMPDIR"] == "/tmp"
-    with workspaces.own() as own:
-        settings = workspaces.srt_settings(
-            run, Path(own), allowed_domains=("pypi.org",),
-            permissions=Permissions(user_temp=temp),
-        )  # fmt: skip
-        env = f'export ACCOUNT_TEMP="{temp}" MUX_DIR="{folder.env["TMPDIR"]}"\n'
-        code, out = await shell(
-            env + _PROBE, srt=exe("srt"), settings=settings, folder=folder, hide=(),
-            deadline=asyncio.get_running_loop().time() + 60, lines=20,
-        )  # fmt: skip
+    probe = account / "swbuild.tmp.m278probe"
+    try:
+        with tempfile.TemporaryDirectory() as own:
+            settings = workspaces.srt_settings(
+                run, Path(own), allowed_domains=("pypi.org",),
+                permissions=Permissions(swift_temp=temp),
+            )  # fmt: skip
+            code, out = await shell(
+                f'export TEMP="{account}"\n' + _PROBE, srt=exe("srt"), settings=settings,
+                folder=folder, hide=(), deadline=asyncio.get_running_loop().time() + 60, lines=20,
+            )  # fmt: skip
+    finally:
+        probe.unlink(missing_ok=True)
     assert code == 0, out
     answers = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
-    # the Swift permission does let a command write the account's temp folder
-    assert answers["account"] == "yes", out
-    # but srt's socket folder (its TMPDIR) a command cannot write, so it cannot swap the socket
-    assert answers["muxdir"] == "no", out
+    assert answers["swift"] == "yes", out  # a build writes its own temp names
+    assert answers["socket"] == "no", out  # but not srt's socket: it cannot be swapped
+    assert answers["other"] == "no", out  # nor any other name in the account temp

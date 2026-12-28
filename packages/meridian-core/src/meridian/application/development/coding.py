@@ -314,7 +314,7 @@ class CodingRun:
         workspace = Workspace(
             cwd=folder.repo,
             profile=self._profile,
-            writable=tuple(p for p in (folder.root, permissions.user_temp) if p),
+            writable=(folder.root, *(Path(p) for p in permissions.swift_temp)),
             deny_read=tuple(dict.fromkeys([*ws.deny_read(run.id), *(home / n for n in HOME_DENY)])),
             allowed_domains=self._job.settings.allowed_domains,
             env=folder.env,
