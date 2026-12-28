@@ -2578,7 +2578,7 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   `.enabled(if:)` of Swift Testing, and `skipped = "YES"` in an Xcode scheme. So do `swiftlint:disable`, `swift-format-ignore`, and a
   change to `.swiftlint.yml`, `.swift-format` or an `*.xctestplan`. The `.disabled(isBusy)` of SwiftUI gives none. The silences do not
   count in `*.pb.swift`, `*.grpc.swift` and `*.generated.swift`, which a tool makes.
-- The gate does not see a Swift test in `#if false`, one skipped test in a scheme (`<SkippedTests>`), or a `.disabled(reason)` with a
+- The gate does not see a deleted or silenced test of Quick (`it("…")`), a Swift test in `#if false`, one skipped test in a scheme (`<SkippedTests>`), or a `.disabled(reason)` with a
   variable on a line of its own. Look for them in the PR.
 - A Swift test with a new name is "deleted" for the gate, as in the other languages. An example is `testCaps` of XCTest that becomes
   `@Test func caps`. The agent disputes it.
