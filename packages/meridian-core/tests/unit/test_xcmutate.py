@@ -71,6 +71,9 @@ class FakeBench:
     asked: list[str] = field(default_factory=list)
     download: int = 0  # the exit code
     downloads: list[str] = field(default_factory=list)
+    #: The targets of each package that is asked, as (path, sources, type); None: Swift gives no answer.
+    targets: Sequence[tuple[str, Sequence[str], str]] | str | None = None
+    described: list[str] = field(default_factory=list)
 
     async def shell(
         self, command: str, until: float, *, local_ports: bool = False, sockets: Path | None = None
@@ -79,6 +82,18 @@ class FakeBench:
         if "curl" in command:
             self.downloads.append(command)
             return self.download, ""
+        if " describe " in command:
+            self.described.append(command)
+            words, targets = shlex.split(command), self.targets
+            if targets is None:
+                return 1, ""
+            if not isinstance(targets, str):
+                keys = ("path", "sources", "type")
+                targets = json.dumps(
+                    {"targets": [dict(zip(keys, t, strict=True)) for t in targets]}
+                )
+            Path(words[words.index(">") + 1]).write_text(targets)
+            return 0, ""
         self.asked.append(command)
         answer = self.tool.pop(0)
         if isinstance(answer, Exception):
@@ -162,14 +177,14 @@ async def test_the_tool_runs_in_the_package_on_the_change(tmp_path: Path) -> Non
     )
     [command] = bench.asked
     assert re.sub(r"--time-limit \d+s", "--time-limit Ns", command) == (
-        f"cd '{bench.repo}/my libs/shop' && env -u SWIFTPM_BUILD_DIR {out}/{name}/xcmutate run"
+        f"cd '{bench.repo}/my libs/shop' && env -u SWIFTPM_BUILD_DIR NSUnbufferedIO=YES {out}/{name}/xcmutate run"
         f" --runner swiftpm --package . --since abc123 --config {out}/config-0.yml"
         f" --accepted {out}/accepted-0.json --work-dir {out}/work-0"
         f" --enable-operator arithmetic --time-limit Ns --report json:{out}/report-0.json"
         " --build-arg=--disable-sandbox --test-arg=--disable-sandbox"
         f" > {out}/log-0.txt 2>&1"
     )
-    assert (out / "config-0.yml").read_text() == "aridCalls: [log, logger, Logger]\n"
+    assert (out / "config-0.yml").read_text() == "aridCalls: [logger, Logger]\n"
 
 
 async def test_a_package_leaves_the_packages_below_it_to_their_own_run(tmp_path: Path) -> None:
@@ -201,6 +216,76 @@ async def test_a_package_that_fails_does_not_hide_the_other(tmp_path: Path) -> N
         note=f"xcmutate gave no result for a ({build}) and the root package ({none}).",
         not_tried={"a/x.swift": build, "App/x.swift": none},
     )
+
+
+# -- the targets of the package
+
+
+OUTSIDE = "the file is in no target of the package"
+PLUGIN, SNIPPET = (f"no test can run a {kind} of the package" for kind in ("plugin", "snippet"))
+
+
+async def test_a_file_in_no_target_gets_no_bugs(tmp_path: Path) -> None:
+    """The tool would say "no test runs it" about code that is not in the build."""
+    names = ("My Libs/B b/x y/In.swift", "Sources/A/Out.swift", "Plugins/P/p.swift", "Snippets/s.swift",
+             "Mac/m.swift")  # fmt: skip
+    inside, outside, plugin, snippet, macro = (f"my libs/{name}" for name in names)
+    files = {
+        "my libs/Package.swift": "",
+        **dict.fromkeys((inside, outside, plugin, snippet, macro), "x"),
+    }
+    results = [result("NotReached", file=f) for f in (inside, outside, plugin, snippet, macro)]
+    bench = bench_of(tmp_path, files, (0, "", report(*results)))
+    bench.targets = [
+        ("My Libs/B b", ["One.swift", "x y/In.swift"], "library"), ("Sources/A", [], "library"),
+        ("Plugins/P", ["p.swift"], "plugin"), ("Snippets", ["s.swift"], "snippet"),
+        ("Mac", ["m.swift"], "macro"),
+    ]  # fmt: skip
+    found = await Xcmutate().run(
+        bench, [Target(f, (2,)) for f in (inside, outside, plugin, snippet, macro)]
+    )
+
+    assert [b.path for b in found.bugs] == [inside, macro]
+    assert found.not_tried == {outside: OUTSIDE, plugin: PLUGIN, snippet: SNIPPET}
+    assert found.note == (
+        f"xcmutate planted no bug in {outside}: {OUTSIDE}."
+        f" xcmutate planted no bug in {plugin}: {PLUGIN}."
+        f" xcmutate planted no bug in {snippet}: {SNIPPET}."
+    )
+    out = bench.out
+    [command] = bench.described
+    assert command == (
+        f"cd '{bench.repo}/my libs' && env -u SWIFTPM_BUILD_DIR swift package --disable-sandbox"
+        f" --scratch-path {out}/describe-0 describe --type json > {out}/package-0.json 2> /dev/null"
+    )
+
+
+async def test_a_package_with_no_changed_file_in_a_target_starts_no_tool(tmp_path: Path) -> None:
+    bench = bench_of(tmp_path, ONE)
+    bench.targets = [("Sources/Shop", ["Other.swift"], "library")]
+    found = await Xcmutate().run(bench, [Target(FILE, (2,))])
+    note = f"xcmutate planted no bug in {FILE}: {OUTSIDE}."
+    assert found == Tried((), note=note, not_tried={FILE: OUTSIDE})
+    assert (bench.downloads, bench.asked) == ([], [])
+
+
+async def test_a_target_whose_folder_is_a_link(tmp_path: Path) -> None:
+    bench = bench_of(tmp_path, {"Package.swift": "", "Shared/a.swift": "x"},
+                     (0, "", report(result(file="Shared/a.swift"))))  # fmt: skip
+    (bench.repo / "Sources").mkdir()
+    (bench.repo / "Sources/A").symlink_to("../Shared")
+    bench.targets = [("Sources/A", ["a.swift"], "library")]
+    assert len((await Xcmutate().run(bench, [Target("Shared/a.swift", (2,))])).bugs) == 1
+
+
+@pytest.mark.parametrize("targets", [None, "", "[]", "{}", '{"targets": [1]}', '{"targets": 1}'])
+async def test_a_package_that_swift_cannot_describe_runs_as_before(
+    tmp_path: Path, targets: str | None
+) -> None:
+    bench = bench_of(tmp_path, ONE, (0, "", report()))
+    bench.targets = targets
+    found = await Xcmutate().run(bench, [Target(FILE, (2,))])
+    assert found == Tried((Bug(FILE, 2, CHANGE, "not_caught"),))
 
 
 # -- no result
@@ -273,7 +358,22 @@ async def test_a_run_where_some_bugs_could_not_run_has_a_report(tmp_path: Path) 
     bench = bench_of(tmp_path, ONE, (7, "", report(result(), result("RunnerError", 3, 3))))
     found = await Xcmutate().run(bench, [Target(FILE, (2, 3))])
     assert found == Tried(
-        (Bug(FILE, 2, CHANGE, "not_caught"),), left_out={(FILE, 3): "the tool could not run a bug"}
+        (Bug(FILE, 2, CHANGE, "not_caught"),),
+        note="xcmutate could not run 1 bug.",
+        left_out={(FILE, 3): "the tool could not run a bug"},
+    )
+
+
+def test_the_note_has_the_number_of_the_bugs_that_could_not_run() -> None:
+    generated = {"files": [{"file": "a.swift", "reason": "generated-code"}]}
+    text = report(
+        result(), result("RunnerError", 3, 3), result("NotActivated", 3, 3),
+        result("RunnerError", 9, 9), excluded=generated,
+    )  # fmt: skip
+    found = read_report(text, {FILE: {2, 3}, "a.swift": {1}})
+    assert found.note == (
+        "xcmutate planted no bug in a.swift: the file says that it is generated."
+        " xcmutate could not run 2 bugs."
     )
 
 

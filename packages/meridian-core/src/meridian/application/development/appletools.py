@@ -3,14 +3,13 @@ the count of the tests that ran, and the simulators. Each has a small environmen
 Meridian, its own process group, and never a shell."""
 
 import asyncio
-import contextlib
 import json
 import os
 import re
-import signal
 from collections.abc import Sequence
 from pathlib import Path
 
+from meridian.application.development.processes import kill_processes
 from meridian.application.development.sandbox import NO_CAP, call
 
 XCODEBUILD = Path("/usr/bin/xcodebuild")
@@ -79,14 +78,10 @@ async def kill_programs(folder: Path) -> None:
     """Kill each process whose program is below `folder`, by its full path: macOS starts a Mac app,
     so it is not in the process group of `xcodebuild`. An own copy of the app of the owner is in
     another folder."""
-    # in another locale `ps` changes each letter that is not ASCII
-    ps = ["/bin/ps", "-axww", "-o", "pid=,command="]
-    _, out, _ = await _outside(ps, _TOOL_SECONDS, LC_ALL="C.UTF-8")
-    for line in out.splitlines():
-        pid, _, command = line.strip().partition(" ")
-        if command.lstrip().startswith(f"{folder}/"):
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.kill(int(pid), signal.SIGKILL)
+    await kill_processes(
+        lambda command: command.startswith(f"{folder}/"),
+        asyncio.get_running_loop().time() + _TOOL_SECONDS,
+    )
 
 
 def _numbers(text: str) -> tuple[int, ...]:

@@ -4,6 +4,9 @@ findings and their limit, the note, and which open findings the step did not try
 import asyncio
 import contextlib
 import os
+import signal
+import subprocess
+import sys
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +15,7 @@ from uuid import uuid4
 
 import pytest
 
+from meridian.application.development import processes
 from meridian.application.development.plantedbugs import (
     Bench,
     NotDone,
@@ -508,3 +512,83 @@ async def test_the_finding_of_a_file_needs_a_complete_step(plant: Any, complete:
     tried = Tried((bug("a.py", 1),), complete)
     planted = await plant(diff({"a.py": {1: "x", 2: "y"}}), Tool(tried), known=[known])
     assert list(planted.untried) == ([] if complete else [known.id])
+
+
+# -- the processes of a tool
+
+
+class Leaves(Tool):
+    """Leaves a process in a group of its own, as `swift test` does with a test that never ends."""
+
+    def __init__(self, end: BaseException | None, plain: bool) -> None:
+        super().__init__()
+        self.end, self.plain = end, plain
+        self.left: list[subprocess.Popen[bytes]] = []
+
+    async def run(self, bench: Bench, targets: Sequence[Target]) -> Tried:
+        out = os.path.realpath(bench.out) if self.plain else str(bench.out)
+        # some programs of macOS write a path without this
+        out = out.removeprefix("/private") if self.plain else out
+        for argument in (f"{out}/work-0/x", str(bench.repo)):
+            self.left.append(
+                subprocess.Popen(  # noqa: ASYNC220
+                    [sys.executable, "-c", "import time; time.sleep(300)", argument],
+                    start_new_session=True,
+                )
+            )
+        if self.end:
+            raise self.end
+        return Tried(())
+
+
+@pytest.mark.parametrize("plain", [False, True])
+@pytest.mark.parametrize(
+    "end", [None, NotDone("tool", "x"), TimeoutError(), OSError(), asyncio.CancelledError()]
+)
+async def test_no_process_of_a_tool_stays(
+    plant: Any, end: BaseException | None, plain: bool
+) -> None:
+    tool = Leaves(end, plain)
+    try:
+        with contextlib.suppress(asyncio.CancelledError):
+            await plant(diff({"a.py": {1: "x"}}), tool)
+        own, other = tool.left
+        assert own.wait(2) == -signal.SIGKILL
+        assert other.poll() is None  # it does not name the folder of the tool
+    finally:
+        for process in tool.left:
+            process.kill()
+            process.wait()
+
+
+async def test_a_stop_during_the_search_does_not_leave_a_process(
+    plant: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool, real, began = Leaves(None, False), processes.kill_processes, asyncio.Event()
+
+    async def slow(*args: Any, **more: Any) -> None:
+        began.set()
+        await asyncio.sleep(0.2)
+        await real(*args, **more)
+
+    monkeypatch.setattr(processes, "kill_processes", slow)
+    step = asyncio.create_task(plant(diff({"a.py": {1: "x"}}), tool))
+    try:
+        await asyncio.wait_for(began.wait(), 10)
+        step.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await step
+        assert tool.left[0].wait(5) == -signal.SIGKILL
+    finally:
+        for process in tool.left:
+            process.kill()
+            process.wait()
+
+
+@pytest.mark.parametrize("ps", ["/no/ps", "/usr/bin/false"])
+async def test_a_system_with_no_ps_does_not_fail_the_step(
+    plant: Any, monkeypatch: pytest.MonkeyPatch, ps: str
+) -> None:
+    monkeypatch.setattr(processes, "PS", ps)
+    planted = await plant(diff({"a.py": {1: "x"}}), Tool([bug("a.py", 1)]))
+    assert note(planted) == "Planted bugs: 1 of 1 caught. 0 findings."

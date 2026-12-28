@@ -9,6 +9,7 @@ import shlex
 import sys
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -32,8 +33,9 @@ _SHA256 = "c74855f375dd5ea0be1098f40f919f2bde87f55b61255927dae363d49d80154a"
 _MANIFEST = re.compile(r"Package(@swift-.*)?\.swift")
 #: The seconds that the tool has to stop its tests and to write its report.
 _STOP = 10
-#: No usual test sees a log. The tool knows the usual names itself.
-_CONFIG = "aridCalls: [log, logger, Logger]\n"
+#: No usual test sees a log. The tool knows the usual names itself. Not `log`: also a function of
+#: mathematics.
+_CONFIG = "aridCalls: [logger, Logger]\n"
 #: The exit codes of a run with a report. With 7 some bugs could not run.
 _ENDED = (0, 7)
 _TIME = "the time limit"
@@ -95,6 +97,10 @@ async def _run(
 ) -> Tried:  # fmt: skip
     if not (bench.repo / package / "Package.swift").is_file():
         raise NotDone("runner", "no Swift package for the file")
+    left_out = await _not_in_tests(bench, n, package, files)
+    files = {path: lines for path, lines in files.items() if path not in left_out}
+    if not files:
+        return Tried((), note=_note(left_out), not_tried=left_out)
     out = shlex.quote(str(bench.out))
     # for each package: the tests of the one before could change the tool
     code, _ = await bench.shell(
@@ -112,12 +118,13 @@ async def _run(
     below = [f"{p}/**" for p in packages if p != package and p.is_relative_to(package)]
     exclude = "".join(f" --exclude {shlex.quote(p)}" for p in sorted(below))
     bench.write(f"config-{n}.yml", _CONFIG)
-    # SWIFTPM_BUILD_DIR: the tool looks for the tests in the usual build folder. `--config` and
+    # SWIFTPM_BUILD_DIR: the tool looks for the tests in the usual build folder. NSUnbufferedIO: else
+    # a crash loses the end of the output, and the tool cannot say that it was one. `--config` and
     # `--accepted`: files of the repo could turn the bugs off. `--disable-sandbox`: macOS refuses the
     # sandbox of Swift in that of the run. The log is a file: the reason can come before a long output.
     code, _ = await bench.shell(
         f"cd {shlex.quote(str(bench.repo / package))} && env -u SWIFTPM_BUILD_DIR"
-        f" {out}/{_NAME}/xcmutate run --runner swiftpm --package ."
+        f" NSUnbufferedIO=YES {out}/{_NAME}/xcmutate run --runner swiftpm --package ."
         f" --since {shlex.quote(bench.base)} --config {out}/config-{n}.yml"
         f" --accepted {out}/accepted-{n}.json --work-dir {out}/work-{n}{exclude}"
         f" --enable-operator arithmetic --time-limit {left}s --report json:{out}/report-{n}.json"
@@ -128,7 +135,44 @@ async def _run(
     if code not in _ENDED:
         logger.warning("planted bugs (swift): xcmutate failed, exit %d", code)
         raise _reason(bench.read(f"log-{n}.txt"))
-    return read_report(bench.read(f"report-{n}.json"), files)
+    tried = read_report(bench.read(f"report-{n}.json"), files)
+    return replace(
+        tried,
+        note=" ".join(filter(None, [_note(left_out), tried.note])),
+        not_tried={**left_out, **tried.not_tried},
+    )
+
+
+async def _not_in_tests(
+    bench: Bench, n: int, package: PurePosixPath, files: Collection[str]
+) -> dict[str, str]:
+    """The files that no test can run, with the reason: for the tool they are only code that no test
+    runs. Empty when Swift cannot read the package: the run of the tool then says why."""
+    name, out, folder = f"package-{n}.json", shlex.quote(str(bench.out)), bench.repo / package
+    code, _ = await bench.shell(
+        f"cd {shlex.quote(str(folder))} && env -u SWIFTPM_BUILD_DIR swift package --disable-sandbox"
+        f" --scratch-path {out}/describe-{n} describe --type json > {out}/{name} 2> /dev/null",
+        bench.deadline,
+    )
+    if code:
+        return {}
+    try:
+        # the folder of a target can be a link to another place in the repo
+        kinds = {
+            (folder / target["path"] / source).resolve(): target["type"]
+            for target in json.loads(bench.read(name))["targets"]
+            for source in target["sources"]
+        }
+    except (NotDone, ValueError, KeyError, TypeError, OSError, RuntimeError):
+        return {}
+    found = {path: kinds.get((bench.repo / path).resolve()) for path in files}
+    return {
+        path: "the file is in no target of the package"
+        if kind is None
+        else f"no test can run a {kind} of the package"
+        for path, kind in found.items()
+        if kind in (None, "plugin", "snippet")
+    }
 
 
 def _reason(said: str) -> NotDone:
@@ -145,7 +189,7 @@ def read_report(text: str, files: Mapping[str, Collection[int]]) -> Tried:
     Stryker does not have the full text of a change."""
     bugs: list[Bug] = []
     left_out: dict[tuple[str, int], str] = {}
-    not_run = False
+    not_run = 0
     try:
         data = json.loads(text)
         # A bug that had no time has only its declaration in the report, not its line. So no line of
@@ -159,7 +203,7 @@ def read_report(text: str, files: Mapping[str, Collection[int]]) -> Tried:
             if not lines:
                 continue
             if status in _NOT_RUN:
-                not_run = True
+                not_run += 1
                 left_out |= {(path, n): "the tool could not run a bug" for n in lines}
             if result is None:
                 continue
@@ -177,9 +221,10 @@ def read_report(text: str, files: Mapping[str, Collection[int]]) -> Tried:
         raise NotDone("report", "the report of xcmutate cannot be read") from None
     if not_run and not bugs:
         raise NotDone("tool", "xcmutate could not run a bug")
+    more = f"xcmutate could not run {not_run} bug{'' if not_run == 1 else 's'}." if not_run else ""
     return Tried(
-        tuple(bugs), complete=complete, note=_note(not_tried), not_tried=not_tried,
-        left_out=left_out,
+        tuple(bugs), complete=complete, note=" ".join(filter(None, [_note(not_tried), more])),
+        not_tried=not_tried, left_out=left_out,
     )  # fmt: skip
 
 

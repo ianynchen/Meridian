@@ -149,7 +149,8 @@ class Step:
                             "cargo-mutants",
                             "cargo build",
                             "curl",
-                            "xcmutate",
+                            "xcmutate run",
+                            " describe ",
                         )
                         if w in command
                     ),
@@ -1699,6 +1700,24 @@ final class PriceTests: XCTestCase {
     func testPick() { XCTAssertEqual(pick([1, 2], 2), -1); XCTAssertEqual(pick([1, 2], 0), 1) }
 }
 """
+#: Three functions whose bugs make the process of the tests crash. Each has empty tests before its
+#: test: the output of a test that crashes was lost at some places, and the bug then had no result.
+AT_SWIFT = "return i < a.count ? a[i] : -1"
+AT = {
+    **{
+        f"pkgs/shop/Sources/Shop/At{k}.swift": f"public func at{k}(_ a: [Int], _ i: Int) -> Int {{\n"
+        f"    {AT_SWIFT}\n}}\n"
+        for k in range(3)
+    },
+    **{
+        f"pkgs/shop/Tests/ShopTests/At{k}Tests.swift": "import XCTest\n@testable import Shop\n"
+        f"final class At{k}Tests: XCTestCase {{\n"
+        + "".join(f"    func test{'Long' * (j % 5)}{j}() {{}}\n" for j in range(10 + k))
+        + f"    func testZ() {{ XCTAssertEqual(at{k}([1, 2], 2), -1);"
+        f" XCTAssertEqual(at{k}([1, 2], 0), 1); XCTAssertEqual(at{k}([1, 2], 1), 2) }}\n}}\n"
+        for k in range(3)
+    },
+}
 swift = pytest.mark.skipif(
     not shutil.which("swift") or not swift_temp_globs(), reason="no swift, or not macOS"
 )
@@ -1710,6 +1729,7 @@ async def test_the_swift_packages_of_a_repo(step: Step) -> None:
     Testing, also for its second target. A bug in `pick` makes the process of the tests crash. The
     settings of the repo would leave each file out, and two such files stop the tool."""
     shop, price = "pkgs/shop", "pkgs/shop/Sources/Shop/Price.swift"
+    demo = "pkgs/shop/Example/Demo.swift"
     await step.start(
         base={
             ".gitignore": ".build\n",
@@ -1730,11 +1750,14 @@ async def test_the_swift_packages_of_a_repo(step: Step) -> None:
             "pkgs/money/Sources/Money/Money.swift": "public func twice(_ n: Int) -> Int {\n"
             "    return n * 2\n}\n",
             "App/App.swift": "let n = 1 + 2\n",
+            demo: "public func demo(_ n: Int) -> Int { return n + 6 }\n",
+            **AT,
         },
     )
     lines = PRICE_SWIFT.split("\n")
     linux, quiet = (step.open(price, lines[n - 1]) for n in (15, 18))
-    planted = await step.go("swift test --disable-sandbox", [linux, quiet])
+    crashes = [step.open(path, AT_SWIFT) for path in AT if "Sources" in path]
+    planted = await step.go("swift test --disable-sandbox", [linux, quiet, *crashes])
 
     found = {(f.path, f.line): f.scenario for f in planted.findings}
     assert set(found) == {(price, 2), (price, None)}
@@ -1742,10 +1765,11 @@ async def test_the_swift_packages_of_a_repo(step: Step) -> None:
     assert found[price, None].startswith("No test runs some changed lines of this file.\nLines: 7.")
     [stats] = planted.stats
     assert (stats.done, stats.not_caught, stats.no_test) == (True, 1, 2)
-    assert stats.caught > 7
+    assert stats.caught > 16
     [note] = planted.notes
     assert note == (
         f"Planted bugs: {stats.caught} of {stats.caught + 3} caught. 2 findings."
+        f" xcmutate planted no bug in {demo}: the file is in no target of the package."
         " xcmutate gave no result for the root package (no Swift package for the file) and pkgs/money"
         " (no test for the code of the package)."
     )
@@ -1757,8 +1781,9 @@ async def test_the_swift_packages_of_a_repo(step: Step) -> None:
 
 @swift
 async def test_the_time_limit_stops_xcmutate(step: Step) -> None:
-    """In the build there is no result. After it, the bugs that were tried count, and no process
-    stays behind."""
+    """In the build there is no result. After it, the bugs that were tried count. No process
+    stays behind, also not of a test that never ends: `swift test` starts it in a process group of its
+    own."""
     body = "".join(f"    n = n * {i}\n" for i in range(2, 62))
     package = SWIFT_PACKAGE.format(
         "Shop", "Shop", "Shop", "",
@@ -1768,8 +1793,12 @@ async def test_the_time_limit_stops_xcmutate(step: Step) -> None:
     await step.start(
         base={".gitignore": ".build\n", "Package.swift": package},
         files={
+            # it comes first; `n = n + 1` never ends
+            "Sources/Shop/Loop.swift": "public func drain(_ x: Int) -> Int {\n    var n = x\n"
+            "    while n != 0 {\n        n = n - 1\n    }\n    return x\n}\n",
             path: f"public func many(_ x: Double) -> Double {{\n    var n = x\n{body}    return n\n}}\n",
             "Tests/ShopTests/T.swift": "import Foundation\nimport Testing\nimport Shop\n"
+            "@Test func ends() { #expect(drain(3) == 3) }\n"
             "@Test func some() { Thread.sleep(forTimeInterval: 1); #expect(many(1) > 0) }\n",
         },
     )
@@ -1777,15 +1806,14 @@ async def test_the_time_limit_stops_xcmutate(step: Step) -> None:
     planted = await step.go("swift test --disable-sandbox", known, seconds=18)
     assert planted.notes == ["Planted bugs: not done (the time limit)"]
 
-    planted = await step.go("swift test --disable-sandbox", known, seconds=60)
+    planted = await step.go("swift test --disable-sandbox", known, seconds=100)
     [stats] = planted.stats
     tried = stats.caught + stats.not_caught
-    assert 0 < tried < 60
+    assert 1 < stats.caught < tried < 60
     assert planted.notes[0].startswith(f"Planted bugs: {stats.caught} of {tried} caught.")
     assert "The time limit or the limit of bugs stopped it." in planted.notes[0]
     assert "the time limit" in planted.untried[known[1].id]
-    await asyncio.sleep(2)
     commands = subprocess.run(  # noqa: ASYNC221
         ["ps", "-axo", "command"], capture_output=True, text=True, check=True
     ).stdout
-    assert str(step.folder.root) not in commands
+    assert step.folder.root.name not in commands
