@@ -1465,6 +1465,17 @@
       "DevelopmentBody": {
         "description": "The keys of `[development]` that the page changes; the others stay in the file only.",
         "properties": {
+          "app_tests_outside_sandbox": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Tests Outside Sandbox"
+          },
           "swift_temp_folder": {
             "title": "Swift Temp Folder",
             "type": "boolean"
@@ -9077,7 +9088,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.16.0"
+    "version": "0.17.0"
   },
   "openapi": "3.1.0",
   "paths": {

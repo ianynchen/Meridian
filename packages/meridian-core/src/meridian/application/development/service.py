@@ -53,6 +53,7 @@ from meridian.application.development.actions import (
     retried,
     waits,
 )
+from meridian.application.development.apptests import AppTests
 from meridian.application.development.coding import (
     CodingRun,
     Job,
@@ -136,6 +137,10 @@ NOT_ON_CHECK = "The run did not stop on the check command"
 SETTLED = "This finding does not wait now. Read the page again."
 NO_FAILED_CHECK = "No check failed on this head."
 CLOSE_PR = "Meridian stopped this run: the work order left the plan. Close this PR."
+APP_TESTS_WAIT = (
+    "App tests can go on only when no run works."
+    " Pause development of each TDD, wait for the runs, then save again."
+)
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
 _ENDED: frozenset[RunState] = frozenset({"merged", "closed"})
@@ -354,12 +359,16 @@ class DevelopmentService:
         self._every = poll_seconds
         self._job: Job | None = None
         self._secret_files: tuple[Path, ...] = ()
+        #: By work folder: a run that goes stays in its folder after a save of another one.
+        self._app_tests: dict[Path, AppTests] = {}
+        self._mac_tests = asyncio.Lock()  # one Mac app test at a time, in all folders
         self._decisions, self._links, self._deferrals = decisions, links, deferrals
         self._section = DecisionSection(links, promoted)
         self._set(engine, settings, limits, secret_files)
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
         self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
         self._tasks: set[asyncio.Task[None]] = set()
+        self._working = 0  # the runs that hold a slot now
         self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
@@ -379,6 +388,11 @@ class DevelopmentService:
     ) -> None:
         # added, never replaced: the trackers keep the tokens of the start after a settings save
         self._secret_files = tuple(dict.fromkeys([*self._secret_files, *secret_files]))
+        if settings is not None and settings.work_dir not in self._app_tests:
+            results = Workspaces(settings.work_dir).app_results
+            self._app_tests[settings.work_dir] = AppTests(results, self._mac_tests)
+        for apps in self._app_tests.values():  # at once, also for the runs that go
+            apps.on = settings is not None and settings.app_tests_outside_sandbox
         if settings is None:
             self._job = None
             return
@@ -386,8 +400,9 @@ class DevelopmentService:
         workspaces = self._job.workspaces if same and self._job else Workspaces(settings.work_dir)
         workspaces.secret_files = self._secret_files
         self._job = Job(
-            engine, settings, workspaces, limits, self._decisions, self._links, self._deferrals
-        )
+            engine, settings, workspaces, limits, self._decisions, self._links, self._deferrals,
+            app_tests=self._app_tests[settings.work_dir],
+        )  # fmt: skip
 
     def use_engine(
         self,
@@ -397,9 +412,19 @@ class DevelopmentService:
         *,
         secret_files: Sequence[Path],
     ) -> None:
-        """A settings save: the next run takes them; a run that goes keeps its own."""
+        """A settings save: the next run takes them; a run that goes keeps its own,
+        but the switch of the app tests acts at once."""
         self._set(engine, settings, limits, secret_files)
         self._fill_soon()
+
+    def refusal(self, settings: DevelopmentSettings | None) -> str | None:
+        """Why a save of these settings is refused now; None when it is not. An agent with local
+        ports (Gradle, C#) reaches the settings API while its run works, so the app tests go on
+        only when no run works: else it could open the way out of its own sandbox."""
+        opens = settings is not None and settings.app_tests_outside_sandbox
+        if not opens or not self._working or any(a.on for a in self._app_tests.values()):
+            return None
+        return APP_TESTS_WAIT
 
     # -- the page
 
@@ -937,6 +962,8 @@ class DevelopmentService:
                 await self._job.workspaces.restore_left()
             except Exception:  # a failed repair must not stop the start
                 logger.exception("the clones that a hard stop left were not repaired")
+            # with the lock: no other Meridian has a run here. A task: simctl can be slow
+            self._spawn(self._app_tests[self._job.settings.work_dir].remove_left_simulators())
         self._fill_soon()
         self._poll = asyncio.create_task(self._polling())
 
@@ -1285,6 +1312,7 @@ class DevelopmentService:
         `fixing` with a PR through one fix round, `pr_review`, `pr_decisions` and
         `pr_brief` through their step on the open PR, `coding` through the coding session. Each
         end frees the slot."""
+        self._working += 1
         try:
             async with run_scope(
                 self._documents, "development", run.id, run.tdd_id,
@@ -1294,6 +1322,7 @@ class DevelopmentService:
                 if (state := await self._pass(run, job)) is not None:
                     span.ended(state)
         finally:
+            self._working -= 1
             # outside the scope, and with no request: no press started the next run
             self._fill_soon(Context())
 

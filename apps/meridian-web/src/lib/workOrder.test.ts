@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { components } from "./generated/api";
 import { createApi } from "./generated/client";
 import {
+  appTestsLine,
   baseCheckOutput,
   briefLine,
   changedLine,
@@ -78,6 +79,36 @@ const event = (kind: string, detail: Record<string, unknown>) =>
     sha: null,
     detail,
   }) as WorkOrder["events"][number];
+
+describe("appTestsLine", () => {
+  const line = (over: Record<string, unknown>) =>
+    appTestsLine(
+      event("app_tests", {
+        platform: "ios",
+        ran: 12,
+        exit: 0,
+        seconds: 34.2,
+        ...over,
+      }),
+    );
+
+  it("says what ran outside the sandbox and its result", () => {
+    expect(line({})).toBe(
+      "App tests ran outside the sandbox: iPhone, 12 tests, passed, 34 s",
+    );
+    expect(line({ platform: "mac", ran: 1, exit: 65 })).toBe(
+      "App tests ran outside the sandbox: Mac, 1 test, failed, 34 s",
+    );
+  });
+  it("says that Meridian stopped them", () => {
+    expect(line({ ran: 0, exit: -9 })).toBe(
+      "App tests ran outside the sandbox: iPhone, 0 tests, stopped, 34 s",
+    );
+  });
+  it("is null for another event", () => {
+    expect(appTestsLine(event("gate", {}))).toBeNull();
+  });
+});
 
 describe("baseCheckOutput", () => {
   const red = event("failed", {

@@ -847,12 +847,23 @@ The parts of a run. Each part has one input and one output:
    `Workspaces.scratch` lends the clone to one command: it waits for its turn, puts the clone at the head,
    writes the new files, and at the end puts the clone back and removes the files. The sandbox profile of
    these commands has `.git` read-only.
-   **The permissions of the sandbox** (MERIDIAN-168, MERIDIAN-274, MERIDIAN-278). `Workspaces.permissions` gives three, from the files
+   **The permissions of the sandbox** (MERIDIAN-168, MERIDIAN-274, MERIDIAN-278, MERIDIAN-280). `Workspaces.permissions` gives three, from the files
    of the base commit only: `local_ports` for Gradle at the root and for a `*.csproj` in any folder, and `certificates`
    (the certificate service of macOS) only for a `*.csproj`. `swift_temp` holds the names in the account's temp folder that Swift
-   writes, only on macOS, for a `Package.swift` in any folder, and with the owner's switch `swift_temp_folder` on. It is never the
-   whole folder: `xcrun_db` and the sockets of `srt` are there. The agent's session, the check on the base commit, the gate
+   writes, only on macOS, for a `Package.swift` in any folder, and with the owner's switch `swift_temp_folder` on; an `.xcodeproj` also gets
+   the names of Xcode. It is never the whole folder: `xcrun_db` and the sockets of `srt` are there. The agent's session, the check on the base commit, the gate
    and the commands of a reviewer use the same value.
+   **The app tests** (MERIDIAN-280). A run builds an app in the sandbox, and only its finished tests run outside. `bin/xcodebuild`, first
+   in the `PATH` of each command on macOS (`command-env.sh`), adds what a build needs in the sandbox, and removes the test products of
+   earlier builds. `bin/meridian-app-test` writes a request in the run folder; `AppTests` (`apptests.py`) answers it in
+   `<work_dir>/app-tests/<run id>`, which the sandbox can only read. `apprequest.py` reads the request and the product, which are
+   untrusted and follow no link. `appletools.py` starts the programs of Xcode with an argument list of Meridian's own and no key in the
+   environment. `app_tests_open` (`appserve.py`) opens this for one step of a run, and only when the base commit has an Xcode
+   project: the coding session with the check on the base commit, a fix round, the reviewers, and the checks and the red proof of the
+   gate. It is closed for the planted bugs. Each start is an `app_tests` event. `DevelopmentService` keeps one `AppTests` for each work
+   folder. They share the lock for Mac tests, and a save sets `on` in all, because the owner's switch
+   `app_tests_outside_sandbox` acts at once. A save can switch it on only when no run works (`DevelopmentService.refusal`),
+   so an agent that reaches the settings API cannot open the way out of its own sandbox while its run works. At its start the service deletes the simulators that a crash left.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's

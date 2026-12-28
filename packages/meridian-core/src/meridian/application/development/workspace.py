@@ -48,7 +48,7 @@ _CHANGED = "The git settings of the clone changed."
 _CERTS = Path("/etc/ssl/cert.pem")
 #: `_CS_DARWIN_USER_TEMP_DIR` of macOS, which Python has no name for.
 _USER_TEMP_DIR = 65537
-_JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
+_COMMAND_ENV = Path(__file__).with_name("command-env.sh")
 #: The credential files and folders under the owner's home that a session never reads.
 HOME_DENY = (
     ".config", ".ssh", ".claude", ".codex", ".aws", ".docker", ".npmrc", ".pypirc", ".netrc",
@@ -72,8 +72,8 @@ class RunFolder:
     brief: Path
     report: Path
     record: Path  # the full documents, for an id that the brief names and does not show
-    #: The caches stay in the run folder, git never asks for a password, and Java tools get the
-    #: sandbox's proxy.
+    #: The caches stay in the run folder, git never asks for a password, and each command reads
+    #: `command-env.sh` first.
     env: dict[str, str]
 
 
@@ -86,8 +86,9 @@ class Permissions:
     #: A command may use the certificate service of macOS. A program can send data out through it.
     certificates: bool = False
     #: The glob patterns in the account's temp folder that a command may write (the names Swift
-    #: saves through, macOS). Never the whole folder: `xcrun_db` and the sockets of `srt` are there.
-    #: Swift outside the sandbox also starts programs from `TemporaryDirectory.*` (MERIDIAN-282).
+    #: and Xcode save through, macOS). Never the whole folder: `xcrun_db` and the sockets of `srt`
+    #: are there. Swift outside the sandbox also starts programs from `TemporaryDirectory.*`
+    #: (MERIDIAN-282).
     swift_temp: tuple[str, ...] = ()
 
 
@@ -111,10 +112,35 @@ _SWIFT_TEMP = (
 )  # fmt: skip
 
 
+#: The names that a build of an Xcode project writes there too: `actool` and `ibtoold` compile the
+#: images, `<UUID>.storyboard` and `<UUID>.xib` are copies of the screens. Other programs also use a
+#: UUID as a name, so a run can change those files (MERIDIAN-282).
+_UUID = "????????-????-????-????-????????????"
+_XCODE_TEMP = (
+    "actool-*", "actool-*/**/*",
+    "ibtoold-*", "ibtoold-*/**/*",
+    "Untitled-*.uicatalog*",
+    _UUID, f"{_UUID}/**/*", f"{_UUID}.storyboard", f"{_UUID}.xib",
+)  # fmt: skip
+
+
+def _temp_globs(names: Sequence[str]) -> tuple[str, ...]:
+    temp = user_temp()
+    return tuple(str(temp / name) for name in names) if temp else ()
+
+
 def swift_temp_globs() -> tuple[str, ...]:
     """The allowWrite patterns Swift needs in the account's temp folder; () on another system."""
-    temp = user_temp()
-    return tuple(str(temp / name) for name in _SWIFT_TEMP) if temp else ()
+    return _temp_globs(_SWIFT_TEMP)
+
+
+def xcode_temp_globs() -> tuple[str, ...]:
+    """The patterns that an Xcode project needs besides those of Swift; () on another system."""
+    return _temp_globs(_XCODE_TEMP)
+
+
+def _has_xcode_project(paths: Sequence[str]) -> bool:
+    return any(p.endswith(".xcodeproj/project.pbxproj") for p in paths)  # the project is a folder
 
 
 def hide_of(folder: RunFolder) -> tuple[str, ...]:
@@ -175,7 +201,8 @@ class Workspaces:
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
-                "CLAUDE_ENV_FILE": str(_JAVA_PROXY),  # Gradle and Maven get the sandbox proxy
+                # each command reads it first, the agent program itself does not
+                "CLAUDE_ENV_FILE": str(_COMMAND_ENV),
                 **({"SSL_CERT_FILE": certs} if certs else {}),
             },
         )
@@ -495,23 +522,35 @@ class Workspaces:
         """Gradle needs local ports for its file locks, `dotnet test` for its test process, and
         .NET needs the certificate service for NuGet. On macOS Swift saves each file through a few
         names of the account's temp folder, whatever TMPDIR says; `swift_temp` is the owner's switch
-        for it. Only a repo with Gradle at the root, or a C# project or a Swift package in any
-        folder, of its base commit gets them (owner rulings, MERIDIAN-168, MERIDIAN-274 and
-        MERIDIAN-278): they also open the machine to the agent, so a file the agent commits never
-        counts."""
-        if run.base_sha is None:
-            return Permissions()
-        repo = self.folder(run.id).repo
-        await self._check_clone(repo)
-        out = await self._git(repo, "ls-tree", "-r", "-z", "--name-only", run.base_sha)
-        paths = out.split("\0")
+        for it, and an Xcode project also gets the names of Xcode. Only a repo with Gradle at the
+        root, or a C# project, a Swift package or an Xcode project in any folder, of its base commit
+        gets them (owner rulings, MERIDIAN-168, MERIDIAN-274, MERIDIAN-278 and MERIDIAN-280): they
+        also open the machine to the agent, so a file the agent commits never counts."""
+        paths = await self._base_paths(run)
         csharp = any(p.endswith(".csproj") for p in paths)
-        swift = swift_temp and any(PurePosixPath(p).name == "Package.swift" for p in paths)
+        temp: tuple[str, ...] = ()
+        if swift_temp and _has_xcode_project(paths):
+            temp = swift_temp_globs() + xcode_temp_globs()
+        elif swift_temp and any(PurePosixPath(p).name == "Package.swift" for p in paths):
+            temp = swift_temp_globs()
         return Permissions(
             local_ports=csharp or not _GRADLE.isdisjoint(paths),
             certificates=csharp,
-            swift_temp=swift_temp_globs() if swift else (),
+            swift_temp=temp,
         )
+
+    async def xcode_project(self, run: DevRunRow) -> bool:
+        """True when the base commit has an Xcode project in any folder; one that the agent commits
+        never counts."""
+        return _has_xcode_project(await self._base_paths(run))
+
+    async def _base_paths(self, run: DevRunRow) -> list[str]:
+        if run.base_sha is None:
+            return []
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        out = await self._git(repo, "ls-tree", "-r", "-z", "--name-only", run.base_sha)
+        return out.split("\0")
 
     async def head(self, run: DevRunRow) -> str:
         repo = self.folder(run.id).repo
@@ -587,9 +626,16 @@ class Workspaces:
                 parts.append(f"## {name}\n{text}")
         return "\n\n".join(parts)
 
+    @property
+    def app_results(self) -> Path:
+        """The answers of `AppTests`, one folder for each run."""
+        return self._work_dir / "app-tests"
+
     def deny_read(self, run_id: UUID) -> tuple[Path, ...]:
-        runs = self._work_dir / "runs"
-        others = sorted(p for p in runs.iterdir() if p.name != str(run_id)) if runs.is_dir() else []
+        runs, results = self._work_dir / "runs", self.app_results
+        names = {p.name for f in (runs, results) if f.is_dir() for p in f.iterdir()} - {str(run_id)}
+        # the results of a run come later than its folder, so they need not exist now
+        others = [f / name for f in (runs, results) for name in sorted(names)]
         home = [Path.home() / n for n in HOME_DENY]
         # Tradewind and `srt` also refuse the file that a link leads to
         return tuple(dict.fromkeys([self._work_dir / "repos", *others, *home, *self.secret_files]))

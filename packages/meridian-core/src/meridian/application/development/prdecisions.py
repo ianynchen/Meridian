@@ -37,13 +37,14 @@ class PrDecisions(PrStep):
         package = await ws.package(run, await ws.fork(run, repo), head, limit=self._prompt_chars)
         full = full_left(run)
         try:
-            if full:
-                missing = await step.full(package, head, round=run.rounds_post, stage="pr")
-            else:
-                rows = [f for f in await self._store.findings(run.id) if unsettled(f)]
-                _, missing = await step.of_findings(
-                    rows, package, head, round=run.rounds_post, stage="pr"
-                )
+            async with self._app_tests():
+                if full:
+                    missing = await step.full(package, head, round=run.rounds_post, stage="pr")
+                else:
+                    rows = [f for f in await self._store.findings(run.id) if unsettled(f)]
+                    _, missing = await step.of_findings(
+                        rows, package, head, round=run.rounds_post, stage="pr"
+                    )
         except ReviewFailed as error:
             raise Stop(f"{NO_ANSWER}: {first_line(error)}") from error
         if missing:  # after the event of the check, so the owner can ask for another one

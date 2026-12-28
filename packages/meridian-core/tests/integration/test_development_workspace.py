@@ -6,6 +6,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -22,6 +23,7 @@ from meridian.application.development.workspace import (
     Permissions,
     Workspaces,
     swift_temp_globs,
+    xcode_temp_globs,
 )
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError
@@ -40,6 +42,15 @@ SWIFT_GLOBS = tuple(
     )
 )  # fmt: skip
 SWIFT = Permissions(swift_temp=SWIFT_GLOBS)
+UUID_GLOB = "????????-????-????-????-????????????"
+XCODE_GLOBS = tuple(
+    str(TEMP / n)
+    for n in (
+        "actool-*", "actool-*/**/*", "ibtoold-*", "ibtoold-*/**/*", "Untitled-*.uicatalog*",
+        UUID_GLOB, f"{UUID_GLOB}/**/*", f"{UUID_GLOB}.storyboard", f"{UUID_GLOB}.xib",
+    )
+)  # fmt: skip
+XCODE = Permissions(swift_temp=SWIFT_GLOBS + XCODE_GLOBS)
 
 
 @pytest.fixture
@@ -214,6 +225,125 @@ def test_without_a_proxy_the_env_file_does_nothing(ws: Workspaces) -> None:
     assert not (folder.root / "cache").exists()
 
 
+BIN = Path(workspace.__file__).with_name("bin")
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash", "zsh"])
+def test_on_macos_a_command_gets_only_the_programs_of_meridian_and_the_build_folder(
+    ws: Workspaces, shell: str
+) -> None:
+    # nothing else changes: another home folder would reach Java, Swift and each other program
+    if not shutil.which(shell):
+        pytest.skip(f"no {shell}")
+    folder = ws.folder(uuid4())
+    env = {**folder.env, "PATH": os.environ["PATH"], "HOME": "/the/owner"}
+
+    def after(script: str) -> dict[str, str]:
+        done = subprocess.run(
+            [shell, "-euc", f"{script}env"], env=env, capture_output=True, text=True, check=True
+        )
+        assert done.stderr == ""
+        return dict(line.split("=", 1) for line in done.stdout.splitlines())
+
+    read = '. "$CLAUDE_ENV_FILE" && '
+    new = {}
+    if sys.platform == "darwin":
+        new = {
+            "PATH": f"{BIN}:{env['PATH']}",
+            "MERIDIAN_APP_BUILD": str(folder.root / "cache" / "app-build"),
+        }
+    assert after(read) == after("") | new
+    assert after(read * 2) == after("") | new  # two times: once in PATH
+
+
+FIXED = [
+    "-IDEPackageSupportDisableManifestSandbox=YES",
+    "-IDEPackageSupportDisablePluginExecutionSandbox=YES",
+    "-skipMacroValidation", "-skipPackagePluginValidation",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("args", "build_folder"),
+    [(["-version"], False), (["-list"], False), (["-target", "Demo", "build"], False),
+     (["build-for-testing", "-scheme", "My App", "-destination", "generic/platform=macOS"], True),
+     (["-scheme", "Demo", "-derivedDataPath", "own dir"], False),
+     (["-create-xcframework", "-library", "a.a", "-output", "A.xcframework"], None)],
+)  # fmt: skip
+def test_the_xcodebuild_of_a_run_adds_what_the_sandbox_needs(
+    tmp_path: Path, args: list[str], build_folder: bool | None
+) -> None:
+    # the real one refuses -derivedDataPath without a scheme, and when it is there twice (live check)
+    real = tmp_path / "real"
+    real.write_text('#!/bin/sh\nenv\nfor a in "$@"; do echo "arg=$a"; done\nexit 65\n')
+    real.chmod(0o755)
+    text = (BIN / "xcodebuild").read_text()
+    assert os.access(BIN / "xcodebuild", os.X_OK) and text.count("exec /usr/bin/xcodebuild") == 2
+    bin_ = tmp_path / "pkg" / "bin"
+    bin_.mkdir(parents=True)
+    (bin_ / "xcodebuild").write_text(text.replace("/usr/bin/xcodebuild", str(real)))
+    (bin_ / "xcodebuild").chmod(0o755)
+    build = tmp_path / "my cache" / "app-build"
+    done = subprocess.run(
+        ["sh", "-c", 'xcodebuild "$@"', "sh", *args], check=False, capture_output=True, text=True,
+        env={"PATH": f"{bin_}:{os.environ['PATH']}", "MERIDIAN_APP_BUILD": str(build)},
+    )  # fmt: skip
+    assert (done.returncode, done.stderr) == (65, "")
+    lines = done.stdout.splitlines()
+    own = ["-derivedDataPath", str(build)] if build_folder else []
+    # -create-xcframework (None) refuses each option that it does not know (live check)
+    fixed = [] if build_folder is None else FIXED
+    assert [x[4:] for x in lines if x.startswith("arg=")] == [*args, *own, *fixed]
+    got = dict(x.split("=", 1) for x in lines)
+    assert got["CFFIXED_USER_HOME"] == str(build.parent / "home")
+    assert got["SWIFTPM_MODULECACHE_OVERRIDE"] == str(build.parent / "swift-modules")
+    config = Path(got["XCODE_XCCONFIG_FILE"])
+    assert config.resolve() == (tmp_path / "pkg" / "sandbox.xcconfig").resolve()
+    assert (BIN.parent / "sandbox.xcconfig").is_file()
+
+
+@pytest.mark.parametrize(
+    ("args", "link", "goes"),
+    [(["build-for-testing", "-scheme", "My App"], None, True),
+     (["-scheme", "My App", "build"], None, False),
+     (["build-for-testing", "-scheme", "Kit", "-derivedDataPath", "own dir"], None, False),
+     (["build-for-testing", "-scheme", "Kit"], "app-build", False),
+     (["build-for-testing", "-scheme", "Kit"], "app-build/Build", False),
+     (["build-for-testing", "-scheme", "Kit"], "app-build/Build/Products", False)],
+)  # fmt: skip
+def test_a_build_for_testing_removes_the_test_products_of_earlier_builds(
+    tmp_path: Path, args: list[str], link: str | None, goes: bool
+) -> None:
+    # Xcode names the file by scheme and platform: a build that no test follows leaves its own
+    cache, bin_ = tmp_path / "my cache", tmp_path / "bin"
+    products = cache / "app-build" / "Build" / "Products"
+    kept = [products / "Debug" / "Inner.xctestrun", products / "Shop.app"]
+    for file in (*kept, old := products / "Kit 1.xctestrun", products / "Shop.xctestrun"):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("x")
+    if link:
+        (cache / link).rename(tmp_path / "elsewhere")
+        (cache / link).symlink_to(tmp_path / "elsewhere")
+    bin_.mkdir()
+    text = (BIN / "xcodebuild").read_text().replace("/usr/bin/xcodebuild", "/usr/bin/true")
+    (bin_ / "xcodebuild").write_text(text)
+    env = {"PATH": os.environ["PATH"], "MERIDIAN_APP_BUILD": str(cache / "app-build")}
+    for _ in range(2):  # the second time there is none
+        done = subprocess.run(
+            ["sh", str(bin_ / "xcodebuild"), *args], env=env, cwd=tmp_path, capture_output=True,
+            text=True, check=False,
+        )  # fmt: skip
+        assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+        assert old.exists() is (products / "Shop.xctestrun").exists() is (not goes)
+    assert all(file.exists() for file in kept)
+
+
+def test_the_agent_program_itself_keeps_the_home_of_the_owner(ws: Workspaces) -> None:
+    # its sign-in is there: with another home no session opens
+    xcode = {"CFFIXED_USER_HOME", "SWIFTPM_MODULECACHE_OVERRIDE", "XCODE_XCCONFIG_FILE"}
+    assert xcode.isdisjoint(ws.folder(uuid4()).env)
+
+
 async def test_no_identity_fails(ws: Workspaces, origin: Path, owner_config: Path) -> None:
     owner_config.write_text("")
     repo = make_repo(origin)
@@ -324,9 +454,12 @@ async def test_a_failed_fetch_leaves_no_clone_and_no_path(
      ("Shop.sln", NONE), ("src/Price.cs", NONE), ("Shop.csproj.md", NONE),
      ("Shop.csproj/a.txt", NONE),
      ("Package.swift", SWIFT), ("libs/My Shop/Package.swift", SWIFT),
-     ("Sources/Price.swift", NONE), ("MyPackage.swift", NONE), ("Package.swift/a.txt", NONE)],
+     ("Sources/Price.swift", NONE), ("MyPackage.swift", NONE), ("Package.swift/a.txt", NONE),
+     ("Demo.xcodeproj/project.pbxproj", XCODE), ("ios/My App.xcodeproj/project.pbxproj", XCODE),
+     ("Demo.xcodeproj", NONE), ("Demo.xcodeproj.md", NONE), ("project.pbxproj", NONE),
+     ("Demo.xcworkspace/contents.xcworkspacedata", NONE)],
 )  # fmt: skip
-async def test_only_a_gradle_a_csharp_or_a_swift_repo_gets_permissions(
+async def test_only_a_gradle_a_csharp_a_swift_or_an_xcode_repo_gets_permissions(
     ws: Workspaces, origin: Path, mac_temp: None, name: str, expected: Permissions
 ) -> None:
     # owner rulings: local ports (MERIDIAN-168) open every local port of the machine to the agent,
@@ -340,8 +473,9 @@ async def test_only_a_gradle_a_csharp_or_a_swift_repo_gets_permissions(
     run = make_run(repo)
     run = replace(run, base_sha=await ws.prepare(run, repo))
     assert await ws.permissions(run, swift_temp=True) == expected
+    assert await ws.xcode_project(run) == (expected == XCODE)
     # the switch is for the temp folder only
-    off = NONE if expected == SWIFT else expected
+    off = replace(expected, swift_temp=())
     assert await ws.permissions(run, swift_temp=False) == off
 
 
@@ -384,11 +518,40 @@ def test_the_swift_temp_patterns_match_only_swifts_own_names(
         assert not matched(name), name
 
 
+def test_the_xcode_temp_patterns_match_only_xcodes_own_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("os.confstr", lambda name: str(TEMP) + "/")
+    globs = xcode_temp_globs()
+    assert globs == XCODE_GLOBS
+
+    def matched(name: str) -> bool:
+        return any(PurePosixPath(str(TEMP / name)).full_match(g) for g in globs)
+
+    one = str(uuid4()).upper()
+    for name in (
+        "actool-1a", "actool-1a/x/y", "ibtoold-1a", "ibtoold-1a/x", "Untitled-1.uicatalog",
+        "Untitled-1.uicatalog-journal", one, f"{one}/x/y.png", f"{one}.storyboard", f"{one}.xib",
+    ):  # fmt: skip
+        assert matched(name), name
+    # what decides which program runs outside, the sockets of the sandbox, and the names that the
+    # gate and the engine give their own files and folders
+    for name in (
+        "xcrun_db", "xcrun_db-AbC123", "srt-mux-1-0.sock", "srt-settings.json", "tmp0a1b2c3d",
+        "tmp0a1b2c3d/srt-settings.json", "tradewind-tp-xyz", "tradewind-tp-xyz/s.sock",
+        "scan-0a1b2c3d", "gitleaks.json", f"{one}.sock", f"x{one}", "Untitled-1",
+    ):  # fmt: skip
+        assert not matched(name), name
+
+
+@pytest.mark.parametrize("name", ["Package.swift", "Demo.xcodeproj/project.pbxproj"])
 async def test_a_swift_repo_gets_no_permission_on_another_system(
-    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     monkeypatch.setattr("sys.platform", "linux")
-    commit(origin, "Package.swift", "x\n", "build")
+    (origin / name).parent.mkdir(exist_ok=True)
+    commit(origin, name, "x\n", "build")
     repo = make_repo(origin)
     run = make_run(repo)
     run = replace(run, base_sha=await ws.prepare(run, repo))
@@ -414,7 +577,9 @@ def test_the_temp_folder_is_the_real_path_that_macos_gives(
     assert asked == [65537]  # _CS_DARWIN_USER_TEMP_DIR in unistd.h
 
 
-@pytest.mark.parametrize("name", ["gradlew", "Shop.csproj", "Package.swift"])
+@pytest.mark.parametrize(
+    "name", ["gradlew", "Shop.csproj", "Package.swift", "Demo.xcodeproj/project.pbxproj"]
+)
 async def test_a_file_that_the_agent_commits_gives_no_permission(
     ws: Workspaces, origin: Path, mac_temp: None, name: str
 ) -> None:
@@ -423,6 +588,7 @@ async def test_a_file_that_the_agent_commits_gives_no_permission(
     run = make_run(repo)
     run = replace(run, base_sha=await ws.prepare(run, repo))
     clone = ws.folder(run.id).repo
+    (clone / name).parent.mkdir(exist_ok=True)
     (clone / name).write_text("x\n")
     sh(clone, "add", name)
     sh(clone, "commit", "-q", "-m", "build")
@@ -430,6 +596,7 @@ async def test_a_file_that_the_agent_commits_gives_no_permission(
     # git shows the second commit in place of the first, unless it is told not to
     sh(clone, "replace", run.base_sha, "HEAD")
     assert await ws.permissions(run, swift_temp=True) == NONE
+    assert not await ws.xcode_project(run)
 
 
 async def test_a_cancel_leaves_no_clone(
@@ -736,13 +903,23 @@ async def test_fork_fetches_a_base_that_another_run_brought_into_the_mirror(
     assert await ws.fork(run, repo) == run.base_sha
 
 
-async def test_deny_read_and_remove(ws: Workspaces, origin: Path) -> None:
+async def test_deny_read_and_remove(ws: Workspaces, origin: Path, tmp_path: Path) -> None:
     repo = make_repo(origin)
     a, b = make_run(repo), make_run(repo)
     await ws.prepare(a, repo)
     await ws.prepare(b, repo)
     home = {Path.home() / n for n in HOME_DENY}
-    assert set(ws.deny_read(a.id)) - home == {ws._work_dir / "repos", ws.folder(b.id).root}
+    results = ws._work_dir / "app-tests"
+    others = {ws._work_dir / "repos", ws.folder(b.id).root}
+    # also before the other run asks for its first app test
+    assert set(ws.deny_read(a.id)) - home == others | {results / str(b.id)}
+    old = str(uuid4())  # of a run whose folder is gone
+    for name in (str(a.id), str(b.id), old):
+        (results / name).mkdir(parents=True)
+    deny = others | {results / str(b.id), results / old, ws._work_dir / "runs" / old}
+    assert set(ws.deny_read(a.id)) - home == deny
+    path = ws.srt_settings(a, tmp_path, allowed_domains=[], permissions=NONE)
+    assert {str(p) for p in deny} <= set(json.loads(path.read_text())["filesystem"]["denyRead"])
     assert Path.home() / "Library/Keychains" in home
     await ws.remove(a.id)
     assert not ws.folder(a.id).root.exists()
@@ -1718,7 +1895,7 @@ async def test_srt_settings_deny_writing_git_only_when_asked(
         assert json.loads(path.read_text())["filesystem"]["denyWrite"] == deny
 
 
-@pytest.mark.parametrize("permissions", [NONE, GRADLE, CSHARP, SWIFT])
+@pytest.mark.parametrize("permissions", [NONE, GRADLE, CSHARP, SWIFT, XCODE])
 async def test_the_srt_settings_hold_only_the_permissions_of_the_repo(
     ws: Workspaces, origin: Path, tmp_path: Path, permissions: Permissions
 ) -> None:
@@ -1730,7 +1907,7 @@ async def test_the_srt_settings_hold_only_the_permissions_of_the_repo(
     assert json.loads(path.read_text()) == {
         "filesystem": {
             "denyRead": [str(p) for p in deny],
-            "allowWrite": [str(clone.parent), *(SWIFT_GLOBS if permissions == SWIFT else ())],
+            "allowWrite": [str(clone.parent), *permissions.swift_temp],
             "denyWrite": [],
         },
         "network": network | ({"allowLocalBinding": True} if permissions.local_ports else {}),

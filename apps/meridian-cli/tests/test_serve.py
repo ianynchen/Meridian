@@ -19,7 +19,7 @@ import httpx
 import pytest
 
 from meridian.adapters.api import make_app
-from meridian.adapters.api.settings import SettingsIn
+from meridian.adapters.api.settings import SettingsIn, SettingsRefused
 from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli import serve as serve_module
 from meridian.adapters.cli.config import MeridianConfig, load_config
@@ -556,7 +556,7 @@ async def test_saved_settings_are_for_the_next_improvement_and_not_for_the_one_t
         assert [row.rounds for row in await deps.improvements.list()] == [3, 12]
 
 
-async def test_a_saved_swift_switch_is_for_the_next_coding_run(
+async def test_a_saved_swift_switch_is_for_the_next_run_and_the_app_tests_change_at_once(
     test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
 ) -> None:
     path = tmp_path / "meridian.toml"
@@ -584,6 +584,36 @@ async def test_a_saved_swift_switch_is_for_the_next_coding_run(
         after = deps.development._job  # what the next run takes
         assert going is not None and after is not None
         assert going.settings.swift_temp_folder and not after.settings.swift_temp_folder
+        # the app tests differ: a save is for a run that goes too (MERIDIAN-280)
+        assert going.app_tests is not None and not going.app_tests.on
+        body.version = (await deps.settings.read()).version
+        body.development.app_tests_outside_sandbox = True
+        before = path.read_bytes()
+        deps.development._working = 1  # a run works: its agent could be the one that asks
+        with pytest.raises(SettingsRefused, match="only when no run works"):
+            await deps.settings.save(body)
+        assert path.read_bytes() == before and not going.app_tests.on
+        deps.development._working = 0
+        await deps.settings.save(body)
+        assert going.app_tests.on
+        # The owner puts "false" in the file by hand, sees "off" on the page and presses Save:
+        # the save changes no byte, and the live switch must follow the file.
+        text = path.read_text(encoding="utf-8")
+        off = text.replace("app_tests_outside_sandbox = true", "app_tests_outside_sandbox = false")
+        path.write_text(off, encoding="utf-8")
+        out = await deps.settings.read()
+        await deps.settings.save(SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields))))
+        assert path.read_text(encoding="utf-8") == off
+        assert not going.app_tests.on
+        # The other way: "true" by hand, and then a save with no edit while a run works
+        path.write_text(text, encoding="utf-8")
+        out = await deps.settings.read()
+        deps.development._working = 1
+        with pytest.raises(SettingsRefused, match="only when no run works"):
+            await deps.settings.save(
+                SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields)))
+            )
+        assert not going.app_tests.on
 
 
 async def test_a_settings_save_gives_systems_the_new_sextant(

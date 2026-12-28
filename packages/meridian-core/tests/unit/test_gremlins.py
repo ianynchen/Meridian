@@ -262,6 +262,7 @@ NO_GO = "Go cannot download, build or test the module"
         ((1, f"{NO_COVERAGE}download modules: exit status 1", ""), "baseline", NO_GO),
         ((1, "ERROR: x", ""), "tool", "Gremlins stopped on an error"),
         ((130, "", ""), "time", "the time limit"),
+        ((143, "", ""), "time", "the time limit"),  # stopped before it could catch the signal
         (
             (1, "", report("b.go", mutation("TIMED OUT"), exit_code=19)),
             "tool",

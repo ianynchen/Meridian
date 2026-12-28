@@ -41,6 +41,8 @@ from meridian.application.assistants.actions.table import (
 
 #: What a save calls with the new configuration.
 Apply = Callable[[MeridianConfig], Awaitable[None]]
+#: Why the running service does not take the new configuration now; None when it does.
+Refusal = Callable[[MeridianConfig], str | None]
 
 
 def version_of(data: bytes) -> str:
@@ -64,9 +66,10 @@ def _shown(value: float | None) -> str:
 class SettingsFile:
     """The settings in `meridian.toml`, at `path`."""
 
-    def __init__(self, path: Path, apply: Apply) -> None:
+    def __init__(self, path: Path, apply: Apply, refusal: Refusal = lambda _: None) -> None:
         self._path = path.expanduser()
         self._apply = apply
+        self._refusal = refusal
         self._lock = asyncio.Lock()
 
     async def read(self) -> SettingsOut:
@@ -76,7 +79,8 @@ class SettingsFile:
 
     async def save(self, edits: SettingsIn) -> SettingsOut:
         """Write the values of `edits` that differ from the file's, after the reader accepts
-        them; then give the new configuration to `apply`."""
+        them; then give the new configuration to `apply`, also when the file does not change:
+        what runs can differ from the file after an edit by hand."""
         async with self._lock:
             data = self._bytes()
             if version_of(data) != edits.version:
@@ -89,18 +93,19 @@ class SettingsFile:
             doc = tomlkit.parse(text)
             _write(doc, edits, _settings(doc.unwrap(), cfg, edits.version))
             new_text = doc.as_string()
-            if new_text == text:
-                return await self.read()
             try:
                 new_cfg = parse_config(new_text, str(self._path))
             except ConfigError as error:
                 raise SettingsRefused(str(error)) from error
+            if (reason := self._refusal(new_cfg)) is not None:
+                raise SettingsRefused(reason)
             try:  # the reader does not check it; the new runner's build would fail after the write
                 new_cfg.scratch_dir.mkdir(parents=True, exist_ok=True)
             except OSError as error:
                 path = str(new_cfg.scratch_dir)
                 raise SettingsRefused(f"scratch_dir {path!r} cannot be made: {error}") from error
-            _replace(self._path.resolve(), new_text.encode("utf-8"))
+            if new_text != text:
+                _replace(self._path.resolve(), new_text.encode("utf-8"))
             await self._apply(new_cfg)  # an error here leaves the new file (a known issue)
             return await self.read()
 
@@ -244,7 +249,8 @@ def _write_development(
         return
     if old is None:
         raise SettingsRefused("development is not set up in meridian.toml")
-    _put(doc["development"], "swift_temp_folder", new.swift_temp_folder, old.swift_temp_folder)
+    for key, value in new.model_dump(exclude_none=True).items():
+        _put(doc["development"], key, value, getattr(old, key))
 
 
 def _write_sources(doc: Container, edits: SettingsIn, old: SettingsOut) -> None:
@@ -347,7 +353,10 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
         sources=[SourceBody(**entry) for entry in raw.get("sources", [])],
         scratch_dir=raw["scratch_dir"],
         development=(
-            DevelopmentBody(swift_temp_folder=cfg.development.swift_temp_folder)
+            DevelopmentBody(
+                swift_temp_folder=cfg.development.swift_temp_folder,
+                app_tests_outside_sandbox=cfg.development.app_tests_outside_sandbox,
+            )
             if cfg.development
             else None
         ),

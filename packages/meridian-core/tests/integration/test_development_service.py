@@ -582,12 +582,14 @@ async def make(
         adapters: tuple[Adapter, ...] = (),  # never the real tools: they need the network
         severity: Literal["important", "nit"] = "important",
         swift_temp: bool = True,
+        app_tests: bool = False,
     ) -> DevelopmentService:
         monkeypatch.setattr(development_service, "Job", partial(Job, adapters=adapters))
         sets = replace(
             settings(tmp_path, parallel),
             planted_bugs=PlantedBugsSettings(severity=severity),
             swift_temp_folder=swift_temp,
+            app_tests_outside_sandbox=app_tests,
         )
         dev = DevelopmentService(
             store, service, tickets,  # type: ignore[arg-type]

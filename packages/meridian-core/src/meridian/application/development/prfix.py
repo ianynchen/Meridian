@@ -7,11 +7,13 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, replace
 from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
+from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.coding import (
     Brief,
     CodingRun,
@@ -179,7 +181,8 @@ class PrFixLoop:
                 old = run.report if isinstance(run.report, Mapping) else {}
                 stored["report"] = merge_proof(old, outcome.proof)
                 run = replace(run, report=stored["report"])  # the gate below reads the new list
-            fixed = await self._answers(run, outcome, due, brief)
+            async with self._app_tests():
+                fixed = await self._answers(run, outcome, due, brief)
             await ws.abort_merge(run)  # a merge the agent left: the conflict stays open
         head = await ws.head(run)
         # the run's own change starts here: the base commits that a merge brought are before it
@@ -190,7 +193,8 @@ class PrFixLoop:
         if head != self._pr_head:
             report = _MERGED if coder.report is None else json.dumps(coder.report, indent=2)
             decided = [f for f in due if f.source == DECISION and f.id in (fixed or ())]
-            missing = await self._checks(run, brief, fork, head, report, decided, merged=merged)
+            async with self._app_tests():
+                missing = await self._checks(run, brief, fork, head, report, decided, merged=merged)
         # nothing pushed: the head waits for the poll's verdict before a slot takes it again
         fields = {"head_sha": self._pr_head, "verdict_sha": None}
         if fixed is not None and not fixed:
@@ -215,6 +219,10 @@ class PrFixLoop:
             for fid in self._closing:
                 await self._store.set_finding(fid, "fixed", closed_sha=head)
         await self._end(event, **fields)
+
+    def _app_tests(self) -> AbstractAsyncContextManager[None]:
+        """For the reviews of the round, or for its gate; the coding session opens its own."""
+        return app_tests_open(self._job.app_tests, self._ws, self._store, self._run)
 
     async def _answers(
         self, run: DevRunRow, outcome: FixOutcome, due: list[FindingRow], brief: Brief
@@ -249,7 +257,7 @@ class PrFixLoop:
             deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
             base=fork, tests=proof_tests(run.report, refs(brief.order, "proof")),
             known=[f for f in await self._store.findings(run.id) if f.source == PLANTED_BUG],
-            adapters=self._job.adapters,
+            adapters=self._job.adapters, app_tests=self._app_tests(),
         )  # fmt: skip
         new, _ = await sync_findings(
             self._store, run.id, result.findings,

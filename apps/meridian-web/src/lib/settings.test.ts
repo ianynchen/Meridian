@@ -100,8 +100,11 @@ it("toRequest drops the read-only keys and keeps version", () => {
   expect(body.version).toBe("abc");
 });
 
-it("toRequest sends the switch of development", () => {
-  const development = { swift_temp_folder: false };
+it("toRequest sends the switches of development", () => {
+  const development = {
+    swift_temp_folder: false,
+    app_tests_outside_sandbox: true,
+  };
   expect(toRequest({ ...sample, development }).development).toEqual(
     development,
   );
@@ -109,7 +112,7 @@ it("toRequest sends the switch of development", () => {
 
 it("the texts", () => {
   expect(SAVED).toBe(
-    "Saved. New runs use these settings; runs in progress keep the settings they started with.",
+    "Saved. New runs use these settings; runs in progress keep the settings they started with. The switch for app tests acts at once.",
   );
   expect(READ_ONLY_NOTE).toBe(
     "Change these in meridian.toml, then restart meridian serve.",

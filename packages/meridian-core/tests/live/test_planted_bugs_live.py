@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import pytest
 
+from meridian.application.development.gremlins import _TOOL
 from meridian.application.development.plantedbugs import Planted, planted_bugs
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import PLANTED_BUG, DevRunRow, FindingRow
@@ -96,8 +97,12 @@ class Step:
 
     async def npm_install(self) -> None:
         """What the coding agent did; git ignores the result."""
+        await self.before("npm install --no-audit --no-fund")
+
+    async def before(self, command: str) -> None:
+        """A command before the step, so outside its time."""
         code, output = await shell(
-            "npm install --no-audit --no-fund", srt=exe("srt"),
+            command, srt=exe("srt"),
             settings=self.settings(ports=False), folder=self.folder, hide=(),
             deadline=asyncio.get_running_loop().time() + 300, lines=40,
         )  # fmt: skip
@@ -551,6 +556,8 @@ async def test_the_time_limit_stops_the_tests_of_gremlins(
             "\t\ttime.Sleep(10 * time.Minute)\n\t}\n\ttime.Sleep(8 * time.Second)\n}\n",
         }
     )
+    # else the build of the tool can take all the time of the step on a busy computer
+    await step.before(f"go install {_TOOL}")
     planted = await step.go("go test ./...", seconds=seconds)
 
     assert planted.notes == ["Planted bugs: not done (the time limit)"]

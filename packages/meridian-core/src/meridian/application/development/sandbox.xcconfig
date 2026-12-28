@@ -1,0 +1,9 @@
+// Build settings for each xcodebuild of a run (XCODE_XCCONFIG_FILE); they win over the project's own.
+// The sandbox has no keychain, so no certificate of a developer team: sign for this Mac only.
+CODE_SIGN_IDENTITY = -
+CODE_SIGN_IDENTITY[sdk=macosx*] = -
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Manual
+PROVISIONING_PROFILE_SPECIFIER =
+// macOS refuses a sandbox in a sandbox, and the compiler starts each macro in one.
+OTHER_SWIFT_FLAGS = $(inherited) -disable-sandbox

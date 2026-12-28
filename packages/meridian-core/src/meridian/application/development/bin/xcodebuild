@@ -1,0 +1,34 @@
+#!/bin/sh
+# The xcodebuild of a run on macOS: the real one with what it needs in the sandbox. Only Xcode gets
+# another home folder: it keeps its caches and settings there, and the sandbox refuses the owner's.
+_cache=${MERIDIAN_APP_BUILD%/*}
+export CFFIXED_USER_HOME="$_cache/home"
+# Xcode ignores CLANG_MODULE_CACHE_PATH for the manifest of a package
+export SWIFTPM_MODULECACHE_OVERRIDE="$_cache/swift-modules"
+export XCODE_XCCONFIG_FILE="${0%/*}/../sandbox.xcconfig"
+
+# the real one refuses -derivedDataPath without one of the first three, and when it is there twice
+_needs= _own= _tests=
+for _a in "$@"; do
+  case $_a in
+    -scheme | -testProductsPath | -xctestrun) _needs=1 ;;
+    -derivedDataPath) _own=1 ;;
+    build-for-testing) _tests=1 ;;
+    -create-xcframework) exec /usr/bin/xcodebuild "$@" ;;  # it builds nothing, and refuses the options below
+  esac
+done
+if [ -n "$_needs" ] && [ -z "$_own" ]; then
+  set -- "$@" -derivedDataPath "$MERIDIAN_APP_BUILD"
+  # `meridian-app-test` tests the last build: Xcode keeps the product of each other scheme and platform
+  _build=$MERIDIAN_APP_BUILD/Build
+  if [ -n "$_tests" ] && [ ! -L "$MERIDIAN_APP_BUILD" ] && [ ! -L "$_build" ] && [ ! -L "$_build/Products" ]; then
+    rm -f "$_build/Products/"*.xctestrun
+  fi
+fi
+
+# macOS refuses a sandbox in a sandbox, for the manifest of a package and for its build plugins.
+# Nobody can click "Trust" for a macro or a plugin; both run in the sandbox of the run.
+exec /usr/bin/xcodebuild "$@" \
+  -IDEPackageSupportDisableManifestSandbox=YES \
+  -IDEPackageSupportDisablePluginExecutionSandbox=YES \
+  -skipMacroValidation -skipPackagePluginValidation

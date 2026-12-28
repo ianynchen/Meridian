@@ -42,7 +42,7 @@ OUT = SettingsOut(
     verbs={"default": LayerBody()},
     sources=[],
     scratch_dir="~/meridian-scratch",
-    development=DevelopmentBody(swift_temp_folder=False),
+    development=DevelopmentBody(swift_temp_folder=False, app_tests_outside_sandbox=False),
     operator="owner",
     portal_origin=PORTAL,
     in_effect={},
@@ -90,12 +90,49 @@ async def test_put_sends_the_edits_to_the_port() -> None:
     assert port.got[0].agents.web_lookups is True
 
 
-async def test_put_sends_the_swift_switch_to_the_port() -> None:
+async def test_put_sends_the_switches_of_development_to_the_port() -> None:
     port = FakePort()
     async with client(port) as c:
-        response = await c.put("/settings", json=edits())
+        body = edits()
+        body["development"] = {"swift_temp_folder": False, "app_tests_outside_sandbox": True}
+        response = await c.put("/settings", json=body)
     assert response.status_code == 200
-    assert port.got[0].development == DevelopmentBody(swift_temp_folder=False)
+    assert port.got[0].development == DevelopmentBody(
+        swift_temp_folder=False, app_tests_outside_sandbox=True
+    )
+
+
+# A client from before the app tests: None says "not sent", so the save changes nothing there.
+async def test_put_with_only_the_swift_switch_does_not_name_the_app_tests() -> None:
+    port = FakePort()
+    body = edits()
+    body["development"] = {"swift_temp_folder": True}
+    async with client(port) as c:
+        response = await c.put("/settings", json=body)
+    assert response.status_code == 200
+    assert port.got[0].development is not None
+    assert port.got[0].development.app_tests_outside_sandbox is None
+
+
+@pytest.mark.parametrize("value", ["yes", "true", 1])
+async def test_put_takes_only_true_or_false_for_the_app_tests(value: object) -> None:
+    port = FakePort()
+    body = edits()
+    body["development"] = {"swift_temp_folder": True, "app_tests_outside_sandbox": value}
+    async with client(port) as c:
+        response = await c.put("/settings", json=body)
+    assert response.status_code == 422
+    assert port.got == []
+
+
+async def test_put_with_only_the_app_tests_is_a_422() -> None:
+    port = FakePort()
+    body = edits()
+    body["development"] = {"app_tests_outside_sandbox": True}
+    async with client(port) as c:
+        response = await c.put("/settings", json=body)
+    assert response.status_code == 422
+    assert port.got == []
 
 
 # A client from before the switch does not send the key: its save must go on.

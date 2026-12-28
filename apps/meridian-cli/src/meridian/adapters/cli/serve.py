@@ -342,7 +342,9 @@ async def prepare(
         portal_origin=config.portal_origin,
         queue=queue,
         sweep=sweep,
-        settings=SettingsFile(config_path, apply) if config_path else None,
+        settings=SettingsFile(config_path, apply, lambda new: development.refusal(new.development))
+        if config_path
+        else None,
         systems=systems,
         placement=placement,
         tickets=tickets,
