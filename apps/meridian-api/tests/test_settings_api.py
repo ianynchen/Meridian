@@ -8,6 +8,7 @@ from conftest import PORTAL
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.api.settings import (
+    DevelopmentBody,
     LayerBody,
     LimitsBody,
     SettingsConflict,
@@ -41,6 +42,7 @@ OUT = SettingsOut(
     verbs={"default": LayerBody()},
     sources=[],
     scratch_dir="~/meridian-scratch",
+    development=DevelopmentBody(swift_temp_folder=False),
     operator="owner",
     portal_origin=PORTAL,
     in_effect={},
@@ -86,6 +88,25 @@ async def test_put_sends_the_edits_to_the_port() -> None:
     assert response.status_code == 200
     assert port.got[0].version == "abc123"
     assert port.got[0].agents.web_lookups is True
+
+
+async def test_put_sends_the_swift_switch_to_the_port() -> None:
+    port = FakePort()
+    async with client(port) as c:
+        response = await c.put("/settings", json=edits())
+    assert response.status_code == 200
+    assert port.got[0].development == DevelopmentBody(swift_temp_folder=False)
+
+
+# A client from before the switch does not send the key: its save must go on.
+async def test_put_with_no_development_key_is_accepted() -> None:
+    port = FakePort()
+    body = edits()
+    del body["development"]
+    async with client(port) as c:
+        response = await c.put("/settings", json=body)
+    assert response.status_code == 200
+    assert port.got[0].development is None
 
 
 @pytest.mark.parametrize("key", ["dsn", "operator", "portal_origin", "colour"])
