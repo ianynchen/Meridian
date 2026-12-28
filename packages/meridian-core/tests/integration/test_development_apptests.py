@@ -519,6 +519,22 @@ async def test_the_simulators_of_a_crash_are_deleted(mac: Mac) -> None:
     assert not (mac.results / left).exists()
 
 
+@pytest.mark.parametrize("step", [True, False])
+async def test_a_mac_without_xcode_only_loses_the_folder(
+    mac: Mac, monkeypatch: pytest.MonkeyPatch, step: bool
+) -> None:
+    monkeypatch.setattr(appletools, "XCODEBUILD", mac.tools / "gone")
+    folder = mac.new_run()
+    own = mac.results / folder.root.name
+    own.mkdir(parents=True)
+    if step:
+        async with mac.serve(folder):
+            pass
+    else:
+        await mac.apps.remove_left_simulators()
+    assert not mac.lines("xcrun") and not own.exists()
+
+
 # -- two at a time
 
 

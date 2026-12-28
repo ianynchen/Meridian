@@ -128,9 +128,10 @@ class AppTests:
 
 async def _clean(own: Path) -> None:
     """Delete the simulators of a run, then its results: when the first fails, the next start of
-    Meridian tries again."""
+    Meridian tries again. Without Xcode there is no simulator."""
     try:
-        await appletools.delete_simulators(own.name)
+        if appletools.XCODEBUILD.exists():
+            await appletools.delete_simulators(own.name)
     except Exception:
         logger.exception("The simulators of the run %s are not deleted", own.name)
     else:
