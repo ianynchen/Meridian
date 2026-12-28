@@ -2,7 +2,7 @@
 description: The note of a plan run. One run cuts the ratified low-level TDD of one component into work orders, one pull request each. It asks the owner its questions first, or writes the whole plan with its clarifications as one suggestion.
 version: 10
 updated: 2026-12-28
-hash: 062bbc14a7cd
+hash: 2b0916611e71
 ---
 Write the plan of one component. The parent document is the low-level TDD of the
 component: it says what the component is and how it works. The plan cuts that design into
@@ -193,7 +193,8 @@ Example: "Two people can accept the same block at the same time."
    `xcodebuild build-for-testing -scheme 'Shop' -destination 'generic/platform=iOS Simulator'`
    (a Mac app: `-destination platform=macOS`). Put scheme names in single quotes. The
    repository's own check command runs the app tests. Write `xcodebuild`, never
-   `xcrun xcodebuild`, a full path or a login shell. Give `-scheme`, and no `-derivedDataPath`. `xcodebuild test` does not work in the sandbox. The
+   `xcrun xcodebuild`, a full path or a login shell. Give `-scheme`, and no `-derivedDataPath`.
+   `xcodebuild test` does not work in the sandbox. The
    build needs an Xcode project that is already in the base branch: when there is none yet, give
    no check for the app.
 7. Check your plan against the list "What code checks". Correct it. Then answer.

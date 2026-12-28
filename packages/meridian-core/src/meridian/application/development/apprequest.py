@@ -15,8 +15,8 @@ from typing import Literal
 REQUEST_BYTES = 4096
 _PRODUCT_BYTES = 4_000_000
 #: TARGET, then classes and a method. Swift Testing has classes in classes, and names a method
-#: `name(label:)`.
-_ONLY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_.():-]+)*")
+#: `name(label:)`. `\w` has the letters of each language.
+_ONLY = re.compile(r"\w[\w .-]*(/[\w .():-]+)*")
 _FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 type Platform = Literal["ios", "mac"]
@@ -92,7 +92,7 @@ def read_request(name: str, folder: int) -> Request:
     if not all(_ONLY.fullmatch(x) for x in only):
         raise Refused(
             "--only must be TARGET, TARGET/CLASS or TARGET/CLASS/METHOD, with only letters, digits,"
-            " `_`, `.` and `-` in a name, and also `(`, `)` and `:` after the target"
+            " spaces, `_`, `.` and `-` in a name, and also `(`, `)` and `:` after the target"
         )
     return Request(_PLATFORMS[platform], build, tuple(only))
 
@@ -131,10 +131,15 @@ def open_product(root: Path, build: str) -> Iterator[Product]:
             raise Refused(
                 "the build folder has no Build/Products: build for testing first"
             ) from None
-        if len(names) != 1:
+        if not names:
             raise Refused(
-                f"Build/Products has {len(names)} .xctestrun files, not one: build for testing again"
+                "Build/Products has no .xctestrun file: build for testing again"
                 " (Meridian removes the file after its tests)"
+            )
+        if len(names) > 1:
+            raise Refused(
+                f"Build/Products has {len(names)} .xctestrun files, not one: the scheme has more"
+                " than one test plan: add `-testPlan NAME` to the build"
             )
         try:
             targets = _targets(_read(names[0], folder, _PRODUCT_BYTES))

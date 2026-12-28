@@ -2,7 +2,7 @@
 description: The note of an integration plan run. One run writes the system tests of one TDD and the integration work orders that build them, as one suggestion. It asks the owner nothing.
 version: 5
 updated: 2026-12-28
-hash: d6f671f54000
+hash: 08fc593d47e9
 ---
 Write the integration plan of the system. The parent document is the TDD: it says which
 components the system has, the key flows between them and the contracts that they use. Each
@@ -71,7 +71,8 @@ the system prompt does not apply here.
    `xcodebuild build-for-testing -scheme 'Shop' -destination 'generic/platform=iOS Simulator'`
    (a Mac app: `-destination platform=macOS`). Put scheme names in single quotes. The
    repository's own check command runs the app tests. Write `xcodebuild`, never
-   `xcrun xcodebuild`, a full path or a login shell. Give `-scheme`, and no `-derivedDataPath`. `xcodebuild test` does not work in the sandbox. The
+   `xcrun xcodebuild`, a full path or a login shell. Give `-scheme`, and no `-derivedDataPath`.
+   `xcodebuild test` does not work in the sandbox. The
    build needs an Xcode project that is already in the base branch: when there is none yet, give
    no check for the app.
 6. Check your plan against the list "What code checks". Correct it. Then answer.

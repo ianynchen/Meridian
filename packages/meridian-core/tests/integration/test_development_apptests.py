@@ -162,10 +162,8 @@ class Mac:
     async def record(self, started: Started) -> None:
         self.records.append(started)
 
-    def serve(
-        self, folder: RunFolder, *, project: bool = True
-    ) -> contextlib.AbstractAsyncContextManager[None]:
-        return self.apps.serve(folder, project=project, record=self.record)
+    def serve(self, folder: RunFolder) -> contextlib.AbstractAsyncContextManager[None]:
+        return self.apps.serve(folder, record=self.record)
 
 
 @pytest.fixture
@@ -333,8 +331,8 @@ async def test_the_build_folder_can_be_given_with_a_link_inside_the_run(mac: Mac
 # -- a request that is refused
 
 
-async def refused(mac: Mac, folder: RunFolder, *args: str, project: bool = True) -> str:
-    async with mac.serve(folder, project=project):
+async def refused(mac: Mac, folder: RunFolder, *args: str) -> str:
+    async with mac.serve(folder):
         code, out = await ask(folder, *args)
     assert code == 1 and len(out.splitlines()) == 1, out
     assert not mac.starts and not mac.records
@@ -347,20 +345,26 @@ async def test_an_unknown_platform_is_refused(mac: Mac, platform: str) -> None:
     assert "ios or mac" in await refused(mac, mac.new_run(), "--platform", platform)
 
 
-@pytest.mark.parametrize("only", ["A B", "A;b", "A\n-x", "$(x)", "é", "", "A,b"])
+@pytest.mark.parametrize("only", ["-x", " A", "A;b", "A\n-x", "A\tb", "A/b\x7f", "$(x)", "", "A,b"])
 async def test_a_strange_name_of_a_test_is_refused(mac: Mac, only: str) -> None:
     out = await refused(mac, mac.new_run(), "--platform", "mac", "--only", only)
     assert "--only" in out
 
 
-async def test_the_switch_and_the_project_decide_each_request(mac: Mac) -> None:
+@pytest.mark.parametrize("only", ["Shop Tests/Prices", "Café-Tests/Größe/adds two numbers()"])
+async def test_a_name_with_a_space_or_another_letter_selects_tests(mac: Mac, only: str) -> None:
+    folder = mac.new_run()
+    async with mac.serve(folder):
+        assert (await ask(folder, "--platform", "mac", "--only", only))[0] == 0
+    assert mac.starts[0][-1] == f"-only-testing:{only}"
+
+
+async def test_the_switch_decides_each_request(mac: Mac) -> None:
     folder = mac.new_run()
     mac.apps.on = False
     assert "switch" in await refused(mac, folder, "--platform", "mac")
-    mac.apps.on = True
-    out = await refused(mac, folder, "--platform", "mac", project=False)
-    assert "Xcode project" in out
     assert not mac.lines("xcrun")  # no program at all outside the sandbox
+    mac.apps.on = True
     async with mac.serve(folder):
         assert (await ask(folder, "--platform", "mac"))[0] == 0
         mac.build(folder)
@@ -415,7 +419,11 @@ async def test_the_product_must_be_one_plain_file(mac: Mac, kind: str, tmp_path:
         product.write_bytes(plistlib.dumps({"a": "x" * 5_000_000}))
     if kind == "broken":
         product.write_text("no plist")
-    await refused(mac, folder, "--platform", "mac")
+    out = await refused(mac, folder, "--platform", "mac")
+    if kind == "two":  # another build gives the same two
+        assert "more than one test plan: add `-testPlan NAME` to the build" in out
+    if kind == "none":
+        assert "build for testing again" in out
 
 
 @pytest.mark.parametrize(
@@ -745,7 +753,7 @@ async def test_a_record_that_fails_does_not_end_the_service(mac: Mac) -> None:
     async def broken(_: Started) -> None:
         raise OSError("no database")
 
-    async with mac.apps.serve(folder, project=True, record=broken):
+    async with mac.apps.serve(folder, record=broken):
         for _ in range(2):
             mac.build(folder)
             code, out = await ask(folder, "--platform", "mac")

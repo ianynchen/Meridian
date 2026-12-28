@@ -32,5 +32,5 @@ async def app_tests_open(
         except Exception:  # the command still gets its answer
             logger.exception("run %s: a start of app tests is not recorded: %s", run.id, started)
 
-    async with apps.serve(workspaces.folder(run.id), project=True, record=record):
+    async with apps.serve(workspaces.folder(run.id), record=record):
         yield

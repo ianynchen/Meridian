@@ -791,6 +791,10 @@ def test_the_prompts_that_name_commands_say_how_an_app_builds_in_the_sandbox(nam
     assert "`xcodebuild test` does not work in the sandbox" in text
 
 
+# Else the build makes a product for each plan, and Meridian does not know which one to test.
+TEST_PLANS = "When the scheme has more than one test plan, add `-testPlan 'NAME'` to the build."
+
+
 @pytest.mark.parametrize(
     "name",
     ["code-system.md", "code-review-system.md", "decision-check-system.md", "pr-review-system.md",
@@ -802,6 +806,7 @@ def test_a_session_knows_how_to_test_an_app_and_what_a_refusal_means(name: str) 
     assert "`--platform mac`" in text
     assert "UI tests do not run" in text
     assert "needs a new build before it" in text
+    assert TEST_PLANS in text
     assert "`--only 'Target/Suite/name(arg:)'`, with the quotes" in text
     # the words of the two refusals
     assert "switch for app tests is off, or that Meridian does not answer, only build" in text
@@ -826,6 +831,7 @@ def test_the_check_proposal_knows_the_command_of_an_app() -> None:
     assert "scheme names and paths in single quotes" in text
     assert "=iOS Simulator' && meridian-app-test --platform ios`" in text
     assert "UI tests do not run" in text
+    assert TEST_PLANS in text
     assert "switch for app tests is off" in text
     assert "`-project 'ios/Shop.xcodeproj'`" in text
     assert "more than one project" in text

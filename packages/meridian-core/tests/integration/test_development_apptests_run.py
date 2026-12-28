@@ -301,7 +301,7 @@ async def test_two_work_folders_have_one_mac_test_at_a_time(
         for work, apps in dev._app_tests.items():
             folders.append(folder := Workspaces(work).folder(uuid4()))
             mac.build(folder)
-            await stack.enter_async_context(apps.serve(folder, project=True, record=mac.record))
+            await stack.enter_async_context(apps.serve(folder, record=mac.record))
         assert len(folders) == 2
         both = asyncio.gather(*(ask(f, "--platform", "mac") for f in folders))
         most = 0

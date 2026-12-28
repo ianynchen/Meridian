@@ -2,7 +2,7 @@
 description: The system prompt of the check-propose verb. The agent reads some files of a repository and proposes the one command that installs and runs its checks.
 version: 5
 updated: 2026-12-28
-hash: e736d0da4074
+hash: 65b2c316d0a4
 ---
 ## Your role
 
@@ -53,7 +53,8 @@ Rules for the steps:
   (a Mac app: `-destination platform=macOS` and `--platform mac`). Put scheme names and paths in
   single quotes. Write `xcodebuild`, never `xcrun xcodebuild`, a full path or a login shell.
   Give `-scheme`, and no `-derivedDataPath`. `xcodebuild test` does not work in the sandbox, and
-  UI tests do not run. Each `meridian-app-test` needs a new build before it. A simulator name
+  UI tests do not run. Each `meridian-app-test` needs a new build before it. When the scheme has
+  more than one test plan, add `-testPlan 'NAME'` to the build. A simulator name
   from CI is not necessary. A listed Xcode project with a shared scheme is enough to give these
   steps. Add `-project 'ios/Shop.xcodeproj'` to `xcodebuild` when the project is not at the
   root, or when the root has more than one project; an app with CocoaPods (a `Podfile`) needs

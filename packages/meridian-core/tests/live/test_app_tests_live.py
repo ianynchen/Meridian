@@ -112,7 +112,7 @@ async def test_the_tests_of_an_app_run_outside(
             return await sandbox(f"{ask} {options}", seconds)
 
         apps = AppTests(workspaces.folder(run.id).root.parent.parent / "app-tests")
-        async with apps.serve(folder, project=True, record=record):
+        async with apps.serve(folder, record=record):
             code, out = await ask_for("--only DemoTests/GoodTests")
             assert code == 1 and "switch" in out  # off
             assert not records

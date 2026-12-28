@@ -180,7 +180,9 @@ async def test_a_real_coder_tests_an_iphone_app_by_itself(
     assert run.state == "pr_open" and [o["head"] for o in host.opened] == [run.branch], shown
     commands = [c["input"] for calls in coder.calls.values() for c in calls if c["tool"] == "Bash"]
     assert any("build-for-testing" in c for c in commands), commands
-    assert any("meridian-app-test --platform ios" in c for c in commands), commands
+    tested = [c for c in commands if "meridian-app-test" in c]
+    assert tested, commands
+    assert any("--platform ios" in c for c in tested), tested  # its options can have another order
     events = await meridian_store.dev_events(run.id)
     coded = next(i for i, e in enumerate(events) if e.kind == "coded")
     own = [e.detail for e in events[:coded] if e.kind == "app_tests"]  # before the gate

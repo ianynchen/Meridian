@@ -93,12 +93,9 @@ class AppTests:
         self._xcode = False  # True: Xcode was there one time
 
     @contextlib.asynccontextmanager
-    async def serve(
-        self, folder: RunFolder, *, project: bool, record: Record
-    ) -> AsyncIterator[None]:
+    async def serve(self, folder: RunFolder, *, record: Record) -> AsyncIterator[None]:
         """Answer the commands of the run while this is open. After it, also after a cancel, no
-        test, app or simulator of it is left. `project`: the base commit has an Xcode project.
-        One at a time for each run."""
+        test, app or simulator of it is left. One at a time for each run."""
         name = folder.root.name
         async with self._cleaning:
             if name in self._served:
@@ -109,7 +106,7 @@ class AppTests:
             left = own.exists()  # an earlier step or a crash could not delete its simulators
             await asyncio.to_thread(shutil.rmtree, own, True)
             own.mkdir(parents=True)
-            step = _Step(self, self._mac, folder.root, own, project, record, left)
+            step = _Step(self, self._mac, folder.root, own, record, left)
             task = asyncio.create_task(step.work())
             try:
                 # a task that is cancelled before its first step cleans nothing up
@@ -159,12 +156,11 @@ class _Step:
         mac: asyncio.Lock,
         root: Path,
         own: Path,
-        project: bool,
         record: Record,
         simulators: bool,
     ) -> None:
         """`simulators`: there can be some of the run, to delete at the end."""
-        self._apps, self._mac, self._project, self._record = apps, mac, project, record
+        self._apps, self._mac, self._record = apps, mac, record
         self._root, self._own = root, own
         self._simulator: str | None = None
         self._numbers = itertools.count(1)
@@ -262,8 +258,6 @@ class _Step:
             return None
 
     async def _check(self) -> None:
-        if not self._project:
-            raise Refused("the base commit has no Xcode project, so no app test runs")
         if not self._apps.on:
             raise Refused(
                 "the switch for app tests is off: the owner can turn it on in Settings, Development"

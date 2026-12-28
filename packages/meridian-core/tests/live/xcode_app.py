@@ -2,6 +2,8 @@
 a package from GitHub with a macro, a script phase, a storyboard, a xib and a developer team."""
 
 import base64
+import json
+from uuid import UUID
 
 _PROJECT = r"""// !$*UTF8*$!
 {
@@ -64,7 +66,8 @@ BUILD = (
     "xcodebuild build-for-testing -project Demo.xcodeproj -scheme Demo"
     " -destination 'generic/platform={}'"
 )
-IOS, MAC = BUILD.format("iOS Simulator"), BUILD.format("macOS")
+IOS = BUILD.format("iOS Simulator")
+MAC = BUILD.replace("'generic/platform={}'", "platform=macOS")  # as the prompts and the RUNBOOK
 APP: dict[str, str | bytes] = {
     "Demo.xcodeproj/project.pbxproj": _PROJECT,
     "Demo.xcodeproj/xcshareddata/xcschemes/Demo.xcscheme": _SCHEME,
@@ -141,3 +144,65 @@ final class DemoTests: XCTestCase {
 }
 """,
 }
+
+
+def _changed(path: str, *changes: tuple[str, str]) -> dict[str, str]:
+    """`SMALL` with other parts in one file."""
+    text = SMALL[path]
+    for old, new in changes:
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    return SMALL | {path: text}
+
+
+_TEAM = "DEVELOPMENT_TEAM = ABCDE12345;"
+#: A Mac app as the template of Xcode makes it: with App Sandbox and the hardened runtime.
+BOXED = _changed(
+    "Demo.xcodeproj/project.pbxproj",
+    (_TEAM, f"{_TEAM} ENABLE_APP_SANDBOX = YES; ENABLE_HARDENED_RUNTIME = YES;"),
+) | {
+    "DemoTests/DemoTests.swift": """import XCTest
+@testable import Demo
+
+final class DemoTests: XCTestCase {
+    func testGreetingInTheAppSandbox() {
+        XCTAssertNotNil(ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"])
+        XCTAssertEqual(greeting("x"), "Hello, x")
+    }
+}
+"""
+}
+#: The tests have no app: the program `xctest` of Apple runs them.
+HOSTLESS = _changed(
+    "Demo.xcodeproj/project.pbxproj",
+    (' BUNDLE_LOADER = "$(TEST_HOST)";', ""),
+    (' "TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/Demo.app/Contents/MacOS/Demo";', ""),
+    (' "TEST_HOST[sdk=iphone*]" = "$(BUILT_PRODUCTS_DIR)/Demo.app/Demo";', ""),
+) | {
+    "DemoTests/DemoTests.swift": """import XCTest
+
+final class DemoTests: XCTestCase { func testSlow() { sleep(300) } }
+"""
+}
+
+
+def _plan(number: int) -> str:
+    target = {
+        "containerPath": "container:Demo.xcodeproj",
+        "identifier": "A00000000000000000000020",
+        "name": "DemoTests",
+    }
+    configuration = {"id": str(UUID(int=number)).upper(), "name": "A", "options": {}}
+    plan = {"configurations": [configuration], "defaultOptions": {}, "version": 1}
+    return json.dumps(plan | {"testTargets": [{"target": target}]})
+
+
+_TWO_PLANS = (
+    '<TestPlans><TestPlanReference reference="container:Unit.xctestplan" default="YES"/>'
+    '<TestPlanReference reference="container:Slow.xctestplan"/></TestPlans>'
+)
+#: Two test plans in the scheme: a build for testing makes a `.xctestrun` for each.
+PLANS = _changed(
+    "Demo.xcodeproj/xcshareddata/xcschemes/Demo.xcscheme",
+    ("<Testables>", f"{_TWO_PLANS}<Testables>"),
+) | {"Unit.xctestplan": _plan(1), "Slow.xctestplan": _plan(2)}

@@ -2,7 +2,7 @@
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
 version: 14
 updated: 2026-12-28
-hash: d4c53865623d
+hash: 753c5768598b
 ---
 ## Your role
 
@@ -155,7 +155,8 @@ these commands and records each refusal.
   (a Mac app: `-destination platform=macOS` and `--platform mac`). Write `xcodebuild`, never
   `xcrun xcodebuild`, a full path or a login shell. Give `-scheme`, and no `-derivedDataPath`.
   `xcodebuild test` does not work in the sandbox, and UI tests do not run. Each
-  `meridian-app-test` needs a new build before it. To select tests, add
+  `meridian-app-test` needs a new build before it. When the scheme has more than one test plan,
+  add `-testPlan 'NAME'` to the build. To select tests, add
   `--only 'Target/Suite/name(arg:)'`, with the quotes. When it says that the switch for app
   tests is off, or that Meridian does not answer, only build, and say in the run report that the
   tests did not run.

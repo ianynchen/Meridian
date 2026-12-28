@@ -3,6 +3,7 @@ runs its tests outside the sandbox, and the real `gitleaks` and `semgrep` scan i
 `MERIDIAN_RUN_SANDBOX_LIVE=1`; it needs a Mac with Xcode and an iOS simulator."""
 
 import asyncio
+import contextlib
 import os
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
 from test_app_tests_live import left
 from test_development_gate import commit, origin, owner_config, start, ws  # noqa: F401
 from test_languages_live import xcode
-from xcode_app import IOS, MAC, SMALL
+from xcode_app import BOXED, HOSTLESS, IOS, MAC, PLANS, SMALL
 
 from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.apptests import AppTests
@@ -114,3 +115,66 @@ async def test_two_runs_at_the_same_time_get_their_own_answers(ws: Workspaces, a
     assert sorted(gates.events, key=lambda e: str(e[2])) == [
         (good.id, "ios", 0, 1), (bad.id, "ios", 65, 2)
     ]  # fmt: skip
+
+
+async def test_a_mac_app_with_app_sandbox_is_tested(ws: Workspaces, origin: Path) -> None:
+    commit(origin, BOXED)
+    gates, run = Gates(ws), await start(ws, origin)
+    async with asyncio.timeout(TIME_CAP_SECONDS):
+        assert await gates.check(run, CHECKS["mac"]) == ""
+        commit(ws.folder(run.id).repo, {"DemoTests/BadTests.swift": BAD})
+        found = await gates.check(run, CHECKS["mac"])
+    assert "failed (exit 65)" in found and "testTheGreetingIsWrong" in found, found
+    assert gates.events == [(run.id, "mac", 0, 1), (run.id, "mac", 65, 2)]
+
+
+async def test_a_scheme_with_two_test_plans_needs_the_name_of_one(
+    ws: Workspaces, origin: Path
+) -> None:
+    commit(origin, PLANS)
+    gates, run = Gates(ws), await start(ws, origin)
+    async with asyncio.timeout(TIME_CAP_SECONDS):
+        found = await gates.check(run, CHECKS["ios"])
+        assert "failed (exit 1)" in found and "add `-testPlan NAME` to the build" in found, found
+        assert not gates.events
+        assert await gates.check(run, CHECKS["ios"].replace(IOS, f"{IOS} -testPlan Unit")) == ""
+    assert gates.events == [(run.id, "ios", 0, 1)]
+
+
+async def test_a_cancel_stops_the_xctest_of_a_bundle_without_an_app_and_no_other(
+    ws: Workspaces, origin: Path
+) -> None:
+    commit(origin, HOSTLESS)
+    gates, run = Gates(ws), await start(ws, origin)
+    before = await xctests()
+    step = asyncio.create_task(gates.check(run, CHECKS["mac"]))
+    async with asyncio.timeout(300):
+        while not (own := await xctests() - before):
+            assert not step.done(), await step
+            await asyncio.sleep(0.5)
+    products = ws.folder(run.id).root / "cache" / "app-build" / "Build" / "Products"
+    # as the owner starts it by hand, with the same tests
+    owners = await asyncio.create_subprocess_exec(
+        "/usr/bin/xcrun", "xctest", str(products / "Debug" / "DemoTests.xctest")
+    )
+    try:
+        await asyncio.sleep(2)
+        step.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await step
+        await asyncio.sleep(1)
+        assert not own & await xctests() and owners.returncode is None
+        assert gates.events == [(run.id, "mac", -9, 0)]
+        assert not await left(f"{run.id}/cache/app-build/Build/Products/Demo_")  # `xcodebuild`
+    finally:
+        owners.kill()
+        await owners.wait()
+
+
+async def xctests() -> set[str]:
+    """The processes of the program that `xcodebuild` starts for tests without an app."""
+    found = await asyncio.create_subprocess_exec(
+        "/usr/bin/pgrep", "-f", "/Agents/xctest", stdout=asyncio.subprocess.PIPE
+    )
+    out, _ = await found.communicate()
+    return set(out.decode().split())
