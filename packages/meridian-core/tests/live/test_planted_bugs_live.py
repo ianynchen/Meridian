@@ -5,6 +5,7 @@ It calls no model. It skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`; never in CI.""
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -21,7 +22,7 @@ from meridian.application.development.ports import PLANTED_BUG, DevRunRow, Findi
 from meridian.application.development.redproof import ProofTest
 from meridian.application.development.sandbox import exe, shell
 from meridian.application.development.settings import DEFAULT_DOMAINS, PlantedBugsSettings
-from meridian.application.development.workspace import Permissions, Workspaces
+from meridian.application.development.workspace import Permissions, Workspaces, swift_temp_globs
 from meridian.application.ports import RepoRow
 
 OWN_GATE = True
@@ -84,15 +85,13 @@ class Step:
             (self.folder.repo / name).symlink_to(target)
         commit(self.folder.repo, files)
 
-    def settings(
-        self, *, ports: bool, sockets: Path | None = None, certificates: bool = False
-    ) -> Path:
-        own = self.tmp / f"own-{ports}"
+    def settings(self, permissions: Permissions, sockets: Path | None = None) -> Path:
+        own = self.tmp / f"own-{permissions.local_ports}"
         own.mkdir(exist_ok=True)
         (own / "srt-settings.json").unlink(missing_ok=True)
         return self.workspaces.srt_settings(
             self.run, own, allowed_domains=DEFAULT_DOMAINS,
-            permissions=Permissions(local_ports=ports, certificates=certificates), sockets=sockets,
+            permissions=permissions, sockets=sockets,
         )  # fmt: skip
 
     async def npm_install(self) -> None:
@@ -103,7 +102,7 @@ class Step:
         """A command before the step, so outside its time."""
         code, output = await shell(
             command, srt=exe("srt"),
-            settings=self.settings(ports=False), folder=self.folder, hide=(),
+            settings=self.settings(Permissions()), folder=self.folder, hide=(),
             deadline=asyncio.get_running_loop().time() + 300, lines=40,
         )  # fmt: skip
         assert code == 0, output
@@ -127,8 +126,7 @@ class Step:
                 return await shell(
                     command, srt=exe("srt"),
                     settings=self.settings(
-                        ports=repo.local_ports or local_ports, sockets=sockets,
-                        certificates=repo.certificates,
+                        replace(repo, local_ports=repo.local_ports or local_ports), sockets
                     ),
                     folder=self.folder, hide=(),
                     deadline=min(until, began + limit(command)), lines=40,
@@ -150,6 +148,8 @@ class Step:
                             "cargo install",
                             "cargo-mutants",
                             "cargo build",
+                            "curl",
+                            "xcmutate",
                         )
                         if w in command
                     ),
@@ -1660,3 +1660,132 @@ async def test_the_time_limit_stops_the_tests_of_stryker_net(step: Step) -> None
     [build] = step.folder.repo.glob("Shop/bin/Debug/*/Shop.dll")
     [used] = step.folder.repo.glob("Shop.Tests/bin/Debug/*/Shop.dll")
     assert used.read_bytes() == build.read_bytes()
+
+
+SWIFT_PACKAGE = """// swift-tools-version:6.0
+import PackageDescription
+let package = Package(name: "{}", products: [.library(name: "{}", targets: ["{}"])],
+  dependencies: [{}], targets: [{}])
+"""
+SHOP = SWIFT_PACKAGE.format(
+    "Shop", "Shop", "Shop", '.package(path: "../money")',
+    '.target(name: "Shop"),'
+    ' .target(name: "Tax", dependencies: [.product(name: "Money", package: "money")]),'
+    ' .testTarget(name: "ShopTests", dependencies: ["Shop", "Tax"])',
+)  # fmt: skip
+PRICE_SWIFT = """public func off(_ n: Int) -> Int {
+    if n > 100 {
+        return n - 10
+    }
+    return n
+}
+public func unrun(_ n: Int) -> Int { return n + 1 }
+public func pick(_ a: [Int], _ i: Int) -> Int {
+    if i < a.count {
+        return a[i]
+    }
+    return -1
+}
+#if os(Linux)
+public func onlyLinux(_ n: Int) -> Bool { return n > 3 }
+#endif
+// xcmutate:disable-next-line
+public func quiet(_ n: Int) -> Bool { return n > 4 }
+"""
+SHOP_TESTS = """import XCTest
+@testable import Shop
+final class PriceTests: XCTestCase {
+    func testOff() { XCTAssertEqual(off(200), 190); XCTAssertEqual(off(50), 50) }
+    func testPick() { XCTAssertEqual(pick([1, 2], 2), -1); XCTAssertEqual(pick([1, 2], 0), 1) }
+}
+"""
+swift = pytest.mark.skipif(
+    not shutil.which("swift") or not swift_temp_globs(), reason="no swift, or not macOS"
+)
+
+
+@swift
+async def test_the_swift_packages_of_a_repo(step: Step) -> None:
+    """A package in a folder uses another one outside it, and has a test of XCTest and one of Swift
+    Testing, also for its second target. A bug in `pick` makes the process of the tests crash. The
+    settings of the repo would leave each file out, and two such files stop the tool."""
+    shop, price = "pkgs/shop", "pkgs/shop/Sources/Shop/Price.swift"
+    await step.start(
+        base={
+            ".gitignore": ".build\n",
+            "xcmutate.yml": 'exclude: ["**/*.swift"]\n',
+            "xcmutate.config.json": '{"exclude": ["**/*.swift"]}',
+            f"{shop}/Package.swift": SHOP,
+            "pkgs/money/Package.swift": SWIFT_PACKAGE.format(
+                "money", "Money", "Money", "", '.target(name: "Money")'
+            ),
+        },
+        files={
+            price: PRICE_SWIFT,
+            f"{shop}/Sources/Tax/Tax.swift": "import Money\n"
+            "public func tax(_ n: Int) -> Int {\n    return twice(n) + 1\n}\n",
+            f"{shop}/Tests/ShopTests/PriceTests.swift": SHOP_TESTS,
+            f"{shop}/Tests/ShopTests/TaxTests.swift": "import Testing\nimport Tax\n"
+            "@Test func taxes() { #expect(tax(4) == 9) }\n",
+            "pkgs/money/Sources/Money/Money.swift": "public func twice(_ n: Int) -> Int {\n"
+            "    return n * 2\n}\n",
+            "App/App.swift": "let n = 1 + 2\n",
+        },
+    )
+    lines = PRICE_SWIFT.split("\n")
+    linux, quiet = (step.open(price, lines[n - 1]) for n in (15, 18))
+    planted = await step.go("swift test --disable-sandbox", [linux, quiet])
+
+    found = {(f.path, f.line): f.scenario for f in planted.findings}
+    assert set(found) == {(price, 2), (price, None)}
+    assert found[price, 2].startswith("`n > 100` was changed to `n >= 100`, and no test failed.")
+    assert found[price, None].startswith("No test runs some changed lines of this file.\nLines: 7.")
+    [stats] = planted.stats
+    assert (stats.done, stats.not_caught, stats.no_test) == (True, 1, 2)
+    assert stats.caught > 7
+    [note] = planted.notes
+    assert note == (
+        f"Planted bugs: {stats.caught} of {stats.caught + 3} caught. 2 findings."
+        " xcmutate gave no result for the root package (no Swift package for the file) and pkgs/money"
+        " (no test for the code of the package)."
+    )
+    assert planted.untried == {
+        linux.id: "not in the build of the tests on this system",
+        quiet.id: "a comment turns the bugs off",
+    }
+
+
+@swift
+async def test_the_time_limit_stops_xcmutate(step: Step) -> None:
+    """In the build there is no result. After it, the bugs that were tried count, and no process
+    stays behind."""
+    body = "".join(f"    n = n * {i}\n" for i in range(2, 62))
+    package = SWIFT_PACKAGE.format(
+        "Shop", "Shop", "Shop", "",
+        '.target(name: "Shop"), .testTarget(name: "ShopTests", dependencies: ["Shop"])',
+    )  # fmt: skip
+    path = "Sources/Shop/Many.swift"
+    await step.start(
+        base={".gitignore": ".build\n", "Package.swift": package},
+        files={
+            path: f"public func many(_ x: Double) -> Double {{\n    var n = x\n{body}    return n\n}}\n",
+            "Tests/ShopTests/T.swift": "import Foundation\nimport Testing\nimport Shop\n"
+            "@Test func some() { Thread.sleep(forTimeInterval: 1); #expect(many(1) > 0) }\n",
+        },
+    )
+    known = [step.open(path, f"n = n * {i}") for i in (2, 61)]
+    planted = await step.go("swift test --disable-sandbox", known, seconds=18)
+    assert planted.notes == ["Planted bugs: not done (the time limit)"]
+
+    planted = await step.go("swift test --disable-sandbox", known, seconds=60)
+    [stats] = planted.stats
+    tried = stats.caught + stats.not_caught
+    assert 0 < tried < 60
+    assert planted.notes[0].startswith(f"Planted bugs: {stats.caught} of {tried} caught.")
+    assert "The time limit or the limit of bugs stopped it." in planted.notes[0]
+    assert "the time limit" in planted.untried[known[1].id]
+    await asyncio.sleep(2)
+    commands = subprocess.run(  # noqa: ASYNC221
+        ["ps", "-axo", "command"], capture_output=True, text=True, check=True
+    ).stdout
+    assert str(step.folder.root) not in commands

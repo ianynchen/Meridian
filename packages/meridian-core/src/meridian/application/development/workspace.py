@@ -103,12 +103,15 @@ def user_temp() -> Path | None:
 #: The names in the account's temp folder that a Swift build and test write (traced with FSEvents
 #: and the real sandbox). A folder and its contents are two patterns: `X.*/**` alone does not open
 #: the subfolders. `TemporaryItems` is each atomic save of Foundation; `swift-generated-sources`
-#: the macros of Swift Testing; `dsymutil-*` a release build.
+#: the macros of Swift Testing; `dsymutil-*` a release build. `xcmutate-*.log` is not
+#: from Swift: the tool that plants bugs writes the output of its short commands there, whatever
+#: TMPDIR says, and stops when it cannot.
 _SWIFT_TEMP = (
     "swbuild.tmp.*", "swbuild.tmp.*/**/*",
     "TemporaryDirectory.*", "TemporaryDirectory.*/**/*",
     "dsymutil-*", "dsymutil-*/**/*",
     "swift-generated-sources", "TemporaryItems",
+    "xcmutate-*.log",
 )  # fmt: skip
 
 

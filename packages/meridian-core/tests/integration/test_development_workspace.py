@@ -38,7 +38,7 @@ SWIFT_GLOBS = tuple(
     for n in (
         "swbuild.tmp.*", "swbuild.tmp.*/**/*", "TemporaryDirectory.*",
         "TemporaryDirectory.*/**/*", "dsymutil-*", "dsymutil-*/**/*",
-        "swift-generated-sources", "TemporaryItems",
+        "swift-generated-sources", "TemporaryItems", "xcmutate-*.log",
     )
 )  # fmt: skip
 SWIFT = Permissions(swift_temp=SWIFT_GLOBS)
@@ -502,6 +502,8 @@ def test_the_swift_temp_patterns_match_only_swifts_own_names(
         "dsymutil-1a2b",
         "swift-generated-sources",
         "TemporaryItems",
+        "xcmutate-1A2B.log",
+        "xcmutate-xcrun-1A2B.log",
     ):
         assert matched(name), name
     # a socket or control file of a program outside the sandbox, or a name next to Swift's own:
@@ -514,6 +516,7 @@ def test_the_swift_temp_patterns_match_only_swifts_own_names(
         "srt-settings.json",
         "gitleaks.json",
         "swift-generated-sources.x",
+        "xcmutate-1A2B",
     ):
         assert not matched(name), name
 
