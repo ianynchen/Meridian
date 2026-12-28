@@ -62,6 +62,8 @@ _IGNORED = {
     "inactive-if-config": "not in the build of the tests on this system",
     "disabled-by-comment": "a comment turns the bugs off",
 }
+#: The types of target whose code no test can run.
+_NEVER_TESTED = ("plugin", "snippet")
 _TEXT = 300
 
 
@@ -157,22 +159,33 @@ async def _not_in_tests(
     if code:
         return {}
     try:
-        # the folder of a target can be a link to another place in the repo
-        kinds = {
-            (folder / target["path"] / source).resolve(): target["type"]
-            for target in json.loads(bench.read(name))["targets"]
-            for source in target["sources"]
-        }
-    except (NotDone, ValueError, KeyError, TypeError, OSError, RuntimeError):
+        # by the file itself: the folder of a target can be a link, or have other letter cases
+        kinds = dict[tuple[int, int] | None, str]()
+        for target in json.loads(bench.read(name))["targets"]:
+            for source in target["sources"]:
+                file = _file_id(folder / target["path"] / source)
+                # a file can be in two targets
+                if target["type"] not in _NEVER_TESTED or file not in kinds:
+                    kinds[file] = target["type"]
+    except (NotDone, ValueError, KeyError, TypeError, RuntimeError):
         return {}
-    found = {path: kinds.get((bench.repo / path).resolve()) for path in files}
+    kinds.pop(None, None)
+    found = {path: kinds.get(_file_id(bench.repo / path)) for path in files}
     return {
         path: "the file is in no target of the package"
         if kind is None
         else f"no test can run a {kind} of the package"
         for path, kind in found.items()
-        if kind in (None, "plugin", "snippet")
+        if kind is None or kind in _NEVER_TESTED
     }
+
+
+def _file_id(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return info.st_dev, info.st_ino
 
 
 def _reason(said: str) -> NotDone:

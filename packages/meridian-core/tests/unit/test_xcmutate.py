@@ -278,6 +278,29 @@ async def test_a_target_whose_folder_is_a_link(tmp_path: Path) -> None:
     assert len((await Xcmutate().run(bench, [Target("Shared/a.swift", (2,))])).bugs) == 1
 
 
+@pytest.mark.parametrize("order", [("library", "plugin"), ("plugin", "library")])
+async def test_a_file_that_a_library_and_a_plugin_share(
+    tmp_path: Path, order: tuple[str, str]
+) -> None:
+    """The tests run it through the library, in whatever order Swift gives the targets."""
+    bench = bench_of(tmp_path, {"Package.swift": "", "Shared/s.swift": "x"},
+                     (0, "", report(result(file="Shared/s.swift"))))  # fmt: skip
+    for kind in order:
+        (bench.repo / kind).symlink_to("Shared")
+    bench.targets = [(kind, ["s.swift"], kind) for kind in order]
+    assert len((await Xcmutate().run(bench, [Target("Shared/s.swift", (2,))])).bugs) == 1
+
+
+async def test_a_target_whose_path_has_other_letter_cases(tmp_path: Path) -> None:
+    """macOS builds `path: "sources/shop"` from the folder `Sources/Shop`."""
+    bench = bench_of(tmp_path, ONE, (0, "", report(result())))
+    folder = Path(FILE).parent
+    if not (bench.repo / str(folder).lower()).exists():
+        pytest.skip("this disk does not take other letter cases")
+    bench.targets = [(str(folder).lower(), [Path(FILE).name], "library")]
+    assert len((await Xcmutate().run(bench, [Target(FILE, (2,))])).bugs) == 1
+
+
 @pytest.mark.parametrize("targets", [None, "", "[]", "{}", '{"targets": [1]}', '{"targets": 1}'])
 async def test_a_package_that_swift_cannot_describe_runs_as_before(
     tmp_path: Path, targets: str | None
