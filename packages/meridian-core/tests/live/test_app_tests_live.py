@@ -4,6 +4,7 @@
 import asyncio
 import os
 import plistlib
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -41,8 +42,13 @@ final class SlowTests: XCTestCase { func testSlow() { sleep(300) } }
 """
 
 
-def left(*marks: str) -> list[str]:
+async def left(*marks: str) -> list[str]:
     """The processes and the simulators of this Mac with one of the texts."""
+    # `simctl` can need 5 seconds: in the event loop it would also stop Meridian's sign of life
+    return await asyncio.to_thread(_left, marks)
+
+
+def _left(marks: tuple[str, ...]) -> list[str]:
     commands = ["ps", "-axww", "-o", "command="], ["xcrun", "simctl", "list", "devices"]
     lines = [
         line
@@ -66,6 +72,8 @@ async def test_the_tests_of_an_app_run_outside(
         (folder.repo / name).parent.mkdir(parents=True, exist_ok=True)
         (folder.repo / name).write_bytes(text if isinstance(text, bytes) else text.encode())
     records: list[Started] = []
+    derived = Path.home() / "Library/Developer/Xcode/DerivedData"
+    before = set(derived.glob("Demo-*"))
 
     async def record(started: Started) -> None:
         records.append(started)
@@ -119,20 +127,23 @@ async def test_the_tests_of_an_app_run_outside(
 
             # the command is killed while the app runs
             slow = asyncio.create_task(ask_for("--only DemoTests/SlowTests", 60))
+            where = str(run.id) if platform == "mac" else "/CoreSimulator/Devices/"
+            app = re.compile(rf"(/\S*{where}\S*)/Demo\.app/")  # at the start: the program itself
             async with asyncio.timeout(55):
-                while not (app := [x for x in left("/Demo.app/") if x.startswith("/")]):
+                while not (found := [m for x in await left("Demo.app/") if (m := app.match(x))]):
                     await asyncio.sleep(0.5)
-            place = app[0].partition("/Demo.app/")[0]  # in the run folder or in the simulator
+            place = found[0][1]
             with pytest.raises(TimeoutError):
-                await slow
+                pytest.fail(f"the slow test ended: {await slow}")
             async with asyncio.timeout(40):
                 while len(records) < 5:
                     await asyncio.sleep(0.5)
             assert (records[-1].exit, records[-1].ran) == (-9, 0)
-            assert not left(str(run.id), place)
+            assert not await left(str(run.id), place)
             # and Meridian still serves
             code, out = await ask_for("--only DemoTests/GoodTests")
             assert code == 0, out
-    assert not left(str(run.id))
+    assert not await left(str(run.id))
     assert not (tmp_path / "work" / "app-tests" / str(run.id)).exists()
+    assert set(derived.glob("Demo-*")) == before
     await workspaces.remove(run.id)

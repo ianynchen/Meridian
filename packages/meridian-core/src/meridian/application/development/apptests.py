@@ -277,6 +277,8 @@ class _Step:
     ) -> tuple[int, str]:
         options = ["-xctestrun", str(product.path), "-destination", destination]
         options += ["-resultBundlePath", str(bundle)]
+        # else each start leaves a folder in the DerivedData of the owner
+        options += ["-derivedDataPath", str(bundle.parent / "derived")]
         # else Xcode makes copies of the simulator, which would stay
         options += ["-parallel-testing-enabled", "NO"]
         options += [f"-skip-testing:{x}" for x in product.ui_targets]

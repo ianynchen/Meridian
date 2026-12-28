@@ -229,10 +229,12 @@ async def test_meridian_makes_the_argument_list(mac: Mac, content: object) -> No
     assert "Shop UI Tests" in out  # the output says what did not run
     [args] = mac.starts
     bundle = args.pop(args.index("-resultBundlePath") + 1)
+    # else each start leaves a folder in the owner's DerivedData
+    assert Path(args.pop(args.index("-derivedDataPath") + 1)).parent == Path(bundle).parent
     product = os.path.realpath(mac.products(folder) / "Shop.xctestrun")
     assert args == [
         "test-without-building", "-xctestrun", product, "-destination", "platform=macOS",
-        "-resultBundlePath", "-parallel-testing-enabled", "NO",
+        "-resultBundlePath", "-derivedDataPath", "-parallel-testing-enabled", "NO",
         "-skip-testing:Shop UI Tests", "-only-testing:ShopTests/A/b", "-only-testing:X",
     ]  # fmt: skip
     assert not Path(bundle).is_relative_to(folder.root) and not Path(bundle).parent.exists()
