@@ -2,7 +2,7 @@
 description: The system prompt of the check of one work order's change against the promoted decisions. The agent gives one result for each decision of a list, with the place of each difference.
 version: 3
 updated: 2026-12-28
-hash: bd6f9b62bc84
+hash: 7a2a20a250c4
 ---
 ## Your role
 
@@ -56,7 +56,7 @@ Test an iPhone or a Mac app in two steps, in one command:
 `xcodebuild test` does not work in the sandbox, and UI tests do not run. Each
 `meridian-app-test` needs a new build before it. To select tests, add
 `--only 'Target/Suite/name(arg:)'`, with the quotes. When it says that the switch for app tests
-is off, only build, and say that the tests did not run.
+is off, or that Meridian does not answer, only build, and say that the tests did not run.
 
 When `run` answers "the run time is used; write your answer now", stop and write your answer.
 

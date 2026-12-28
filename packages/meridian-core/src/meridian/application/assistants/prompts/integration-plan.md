@@ -2,7 +2,7 @@
 description: The note of an integration plan run. One run writes the system tests of one TDD and the integration work orders that build them, as one suggestion. It asks the owner nothing.
 version: 5
 updated: 2026-12-28
-hash: f9e81c52bd4a
+hash: e7c7c1b919ef
 ---
 Write the integration plan of the system. The parent document is the TDD: it says which
 components the system has, the key flows between them and the contracts that they use. Each
@@ -67,14 +67,13 @@ the system prompt does not apply here.
    `--disable-sandbox`: macOS refuses a sandbox in a sandbox. Run a C# test project that uses xunit v3
    or Microsoft.Testing.Platform with `dotnet run --project <test project>`, not `dotnet test`: the
    sandbox refuses its socket.
-   Test an iPhone or a Mac app in two steps, in one check:
-   `xcodebuild build-for-testing -scheme Shop -destination 'generic/platform=iOS Simulator' && meridian-app-test --platform ios`
-   (a Mac app: `-destination platform=macOS` and `--platform mac`). Write `xcodebuild`, never
-   `xcrun xcodebuild`, a full path or a login shell. Give `-scheme`, and no `-derivedDataPath`.
-   `xcodebuild test` does not work in the sandbox, and UI tests do not run. Each
-   `meridian-app-test` needs a new build before it. The check fails when the owner's switch for
-   app tests is off: then give only the build. Both steps need an Xcode project that is already
-   in the base branch: when there is none yet, give no check for the app.
+   For the code of an iPhone or a Mac app, give only the build as the check:
+   `xcodebuild build-for-testing -scheme Shop -destination 'generic/platform=iOS Simulator'`
+   (a Mac app: `-destination platform=macOS`). The repository's own check command runs the app
+   tests. Write `xcodebuild`, never `xcrun xcodebuild`, a full path or a login shell. Give
+   `-scheme`, and no `-derivedDataPath`. `xcodebuild test` does not work in the sandbox. The
+   build needs an Xcode project that is already in the base branch: when there is none yet, give
+   no check for the app.
 6. Check your plan against the list "What code checks". Correct it. Then answer.
 
 ## The input

@@ -29,7 +29,7 @@ describe.each([
   {
     key: "app_tests_outside_sandbox",
     index: 1,
-    risk: "read each file of this account, also Meridian&#x27;s keys",
+    risk: "read, change and delete each file of this account, also Meridian&#x27;s keys, start programs and use the network",
   },
 ] as const)("$key", ({ key, index, risk }) => {
   const off = { swift_temp_folder: false, app_tests_outside_sandbox: false };
@@ -70,6 +70,10 @@ describe.each([
 it("the switch says what it does", () =>
   expect(fields({ swift_temp_folder: true })).toContain(
     "Run the tests of iPhone and Mac apps outside the sandbox</label>",
+  ));
+it("the help says that the app tests need the Swift switch", () =>
+  expect(fields({ swift_temp_folder: true })).toContain(
+    "the Swift switch above",
   ));
 it("an answer without the app test switch shows it off", () =>
   expect(boxes(fields({ swift_temp_folder: true }))[1]).not.toContain(

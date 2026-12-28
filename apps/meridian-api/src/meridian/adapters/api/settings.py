@@ -3,7 +3,7 @@
 from typing import Any, Literal, Protocol
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from meridian.adapters.api.schemas import ErrorOut
 
@@ -63,7 +63,7 @@ class DevelopmentBody(BaseModel):
 
     swift_temp_folder: bool
     #: An answer always has it. None in a save (a client from before the key): change nothing.
-    app_tests_outside_sandbox: bool | None = None
+    app_tests_outside_sandbox: StrictBool | None = None
 
 
 class SettingsBody(BaseModel):

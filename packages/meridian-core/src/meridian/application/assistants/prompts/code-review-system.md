@@ -2,7 +2,7 @@
 description: The system prompt of the code-review verb. The reviewer checks one work order's change before the pull request against its spec and for quality, re-reviews fixes, and answers disputes, with proof.
 version: 5
 updated: 2026-12-28
-hash: 1ffd99f0b5e5
+hash: 07e31bf31bcc
 ---
 ## Your role
 
@@ -61,7 +61,7 @@ Test an iPhone or a Mac app in two steps, in one command:
 `xcodebuild test` does not work in the sandbox, and UI tests do not run. Each
 `meridian-app-test` needs a new build before it. To select tests, add
 `--only 'Target/Suite/name(arg:)'`, with the quotes. When it says that the switch for app tests
-is off, only build, and say that the tests did not run.
+is off, or that Meridian does not answer, only build, and say that the tests did not run.
 
 An error of the command itself, such as a wrong module path or a missing package, proves
 nothing. Correct the command, or decide from the code.

@@ -590,6 +590,15 @@ async def test_a_saved_swift_switch_is_for_the_next_run_and_the_app_tests_change
         body.development.app_tests_outside_sandbox = True
         await deps.settings.save(body)
         assert going.app_tests.on
+        # The owner puts "false" in the file by hand, sees "off" on the page and presses Save:
+        # the save changes no byte, and the live switch must follow the file.
+        text = path.read_text(encoding="utf-8")
+        off = text.replace("app_tests_outside_sandbox = true", "app_tests_outside_sandbox = false")
+        path.write_text(off, encoding="utf-8")
+        out = await deps.settings.read()
+        await deps.settings.save(SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields))))
+        assert path.read_text(encoding="utf-8") == off
+        assert not going.app_tests.on
 
 
 async def test_a_settings_save_gives_systems_the_new_sextant(

@@ -9,7 +9,7 @@ export type Limits = components["schemas"]["LimitsBody"];
 export type Limit = number | "none" | null;
 
 export const SAVED =
-  "Saved. New runs use these settings; runs in progress keep the settings they started with.";
+  "Saved. New runs use these settings; runs in progress keep the settings they started with. The switch for app tests acts at once.";
 export const READ_ONLY_NOTE =
   "Change these in meridian.toml, then restart meridian serve.";
 

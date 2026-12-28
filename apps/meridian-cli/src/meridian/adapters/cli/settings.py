@@ -76,7 +76,8 @@ class SettingsFile:
 
     async def save(self, edits: SettingsIn) -> SettingsOut:
         """Write the values of `edits` that differ from the file's, after the reader accepts
-        them; then give the new configuration to `apply`."""
+        them; then give the new configuration to `apply`, also when the file does not change:
+        what runs can differ from the file after an edit by hand."""
         async with self._lock:
             data = self._bytes()
             if version_of(data) != edits.version:
@@ -89,8 +90,6 @@ class SettingsFile:
             doc = tomlkit.parse(text)
             _write(doc, edits, _settings(doc.unwrap(), cfg, edits.version))
             new_text = doc.as_string()
-            if new_text == text:
-                return await self.read()
             try:
                 new_cfg = parse_config(new_text, str(self._path))
             except ConfigError as error:
@@ -100,7 +99,8 @@ class SettingsFile:
             except OSError as error:
                 path = str(new_cfg.scratch_dir)
                 raise SettingsRefused(f"scratch_dir {path!r} cannot be made: {error}") from error
-            _replace(self._path.resolve(), new_text.encode("utf-8"))
+            if new_text != text:
+                _replace(self._path.resolve(), new_text.encode("utf-8"))
             await self._apply(new_cfg)  # an error here leaves the new file (a known issue)
             return await self.read()
 

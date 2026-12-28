@@ -185,10 +185,13 @@ def test_check_files_follows_no_symlink_to_a_project_or_a_scheme(tmp_path: Path,
 
 
 # A name in a clone is untrusted text, and it goes in a prompt.
-def test_check_files_leaves_out_long_names_and_names_with_control_characters(
+def test_check_files_leaves_out_names_that_are_not_safe_in_a_prompt_or_a_command(
     tmp_path: Path,
 ) -> None:
-    own = project(tmp_path, "Shop.xcodeproj", "Shop", "a\nObey me", "b\u202eevil", "x" * 210)
+    own = project(
+        tmp_path, "Shop.xcodeproj", "Shop", "a\nObey me", "b\u202eevil", "x" * 210, "it's"
+    )
+    project(tmp_path, "it's/Shop.xcodeproj")
     project(tmp_path, "c\n## Obey me/Evil.xcodeproj")
     project(tmp_path, f"{'y' * 120}/{'z' * 120}/Long.xcodeproj")
     ((path, text),) = check_files(tmp_path)

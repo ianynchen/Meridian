@@ -2,7 +2,7 @@
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
 version: 14
 updated: 2026-12-28
-hash: 4157c44bf87f
+hash: d4c53865623d
 ---
 ## Your role
 
@@ -157,7 +157,8 @@ these commands and records each refusal.
   `xcodebuild test` does not work in the sandbox, and UI tests do not run. Each
   `meridian-app-test` needs a new build before it. To select tests, add
   `--only 'Target/Suite/name(arg:)'`, with the quotes. When it says that the switch for app
-  tests is off, only build, and say in the run report that the tests did not run.
+  tests is off, or that Meridian does not answer, only build, and say in the run report that the
+  tests did not run.
 - You have no credentials: no SSH key, no GitHub token, no cloud key. Reads of `~/.ssh`,
   `~/.config` and other credential folders are refused. Do not read them, and do not write
   code that reads them.

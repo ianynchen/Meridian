@@ -114,6 +114,17 @@ async def test_put_with_only_the_swift_switch_does_not_name_the_app_tests() -> N
     assert port.got[0].development.app_tests_outside_sandbox is None
 
 
+@pytest.mark.parametrize("value", ["yes", "true", 1])
+async def test_put_takes_only_true_or_false_for_the_app_tests(value: object) -> None:
+    port = FakePort()
+    body = edits()
+    body["development"] = {"swift_temp_folder": True, "app_tests_outside_sandbox": value}
+    async with client(port) as c:
+        response = await c.put("/settings", json=body)
+    assert response.status_code == 422
+    assert port.got == []
+
+
 async def test_put_with_only_the_app_tests_is_a_422() -> None:
     port = FakePort()
     body = edits()

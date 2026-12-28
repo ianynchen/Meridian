@@ -26,8 +26,9 @@ def _candidates(root: Path) -> list[Path]:
 
 
 def _plain(name: str) -> bool:
-    """A name that can go in a prompt: short, with no control or other hidden character."""
-    return len(name) <= _MAX_NAME and name.isprintable()
+    """A name that can go in a prompt and in quotes in a command: short, with no quote and no
+    control or other hidden character."""
+    return len(name) <= _MAX_NAME and name.isprintable() and not set(name) & {"'", '"'}
 
 
 def _xcode_projects(root: Path) -> list[Path]:

@@ -195,12 +195,12 @@ async def edits(path: Path) -> SettingsIn:
     return edits_of(await read(path))
 
 
-async def test_a_save_with_no_edit_leaves_the_bytes_and_applies_nothing(path: Path) -> None:
+async def test_a_save_with_no_edit_leaves_the_bytes(path: Path) -> None:
     before = path.read_bytes()
     applied = Applied()
     await SettingsFile(path, applied).save(await edits(path))
     assert path.read_bytes() == before
-    assert applied == []
+    assert len(applied) == 1  # what runs can differ from the file: an edit by hand
 
 
 async def test_a_save_keeps_every_comment_and_the_layout(path: Path) -> None:
@@ -552,7 +552,7 @@ async def test_no_swift_value_or_the_same_value_changes_nothing(
     e.development = same
     await SettingsFile(with_development, applied).save(e)
     assert with_development.read_bytes() == before
-    assert applied == []
+    assert [c.development.swift_temp_folder for c in applied if c.development] == [True]
 
 
 # With no value, "off" in the file stays off: an older client must not switch it on.
