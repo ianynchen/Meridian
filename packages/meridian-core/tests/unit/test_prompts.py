@@ -814,6 +814,7 @@ def test_a_plan_check_only_builds_an_app(name: str) -> None:
     text = " ".join(prompts._text(name).split())
     assert "give only the build as the check" in text
     assert "own check command runs the app tests" in text
+    assert "-scheme 'Shop'" in text and "scheme names in single quotes" in text
     assert "meridian-app-test" not in text
     assert "switch for app tests" not in text
 

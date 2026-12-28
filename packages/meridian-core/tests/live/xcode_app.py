@@ -1,4 +1,4 @@
-"""A small app for the iPhone and the Mac with what makes a real build hard in the sandbox: an image,
+"""`APP`: a small app for the iPhone and the Mac with what makes a real build hard in the sandbox: an image,
 a package from GitHub with a macro, a script phase, a storyboard, a xib and a developer team."""
 
 import base64
@@ -86,6 +86,53 @@ func greeting(_ name: String) -> String { "Hello, \\(name)" }
 
 @CasePathable enum Shape { case dot(Int) }
 """,
+    "DemoTests/DemoTests.swift": """import XCTest
+@testable import Demo
+
+final class DemoTests: XCTestCase {
+    func testGreeting() { XCTAssertEqual(greeting("x"), "Hello, x") }
+}
+""",
+}
+
+_ORDER = """import Foundation
+
+/// One line of an order: the price of one piece in cents, and the number of pieces.
+struct Line {
+    let cents: Int
+    let count: Int
+}
+"""
+
+
+def _small(project: str) -> str:
+    for part in (
+        "packageReferences = (A00000000000000000000050); ",
+        "packageProductDependencies = (A00000000000000000000051); ",
+    ):
+        assert part in project
+        project = project.replace(part, "")
+    return "".join(
+        line.replace("files = (A00000000000000000000052)", "files = ()")
+        for line in project.splitlines(keepends=True)
+        if not line.lstrip().startswith(tuple(f"A0000000000000000000005{n} = " for n in "012"))
+    )
+
+
+#: The same app without the package, the storyboard and the xib: it builds in some seconds.
+SMALL: dict[str, str] = {
+    "Demo.xcodeproj/project.pbxproj": _small(_PROJECT),
+    "Demo.xcodeproj/xcshareddata/xcschemes/Demo.xcscheme": _SCHEME,
+    "Demo/DemoApp.swift": """import SwiftUI
+
+@main
+struct DemoApp: App {
+    var body: some Scene { WindowGroup { Text(greeting("world")) } }
+}
+
+func greeting(_ name: String) -> String { "Hello, \\(name)" }
+""",
+    "Demo/Order.swift": _ORDER,
     "DemoTests/DemoTests.swift": """import XCTest
 @testable import Demo
 

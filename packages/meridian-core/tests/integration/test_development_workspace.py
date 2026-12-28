@@ -302,6 +302,42 @@ def test_the_xcodebuild_of_a_run_adds_what_the_sandbox_needs(
     assert (BIN.parent / "sandbox.xcconfig").is_file()
 
 
+@pytest.mark.parametrize(
+    ("args", "link", "goes"),
+    [(["build-for-testing", "-scheme", "My App"], None, True),
+     (["-scheme", "My App", "build"], None, False),
+     (["build-for-testing", "-scheme", "Kit", "-derivedDataPath", "own dir"], None, False),
+     (["build-for-testing", "-scheme", "Kit"], "app-build", False),
+     (["build-for-testing", "-scheme", "Kit"], "app-build/Build", False),
+     (["build-for-testing", "-scheme", "Kit"], "app-build/Build/Products", False)],
+)  # fmt: skip
+def test_a_build_for_testing_removes_the_test_products_of_earlier_builds(
+    tmp_path: Path, args: list[str], link: str | None, goes: bool
+) -> None:
+    # Xcode names the file by scheme and platform: a build that no test follows leaves its own
+    cache, bin_ = tmp_path / "my cache", tmp_path / "bin"
+    products = cache / "app-build" / "Build" / "Products"
+    kept = [products / "Debug" / "Inner.xctestrun", products / "Shop.app"]
+    for file in (*kept, old := products / "Kit 1.xctestrun", products / "Shop.xctestrun"):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("x")
+    if link:
+        (cache / link).rename(tmp_path / "elsewhere")
+        (cache / link).symlink_to(tmp_path / "elsewhere")
+    bin_.mkdir()
+    text = (BIN / "xcodebuild").read_text().replace("/usr/bin/xcodebuild", "/usr/bin/true")
+    (bin_ / "xcodebuild").write_text(text)
+    env = {"PATH": os.environ["PATH"], "MERIDIAN_APP_BUILD": str(cache / "app-build")}
+    for _ in range(2):  # the second time there is none
+        done = subprocess.run(
+            ["sh", str(bin_ / "xcodebuild"), *args], env=env, cwd=tmp_path, capture_output=True,
+            text=True, check=False,
+        )  # fmt: skip
+        assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+        assert old.exists() is (products / "Shop.xctestrun").exists() is (not goes)
+    assert all(file.exists() for file in kept)
+
+
 def test_the_agent_program_itself_keeps_the_home_of_the_owner(ws: Workspaces) -> None:
     # its sign-in is there: with another home no session opens
     xcode = {"CFFIXED_USER_HOME", "SWIFTPM_MODULECACHE_OVERRIDE", "XCODE_XCCONFIG_FILE"}
