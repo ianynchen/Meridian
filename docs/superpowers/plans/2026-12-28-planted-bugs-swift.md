@@ -28,8 +28,8 @@ Both ran on the same package in the real sandbox.
 |---|---|---|
 | Which code | the changed lines (`--since`) | whole files |
 | Code under `#if os(Linux)` | left out, with the reason | reported as "not caught": a false finding |
-| Code that no test runs | a result of its own | only with a separate step, which failed in the sandbox |
-| Time limit | an option; it keeps the results | none |
+| Code that no test runs | a result of its own | a separate coverage step, not tried in the sandbox |
+| Time limit | an option; it keeps the results | no option for it |
 | Kinds of changes | 19, and arithmetic as an option | 4 |
 | Where it works | in a folder that we name | in `<repo>_mutated`, beside the clone |
 | Use | 46 stars, one maintainer, first release November 2026 | 584 stars, since 2018 |
