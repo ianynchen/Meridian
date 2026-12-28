@@ -2036,8 +2036,8 @@ max_findings_per_file = 7
   repo needs `--disable-sandbox` for `swift build`, `swift test` and `swift run`: Swift starts a sandbox of its own, and macOS
   refuses a sandbox in a sandbox. On macOS the runs also need the setting `swift_temp_folder` (see "What the agent cannot
   do"). With the setting off, the build stops with "unable to write manifest". Dependencies come from `github.com`; for another
-  host add it to `allowed_domains`. A dependency in a private repo does not work: a run has no credentials. The gate plants no
-  bugs in Swift files yet (MERIDIAN-279). Swift on Linux is not tested.
+  host add it to `allowed_domains`. A dependency in a private repo does not work: a run has no credentials. The gate plants
+  bugs in Swift packages (MERIDIAN-279), but not in the code of an app (MERIDIAN-288). Swift on Linux is not tested.
 - Apps for iPhone and Mac (an Xcode project): see "The tests of iPhone and Mac apps".
 - Each profile that a tier names must have the backend `claude`. Another key in `[development]`,
   `[development.coder]` or `[development.planted_bugs]` stops the start.
@@ -2046,7 +2046,7 @@ max_findings_per_file = 7
   round and does not block; "off" runs no step. The setting holds for new findings: an older open finding
   keeps its severity, and you overrule it at the merge. `max_minutes` is the time for one gate, and the
   step also takes at most half of the time that the gate has left. `max_bugs` is the number of
-  Python bugs; StrykerJS, Gremlins, cargo-mutants and PIT have only the time limit. `max_findings_per_file` is the number of
+  Python bugs; the other tools have only the time limit. `max_findings_per_file` is the number of
   findings for one file in the whole run. Each number is a positive integer.
 - With no `[development]` table, "Start wave N" is off with "Development is not set up in
   meridian.toml".
@@ -2088,7 +2088,8 @@ max_findings_per_file = 7
   the tools from PyPI, npm, the Go proxy, crates.io and Maven Central, so a list of your own in `allowed_domains`
   needs `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`, `proxy.golang.org`, `sum.golang.org`,
   `index.crates.io`, `static.crates.io` and `repo.maven.apache.org`. A C# repo needs the .NET SDK 10 or newer for this step, and
-  `api.nuget.org`. For Rust, the first gate of a run builds the
+  `api.nuget.org`. A Swift package needs macOS, the Swift of the check command, and `github.com` and
+  `release-assets.githubusercontent.com`. For Rust, the first gate of a run builds the
   tool: this takes about 1 minute of the time of the step, and more on a busy computer. The next gates use it again.
 
 ### The tests of iPhone and Mac apps (MERIDIAN-280)
@@ -2141,6 +2142,7 @@ data of a copy of the app on this Mac.
 - A repo that makes its Xcode project with a tool (XcodeGen, Tuist) and does not commit it.
 - CocoaPods is not tested, and its registry (`cdn.cocoapods.org`) is not in the default `allowed_domains`.
 - An app only for the iPad: the simulator is always an iPhone.
+- The planted bugs: the code of an app gets none (MERIDIAN-288). A Swift package in the same repo gets them.
 - A Mac app with push notifications, iCloud or an App Group: the build stops with "requires a provisioning profile". The same app
   builds for the iPhone simulator, and a Mac app with only App Sandbox builds. To build such a Mac app, put `CODE_SIGN_ENTITLEMENTS=`
   (with no value) at the end of the `xcodebuild` command, before the `&&`. We checked this with push notifications. The cost: the app
@@ -2365,12 +2367,14 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 - **The step.** It runs in each gate, after the red proof and before the scans, in the clone and under
   `srt`. Cosmic Ray plants the bugs in Python, StrykerJS in JavaScript and TypeScript, Gremlins in Go,
   cargo-mutants in Rust, PIT in Java and Kotlin. `uvx`, `npx`, `go install`, `cargo install`, and Maven or Gradle fetch them; your
-  repo does not change. In C# it is Stryker.NET, and `dotnet tool exec` fetches it. At the end the clone is at its head again. A repo with CI gets no new step after the PR.
+  repo does not change. In C# it is Stryker.NET, and `dotnet tool exec` fetches it. In Swift packages it is xcmutate,
+  which the step downloads from GitHub and compares with a fixed checksum. At the end the clone is at its head again. A repo with CI gets no new step after the PR.
 - **Files with no planted bug,** and no note: test files, Python files in a folder `migrations`,
   `*.config.*`, `*.setup.*`, `*.stories.*` and `*.d.ts` of JavaScript, in Go the folder `vendor` and
   each file with the line `// Code generated ... DO NOT EDIT.`, in Rust the folder `vendor`, each file with
   `@generated` in its first five lines, `build.rs`, and the examples and benchmarks, and in Java `package-info.java`
-  and `module-info.java`, and in C# `*.g.cs`, `*.Designer.cs` and the folders `Migrations` and `obj`. No test checks such a file.
+  and `module-info.java`, and in C# `*.g.cs`, `*.Designer.cs` and the folders `Migrations` and `obj`, and in Swift
+  `Package.swift` and the folders `Pods` and `Carthage`. No test checks such a file.
 - **What you see.** The note "Planted bugs: 71 of 74 caught. 3 findings." next to the red proof. It counts
   bugs, and a finding is for a line. A finding `gate:planted-bug` gives the line and the change. Example:
   `amount <= paid` was changed to `amount < paid`, and no test failed. The agent adds a test or disputes
@@ -2401,9 +2405,9 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | no Maven or Gradle module for the file | No `pom.xml` or Gradle build file is above the file, or the build does not name its module | Nothing |
 | Maven (or Gradle) names no Java module | The build has no module with compiled Java or Kotlin code | Nothing |
 | no test file for the changed code | No test file changed, and none imports the changed code. For JavaScript, no test reaches it | Read in the PR if the code needs a test |
-| no tool for them | The note names the files. No tool is there for their language yet, for example Swift | Nothing |
+| no tool for them | The note names the files. No tool is there for their language yet, for example Ruby | Nothing |
 | no vitest or jest | The JavaScript package has another test runner, or its packages are not installed | Nothing, or move the tests to vitest or jest |
-| the time limit | The step used its time before the first result. StrykerJS and Gremlins give their results only at the end. For Rust, the build of the tool, the build of the repo and the first run of the tests come before the first result | Raise `max_minutes`. The step also gets at most half of the time that the gate has left: when that is less, raise `time_cap_seconds` of `coder` (see "The limits") |
+| the time limit | The step used its time before the first result. StrykerJS and Gremlins give their results only at the end. For Rust, the build of the tool, the build of the repo and the first run of the tests come before the first result. For Swift, the build and the first run of the tests come before it | Raise `max_minutes`. The step also gets at most half of the time that the gate has left: when that is less, raise `time_cap_seconds` of `coder` (see "The limits") |
 | Cosmic Ray did not start | `uvx` is missing, or it could not fetch the tool | Install `uv`. Look at `allowed_domains` |
 | StrykerJS did not start | `npx` is missing, it could not fetch the tool, or the tool stopped on the config of the repo | Install Node. Look at `allowed_domains` |
 | Gremlins did not start, it needs Go 1.27 | `go` is missing or older than 1.27, or it could not fetch the tool | Install Go 1.27 or newer. Look at `allowed_domains` |
@@ -2421,12 +2425,19 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
 | the C# code does not build | The solution, also a project that did not change, does not build in the sandbox, for example with a private NuGet feed | Run `dotnet build` in the clone, with no access of your own |
 | Stryker.NET did not start, it needs the .NET SDK 10 | `dotnet` is missing or older than 10, a `global.json` asks for an older SDK, or the tool cannot be fetched | Install the .NET SDK 10 or newer. Look at `global.json` and `allowed_domains` |
 | Stryker.NET stopped on an error | The tool broke, or it cannot read a project | Nothing: the next gate tries again. If it comes back, make a ticket |
+| the tool for Swift runs only on macOS | `meridian serve` runs on Linux | Read in the PR if the tests check the code |
+| no Swift package for the file | No `Package.swift` is in the folder of the file or above it, for example the code of an app (MERIDIAN-288) | Read in the PR if the tests check the code |
+| xcmutate cannot be downloaded | GitHub did not answer, the sandbox refused the host, or the file does not have the fixed checksum | Look at `allowed_domains` |
+| Swift cannot build the package with `swift build` | The code or a dependency does not build on this Mac. An example is a package only for iOS (`import UIKit`) | Run `swift build --build-tests` in the clone. For a package only for iOS, read the tests in the PR |
+| no test for the code of the package | The package has no test target, or no test ran. Tests in another package do not count | Read in the PR if the code needs a test |
+| xcmutate could not run a bug | The tool planted bugs, but none of them ran | Nothing: the next gate tries again. If it comes back, make a ticket |
+| xcmutate stopped on an error | The run cannot write the temp folder for Swift: `swift_temp_folder` is off, or the base commit has no `Package.swift` (the first work order of a new package). Or the tool broke | Turn "Swift" on on the Settings page. After the first work order is merged, the next ones have the permission. If the note comes back, make a ticket |
 | PIT stopped on an error | The tool broke. On Linux, see "Known limits" | Nothing: the next gate tries again. If it comes back, make a ticket |
 | in the module <name>: ... | A module that uses the changed code gave no result, for example its tests are red. Its tests could catch a bug, so the changed module has no result too | As for the reason after the name, in that module |
 | the tests judged no planted bug | Each planted bug ended at its time limit, or did not compile. Nothing shows that the tests check the code | Look at the tests in the PR |
 | the build leaves the changed files out | Gremlins does not look in a folder such as `_examples` | Nothing |
 | Cosmic Ray gave no result; the tool stopped on an error; git did not list the test files; a file of the tool cannot be written | The tool or its set-up broke. The log of `meridian serve` can have a line "planted bugs (<language>)" with the exit code or the type of the error | Nothing: the next gate tries again. If it comes back, make a ticket |
-| the tool gave no report; the report cannot be read; the report of StrykerJS (or of Stryker.NET, of Gremlins, of cargo-mutants, or of PIT) cannot be read; the list of the modules cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
+| the tool gave no report; the report cannot be read; the report of StrykerJS (or of Stryker.NET, of Gremlins, of cargo-mutants, of PIT, or of xcmutate) cannot be read; the list of the modules cannot be read | The file with the results is absent, too large (more than 50 MB) or not in the known form | As above |
 
   A note with a result can have more sentences: "The time limit or the limit of bugs stopped it." (the bugs
   that were tried count; raise `max_minutes` or `max_bugs`), "2 more not shown." (more findings than
@@ -2444,6 +2455,8 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   tried again, and those of the `inline` function cannot be tried. It waits for you at the merge: read the tests, then overrule it.
   For C#: "Stryker.NET gave no result for <project> (<reason>)." and "Stryker.NET planted no bug in <file>: the file says that it is
   generated.": it has a comment `<auto-generated>` before its first code. If a person wrote the file, remove the comment.
+  For Swift: "xcmutate gave no result for <package> (<reason>)." and "xcmutate planted no bug in <file>: <reason>." The reason is "the
+  file says that it is generated", "a rule of the tool leaves the file out" or "the tool cannot read the file".
   For Rust there are two more. "Some code of <files> is not in the build of the tests on this system, so its bugs
   do not count.": a `#[cfg(...)]` leaves this code out, for example code for Windows, or a feature that is off.
   No test runs it here, so read it in the PR. "Cargo could not show that some code of <files> is in the build of
@@ -2547,6 +2560,25 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   weakened-check finding (low).
 - When `meridian serve` stops hard during this step, the folders `bin/` of the tests keep a DLL with planted bugs. The next `dotnet build` or
   `dotnet test` replaces it; `dotnet test --no-build` does not (low).
+- Swift: only packages get planted bugs, and only on macOS. The code of an app (`.xcodeproj`) gets none (MERIDIAN-288), and a package
+  that builds only for iOS gets none.
+- In a Swift repo, each changed package has a run of its own, with only its own tests. The tool builds the package, runs the tests, and
+  then tries one bug at a time. A small package takes about 11 s for the build, then about 2 s for each bug. Example: 30 bugs take
+  about 70 s. The time limit keeps the bugs that were tried.
+- The tool works in a copy of the files that git knows. A Swift package that needs a file that git ignores does not build there.
+- Swift code that `#if` leaves out on this Mac, for example `#if os(Linux)`, gets no planted bug, and no note.
+- The step leaves out the arguments of `log(...)`, `logger` and `Logger` in Swift. So the `log(x)` of mathematics gets no bug in its
+  arguments (low).
+- The step does not read the `xcmutate.yml` of the repo. xcmutate plants no bug on code with a comment `// xcmutate:disable`. When the
+  agent adds one, or changes a config file of xcmutate, a weakened-check finding shows it.
+- These silences of a Swift test give a weakened-check finding: `XCTSkip`, `XCTExpectFailure`, `withKnownIssue`, a `.disabled` or
+  `.enabled(if:)` of Swift Testing, and `skipped = "YES"` in an Xcode scheme. So do `swiftlint:disable`, `swift-format-ignore`, and a
+  change to `.swiftlint.yml`, `.swift-format` or an `*.xctestplan`. The `.disabled(isBusy)` of SwiftUI gives none. The silences do not
+  count in `*.pb.swift`, `*.grpc.swift` and `*.generated.swift`, which a tool makes.
+- The gate does not see a Swift test in `#if false`, one skipped test in a scheme (`<SkippedTests>`), or a `.disabled(reason)` with a
+  variable on a line of its own. Look for them in the PR.
+- A Swift test with a new name is "deleted" for the gate, as in the other languages. An example is `testCaps` of XCTest that becomes
+  `@Test func caps`. The agent disputes it.
 - Android modules, and a `testOutputDirectory` of your own in a `pom.xml`, are not tested with this step.
 - A Go test that builds and starts the program (`go build` in a test) tests the code without the bug, and Go
   measures no coverage in that program. A finding on code that only such a test checks is false: the agent
@@ -3027,10 +3059,10 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 - The temp folder for Swift (MERIDIAN-278): on macOS, Swift saves its files through the temp folder of the account that runs
   `meridian serve` (`getconf DARWIN_USER_TEMP_DIR`). It ignores `TMPDIR`. So when the base commit of a repo has a `Package.swift`
   in any folder, and `swift_temp_folder` is on, a run can write these names there: `swbuild.tmp.*`, `TemporaryDirectory.*`,
-  `dsymutil-*`, `swift-generated-sources` and `TemporaryItems`. For a repo with no `.xcodeproj`, all other names stay closed. This is important: the folder also
+  `dsymutil-*`, `swift-generated-sources`, `TemporaryItems` and `xcmutate-*.log` (the tool that plants bugs). For a repo with no `.xcodeproj`, all other names stay closed. This is important: the folder also
   holds `xcrun_db`, which tells macOS which program `git` and `clang` start, and the sockets of the sandbox. A write there could
   let a program leave the sandbox. Only commands in the sandbox can write there: the Write and Edit tools of the agent cannot. Other programs of the
-  account can also keep temporary files in these five places, and a Swift run can change those. Swift and Xcode are such programs:
+  account can also keep temporary files in these places, and a Swift run can change those. Swift and Xcode are such programs:
   outside the sandbox they start small programs from `TemporaryDirectory.*`. So do not build Swift yourself while a run works on a
   repo that you do not trust (MERIDIAN-282), or switch `swift_temp_folder` off. A `Package.swift` that the agent commits does not count until it is in the base commit of a later run.
   A repo with an `.xcodeproj` in the base commit gets these names too, and the names of Xcode: `actool-*`, `ibtoold-*`,
@@ -3580,7 +3612,7 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
   tools of the test above and the network (PyPI), and uses the same models. It stops after 3600 seconds; the
   first run took 1 minute. Its record is `rule-scenario.json` in the test's temporary folder.
 - `test_planted_bugs_live.py` calls no model. It runs the planted bugs with the real tools, in `srt`, with the
-  real registries. It needs `srt`, `uv`, Node, Go, Rust, Java, Maven and Gradle, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
+  real registries. It needs `srt`, `uv`, Node, Go, Rust, Java, Maven, Gradle, the .NET SDK and Swift, and skips unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - `test_languages_live.py` calls no model. It builds and tests a small repo of each language in `srt`, with the real
   registries. It skips a language whose tool is not installed, and all unless `MERIDIAN_RUN_SANDBOX_LIVE=1`.
 - `test_app_tests_live.py` and `test_app_gate_live.py` call no model. They build a small iPhone and Mac app in `srt` and run its tests

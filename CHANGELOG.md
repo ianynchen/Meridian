@@ -66,6 +66,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The gate plants bugs in Swift packages too, with xcmutate (MERIDIAN-279), for XCTest and Swift Testing. Each changed package has its
+  own run. It works only on macOS. The code of an app gets no bugs yet (MERIDIAN-288), and a package only for iOS gets none. An
+  `xcmutate.yml` of the repo has no effect on it. A run of a Swift or an Xcode repo can now also write `xcmutate-*.log` in the temp folder
+  of your account. New weakened-check findings: a deleted or silenced Swift test (`XCTSkip`, `XCTExpectFailure`, `withKnownIssue`,
+  `@Test(.disabled("..."))`, `skipped = "YES"` in an Xcode scheme), `swiftlint:disable`, `swift-format-ignore`, `// xcmutate:disable`, and
+  a change to `.swiftlint.yml`, `.swift-format`, an `*.xctestplan` or a config file of xcmutate. Core 0.36.0.
 - Runs build and test iPhone and Mac apps (MERIDIAN-280). The build is in the sandbox. With the new switch "App tests" on the
   Settings page (`app_tests_outside_sandbox` in `[development]`, off by default), the command `meridian-app-test` lets Meridian run
   the unit tests outside the sandbox, in a new simulator or on this Mac. Such a test has the rights of your account: turn the switch
