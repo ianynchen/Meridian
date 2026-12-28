@@ -104,6 +104,46 @@ def test_a_list_of_csharp_is_no_silence(added: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "added",
+    [
+        'throw XCTSkip("later")', "try XCTSkipIf(old)", "try XCTSkipUnless(isNew, \"later\")",
+        'XCTExpectFailure("later")', "XCTExpectFailure {", "withKnownIssue {", 'await withKnownIssue("later", isIntermittent: true) {',
+        "@Test(.disabled()) func caps() {", '@Test("caps", .disabled("later"))', '@Test(.tags(.slow), .disabled("later")) func caps() {',
+        '@Suite(.disabled("later")) struct Caps {', "@Test(.disabled(if: old))", "@Test(.enabled(if: isNew))",
+        '    .disabled("later"),', "    .disabled(),", "    .enabled(if: isNew)",
+        "// swiftlint:disable force_cast", "x() // swiftlint:disable:this force_try", "// swift-format-ignore: NeverForceUnwrap",
+        "// swift-format-ignore-file", "// xcmutate:disable:next",
+    ],
+)  # fmt: skip
+def test_a_new_silence_of_swift_is_a_finding_only_in_swift(added: str) -> None:
+    [f] = weakened_checks(_diff("Tests/ShopTests/Caps.swift", added=[(10, added)]), {})
+    assert (f.path, f.line, f.quote) == ("Tests/ShopTests/Caps.swift", 10, added.strip())
+    for path in ("src/a.py", "src/a.ts", "a.go", "src/a.rs", "src/A.java", "src/A.kt", "src/A.cs"):
+        assert weakened_checks(_diff(path, added=[(10, added)]), {}) == []
+
+
+def test_a_skipped_test_target_of_an_xcode_scheme_is_a_finding() -> None:
+    path = "Shop.xcodeproj/xcshareddata/xcschemes/Shop.xcscheme"
+    lines = [(10, '            skipped = "NO">'), (20, '            skipped = "YES">')]
+    [f] = weakened_checks(_diff(path, added=lines), {})
+    assert (f.path, f.line) == (path, 20)
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        "        .disabled(isBusy)", "        .disabled(true)", "        .disabled(!form.isValid)", "Button(\"Pay\") { pay() }.disabled(isBusy)",
+        "    .disabled(cart.items.isEmpty || isBusy)", 'state = .disabled("no network")', 'case .disabled("x"): return', "return .disabled()",
+        "@TestActor func load() {", "@Test func caps() {", "@Suite struct Caps {", "case enabled, disabled",
+        "} catch is XCTSkip {", "// swiftlint:enable force_cast", "import Testing", "@Test(.tags(.slow))",
+    ],
+)  # fmt: skip
+def test_a_line_of_swift_that_only_looks_like_a_silence_is_no_finding(added: str) -> None:
+    for path in ("Sources/Shop/Cart.swift", "Tests/ShopTests/Caps.swift"):
+        assert weakened_checks(_diff(path, added=[(10, added)]), {}) == []
+
+
+@pytest.mark.parametrize(
     ("line", "counts"),
     [
         ("dotnet_diagnostic.CA1031.severity = none", True),
@@ -181,6 +221,27 @@ def test_a_line_that_only_looks_like_a_silence_is_no_finding(added: str) -> None
             "Caps",
         ),
         ("src/CapsTest.cs", [(3, "[TestMethod]"), (4, "[DataRow(1)]"), (5, "public void Caps(int a)")], "Caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, "@Test func caps() {")], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, '    @Test("caps (all)") func caps() async throws {')], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, '@Test(arguments: [1, 2], ["a"]) func caps(x: Int, y: String) {')], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, "@Test(arguments: zip([1, 2], Array(makeAll(3)))) func caps(x: Int, y: Int) {")], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, '@Test("runs func old() \\"now\\"", .tags(.slow)) func caps() {')], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, '@Test(.tags(.slow), .bug("1"))'), (4, "func caps() {")], "caps"),
+        (
+            "Tests/ShopTests/Caps.swift",
+            [(3, "@Test("), (4, '    "caps",'), (5, "    .tags(.slow),"), (6, "    arguments: zip(a, b)"), (7, ") func caps(x: A, y: B) {")],
+            "caps",
+        ),
+        ("Tests/ShopTests/Caps.swift", [(3, "@Test(.tags(.slow),"), (4, '      .bug("1")) func caps() {')], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, "@Test func `caps a refund (all)`() {")], "caps a refund (all)"),
+        ("Tests/ShopTests/Caps.swift", [(3, "@MainActor @Test static func caps() {")], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, "@available(iOS 18, *) @Test func caps() {")], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, "@Test"), (4, "@MainActor"), (5, "func caps<T: Cap>(_ x: T) {")], "caps"),
+        ("Tests/ShopTests/Caps.swift", [(3, "    func testCaps() throws {")], "testCaps"),
+        ("Shop/CapsTests.swift", [(3, "    @available(iOS 18, *) func testCaps() {")], "testCaps"),
+        ("Shop/CapsTests.swift", [(3, "    override func testCaps() {")], "testCaps"),
+        ("Shop/CapsTest.swift", [(3, "    @MainActor func testCaps() async {")], "testCaps"),
+        ("Tests/ShopTests/Caps.swift", [(4, "func caps() {"), (5, "    #expect(ok)"), (6, "}"), (7, "@Test")], "caps"),
         # git can start the hunk at the function and end it at the mark of the next test
         ("src/cap.rs", [(4, "fn caps() {"), (5, "    ok();"), (6, "}"), (7, "#[test]")], "caps"),
     ],
@@ -220,6 +281,17 @@ def test_a_deleted_test_is_a_finding_in_each_language(
         ("Shop.Tests/Caps.cs", [(3, "[SetUp]"), (4, "public void Set() {")]),
         ("Shop.Tests/Caps.cs", [(3, "[TestClass]"), (4, "public class Caps(int a) {")]),
         ("src/Caps.cs", [(3, "[Test]"), (4, "public void Caps() {")]),
+        ("Tests/ShopTests/Caps.swift", [(3, "@TestActor func load() {")]),
+        ("Tests/ShopTests/Caps.swift", [(3, "@TestActor"), (4, "func load() {")]),
+        (
+            "Tests/ShopTests/Caps.swift",
+            [(3, "override func setUp() {"), (4, "    XCTAssertTrue(testMode())")],
+        ),
+        (
+            "Tests/ShopTests/Caps.swift",
+            [(3, "@Suite(.serialized) struct Caps {"), (4, "    func helper() {")],
+        ),
+        ("Sources/Shop/Cart.swift", [(3, "func testMode() -> Bool {")]),
         ("src/test/java/CapTest.java", [(4, '@Property(name = "mail.host", value = "x")')]),
     ],
 )
@@ -239,6 +311,8 @@ def test_a_deleted_function_that_is_no_test_is_no_finding(
         "eslint.config.js", "eslint.config.mjs", "detekt.yaml", "app/lint.xml", "lint-baseline.xml",
         "config/pmd/ruleset.xml", "config/spotbugs/exclude.xml",
         "stryker-config.json", "src/stryker-config.yaml",
+        ".swiftlint.yml", "Packages/Shop/.swiftlint.yml", ".swift-format", "Shop.xctestplan", "Plans/Unit.xctestplan",
+        "xcmutate.yml", "xcmutate.yaml", "xcmutate.config.json", "xcmutate.accepted.json",
     ],
 )  # fmt: skip
 def test_a_change_to_the_rules_of_a_check_is_a_finding_in_each_language(path: str) -> None:
@@ -253,6 +327,7 @@ def test_a_change_to_the_rules_of_a_check_is_a_finding_in_each_language(path: st
         ("src/test/java/CapTest.java", "    @Test", "    @ParameterizedTest"),
         ("Shop.Tests/Caps.cs", "    [Fact]", "    [Theory]"),
         ("Shop.Tests/Caps.cs", '    [TestCase(1, "a")]', "    [Test]"),
+        ("Tests/ShopTests/Caps.swift", '@Test("caps")', "@Test(.tags(.slow))"),
     ],
 )
 def test_a_function_that_is_no_longer_a_test_is_a_finding(path: str, mark: str, other: str) -> None:

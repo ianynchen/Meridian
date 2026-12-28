@@ -144,9 +144,30 @@ _CSHARP = Language(
         r"|^\s*[^#;\s].*:\s*(?:none|silent|suggestion|warning|error)\s*$"
     },
 )
+_SWIFT = Language(
+    code=r"\.swift$",
+    test_file=r"Tests?\.swift$",
+    tests=(r"^\s*(?:@?\w+(?:\([^)]*\))?\s+)*func (?P<name>test\w*)\s*\(",),
+    mark=r"^\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*@(?:Testing\.)?Test\b",
+    silences=r"\bXCTSkip(?:If|Unless)?\s*\(|\b(?:XCTExpectFailure|withKnownIssue)\s*[({]"
+    # a trait is an argument; `.disabled(isBusy)` is SwiftUI, `x = .disabled("y")` is a value
+    r"|(?:^|(?<=[(,]))\s*\.(?:disabled\((?=\s*(?:\)|#*\"|if:))|enabled\(\s*if:)"
+    r"|swiftlint:disable|swift-format-ignore|xcmutate:disable"
+    r"|\bskipped\s*=\s*\"YES\"",
+    # `.disabled()` is an ordinary call in other languages; a scheme of Xcode can skip tests
+    silences_in=r"\.(?:swift|xcscheme)$",
+    config=(
+        ".swiftlint.yml",
+        ".swift-format",
+        "*.xctestplan",
+        "xcmutate.y*ml",
+        "xcmutate.config.json",
+        "xcmutate.accepted.json",
+    ),
+)
 _RUBY = Language(code=r"\.rb$", test_file=r"_spec\.rb$")
 
-LANGUAGES = (_PYTHON, _JAVASCRIPT, _GO, _RUST, _JAVA, _KOTLIN, _CSHARP, _RUBY)
+LANGUAGES = (_PYTHON, _JAVASCRIPT, _GO, _RUST, _JAVA, _KOTLIN, _CSHARP, _SWIFT, _RUBY)
 
 _TEST_DIRS = frozenset({"tests", "test", "spec"}).union(*(x.test_dirs for x in LANGUAGES))
 #: For the scanners of the gate, which read each language.
@@ -154,11 +175,13 @@ _SCANNERS = r"nosemgrep|gitleaks:allow|#\s*nosec\b"
 _SILENCES = re.compile(
     "|".join([_SCANNERS, *(x.silences for x in LANGUAGES if x.silences and not x.silences_in)])
 )
-#: The marks before a function in its line are `@A("x")`, `#[a]` and `[A("x")]`.
+#: The marks before a function in its line are `@A("x")`, `#[a]` and `[A("x")]`. In Swift the
+#: arguments of a mark can have brackets and end in this line, but `func` is always before the name.
 _FUNCTION = re.compile(
-    r"^\s*(?:(?:@[\w.]+(?:\((?:\"[^\"]*\"|[^()\"])*\))?|#\[[^\]]*\]"
+    r"^(?:(?:[^\"]|\"(?:\\.|[^\"\\])*\")*?\bfunc\s+"
+    r"|\s*(?:(?:@[\w.]+(?:\((?:\"[^\"]*\"|[^()\"])*\))?|#\[[^\]]*\]"
     r"|\[(?:\"(?:\\.|[^\"\\])*\"|\[[^\]]*\]|[^\[\]\"])*\])\s*)*(?:pub\([^)]*\)\s+)?"
-    r"(?:(?!\[)[\w<>\[\]?,.]+\s+)+(`[^`]+`|\w+)\s*(?:<[^>]*>)?\s*\("
+    r"(?:(?!\[)[\w<>\[\]?,.]+\s+)+)(`[^`]+`|\w+)\s*(?:<[^>]*>)?\s*\("
 )
 
 
