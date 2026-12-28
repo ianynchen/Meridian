@@ -147,15 +147,23 @@ _CSHARP = Language(
 _SWIFT = Language(
     code=r"\.swift$",
     test_file=r"Tests?\.swift$",
-    tests=(r"^\s*(?:@?\w+(?:\([^)]*\))?\s+)*func (?P<name>test\w*)\s*\(",),
+    # what XCTest runs: no parameters, not private
+    tests=(
+        r"^\s*(?:(?!(?:file)?private\b)@?\w+(?:\([^)]*\))?\s+)*func (?P<name>test\w*)\s*\(\s*\)",
+    ),
     mark=r"^\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*@(?:Testing\.)?Test\b",
     silences=r"\bXCTSkip(?:If|Unless)?\s*\(|\b(?:XCTExpectFailure|withKnownIssue)\s*[({]"
     # a trait is an argument; `.disabled(isBusy)` is SwiftUI, `x = .disabled("y")` is a value
     r"|(?:^|(?<=[(,]))\s*\.(?:disabled\((?=\s*(?:\)|#*\"|if:))|enabled\(\s*if:)"
+    # in the brackets of the mark itself each condition is a trait, but not in a list or a call there
+    r"|@(?:Testing\.)?(?:Test|Suite)\((?:\"(?:\\.|[^\"\\])*\"|\[[^\]]*\]"
+    r"|\((?:\"(?:\\.|[^\"\\])*\"|\([^()]*\)|[^()\"])*\)|[^\"()\[\]])*?"
+    r"(?<=[(,])\s*(?:ConditionTrait)?\.(?:disabled|enabled)\s*[({]"
     r"|swiftlint:disable|swift-format-ignore|xcmutate:disable"
     r"|\bskipped\s*=\s*\"YES\"",
-    # `.disabled()` is an ordinary call in other languages; a scheme of Xcode can skip tests
-    silences_in=r"\.(?:swift|xcscheme)$",
+    # `.disabled()` is an ordinary call in other languages; a scheme of Xcode can skip tests;
+    # swift-protobuf writes `swiftlint:disable all` in what it makes
+    silences_in=r"(?<!\.pb)(?<!\.grpc)(?<!\.generated)\.swift$|\.xcscheme$",
     config=(
         ".swiftlint.yml",
         ".swift-format",

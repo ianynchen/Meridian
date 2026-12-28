@@ -122,6 +122,49 @@ def test_a_new_silence_of_swift_is_a_finding_only_in_swift(added: str) -> None:
         assert weakened_checks(_diff(path, added=[(10, added)]), {}) == []
 
 
+def test_a_silence_in_generated_swift_is_no_finding() -> None:
+    for name in ("shop.pb.swift", "shop.grpc.swift", "Strings.generated.swift"):
+        diff = _diff(f"Sources/Shop/{name}", added=[(3, "// swiftlint:disable all")])
+        assert weakened_checks(diff, {}) == []
+
+
+@pytest.mark.parametrize(
+    ("added", "counts"),
+    [
+        ("@Test(.disabled(reason))", True),
+        ("@Test(.disabled { true })", True),
+        ('@Test(.enabled("ci only") { isCI })', True),
+        ('@Test(ConditionTrait.disabled("x"))', True),
+        ('@Suite("caps (all)", .tags(.slow), .disabled(reason)) struct Caps {', True),
+        ("@Test(arguments: [1, 2], .disabled(reason)) func caps(x: Int) {", True),
+        ("@Test(.disabled(", True),
+        ("@Test(arguments: [.on(1), .disabled(true)]) func caps(x: Mode) {", False),
+        ("@Test(arguments: zip(all, .disabled(true))) func caps(x: Mode) {", False),
+        ("@Test func caps() { show(.disabled(true)) }", False),
+        ('@Test("a, .disabled(x)") func caps() {', False),
+        ("    .disabled(reason),", False),
+    ],
+)
+def test_each_condition_in_the_mark_of_a_swift_test_is_a_finding(added: str, counts: bool) -> None:
+    found = weakened_checks(_diff("Tests/ShopTests/Caps.swift", added=[(10, added)]), {})
+    assert [f.quote for f in found] == ([added] if counts else [])
+
+
+@pytest.mark.parametrize(
+    ("line", "counts"),
+    [
+        ("    func testCaps() {", True),
+        ("    func testData(for: x) {", False),
+        ("    private func testUser() {", False),
+        ("    fileprivate func testUser() {", False),
+        ("    @MainActor private static func testUser() {", False),
+    ],
+)
+def test_only_a_function_that_xctest_runs_is_a_deleted_test(line: str, counts: bool) -> None:
+    found = weakened_checks(_diff("Tests/ShopTests/Caps.swift", removed=[(4, line)]), {})
+    assert [f.quote for f in found] == ([line.strip()] if counts else [])
+
+
 def test_a_skipped_test_target_of_an_xcode_scheme_is_a_finding() -> None:
     path = "Shop.xcodeproj/xcshareddata/xcschemes/Shop.xcscheme"
     lines = [(10, '            skipped = "NO">'), (20, '            skipped = "YES">')]
