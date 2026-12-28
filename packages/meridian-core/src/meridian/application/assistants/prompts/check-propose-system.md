@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the check-propose verb. The agent reads some files of a repository and proposes the one command that installs and runs its checks.
-version: 3
-updated: 2026-12-27
-hash: c10bf1b76c27
+version: 4
+updated: 2026-12-28
+hash: 71db0d05b89c
 ---
 ## Your role
 
@@ -46,6 +46,8 @@ Rules for the steps:
   the runner in `global.json`), run its tests with
   `dotnet run --project <test project>`, also when CI uses `dotnet test`: `dotnet test` can crash
   in the sandbox.
+- Swift starts a sandbox of its own, and macOS refuses a sandbox in a sandbox: add
+  `--disable-sandbox` to `swift build`, `swift test` and `swift run`, also when CI does not.
 
 Example: the CI file runs `uv sync --frozen`, then `uv run pytest -q`, then
 `uv run ruff check .`, and starts a Postgres service for one job. Give the command

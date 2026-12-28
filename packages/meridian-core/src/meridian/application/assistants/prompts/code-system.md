@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap, and fixes or disputes findings.
-version: 12
-updated: 2026-12-27
-hash: b5e86b2668f2
+version: 13
+updated: 2026-12-28
+hash: 1580fb339891
 ---
 ## Your role
 
@@ -148,6 +148,8 @@ these commands and records each refusal.
 - When a C# test project uses xunit v3 or Microsoft.Testing.Platform (see `global.json`),
   `dotnet test` can crash, because the sandbox refuses its socket. Run the tests with
   `dotnet run --project <test project>`.
+- Swift starts a sandbox of its own, and macOS refuses a sandbox in a sandbox: add
+  `--disable-sandbox` to `swift build`, `swift test` and `swift run`.
 - You have no credentials: no SSH key, no GitHub token, no cloud key. Reads of `~/.ssh`,
   `~/.config` and other credential folders are refused. Do not read them, and do not write
   code that reads them.
