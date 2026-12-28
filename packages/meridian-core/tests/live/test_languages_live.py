@@ -7,14 +7,18 @@ import os
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.sandbox import exe, shell
 from meridian.application.development.settings import DEFAULT_DOMAINS
-from meridian.application.development.workspace import Permissions, Workspaces
+from meridian.application.development.workspace import (
+    Permissions,
+    Workspaces,
+    user_temp,
+)
 
 OWN_GATE = True
 pytestmark = pytest.mark.skipif(
@@ -130,10 +134,35 @@ MSTEST = csharp(
     "using Microsoft.VisualStudio.TestTools.UnitTesting;\n[TestClass] public class PriceTests {\n"
     "  [TestMethod] public void Off() { Assert.AreEqual(191, Price.Off(201)); }\n}\n",
 )
+#: A dependency from GitHub, one test of XCTest and one of Swift Testing.
+SWIFT = {
+    "Package.swift": """// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+  name: "Shop",
+  dependencies: [.package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0")],
+  targets: [
+    .target(name: "Shop",
+            dependencies: [.product(name: "OrderedCollections", package: "swift-collections")]),
+    .testTarget(name: "ShopTests", dependencies: ["Shop"]),
+  ])
+""",
+    "Sources/Shop/Price.swift": "import OrderedCollections\n"
+    "public func off(_ total: Int) -> Int {\n"
+    "  OrderedSet([total - 10, total])[total > 100 ? 0 : 1]\n}\n",
+    "Tests/ShopTests/PriceTests.swift": "import XCTest\n@testable import Shop\n"
+    "final class PriceTests: XCTestCase { func testOff() { XCTAssertEqual(off(201), 191) } }\n",
+    "Tests/ShopTests/SmallTests.swift": "import Testing\n@testable import Shop\n"
+    "@Test func small() { #expect(off(100) == 100) }\n",
+}
+#: Two packages with the same name: they share the build folder of the run.
+SWIFT_TWO = {f"{part}/{name}": text for part in ("app", "lib") for name, text in SWIFT.items()}
+SWIFT_TEST = "swift test --disable-sandbox"
 #: What `Workspaces.permissions` gives a repo of the tool.
 PERMISSIONS = {
     "gradle": Permissions(local_ports=True),
     "dotnet": Permissions(local_ports=True, certificates=True),
+    "swift": Permissions(user_temp=user_temp()),
 }
 
 
@@ -147,6 +176,30 @@ def make_run() -> DevRunRow:
         created_at=datetime.now(UTC), started_at=None, ended_at=None,
         rounds_pre=0, reviewed_sha=None, pr_number=None, pr_url=None,
     )  # fmt: skip
+
+
+async def in_sandbox(
+    tmp_path: Path, files: dict[str, str], command: str, permissions: Permissions,
+    *, git_read_only: bool = False,
+) -> tuple[Workspaces, UUID, int, str]:  # fmt: skip
+    """`command` in the sandbox of a new run with `files`: its exit code and its output."""
+    workspaces = Workspaces(tmp_path / "work")
+    run = make_run()
+    folder = workspaces.folder(run.id)
+    folder.repo.mkdir(parents=True)
+    for name, text in files.items():
+        (folder.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder.repo / name).write_text(text)
+    with workspaces.own() as own:
+        settings = workspaces.srt_settings(
+            run, Path(own), allowed_domains=DEFAULT_DOMAINS, permissions=permissions,
+            git_read_only=git_read_only,
+        )  # fmt: skip
+        code, out = await shell(
+            command, srt=exe("srt"), settings=settings, folder=folder, hide=(),
+            deadline=asyncio.get_running_loop().time() + 120, lines=60,
+        )  # fmt: skip
+    return workspaces, run.id, code, out
 
 
 @pytest.mark.parametrize(
@@ -164,33 +217,47 @@ def make_run() -> DevRunRow:
         ("dotnet", NUNIT, "dotnet test"),
         ("dotnet", MSTEST, "dotnet test"),
         ("dotnet", XUNIT_V3, "dotnet run --project Shop.Tests"),
+        ("swift", SWIFT, SWIFT_TEST),
+        ("swift", SWIFT_TWO, f"{SWIFT_TEST} --package-path app && {SWIFT_TEST} --package-path lib"),
     ],
     ids=["go", "rust", "python", "npm", "pnpm", "java", "kotlin-gradle", "kotlin-maven",
-         "csharp-xunit", "csharp-nunit", "csharp-mstest", "csharp-xunit-v3"],
+         "csharp-xunit", "csharp-nunit", "csharp-mstest", "csharp-xunit-v3", "swift", "swift-two"],
 )  # fmt: skip
 async def test_a_repo_with_a_dependency_builds_and_tests(
     tmp_path: Path, tool: str, files: dict[str, str], command: str
 ) -> None:
     if not shutil.which(tool):
         pytest.skip(f"no {tool}")
-    workspaces = Workspaces(tmp_path / "work")
-    run = make_run()
-    folder = workspaces.folder(run.id)
-    folder.repo.mkdir(parents=True)
-    for name, text in files.items():
-        (folder.repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder.repo / name).write_text(text)
-    own = tmp_path / "own"
-    own.mkdir()
-    settings = workspaces.srt_settings(
-        run, own, allowed_domains=DEFAULT_DOMAINS, permissions=PERMISSIONS.get(tool, Permissions())
+    workspaces, run_id, code, out = await in_sandbox(
+        tmp_path, files, command, PERMISSIONS.get(tool, Permissions())
     )
 
-    code, out = await shell(
-        command, srt=exe("srt"), settings=settings, folder=folder, hide=(),
-        deadline=asyncio.get_running_loop().time() + 120, lines=40,
-    )  # fmt: skip
-
     assert code == 0, out
-    await workspaces.remove(run.id)
-    assert not folder.root.exists()  # a read-only cache would stay for ever
+    await workspaces.remove(run_id)
+    # a read-only cache would stay for ever
+    assert not workspaces.folder(run_id).root.exists()
+
+
+swift = pytest.mark.skipif(
+    not shutil.which("swift") or user_temp() is None, reason="no swift, or not macOS"
+)
+
+
+@swift
+async def test_a_reviewer_runs_both_kinds_of_swift_tests(tmp_path: Path) -> None:
+    workspaces, run_id, code, out = await in_sandbox(
+        tmp_path, SWIFT, SWIFT_TEST, PERMISSIONS["swift"], git_read_only=True
+    )
+    assert code == 0, out
+    assert "Executed 1 test, with 0 failures" in out  # XCTest
+    assert "Test run with 1 test in 0 suites passed" in out  # Swift Testing
+    # only the lock file is new in the clone: the build folder is in the cache
+    left = {p.name for p in workspaces.folder(run_id).repo.iterdir()}
+    assert left == {"Package.swift", "Package.resolved", "Sources", "Tests"}
+
+
+@swift
+async def test_swift_cannot_build_with_the_switch_off(tmp_path: Path) -> None:
+    # when this test is red, Swift does not need the permission any more: remove it
+    _, _, code, out = await in_sandbox(tmp_path, SWIFT, SWIFT_TEST, Permissions())
+    assert code != 0 and "unable to write manifest" in out
