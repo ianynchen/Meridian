@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import shutil
+import sys
 import tempfile
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
@@ -46,6 +47,8 @@ _CHANGED = "The git settings of the clone changed."
 #: The root certificates as a file. In the macOS sandbox Go and uv cannot ask the system to check a
 #: certificate (OSStatus -26276, live check); with this file they check it themselves.
 _CERTS = Path("/etc/ssl/cert.pem")
+#: `_CS_DARWIN_USER_TEMP_DIR` of macOS, which Python has no name for.
+_USER_TEMP_DIR = 65537
 _JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
 #: The credential files and folders under the owner's home that a session never reads.
 HOME_DENY = (
@@ -82,6 +85,17 @@ class Permissions:
     local_ports: bool = False
     #: A command may use the certificate service of macOS. A program can send data out through it.
     certificates: bool = False
+    #: The temp folder of the account, which a command may write: also the temporary files of other
+    #: programs of the account.
+    user_temp: Path | None = None
+
+
+def user_temp() -> Path | None:
+    """The real path of the temp folder that macOS gives the account; None on another system."""
+    if sys.platform != "darwin":
+        return None
+    path = os.confstr(_USER_TEMP_DIR)
+    return Path(os.path.realpath(path)) if path else None
 
 
 def hide_of(folder: RunFolder) -> tuple[str, ...]:
@@ -133,6 +147,10 @@ class Workspaces:
                 "DOTNET_CLI_USE_MSBUILD_SERVER": "0",  # the same for the server of MSBuild
                 "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
                 "DOTNET_NOLOGO": "1",
+                # not in the clone: Swift clones the dependencies in it, and srt refuses each
+                # write to a `.git/hooks` there
+                "SWIFTPM_BUILD_DIR": str(cache / "swift-build"),
+                "CLANG_MODULE_CACHE_PATH": str(cache / "clang"),
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
@@ -459,12 +477,13 @@ class Workspaces:
             await self._git(clone, "fetch", "--quiet", "--no-tags", "--", str(bare), base)
         return (await self._git(clone, "merge-base", base, "HEAD")).strip()
 
-    async def permissions(self, run: DevRunRow) -> Permissions:
+    async def permissions(self, run: DevRunRow, *, swift_temp: bool) -> Permissions:
         """Gradle needs local ports for its file locks, `dotnet test` for its test process, and
-        .NET needs the certificate service for NuGet. Only a repo with Gradle at the root, or a C#
-        project in any folder, of its base commit gets them (owner rulings, MERIDIAN-168 and
-        MERIDIAN-274): they also open the machine to the agent, so a file that the agent commits
-        never counts."""
+        .NET needs the certificate service for NuGet. On macOS Swift saves each file through the
+        temp folder of the account, whatever TMPDIR says; `swift_temp` is the owner's switch for it.
+        Only a repo with Gradle at the root, or a C# project or a Swift package in any folder, of
+        its base commit gets them (owner rulings, MERIDIAN-168, MERIDIAN-274 and MERIDIAN-278): they
+        also open the machine to the agent, so a file that the agent commits never counts."""
         if run.base_sha is None:
             return Permissions()
         repo = self.folder(run.id).repo
@@ -472,7 +491,12 @@ class Workspaces:
         out = await self._git(repo, "ls-tree", "-r", "-z", "--name-only", run.base_sha)
         paths = out.split("\0")
         csharp = any(p.endswith(".csproj") for p in paths)
-        return Permissions(local_ports=csharp or not _GRADLE.isdisjoint(paths), certificates=csharp)
+        swift = swift_temp and any(PurePosixPath(p).name == "Package.swift" for p in paths)
+        return Permissions(
+            local_ports=csharp or not _GRADLE.isdisjoint(paths),
+            certificates=csharp,
+            user_temp=user_temp() if swift else None,
+        )
 
     async def head(self, run: DevRunRow) -> str:
         repo = self.folder(run.id).repo
@@ -579,7 +603,7 @@ class Workspaces:
         settings: dict[str, object] = {
             "filesystem": {
                 "denyRead": [str(p) for p in dict.fromkeys(deny)],
-                "allowWrite": [str(p) for p in (folder.root, sockets) if p],
+                "allowWrite": [str(p) for p in (folder.root, permissions.user_temp, sockets) if p],
                 "denyWrite": [str(folder.repo / ".git")] if git_read_only else [],
             },
             "network": network,

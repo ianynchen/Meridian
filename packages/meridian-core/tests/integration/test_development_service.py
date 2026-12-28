@@ -441,6 +441,7 @@ async def ready(
 
 
 Make = Callable[..., DevelopmentService]
+TEMP = Path("/temp/of/the/account")
 ORIGIN = "https://portal.test"
 
 
@@ -572,10 +573,13 @@ async def make(
         promoted: object = None,
         adapters: tuple[Adapter, ...] = (),  # never the real tools: they need the network
         severity: Literal["important", "nit"] = "important",
+        swift_temp: bool = True,
     ) -> DevelopmentService:
         monkeypatch.setattr(development_service, "Job", partial(Job, adapters=adapters))
         sets = replace(
-            settings(tmp_path, parallel), planted_bugs=PlantedBugsSettings(severity=severity)
+            settings(tmp_path, parallel),
+            planted_bugs=PlantedBugsSettings(severity=severity),
+            swift_temp_folder=swift_temp,
         )
         dev = DevelopmentService(
             store, service, tickets,  # type: ignore[arg-type]
@@ -2001,6 +2005,43 @@ async def run_wave(make: Make, ready: Integration, **kw: object) -> DevelopmentS
     await dev.start_wave(ready.tdd, 1, operator())
     await dev.wait_idle()
     return dev
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_each_command_of_a_swift_repo_gets_the_temp_folder_with_the_switch_on(
+    make: Make, ready: Integration, engine: FakeEngine, remotes: Path, tools: Tools,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: bool,
+) -> None:  # fmt: skip
+    # one part without it would be red in each Swift repo, and the switch must reach each part
+    monkeypatch.setattr("meridian.application.development.workspace.user_temp", lambda: TEMP)
+    commit(remotes / "api.git", "Package.swift", "build")
+    seen = tmp_path / "seen"
+    seen.mkdir()
+    tool(
+        tools(), "srt",
+        f'printf "%s" "$5" > "{seen}/$$"\ncp "$2" "{seen}/$$.json"\n{RUNS_PROOF}exit 0\n',
+    )  # fmt: skip
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        assert ask.run is not None
+        await ask.run(command="echo reviewer", files=[])
+        return None
+
+    engine.reviews[W1] = reviews
+    await run_wave(make, ready, swift_temp=on)
+    [opened] = [o for s, o in zip(engine.sessions, engine.opened, strict=True) if s.wo == W1]
+    workspace = opened["workspace"]
+    assert isinstance(workspace, Workspace)
+    root, temp = workspace.cwd.parent, (TEMP,) if on else ()
+    assert workspace.writable == (root, *temp)
+    write: dict[str, set[tuple[str, ...]]] = {}
+    for path in seen.glob("*.json"):
+        folders = json.loads(path.read_text())["filesystem"]["allowWrite"]
+        if folders[0] == str(root):
+            command = path.with_suffix("").read_text().split("; ")[-1]
+            write.setdefault(command, set()).add(tuple(folders))
+    assert {"make check", "echo reviewer"} <= write.keys()
+    assert set().union(*write.values()) == {(str(root), *map(str, temp))}
 
 
 class _Decided:

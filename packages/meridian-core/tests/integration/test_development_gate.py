@@ -20,7 +20,7 @@ from uuid import uuid4
 import pytest
 
 from meridian.application.assistants.workspace import ENV_ALLOW
-from meridian.application.development import redproof
+from meridian.application.development import redproof, workspace
 from meridian.application.development.gate import GateResult, GateUnavailable, run_gate
 from meridian.application.development.plantedbugs import (
     Adapter,
@@ -131,10 +131,11 @@ async def gate(
     head: str | None = None, seconds: float = 300, base: str | None = None,
     tests: tuple[ProofTest, ...] = (), adapters: tuple[Adapter, ...] = (),
     known: tuple[FindingRow, ...] = (), planted: PlantedBugsSettings | None = None,
+    swift_temp: bool = True,
 ) -> GateResult:  # fmt: skip
     settings = DevelopmentSettings(
         work_dir=ws._work_dir, coder={}, allowed_domains=("pypi.org", "github.com"),
-        planted_bugs=planted or PlantedBugsSettings(),
+        planted_bugs=planted or PlantedBugsSettings(), swift_temp_folder=swift_temp,
     )  # fmt: skip
     return await run_gate(
         run=run, folder=ws.folder(run.id), workspaces=ws, settings=settings,
@@ -190,17 +191,22 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     assert {k: env[k] for k in folder.env} == folder.env
 
 
-async def test_no_file_of_the_gate_is_in_the_temp_folder_of_the_account(
-    ws: Workspaces, changed: DevRunRow, bin_dir: Path, tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:  # fmt: skip
-    # a Swift run can write there: it could change the sandbox settings of another step, empty the
-    # report of the secrets or change the list of the dependency audit
-    monkeypatch.setattr("tempfile.tempdir", str(tmp_path / "temp"))
-    (tmp_path / "temp").mkdir()
-    commit(ws.folder(changed.id).repo, {"uv.lock": "x\n"})
-    log = tmp_path / "own.log"
-    tool(bin_dir, "srt", f'echo "$2" >> "{log}"\nshift 2\nexec "$@"\n')
+async def test_no_file_of_the_gate_is_where_a_swift_run_can_write(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # it could change the sandbox settings of another step, empty the report of the secrets or
+    # change the list of the dependency audit
+    temp = tmp_path.resolve() / "temp"
+    temp.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temp))
+    monkeypatch.setattr(workspace, "user_temp", lambda: temp)
+    commit(origin, {"Package.swift": "x\n", "src/a.txt": "old\n"})
+    run = await start(ws, origin)
+    commit(ws.folder(run.id).repo, {"src/a.txt": "new\n", "uv.lock": "x\n"})
+    log, seen = tmp_path / "own.log", tmp_path / "seen"
+    seen.mkdir()
+    tool(bin_dir, "srt",
+         f'echo "$2" >> "{log}"\ncp "$2" "{seen}/$$.json"\nshift 2\nexec "$@"\n')  # fmt: skip
     tool(
         bin_dir, "gitleaks",
         'while [ $# -gt 0 ]; do case "$1" in\n'
@@ -214,14 +220,30 @@ async def test_no_file_of_the_gate_is_in_the_temp_folder_of_the_account(
         await bench.shell("true", bench.deadline)
         return Tried(())
 
-    await gate(ws, changed, "true", adapters=(FakeTool(plants),))
+    await gate(ws, run, "true", adapters=(FakeTool(plants),))
+    settings = [json.loads(p.read_text()) for p in seen.iterdir()]
+    write = [str(ws.folder(run.id).root), str(temp)]
+    assert [s["filesystem"]["allowWrite"] for s in settings] == [write, write]
     places = [Path(x) for x in log.read_text().splitlines()]
     assert [p.name for p in places] == [
         "srt-settings.json", "srt-settings.json", "gitleaks.toml", "gitleaks.json",
         "requirements.txt",
     ]  # fmt: skip
-    own = (ws._work_dir / "own").resolve()
-    assert all(p.resolve().parent.parent == own and not p.exists() for p in places)
+    assert not any(p.resolve().is_relative_to(Path(w).resolve()) for p in places for w in write)
+    assert {p.resolve().parent.parent for p in places} == {(ws._work_dir / "own").resolve()}
+    assert not any(p.exists() for p in places)
+
+
+async def test_the_switch_takes_the_temp_folder_from_the_gate(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workspace, "user_temp", lambda: Path("/temp"))
+    commit(origin, {"Package.swift": "x\n"})
+    run = await start(ws, origin)
+    for on, temp in ((True, ["/temp"]), (False, [])):
+        await gate(ws, run, "true", swift_temp=on)
+        settings = json.loads((tmp_path / "srt.log.settings").read_text())
+        assert settings["filesystem"]["allowWrite"] == [str(ws.folder(run.id).root), *temp]
 
 
 async def test_a_failing_check_is_an_important_finding_with_a_clean_tail(

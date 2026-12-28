@@ -44,13 +44,15 @@ class PlantedBugsSettings:
 class DevelopmentSettings:
     """`work_dir` (absolute, outside each Git repository) holds the clones; `coder` gives the
     profile name of each tier; `parallel` is the number of runs at the same time;
-    `allowed_domains` are the hosts that a command of the agent can reach."""
+    `allowed_domains` are the hosts that a command of the agent can reach; with `swift_temp_folder`
+    the commands of a Swift repo can write in the temp folder of the account (macOS)."""
 
     work_dir: Path
     coder: Mapping[Tier, str]
     parallel: int = 2
     allowed_domains: tuple[str, ...] = DEFAULT_DOMAINS
     planted_bugs: PlantedBugsSettings = PlantedBugsSettings()
+    swift_temp_folder: bool = True
 
 
 def next_tier(tier: Tier) -> Tier:

@@ -28,7 +28,7 @@ from test_development_gate import (  # noqa: F401 (fixtures)
 
 from meridian.application.assistants.budget import BUDGET_USED, ReadBudget
 from meridian.application.development import runs as runs_module
-from meridian.application.development import sandbox
+from meridian.application.development import sandbox, workspace
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.runs import TIME_USED, Runs
 from meridian.application.development.sandbox import GateUnavailable
@@ -43,10 +43,12 @@ async def run(ws: Workspaces, origin: Path, bin_dir: Path) -> DevRunRow:
     return await start(ws, origin)
 
 
-async def session(ws: Workspaces, run: DevRunRow, chars: int | None = None) -> Runs:
+async def session(
+    ws: Workspaces, run: DevRunRow, chars: int | None = None, *, swift_temp: bool = True
+) -> Runs:
     return Runs(
         ws, run, await ws.head(run), allowed_domains=("pypi.org",),
-        hide=hide_of(ws.folder(run.id)), budget=ReadBudget(chars),
+        hide=hide_of(ws.folder(run.id)), budget=ReadBudget(chars), swift_temp=swift_temp,
     )  # fmt: skip
 
 
@@ -466,3 +468,19 @@ async def test_only_a_csharp_repo_gives_a_reviewer_the_certificate_service(
     assert Path((tmp_path / "srt.log").read_text().splitlines()[2]).parent.parent == (
         ws._work_dir / "own"
     )
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_reviewer_of_a_swift_repo_gets_the_temp_folder_with_the_switch_on(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, on: bool,
+) -> None:  # fmt: skip
+    monkeypatch.setattr(workspace, "user_temp", lambda: Path("/temp"))
+    commit(origin, {"Package.swift": "x\n"})
+    run = await start(ws, origin)
+    runs = await session(ws, run, swift_temp=on)
+    assert await runs.run(command="echo ok", files=[]) == "run 1: exit 0\nok"
+    files = json.loads((tmp_path / "srt.log.settings").read_text())["filesystem"]
+    folder = ws.folder(run.id)
+    assert files["allowWrite"] == [str(folder.root), *(["/temp"] if on else [])]
+    assert files["denyWrite"] == [str(folder.repo / ".git")]
