@@ -2044,6 +2044,44 @@ async def test_each_command_of_a_swift_repo_gets_the_temp_folder_with_the_switch
     assert set().union(*write.values()) == {(str(root), *map(str, temp))}
 
 
+async def test_a_saved_swift_switch_does_not_change_the_step_that_goes(
+    make: Make, ready: Integration, engine: FakeEngine, remotes: Path, tools: Tools,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    # each step of a work order (the coding, the review with its gate) takes the settings at its start
+    monkeypatch.setattr("meridian.application.development.workspace.user_temp", lambda: TEMP)
+    commit(remotes / "api.git", "Package.swift", "build")
+    seen = tmp_path / "seen"
+    seen.mkdir()
+    tool(
+        tools(), "srt",
+        f'case "$5" in *"echo after"*) cp "$2" "{seen}/after.json";; esac\n{RUNS_PROOF}exit 0\n',
+    )  # fmt: skip
+    reviewing, saved = asyncio.Event(), asyncio.Event()
+
+    async def reviews(ask: Ask) -> dict[str, object] | None:
+        assert ask.run is not None
+        reviewing.set()
+        await saved.wait()
+        await ask.run(command="echo after", files=[])
+        return None
+
+    engine.reviews[W1] = reviews
+    dev = make(parallel=1)
+    await dev.start_wave(ready.tdd, 1, operator())
+    await asyncio.wait_for(reviewing.wait(), 30)
+    second = FakeEngine()
+    dev.use_engine(second, replace(settings(tmp_path, 1), swift_temp_folder=False), LIMITS)
+    saved.set()
+    await dev.wait_idle()
+    after = json.loads((seen / "after.json").read_text())["filesystem"]["allowWrite"]
+    assert str(TEMP) in after
+    [opened] = [o for s, o in zip(second.sessions, second.opened, strict=True) if s.wo == W1B]
+    workspace = opened["workspace"]
+    assert isinstance(workspace, Workspace)
+    assert TEMP not in workspace.writable
+
+
 class _Decided:
     """The decision parts of a job (`parts`): a `RunDecisions` that gives `found` for each work
     order, with no link and no deferral."""
