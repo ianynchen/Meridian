@@ -19,7 +19,8 @@ async def app_tests_open(
 ) -> AsyncIterator[None]:
     """For one step of `run`, around all its sessions and commands; never one in another. Also with
     the switch off, so that a command gets the reason. Nothing is open for a run whose base commit
-    has no Xcode project: there the command says that Meridian does not answer."""
+    has no Xcode project: there the command says that Meridian does not answer, with this
+    probable reason."""
     if apps is None or not await workspaces.xcode_project(run):
         yield
         return

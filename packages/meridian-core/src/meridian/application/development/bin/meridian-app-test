@@ -40,7 +40,7 @@ while [ ! -f "$_answer.exit" ]; do
   touch "$_me.alive"
   _now=$(cat "$_results/alive" 2>/dev/null)
   if [ "$_now" = "$_last" ]; then _quiet=$((_quiet + 1)); else _quiet=0; _last=$_now; fi
-  [ $_quiet -lt 7 ] || fail "Meridian does not answer: it runs no app tests now"
+  [ $_quiet -lt 7 ] || fail "Meridian does not answer: it runs no app tests now. They run only for a repo whose base branch has an Xcode project"
   sleep 1
 done
 cat "$_answer.out"

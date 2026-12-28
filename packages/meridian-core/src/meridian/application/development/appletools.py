@@ -52,6 +52,17 @@ async def _xcrun(*args: str) -> str:
     return out
 
 
+async def has_xcode() -> bool:
+    """The Command Line Tools alone also have an `xcodebuild` and an `xcrun`, but no simulators."""
+    if not XCRUN.exists():
+        return False
+    try:
+        code, _, _ = await _outside([str(XCRUN), "--find", "simctl"], _TOOL_SECONDS)
+    except TimeoutError:
+        raise ToolFailed("xcrun --find simctl did not end") from None
+    return code == 0
+
+
 async def tests_that_ran(bundle: Path) -> int:
     """Without the skipped ones, which `totalTestCount` has too. 0 when the result has no summary."""
     try:

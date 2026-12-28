@@ -90,6 +90,7 @@ class AppTests:
         self._mac = mac or asyncio.Lock()
         #: Held while a run that a crash left is cleaned: a new step of that run comes after it.
         self._cleaning = asyncio.Lock()
+        self._xcode: bool | None = None  # None: not asked yet, or no answer
 
     @contextlib.asynccontextmanager
     async def serve(
@@ -129,19 +130,24 @@ class AppTests:
                 if str(UUID(left.name)) == left.name:
                     async with self._cleaning:
                         if left.name not in self._served:
-                            await _clean(left)
+                            await self.clean(left)
 
+    async def clean(self, own: Path) -> None:
+        """Delete the simulators of a run, then its results: when the first fails, the next start of
+        Meridian tries again. Without Xcode there is no simulator."""
+        try:
+            if await self.has_xcode():
+                await appletools.delete_simulators(own.name)
+        except Exception:
+            logger.exception("The simulators of the run %s are not deleted", own.name)
+        else:
+            await asyncio.to_thread(shutil.rmtree, own, True)
 
-async def _clean(own: Path) -> None:
-    """Delete the simulators of a run, then its results: when the first fails, the next start of
-    Meridian tries again. Without Xcode there is no simulator."""
-    try:
-        if appletools.XCODEBUILD.exists():
-            await appletools.delete_simulators(own.name)
-    except Exception:
-        logger.exception("The simulators of the run %s are not deleted", own.name)
-    else:
-        await asyncio.to_thread(shutil.rmtree, own, True)
+    async def has_xcode(self) -> bool:
+        """Asked one time: Meridian sees an Xcode that comes later after its next start."""
+        if self._xcode is None:
+            self._xcode = await appletools.has_xcode()
+        return self._xcode
 
 
 class _Step:
@@ -180,7 +186,7 @@ class _Step:
         finally:
             beat.cancel()
             if self._simulators:
-                await _clean(self._own)
+                await self._apps.clean(self._own)
             else:
                 shutil.rmtree(self._own, True)
 
@@ -255,18 +261,19 @@ class _Step:
         except OSError:
             return None
 
-    def _check(self) -> None:
-        if not appletools.XCODEBUILD.exists():
-            raise Refused("the tests of an app run only on a Mac with Xcode")
+    async def _check(self) -> None:
         if not self._project:
             raise Refused("the base commit has no Xcode project, so no app test runs")
         if not self._apps.on:
             raise Refused(
                 "the switch for app tests is off: the owner can turn it on in Settings, Development"
             )
+        # last: with the switch off no program starts outside the sandbox
+        if not await self._apps.has_xcode():
+            raise Refused("the tests of an app run only on a Mac with Xcode")
 
     async def _tests(self, request: Request) -> tuple[int, str]:
-        self._check()
+        await self._check()
         if request.platform == "ios":
             return await self._start(request)
         async with self._mac:
@@ -279,7 +286,7 @@ class _Step:
             destination = "platform=macOS"
             if request.platform == "ios":
                 destination = f"platform=iOS Simulator,id={await self._simulator_id()}"
-            self._check()  # the wait for the turn or for a new simulator can be long
+            await self._check()  # the wait for the turn or for a new simulator can be long
             tmp = tempfile.mkdtemp(prefix="meridian-app-")
             try:
                 return await self._run(request, product, destination, Path(tmp) / "r.xcresult")

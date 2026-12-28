@@ -66,7 +66,11 @@ me = Path(__file__).parent
 args = sys.argv[1:]
 with (me / "xcrun").open("a") as file:
     file.write(json.dumps(args) + "\n")
-if args[0] == "xcresulttool":
+if (me / "stub").exists():
+    sys.exit(72)
+if args[0] == "--find":
+    time.sleep(float((me / "find").read_text()))
+elif args[0] == "xcresulttool":
     print((me / "summary").read_text())
 elif args[:3] == ["simctl", "list", "-j"] and "runtimes" in args:
     print((me / "list").read_text())
@@ -117,7 +121,7 @@ class Mac:
         for name, text in (("xcodebuild", XCODEBUILD), ("xcrun-tool", XCRUN)):
             (self.tools / name).write_text(f"#!{sys.executable}\n{text}")
             (self.tools / name).chmod(0o755)
-        self.set(text="the output", exit="0", seconds="0", create="0", summary=json.dumps(PASSED),
+        self.set(text="the output", exit="0", seconds="0", create="0", find="0", summary=json.dumps(PASSED),
                  list=json.dumps(INSTALLED))  # fmt: skip
         self.work = tmp / "work"
         self.results = self.work / "app-tests"
@@ -333,7 +337,8 @@ async def refused(mac: Mac, folder: RunFolder, *args: str, project: bool = True)
     async with mac.serve(folder, project=project):
         code, out = await ask(folder, *args)
     assert code == 1 and len(out.splitlines()) == 1, out
-    assert not mac.starts and not mac.records and not mac.lines("xcrun")
+    assert not mac.starts and not mac.records
+    assert set(mac.lines("xcrun")) <= {'["--find", "simctl"]'}
     return out
 
 
@@ -355,6 +360,7 @@ async def test_the_switch_and_the_project_decide_each_request(mac: Mac) -> None:
     mac.apps.on = True
     out = await refused(mac, folder, "--platform", "mac", project=False)
     assert "Xcode project" in out
+    assert not mac.lines("xcrun")  # no program at all outside the sandbox
     async with mac.serve(folder):
         assert (await ask(folder, "--platform", "mac"))[0] == 0
         mac.build(folder)
@@ -364,7 +370,7 @@ async def test_the_switch_and_the_project_decide_each_request(mac: Mac) -> None:
 
 
 async def test_another_system_starts_nothing(mac: Mac, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(appletools, "XCODEBUILD", mac.tools / "none")
+    without_xcode(mac, monkeypatch, "none")
     assert "Mac" in await refused(mac, mac.new_run(), "--platform", "mac")
 
 
@@ -457,6 +463,7 @@ async def test_nobody_serves(mac: Mac) -> None:
     begin = time.monotonic()
     code, out = await ask(folder, "--platform", "mac")
     assert code == 1 and "does not answer" in out and time.monotonic() - begin < 10
+    assert "base branch has an Xcode project" in out  # the probable reason
     # what a crash left does not look like a Meridian that works
     own = mac.results / folder.root.name
     own.mkdir(parents=True)
@@ -540,20 +547,48 @@ async def test_a_step_waits_while_the_simulators_of_its_run_are_deleted(
         assert (await ask(folder, "--platform", "mac"))[0] == 0
 
 
-@pytest.mark.parametrize("step", [True, False])
-async def test_a_mac_without_xcode_only_loses_the_folder(
-    mac: Mac, monkeypatch: pytest.MonkeyPatch, step: bool
+def without_xcode(mac: Mac, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """`stub`: a Mac with only the Command Line Tools has both programs, and no simulators."""
+    if kind == "stub":
+        mac.set(stub="")
+    else:
+        monkeypatch.setattr(appletools, "XCODEBUILD", mac.tools / "gone")
+        monkeypatch.setattr(appletools, "XCRUN", mac.tools / "gone")
+
+
+@pytest.mark.parametrize("kind", ["stub", "none"])
+async def test_without_xcode_only_the_folder_goes_and_the_command_says_why(
+    mac: Mac, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, kind: str
 ) -> None:
-    monkeypatch.setattr(appletools, "XCODEBUILD", mac.tools / "gone")
+    without_xcode(mac, monkeypatch, kind)
     folder = mac.new_run()
     own = mac.results / folder.root.name
     own.mkdir(parents=True)
-    if step:
-        async with mac.serve(folder):
-            pass
-    else:
-        await mac.apps.remove_left_simulators()
-    assert not mac.lines("xcrun") and not own.exists()
+    await mac.apps.remove_left_simulators()
+    assert not own.exists()
+    own.mkdir()  # an earlier step left it
+    async with mac.serve(folder):
+        for platform in ("ios", "mac"):
+            code, out = await ask(folder, "--platform", platform)
+            assert code == 1 and "only on a Mac with Xcode" in out
+    assert not own.exists() and not mac.starts and not caplog.records
+    asked = [json.loads(x) for x in mac.lines("xcrun")]
+    assert asked == ([["--find", "simctl"]] if kind == "stub" else [])  # one time
+
+
+async def test_an_xcrun_that_hangs_is_not_a_mac_without_xcode(
+    mac: Mac, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = mac.results / str(uuid4())
+    left.mkdir(parents=True)
+    mac.set(find="5")
+    monkeypatch.setattr(appletools, "_TOOL_SECONDS", 0.5)
+    await mac.apps.remove_left_simulators()
+    assert left.exists()  # its simulators can be there: the next try needs the folder
+    monkeypatch.setattr(appletools, "_TOOL_SECONDS", 20.0)
+    mac.set(find="0")
+    await mac.apps.remove_left_simulators()
+    assert not left.exists()
 
 
 # -- two at a time

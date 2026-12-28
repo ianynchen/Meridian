@@ -4,6 +4,7 @@ command `meridian-app-test` is the real one, found on the `PATH` that Meridian g
 and `xcrun` are fakes."""
 
 import asyncio
+import contextlib
 import json
 import os
 import plistlib
@@ -15,7 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from test_development_apptests import VERSION_1, Mac, mac  # noqa: F401
+from test_development_apptests import VERSION_1, Mac, ask, mac  # noqa: F401
 from test_development_decisions import World, difference, world  # noqa: F401
 from test_development_gate import FakeTool, gone
 from test_development_prdecisions import poll, rejected, replace_it
@@ -58,6 +59,7 @@ from meridian.application.development.plantedbugs import Bench, Tried
 from meridian.application.development.ports import NewEvent
 from meridian.application.development.report import FIX_SCHEMA
 from meridian.application.development.service import DevelopmentLocked, DevelopmentService
+from meridian.application.development.workspace import Workspaces
 from meridian.application.identity import operator
 from meridian.application.systems.service import SystemsService
 
@@ -194,6 +196,7 @@ def project(remotes: Path) -> None:
 async def test_a_round_after_the_pr_gets_its_answers(
     project: None, pr_world: PrWorld, mac: Mac, app_test: str
 ) -> None:
+    app_test = app_test.replace("--platform mac", "--platform ios")
     pr_world.job = replace(pr_world.job, app_tests=mac.apps)
     places = Places(pr_world.engine, app_test)
     after = await pr_world.drive(
@@ -203,7 +206,9 @@ async def test_a_round_after_the_pr_gets_its_answers(
     [gate] = await pr_world.events("gate")
     assert gate["findings"] == 0
     assert places.kinds == {"fix", "re_review"} and places.all_say("the output", 0), places.seen
-    assert len(await pr_world.events("app_tests")) == 3
+    assert [e["platform"] for e in await pr_world.events("app_tests")] == ["ios"] * 3
+    # each of the three steps had its own simulator, and none stays
+    assert sum('"create"' in x for x in mac.lines("xcrun")) == 3 and mac.devices == []
 
 
 @on_a_mac
@@ -284,17 +289,27 @@ async def test_a_save_changes_the_answer_to_the_next_request_of_a_run(
 
 
 async def test_two_work_folders_have_one_mac_test_at_a_time(
-    make: Make, engine: FakeEngine, tmp_path: Path
+    make: Make, engine: FakeEngine, mac: Mac, tmp_path: Path
 ) -> None:
+    mac.set(seconds="1.5")
     dev = make()
-    dev.use_engine(  # type: ignore[call-arg]
-        engine,
-        replace(settings(tmp_path), work_dir=tmp_path / "other"),
-        LIMITS,
-        secret_files=(),  # type: ignore[arg-type]
-    )
-    one, two = dev._app_tests.values()
-    assert one._mac is two._mac
+    on = replace(settings(tmp_path), app_tests_outside_sandbox=True)
+    for work in (tmp_path / "other", on.work_dir):  # a save of another folder, and back
+        dev.use_engine(engine, replace(on, work_dir=work), LIMITS, secret_files=())  # type: ignore[arg-type]
+    async with contextlib.AsyncExitStack() as stack:
+        folders = []
+        for work, apps in dev._app_tests.items():
+            folders.append(folder := Workspaces(work).folder(uuid4()))
+            mac.build(folder)
+            await stack.enter_async_context(apps.serve(folder, project=True, record=mac.record))
+        assert len(folders) == 2
+        both = asyncio.gather(*(ask(f, "--platform", "mac") for f in folders))
+        most = 0
+        while not both.done():
+            most = max(most, len(mac.lines("starts")) - len(mac.lines("ends")))
+            await asyncio.sleep(0.05)
+        assert [code for code, _ in await both] == [0, 0]
+    assert most == 1
 
 
 @on_a_mac
