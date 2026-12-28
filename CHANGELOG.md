@@ -67,7 +67,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   folder of the account that runs `meridian serve`. A switch controls this: "Development" on the Settings page, or
   `swift_temp_folder` in `[development]`; it is on by default. Only a repo with a `Package.swift` in the base commit gets it. The
   check command of a Swift repo needs `--disable-sandbox`. The planner and the reviewers now know this rule, and the rule for
-  C# with xunit v3. `GET` and `PUT /settings` have the new part `development`. Core 0.33.0, API 0.16.0, CLI 0.15.0, web 0.23.0.
+  C# with xunit v3. `GET` and `PUT /settings` have the new part `development`. Tradewind v0.24.0. Core 0.33.0, API 0.16.0, CLI 0.15.0, web 0.23.0.
 - The gate plants bugs in C# files too, with Stryker.NET (MERIDIAN-275), for xunit (2 and v3), NUnit, MSTest and
   Microsoft.Testing.Platform. Each changed project has its own run, with the tests of all projects that refer to it. The machine of
   `meridian serve` needs the .NET SDK 10 or newer for this step. A `stryker-config` of the repo has no effect on it. New weakened-check

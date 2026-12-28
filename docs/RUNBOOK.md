@@ -3161,7 +3161,7 @@ of `.`, and a unit suffix: `http.server.request.duration` is `http_server_reques
 | `db.client.response.returned_rows` | How many rows do the queries return? | `db.system.name`, `db.operation.name` |
 | `http.client.request.duration` | The same for the calls to GitHub and Plane | `http.request.method`, `server.address` (the host), `server.port` (only when it is not the port of the scheme), `http.response.status_code`, `error.type` |
 | `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_workflow` | The same for the runs | See the next table |
-| `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.23.0/docs/RUNBOOK.md#metrics) |
+| `gen_ai.invoke_agent.duration` with `gen_ai.operation.name` = `invoke_agent` | The same for the turns of the agents | [Tradewind's runbook](https://github.com/ianynchen/Tradewind/blob/v0.24.0/docs/RUNBOOK.md#metrics) |
 | `gen_ai.execute_tool.duration` | The same for the tool calls of the agents | Tradewind's runbook |
 | `meridian.evaluation.score` | How good are your real reviews with each version of the review prompt, and the replays of an improvement with the current text and the new ones? (from 0 to 1) | See the table of a score |
 | `meridian.planted_bugs` | How many planted bugs do the tests of a coding run catch? | `meridian.language`, `meridian.result` (`caught`, `not_caught`, `no_test`: no test runs the line) |
