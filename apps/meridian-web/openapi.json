@@ -1462,6 +1462,20 @@
         "title": "DescribeIn",
         "type": "object"
       },
+      "DevelopmentBody": {
+        "description": "The keys of `[development]` that the page changes; the others stay in the file only.",
+        "properties": {
+          "swift_temp_folder": {
+            "title": "Swift Temp Folder",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "swift_temp_folder"
+        ],
+        "title": "DevelopmentBody",
+        "type": "object"
+      },
       "DevelopmentOut": {
         "properties": {
           "parallel": {
@@ -7043,6 +7057,16 @@
           "agents": {
             "$ref": "#/components/schemas/SwitchesBody"
           },
+          "development": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevelopmentBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "profiles": {
             "items": {
               "$ref": "#/components/schemas/ProfileBody"
@@ -7100,6 +7124,16 @@
         "properties": {
           "agents": {
             "$ref": "#/components/schemas/SwitchesBody"
+          },
+          "development": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevelopmentBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "in_effect": {
             "additionalProperties": {
@@ -9043,7 +9077,7 @@
   },
   "info": {
     "title": "Meridian",
-    "version": "0.15.0"
+    "version": "0.16.0"
   },
   "openapi": "3.1.0",
   "paths": {

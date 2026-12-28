@@ -735,6 +735,17 @@ async def test_a_csharp_workspace_gets_the_certificate_service(tmp_path: Path) -
     assert options.builtin.allow_certificate_service is True
 
 
+async def test_the_paths_of_the_sandbox_only_do_not_open_for_the_file_tools(tmp_path: Path) -> None:
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    fake = _FakeTradewind(_result("completed", "end_turn", {"a": 1}))
+    engine._tw = fake  # type: ignore[assignment]
+    workspace = _workspace(tmp_path)
+    await _coding_session(engine, dataclasses.replace(workspace, sandbox_writable=("/t/x.*",)))
+    (_, options) = fake.ensured[0]
+    assert options.builtin.sandbox_writable == ("/t/x.*",)
+    assert options.builtin.writable == workspace.writable
+
+
 async def test_a_workspace_session_has_the_six_tools_up_to_the_cap_of_code(
     tmp_path: Path,
 ) -> None:

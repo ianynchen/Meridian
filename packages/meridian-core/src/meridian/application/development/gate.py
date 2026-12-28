@@ -250,7 +250,11 @@ async def run_gate(
     gate = _Gate(run, folder, workspaces, tools, deadline)
 
     findings: list[NewFinding] = []
-    permissions = await workspaces.permissions(run) if sandbox else Permissions()
+    permissions = (
+        await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
+        if sandbox
+        else Permissions()
+    )
     with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
             run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions

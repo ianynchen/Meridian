@@ -2355,6 +2355,14 @@ export interface components {
             /** Sources */
             sources: string[];
         };
+        /**
+         * DevelopmentBody
+         * @description The keys of `[development]` that the page changes; the others stay in the file only.
+         */
+        DevelopmentBody: {
+            /** Swift Temp Folder */
+            swift_temp_folder: boolean;
+        };
         /** DevelopmentOut */
         DevelopmentOut: {
             /** Parallel */
@@ -4258,6 +4266,7 @@ export interface components {
         /** SettingsIn */
         SettingsIn: {
             agents: components["schemas"]["SwitchesBody"];
+            development?: components["schemas"]["DevelopmentBody"] | null;
             /** Profiles */
             profiles: components["schemas"]["ProfileBody"][];
             /** Scratch Dir */
@@ -4281,6 +4290,7 @@ export interface components {
         /** SettingsOut */
         SettingsOut: {
             agents: components["schemas"]["SwitchesBody"];
+            development?: components["schemas"]["DevelopmentBody"] | null;
             /** In Effect */
             in_effect: {
                 [key: string]: components["schemas"]["VerbInEffect"];

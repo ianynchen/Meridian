@@ -108,7 +108,7 @@ class Step:
         limit: Callable[[str], float] = lambda command: 300, seconds: float = 600,
     ) -> Planted:  # fmt: skip
         """`limit`: the seconds that a command of the step gets; `seconds`: those of the step."""
-        repo = await self.workspaces.permissions(self.run)
+        repo = await self.workspaces.permissions(self.run, swift_temp=True)
         time = asyncio.get_running_loop().time
 
         async def call(

@@ -402,7 +402,7 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
     where = "[development]"
     if not isinstance(raw, dict):
         raise ConfigError(f"{where}: a table is required")
-    for key in raw.keys() - {"work_dir", "coder", "parallel", "allowed_domains", "planted_bugs"}:
+    for key in raw.keys() - {f.name for f in fields(DevelopmentSettings)}:
         raise ConfigError(f"{where}: unknown key {key!r}")
     try:
         work_dir = Path(_text(raw, "work_dir")).expanduser()
@@ -421,6 +421,9 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
     domains = raw.get("allowed_domains", list(DEFAULT_DOMAINS))
     if not isinstance(domains, list) or not all(isinstance(d, str) and d for d in domains):
         raise ConfigError(f"{where} allowed_domains: a list of host names is required")
+    swift_temp_folder = raw.get("swift_temp_folder", True)
+    if not isinstance(swift_temp_folder, bool):
+        raise ConfigError(f"{where} swift_temp_folder: true or false is required")
     coder, at = raw.get("coder"), "[development.coder]"
     if not isinstance(coder, dict):
         raise ConfigError(f"{at}: a table of tier = profile name is required")
@@ -440,6 +443,7 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
         parallel,
         tuple(domains),
         _planted_bugs(raw.get("planted_bugs", {})),
+        swift_temp_folder,
     )
 
 

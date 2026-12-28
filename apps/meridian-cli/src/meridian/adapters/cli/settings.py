@@ -14,6 +14,7 @@ from tomlkit.container import Container
 from tomlkit.items import InlineTable, Table
 
 from meridian.adapters.api.settings import (
+    DevelopmentBody,
     InEffect,
     LayerBody,
     LimitsBody,
@@ -164,6 +165,7 @@ def _write(doc: Container, edits: SettingsIn, old: SettingsOut) -> None:
     """Change `doc` where `edits` differ from `old`, the settings that `doc` holds now."""
     _put(doc, "scratch_dir", edits.scratch_dir, old.scratch_dir)
     _write_sources(doc, edits, old)
+    _write_development(doc, edits.development, old.development)
     if all(getattr(edits, f) == getattr(old, f) for f in _AGENTS_FIELDS):
         return  # so an older `[models]` file with no edit here gets no `[agents]` table
     agents = _child(doc, "agents")
@@ -233,6 +235,16 @@ def _write_verb(verbs: Any, verb: str, layer: LayerBody) -> None:
         verbs[verb] = table
     else:
         _put(verbs, verb, layer.profile, entry)
+
+
+def _write_development(
+    doc: Container, new: DevelopmentBody | None, old: DevelopmentBody | None
+) -> None:
+    if new is None:  # also a client that does not know the key
+        return
+    if old is None:
+        raise SettingsRefused("development is not set up in meridian.toml")
+    _put(doc["development"], "swift_temp_folder", new.swift_temp_folder, old.swift_temp_folder)
 
 
 def _write_sources(doc: Container, edits: SettingsIn, old: SettingsOut) -> None:
@@ -334,6 +346,11 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
         },
         sources=[SourceBody(**entry) for entry in raw.get("sources", [])],
         scratch_dir=raw["scratch_dir"],
+        development=(
+            DevelopmentBody(swift_temp_folder=cfg.development.swift_temp_folder)
+            if cfg.development
+            else None
+        ),
         operator=cfg.operator,
         portal_origin=cfg.portal_origin,
         in_effect={verb: in_effect(verb) for verb in sorted(runs | sessions)},

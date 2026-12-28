@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import uuid4
 
@@ -17,13 +17,35 @@ import pytest
 
 from meridian.application.development import workspace
 from meridian.application.development.ports import DevRunRow
-from meridian.application.development.workspace import HOME_DENY, Permissions, Workspaces
+from meridian.application.development.workspace import (
+    HOME_DENY,
+    Permissions,
+    Workspaces,
+    swift_temp_globs,
+)
 from meridian.application.ports import RepoRow
 from meridian.application.systems.git import GitError
 
 NONE = Permissions()
 GRADLE = Permissions(local_ports=True)
 CSHARP = Permissions(local_ports=True, certificates=True)
+TEMP = Path("/temp/of/the/account")
+# the narrow patterns under TEMP, as `swift_temp_globs` builds them
+SWIFT_GLOBS = tuple(
+    str(TEMP / n)
+    for n in (
+        "swbuild.tmp.*", "swbuild.tmp.*/**/*", "TemporaryDirectory.*",
+        "TemporaryDirectory.*/**/*", "dsymutil-*", "dsymutil-*/**/*",
+        "swift-generated-sources", "TemporaryItems",
+    )
+)  # fmt: skip
+SWIFT = Permissions(swift_temp=SWIFT_GLOBS)
+
+
+@pytest.fixture
+def mac_temp(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The temp folder of the account on macOS, on each system that runs the tests."""
+    monkeypatch.setattr(workspace, "user_temp", lambda: TEMP)
 
 
 def sh(cwd: Path, *args: str) -> str:
@@ -111,6 +133,10 @@ def test_the_tools_keep_their_caches_and_installs_in_the_run_folder(ws: Workspac
     assert folder.env["CARGO_HOME"] == str(cache / "cargo")
     # Go makes its module folders read-only: `remove` could not delete the run folder
     assert folder.env["GOFLAGS"] == "-modcacherw"
+    # not in the clone: srt never permits a write to `.git/hooks`, and Swift clones a dependency
+    # in its build folder
+    assert folder.env["SWIFTPM_BUILD_DIR"] == str(cache / "swift-build")
+    assert folder.env["CLANG_MODULE_CACHE_PATH"] == str(cache / "clang")
     assert folder.env["DOTNET_CLI_HOME"] == str(cache / "dotnet")
     assert folder.env["NUGET_PACKAGES"] == str(cache / "nuget")
 
@@ -296,13 +322,16 @@ async def test_a_failed_fetch_leaves_no_clone_and_no_path(
      ("pom.xml", NONE), ("sub/build.gradle", NONE),
      ("Shop.csproj", CSHARP), ("src/My Shop/Shop.csproj", CSHARP),
      ("Shop.sln", NONE), ("src/Price.cs", NONE), ("Shop.csproj.md", NONE),
-     ("Shop.csproj/a.txt", NONE)],
+     ("Shop.csproj/a.txt", NONE),
+     ("Package.swift", SWIFT), ("libs/My Shop/Package.swift", SWIFT),
+     ("Sources/Price.swift", NONE), ("MyPackage.swift", NONE), ("Package.swift/a.txt", NONE)],
 )  # fmt: skip
-async def test_only_a_gradle_or_a_csharp_repo_gets_permissions(
-    ws: Workspaces, origin: Path, name: str, expected: Permissions
+async def test_only_a_gradle_a_csharp_or_a_swift_repo_gets_permissions(
+    ws: Workspaces, origin: Path, mac_temp: None, name: str, expected: Permissions
 ) -> None:
     # owner rulings: local ports (MERIDIAN-168) open every local port of the machine to the agent,
-    # and through the certificate service (MERIDIAN-274) a program can send data out
+    # through the certificate service (MERIDIAN-274) a program can send data out, and in the temp
+    # folder (MERIDIAN-278) a run can change the files of other programs
     (origin / name).parent.mkdir(parents=True, exist_ok=True)
     (origin / name).write_text("x\n")
     sh(origin, "add", ".")
@@ -310,12 +339,84 @@ async def test_only_a_gradle_or_a_csharp_repo_gets_permissions(
     repo = make_repo(origin)
     run = make_run(repo)
     run = replace(run, base_sha=await ws.prepare(run, repo))
-    assert await ws.permissions(run) == expected
+    assert await ws.permissions(run, swift_temp=True) == expected
+    # the switch is for the temp folder only
+    off = NONE if expected == SWIFT else expected
+    assert await ws.permissions(run, swift_temp=False) == off
 
 
-@pytest.mark.parametrize("name", ["gradlew", "Shop.csproj"])
+def test_the_swift_temp_patterns_match_only_swifts_own_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the whole point of the narrow permission: a socket or control file of a program outside the
+    # sandbox (srt's proxy, xcrun's db, a tempfile folder) is not matched, so a Swift run cannot
+    # swap it; `X.*/**` alone does not open the subfolders, so each folder needs two patterns
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("os.confstr", lambda name: str(TEMP) + "/")
+    globs = swift_temp_globs()
+    assert globs == SWIFT_GLOBS
+
+    def matched(name: str) -> bool:
+        return any(PurePosixPath(str(TEMP / name)).full_match(g) for g in globs)
+
+    # the names Swift writes
+    for name in (
+        "swbuild.tmp.ab",
+        "swbuild.tmp.ab/x/y.o",
+        "TemporaryDirectory.ab",
+        "TemporaryDirectory.ab/z",
+        "dsymutil-1a2b",
+        "swift-generated-sources",
+        "TemporaryItems",
+    ):
+        assert matched(name), name
+    # a socket or control file of a program outside the sandbox, or a name next to Swift's own:
+    # never matched (an exact name like swift-generated-sources does not cover a longer name)
+    for name in (
+        "srt-mux-123-0.sock",
+        "xcrun_db",
+        "tmp0a1b2c",
+        "tradewind-tp-xyz",
+        "srt-settings.json",
+        "gitleaks.json",
+        "swift-generated-sources.x",
+    ):
+        assert not matched(name), name
+
+
+async def test_a_swift_repo_gets_no_permission_on_another_system(
+    ws: Workspaces, origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("sys.platform", "linux")
+    commit(origin, "Package.swift", "x\n", "build")
+    repo = make_repo(origin)
+    run = make_run(repo)
+    run = replace(run, base_sha=await ws.prepare(run, repo))
+    assert await ws.permissions(run, swift_temp=True) == NONE
+
+
+def test_the_temp_folder_is_the_real_path_that_macos_gives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the sandbox compares real paths, and macOS gives a path with a link in it
+    real = tmp_path.resolve() / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real)
+    asked: list[int] = []
+
+    def confstr(name: int) -> str:
+        asked.append(name)
+        return f"{tmp_path}/link/"
+
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr("os.confstr", confstr)
+    assert workspace.user_temp() == real
+    assert asked == [65537]  # _CS_DARWIN_USER_TEMP_DIR in unistd.h
+
+
+@pytest.mark.parametrize("name", ["gradlew", "Shop.csproj", "Package.swift"])
 async def test_a_file_that_the_agent_commits_gives_no_permission(
-    ws: Workspaces, origin: Path, name: str
+    ws: Workspaces, origin: Path, mac_temp: None, name: str
 ) -> None:
     # the repo's own content decides, never a commit of the agent (a later session would get it)
     repo = make_repo(origin)
@@ -325,10 +426,10 @@ async def test_a_file_that_the_agent_commits_gives_no_permission(
     (clone / name).write_text("x\n")
     sh(clone, "add", name)
     sh(clone, "commit", "-q", "-m", "build")
-    assert await ws.permissions(run) == NONE
+    assert await ws.permissions(run, swift_temp=True) == NONE
     # git shows the second commit in place of the first, unless it is told not to
     sh(clone, "replace", run.base_sha, "HEAD")
-    assert await ws.permissions(run) == NONE
+    assert await ws.permissions(run, swift_temp=True) == NONE
 
 
 async def test_a_cancel_leaves_no_clone(
@@ -1615,11 +1716,11 @@ async def test_srt_settings_deny_writing_git_only_when_asked(
         assert json.loads(path.read_text())["filesystem"]["denyWrite"] == deny
 
 
-@pytest.mark.parametrize("permissions", [NONE, GRADLE, CSHARP])
-async def test_only_csharp_adds_the_certificate_service_to_the_srt_settings(
+@pytest.mark.parametrize("permissions", [NONE, GRADLE, CSHARP, SWIFT])
+async def test_the_srt_settings_hold_only_the_permissions_of_the_repo(
     ws: Workspaces, origin: Path, tmp_path: Path, permissions: Permissions
 ) -> None:
-    # the whole file: each other repo has exactly the settings from before MERIDIAN-274
+    # the whole file: each other repo has exactly the settings from before MERIDIAN-274 and 278
     run, _, clone = await scratch_run(ws, origin)
     path = ws.srt_settings(run, tmp_path, allowed_domains=["pypi.org"], permissions=permissions)
     network: dict[str, object] = {"allowedDomains": ["pypi.org"], "deniedDomains": []}
@@ -1627,10 +1728,10 @@ async def test_only_csharp_adds_the_certificate_service_to_the_srt_settings(
     assert json.loads(path.read_text()) == {
         "filesystem": {
             "denyRead": [str(p) for p in deny],
-            "allowWrite": [str(clone.parent)],
+            "allowWrite": [str(clone.parent), *(SWIFT_GLOBS if permissions == SWIFT else ())],
             "denyWrite": [],
         },
-        "network": network | ({} if permissions == NONE else {"allowLocalBinding": True}),
+        "network": network | ({"allowLocalBinding": True} if permissions.local_ports else {}),
         **({"enableWeakerNetworkIsolation": True} if permissions == CSHARP else {}),
     }
 

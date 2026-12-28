@@ -59,11 +59,13 @@ class Runs:
         head: str,
         *,
         allowed_domains: Sequence[str],
+        swift_temp: bool,
         hide: Sequence[str],
         budget: ReadBudget,
     ) -> None:
         self._ws, self._run, self._head = workspaces, run, head
         self._domains, self._hide, self._budget = allowed_domains, hide, budget
+        self._swift_temp = swift_temp
         self._time = asyncio.get_running_loop().time
         self._end = self._time() + SESSION_SECONDS
         self._done: dict[int, _Done] = {}
@@ -122,7 +124,9 @@ class Runs:
                         self._run,
                         Path(tmp),
                         allowed_domains=self._domains,
-                        permissions=await self._ws.permissions(self._run),
+                        permissions=await self._ws.permissions(
+                            self._run, swift_temp=self._swift_temp
+                        ),
                         git_read_only=True,
                     )
                     if used := self._used():  # the wait for another session

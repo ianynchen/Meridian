@@ -51,7 +51,8 @@ class _Runs(Runs):
 
     def __init__(self, log: list[str], error: Exception | None = None) -> None:
         super().__init__(
-            None, None, "abc123", allowed_domains=(), hide=(), budget=ReadBudget()  # type: ignore[arg-type]
+            None, None, "abc123", allowed_domains=(), swift_temp=True, hide=(),  # type: ignore[arg-type]
+            budget=ReadBudget(),
         )  # fmt: skip
         self._done[1] = _Done("python p.py", [], 0, "run 1: exit 0\nrefund 10000")
         self.log, self.error = log, error

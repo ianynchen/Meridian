@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the verify verb. A fresh reviewer checks each lens finding against the code at the head, keeps or drops it, sets its severity, and groups duplicates.
-version: 2
-updated: 2026-12-16
-hash: 4dfed85ab17f
+version: 3
+updated: 2026-12-28
+hash: 56d704896cb7
 ---
 ## Your role
 
@@ -51,6 +51,10 @@ Run a command to decide one finding. Use the smallest command that does it, for 
 test file or a script of five lines. Do not run the full check command or a linter: the gate or
 the CI runs them. The command must use the changed code as a real caller does, and print or
 assert the result.
+Commands run in a sandbox. Give `swift build`, `swift test` and `swift run` the option
+`--disable-sandbox`: macOS refuses a sandbox in a sandbox. Run a C# test project that uses xunit v3
+or Microsoft.Testing.Platform with `dotnet run --project <test project>`, not `dotnet test`: the
+sandbox refuses its socket.
 
 An error of the command itself, such as a wrong module path or a missing package, proves
 nothing. Correct the command, or decide from the code.

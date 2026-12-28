@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from meridian.adapters.api.settings import (
+    DevelopmentBody,
     InEffect,
     ProfileBody,
     SettingsConflict,
@@ -474,3 +475,102 @@ async def test_a_read_and_a_save_do_not_run_a_token_command(path: Path) -> None:
     await SettingsFile(path, ignore).save(e)
     await edits(path)
     assert not counter.exists()
+
+
+# Intent (MERIDIAN-278): the owner can switch off, on the page, the one permission that Swift
+# needs. The other keys of `[development]` stay in the file only, so the owner's text stays.
+DEVELOPMENT = """
+[development]
+work_dir = "{tmp}/work"   # the clones
+parallel = 3
+
+# the profile of each tier
+[development.coder]
+small = "sonnet"
+standard = "sonnet"
+complex = "opus"
+
+# --- the last part ---
+[development.planted_bugs]
+max_bugs = 5   # few
+"""
+
+
+@pytest.fixture
+def with_development(path: Path, tmp_path: Path) -> Path:
+    with path.open("a", encoding="utf-8") as file:
+        file.write(DEVELOPMENT.replace("{tmp}", str(tmp_path)))
+    return path
+
+
+async def test_the_swift_switch_is_on_when_the_file_does_not_name_it(
+    with_development: Path,
+) -> None:
+    assert (await read(with_development)).development == DevelopmentBody(swift_temp_folder=True)
+
+
+async def test_the_swift_switch_off_is_one_new_line_in_the_file(with_development: Path) -> None:
+    before = with_development.read_text(encoding="utf-8")
+    applied = Applied()
+    e = await edits(with_development)
+    e.development = DevelopmentBody(swift_temp_folder=False)
+    out = await SettingsFile(with_development, applied).save(e)
+    assert out.development == DevelopmentBody(swift_temp_folder=False)
+    after = with_development.read_text(encoding="utf-8")
+    lines = [line for line in after.splitlines() if line]  # tomlkit can move a blank line
+    lines.remove("swift_temp_folder = false")
+    assert lines == [line for line in before.splitlines() if line]
+    assert [c.development.swift_temp_folder for c in applied if c.development] == [False]
+
+
+async def test_the_swift_switch_on_again_keeps_the_comment_of_its_line(
+    with_development: Path,
+) -> None:
+    text = with_development.read_text(encoding="utf-8")
+    off = text.replace("parallel = 3\n", "swift_temp_folder = false   # mine\nparallel = 3\n")
+    with_development.write_text(off, encoding="utf-8")
+    e = await edits(with_development)
+    assert e.development == DevelopmentBody(swift_temp_folder=False)
+    e.development = DevelopmentBody(swift_temp_folder=True)
+    await SettingsFile(with_development, ignore).save(e)
+    assert with_development.read_text(encoding="utf-8") == off.replace(
+        "swift_temp_folder = false", "swift_temp_folder = true"
+    )
+
+
+@pytest.mark.parametrize("same", [None, DevelopmentBody(swift_temp_folder=True)])
+async def test_no_swift_value_or_the_same_value_changes_nothing(
+    with_development: Path, same: DevelopmentBody | None
+) -> None:
+    before = with_development.read_bytes()
+    applied = Applied()
+    e = await edits(with_development)
+    e.development = same
+    await SettingsFile(with_development, applied).save(e)
+    assert with_development.read_bytes() == before
+    assert applied == []
+
+
+# With no value, "off" in the file stays off: an older client must not switch it on.
+async def test_a_save_with_no_swift_value_keeps_the_switch_off(with_development: Path) -> None:
+    text = with_development.read_text(encoding="utf-8")
+    with_development.write_text(
+        text.replace("parallel = 3\n", "swift_temp_folder = false\n"), encoding="utf-8"
+    )
+    e = await edits(with_development)
+    e.development = None
+    e.agents.web_lookups = True
+    out = await SettingsFile(with_development, ignore).save(e)
+    assert out.development == DevelopmentBody(swift_temp_folder=False)
+
+
+async def test_the_swift_switch_needs_a_development_table(path: Path) -> None:
+    before = path.read_bytes()
+    applied = Applied()
+    e = await edits(path)
+    assert e.development is None
+    e.development = DevelopmentBody(swift_temp_folder=True)
+    with pytest.raises(SettingsRefused, match="^development is not set up in meridian.toml$"):
+        await SettingsFile(path, applied).save(e)
+    assert path.read_bytes() == before
+    assert applied == []

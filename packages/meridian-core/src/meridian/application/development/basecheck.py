@@ -38,7 +38,7 @@ async def base_check(
     assert run.base_sha is not None  # `prepare` gave it
     srt = exe("srt")
     place = f"{run.base_ref} ({run.base_sha[:7]})"
-    permissions = await workspaces.permissions(run)
+    permissions = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
     deadline = asyncio.get_running_loop().time() + (cap or NO_CAP)
     with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(

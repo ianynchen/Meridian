@@ -847,9 +847,11 @@ The parts of a run. Each part has one input and one output:
    `Workspaces.scratch` lends the clone to one command: it waits for its turn, puts the clone at the head,
    writes the new files, and at the end puts the clone back and removes the files. The sandbox profile of
    these commands has `.git` read-only.
-   **The permissions of the sandbox** (MERIDIAN-168, MERIDIAN-274). `Workspaces.permissions` gives two, from the files
+   **The permissions of the sandbox** (MERIDIAN-168, MERIDIAN-274, MERIDIAN-278). `Workspaces.permissions` gives three, from the files
    of the base commit only: `local_ports` for Gradle at the root and for a `*.csproj` in any folder, and `certificates`
-   (the certificate service of macOS) only for a `*.csproj`. The agent's session, the check on the base commit, the gate
+   (the certificate service of macOS) only for a `*.csproj`. `swift_temp` holds the names in the account's temp folder that Swift
+   writes, only on macOS, for a `Package.swift` in any folder, and with the owner's switch `swift_temp_folder` on. It is never the
+   whole folder: `xcrun_db` and the sockets of `srt` are there. The agent's session, the check on the base commit, the gate
    and the commands of a reviewer use the same value.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the

@@ -58,6 +58,12 @@ class SourceBody(BaseModel):
     ref: str = "main"
 
 
+class DevelopmentBody(BaseModel):
+    """The keys of `[development]` that the page changes; the others stay in the file only."""
+
+    swift_temp_folder: bool
+
+
 class SettingsBody(BaseModel):
     version: str
     agents: SwitchesBody
@@ -67,6 +73,8 @@ class SettingsBody(BaseModel):
     verbs: dict[str, LayerBody]
     sources: list[SourceBody]
     scratch_dir: str
+    #: None in an answer: development is not set up. None in a save: change nothing.
+    development: DevelopmentBody | None = None
 
 
 class SettingsIn(SettingsBody):

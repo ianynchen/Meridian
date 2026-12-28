@@ -58,6 +58,9 @@ class Workspace:
     base_branch: str
     #: A command may listen on a local port, and so also reach every local port of the machine.
     local_binding: bool = False
+    #: Paths or glob patterns that a sandboxed command can also write, and the file tools cannot: they
+    #: do not run in the sandbox, and a link that a command makes there would lead them out.
+    sandbox_writable: tuple[str, ...] = ()
     #: A command may use the certificate service of macOS. A program can send data out through it.
     certificate_service: bool = False
 

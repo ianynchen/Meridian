@@ -751,6 +751,28 @@ def test_the_prompts_of_the_sandbox_name_nuget_and_the_command_for_the_testing_p
     assert "`dotnet run --project <test project>`" in text
 
 
+@pytest.mark.parametrize("name", ["code-system.md", "check-propose-system.md"])
+def test_the_prompts_of_the_sandbox_give_the_option_that_swift_needs(name: str) -> None:
+    # Swift starts a sandbox of its own, and macOS refuses a sandbox in a sandbox (live check)
+    text = " ".join(prompts._text(name).split())
+    # else the model can take a Swift package for one that the network does not reach
+    assert "NuGet) and GitHub for Swift packages" in text
+    assert "add `--disable-sandbox` to `swift build`, `swift test` and `swift run`" in text
+
+
+# The gate runs a plan check as it is, and the coder cannot change the plan. The reviewers' `run` tool
+# starts the same sandbox (MERIDIAN-278).
+@pytest.mark.parametrize(
+    "name",
+    ["plan.md", "integration-plan.md", "code-review-system.md", "decision-check-system.md",
+     "pr-review-system.md", "verify-system.md"],
+)  # fmt: skip
+def test_the_prompts_that_name_commands_give_the_rules_of_the_sandbox(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert "`swift build`, `swift test` and `swift run` the option `--disable-sandbox`" in text
+    assert "`dotnet run --project <test project>`, not `dotnet test`" in text
+
+
 def test_the_code_system_prompt_names_the_record_folder() -> None:
     from meridian.application.assistants.prompts import code_system
 

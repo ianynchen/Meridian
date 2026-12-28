@@ -14,13 +14,13 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 import pytest
 
 from meridian.application.assistants.workspace import ENV_ALLOW
-from meridian.application.development import redproof
+from meridian.application.development import redproof, workspace
 from meridian.application.development.gate import GateResult, GateUnavailable, run_gate
 from meridian.application.development.plantedbugs import (
     Adapter,
@@ -131,10 +131,11 @@ async def gate(
     head: str | None = None, seconds: float = 300, base: str | None = None,
     tests: tuple[ProofTest, ...] = (), adapters: tuple[Adapter, ...] = (),
     known: tuple[FindingRow, ...] = (), planted: PlantedBugsSettings | None = None,
+    swift_temp: bool = True,
 ) -> GateResult:  # fmt: skip
     settings = DevelopmentSettings(
         work_dir=ws._work_dir, coder={}, allowed_domains=("pypi.org", "github.com"),
-        planted_bugs=planted or PlantedBugsSettings(),
+        planted_bugs=planted or PlantedBugsSettings(), swift_temp_folder=swift_temp,
     )  # fmt: skip
     return await run_gate(
         run=run, folder=ws.folder(run.id), workspaces=ws, settings=settings,
@@ -171,7 +172,7 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     assert argv[3:] == ["sh", "-c", f'. "{folder.env["CLAUDE_ENV_FILE"]}"; true']
     settings = json.loads((tmp_path / "srt.log.settings").read_text())
     # outside every allowWrite folder, so no check can replace it; removed after the gate
-    assert not Path(argv[2]).is_relative_to(ws._work_dir) and not Path(argv[2]).exists()
+    assert not Path(argv[2]).is_relative_to(folder.root) and not Path(argv[2]).exists()
     assert settings["filesystem"]["allowWrite"] == [str(folder.root)]
     assert str(Path.home() / ".ssh") in settings["filesystem"]["denyRead"]
     assert str(ws._work_dir / "repos") in settings["filesystem"]["denyRead"]
@@ -188,6 +189,56 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
         k in folder.env or any(fnmatchcase(k, p) for p in ENV_ALLOW) for k in env.keys() - shell
     )
     assert {k: env[k] for k in folder.env} == folder.env
+
+
+async def test_the_swift_permission_does_not_name_a_gate_file_or_a_socket(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the gate keeps its sandbox settings, gitleaks report and audit list in the account temp (a
+    # `tmp*` folder); srt keeps its proxy socket there too. None of those names is a Swift pattern,
+    # so a Swift run cannot change them to leave the sandbox or hide a secret.
+    temp = tmp_path.resolve() / "temp"
+    temp.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temp))
+    monkeypatch.setattr(workspace, "user_temp", lambda: temp)
+    commit(origin, {"Package.swift": "x\n", "src/a.txt": "old\n"})
+    run = await start(ws, origin)
+    commit(ws.folder(run.id).repo, {"src/a.txt": "new\n", "uv.lock": "x\n"})
+    seen = tmp_path / "seen"
+    seen.mkdir()
+    tool(bin_dir, "srt", f'cp "$2" "{seen}/$$.json"\nshift 2\nexec "$@"\n')
+    tool(bin_dir, "uv", "echo a==1\n")
+    tool(bin_dir, "pip-audit", "printf '{\"dependencies\": []}'\n")
+
+    async def plants(bench: Bench) -> Tried:
+        await bench.shell("true", bench.deadline)
+        return Tried(())
+
+    await gate(ws, run, "true", adapters=(FakeTool(plants),))
+    settings = [json.loads(p.read_text()) for p in seen.iterdir()]
+    assert settings and all(
+        s["filesystem"]["allowWrite"][0] == str(ws.folder(run.id).root) for s in settings
+    )
+    globs = [g for s in settings for g in s["filesystem"]["allowWrite"][1:]]
+    assert globs and all(
+        Path(g).is_relative_to(temp) for g in globs
+    )  # the Swift patterns, under temp
+    # the gate's own files (a tempfile folder under temp) and a srt socket are not matched
+    for name in ("tmp0a1b2c/srt-settings.json", "srt-mux-123-0.sock", "xcrun_db", "gitleaks.json"):
+        assert not any(PurePosixPath(str(temp / name)).full_match(g) for g in globs), name
+
+
+async def test_the_switch_takes_the_temp_folder_from_the_gate(
+    ws: Workspaces, origin: Path, bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workspace, "user_temp", lambda: Path("/temp"))
+    commit(origin, {"Package.swift": "x\n"})
+    run = await start(ws, origin)
+    globs = [g for g in workspace.swift_temp_globs()]
+    for on, extra in ((True, globs), (False, [])):
+        await gate(ws, run, "true", swift_temp=on)
+        settings = json.loads((tmp_path / "srt.log.settings").read_text())
+        assert settings["filesystem"]["allowWrite"] == [str(ws.folder(run.id).root), *extra]
 
 
 async def test_a_failing_check_is_an_important_finding_with_a_clean_tail(

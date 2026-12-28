@@ -463,3 +463,15 @@ async def test_the_base_check_of_a_csharp_repo_gets_the_certificate_service(
     git(repo, "commit", "-q", "-m", "C#")
     await run_wave(make, checked)
     assert engine.of(W1) and not engine.of(W3)  # W3 is in a repo with no C#
+
+
+async def test_the_settings_of_the_base_check_are_outside_every_run_folder(
+    make: Make, checked: Integration, tools: Tools, tmp_path: Path,  # noqa: F811
+) -> None:  # fmt: skip
+    # a check can write a run folder, so it could replace a settings file there; the settings go in
+    # a temporary folder outside work_dir instead
+    log = tmp_path / "settings.log"
+    tool(tools(), "srt", f'echo "$2" >> "{log}"\nexit 1\n')  # a red base: no other step runs
+    await run_wave(make, checked)
+    places = [Path(x) for x in log.read_text().splitlines()]
+    assert places and not any(p.is_relative_to(tmp_path / "work") for p in places)

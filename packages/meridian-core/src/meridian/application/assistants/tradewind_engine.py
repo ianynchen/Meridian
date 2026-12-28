@@ -377,6 +377,7 @@ class TradewindEngine:
             builtin=BuiltinTools(
                 tools=BUILTIN,
                 writable=workspace.writable,
+                sandbox_writable=workspace.sandbox_writable,
                 deny_read=workspace.deny_read,
                 allowed_domains=workspace.allowed_domains,
                 env_allow=ENV_ALLOW,

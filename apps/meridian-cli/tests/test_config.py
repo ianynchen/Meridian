@@ -901,6 +901,19 @@ def test_development_takes_its_own_values(tmp_path: Path) -> None:
     assert found.allowed_domains == ("pypi.org",)
 
 
+# Intent (MERIDIAN-278, owner 2026-12-27): "a setting that can be switched, default is enabled".
+@pytest.mark.parametrize(
+    ("line", "on"),
+    [("", True), ("swift_temp_folder = true", True), ("swift_temp_folder = false", False)],
+)
+def test_the_swift_switch_is_on_until_the_file_says_off(
+    tmp_path: Path, line: str, on: bool
+) -> None:
+    found = load(tmp_path, development(f'work_dir = "{tmp_path}/w"\n{line}')).development
+    assert found is not None
+    assert found.swift_temp_folder is on
+
+
 @pytest.mark.parametrize(
     ("text", "match"),
     [
@@ -911,6 +924,14 @@ def test_development_takes_its_own_values(tmp_path: Path) -> None:
         (development('work_dir = "{tmp}/w"\nparallel = true'), r"\[development\] parallel"),
         (development('work_dir = "{tmp}/w"\nparallel = "none"'), r"\[development\] parallel"),
         (development('work_dir = "{tmp}/w"\nslots = 2'), r"\[development\]: unknown key 'slots'"),
+        (
+            development('work_dir = "{tmp}/w"\nswift_temp_folder = "no"'),
+            r"\[development\] swift_temp_folder: true or false is required",
+        ),
+        (
+            development('work_dir = "{tmp}/w"\nswift_temp_folder = 0'),
+            r"\[development\] swift_temp_folder: true or false is required",
+        ),
         (
             development('work_dir = "{tmp}/w"\nallowed_domains = "pypi.org"'),
             r"\[development\] allowed_domains: a list",

@@ -556,6 +556,36 @@ async def test_saved_settings_are_for_the_next_improvement_and_not_for_the_one_t
         assert [row.rounds for row in await deps.improvements.list()] == [3, 12]
 
 
+async def test_a_saved_swift_switch_is_for_the_next_coding_run(
+    test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
+) -> None:
+    path = tmp_path / "meridian.toml"
+    path.write_text(
+        _config_text(test_dsn, tmp_path) + f'\n[development]\nwork_dir = "{tmp_path / "work"}"\n'
+        '[development.coder]\nsmall = "sonnet"\nstandard = "sonnet"\ncomplex = "opus"\n',
+        encoding="utf-8",
+    )
+    async with AsyncExitStack() as stack:
+        deps = await prepare(
+            load_config(path),
+            stack,
+            schema_name=scratch_schema,
+            binnacle_schema=binnacle_schema,
+            config_path=path,
+            make_engine=lambda settings: RecordingEngine(settings, []),  # type: ignore[arg-type,return-value]
+        )
+        assert deps.development is not None and deps.settings is not None
+        going = deps.development._job  # what a run that started before the save holds
+        out = await deps.settings.read()
+        body = SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields)))
+        assert body.development is not None and body.development.swift_temp_folder
+        body.development.swift_temp_folder = False
+        await deps.settings.save(body)
+        after = deps.development._job  # what the next run takes
+        assert going is not None and after is not None
+        assert going.settings.swift_temp_folder and not after.settings.swift_temp_folder
+
+
 async def test_a_settings_save_gives_systems_the_new_sextant(
     test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
 ) -> None:

@@ -41,7 +41,7 @@ def make_judge[T](
         limits=limits_for(job.limits, "code-review"),
         runs=lambda: Runs(
             job.workspaces, run, head, allowed_domains=job.settings.allowed_domains,
-            hide=hide_of(folder), budget=reads.budget,
+            swift_temp=job.settings.swift_temp_folder, hide=hide_of(folder), budget=reads.budget,
         ),
     )  # fmt: skip
     return made, f"agent:{profile}"

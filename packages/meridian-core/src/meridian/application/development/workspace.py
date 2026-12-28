@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import shutil
+import sys
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -45,6 +46,8 @@ _CHANGED = "The git settings of the clone changed."
 #: The root certificates as a file. In the macOS sandbox Go and uv cannot ask the system to check a
 #: certificate (OSStatus -26276, live check); with this file they check it themselves.
 _CERTS = Path("/etc/ssl/cert.pem")
+#: `_CS_DARWIN_USER_TEMP_DIR` of macOS, which Python has no name for.
+_USER_TEMP_DIR = 65537
 _JAVA_PROXY = Path(__file__).with_name("java-proxy.sh")
 #: The credential files and folders under the owner's home that a session never reads.
 HOME_DENY = (
@@ -81,6 +84,36 @@ class Permissions:
     local_ports: bool = False
     #: A command may use the certificate service of macOS. A program can send data out through it.
     certificates: bool = False
+    #: The glob patterns in the account's temp folder that a command may write (the names Swift
+    #: saves through, macOS). Never the whole folder: `xcrun_db` and the sockets of `srt` are there.
+    #: Swift outside the sandbox also starts programs from `TemporaryDirectory.*` (MERIDIAN-282).
+    swift_temp: tuple[str, ...] = ()
+
+
+def user_temp() -> Path | None:
+    """The real path of the temp folder that macOS gives the account; None on another system."""
+    if sys.platform != "darwin":
+        return None
+    path = os.confstr(_USER_TEMP_DIR)
+    return Path(os.path.realpath(path)) if path else None
+
+
+#: The names in the account's temp folder that a Swift build and test write (traced with FSEvents
+#: and the real sandbox). A folder and its contents are two patterns: `X.*/**` alone does not open
+#: the subfolders. `TemporaryItems` is each atomic save of Foundation; `swift-generated-sources`
+#: the macros of Swift Testing; `dsymutil-*` a release build.
+_SWIFT_TEMP = (
+    "swbuild.tmp.*", "swbuild.tmp.*/**/*",
+    "TemporaryDirectory.*", "TemporaryDirectory.*/**/*",
+    "dsymutil-*", "dsymutil-*/**/*",
+    "swift-generated-sources", "TemporaryItems",
+)  # fmt: skip
+
+
+def swift_temp_globs() -> tuple[str, ...]:
+    """The allowWrite patterns Swift needs in the account's temp folder; () on another system."""
+    temp = user_temp()
+    return tuple(str(temp / name) for name in _SWIFT_TEMP) if temp else ()
 
 
 def hide_of(folder: RunFolder) -> tuple[str, ...]:
@@ -132,6 +165,10 @@ class Workspaces:
                 "DOTNET_CLI_USE_MSBUILD_SERVER": "0",  # the same for the server of MSBuild
                 "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
                 "DOTNET_NOLOGO": "1",
+                # not in the clone: Swift clones the dependencies in it, and srt refuses each
+                # write to a `.git/hooks` there
+                "SWIFTPM_BUILD_DIR": str(cache / "swift-build"),
+                "CLANG_MODULE_CACHE_PATH": str(cache / "clang"),
                 "XDG_CACHE_HOME": str(cache / "xdg-cache"),
                 "XDG_CONFIG_HOME": str(cache / "xdg-config"),
                 "GIT_TERMINAL_PROMPT": "0",
@@ -451,12 +488,14 @@ class Workspaces:
             await self._git(clone, "fetch", "--quiet", "--no-tags", "--", str(bare), base)
         return (await self._git(clone, "merge-base", base, "HEAD")).strip()
 
-    async def permissions(self, run: DevRunRow) -> Permissions:
+    async def permissions(self, run: DevRunRow, *, swift_temp: bool) -> Permissions:
         """Gradle needs local ports for its file locks, `dotnet test` for its test process, and
-        .NET needs the certificate service for NuGet. Only a repo with Gradle at the root, or a C#
-        project in any folder, of its base commit gets them (owner rulings, MERIDIAN-168 and
-        MERIDIAN-274): they also open the machine to the agent, so a file that the agent commits
-        never counts."""
+        .NET needs the certificate service for NuGet. On macOS Swift saves each file through a few
+        names of the account's temp folder, whatever TMPDIR says; `swift_temp` is the owner's switch
+        for it. Only a repo with Gradle at the root, or a C# project or a Swift package in any
+        folder, of its base commit gets them (owner rulings, MERIDIAN-168, MERIDIAN-274 and
+        MERIDIAN-278): they also open the machine to the agent, so a file the agent commits never
+        counts."""
         if run.base_sha is None:
             return Permissions()
         repo = self.folder(run.id).repo
@@ -464,7 +503,12 @@ class Workspaces:
         out = await self._git(repo, "ls-tree", "-r", "-z", "--name-only", run.base_sha)
         paths = out.split("\0")
         csharp = any(p.endswith(".csproj") for p in paths)
-        return Permissions(local_ports=csharp or not _GRADLE.isdisjoint(paths), certificates=csharp)
+        swift = swift_temp and any(PurePosixPath(p).name == "Package.swift" for p in paths)
+        return Permissions(
+            local_ports=csharp or not _GRADLE.isdisjoint(paths),
+            certificates=csharp,
+            swift_temp=swift_temp_globs() if swift else (),
+        )
 
     async def head(self, run: DevRunRow) -> str:
         repo = self.folder(run.id).repo
@@ -571,7 +615,11 @@ class Workspaces:
         settings: dict[str, object] = {
             "filesystem": {
                 "denyRead": [str(p) for p in dict.fromkeys(deny)],
-                "allowWrite": [str(p) for p in (folder.root, sockets) if p],
+                "allowWrite": [
+                    str(folder.root),
+                    *permissions.swift_temp,
+                    *([str(sockets)] if sockets else []),
+                ],
                 "denyWrite": [str(folder.repo / ".git")] if git_read_only else [],
             },
             "network": network,
