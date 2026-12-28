@@ -14,8 +14,9 @@ from typing import Literal
 
 REQUEST_BYTES = 4096
 _PRODUCT_BYTES = 4_000_000
-#: TARGET, TARGET/CLASS or TARGET/CLASS/METHOD.
-_ONLY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_.-]+){0,2}")
+#: TARGET, then classes and a method. Swift Testing has classes in classes, and names a method
+#: `name(label:)`.
+_ONLY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_.():-]+)*")
 _FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
 type Platform = Literal["ios", "mac"]
@@ -64,10 +65,13 @@ def folder_below(root: Path, parts: Sequence[str]) -> Iterator[int]:
 def _read(name: str, folder: int, most: int) -> bytes:
     # a pipe does not block
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
-    with os.fdopen(fd, "rb") as file:
+    try:  # `open` refuses a folder and leaves its descriptor open
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("not a plain file")
-        data = file.read(most + 1)  # the file can grow after a look at its size
+        with open(fd, "rb", closefd=False) as file:
+            data = file.read(most + 1)  # the file can grow after a look at its size
+    finally:
+        os.close(fd)
     if len(data) > most:
         raise OSError("too large")
     return data
@@ -88,25 +92,27 @@ def read_request(name: str, folder: int) -> Request:
     if not all(_ONLY.fullmatch(x) for x in only):
         raise Refused(
             "--only must be TARGET, TARGET/CLASS or TARGET/CLASS/METHOD, with only letters, digits,"
-            " `_`, `.` and `-` in a name"
+            " `_`, `.` and `-` in a name, and also `(`, `)` and `:` after the target"
         )
     return Request(_PLATFORMS[platform], build, tuple(only))
 
 
 def _targets(data: bytes) -> list[tuple[str, bool]]:
     """Each test target of a `.xctestrun`, and if it is a UI test target."""
-    content = plistlib.loads(data)
+    # Xcode writes XML. A binary plist can use one value many times, and so grow without limit.
+    content = plistlib.loads(data, fmt=plistlib.FMT_XML)
     if "TestConfigurations" in content:  # format version 2
         found = [(None, t) for c in content["TestConfigurations"] for t in c["TestTargets"]]
     else:
         found = [(k, t) for k, t in content.items() if not k.startswith("__")]
-    return [
-        (
-            str(t.get("BlueprintName") or key),
-            bool(t.get("IsUITestBundle") or "UITargetAppPath" in t),
-        )
-        for key, t in found
-    ]
+    targets = []
+    for key, target in found:
+        name = target.get("BlueprintName") or key
+        if not isinstance(name, str):
+            raise TypeError("a target without a name")
+        is_ui = bool(target.get("IsUITestBundle") or "UITargetAppPath" in target)
+        targets.append((name, is_ui))
+    return targets
 
 
 @contextlib.contextmanager

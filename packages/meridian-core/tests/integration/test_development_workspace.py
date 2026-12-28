@@ -867,13 +867,23 @@ async def test_fork_fetches_a_base_that_another_run_brought_into_the_mirror(
     assert await ws.fork(run, repo) == run.base_sha
 
 
-async def test_deny_read_and_remove(ws: Workspaces, origin: Path) -> None:
+async def test_deny_read_and_remove(ws: Workspaces, origin: Path, tmp_path: Path) -> None:
     repo = make_repo(origin)
     a, b = make_run(repo), make_run(repo)
     await ws.prepare(a, repo)
     await ws.prepare(b, repo)
     home = {Path.home() / n for n in HOME_DENY}
-    assert set(ws.deny_read(a.id)) - home == {ws._work_dir / "repos", ws.folder(b.id).root}
+    results = ws._work_dir / "app-tests"
+    others = {ws._work_dir / "repos", ws.folder(b.id).root}
+    # also before the other run asks for its first app test
+    assert set(ws.deny_read(a.id)) - home == others | {results / str(b.id)}
+    old = str(uuid4())  # of a run whose folder is gone
+    for name in (str(a.id), str(b.id), old):
+        (results / name).mkdir(parents=True)
+    deny = others | {results / str(b.id), results / old, ws._work_dir / "runs" / old}
+    assert set(ws.deny_read(a.id)) - home == deny
+    path = ws.srt_settings(a, tmp_path, allowed_domains=[], permissions=NONE)
+    assert {str(p) for p in deny} <= set(json.loads(path.read_text())["filesystem"]["denyRead"])
     assert Path.home() / "Library/Keychains" in home
     await ws.remove(a.id)
     assert not ws.folder(a.id).root.exists()

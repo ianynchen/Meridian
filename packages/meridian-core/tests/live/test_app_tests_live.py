@@ -27,7 +27,8 @@ pytestmark = [
     xcode,
 ]
 
-TESTS = """import XCTest
+TESTS = """import Testing
+import XCTest
 @testable import Demo
 
 final class GoodTests: XCTestCase {
@@ -39,6 +40,10 @@ final class GoodTests: XCTestCase {
 final class BadTests: XCTestCase { func testBad() { XCTAssertEqual(greeting("x"), "no") } }
 final class SkippedTests: XCTestCase { func testSkip() throws { throw XCTSkip("no") } }
 final class SlowTests: XCTestCase { func testSlow() { sleep(300) } }
+struct MathTests {
+    @Test(arguments: [1, 2]) func adds(n: Int) { #expect(n + 1 > n) }
+    struct Inner { @Test func inside() {} }
+}
 """
 
 
@@ -78,6 +83,9 @@ async def test_the_tests_of_an_app_run_outside(
     async def record(started: Started) -> None:
         records.append(started)
 
+    other = tmp_path / "work" / "app-tests" / "other" / "x.out"  # an answer of another run
+    other.parent.mkdir(parents=True)
+    other.write_text("secret answer")
     with tempfile.TemporaryDirectory() as own:
         settings = workspaces.srt_settings(
             run, Path(own), allowed_domains=DEFAULT_DOMAINS, permissions=PERMISSIONS["xcode"]
@@ -93,7 +101,7 @@ async def test_the_tests_of_an_app_run_outside(
         assert code == 0, out
         products = folder.root / "cache" / "app-build" / "Build" / "Products"
         [product] = products.glob("*.xctestrun")
-        content = plistlib.loads(product.read_bytes())
+        content = plistlib.loads(product.read_bytes(), fmt=plistlib.FMT_XML)  # the form we read
         # the same tests as a UI test target: they would run twice if Meridian did not skip it
         ui = content["DemoTests"] | {"BlueprintName": "DemoUITests", "IsUITestBundle": True}
         content["DemoUITests"] = ui
@@ -125,6 +133,15 @@ async def test_the_tests_of_an_app_run_outside(
                 assert code == 1 and "No test ran." in out, out
             assert [(x.exit, x.ran) for x in records] == [(0, 1), (65, 2), (1, 0), (1, 0)]
 
+            # the names of Swift Testing, and only the tests that they name
+            for name in ("MathTests/adds(n:)", "MathTests/Inner/inside()"):
+                code, out = await ask_for(f"--only 'DemoTests/{name}'")
+                assert code == 0 and "testGreeting" not in out, out
+                assert records[-1].ran == 1
+            code, out = await sandbox(f"cat {other}")
+            assert code != 0 and "secret answer" not in out and "not permitted" in out, out
+            records.clear()
+
             # the command is killed while the app runs
             slow = asyncio.create_task(ask_for("--only DemoTests/SlowTests", 60))
             where = str(run.id) if platform == "mac" else "/CoreSimulator/Devices/"
@@ -136,7 +153,7 @@ async def test_the_tests_of_an_app_run_outside(
             with pytest.raises(TimeoutError):
                 pytest.fail(f"the slow test ended: {await slow}")
             async with asyncio.timeout(40):
-                while len(records) < 5:
+                while not records:
                     await asyncio.sleep(0.5)
             assert (records[-1].exit, records[-1].ran) == (-9, 0)
             assert not await left(str(run.id), place)

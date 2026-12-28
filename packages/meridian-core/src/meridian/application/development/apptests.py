@@ -10,7 +10,8 @@ The command `bin/meridian-app-test` in the sandbox and `AppTests` talk through f
 
 The command gets no variable for these: it takes the run folder from `$MERIDIAN_APP_BUILD`
 (`<run folder>/cache/app-build`), and the results are always `<work folder>/app-tests`, beside the
-folder `runs`. A sandbox can read that folder and cannot write it."""
+folder `runs`. A sandbox can read its own results there, not those of another run
+(`Workspaces.deny_read`), and it can write none."""
 
 import asyncio
 import contextlib
@@ -80,7 +81,7 @@ async def _stop(task: asyncio.Task[None] | asyncio.Task[tuple[int, str]]) -> Non
 
 class AppTests:
     def __init__(self, results: Path) -> None:
-        """`results`: `<work folder>/app-tests`. The command knows that place."""
+        """`results`: `Workspaces.app_results`. The command knows that place."""
         self.on = False  # the owner's switch, read for each request
         self._results = results
         self._served: set[str] = set()
@@ -100,11 +101,14 @@ class AppTests:
         self._served.add(name)
         try:
             own = self._results / name
+            left = own.exists()  # an earlier step or a crash could not delete its simulators
             await asyncio.to_thread(shutil.rmtree, own, True)
             own.mkdir(parents=True)
-            step = _Step(self, self._mac, folder.root, own, project, record)
+            step = _Step(self, self._mac, folder.root, own, project, record, left)
             task = asyncio.create_task(step.work())
             try:
+                # a task that is cancelled before its first step cleans nothing up
+                await asyncio.sleep(0)
                 yield
             finally:
                 await _stop(task)
@@ -144,12 +148,14 @@ class _Step:
         own: Path,
         project: bool,
         record: Record,
+        simulators: bool,
     ) -> None:
+        """`simulators`: there can be some of the run, to delete at the end."""
         self._apps, self._mac, self._project, self._record = apps, mac, project, record
         self._root, self._own = root, own
         self._simulator: str | None = None
         self._numbers = itertools.count(1)
-        self._simulators = False
+        self._simulators = simulators
         self._answers: deque[str] = deque()
 
     async def work(self) -> None:
@@ -257,7 +263,6 @@ class _Step:
         if request.platform == "ios":
             return await self._start(request)
         async with self._mac:
-            self._check()  # the wait can be long
             return await self._start(request)
 
     async def _start(self, request: Request) -> tuple[int, str]:
@@ -267,10 +272,12 @@ class _Step:
             destination = "platform=macOS"
             if request.platform == "ios":
                 destination = f"platform=iOS Simulator,id={await self._simulator_id()}"
-            with tempfile.TemporaryDirectory(
-                prefix="meridian-app-", ignore_cleanup_errors=True
-            ) as tmp:
+            self._check()  # the wait for the turn or for a new simulator can be long
+            tmp = tempfile.mkdtemp(prefix="meridian-app-")
+            try:
                 return await self._run(request, product, destination, Path(tmp) / "r.xcresult")
+            finally:
+                await asyncio.to_thread(shutil.rmtree, tmp, True)  # it can be large
 
     async def _run(
         self, request: Request, product: Product, destination: str, bundle: Path
@@ -284,10 +291,12 @@ class _Step:
         options += [f"-skip-testing:{x}" for x in product.ui_targets]
         options += [f"-only-testing:{x}" for x in request.only]
         begin, code, ran = time.monotonic(), _KILLED, 0
+        stopped = True
         try:
             exit_code, text = await appletools.run_tests(options)
             ran = await appletools.tests_that_ran(bundle)
             code = exit_code if exit_code > 0 else int(exit_code < 0 or ran == 0)
+            stopped = exit_code < 0  # a signal ended it: its app can live on
         finally:
             seconds = time.monotonic() - begin
             async with contextlib.AsyncExitStack() as last:  # each one, also when another fails
@@ -295,7 +304,7 @@ class _Step:
                     self._record, Started(request.platform, code, ran, seconds)
                 )
                 last.push_async_callback(
-                    self._no_app_stays, request.platform, product.path.parent, code == _KILLED
+                    self._no_app_stays, request.platform, product.path.parent, stopped
                 )
                 product.remove()
         if product.ui_targets:

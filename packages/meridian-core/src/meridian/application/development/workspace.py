@@ -626,9 +626,16 @@ class Workspaces:
                 parts.append(f"## {name}\n{text}")
         return "\n\n".join(parts)
 
+    @property
+    def app_results(self) -> Path:
+        """The answers of `AppTests`, one folder for each run."""
+        return self._work_dir / "app-tests"
+
     def deny_read(self, run_id: UUID) -> tuple[Path, ...]:
-        runs = self._work_dir / "runs"
-        others = sorted(p for p in runs.iterdir() if p.name != str(run_id)) if runs.is_dir() else []
+        runs, results = self._work_dir / "runs", self.app_results
+        names = {p.name for f in (runs, results) if f.is_dir() for p in f.iterdir()} - {str(run_id)}
+        # the results of a run come later than its folder, so they need not exist now
+        others = [f / name for f in (runs, results) for name in sorted(names)]
         home = [Path.home() / n for n in HOME_DENY]
         # Tradewind and `srt` also refuse the file that a link leads to
         return tuple(dict.fromkeys([self._work_dir / "repos", *others, *home, *self.secret_files]))

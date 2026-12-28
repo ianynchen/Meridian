@@ -25,11 +25,11 @@ class ToolFailed(Exception):
     """A tool of Xcode gave no result. The message is one line."""
 
 
-async def _outside(argv: Sequence[str], seconds: float) -> tuple[int, str, str]:
+async def _outside(argv: Sequence[str], seconds: float, **more: str) -> tuple[int, str, str]:
     return await call(
         argv,
         cwd=Path("/"),
-        env={k: os.environ[k] for k in _ENV if k in os.environ},
+        env={k: os.environ[k] for k in _ENV if k in os.environ} | more,
         deadline=asyncio.get_running_loop().time() + seconds,
         merge=argv[0] == str(XCODEBUILD),
         last=OUTPUT_BYTES if argv[0] == str(XCODEBUILD) else None,
@@ -68,7 +68,9 @@ async def kill_programs(folder: Path) -> None:
     """Kill each process whose program is below `folder`, by its full path: macOS starts a Mac app,
     so it is not in the process group of `xcodebuild`. An own copy of the app of the owner is in
     another folder."""
-    _, out, _ = await _outside(["/bin/ps", "-axww", "-o", "pid=,command="], _TOOL_SECONDS)
+    # in another locale `ps` changes each letter that is not ASCII
+    ps = ["/bin/ps", "-axww", "-o", "pid=,command="]
+    _, out, _ = await _outside(ps, _TOOL_SECONDS, LC_ALL="C.UTF-8")
     for line in out.splitlines():
         pid, _, command = line.strip().partition(" ")
         if command.lstrip().startswith(f"{folder}/"):

@@ -6,7 +6,10 @@ import contextlib
 import json
 import os
 import plistlib
+import shutil
+import subprocess
 import sys
+import threading
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -51,7 +54,10 @@ if (me / "hang").exists():
 time.sleep(float((me / "seconds").read_text()))
 with (me / "ends").open("a") as file:
     file.write("end\n")
-sys.exit(int((me / "exit").read_text()))
+code = int((me / "exit").read_text())
+if code < 0:
+    os.kill(os.getpid(), -code)
+sys.exit(code)
 """
 XCRUN = r"""
 import json, sys, time
@@ -658,3 +664,122 @@ async def test_a_record_that_fails_does_not_end_the_service(mac: Mac) -> None:
             mac.build(folder)
             code, out = await ask(folder, "--platform", "mac")
             assert code == 1 and "could not" in out
+
+
+# -- review round 1
+
+
+async def test_the_switch_goes_off_while_a_simulator_is_made(mac: Mac) -> None:
+    mac.set(create="1.5")
+    folder = mac.new_run()
+    async with mac.serve(folder):
+        asked = asyncio.create_task(ask(folder, "--platform", "ios"))
+        while not any('"create"' in x for x in mac.lines("xcrun")):
+            await asyncio.sleep(0.05)
+        mac.apps.on = False
+        code, out = await asked
+    assert code == 1 and "switch" in out and not mac.starts and not mac.devices
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_folder_as_a_file_leaves_no_open_descriptor(mac: Mac, on: bool) -> None:
+    folder = mac.new_run()
+    product = mac.products(folder) / "Shop.xctestrun"
+    product.unlink()
+    product.mkdir()
+    good = f"mac\n{folder.root}/cache/app-build\n".encode()
+    mac.apps.on = on
+    async with mac.serve(folder):
+        put(folder, good)
+        await answer(mac, folder)
+        before = len(os.listdir("/dev/fd"))
+        for i in range(10):
+            requests = put(folder, good, f"product{i:03}")
+            (requests / f"request{i:03}.alive").touch()
+            (requests / f"request{i:03}.request").mkdir()
+        for i in range(10):
+            for name in ("product", "request"):
+                assert (await answer(mac, folder, f"{name}{i:03}"))[0] == 1
+        assert len(os.listdir("/dev/fd")) < before + 5
+    assert not mac.starts
+
+
+async def test_the_name_of_a_swift_testing_method_is_permitted(mac: Mac) -> None:
+    folder = mac.new_run()
+    names = ["ShopTests/Prices/adds(n:to:)", "ShopTests/Prices/Inner/empty()"]
+    async with mac.serve(folder):
+        code, out = await ask(folder, "--platform", "mac", "--only", names[0], "--only", names[1])
+    assert code == 0, out
+    assert mac.starts[0][-2:] == [f"-only-testing:{x}" for x in names]
+
+
+@pytest.mark.parametrize("kind", ["array", "number", "no-name", "binary"])
+async def test_a_strange_name_of_a_target_is_refused(mac: Mac, kind: str) -> None:
+    folder = mac.new_run()
+    name = {"array": ["a", ["b"]], "number": 5}.get(kind)
+    target = {"IsUITestBundle": True} | ({"BlueprintName": name} if name else {})
+    content = {"TestConfigurations": [{"TestTargets": [UNIT, target]}]}
+    mac.build(folder, VERSION_1 if kind == "binary" else content)
+    if kind == "binary":  # its shared values can grow without limit; Xcode writes XML
+        product = mac.products(folder) / "Shop.xctestrun"
+        product.write_bytes(plistlib.dumps(VERSION_1, fmt=plistlib.FMT_BINARY))
+    assert "cannot be read" in await refused(mac, folder, "--platform", "mac")
+
+
+async def test_a_simulator_that_an_earlier_step_left_is_deleted(mac: Mac) -> None:
+    folder = mac.new_run()
+    (mac.results / folder.root.name).mkdir(parents=True)
+    name = f"meridian-{folder.root.name}-1"
+    (mac.tools / "devices" / name).write_text("ID")
+    async with mac.serve(folder):
+        pass
+    assert not mac.devices and not (mac.results / folder.root.name).exists()
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_the_temp_folder_is_deleted_in_a_thread(
+    mac: Mac, monkeypatch: pytest.MonkeyPatch, stopped: bool
+) -> None:
+    real, deleted = shutil.rmtree, []
+
+    def rmtree(path: Path | str, *args: object, **more: object) -> None:
+        real(path, *args, **more)  # type: ignore[arg-type]
+        if Path(path).name.startswith("meridian-app-"):
+            deleted.append((threading.current_thread() is threading.main_thread(), Path(path)))
+
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    folder = mac.new_run()
+    if stopped:
+        async with contextlib.AsyncExitStack() as stack, mac.serve(folder):
+            await stack.enter_async_context(hanging(mac, folder, "mac"))
+    else:
+        async with mac.serve(folder):
+            assert (await ask(folder, "--platform", "mac"))[0] == 0
+    [(on_loop, path)] = deleted
+    assert not on_loop and not path.exists()
+
+
+def test_an_app_in_a_folder_with_an_accent_is_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LANG", "C")
+    folder = tmp_path / "Größe"
+    app = subprocess.Popen([f"{folder}/A.app/sleep", "300"], executable="/bin/sleep")
+    try:
+        asyncio.run(appletools.kill_programs(folder))
+        assert app.wait(5) == -9
+    finally:
+        app.kill()
+        app.wait()
+
+
+async def test_an_xcodebuild_that_dies_loses_its_simulator(mac: Mac) -> None:
+    mac.set(exit="-9")
+    folder = mac.new_run()
+    async with mac.serve(folder):
+        code, _ = await ask(folder, "--platform", "ios")
+        assert code == 1 and not mac.devices
+        mac.set(exit="0")
+        mac.build(folder)
+        assert (await ask(folder, "--platform", "ios"))[0] == 0
+        assert mac.devices == [f"meridian-{folder.root.name}-2"]
