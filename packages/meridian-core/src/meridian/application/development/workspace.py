@@ -28,8 +28,9 @@ from meridian.application.systems.git import GitError, run_git
 logger = logging.getLogger(__name__)
 _FETCH_TIMEOUT = 600.0
 _TIMEOUT = 60.0
-# Git reads these from the clone's own config, which the agent can write.
-_OWN_VALUES = ("core.hooksPath=/dev/null", "core.fsmonitor=false")
+# Git reads these from the clone's own config, which the agent can write. `quotePath`: else a diff has
+# codes in the place of each letter that is not ASCII in a path.
+_OWN_VALUES = ("core.hooksPath=/dev/null", "core.fsmonitor=false", "core.quotePath=false")
 
 
 # The keys that `git clone` and `prepare` write; any other key in a clone's config is refused.

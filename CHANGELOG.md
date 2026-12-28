@@ -12,6 +12,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- The gate sees a silenced test, a deleted test and the changed code in a file with a letter that is not ASCII in its
+  name, for example `test_größe.py` (MERIDIAN-279). Before, it did not find the file. Core 0.36.0.
 - A run no longer reads the passwords in the macOS keychain, or Meridian's own secret files, wherever they are: the
   configuration file, each `token_file` and each `api_key_file` (MERIDIAN-283). Before, only known places in the home folder were
   refused, so a command could read `/etc/meridian/meridian.toml` or a password with the program `security`. Core 0.34.0, CLI 0.15.1.

@@ -17,6 +17,7 @@ import anyio
 import pytest
 
 from meridian.application.development import workspace
+from meridian.application.development.findings import parse_diff, weakened_checks
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.workspace import (
     HOME_DENY,
@@ -1356,6 +1357,16 @@ async def test_the_package_has_the_commits_the_stat_and_the_diff(
     assert "agent change" in text and " a.txt | " in text and "@@" in text
     assert await ws.changed_files(run, base, head) == ["a.txt"]
     assert "@@ -1,0 +2 @@" in await ws.diff0(run, base, head)
+
+
+async def test_the_gate_sees_a_file_with_a_letter_that_is_not_ascii(
+    ws: Workspaces, origin: Path
+) -> None:
+    name = "test_größe 价格.py"
+    run, base = await _agent_commit(ws, origin, {name: "import pytest\npytest.skip()\n"})
+    diff = await ws.diff0(run, base, await ws.head(run))
+    assert [path for path, _, _ in parse_diff(diff)] == [name]
+    assert [f.path for f in weakened_checks(diff, {})] == [name]
 
 
 async def test_numstat_counts_lines_and_leaves_deleted_files_out(
