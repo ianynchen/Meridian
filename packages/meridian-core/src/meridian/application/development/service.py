@@ -139,7 +139,7 @@ NO_FAILED_CHECK = "No check failed on this head."
 CLOSE_PR = "Meridian stopped this run: the work order left the plan. Close this PR."
 APP_TESTS_WAIT = (
     "App tests can go on only when no run works."
-    " Pause development, wait for the runs, then save again."
+    " Pause development of each TDD, wait for the runs, then save again."
 )
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})

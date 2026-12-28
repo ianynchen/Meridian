@@ -1689,7 +1689,8 @@ file (for example `~/meridian-scratch`).
   after the page loaded. The edit in the file stays. The page shows a Reload button; it
   fetches the file again and drops your unsaved changes.
 - **400:** the reader refused the new values (for example a negative limit, or a removed
-  profile that a verb still names). The message is the reader's, and the file does not change.
+  profile that a verb still names). The message is the reader's, and the file does not change. The running service also
+  refuses to switch the app tests on while a run works (see "The tests of iPhone and Mac apps").
 - A comment inside a `[[sources]]` entry is lost when the sources list changes.
 
 ## Systems and architecture scans
@@ -2065,7 +2066,7 @@ max_findings_per_file = 7
   agent codes. The agent can build until its end, and then the gate cannot. `app_tests_outside_sandbox` is different: a save
   acts at once, also in a step that goes. A test that already started goes on to its end after you switch it off.
   You can switch it off at any time, but on only when no run works. Otherwise the save is refused (400) with "App tests can go on only
-  when no run works. Pause development, wait for the runs, then save again."
+  when no run works. Pause development of each TDD, wait for the runs, then save again."
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
   control is off, and the API answers 409 "The run has started".
 
@@ -2130,7 +2131,8 @@ For a Mac app use `-destination platform=macOS` and `--platform mac`.
 change and delete each file, also Meridian's keys, start programs, and use the network. The rules of "What the agent cannot do" do not
 hold for it. Turn the switch on only when you trust all repos with an Xcode project. The switch goes on only when no run works,
 because an agent in a Gradle or a C# repo can connect to `meridian serve` (see "Local ports") and could otherwise switch it on. One way
-stays (low): a program that such an agent started with `setsid` can live on after its run and ask then. The tests of a Mac app also use the settings and
+stays (low, it needs a hostile agent): a program that a coding session starts in the background (`&`) can live on after its run (live
+check, 2026-12-28) and ask then. The tests of a Mac app also use the settings and
 data of a copy of the app on this Mac.
 
 **What does not work:**
@@ -2263,7 +2265,7 @@ head again and the files are gone. The design is in
   proof.
 - A command, also a check command of the gate, ends when its shell ends. Meridian then stops its
   background children. A child that made its own session can live on (low). Example: a test that starts a
-  daemon with `setsid`. Stop it by hand.
+  daemon with `setsid`. In a coding session a simple `&` is enough. Stop it by hand.
 - Linux: a command that writes to the path `/dev/stderr` can empty the output that came before (low).
   The exit code is right. Example: `echo failed > /dev/stderr`. `>&2` has no such effect.
 - macOS: `srt` refuses the paths `/dev/stderr`, `/dev/stdout` and `/dev/fd/2`. A check command that

@@ -863,7 +863,7 @@ The parts of a run. Each part has one input and one output:
    gate. It is closed for the planted bugs. Each start is an `app_tests` event. `DevelopmentService` keeps one `AppTests` for each work
    folder. They share the lock for Mac tests, and a save sets `on` in all, because the owner's switch
    `app_tests_outside_sandbox` acts at once. A save can switch it on only when no run works (`DevelopmentService.refusal`),
-   so an agent that reaches the settings API cannot open the way out of its own sandbox. At its start the service deletes the simulators that a crash left.
+   so an agent that reaches the settings API cannot open the way out of its own sandbox while its run works. At its start the service deletes the simulators that a crash left.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's

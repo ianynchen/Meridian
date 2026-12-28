@@ -85,7 +85,8 @@ protection against a bad test: such a test can read Meridian's own secret files 
 The text of the switch says this. Use it only for repos that you trust.
 
 An agent in a Gradle or C# repo has local ports on macOS, so it can reach `PUT /settings`. Owner's decision (2026-12-28): the switch can go on
-only when no run works, and off at any time. What stays (low): a program that the agent detached from its run and that lives on after it.
+only when no run works, and off at any time. What stays (low): a program that a coding session started in the background can live on after
+its run (live check) and ask then.
 
 ## How we prove it
 
