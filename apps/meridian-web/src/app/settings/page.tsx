@@ -24,6 +24,7 @@ import {
   verbInfo,
   verbOrder,
 } from "@/lib/settings";
+import { DevelopmentFields } from "./DevelopmentFields";
 import { ImprovementFields } from "./ImprovementFields";
 import { saveSettings } from "./saveSettings";
 
@@ -388,6 +389,11 @@ export default function SettingsPage() {
           </div>
         </div>
       </section>
+
+      <DevelopmentFields
+        values={s.development}
+        onChange={(development) => set({ development })}
+      />
 
       <section aria-labelledby="profiles">
         <h2 id="profiles">Profiles</h2>
