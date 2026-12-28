@@ -2064,6 +2064,8 @@ max_findings_per_file = 7
   `[development]` settings when it starts, and keeps them until it ends. Example: you switch `swift_temp_folder` off while the
   agent codes. The agent can build until its end, and then the gate cannot. `app_tests_outside_sandbox` is different: a save
   acts at once, also in a step that goes. A test that already started goes on to its end after you switch it off.
+  You can switch it off at any time, but on only when no run works. Otherwise the save is refused (400) with "App tests can go on only
+  when no run works. Pause development, wait for the runs, then save again."
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
   control is off, and the API answers 409 "The run has started".
 
@@ -2126,7 +2128,9 @@ For a Mac app use `-destination platform=macOS` and `--platform mac`.
 
 **What the switch opens.** A test is code that the agent writes. Outside the sandbox it has the rights of your account: it can read,
 change and delete each file, also Meridian's keys, start programs, and use the network. The rules of "What the agent cannot do" do not
-hold for it. Turn the switch on only when you trust all repos with an Xcode project. The tests of a Mac app also use the settings and
+hold for it. Turn the switch on only when you trust all repos with an Xcode project. The switch goes on only when no run works,
+because an agent in a Gradle or a C# repo can connect to `meridian serve` (see "Local ports") and could otherwise switch it on. One way
+stays (low): a program that such an agent started with `setsid` can live on after its run and ask then. The tests of a Mac app also use the settings and
 data of a copy of the app on this Mac.
 
 **What does not work:**
@@ -3580,6 +3584,7 @@ walk with sample inputs. To measure a prompt change, run the evals before and af
 - `test_app_tests_live.py` and `test_app_gate_live.py` call no model. They build a small iPhone and Mac app in `srt` and run its tests
   outside, the second through the gate: a pass, a failure, the switch off, and two runs at the same time. They need Xcode, an iOS
   simulator and `MERIDIAN_RUN_SANDBOX_LIVE=1`; the second also needs `gitleaks` and `semgrep`. Use at most `-n 3`.
+  The second leaves the folder `~/Library/Containers/com.example.demo` (36 KB); each run uses it again.
 - `test_app_session_live.py` proves that a real coder (Sonnet) builds and tests an iPhone app with only what its prompt says. It
   needs the tools of the test above. It stops after 3600 seconds. Add `-s` to read each tool call of the coder.
 - `test_traces_live.py` proves that a real describe run writes the row of its session (tokens, cost,

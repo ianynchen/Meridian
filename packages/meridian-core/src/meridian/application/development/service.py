@@ -137,6 +137,10 @@ NOT_ON_CHECK = "The run did not stop on the check command"
 SETTLED = "This finding does not wait now. Read the page again."
 NO_FAILED_CHECK = "No check failed on this head."
 CLOSE_PR = "Meridian stopped this run: the work order left the plan. Close this PR."
+APP_TESTS_WAIT = (
+    "App tests can go on only when no run works."
+    " Pause development, wait for the runs, then save again."
+)
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
 _ENDED: frozenset[RunState] = frozenset({"merged", "closed"})
@@ -364,6 +368,7 @@ class DevelopmentService:
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
         self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
         self._tasks: set[asyncio.Task[None]] = set()
+        self._working = 0  # the runs that hold a slot now
         self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
@@ -411,6 +416,15 @@ class DevelopmentService:
         but the switch of the app tests acts at once."""
         self._set(engine, settings, limits, secret_files)
         self._fill_soon()
+
+    def refusal(self, settings: DevelopmentSettings | None) -> str | None:
+        """Why a save of these settings is refused now; None when it is not. An agent with local
+        ports (Gradle, C#) reaches the settings API while its run works, so the app tests go on
+        only when no run works: else it could open the way out of its own sandbox."""
+        opens = settings is not None and settings.app_tests_outside_sandbox
+        if not opens or not self._working or any(a.on for a in self._app_tests.values()):
+            return None
+        return APP_TESTS_WAIT
 
     # -- the page
 
@@ -1298,6 +1312,7 @@ class DevelopmentService:
         `fixing` with a PR through one fix round, `pr_review`, `pr_decisions` and
         `pr_brief` through their step on the open PR, `coding` through the coding session. Each
         end frees the slot."""
+        self._working += 1
         try:
             async with run_scope(
                 self._documents, "development", run.id, run.tdd_id,
@@ -1307,6 +1322,7 @@ class DevelopmentService:
                 if (state := await self._pass(run, job)) is not None:
                     span.ended(state)
         finally:
+            self._working -= 1
             # outside the scope, and with no request: no press started the next run
             self._fill_soon(Context())
 

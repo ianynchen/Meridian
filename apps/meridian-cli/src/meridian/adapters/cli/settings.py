@@ -41,6 +41,8 @@ from meridian.application.assistants.actions.table import (
 
 #: What a save calls with the new configuration.
 Apply = Callable[[MeridianConfig], Awaitable[None]]
+#: Why the running service does not take the new configuration now; None when it does.
+Refusal = Callable[[MeridianConfig], str | None]
 
 
 def version_of(data: bytes) -> str:
@@ -64,9 +66,10 @@ def _shown(value: float | None) -> str:
 class SettingsFile:
     """The settings in `meridian.toml`, at `path`."""
 
-    def __init__(self, path: Path, apply: Apply) -> None:
+    def __init__(self, path: Path, apply: Apply, refusal: Refusal = lambda _: None) -> None:
         self._path = path.expanduser()
         self._apply = apply
+        self._refusal = refusal
         self._lock = asyncio.Lock()
 
     async def read(self) -> SettingsOut:
@@ -94,6 +97,8 @@ class SettingsFile:
                 new_cfg = parse_config(new_text, str(self._path))
             except ConfigError as error:
                 raise SettingsRefused(str(error)) from error
+            if (reason := self._refusal(new_cfg)) is not None:
+                raise SettingsRefused(reason)
             try:  # the reader does not check it; the new runner's build would fail after the write
                 new_cfg.scratch_dir.mkdir(parents=True, exist_ok=True)
             except OSError as error:

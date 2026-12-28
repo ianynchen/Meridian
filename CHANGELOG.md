@@ -69,7 +69,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Runs build and test iPhone and Mac apps (MERIDIAN-280). The build is in the sandbox. With the new switch "App tests" on the
   Settings page (`app_tests_outside_sandbox` in `[development]`, off by default), the command `meridian-app-test` lets Meridian run
   the unit tests outside the sandbox, in a new simulator or on this Mac. Such a test has the rights of your account: turn the switch
-  on only for repos that you trust. The Xcode project must be in the base commit. The run page shows each start. The check proposal,
+  on only for repos that you trust. It goes on only when no run works, and off at any time. The Xcode project must be in the base commit. The run page shows each start. The check proposal,
   the planner, the coder and the reviewers know the two steps. After the update, the runs of each repo with an `.xcodeproj` in the base
   commit can write the temporary names of Swift and Xcode in the temp folder of your account, also with "App tests" off, because
   `swift_temp_folder` is on by default. Some of these names are a UUID, which other programs also use. To stop this, set

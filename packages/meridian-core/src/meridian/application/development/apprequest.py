@@ -139,7 +139,8 @@ def open_product(root: Path, build: str) -> Iterator[Product]:
         if len(names) > 1:
             raise Refused(
                 f"Build/Products has {len(names)} .xctestrun files, not one: the scheme has more"
-                " than one test plan: add `-testPlan NAME` to the build"
+                " than one test plan: add `-testPlan NAME` to the build; or old products are there:"
+                " give the build no `-derivedDataPath`"
             )
         try:
             targets = _targets(_read(names[0], folder, _PRODUCT_BYTES))

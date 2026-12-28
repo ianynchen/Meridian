@@ -422,6 +422,7 @@ async def test_the_product_must_be_one_plain_file(mac: Mac, kind: str, tmp_path:
     out = await refused(mac, folder, "--platform", "mac")
     if kind == "two":  # another build gives the same two
         assert "more than one test plan: add `-testPlan NAME` to the build" in out
+        assert "old products are there: give the build no `-derivedDataPath`" in out
     if kind == "none":
         assert "build for testing again" in out
 

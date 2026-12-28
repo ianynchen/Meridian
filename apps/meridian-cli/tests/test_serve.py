@@ -19,7 +19,7 @@ import httpx
 import pytest
 
 from meridian.adapters.api import make_app
-from meridian.adapters.api.settings import SettingsIn
+from meridian.adapters.api.settings import SettingsIn, SettingsRefused
 from meridian.adapters.cli import EXIT_USAGE, build_parser, main
 from meridian.adapters.cli import serve as serve_module
 from meridian.adapters.cli.config import MeridianConfig, load_config
@@ -588,6 +588,12 @@ async def test_a_saved_swift_switch_is_for_the_next_run_and_the_app_tests_change
         assert going.app_tests is not None and not going.app_tests.on
         body.version = (await deps.settings.read()).version
         body.development.app_tests_outside_sandbox = True
+        before = path.read_bytes()
+        deps.development._working = 1  # a run works: its agent could be the one that asks
+        with pytest.raises(SettingsRefused, match="only when no run works"):
+            await deps.settings.save(body)
+        assert path.read_bytes() == before and not going.app_tests.on
+        deps.development._working = 0
         await deps.settings.save(body)
         assert going.app_tests.on
         # The owner puts "false" in the file by hand, sees "off" on the page and presses Save:
@@ -598,6 +604,15 @@ async def test_a_saved_swift_switch_is_for_the_next_run_and_the_app_tests_change
         out = await deps.settings.read()
         await deps.settings.save(SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields))))
         assert path.read_text(encoding="utf-8") == off
+        assert not going.app_tests.on
+        # The other way: "true" by hand, and then a save with no edit while a run works
+        path.write_text(text, encoding="utf-8")
+        out = await deps.settings.read()
+        deps.development._working = 1
+        with pytest.raises(SettingsRefused, match="only when no run works"):
+            await deps.settings.save(
+                SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields)))
+            )
         assert not going.app_tests.on
 
 

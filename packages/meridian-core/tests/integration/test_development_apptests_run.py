@@ -288,6 +288,29 @@ async def test_a_save_changes_the_answer_to_the_next_request_of_a_run(
     assert [OFF in out for out in seen] == [not on for _, on in saves]
 
 
+async def test_app_tests_go_on_only_when_no_run_works(
+    make: Make, ready: Integration, engine: FakeEngine, tmp_path: Path
+) -> None:
+    """An agent with local ports reaches the settings API, but only while its run works."""
+    dev = make()
+    off, on = settings(tmp_path), replace(settings(tmp_path), app_tests_outside_sandbox=True)
+    seen: list[object] = []
+
+    async def script(t: Turn) -> EngineTurn:
+        seen.extend([dev.refusal(on), dev.refusal(off), dev.refusal(None)])
+        dev.use_engine(engine, on, LIMITS, secret_files=())  # type: ignore[arg-type]
+        seen.append(dev.refusal(on))  # already on: another setting can be saved
+        return await good(t)
+
+    engine.scripts[W1] = script
+    assert dev.refusal(on) is None
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    assert "only when no run works" in str(seen[0]) and seen[1:] == [None, None, None]
+    dev.use_engine(engine, off, LIMITS, secret_files=())  # type: ignore[arg-type]
+    assert dev.refusal(on) is None  # the run ended
+
+
 async def test_two_work_folders_have_one_mac_test_at_a_time(
     make: Make, engine: FakeEngine, mac: Mac, tmp_path: Path
 ) -> None:

@@ -84,6 +84,9 @@ With the switch on, code of a run works with the rights of the account. The agen
 protection against a bad test: such a test can read Meridian's own secret files (the protection of MERIDIAN-283 does not apply to it).
 The text of the switch says this. Use it only for repos that you trust.
 
+An agent in a Gradle or C# repo has local ports on macOS, so it can reach `PUT /settings`. Owner's decision (2026-12-28): the switch can go on
+only when no run works, and off at any time. What stays (low): a program that the agent detached from its run and that lives on after it.
+
 ## How we prove it
 
 - Unit tests for the request checks, the limits, the record and each of the three conditions.

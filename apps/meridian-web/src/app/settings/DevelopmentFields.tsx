@@ -58,9 +58,10 @@ export function DevelopmentFields({
               A test can then read, change and delete each file of this account,
               also Meridian&apos;s keys, start programs and use the network. Use
               it only for repos you trust. A Mac app test uses the settings and
-              data of a copy of the app on this Mac. A change acts at once; then
-              update the check command of each app repo. The tests need macOS,
-              an Xcode project and the Swift switch above.
+              data of a copy of the app on this Mac. The switch goes on only
+              when no run works, and off at once; then update the check command
+              of each app repo. The tests need macOS, an Xcode project and the
+              Swift switch above.
             </p>
           </div>
         </div>
