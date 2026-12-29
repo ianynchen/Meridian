@@ -26,6 +26,7 @@ from meridian.application.authoring.content import (
     ancestor_component_names,
     checks,
     current,
+    gating_ratings,
     item_anchor,
     item_ids,
     item_threads,
@@ -1886,7 +1887,7 @@ class AuthoringService(DocumentReads, RunRecords):
             reasons.append("Review needed")
         # Only a routed item whose rating gates holds the child: an advisory one does not
         # (owner ruling 2026-11-27; advisory never refuses Ratify, design-evidence §2a).
-        gating = {r.id for r in (decl or self._declaration).ratings if r.ratification != "none"}
+        gating = gating_ratings(decl or self._declaration)
         routed = [t for t in await self.raised_elsewhere(document_id) if t.severity in gating]
         doc = await self.document(document_id)
         # An integration plan names the component of each home (the review of all plans).
@@ -1901,7 +1902,7 @@ class AuthoringService(DocumentReads, RunRecords):
         if latest is not None and decl is not None:
             # `decl` is the rules the revision was written under (piece 2 §3). Which ratings gate is the declaration's fact. "acknowledge" gates like "refuse":
             # the acknowledgement was removed by owner ruling (2026-11-15).
-            gates = [r.id for r in decl.ratings if r.ratification != "none"]
+            gates = gating_ratings(decl)
             threads = await self._store.threads(document_id)
             n = sum(t.state == "open" and t.severity in gates for t in threads)
             if n:

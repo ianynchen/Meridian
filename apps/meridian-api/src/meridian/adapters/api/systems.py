@@ -40,10 +40,12 @@ from meridian.adapters.api.schemas import (
     SystemIn,
     SystemOut,
     SystemOverviewOut,
+    SystemProjectOut,
     TagOut,
 )
 from meridian.application.authoring import AuthoringService
 from meridian.application.ports import DocumentNotFound, ScanRow
+from meridian.application.projects.service import ProjectsService
 from meridian.application.systems.modules import RepoModules
 from meridian.application.systems.service import RepoView, SystemsService
 
@@ -108,7 +110,11 @@ def _planned_by(view: object) -> set[UUID]:
     return set()
 
 
-def systems_router(systems: SystemsService | None, authoring: AuthoringService) -> APIRouter:
+def systems_router(
+    systems: SystemsService | None,
+    authoring: AuthoringService,
+    projects: ProjectsService | None = None,
+) -> APIRouter:
     router = APIRouter(tags=["systems"], responses=_ERRORS)
 
     def need() -> SystemsService:
@@ -152,6 +158,7 @@ def systems_router(systems: SystemsService | None, authoring: AuthoringService) 
     async def get_system(system_id: UUID) -> SystemDetailOut:
         detail = await need().system_detail(system_id)
         context = await refs(detail)
+        views = [] if projects is None else await projects.overview.of_system(system_id)
         return SystemDetailOut(
             system=SystemOut.model_validate(detail.system, from_attributes=True, context=context),
             members=[
@@ -165,6 +172,9 @@ def systems_router(systems: SystemsService | None, authoring: AuthoringService) 
                 for m, r in detail.addable
             ],
             add_why=detail.add_why,
+            projects=[
+                SystemProjectOut(id=v.id, title=v.title, state=v.progress.state) for v in views
+            ],
         )
 
     @router.put("/systems/{system_id}", summary="Change a system's name or issues link")

@@ -2,7 +2,7 @@
 
 import asyncio
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -12,6 +12,7 @@ from test_component_dependencies_api import a_tdd
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.projects import ProjectTable
+from meridian.application.ports import NewThread, NewThreadMessage
 
 NEW = {"title": "Refund page", "prefix": "ACME", "brief_problem": "p", "brief_proposal": "q"}
 SKIP = {"skip_research": "Not what this test checks."}
@@ -123,3 +124,67 @@ async def test_a_mark_while_an_agent_works_is_a_409(
     )
     [row] = await ProjectTable(meridian_store).projects()
     assert row.mark is None
+
+
+async def test_the_answer_of_all_projects(
+    client: httpx.AsyncClient, meridian_store: MeridianStore, deps: AppDeps
+) -> None:
+    refund = await create(client, new_system="Orders")
+    payment = await create(client, title="Payment API")
+    await deps.coordinator.wait_idle()
+    await client.post(f"/projects/{refund}/needs", json={"project_id": payment})
+    await client.post(f"/projects/{payment}/mark", json={"mark": "stopped"})
+    body = (await client.get("/projects")).json()
+    assert body["counts"].keys() == {
+        "done", "in_progress", "not_started", "stopped", "waits", "ready",
+    }  # fmt: skip
+    assert body["counts"]["stopped"] == 1
+    [first, second] = body["projects"]
+    assert (first["id"], first["system"]["name"], first["system"]["source"]) == (
+        refund, "Orders", "chosen",
+    )  # fmt: skip
+    assert first["needs"] == [
+        {"id": payment, "title": "Payment API", "state": "stopped", "not_complete": "stopped"}
+    ]
+    assert [s["label"] for s in first["stages"]][:2] == ["Brief", "PRD"]
+    assert (first["mark"], first["error"]) == (None, None)
+    assert second["mark"]["kind"] == "stopped" and second["mark"]["by"].startswith("human:")
+    assert second["needed_by"] == [{"id": refund, "title": "Refund page"}]
+    assert (await client.get(f"/projects/{refund}")).json() == first
+    assert (await client.get(f"/projects/{uuid4()}")).status_code == 404
+
+
+async def test_a_child_document_is_no_project(
+    client: httpx.AsyncClient, engine: FakeEngine, deps: AppDeps
+) -> None:
+    tdd = await a_tdd(client, engine, deps)
+    assert (await client.get(f"/projects/{tdd}")).status_code == 404
+
+
+@pytest.mark.parametrize("version", [None, 13])
+async def test_the_open_items_are_those_of_the_document_page(
+    client: httpx.AsyncClient, engine: FakeEngine, meridian_store: MeridianStore, deps: AppDeps,
+    version: int | None,
+) -> None:  # fmt: skip
+    tdd = UUID(await a_tdd(client, engine, deps))
+    if version is not None:
+        async with meridian_store.transaction() as conn:
+            await conn.execute(
+                meridian_store.query(
+                    "UPDATE {s}.revision SET declaration_version = %s WHERE document_id = %s"
+                ),
+                (version, tdd),
+            )
+    for severity, kind in (
+        ("blocking", "recommendation"), ("advisory", "recommendation"), ("advisory", "question"),
+    ):  # fmt: skip
+        thread = NewThread(
+            id=uuid4(), document_id=tdd, block_id="b", kind=kind, severity=severity, class_=None
+        )  # fmt: skip
+        message = NewThreadMessage(id=uuid4(), thread_id=thread.id, body="?", author="agent:x")
+        await meridian_store.insert_threads([thread], [message])
+    items = (await client.get(f"/documents/{tdd}")).json()["items"]
+    page = [i for i in items if i["state"] == "open" and (i["gates"] or i["kind"] == "question")]
+    [project] = (await client.get("/projects")).json()["projects"]
+    assert project["waiting"] == len(page) == 2
+    assert [w["document_id"] for w in project["waits"]] == [str(tdd)]

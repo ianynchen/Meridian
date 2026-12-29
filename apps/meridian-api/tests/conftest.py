@@ -49,6 +49,12 @@ class NoDevelopment:
     async def halt(self, tdd_id: UUID) -> None:
         return None
 
+    async def standing(self, tdd_id: UUID) -> None:
+        return None
+
+    def refresh_tickets_soon(self, tdd_ids: Sequence[UUID]) -> None:
+        return None
+
 
 def require_test_dsn(dsn: str) -> str:
     """Return `dsn`, or raise `RuntimeError` when its database name does not end in `_test`.

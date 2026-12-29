@@ -22,6 +22,7 @@ from meridian.adapters.api.schemas import (
     WorkOrderOut,
 )
 from meridian.application.development.service import DevelopmentService
+from meridian.application.projects.service import ProjectsService
 from meridian.application.tickets.service import NO_QUEUE
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
@@ -29,7 +30,9 @@ _ERRORS: dict[int | str, dict[str, Any]] = {
 }
 
 
-def development_router(development: DevelopmentService | None, actor: Actor) -> APIRouter:
+def development_router(
+    development: DevelopmentService | None, actor: Actor, projects: ProjectsService | None = None
+) -> APIRouter:
     router = APIRouter(prefix="/documents/{document_id}/development", responses=_ERRORS)
 
     def need() -> DevelopmentService:
@@ -41,7 +44,10 @@ def development_router(development: DevelopmentService | None, actor: Actor) -> 
         found = await need().view(document_id)
         if found is None:
             raise LookupError(NO_QUEUE)
-        return DevelopmentOut.model_validate(found, from_attributes=True)
+        out = DevelopmentOut.model_validate(found, from_attributes=True)
+        if projects is not None:
+            out.needs = await projects.overview.warnings(document_id)
+        return out
 
     async def page(document_id: UUID, work_order: str) -> WorkOrderOut:
         found = await need().work_order(document_id, work_order)

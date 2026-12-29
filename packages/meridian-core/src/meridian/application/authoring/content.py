@@ -14,6 +14,7 @@ from meridian.application.docmodel import (
     check_against_parent,
     check_document,
     cite_ids,
+    load_declaration,
 )
 from meridian.application.docmodel.checks import COMPLETENESS_CODES, ITEM_CODES
 from meridian.application.docmodel.dependencies import ComponentDocs, check_across_components
@@ -86,6 +87,19 @@ def ancestor_component_names(ancestors: Mapping[str, StoredContent]) -> dict[str
     `ratified_parts` reads too; {} without a TDD."""
     tdd = ancestors.get("tdd")
     return {} if tdd is None else component_names(tdd.structured)
+
+
+def gating_ratings(declaration: Declaration) -> frozenset[str]:
+    """The ratings that keep an open item in the way of Ratify."""
+    return frozenset(r.id for r in declaration.ratings if r.ratification != "none")
+
+
+def open_items(version: int | None, items: Iterable[tuple[str | None, str]]) -> int:
+    """How many of the open `items` (severity, kind) of a document wait on the owner: the ones
+    that gate, then the questions. `version`: the declaration of its latest revision, which
+    decides what gates; None when it has no revision."""
+    gating = gating_ratings(load_declaration(version))
+    return sum(severity in gating or kind == "question" for severity, kind in items)
 
 
 def save_findings(findings: list[DocFinding]) -> list[DocFinding]:

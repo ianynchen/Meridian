@@ -576,6 +576,82 @@ class MarkIn(BaseModel):
     mark: Literal["done", "stopped"]
 
 
+class PlaceOut(BaseModel):
+    """A text of a project, and what it links to."""
+
+    text: str
+    document_id: UUID | None
+    tdd_id: UUID | None  # the Plans page of this TDD
+    work_order: str | None
+
+
+class StageOut(BaseModel):
+    label: str
+    state: Literal["ok", "work", "none"]
+    text: str
+
+
+class ProjectSystemOut(BaseModel):
+    id: UUID | None
+    name: str | None
+    source: Literal["tdd", "chosen", "none"]
+
+
+ProjectState = Literal["done", "stopped", "in_progress", "not_started"]
+
+
+class NeededOut(BaseModel):
+    id: UUID
+    title: str
+    state: ProjectState
+    not_complete: str | None  # why it is not complete: "4 of 7 work orders are done"
+
+
+class ProjectRefOut(BaseModel):
+    id: UUID
+    title: str
+
+
+class MarkOut(BaseModel):
+    kind: Literal["done", "stopped"]
+    by: str
+    at: datetime
+
+
+class ProjectOut(BaseModel):
+    id: UUID
+    title: str
+    state: ProjectState
+    system: ProjectSystemOut
+    stages: list[StageOut]
+    where: list[PlaceOut]
+    more: int  # the work orders that `where` leaves out
+    waits: list[PlaceOut]  # each document and work order that waits on the owner
+    waiting: int  # the open items of these documents, and these work orders
+    ready: PlaceOut | None  # the next step, which only the owner can start
+    agent_working: bool
+    orders_done: int
+    orders: int
+    needs: list[NeededOut]
+    needed_by: list[ProjectRefOut]
+    mark: MarkOut | None
+    error: str | None  # the progress could not be read: only the state of a mark is true
+
+
+class ProjectCountsOut(BaseModel):
+    done: int
+    in_progress: int
+    not_started: int
+    stopped: int
+    waits: int
+    ready: int
+
+
+class ProjectsOut(BaseModel):
+    counts: ProjectCountsOut
+    projects: list[ProjectOut]  # in the order of the page
+
+
 class Created(BaseModel):
     document_id: UUID
     run: RunOut
@@ -1080,11 +1156,18 @@ class SystemOverviewOut(BaseModel):
     planned_modules: list[str] = []
 
 
+class SystemProjectOut(BaseModel):
+    id: UUID
+    title: str
+    state: ProjectState
+
+
 class SystemDetailOut(BaseModel):
     system: SystemOut
     members: list[MemberOut]
     addable: list[AddableOut]
     add_why: str | None  # why no module can be added; None when one can
+    projects: list[SystemProjectOut]
 
 
 class ModulesIn(BaseModel):
@@ -1221,6 +1304,8 @@ class DevelopmentOut(BaseModel):
     waiting: int
     parallel: int
     runs: list[DevelopmentRunOut]
+    # a line for each project that this one needs and that is not complete
+    needs: list[str] = []
 
 
 class StartIn(BaseModel):

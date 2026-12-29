@@ -235,6 +235,8 @@ def test_the_paths(deps: AppDeps) -> None:
         "/telemetry",
         "/telemetry/v1/traces",
         "/telemetry/v1/logs",
+        "/projects",
+        "/projects/{project_id}",
         "/projects/{project_id}/system",
         "/projects/{project_id}/needs",
         "/projects/{project_id}/needs/{needs_id}",

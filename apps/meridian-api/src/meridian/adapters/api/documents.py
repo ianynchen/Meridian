@@ -115,6 +115,7 @@ from meridian.application.authoring import (
     only_research,
     render_markdown,
 )
+from meridian.application.authoring.content import gating_ratings, open_items
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
@@ -630,10 +631,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def waiting(document_id: UUID) -> int:
         """The open items that wait on the owner: the ones that gate, then open questions."""
         latest, open_threads = await service.latest_and_open_threads(document_id)
-        # the detail view's rule: the declaration of the latest revision decides what gates
-        rules = deps.declaration if latest is None else load_declaration(latest.declaration_version)
-        gating = {r.id for r in rules.ratings if r.ratification != "none"}
-        return sum(t.severity in gating or t.kind == "question" for t in open_threads)
+        version = None if latest is None else latest.declaration_version
+        return open_items(version, [(t.severity, t.kind) for t in open_threads])
 
     def need_out(view: _ComponentView, need: Need) -> NeedOut:
         plan = view.rows.get(need.component, (None, None))[1]
@@ -1171,7 +1170,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         # The gate's own rule (`_gate`): under the latest revision's declaration, every rating
         # whose effect is not "none" gates ("acknowledge" gates like "refuse").
         rules = deps.declaration if rev is None else load_declaration(rev.declaration_version)
-        gating = frozenset(r.id for r in rules.ratings if r.ratification != "none")
+        gating = gating_ratings(rules)
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
         child_type = deps.service.child_type(doc.doc_type)
         # the children of `child_type` only: a TDD's components table leaves out its

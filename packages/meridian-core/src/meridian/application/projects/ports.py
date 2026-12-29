@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
-from meridian.application.ports import DocumentRow, NewDocument
+from meridian.application.ports import DocumentRow, Json, NewDocument
 
 Mark = Literal["done", "stopped"]
 
@@ -33,6 +33,45 @@ class NewProject:
             raise ValueError("A project takes one system")
 
 
+@dataclass(frozen=True)
+class StoredDocument:
+    """A document as the progress of its project needs it. `declaration_version`: of its latest
+    revision (None: it has none); `filled`: the sections of that revision with content (empty for
+    a ratified document, where they are not read); `suggested`: a draft or a suggestion waits for
+    the owner; `open_items`: (severity, kind) of each; `queued`: a TDD with a work queue."""
+
+    id: UUID
+    doc_type: str
+    title: str
+    state: str
+    component: str | None
+    parent_id: UUID | None
+    declaration_version: int | None
+    filled: frozenset[str]
+    suggested: bool
+    queued: bool
+    open_items: tuple[tuple[str | None, str], ...]
+
+
+@dataclass(frozen=True)
+class TddContent:
+    """A revision of a TDD: its latest one, the last ratified one, or both."""
+
+    tdd_id: UUID
+    declaration_version: int
+    content: Json
+    latest: bool
+    ratified: bool
+
+
+@dataclass(frozen=True)
+class StoredProjects:
+    """`documents`: every document, in the order they were made."""
+
+    documents: tuple[StoredDocument, ...]
+    contents: tuple[TddContent, ...]
+
+
 class Circle(ValueError):
     """A dependency would close a circle. `path`: each project needs the next one; the first and
     the last are the same project."""
@@ -51,6 +90,10 @@ class ProjectStore(Protocol):
         ...
 
     async def projects(self) -> list[ProjectRow]: ...
+
+    async def facts(self) -> StoredProjects:
+        """All documents, with a fixed number of queries."""
+        ...
 
     async def dependencies(self) -> list[tuple[UUID, UUID]]:
         """The pairs (project, needs)."""

@@ -1,4 +1,4 @@
-"""The acts of a person on a project."""
+"""The acts of a person on a project; `overview` has the reads."""
 
 from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
@@ -11,6 +11,7 @@ from meridian.application.authoring.reads import DocumentReads
 from meridian.application.development.service import DevelopmentRefused
 from meridian.application.identity import require_human
 from meridian.application.ports import DocumentRow, NewDocument, RunRow
+from meridian.application.projects.overview import ProjectsOverview, Queues, WorkingRuns
 from meridian.application.projects.ports import Circle, Mark, NewProject, ProjectStore
 from meridian.application.projects.system import ProjectSystems, project_documents, root_of
 from meridian.application.systems.service import system_name
@@ -23,11 +24,11 @@ class ProjectRefused(Exception):
     """An act that the state of the project does not permit."""
 
 
-class DocumentRuns(Protocol):
+class DocumentRuns(WorkingRuns, Protocol):
     async def runs_of(self, document_ids: Sequence[UUID]) -> list[RunRow]: ...
 
 
-class Development(Protocol):
+class Development(Queues, Protocol):
     async def halt(self, tdd_id: UUID) -> None: ...
 
 
@@ -45,6 +46,7 @@ class ProjectsService:
         self._runs = runs
         self._systems = systems
         self._development = development
+        self.overview = ProjectsOverview(store, reads, runs, systems.names, development)
 
     def creation(
         self, system_id: UUID | None, new_system: str | None

@@ -19,7 +19,9 @@ from test_work_queue_api import two_plans
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.projects import ProjectTable
 from meridian.application.assistants.budget import Limits
+from meridian.application.authoring.reads import DocumentReads
 from meridian.application.development.ports import (
     DevRunRow,
     NewEvent,
@@ -33,6 +35,8 @@ from meridian.application.development.service import DevelopmentService
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
+from meridian.application.projects.service import ProjectsService
+from meridian.application.projects.system import ProjectSystems
 from meridian.application.tickets.ports import TrackerError
 
 ANY_ID = "00000000-0000-0000-0000-000000000001"
@@ -118,7 +122,10 @@ async def dev_deps(
         hosts={"github.com": PullHost()},  # type: ignore[dict-item]
         secret_files=(),
     )  # fmt: skip
-    yield replace(deps, development=dev)
+    table, reads = ProjectTable(meridian_store), DocumentReads(meridian_store)
+    systems = ProjectSystems(table, reads, meridian_store)
+    projects = ProjectsService(table, reads, meridian_store, systems, dev)
+    yield replace(deps, development=dev, projects=projects)
     await dev.aclose()
 
 
@@ -688,3 +695,24 @@ async def test_a_press_on_an_unknown_work_order_is_a_404(
     missing = await client.post(f"{base}/{press}", json=body)
     assert missing.status_code == 404
     assert missing.json()["detail"] == "no run of WO-NONE-01"
+
+
+async def test_a_system_lists_its_projects_and_a_wave_warns(
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
+) -> None:
+    tdd, _ = await ready(client, engine, dev_deps)
+    [project] = (await client.get("/projects")).json()["projects"]
+    [system] = (await client.get("/systems")).json()
+    shown = (await client.get(f"/systems/{system['system']['id']}")).json()["projects"]
+    assert shown == [{"id": project["id"], "title": project["title"], "state": "in_progress"}]
+    development = f"/documents/{tdd}/development"
+    assert (await client.get(development)).json()["needs"] == []
+    new = {"title": "Payment API", "prefix": "PAY", "brief_problem": "p", "brief_proposal": "q"}
+    payment = await client.post("/documents", json={**new, "skip_research": "No need."})
+    await dev_deps.coordinator.wait_idle()
+    needs = {"project_id": payment.json()["document_id"]}
+    assert (await client.post(f"/projects/{project['id']}/needs", json=needs)).status_code == 204
+    warning = ["Payment API is not complete: the PRD is not ratified."]
+    assert (await client.get(development)).json()["needs"] == warning
+    started = await client.post(f"{development}/start", json={"wave": 1})  # it does not block
+    assert (started.status_code, started.json()["needs"]) == (200, warning)

@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import psycopg
@@ -25,11 +26,13 @@ from test_settings_api import FakePort
 from test_slice2 import detail
 from test_systems_api import bare_repo, new_system, systems  # noqa: F401
 from test_tickets_api import deps, gate  # noqa: F401
+from test_work_queue_api import two_plans
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
 from meridian.adapters.store.prompt_versions import PromptVersionTable
+from meridian.application import request_cache
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.decisions.awaiting import AwaitingDesign
 from meridian.application.decisions.catalog import ScopeCatalog
@@ -48,6 +51,7 @@ from meridian.application.domains.service import DomainsService
 from meridian.application.improvement.improvements import Improvements, ImprovementSettings
 from meridian.application.improvement.versions import PromptVersions
 from meridian.application.placement.step import PlacementStep
+from meridian.application.ports import NewDocument
 from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep, Draft, SweepItem, decision_id
 from meridian.application.systems.service import SystemsService
@@ -83,6 +87,8 @@ PAGES = {
     "/documents/{document_id}/development/work/{work_order}": [
         "/documents/{tdd}/development/work/{work_order}"
     ],
+    "/projects": ["/projects"],
+    "/projects/{project_id}": ["/projects/{prd}"],
     "/systems": ["/systems"],
     "/systems/{system_id}": ["/systems/{system}"],
     "/repos": ["/repos"],
@@ -106,13 +112,14 @@ type Query = tuple[str, str]
 
 @contextmanager
 def recorded(schema: str) -> Iterator[list[Query]]:
-    """The text and the values of each query on `schema`, in order."""
+    """The text and the values of each query of a request on `schema`, in order. What a request
+    starts in the background has no request cache, and is not a query of its page."""
     sent: list[Query] = []
     execute = psycopg.AsyncCursor.execute
 
     async def spy(self: Any, query: Any, params: Any = None, **options: Any) -> Any:
         text = query if isinstance(query, str) else query.as_string(None)
-        if schema in text:
+        if schema in text and request_cache._open.get() is not None:
             sent.append((text, repr(params)))
         return await execute(self, query, params, **options)
 
@@ -312,3 +319,44 @@ async def test_a_document_adds_no_query_to_the_list(
         await new_document(app_deps, f"Document {number}")
         counts.append(len(await queries(client, meridian_store, "/documents")))
     assert counts[1] == counts[4], counts
+
+
+async def test_a_project_adds_no_query_to_the_projects(
+    client: httpx.AsyncClient, app_deps: AppDeps, meridian_store: MeridianStore
+) -> None:
+    """Each project has a system, a needed project, an FRD and a TDD, and no work queue."""
+    assert app_deps.projects is not None
+    shop = (await meridian_store.systems())[0].id
+    counts, made = {}, []
+    for number in range(1, 51):
+        prd = await new_document(app_deps, f"Project {number}")
+        await app_deps.projects.choose_system(prd, shop, app_deps.operator)
+        if made:
+            await app_deps.projects.depend(prd, made[-1], app_deps.operator)
+        made.append(prd)
+        parent = prd
+        for doc_type in ("frd", "tdd"):
+            row = NewDocument(
+                uuid4(), doc_type, "design", "ACME", "t", "human:t", parent_id=parent
+            )  # fmt: skip
+            parent = (await meridian_store.create_document(row)).id
+        if number in (5, 50):
+            counts[number] = len(await queries(client, meridian_store, "/projects"))
+    assert counts[5] == counts[50] <= 7, counts
+
+
+async def test_a_work_queue_adds_a_fixed_number_of_queries_to_the_projects(
+    client: httpx.AsyncClient,
+    engine: FakeEngine,
+    app_deps: AppDeps,
+    meridian_store: MeridianStore,
+) -> None:
+    counts = []
+    for _ in range(4):
+        counts.append(len(await queries(client, meridian_store, "/projects")))
+        tdd, _ids = await two_plans(client, engine, app_deps)
+        assert (await client.post(f"/documents/{tdd}/queue")).status_code == 200
+    # The parts that two queues share are read one time or, when they are read at once, two times.
+    none, one, *_ = counts
+    assert one - none <= 25, counts
+    assert all(n <= none + queues * (one - none) for queues, n in enumerate(counts)), counts

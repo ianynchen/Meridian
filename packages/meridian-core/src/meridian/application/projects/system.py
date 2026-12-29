@@ -2,6 +2,7 @@
 ratified TDD, if Systems has that name, else the chosen one, else none."""
 
 import logging
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import UUID
@@ -40,18 +41,31 @@ async def root_of(reads: DocumentReads, document_id: UUID) -> DocumentRow:
     return doc
 
 
+def system_of(
+    named: Iterable[str | None], chosen: UUID | None, systems: Sequence[SystemRow]
+) -> ProjectSystem:
+    """`named`: the system name of each ratified TDD of the project."""
+    for name in named:
+        if found := next((s for s in systems if s.name == name), None):
+            return ProjectSystem(found.id, found.name, "tdd")
+    if found := next((s for s in systems if s.id == chosen), None):
+        return ProjectSystem(found.id, found.name, "chosen")
+    return ProjectSystem(None, None, "none")
+
+
 class ProjectSystems:
     def __init__(self, store: ProjectStore, reads: DocumentReads, names: SystemNames) -> None:
         self._store = store
         self._reads = reads
-        self._names = names
+        self.names = names
 
     async def of(self, project_id: UUID) -> ProjectSystem:
         """Raises `LookupError` for a document that is no root PRD."""
         row = next((r for r in await self._store.projects() if r.id == project_id), None)
         if row is None:
             raise LookupError(f"no project {project_id}")
-        systems = await self._names.systems()
+        systems = await self.names.systems()
+        named: list[str | None] = []
         for doc in await project_documents(self._reads, project_id):
             if doc.doc_type != "tdd":
                 continue
@@ -60,12 +74,8 @@ class ProjectSystems:
             except Exception:  # the chosen system then stands: a run does not fail for a name
                 logger.warning("the ratified TDD %s was not read", doc.id, exc_info=True)
                 continue
-            named = None if design is None else design.place.system
-            if found := next((s for s in systems if s.name == named), None):
-                return ProjectSystem(found.id, found.name, "tdd")
-        if found := next((s for s in systems if s.id == row.system_id), None):
-            return ProjectSystem(found.id, found.name, "chosen")
-        return ProjectSystem(None, None, "none")
+            named.append(None if design is None else design.place.system)
+        return system_of(named, row.system_id, systems)
 
     async def name_for_document(self, document_id: UUID) -> str | None:
         """The system name of the project that the document is in; None for a document that
