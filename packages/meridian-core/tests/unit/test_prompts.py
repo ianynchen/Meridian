@@ -872,6 +872,21 @@ def test_the_code_system_prompt_has_the_rules_for_services() -> None:
     assert "`needs_services`" in services
 
 
+# Each of these sessions gets Docker and the local ports with the owner's switch.
+@pytest.mark.parametrize(
+    "name",
+    ["code-system.md", "code-review-system.md", "decision-check-system.md", "pr-review-system.md",
+     "verify-system.md"],
+)  # fmt: skip
+def test_a_session_with_docker_knows_what_it_must_not_touch(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert "ever use a database or a service that already runs on this machine" in text
+    assert "Mount only folders of the clone into a container" in text
+    assert "no `-p` and no `--project-name`" in text
+    assert "Do not use plain `docker run`" in text
+    assert "`docker compose down --volumes`" in text
+
+
 def test_the_brief_of_a_coding_run_asks_for_the_text_of_the_rule_in_a_design_gap() -> None:
     from meridian.application.assistants.prompts import decisions_code_rule
 
