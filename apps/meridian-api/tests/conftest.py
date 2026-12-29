@@ -12,7 +12,7 @@ import os
 from collections.abc import AsyncIterator, Hashable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import psycopg
@@ -41,6 +41,13 @@ from meridian.application.projects.service import ProjectsService
 from meridian.application.projects.system import ProjectSystems
 
 PORTAL = "http://localhost:3000"
+
+
+class NoDevelopment:
+    """The development of an app that starts no run."""
+
+    async def halt(self, tdd_id: UUID) -> None:
+        return None
 
 
 def require_test_dsn(dsn: str) -> str:
@@ -235,7 +242,7 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
         operator=operator(),
         portal_origin=PORTAL,
         queue=WorkQueueService(service, meridian_store, declaration),
-        projects=ProjectsService(table, reads, meridian_store, systems),
+        projects=ProjectsService(table, reads, meridian_store, systems, NoDevelopment()),
     )
 
 

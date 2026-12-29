@@ -1,0 +1,93 @@
+"""The work orders of a whole queue with their state (pure)."""
+
+from dataclasses import replace
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from test_development_readiness import API, run
+
+from meridian.application.authoring import QueueView
+from meridian.application.development.ports import DevRunRow
+from meridian.application.development.standing import OrderStanding, order_standing, queue_orders
+from meridian.application.docmodel.placement import Component, Placement
+from meridian.application.docmodel.queue import INTEGRATION, Entry, Waiting
+from meridian.application.ports import SystemRow, TicketLinkRow
+from meridian.application.systems.service import Tag
+from meridian.application.tickets.service import QueueOrder, QueueRead
+from meridian.application.trackers import IssuesTarget
+
+NOW = datetime.now(UTC)
+C1, C2 = "COMP-1", "COMP-2"
+PLANS = {C1: uuid4(), C2: uuid4(), INTEGRATION: uuid4()}
+TARGET = IssuesTarget("github.com", "acme/api")
+
+
+def entry(component: str, wo: str, wave: int | None) -> Entry:
+    return Entry(
+        ref=(component, wo), title=wo, wave=wave, rank=0, order=0, moved=False,
+        waiting=None if wave else Waiting("no-plan", C2), needs=(), modules=(), tier=None,
+    )  # fmt: skip
+
+
+def link(plan_id: UUID, wo: str, target: str = TARGET.target, **fields: object) -> TicketLinkRow:
+    row = TicketLinkRow(
+        tdd_id=uuid4(), plan_id=plan_id, work_order=wo, target=target, dedupe_key=wo,
+        tracker_host="github.com", external_id="1", number="#1", url=f"https://{target}/{wo}",
+        state="made", error=None, plan_revision_id=None, made_at=NOW, removed_noted_at=None,
+        blocked_by_done=[], left_open=False,
+    )  # fmt: skip
+    return replace(row, **fields)  # type: ignore[arg-type]
+
+
+def read(*entries: Entry, links: tuple[TicketLinkRow, ...] = ()) -> QueueRead:
+    queue = QueueView(uuid4(), NOW, "human:t", entries, PLANS, {}, {}, None, (), ())
+    place = Placement("Shop", None, [Component(C1, "Api", None, None, "api", None)], False)
+    return QueueRead(
+        queue,
+        [QueueOrder(e, PLANS[e.ref[0]], TARGET) for e in entries if e.wave is not None],
+        list(links), place, (SystemRow(uuid4(), "Shop", None, NOW), [API]),
+    )  # fmt: skip
+
+
+def of(run: DevRunRow, component: str, wo: str) -> DevRunRow:
+    return replace(run, plan_id=PLANS[component], component=component, work_order=wo)
+
+
+def test_each_entry_of_the_queue_is_there() -> None:
+    merged = of(run("merged"), C1, "WO-1")
+    orders = queue_orders(
+        read(
+            entry(C1, "WO-1", 1), entry(C1, "WO-2", 2), entry(INTEGRATION, "IWO-1", 3),
+            entry(C1, "WO-3", None),
+            links=(
+                link(PLANS[C1], "WO-2"),
+                link(PLANS[C1], "WO-1", "github.com/acme/old"),
+                link(PLANS[C1], "WO-3", "github.com/acme/old"),
+            ),
+        ),
+        [merged],
+        lambda ticket: ticket is not None and ticket.work_order == "WO-3",
+    )  # fmt: skip
+    assert [(o.work_order, o.wave, o.needs_ticket, o.done) for o in orders] == [
+        ("WO-1", 1, True, False),  # its ticket is at another target
+        ("WO-2", 2, False, False),
+        ("IWO-1", 3, True, False),
+        ("WO-3", None, False, True),  # a queue built again keeps what is done
+    ]
+    assert [o.run for o in orders] == [merged, None, None, None]
+    assert [o.repo for o in orders] == [API, API, None, API]
+
+
+def test_the_standing_of_an_order() -> None:
+    [order] = queue_orders(read(entry(C1, "WO-1", 1)), [], lambda _: False)
+    work = Tag("work", "review")
+    assert order_standing(order, work) == OrderStanding(
+        PLANS[C1], C1, "WO-1", "WO-1", 1, "api", work, complete=False, active=False
+    )
+    in_review = order_standing(replace(order, run=run("review")), work)
+    assert (in_review.complete, in_review.active) == (False, True)
+    waits = order_standing(replace(order, run=run("pr_open")), work)
+    assert (waits.complete, waits.active) == (False, False)
+    assert order_standing(replace(order, run=run("merged")), work).complete
+    assert order_standing(replace(order, done=True), work).complete
+    assert order_standing(replace(order, repo="Api names no repo"), work).repo is None

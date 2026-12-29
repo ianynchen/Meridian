@@ -317,9 +317,12 @@ class TicketService:
         task.add_done_callback(self._tasks.discard)
 
     async def read_status(self, row: TicketLinkRow) -> TicketStatus:
-        """The status of the made ticket `row` in its tracker. Raises what the tracker raises,
-        and `KeyError` when no tracker has its host now."""
-        return await self._tracker_for(self._target_of(row.target)).read_status(_handle(row))
+        """The status of the made ticket `row` in its tracker; "done" is stored. Raises what the
+        tracker raises, and `KeyError` when no tracker has its host now."""
+        status = await self._tracker_for(self._target_of(row.target)).read_status(_handle(row))
+        if status == "done":
+            await self._store.ticket_done(row.dedupe_key)
+        return status
 
     async def note_pr(self, row: TicketLinkRow, url: str) -> None:
         """Comment the PR on the made ticket `row`, then start it. Raises what the tracker

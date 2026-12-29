@@ -32,6 +32,14 @@ async def project_documents(reads: DocumentReads, project_id: UUID) -> list[Docu
     return found
 
 
+async def root_of(reads: DocumentReads, document_id: UUID) -> DocumentRow:
+    """The top document above `document_id`, or itself."""
+    doc = await reads.document(document_id)
+    while doc.parent_id is not None:
+        doc = await reads.document(doc.parent_id)
+    return doc
+
+
 class ProjectSystems:
     def __init__(self, store: ProjectStore, reads: DocumentReads, names: SystemNames) -> None:
         self._store = store
@@ -62,9 +70,7 @@ class ProjectSystems:
     async def name_for_document(self, document_id: UUID) -> str | None:
         """The system name of the project that the document is in; None for a document that
         is in no project."""
-        doc = await self._reads.document(document_id)
-        while doc.parent_id is not None:
-            doc = await self._reads.document(doc.parent_id)
+        doc = await root_of(self._reads, document_id)
         try:
             return (await self.of(doc.id)).name
         except LookupError:  # the top document is no root PRD

@@ -345,7 +345,8 @@ async def prepare(
         systems.set_sextant(new.sextant)
         await systems.refresh_version()
 
-    projects = ProjectsService(project_table, reads, store, project_systems)
+    projects = ProjectsService(project_table, reads, store, project_systems, development)
+    development.use_hold(projects.hold)
     return AppDeps(
         projects=projects,
         service=service,

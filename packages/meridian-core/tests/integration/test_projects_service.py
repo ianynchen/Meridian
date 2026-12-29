@@ -9,6 +9,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.projects import ProjectTable
 from meridian.application.authoring import AuthoringService
 from meridian.application.authoring.reads import DocumentReads
+from meridian.application.development.service import DevelopmentRefused
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import agent, operator
 from meridian.application.ports import NameTaken, NewDocument
@@ -16,6 +17,26 @@ from meridian.application.projects.service import ProjectRefused, ProjectsServic
 from meridian.application.projects.system import ProjectSystem, ProjectSystems
 
 ME = operator()
+
+
+class Development:
+    """The development of the projects: each halt, with the marks that were stored then."""
+
+    def __init__(self, store: MeridianStore) -> None:
+        self._store = store
+        self.halts: list[tuple[UUID, list[str | None]]] = []
+        self.busy = False
+
+    async def halt(self, tdd_id: UUID) -> None:
+        if self.busy:
+            raise DevelopmentRefused("busy")
+        marks = [r.mark for r in await ProjectTable(self._store).projects()]
+        self.halts.append((tdd_id, marks))
+
+
+@pytest.fixture
+def development(meridian_store: MeridianStore) -> Development:
+    return Development(meridian_store)
 
 
 @pytest.fixture
@@ -31,9 +52,15 @@ def systems(meridian_store: MeridianStore) -> ProjectSystems:
 
 
 @pytest.fixture
-def projects(meridian_store: MeridianStore, systems: ProjectSystems) -> ProjectsService:
+def projects(
+    meridian_store: MeridianStore, systems: ProjectSystems, development: Development
+) -> ProjectsService:
     return ProjectsService(
-        ProjectTable(meridian_store), DocumentReads(meridian_store), meridian_store, systems
+        ProjectTable(meridian_store),
+        DocumentReads(meridian_store),
+        meridian_store,
+        systems,
+        development,
     )
 
 
@@ -123,19 +150,31 @@ async def test_a_circle_is_refused_with_the_titles(
 
 
 async def test_a_mark_waits_for_the_agent_of_any_document(
-    authoring: AuthoringService, meridian_store: MeridianStore, projects: ProjectsService
+    authoring: AuthoringService,
+    meridian_store: MeridianStore,
+    projects: ProjectsService,
+    development: Development,
 ) -> None:
     prd_id, _, tdd_id = await chain(authoring, meridian_store)
     run = await meridian_store.start_run(tdd_id, "draft", None)
     with pytest.raises(ProjectRefused, match="^An agent works on this project$"):
         await projects.mark(prd_id, "done", ME)
+    assert development.halts == []  # a refused mark pauses nothing
     await meridian_store.fail_run(run.id, "stopped", 1, None)
-    await projects.mark(prd_id, "done", ME)
-    [row] = await ProjectTable(meridian_store).projects()
-    assert (row.mark, row.marked_by) == ("done", ME.as_str())
-    await projects.reopen(prd_id, ME)
+    development.busy = True
+    with pytest.raises(ProjectRefused, match="^An agent works on this project$"):
+        await projects.mark(prd_id, "done", ME)
     [row] = await ProjectTable(meridian_store).projects()
     assert row.mark is None
+    development.busy = False
+    await projects.mark(prd_id, "done", ME)
+    assert development.halts == [(tdd_id, [None])]  # before the mark is written
+    [row] = await ProjectTable(meridian_store).projects()
+    assert (row.mark, row.marked_by) == ("done", ME.as_str())
+    assert await projects.hold(tdd_id) == "Open the project again first."
+    await projects.reopen(prd_id, ME)
+    [row] = await ProjectTable(meridian_store).projects()
+    assert row.mark is None and await projects.hold(tdd_id) is None
 
 
 async def test_only_a_person_acts(meridian_store: MeridianStore, projects: ProjectsService) -> None:

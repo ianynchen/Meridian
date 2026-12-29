@@ -1038,6 +1038,7 @@ class TicketLinkRow:
     removed_noted_at: datetime | None
     blocked_by_done: list[str]
     left_open: bool
+    done_at: datetime | None = None  # when it was first read as done; it stays done
 
 
 class TicketStore(Protocol):
@@ -1058,6 +1059,11 @@ class TicketStore(Protocol):
     ) -> None: ...
 
     async def ticket_failed(self, dedupe_key: str, error: str) -> None: ...
+
+    async def ticket_done(self, dedupe_key: str) -> None:
+        """Record that the ticket was read as done; the first time stays. A new ticket under the
+        key (`ticket_made`) is not done."""
+        ...
 
     async def ticket_blocked(self, dedupe_key: str, need: str) -> None:
         """Record that the link to the ticket of `need` is done."""

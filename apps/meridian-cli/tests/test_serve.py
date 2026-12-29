@@ -813,6 +813,9 @@ async def test_prepare_builds_development_that_is_not_set_up_and_does_not_start_
         # the work order page reads the texts of its decisions
         assert deps.development._section._promoted is deps.promoted is not None
         assert deps.deferrals is not None and deps.deferrals is deps.development._deferrals
+        # a marked project starts nothing, and a mark pauses its development (MERIDIAN-276)
+        assert deps.projects is not None and deps.projects._development is deps.development
+        assert deps.development._hold == deps.projects.hold
 
 
 async def test_a_stop_during_a_run_ends_at_once_and_leaves_the_run_interrupted(
