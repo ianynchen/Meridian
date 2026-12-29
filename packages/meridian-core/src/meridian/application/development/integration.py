@@ -10,7 +10,6 @@ from fnmatch import fnmatch
 from typing import Literal
 
 from meridian.application.development.languages import (
-    LANGUAGES,
     is_config,
     is_manifest,
     is_runner_config,
@@ -33,7 +32,6 @@ __all__ = [
     "is_integration",
     "next_taker",
     "product_changed",
-    "product_code",
     "protected_of",
     "protected_problems",
     "taker",
@@ -86,11 +84,6 @@ def for_tests(path: str) -> bool:
 
 def product_changed(paths: Sequence[str]) -> bool:
     return not all(for_tests(p) for p in paths)
-
-
-def product_code(path: str) -> bool:
-    """A file of a known language that is not for tests: a break can change it."""
-    return any(re.search(x.code, path) for x in LANGUAGES) and not for_tests(path)
 
 
 def protected_of(paths: Sequence[str]) -> tuple[str, ...]:
@@ -150,8 +143,8 @@ def tester_problems(
         of = f"The break of {scenario}:"
         if scenario not in proof:
             problems.append(f"{of} {scenario} is not a scenario of this work order.")
-        elif not product_code(path):
-            problems.append(f"{of} {path} is not product code.")
+        elif for_tests(path):
+            problems.append(f"{of} {path} is for tests. A break changes the product.")
         elif (text := text_of.get(path)) is None:
             problems.append(f"{of} {path} is not a file of the last commit.")
         elif not old:

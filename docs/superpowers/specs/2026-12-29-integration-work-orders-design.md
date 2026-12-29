@@ -146,7 +146,7 @@ Code checks the report before Meridian accepts it. A problem goes back to the ag
   a file name says so (the words test, tests, testing, testutil, e2e or fixtures as a part of the name, or `conftest.py`), or when it is
   a Compose file, a configuration file (`is_config`, or of a test runner), a package manifest or a lock file. Each other file is part of
   the product, in each format: SQL, a schema, a template, `application.yml`;
-- each scenario has one break. Its `path` is product code (a file of a language that Meridian knows that is not for tests),
+- each scenario has one break. Its `path` is a file of the product, in any format (not a file that is for tests),
   `old` is in that file exactly once, and `new` is different.
 
 The files that the test agent committed are the **protected files** of the run: the tests, their data, the Compose file and the

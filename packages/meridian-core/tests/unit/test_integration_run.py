@@ -12,7 +12,6 @@ from meridian.application.development.integration import (
     is_integration,
     next_taker,
     product_changed,
-    product_code,
     protected_of,
     protected_problems,
     taker,
@@ -79,8 +78,8 @@ def test_the_test_agent_goes_first_and_takes_only_its_own() -> None:
         ("compose.yaml", False, True),
     ],
 )
-def test_product_code_and_protected_files(path: str, product: bool, protected: bool) -> None:
-    assert product_code(path) is product
+def test_product_and_protected_files(path: str, product: bool, protected: bool) -> None:
+    assert for_tests(path) is not product
     assert protected_of([path, path]) == ((path,) if protected else ())
 
 
@@ -109,7 +108,7 @@ def test_product_code_and_protected_files(path: str, product: bool, protected: b
     ],
 )
 def test_the_test_agent_may_change_what_is_for_tests(path: str) -> None:
-    assert for_tests(path) and not product_code(path) and not product_changed([path])
+    assert for_tests(path) and not product_changed([path])
 
 
 @pytest.mark.parametrize(
@@ -171,13 +170,19 @@ def test_a_good_report_has_no_problem() -> None:
         ([{**GOOD, "old": "tax = 1"}], "2 times"),
         ([{**GOOD, "old": ""}], "`old` is empty"),
         ([{**GOOD, "new": GOOD["old"]}], "`new` is equal to `old`"),
-        ([{**GOOD, "path": "tests/test_shop.py", "old": "x = 1"}], "is not product code"),
+        ([{**GOOD, "path": "tests/test_shop.py", "old": "x = 1"}], "is for tests"),
         ([{**GOOD, "path": "shop/gone.py"}], "not a file of the last commit"),
     ],
 )
 def test_a_bad_break_is_a_problem(breaks: list[dict[str, str]], said: str) -> None:
     [problem] = problems(*breaks)
     assert said in problem
+
+
+@pytest.mark.parametrize("path", ["src/App.vue", "db/migrations/001.sql"])
+def test_a_break_may_change_the_product_in_each_format(path: str) -> None:
+    report = {"breaks": [{**GOOD, "path": path, "why": "w"}]}
+    assert problems_of_tester(report, (), {path: "cents = price\n"}, ["SYS-1"]) == []
 
 
 @pytest.mark.parametrize(
