@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Changed
+- The landing page counts what waits on you as the Projects page does (MERIDIAN-276): with the pull requests that are ready to merge,
+  and without the projects that are done or stopped. Web 0.25.0.
+- The PRD draft does not name services, modules or components: the TDD decides them (MERIDIAN-277). Core 0.37.0.
 - Each log line of `meridian serve` has its run id and its trace id, and all lines go to stderr;
   uvicorn's lines for each request were on stdout. `MERIDIAN_LOG_FORMAT=json` writes one JSON object
   for each line (MERIDIAN-247). CLI 0.10.0.
@@ -12,6 +15,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- A ticket that Meridian saw as done stays done after a restart (MERIDIAN-276): `ticket_link.done_at`, migration 0058. Before, the state was
+  only in memory. Core 0.37.0.
 - A command in the sandbox leaves no temporary files on the computer (MERIDIAN-290). Before, all commands shared `/tmp/claude`, which nobody
   empties: each gate of a C# repo left 32 MB there. You can delete the old files in `/tmp/claude` when no run works. Core 0.36.1.
 - A hostile command can no longer lead the delete of its temporary folder to a file outside the sandbox (MERIDIAN-290). The steps that plant bugs
@@ -74,6 +79,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The Projects page shows the progress of all projects (MERIDIAN-276), in groups by system: done, stopped, in progress and where, not
+  started; what waits on you; and the next step that only you can start. The server calculates it, and the project page, the Plans page
+  and the landing page use the same answer. The page never waits for a tracker. `GET /projects`, `GET /projects/{id}`. Core 0.37.0, API 0.18.0,
+  CLI 0.17.0, web 0.25.0.
+- A project has a system, dependencies and a mark (MERIDIAN-277). "New project" asks for the system: one of the list, a new one, or "Not known
+  yet"; the ratified TDD then decides. The research, the PRD draft and the runs on the TDD get its name. A project can depend on other projects: a
+  circle is refused, and "Start wave" warns about each one that is not complete, but never blocks. "Mark as done" and "Stop the project" pause the
+  development until you press "Open again" and then "Resume development". The page of a system lists its projects. `system_id` and `new_system` in `POST
+  /documents`; `PUT /projects/{id}/system`, `POST` and `DELETE /projects/{id}/needs`, `POST /projects/{id}/mark` and `/reopen`; `needs` in the development
+  answer, `projects` in the system answer. Migration 0058. RUNBOOK, "Projects". Core 0.37.0, API 0.18.0, CLI 0.17.0, web 0.25.0.
 - The gate plants bugs in Swift packages too, with xcmutate (MERIDIAN-279), for XCTest and Swift Testing. Each changed package has its
   own run. It works only on macOS. The code of an app gets no bugs yet (MERIDIAN-288), and a package only for iOS gets none. An
   `xcmutate.yml` of the repo has no effect on it. A run of a Swift or an Xcode repo can now also write `xcmutate-*.log` in the temp folder

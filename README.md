@@ -25,6 +25,7 @@ product.
 |---|---|
 | Product brief, PRD, FRD, TDD, low-level TDD | Built |
 | Plans and their work orders, the integration plan, the work queue in waves | Built |
+| Projects: the system of each project, its dependencies, its progress, and what waits on the owner | Built |
 | Systems: their repositories and the architecture scans | Built |
 | Tickets from the work queue, in Plane or GitHub | Built |
 | Development: a coding agent for each component work order, the review, the checks, the pull request, and merge or close from the portal | Built |
@@ -46,7 +47,8 @@ product.
   A coding agent builds each one in its own clone, another agent reviews it, and code runs
   the checks. Meridian opens the pull request, reads its CI and fixes what is red. The
   owner merges.
-- **The pages show what needs the owner.** A project page shows where each project is
+- **The pages show what needs the owner.** The Projects page shows, for all projects, what is
+  done, where the work is and what the owner can start. A project page shows where the project is
   and what waits on the owner. A design has an owner brief: what it is, how it works,
   the decisions that matter, the risks.
 

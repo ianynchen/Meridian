@@ -108,6 +108,7 @@ graph TB
         authoring["Authoring · revisions · threads"]
         planning["Work orders · coverage lints"]
         development["Development · coding runs"]
+        projects["Projects · system, dependencies, progress"]
         outbox["Outbox writer"]
         identity["Identity → the one Actor factory"]
         assistants["Assistants (Tradewind, called directly)"]
@@ -127,7 +128,8 @@ graph TB
     end
 
     shell --> rest
-    rest --> gates & authoring & planning
+    rest --> gates & authoring & planning & projects
+    projects --> development & store
     mcp --> app
     gates --> lints & assistants & store
     gates --> bn
@@ -154,7 +156,8 @@ driver and no module. The **architectural test framework is import-linter**
 | domain is pure | `meridian.domain` may not import `psycopg`, `yoyo`, `fastapi`, `binnacle_core` |
 | application is driver-free | `meridian.application` may not import `psycopg` or `yoyo` |
 | runner chain | in `meridian.application.assistants`: `runner` → `review`, `revise`, `consistency`, `verbs` (independent of each other) → `passes` → `sessions` → `actions.table` → the entries `actions.writing`, `plans`, `design`, `details`, `low_level` (independent of each other) → `actions.rounds` → `actions.content` → `actions.base` |
-| application order | in `meridian.application`: `development` → `tickets`, `assistants`, `placement` → `decisions` → `authoring`, `systems`, `domains` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `subjects`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
+| application order | in `meridian.application`: `improvement` → `projects` → `development` → `tickets`, `assistants`, `placement` → `decisions` → `authoring`, `systems`, `domains`, `review_quality` → `sweep` → `ingestion` → `docmodel`, `decision_lint` → `ports`, `subjects`, `identity`, `strict_yaml`, `trackers`, `request_cache`; names in one group do not import each other, and a new package must get a place (DEC-0027) |
+| projects reads the stages, and writes its own tables only | `application/projects` (MERIDIAN-277, MERIDIAN-276) is above `development`, which does not know it. `progress.py` with `facts.py` and `ready.py` is one pure function: the facts of a project give its state, its stages, where it is, what waits on the owner and the next step. `overview.py` (`ProjectsOverview`) collects the facts of all projects, `system.py` calculates the system of a project (nothing is stored), and `service.py` (`ProjectsService`) has the acts of a person. It writes `project` and `project_dependency` only; "New project" also writes the PRD and a new system, in the same transaction. A mark pauses the development through `DevelopmentService.halt`. Two functions go the other way, and `meridian serve` connects them: `ProjectsService.hold` (development asks it before a start: a marked project starts nothing) and `ProjectSystems.name_for_document` (the runner puts the system's name in its prompts) |
 | placement knows two ports only | `application/placement` (the placement step, MERIDIAN-229) is a state machine over two writes: the ratification (authoring) and the planned entries (Systems). State A: ratified, Systems has no record. State B: Systems has the record. It repeats the second write until state B. It stores no state: the two ports give it (it keeps only the last error of a failed try in memory). It knows authoring and Systems only through `RatifiedDesigns` and `Planner` (`placement/ports.py`); `meridian serve` connects them |
 | domains is the only writer of a person's acts on the domain registry | `application/domains` (MERIDIAN-220) holds the proposals for new decision domains and writes Binnacle's domain registry for a person's acts (`add_domain` at approval, `update_domain` for a changed definition), and only a human `Actor` does. Two other places add a domain: `ingestion/run.py` adds the domain of each ingested decision file, and `meridian serve` (`adapters/cli/serve.py`) adds the default domain `architecture` at start-up. `DomainsService` knows Binnacle only through `DomainBinnacle` (`domains/ports.py`) and the store through `DomainProposalStore`. `sweep` is below it and reaches it only through the Protocol `DecisionDomains` (`application/ports.py`: `known`, `propose`, `targets`); `meridian serve` connects them |
 | decisions is the only promoter | `application/decisions` (MERIDIAN-231) holds `DocumentScopes` (the system and modules a document offers to its decisions), `ScopeCatalog` (what a decision can apply to: everything, or the registered systems and modules by id), `RunDecisions` (the promoted decisions that a run reads: by its scope, and by its kind of work, design or code), `WaitingDecisions` (the decisions that wait, with the stored proposal, and the promoted decisions a relation can name) and `Promoter` (one Binnacle `promote_refined` call with scope, domain and relation; `replaces`, `supplements` and `partially_replaces` go in the same call, Binnacle 0.7.0). `sweep` stores the proposal and has `promoted_for`; it has no promote any more. `DecisionRecorder` records a decision that a person writes by hand (MERIDIAN-239). See `docs/components/promotion-flow.md` and `docs/components/decisions-pages.md` |
@@ -549,6 +552,11 @@ local path.
   the reason) and, only when approved, the `version`. `prompt_choices` has one row for each choice of
   the text in use: the newest counts, and a NULL `improvement_id` is the file. When a file differs
   from `base_texts`, the file is in use.
+- Projects (migration `0058-projects`, MERIDIAN-277). `project` has one row for a root PRD: the system that a person chose
+  (`system_id`, NULL when that system is deleted) and the mark (`done` or `stopped`, who, when; all three or none). A PRD
+  with no row has no choice and no mark. `project_dependency` has the pairs "this project needs that one"; the check for a circle and
+  the write are one transaction under one lock. `ticket_link.done_at` is the time when Meridian saw the ticket done, so a
+  restart does not lose it.
 
 ---
 

@@ -222,7 +222,8 @@ def progress(facts: Facts) -> Progress
 - `GET /projects/{id} → ProjectOut`
 - `ProjectOut {id, title, state, system: {id, name, source}, stages, where, more, waits, waiting, ready, agent_working, orders_done, orders, needs: [{id, title, state, not_complete}], needed_by: [{id, title}], mark: {kind, by, at} | null, error: str | null}`,
   in the order of the page (spec, section 5).
-- `DevelopmentOut` gets `needs: list[str]`: "Payment API is not complete: 4 of 7 work orders are done." The router asks `ProjectsService`.
+- `DevelopmentOut` gets `needs: [{id, title, text}]`, while the wave can start: "Payment API" and "is not complete: 4 of 7 work orders are done." The page makes
+  the title a link. The router asks `ProjectsService`.
 - `SystemDetailOut` gets `projects: [{id, title, state}]`.
 
 - [ ] **Tests first:** the groups and the order; the counts; a needed project that is stopped, "Payment API was stopped at 4 of 7 work orders.";

@@ -95,7 +95,7 @@ work orders of a TDD's queue with their state tags, the same tags as on the Plan
 
 | State | When |
 |---|---|
-| **Done** | A person marked it as done; or the integration plan and each component's plan are ratified, the queue is up to date, and each work order is complete |
+| **Done** | A person marked it as done; or each document is ratified (the PRD, the FRD, the TDD, each low-level TDD, each component's plan and the integration plan), the queue is up to date, and each work order is complete |
 | **Not started** | The PRD has no saved text, and no run works on the project |
 | **Stopped** | A person stopped it |
 | **In progress** | Each other case |
@@ -112,6 +112,7 @@ says "Payment API was stopped at 4 of 7 work orders". Plane has the same two sta
 
 **Where** a project in progress is:
 
+- a PRD, FRD or TDD that is a draft again keeps the project in progress: with all work orders complete, that document comes first;
 - before the queue exists: the first stage that is not complete, with its document and state, for example "TDD: draft";
 - with a queue: "Work orders: 4 of 7 done", then each work order that is active or waits for the owner, with its step and its repo,
   for example "WO-PAY-05 in review, repo order-api". Three at most, then "and 2 more" with a link to the Plans page.
@@ -150,6 +151,7 @@ One part that cannot be read must not hide the others. That project then shows "
   and that page lists the projects of the system.
 - The page reads again every 10 seconds while the tab is visible.
 - "Stop the project" and "Mark as done" ask first, in the page.
+- The landing page shows the number of projects and what waits for the owner, from the same answer.
 - The project page gets the parts "System", "Depends on", "Needed by", "Mark as done" and "Stop the project".
 
 ### 6. Speed
