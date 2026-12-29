@@ -618,6 +618,12 @@ class MarkOut(BaseModel):
     at: datetime
 
 
+class ComponentOrdersOut(BaseModel):
+    id: str  # of the TDD's component, or "integration"
+    done: int
+    orders: int
+
+
 class ProjectOut(BaseModel):
     id: UUID
     title: str
@@ -632,6 +638,7 @@ class ProjectOut(BaseModel):
     agent_working: bool
     orders_done: int
     orders: int
+    by_component: list[ComponentOrdersOut]
     needs: list[NeededOut]
     needed_by: list[ProjectRefOut]
     mark: MarkOut | None

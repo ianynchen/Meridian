@@ -147,7 +147,7 @@ async def test_the_answer_of_all_projects(
         {"id": payment, "title": "Payment API", "state": "stopped", "not_complete": "stopped"}
     ]
     assert [s["label"] for s in first["stages"]][:2] == ["Brief", "PRD"]
-    assert (first["mark"], first["error"]) == (None, None)
+    assert (first["mark"], first["error"], first["by_component"]) == (None, None, [])
     assert second["mark"]["kind"] == "stopped" and second["mark"]["by"].startswith("human:")
     assert second["needed_by"] == [{"id": refund, "title": "Refund page"}]
     assert (await client.get(f"/projects/{refund}")).json() == first

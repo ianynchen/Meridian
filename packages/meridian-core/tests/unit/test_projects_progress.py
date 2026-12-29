@@ -373,3 +373,16 @@ def test_stages(given, expected):
         "Brief", "PRD", "FRD", "TDD", "Low-level TDDs", "Plans", "Work orders"
     ]  # fmt: skip
     assert stage_texts(given) == expected
+
+
+def test_the_orders_of_each_component():
+    rest = (
+        order(1, complete=True, component="COMP-1"),
+        order(2, component="COMP-1", wave=None),
+        order(3, component="COMP-2"),
+        order(4, component="integration"),
+    )
+    assert [(c.id, c.done, c.orders) for c in progress(facts(queue=standing(0, *rest))).by_component] == [
+        ("COMP-1", 1, 2), ("COMP-2", 0, 1), ("integration", 0, 1),
+    ]  # fmt: skip
+    assert progress(only_prd()).by_component == ()

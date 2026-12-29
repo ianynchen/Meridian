@@ -2166,6 +2166,15 @@ export interface components {
             /** Body */
             body: string;
         };
+        /** ComponentOrdersOut */
+        ComponentOrdersOut: {
+            /** Done */
+            done: number;
+            /** Id */
+            id: string;
+            /** Orders */
+            orders: number;
+        };
         /** ComponentOut */
         ComponentOut: {
             /** Id */
@@ -3530,6 +3539,8 @@ export interface components {
         ProjectOut: {
             /** Agent Working */
             agent_working: boolean;
+            /** By Component */
+            by_component: components["schemas"]["ComponentOrdersOut"][];
             /** Error */
             error: string | null;
             /**

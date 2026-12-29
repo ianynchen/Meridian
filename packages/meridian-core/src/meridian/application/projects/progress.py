@@ -1,6 +1,8 @@
 """How far a project is (projects dashboard design, section 4). Pure: the service collects the
 facts."""
 
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
@@ -39,6 +41,13 @@ class Stage:
 
 
 @dataclass(frozen=True)
+class ComponentOrders:
+    id: str
+    done: int
+    orders: int
+
+
+@dataclass(frozen=True)
 class Progress:
     """`more`: the orders that `where` leaves out; `not_complete`: the reason that a dependent
     project gets, None when done."""
@@ -53,6 +62,7 @@ class Progress:
     agent_working: bool
     orders_done: int
     orders: int
+    by_component: tuple[ComponentOrders, ...]  # in the order of the queue
     not_complete: str | None
 
 
@@ -79,8 +89,15 @@ def progress(facts: Facts) -> Progress:
         agent_working=working,
         orders_done=done,
         orders=len(orders),
+        by_component=_by_component(orders),
         not_complete=None if state == "done" else _why_not(facts, state, open_, done, len(orders)),
     )
+
+
+def _by_component(orders: Sequence[OrderStanding]) -> tuple[ComponentOrders, ...]:
+    all_ = Counter(o.component for o in orders)
+    done = Counter(o.component for o in orders if o.complete)
+    return tuple(ComponentOrders(c, done[c], n) for c, n in all_.items())
 
 
 def _state(facts: Facts, open_: list[Open], done: int, orders: int) -> State:

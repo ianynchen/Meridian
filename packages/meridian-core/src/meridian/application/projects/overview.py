@@ -217,7 +217,7 @@ def _system(read: _Read, project_id: UUID) -> ProjectSystem:
 def _not_read(mark: Mark | None) -> Progress:
     return Progress(
         state=mark or "in_progress", stages=(), where=(), more=0, waits=(), waiting=0, ready=None,
-        agent_working=False, orders_done=0, orders=0,
+        agent_working=False, orders_done=0, orders=0, by_component=(),
         not_complete=None if mark == "done" else "stopped" if mark else "its progress was not read",
     )  # fmt: skip
 

@@ -582,6 +582,29 @@
         "title": "CommentIn",
         "type": "object"
       },
+      "ComponentOrdersOut": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "orders": {
+            "title": "Orders",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "done",
+          "orders"
+        ],
+        "title": "ComponentOrdersOut",
+        "type": "object"
+      },
       "ComponentOut": {
         "properties": {
           "id": {
@@ -4618,6 +4641,13 @@
             "title": "Agent Working",
             "type": "boolean"
           },
+          "by_component": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentOrdersOut"
+            },
+            "title": "By Component",
+            "type": "array"
+          },
           "error": {
             "anyOf": [
               {
@@ -4737,6 +4767,7 @@
           "agent_working",
           "orders_done",
           "orders",
+          "by_component",
           "needs",
           "needed_by",
           "mark",
