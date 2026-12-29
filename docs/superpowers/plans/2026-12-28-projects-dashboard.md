@@ -242,6 +242,9 @@ groups only), `W/lib/progress.test.ts`, `W/app/projects/ProjectRow.tsx`.
   working", the two filters as buttons with `aria-pressed`, "depends on", an error for one project, and the empty list. The page reads again
   every 10 s while the tab is visible, and keeps the last answer when a read fails.
 - [ ] The form: a field "System" with "Not known yet" (the default), the systems, and "New system…", which opens a name field.
+  One choice only: the name field is on the page only while "New system…" is selected. Another choice removes it, and the form then sends no
+  `new_system`. Test: type a new name, select an existing system, submit; the request has `system_id` and no `new_system`.
+  First line of the form: "A project is one piece of work on a system. It has one PRD, which Meridian writes from this brief."
 - [ ] Look at the rendered page: the one portal theme, 1440 and 390 wide, 0, 1 and 30 projects, one with an error. Commit
   `feat: the Projects page shows the progress of all projects (MERIDIAN-276)`.
 
