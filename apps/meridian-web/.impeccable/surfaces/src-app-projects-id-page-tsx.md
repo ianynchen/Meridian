@@ -16,6 +16,8 @@ Audience and job: the one technical owner, at a desk, who must see where each pr
 
 Content: a project is a root PRD and the documents under it (owner decision 2026-11-30, until Meridian has a project record). Stages: product brief, PRD, FRD, TDD, low-level TDDs (one for each component of the TDD), plans, work orders. Plans, work orders, Systems, Decisions and Entities have no data yet: each says "not built yet" and invents nothing.
 
+The projects list (approved mock-up, owner, 2026-12-28): one read of `GET /projects`, where the server calculates the progress; groups by system, two filters, the stage line only for a project in progress. DESIGN.md, "Projects list", has the parts. The lines below on the list's reads and order are of the version before it.
+
 Constraints: web only, no server change; each page reads `GET /documents` and, for one project, each document in full (a marked shortcut). No control on these pages changes data except "New project".
 
 Unresolved: the order of the projects list (proposed: those that wait on the owner first); a real project record; counts in the documents list in place of the full reads.

@@ -3,7 +3,7 @@ import { createApi, errorDetail } from "./generated/client";
 /** What a read gives: `data`, or what failed. */
 export type Read<T> = { data?: T; error: string };
 
-async function read<T>(
+export async function read<T>(
   call: Promise<{ data?: T; error?: unknown }>,
 ): Promise<Read<T>> {
   try {

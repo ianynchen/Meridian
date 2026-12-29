@@ -1,0 +1,243 @@
+import { describe, expect, it } from "vitest";
+import {
+  closedText,
+  type Filter,
+  filterText,
+  groups,
+  hrefOf,
+  lead,
+  nextStep,
+  type Place,
+  type ProjectProgress,
+  shown,
+  waitsText,
+  where,
+} from "./progress";
+
+const place = (text: string, to: Partial<Place> = {}): Place => ({
+  text,
+  document_id: null,
+  tdd_id: null,
+  work_order: null,
+  ...to,
+});
+const project = (over: Partial<ProjectProgress> = {}): ProjectProgress => ({
+  id: "p1",
+  title: "Refund page",
+  state: "in_progress",
+  system: { id: "s1", name: "Shop", source: "chosen" },
+  stages: [],
+  where: [],
+  more: 0,
+  waits: [],
+  waiting: 0,
+  ready: null,
+  agent_working: false,
+  orders_done: 0,
+  orders: 0,
+  needs: [],
+  needed_by: [],
+  mark: null,
+  error: null,
+  ...over,
+});
+const counts = {
+  done: 0,
+  in_progress: 0,
+  not_started: 0,
+  stopped: 0,
+  waits: 0,
+  ready: 0,
+};
+const none = { id: null, name: null, source: "none" as const };
+
+describe("groups", () => {
+  it("keeps the API's order, one group for each system, and names the group with none", () => {
+    const list = [
+      project({ id: "a" }),
+      project({ id: "b" }),
+      project({ id: "c", system: { id: "s2", name: "Tax", source: "tdd" } }),
+      project({ id: "d", system: none }),
+    ];
+    expect(
+      groups(list).map((g) => [g.name, g.href, g.projects.map((p) => p.id)]),
+    ).toEqual([
+      ["Shop", "/systems/s1", ["a", "b"]],
+      ["Tax", "/systems/s2", ["c"]],
+      ["System not known yet", null, ["d"]],
+    ]);
+    expect(groups([])).toEqual([]);
+  });
+});
+
+describe("hrefOf", () => {
+  it("goes to the work order, the document, or the Plans page", () => {
+    expect(hrefOf("p1", place("x", { tdd_id: "t", work_order: "WO-1" }))).toBe(
+      "/projects/p1/plans/work/WO-1?tdd=t",
+    );
+    expect(hrefOf("p1", place("x", { document_id: "d", tdd_id: "t" }))).toBe(
+      "/documents/d",
+    );
+    expect(hrefOf("p1", place("x", { tdd_id: "t" }))).toBe(
+      "/projects/p1/plans",
+    );
+    expect(hrefOf("p1", place("x"))).toBeNull();
+  });
+});
+
+describe("lead", () => {
+  it("counts the projects of each state, with no part that is 0", () => {
+    expect(lead({ ...counts, done: 1, in_progress: 3, not_started: 1 })).toBe(
+      "5 projects: 1 done, 3 in progress, 1 not started.",
+    );
+    expect(lead({ ...counts, stopped: 1 })).toBe("1 project: 1 stopped.");
+  });
+});
+
+describe("the filters", () => {
+  const list = [
+    project({ id: "waits", waiting: 2 }),
+    project({ id: "ready", ready: place("Start wave 1", { tdd_id: "t" }) }),
+    project({ id: "other" }),
+  ];
+  it("show only the projects that match, or all", () => {
+    const ids = (f: Filter | null) => shown(list, f).map((p) => p.id);
+    expect(ids(null)).toEqual(["waits", "ready", "other"]);
+    expect(ids("waits")).toEqual(["waits"]);
+    expect(ids("ready")).toEqual(["ready"]);
+  });
+  it("say their count", () => {
+    expect(filterText("waits", 1)).toBe("1 waits on you");
+    expect(filterText("waits", 2)).toBe("2 wait on you");
+    expect(filterText("ready", 1)).toBe("1 is ready to start");
+    expect(filterText("ready", 0)).toBe("0 are ready to start");
+  });
+});
+
+describe("where", () => {
+  const order = (text: string, id: string) =>
+    place(text, { tdd_id: "t", work_order: id });
+  it("gives the document of a stage", () => {
+    expect(
+      where(project({ where: [place("TDD: draft", { document_id: "d" })] })),
+    ).toEqual({
+      stages: [{ text: "TDD: draft", href: "/documents/d" }],
+      orders: [],
+    });
+  });
+  it("says the work orders in good English, each with its id apart", () => {
+    const found = where(
+      project({
+        orders: 7,
+        orders_done: 4,
+        where: [
+          place("Work orders: 4 of 7 done", { tdd_id: "t" }),
+          order("WO-PAY-05 review, repo order-api", "WO-PAY-05"),
+          order("WO-PAY-06 passes, repo review", "WO-PAY-06"),
+          order("WO-PAY-07 Writing the review brief", "WO-PAY-07"),
+        ],
+      }),
+    );
+    expect(found.stages).toEqual([
+      { text: "4 of 7 work orders done", href: "/projects/p1/plans" },
+    ]);
+    expect(found.orders).toEqual([
+      {
+        id: "WO-PAY-05",
+        text: "in review, repo order-api",
+        href: "/projects/p1/plans/work/WO-PAY-05?tdd=t",
+      },
+      {
+        id: "WO-PAY-06",
+        text: "passes, repo review",
+        href: "/projects/p1/plans/work/WO-PAY-06?tdd=t",
+      },
+      {
+        id: "WO-PAY-07",
+        text: "writing the review brief",
+        href: "/projects/p1/plans/work/WO-PAY-07?tdd=t",
+      },
+    ]);
+  });
+});
+
+describe("what waits, and the next step", () => {
+  const order = (tag: string) =>
+    place(`WO-1 ${tag}, repo api`, { tdd_id: "t", work_order: "WO-1" });
+  it("names the pull requests when nothing else waits", () => {
+    expect(waitsText(project({ waiting: 1, waits: [order("passes")] }))).toBe(
+      "1 pull request is ready to merge",
+    );
+    expect(
+      waitsText(
+        project({ waiting: 2, waits: [order("passes"), order("passes")] }),
+      ),
+    ).toBe("2 pull requests are ready to merge");
+    expect(
+      waitsText(
+        project({
+          waiting: 3,
+          waits: [order("passes"), place("T (TDD)", { document_id: "d" })],
+        }),
+      ),
+    ).toBe("3 items wait on you");
+    expect(waitsText(project({ waiting: 1, waits: [order("failed")] }))).toBe(
+      "1 item waits on you",
+    );
+  });
+  it("goes to the page where the owner can start the step", () => {
+    const next = (p: Place) => nextStep(project({ ready: p }));
+    expect(next(place("Draft the PRD", { document_id: "d" }))).toEqual({
+      text: "Next: draft the PRD",
+      href: "/documents/d",
+    });
+    // the integration plan is started on the Plans page, not on its parent document
+    expect(
+      next(
+        place("Start the integration plan", { document_id: "d", tdd_id: "t" }),
+      )?.href,
+    ).toBe("/projects/p1/plans");
+    // a work order that is built by hand has no run, so it has no page
+    expect(
+      next(
+        place("Build WO-INT-01 by hand", {
+          tdd_id: "t",
+          work_order: "WO-INT-01",
+        }),
+      ),
+    ).toEqual({
+      text: "Next: build WO-INT-01 by hand",
+      href: "/projects/p1/plans",
+    });
+    expect(nextStep(project())).toBeNull();
+  });
+});
+
+describe("closedText", () => {
+  const mark = (kind: "done" | "stopped", by = "human:ian") => ({
+    kind,
+    by,
+    at: "2026-12-12T12:00:00Z",
+  });
+  it("says how a project ended, or that it did not start", () => {
+    expect(
+      closedText(project({ state: "done", orders: 7, orders_done: 7 })),
+    ).toBe("7 of 7 work orders done");
+    expect(
+      closedText(
+        project({
+          state: "stopped",
+          orders: 9,
+          orders_done: 2,
+          mark: mark("stopped"),
+        }),
+      ),
+    ).toBe("Stopped by you on 12 December, at 2 of 9 work orders");
+    expect(closedText(project({ state: "done", mark: mark("done") }))).toBe(
+      "Marked as done by you on 12 December",
+    );
+    expect(closedText(project({ state: "not_started" }))).toBe(
+      "The PRD has no text yet",
+    );
+  });
+});

@@ -288,8 +288,16 @@ A line of state dots: one dot for each stage of a project, in order, on one 2px 
 - **Not started:** an empty ring (2px, `line-strong`).
 - **Waits on the owner (large size only):** a `you` ring round the dot, with a gap in the ground colour. It adds to the state of the dot; it does not replace it.
 - **Large (the chain of a project page):** the seven stages of the list in seven equal columns (owner, 2026-12-03); 1rem dots; under each dot the stage name (600, 1rem). Up to the TDD: each document as a link on its own line with its tags in a row under it. After the TDD (low-level TDDs, plans): the count as one tag and a link down to the component table. Work orders: the hatched dot and "not built yet".
-- **Small (a row of the projects list):** seven stages in seven equal columns; 0.85rem dots; under each dot the stage name (600, 0.85rem) and the state in words, in the state colour.
+- **Small (a row of the projects list, only for a project in progress; owner, 2026-12-28):** seven stages in seven equal columns; 0.85rem dots; under each dot the stage name (600, 0.85rem) and the state in words, in the state colour.
 - **Narrow window:** the line turns to the vertical (see Layout).
+
+### Projects list
+
+All projects, in a group for each system (`.group`: the system's name as a subtitle link in ink, then the rows). "System not known yet" is the last group.
+- **Totals line:** the counts in words, muted, at the left; at the right the two filters ("2 wait on you", "2 are ready to start"). A filter is a default button with `aria-pressed`; pressed, it has the `shell` ground. It stays in its place when its count is 0, and a line then says that no project matches.
+- **Row:** the title as a link, the state tag beside it; at the right what waits on the owner (`you`), "agent working" (`work`) or the next step as a link ("Next: start wave 1"). On a phone these go under the title. Then where the project is, in bold ink, with its work orders after it, and one muted line each for "Depends on" and "Needed by".
+- **Quiet row:** a project that is done, stopped or not started has one muted line and no stage line. A project whose progress was not read says so in `danger`.
+- **A read that fails:** the last answer stays, with one muted status line above it.
 
 ### Tags
 
