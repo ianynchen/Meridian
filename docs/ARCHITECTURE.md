@@ -783,7 +783,8 @@ The parts of a run. Each part has one input and one output:
    `git clone` write. The agent can write that config, and git can run a program for many other
    keys.
 3. **The brief and the record** (`brief.py`). `brief.md` holds the work order, its proof, the
-   design that it names, the requirements that the proof cites, the rules of the run, the checks
+   design that it names, the requirements that the proof cites, the rules of the run, the checks (with a
+   line that says if the run has Docker and local services)
    and the answers of closed design gaps. Each item is in a code block. The code block has a
    fence that is longer than any run of backticks in the item. So the text of an item cannot
    end the block. The folder `record/` has the full low-level TDD, TDD, FRD and PRD. The brief
@@ -791,7 +792,9 @@ The parts of a run. Each part has one input and one output:
 4. **CodingRun** (`coding.py`). One session of the verb `code` (agent type `coder`, the profile
    of the tier). It writes the files and opens the session. It records each new commit and
    each refusal as an event. It checks the agent's report against the clone (`report.py`) and
-   sends repair turns. Its output is `coded`, `stopped` (a design gap) or `failed`.
+   sends repair turns. Its output is `coded`, `stopped` (a design gap) or `failed`. An agent that
+   has no real test of a proof scenario without a service answers `needs_services`: the run is then
+   `failed` with a text that names the service and what the owner does (`services_reason`).
 5. **DevelopmentService** (`service.py`). The press `start_wave` makes a `waiting` run for each
    work order that can start. The store method `take_waiting` moves the oldest `waiting` run of
    an unpaused queue to `coding`. It does this only when fewer than `parallel` runs are

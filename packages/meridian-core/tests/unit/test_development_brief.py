@@ -1,8 +1,12 @@
 """The brief of a coding run: the one file that holds all that the agent may build from."""
 
+from pathlib import Path
 from typing import Literal
 
+import pytest
+
 from meridian.application.development.brief import brief, built_sections
+from meridian.application.development.workspace import NO_ACCESS, Access
 from meridian.application.docmodel import load_declaration
 from meridian.domain.authoring import StoredContent
 
@@ -169,6 +173,7 @@ def make(
     answers: tuple[tuple[str, str], ...] = (),
     ancestors=ANCESTORS,
     base_check: Literal["passed", "skipped"] | None = None,
+    access: Access = NO_ACCESS,
 ) -> str:
     return brief(
         D,
@@ -179,6 +184,7 @@ def make(
         check_command=check,
         answers=answers,
         base_check=base_check,
+        access=access,
     )
 
 
@@ -262,6 +268,23 @@ def test_the_line_of_the_base_check_is_directly_after_the_command() -> None:
     assert f"{command}\n{skipped}\n{plan_checks}" in part(make(base_check="skipped"), "Checks")
     assert f"{command}\n{plan_checks}" in part(make(), "Checks")
     assert make(check=None, base_check="passed") == make(check=None)
+
+
+@pytest.mark.parametrize(
+    ("access", "line"),
+    [
+        (Access(True, Path("/run/docker.sock")), "Docker: yes. Local services: yes."),
+        (Access(True), "Docker: does not answer. Local services: yes."),
+        (NO_ACCESS, "Docker: no. Local services: no."),
+    ],
+)
+def test_the_checks_say_if_the_run_has_docker_and_local_services(access: Access, line: str) -> None:
+    assert line in part(make(access=access), "Checks").splitlines()
+
+
+def test_the_rules_name_the_status_for_a_missing_service() -> None:
+    rules = part(make(), "Rules of the run")
+    assert "stop with the status `needs_services`" in rules and "`needs`" in rules
 
 
 def test_answers_are_the_last_part_on_a_new_start_only() -> None:

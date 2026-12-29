@@ -1211,7 +1211,11 @@ class DevelopmentService:
         if run.state == "stopped":  # read only for its end: no verdict
             proof = []
         elif proof is None:
-            coding = CodingRun(self._store, self._documents, self._declaration, run, repo, job)
+            # only the ids of the scenarios are read: no look at Docker for a run that does not work
+            coding = CodingRun(
+                self._store, self._documents, self._declaration, run, repo,
+                replace(job, services=None),
+            )  # fmt: skip
             proof = self._proofs[run.id] = refs(
                 (await coding.read_brief(decisions=False)).order, "proof"
             )

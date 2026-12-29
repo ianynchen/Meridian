@@ -858,6 +858,20 @@ def test_the_code_system_prompt_asks_for_the_text_of_the_rule_in_a_design_gap() 
     assert "`question` names the decision by its id, gives the text of its rule" in gaps
 
 
+def test_the_code_system_prompt_has_the_rules_for_services() -> None:
+    from meridian.application.assistants.prompts import code_system
+
+    services = " ".join(code_system().split("## Services")[1].split("\n## ")[0].split())
+    assert "start it with Compose or with Testcontainers" in services
+    assert "Do not use plain `docker run`" in services
+    assert "a free port that Docker chooses" in services
+    assert "Never use a database or a service that already runs on this machine" in services
+    assert "Use no `-p` and no `--project-name`" in services
+    assert "Stop what the test starts" in services
+    assert "only when a `proof` scenario has no real test without the service" in services
+    assert "`needs_services`" in services
+
+
 def test_the_brief_of_a_coding_run_asks_for_the_text_of_the_rule_in_a_design_gap() -> None:
     from meridian.application.assistants.prompts import decisions_code_rule
 

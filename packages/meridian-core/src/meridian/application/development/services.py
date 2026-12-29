@@ -11,7 +11,7 @@ import logging
 import os
 import shutil
 import sys
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -34,6 +34,17 @@ _PLUGINS = "cli-plugins"
 def project_name(run_id: UUID) -> str:
     """The Compose project of a run: two runs of one repo share no container."""
     return f"meridian-run-{run_id}"
+
+
+def services_reason(needs: Mapping[str, str], access: Access) -> str:
+    """Why a run ended without the service that a scenario needs, and what the owner does."""
+    missing = f"{needs['scenario']} needs {needs['service']}"
+    if access.local_ports:
+        return f"{missing}, and Docker does not answer. Start Docker, then press Start again."
+    return (
+        f"{missing}. Switch on 'Docker and local services in runs' on the Settings page, then"
+        " press Start again."
+    )
 
 
 async def no_access() -> Access:
