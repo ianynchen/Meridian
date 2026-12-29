@@ -95,9 +95,12 @@ class NewEvent:
 @dataclass(frozen=True)
 class IntegrationRecord:
     """What an integration run keeps from its first accepted report: the files that only the test
-    agent may change, and the session of the correction agent."""
+    agent may change, the plan revision of the last accepted report, the head that Meridian
+    checked last, and the session of the correction agent."""
 
     protected: tuple[str, ...]
+    plan_revision_id: UUID
+    head: str
     corrector_session: str | None = None
 
 

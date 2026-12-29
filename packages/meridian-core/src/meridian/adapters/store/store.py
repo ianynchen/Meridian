@@ -254,7 +254,10 @@ _RUN_FIELDS = frozenset(
 def _run_row(row: DictRow) -> DevRunRow:
     if (stored := row["integration"]) is not None:
         row["integration"] = IntegrationRecord(
-            tuple(stored["protected"]), stored["corrector_session"]
+            tuple(stored["protected"]),
+            UUID(stored["plan_revision_id"]),
+            stored["head"],
+            stored["corrector_session"],
         )
     return DevRunRow(**row)
 
@@ -1833,7 +1836,9 @@ class MeridianStore:
             sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields
         ]
         if record := fields.get("integration"):
-            fields["integration"] = Jsonb(asdict(cast(IntegrationRecord, record)))
+            stored = asdict(cast(IntegrationRecord, record))
+            stored["plan_revision_id"] = str(stored["plan_revision_id"])
+            fields["integration"] = Jsonb(stored)
         values = [
             state,
             *(

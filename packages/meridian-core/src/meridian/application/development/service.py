@@ -1579,10 +1579,9 @@ class DevelopmentService:
                 fields |= gap_fields
             except Exception as error:
                 logger.exception("coding run %s: the design gap cannot be raised", run.id)
-                outcome = Outcome(
-                    "failed",
-                    f"Meridian cannot raise the design gap: {clean(first_line(error), hide)}",
-                    outcome.report,
+                line = clean(first_line(error), hide)
+                outcome = replace(
+                    outcome, state="failed", reason=f"Meridian cannot raise the design gap: {line}"
                 )
                 state = "failed"
         if outcome.state == "failed":

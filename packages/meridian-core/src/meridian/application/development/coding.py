@@ -239,9 +239,13 @@ class CodingRun:
             return await self._code(first_start)
 
     async def _goes_on(self) -> bool:
-        """If an integration run has its tests and the test agent has no work: no open finding of
-        its own, and no answer of the owner after its last accepted report."""
-        if self._run.integration is None or await self._left():
+        """If an integration run has its tests and the test agent has no work: the plan is the one
+        of its last accepted report, it has no open finding of its own, and the owner gave no
+        answer after that report."""
+        run = self._run
+        if run.integration is None or run.integration.plan_revision_id != run.plan_revision_id:
+            return False
+        if await self._left():
             return False
         events = await self._store.dev_events(self._run.id)
         last = max((n for n, e in enumerate(events) if e.kind == "coded"), default=-1)
@@ -268,10 +272,9 @@ class CodingRun:
                 return Outcome("failed", red.reason, None, red_base=red)
             self.base_check = "passed"
         proof, in_brief, first = await self._files()
-        ws, run = self._job.workspaces, self._run
-        # with no record each commit of the branch is of the test agent, also of a session that
-        # failed; later the correction agent has commits there too
-        since = run.base_sha if run.integration is None else await ws.head(run)
+        run = self._run
+        # so that the test agent also answers for the commits of a session that failed
+        since = run.integration.head if run.integration else run.base_sha
         assert since is not None  # `drive` set it
 
         async def opening() -> None:  # the first prompt stands
@@ -298,11 +301,17 @@ class CodingRun:
         """The record of an integration run with the files that the test agent committed after
         `since`. The first record comes with a `done` report."""
         ws, run = self._job.workspaces, self._run
-        old = run.integration or (IntegrationRecord(()) if done and is_integration(run) else None)
-        if old is None:
+        if not is_integration(run) or not (done or run.integration):
             return None
-        files = protected_of(await ws.changed_files(run, since, await ws.head(run)))
-        return replace(old, protected=tuple(dict.fromkeys((*old.protected, *files))))
+        head = await ws.head(run)
+        files = protected_of(await ws.changed_files(run, since, head))
+        old = run.integration or IntegrationRecord((), run.plan_revision_id, head)
+        return replace(
+            old,
+            protected=tuple(dict.fromkeys((*old.protected, *files))),
+            plan_revision_id=run.plan_revision_id if done else old.plan_revision_id,
+            head=head,
+        )
 
     async def _guarded(self, first: str, opening: Opening, check: Check) -> str | None:
         """The turns of the session under the limits of the verb `code`: None when the agent
@@ -537,7 +546,7 @@ class CodingRun:
     async def _problems(
         self, report: Mapping[str, object], state: CloneState, proof: Sequence[str], since: str
     ) -> list[str]:
-        """`since`: the head before the work that an integration run's test agent answers for."""
+        """`since`: the commit before the work that an integration run's test agent answers for."""
         found, clone = await self._found(report)
         if self._access.docker and report.get("status") == "needs_services":
             # Docker can stop, and the owner can switch it off, while the session works

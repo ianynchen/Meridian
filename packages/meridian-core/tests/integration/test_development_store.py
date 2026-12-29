@@ -391,8 +391,10 @@ async def test_the_integration_record_round_trips(
     [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
     assert run.integration is None
     for record in (
-        IntegrationRecord(("tests/test_shop.py", "compose.yaml")),
-        IntegrationRecord(("tests/test_shop.py",), corrector_session="s-2"),
+        IntegrationRecord(("tests/test_shop.py", "compose.yaml"), run.plan_revision_id, "abc"),
+        IntegrationRecord(
+            ("tests/test_shop.py",), run.plan_revision_id, "abc", corrector_session="s-2"
+        ),
         None,
     ):
         assert await meridian_store.change_run(
