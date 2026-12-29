@@ -242,7 +242,7 @@ groups only), `W/lib/progress.test.ts`, `W/app/projects/ProjectRow.tsx`.
   working", the two filters as buttons with `aria-pressed`, "depends on", an error for one project, and the empty list. The page reads again
   every 10 s while the tab is visible, and keeps the last answer when a read fails.
 - [ ] The form: a field "System" with "Not known yet" (the default), the systems, and "New system…", which opens a name field.
-- [ ] Look at the rendered page: light and dark, 1440 and 390 wide, 0, 1 and 30 projects, one with an error. Commit
+- [ ] Look at the rendered page: the one portal theme, 1440 and 390 wide, 0, 1 and 30 projects, one with an error. Commit
   `feat: the Projects page shows the progress of all projects (MERIDIAN-276)`.
 
 ### Task 8: The project page, the warning and the system page

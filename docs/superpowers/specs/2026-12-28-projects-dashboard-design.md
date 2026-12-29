@@ -169,7 +169,7 @@ of the page shows the result. A ticket that cannot be read keeps its last state.
   the same time; a deleted system; a project from before the change.
 - The number of queries for 5 and for 50 projects is the same for the common parts.
 - The prompts with a system, and unchanged without one.
-- The two pages in the browser, light and dark, wide and narrow, with an empty list and one project that cannot be read.
+- The two pages in the browser, in the one portal theme, wide and narrow, with an empty list and one project that cannot be read.
 
 ## Calls that I made, approved by the owner
 
