@@ -238,7 +238,7 @@ groups only), `W/lib/progress.test.ts`, `W/app/projects/ProjectRow.tsx`.
 
 - [ ] **Tests first** for `progress.ts`: `groups(projects)`, `hrefOf(place)`, `lead(counts)` ("5 projects: 1 done · 3 in progress · 1 not
   started", no part with 0), `shown(projects, filter)`.
-- [ ] Implement with impeccable, in the present style: the groups with a link to the system, the state tags, the strip of seven stages from the API, `where`, "agent
+- [ ] Implement with impeccable, in the present style: the groups with a link to the system, the state tags, the strip of seven stages from the API (only for a project in progress), `where`, "agent
   working", the two filters as buttons with `aria-pressed`, "depends on", an error for one project, and the empty list. The page reads again
   every 10 s while the tab is visible, and keeps the last answer when a read fails.
 - [ ] The form: a field "System" with "Not known yet" (the default), the systems, and "New system…", which opens a name field.

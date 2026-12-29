@@ -144,10 +144,12 @@ One part that cannot be read must not hide the others. That project then shows "
 - Groups are in the order of the system's name; "Not known yet" is last. In a group: projects that wait for the owner, then
   ready to start, in progress, not started, done, stopped.
 - "1 waits for you" and "1 is ready to start" are filters: a press shows only these projects, from all systems.
-- Each project keeps the strip of its seven stages. The stage "Work orders" now shows its real state here and on the project page.
+- Each project in progress keeps the strip of its seven stages. One that is done, stopped or not started has no strip here (mock-up approved
+  by the owner, 2026-12-28); its own page shows all stages. The stage "Work orders" now shows its real state here and on the project page.
 - Each name, document and work order is a link to its page. A system's name is a link to its page in Systems,
   and that page lists the projects of the system.
 - The page reads again every 10 seconds while the tab is visible.
+- "Stop the project" and "Mark as done" ask first, in the page.
 - The project page gets the parts "System", "Depends on", "Needed by", "Mark as done" and "Stop the project".
 
 ### 6. Speed
