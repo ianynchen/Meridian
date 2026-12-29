@@ -211,6 +211,38 @@ describe("what waits, and the next step", () => {
     });
     expect(nextStep(project())).toBeNull();
   });
+  it("says Next only before an action, and gives a reason as it is", () => {
+    const text = (t: string) =>
+      nextStep(project({ ready: place(t, { tdd_id: "t" }) }));
+    for (const reason of [
+      "Payment API names no repo",
+      "No token for pull requests on github.com",
+      "Build server names no repo", // a component's name can start with a verb
+      "Start page names no repo",
+    ])
+      expect(text(reason)).toEqual({
+        text: reason,
+        href: "/projects/p1/plans",
+      });
+    for (const action of [
+      "Ratify the PRD",
+      "Draft the PRD",
+      "Start the integration plan",
+      "Start wave 2",
+      "Build the work queue",
+      "Build the work queue again",
+      "Build WO-INT-01 by hand",
+      "Resume the development",
+      "Close the ticket of WO-1",
+      "Make the tickets first: WO-1 has no ticket",
+      "Confirm the check command of api",
+      "Use an SSH URL for api",
+      "Give the repo of the module orders in Systems",
+    ])
+      expect(text(action)?.text).toBe(
+        `Next: ${action[0].toLowerCase()}${action.slice(1)}`,
+      );
+  });
 });
 
 describe("closedText", () => {

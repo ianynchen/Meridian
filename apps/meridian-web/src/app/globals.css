@@ -1751,6 +1751,10 @@ td.ticket > a {
   margin-top: 0.75rem;
 }
 
+.projects-page > .lead:empty {
+  margin: 0;
+}
+
 /* The hint under the field "System": at reading width, as the fields. */
 .new-project > .sys-meta {
   max-width: var(--measure);

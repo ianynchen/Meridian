@@ -136,13 +136,22 @@ export function waitsText(p: ProjectProgress): string {
   return `${n} ${n === 1 ? "item waits" : "items wait"} on you`;
 }
 
-/** "Next: start wave 1", with the page where the owner starts it. A step on the work queue or
- * on a work order is taken on the Plans page: a work order with no run has no page. */
+/** The steps that the owner can take, as `ready.py`, `readiness.py` and `planned.py` write them. The API also gives
+ * a reason in that place ("Payment API names no repo"), so more than the first word is compared:
+ * a component's name can start with "Build". */
+const STEP =
+  /^(Ratify the|Draft the|Start (the|wave)|Build (the work queue|\S+ by hand$)|Resume the development|Close the ticket|Make the tickets|Confirm the check command|Use an SSH URL|Give the repo)/;
+
+/** "Next: start wave 1", or the reason why the next wave cannot start; with the page where the
+ * owner acts. A step on the work queue or on a work order is taken on the Plans page: a work
+ * order with no run has no page. */
 export function nextStep(p: ProjectProgress): Target | null {
   if (!p.ready) return null;
   const { text, tdd_id } = p.ready;
   return {
-    text: `Next: ${text[0].toLowerCase()}${text.slice(1)}`,
+    text: STEP.test(text)
+      ? `Next: ${text[0].toLowerCase()}${text.slice(1)}`
+      : text,
     href: tdd_id ? plansHref(p.id) : hrefOf(p.id, p.ready),
   };
 }
