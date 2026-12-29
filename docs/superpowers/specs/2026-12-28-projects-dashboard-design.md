@@ -58,7 +58,7 @@ The Projects page shows "Work orders: not built" for each project, although Meri
 ### 1. The project record
 
 A new table `project`, one row for each root PRD: the PRD's id, the system chosen by a person (or none), and who marked it as done
-and when (or none). A second table `project_dependency` has the pairs "this project needs that project".
+or stopped it and when (or none). A second table `project_dependency` has the pairs "this project needs that project".
 
 - A project from before this change has no row. It reads as "no system chosen, no dependency, not marked".
 - When a system is deleted, the choice becomes "none".
@@ -97,16 +97,18 @@ work orders of a TDD's queue with their state tags, the same tags as on the Plan
 |---|---|
 | **Done** | A person marked it as done; or the integration plan and each component's plan are ratified, the queue is up to date, and each work order is complete |
 | **Not started** | The PRD has no saved text, and no run works on the project |
+| **Stopped** | A person stopped it |
 | **In progress** | Each other case |
 
-**"Mark as done"** on the project page is new, and it is my proposal. Without it, a project with integration work orders and no tickets
-can never become done, and the projects that depend on it always get a warning. A project that is stopped can use it too. The page shows who
-marked it and when.
+**"Mark as done" and "Stop the project"** on the project page are new, and they are my proposal. Without the first, a project with
+integration work orders and no tickets can never become done, and the projects that depend on it always get a warning. The second is for a
+project that you do not want to finish. They are different, because a needed project that is stopped is a problem: the warning then
+says "Payment API was stopped at 4 of 7 work orders". Plane has the same two states, "Completed" and "Closed". For both:
 
-- Meridian refuses the mark while an agent works on the project.
-- The mark also pauses the project's development, so no new wave starts in a project that shows "Done".
+- Meridian refuses them while an agent works on the project.
+- They pause the project's development, so no new wave starts.
 - "Open again" takes the mark away. Development stays paused until the owner presses "Resume" on the Plans page.
-- A marked project never "waits for you".
+- The project never "waits for you". The page shows who pressed it and when.
 
 **Where** a project in progress is:
 
@@ -114,12 +116,11 @@ marked it and when.
 - with a queue: "Work orders: 4 of 7 done", then each work order that is active or waits for the owner, with its step and its repo,
   for example "WO-PAY-05 in review, repo order-api". Three at most, then "and 2 more" with a link to the Plans page.
 
-**"Waits for you"** is on when only the owner can make the project go on:
+What the owner can do is in two parts, with a separate count, so that a question is not lost between idle projects:
 
-- open items in a document, as today;
-- a work order with the tag for the owner, for example "ready to merge";
-- **the next step**, when no agent works and nothing of the above waits. The page names it with a link: "Ratify the PRD", "Start the FRD",
-  "Start the low-level TDD of COMP-3", "Start wave 2", "Build WO-INT-01 by hand".
+- **"Waits for you"**: open items in a document, as today, and a work order with the tag for the owner, for example "ready to merge".
+- **"Ready to start"**: no agent works, nothing waits for you, and only the owner can start the next step. The page names it with a link:
+  "Ratify the PRD", "Start the FRD", "Start the low-level TDD of COMP-3", "Start wave 2", "Build WO-INT-01 by hand".
 
 A dependency is complete when the other project is **Done** in the table above. When work orders are not the reason, the warning gives the
 true reason, for example "Payment API is not complete: the plan of COMP-4 is not ratified."
@@ -128,7 +129,8 @@ One part that cannot be read must not hide the others. That project then shows "
 
 ### 5. The pages
 
-    Projects     5 projects: 1 done · 3 in progress · 1 not started · 2 wait for you      [New project]
+    Projects     5 projects: 1 done · 3 in progress · 1 not started      [New project]
+                 1 waits for you · 1 is ready to start
 
     ORDER TRACKER
       Late-order alerts   IN PROGRESS   Work orders: 4 of 7 done
@@ -139,12 +141,14 @@ One part that cannot be read must not hide the others. That project then shows "
     NOT KNOWN YET
       Customer survey     NOT STARTED
 
-- Groups are in the order of the system's name; "Not known yet" is last. In a group: projects that wait for the owner, then in
-  progress, not started, done.
+- Groups are in the order of the system's name; "Not known yet" is last. In a group: projects that wait for the owner, then
+  ready to start, in progress, not started, done, stopped.
+- "1 waits for you" and "1 is ready to start" are filters: a press shows only these projects, from all systems.
 - Each project keeps the strip of its seven stages. The stage "Work orders" now shows its real state here and on the project page.
-- Each name, document and work order is a link to its page. A system's name is a link to its page in Systems.
+- Each name, document and work order is a link to its page. A system's name is a link to its page in Systems,
+  and that page lists the projects of the system.
 - The page reads again every 10 seconds while the tab is visible.
-- The project page gets the parts "System", "Depends on", "Needed by" and "Mark as done".
+- The project page gets the parts "System", "Depends on", "Needed by", "Mark as done" and "Stop the project".
 
 ### 6. Speed
 
@@ -160,7 +164,7 @@ of the page shows the result. A ticket that cannot be read keeps its last state.
 - The pure function: a table of cases for each state and each "where", with a project that has no TDD, no queue, a queue that is out of
   date, work orders in no wave, only integration work orders left, and each next step.
 - A ticket that is done stays done after a restart. A tracker that does not answer does not delay the page.
-- "Mark as done" while an agent works is refused; after it, no wave starts.
+- "Mark as done" and "Stop the project" are refused while an agent works; after them, no wave starts.
 - A real Postgres: the three writes of "New project" are all there or none; a circle of three projects is refused, also with two presses at
   the same time; a deleted system; a project from before the change.
 - The number of queries for 5 and for 50 projects is the same for the common parts.
@@ -170,8 +174,8 @@ of the page shows the result. A ticket that cannot be read keeps its last state.
 ## Calls that I made, for the owner to check
 
 1. One system for each project, because a TDD names one system.
-2. "Mark as done" and "Open again", with the pause of development.
-3. "Waits for you" includes the next step that only the owner can start.
+2. "Mark as done", "Stop the project" and "Open again", with the pause of development.
+3. "Ready to start": the next step that only the owner can start, separate from "Waits for you".
 4. While a ratified TDD names the system, the project page does not let you change it.
 5. Meridian stores that a ticket is done.
 
