@@ -13,7 +13,13 @@ from yoyo import get_backend, read_migrations
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.store import MIGRATIONS_DIR, _yoyo_uri
 from meridian.application.authoring import AuthoringService
-from meridian.application.development.ports import NewEvent, NewFinding, NewRun, Severity
+from meridian.application.development.ports import (
+    IntegrationRecord,
+    NewEvent,
+    NewFinding,
+    NewRun,
+    Severity,
+)
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
 
@@ -377,6 +383,47 @@ async def test_migration_0040_rolls_back_and_applies_again(
         await meridian_store.change_run(two.id, "waiting", "review", ev)
     await asyncio.to_thread(run, "apply")
     assert await meridian_store.change_run(two.id, "waiting", "review", ev)
+
+
+async def test_the_integration_record_round_trips(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    [run] = await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    assert run.integration is None
+    for record in (
+        IntegrationRecord(("tests/test_shop.py", "compose.yaml")),
+        IntegrationRecord(("tests/test_shop.py",), corrector_session="s-2"),
+        None,
+    ):
+        assert await meridian_store.change_run(
+            run.id, "waiting", "waiting", None, integration=record
+        )
+        found = await meridian_store.dev_run(run.id)
+        assert found is not None and found.integration == record
+
+
+@pytest.mark.fresh_schema
+async def test_migration_0059_rolls_back_and_applies_again(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    def run(action: str) -> None:
+        backend = get_backend(_yoyo_uri(meridian_store._dsn, meridian_store.schema_name))
+        last = read_migrations(str(MIGRATIONS_DIR)).filter(
+            lambda m: m.id == "0059-integration-runs"
+        )
+        with backend.lock():
+            if action == "rollback":
+                backend.rollback_migrations(backend.to_rollback(last))
+            else:
+                backend.apply_migrations(backend.to_apply(last))
+
+    await meridian_store.start_development(tdd_id, 1, [new_run("WO-1")])
+    await asyncio.to_thread(run, "rollback")
+    with pytest.raises(UndefinedColumn):
+        await meridian_store.dev_runs(tdd_id)
+    await asyncio.to_thread(run, "apply")
+    [found] = await meridian_store.dev_runs(tdd_id)
+    assert found.integration is None
 
 
 async def test_the_verdict_columns_round_trip(meridian_store: MeridianStore, tdd_id: UUID) -> None:

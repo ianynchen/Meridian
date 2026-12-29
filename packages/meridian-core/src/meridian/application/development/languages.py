@@ -24,12 +24,15 @@ class Language:
     silences_in: str = ""  # only in these files, when not in each file
     config: tuple[str, ...] = ()  # names of files with the rules of the checks
     config_dir: str = ""
+    # names of the package manifests, lock files and tool set-up files, also those that are code
+    manifests: tuple[str, ...] = ()
     sections: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # only these have rules
     config_lines: Mapping[str, str] = field(default_factory=dict)  # only these lines have rules
 
 
 _PYTHON = Language(
     code=r"\.py$",
+    manifests=("pyproject.toml", "setup.py", "requirements*.txt", "uv.lock", "poetry.lock"),
     test_file=r"(^|/)(test_[^/]*|[^/]*_test)\.py$",
     tests=(r"^\s*(?:async\s+)?def (?P<name>test_\w+)",),
     silences=r"@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|#\s*noqa|#\s*type:\s*ignore"
@@ -42,6 +45,18 @@ _PYTHON = Language(
 _IT = r"""^\s*(?:it|test)\((['"])(?P<name>.+?)\1"""
 _JAVASCRIPT = Language(
     code=r"\.[mc]?[jt]sx?$",
+    manifests=(
+        "package.json",
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "yarn.lock",
+        "vite.config.*",
+        "vitest.config.*",
+        "vitest.workspace.*",
+        "jest.config.*",
+        "playwright.config.*",
+    ),
     test_file=r"\.(test|spec)\.[mc]?[jt]sx?$",
     test_dirs=frozenset({"__tests__", "__snapshots__"}),
     tests=(_IT,),
@@ -53,6 +68,7 @@ _JAVASCRIPT = Language(
 )
 _GO = Language(
     code=r"\.go$",
+    manifests=("go.mod", "go.sum", "go.work", "go.work.sum"),
     test_file=r"_test\.go$",
     test_dirs=frozenset({"testdata"}),
     tests=(
@@ -65,6 +81,7 @@ _GO = Language(
 )
 _RUST = Language(
     code=r"\.rs$",
+    manifests=("Cargo.toml", "Cargo.lock"),
     test_file=r"(^|/)(tests|[^/]*_tests?)\.rs$",
     mark=r"^\s*#\[(?:\w+::)*(?:test|rstest|test_case|wasm_bindgen_test|quickcheck)\b",
     tests_in_code=True,
@@ -93,6 +110,14 @@ _JVM_TEST_FILE = (
 )
 _JAVA = Language(
     code=r"\.java$",
+    manifests=(
+        "pom.xml",
+        "build.gradle*",
+        "settings.gradle*",
+        "gradle.properties",
+        "gradle.lockfile",
+        "libs.versions.toml",
+    ),
     test_file=_JVM_TEST_FILE,
     test_dirs=frozenset({"testFixtures"}),
     mark=_JVM_MARK,
@@ -130,6 +155,7 @@ _KOTLIN = Language(
 _CS_ATTRIBUTE = r"(?:^|(?<=[\]{};]))\s*\[(?!.*\]\s*=>)(?:\w+:\s*)?(?:[^\]]*,\s*)?(?:[\w.]+\.)?"
 _CSHARP = Language(
     code=r"\.cs$",
+    manifests=("*.csproj", "*.sln", "*.slnx", "Directory.*.props", "packages.lock.json"),
     test_file=r"Tests?\.cs$|(^|/)(?:[^/]*Tests|[^/]+\.\w*Test)/",
     mark=rf"^\s*{_CS_ATTRIBUTE}(?:\w*Fact|\w*Theory|Test|TestCase\w*|\w*TestMethod)\s*[\](,]",
     silences=rf"{_CS_ATTRIBUTE}(?:Ignore|Explicit|SuppressMessage|ExcludeFromCodeCoverage)\s*[\](,]"
@@ -146,6 +172,7 @@ _CSHARP = Language(
 )
 _SWIFT = Language(
     code=r"\.swift$",
+    manifests=("Package.swift", "Package@swift-*.swift", "Package.resolved"),
     test_file=r"Tests?\.swift$",
     # what XCTest runs: no parameters, not private
     tests=(
@@ -173,7 +200,9 @@ _SWIFT = Language(
         "xcmutate.accepted.json",
     ),
 )
-_RUBY = Language(code=r"\.rb$", test_file=r"_spec\.rb$")
+_RUBY = Language(
+    code=r"\.rb$", test_file=r"_spec\.rb$", manifests=("Gemfile", "Gemfile.lock", "*.gemspec")
+)
 
 LANGUAGES = (_PYTHON, _JAVASCRIPT, _GO, _RUST, _JAVA, _KOTLIN, _CSHARP, _SWIFT, _RUBY)
 
@@ -205,6 +234,11 @@ def is_config(path: str) -> bool:
         any(fnmatch(name, p) for p in x.config) or (x.config_dir and re.search(x.config_dir, path))
         for x in LANGUAGES
     )
+
+
+def is_manifest(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return any(fnmatch(name, p) for x in LANGUAGES for p in x.manifests)
 
 
 def check_sections(path: str) -> tuple[str, ...]:

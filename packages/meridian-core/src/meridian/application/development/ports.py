@@ -37,6 +37,10 @@ RED_PROOF = "gate:red-proof"
 PROOF_COMMAND = "gate:proof-command"
 #: The source of a planted bug that no test caught.
 PLANTED_BUG = "gate:planted-bug"
+#: The sources of the scenario step of an integration run: a system test that is red, and a
+#: break that its test does not find or that is not valid any more.
+SCENARIO_TEST = "gate:scenario-test"
+SCENARIO_BREAK = "gate:scenario-break"
 #: The findings of code whose dispute the reviewer answers from the run's own change.
 JUDGED_BY_CHANGE = frozenset({RED_PROOF, PLANTED_BUG})
 #: The source of a finding of the decision check.
@@ -89,6 +93,15 @@ class NewEvent:
 
 
 @dataclass(frozen=True)
+class IntegrationRecord:
+    """What an integration run keeps from its first accepted report: the files that only the test
+    agent may change, and the session of the correction agent."""
+
+    protected: tuple[str, ...]
+    corrector_session: str | None = None
+
+
+@dataclass(frozen=True)
 class DevRunRow:
     id: UUID
     tdd_id: UUID
@@ -132,6 +145,7 @@ class DevRunRow:
     asked: bool = False  # the owner asked for a round, also past `CAP`; the taker clears it
     decisions_sha: str | None = None  # the head of the last full check against the decisions
     check_asked: bool = False  # a check is due; the taker clears it
+    integration: IntegrationRecord | None = None  # None: also for each component run
 
 
 @dataclass(frozen=True)

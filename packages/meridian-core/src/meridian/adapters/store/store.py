@@ -4,10 +4,10 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, closing
-from dataclasses import fields
+from dataclasses import asdict, fields
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
@@ -28,6 +28,7 @@ from meridian.application.development.ports import (
     DevRunRow,
     FindingRow,
     FindingState,
+    IntegrationRecord,
     NewEvent,
     NewFinding,
     NewRun,
@@ -226,7 +227,7 @@ _DEV_RUN = (
     " gap_document_id, gap_thread_id, stop_reason, error, created_at, started_at, ended_at,"
     " rounds_pre, reviewed_sha, pr_number, pr_url, verdict, verdict_sha, verdict_reasons,"
     " verdict_comment_id, merged_by, merged_at, rounds_post, tier_pr, pr_review_sha, brief, brief_sha,"
-    " asked, decisions_sha, check_asked"
+    " asked, decisions_sha, check_asked, integration"
 )
 _DEFERRAL = (
     "x.id, x.decision_id, x.repo_id, x.module_id, x.path, x.line, x.quote, x.difference,"
@@ -245,9 +246,17 @@ _RUN_FIELDS = frozenset(
         "rounds_pre", "reviewed_sha", "pr_number", "pr_url",
         "verdict", "verdict_sha", "verdict_reasons", "verdict_comment_id", "merged_by", "merged_at",
         "rounds_post", "tier_pr", "pr_review_sha", "brief", "brief_sha", "asked",
-        "decisions_sha", "check_asked",
+        "decisions_sha", "check_asked", "integration",
     }
 )  # fmt: skip
+
+
+def _run_row(row: DictRow) -> DevRunRow:
+    if (stored := row["integration"]) is not None:
+        row["integration"] = IntegrationRecord(
+            tuple(stored["protected"]), stored["corrector_session"]
+        )
+    return DevRunRow(**row)
 
 
 async def insert_system(
@@ -1611,7 +1620,7 @@ class MeridianStore:
                 ),
                 (tdd_id, [r.plan_id for r in runs], [r.work_order for r in runs]),
             )
-            return [DevRunRow(**r) for r in await cur.fetchall()]
+            return [_run_row(r) for r in await cur.fetchall()]
 
     @cached_read
     async def dev_queue(self, tdd_id: UUID) -> DevQueueRow | None:
@@ -1644,7 +1653,7 @@ class MeridianStore:
                 ),
                 (tdd_id,),
             )
-            return [DevRunRow(**r) for r in await cur.fetchall()]
+            return [_run_row(r) for r in await cur.fetchall()]
 
     @cached_read
     async def dev_run(self, run_id: UUID) -> DevRunRow | None:
@@ -1653,7 +1662,7 @@ class MeridianStore:
                 self._q(f"SELECT {_DEV_RUN} FROM {{s}}.dev_run WHERE id = %s"), (run_id,)
             )
             found = await cur.fetchone()
-        return None if found is None else DevRunRow(**found)
+        return None if found is None else _run_row(found)
 
     @cached_read
     async def brief_due(self, run_id: UUID) -> bool:
@@ -1812,7 +1821,7 @@ class MeridianStore:
                 (CAP, ["coded", "waiting"], list(ACTIVE), parallel),
             )
             found = await cur.fetchone()
-        return None if found is None else DevRunRow(**found)
+        return None if found is None else _run_row(found)
 
     async def change_run(
         self, run_id: UUID, expect: RunState, state: RunState, event: NewEvent | None,
@@ -1823,6 +1832,8 @@ class MeridianStore:
         sets = [sql.SQL("state = %s")] + [
             sql.SQL("{} = %s").format(sql.Identifier(k)) for k in fields
         ]
+        if record := fields.get("integration"):
+            fields["integration"] = Jsonb(asdict(cast(IntegrationRecord, record)))
         values = [
             state,
             *(

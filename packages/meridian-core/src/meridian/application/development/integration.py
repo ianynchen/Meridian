@@ -1,0 +1,146 @@
+"""The rules of an integration run (MERIDIAN-158): a run that builds the system tests of one
+integration work order. One agent writes the tests, a second one corrects the product code, and
+code keeps each of them out of the files of the other. Pure: no store, no clone."""
+
+import re
+from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from meridian.application.development.languages import (
+    LANGUAGES,
+    is_config,
+    is_manifest,
+    is_test,
+)
+from meridian.application.development.ports import (
+    SCENARIO_BREAK,
+    SCENARIO_TEST,
+    DevRunRow,
+    FindingRow,
+    IntegrationRecord,
+)
+from meridian.application.docmodel.queue import INTEGRATION
+
+__all__ = [
+    "Break",
+    "IntegrationRecord",
+    "Taker",
+    "is_integration",
+    "next_taker",
+    "product_code",
+    "protected_of",
+    "protected_problems",
+    "taker",
+    "tester_problems",
+]
+
+#: The agent that takes a finding.
+Taker = Literal["tester", "corrector"]
+
+
+@dataclass(frozen=True)
+class Break:
+    """One small change of the product code that the test of `scenario` must find: `old`, which is
+    in the file `path` one time, becomes `new`."""
+
+    scenario: str
+    path: str
+    old: str
+    new: str
+    why: str
+
+
+def is_integration(run: DevRunRow) -> bool:
+    return run.component == INTEGRATION
+
+
+def product_code(path: str) -> bool:
+    """A file of a known language that is not a test, a configuration or a package manifest."""
+    return (
+        any(re.search(x.code, path) for x in LANGUAGES)
+        and not is_test(path)
+        and not is_config(path)
+        and not is_manifest(path)
+    )
+
+
+def protected_of(paths: Sequence[str]) -> tuple[str, ...]:
+    """The protected files among the files that the test agent committed, each one time. A
+    correction or a merge of the base branch can need a manifest, a lock or a configuration file."""
+    return tuple(dict.fromkeys(p for p in paths if not is_config(p) and not is_manifest(p)))
+
+
+def taker(f: FindingRow, protected: Collection[str], code_changed: bool) -> Taker:
+    """`detail["taker"]` is there on a finding that one agent gave to the other one.
+    `code_changed`: the run changed product code, so a note of the owner can be about it."""
+    if handed := f.detail.get("taker"):
+        return "tester" if handed == "tester" else "corrector"
+    if f.source == SCENARIO_TEST:
+        return "corrector"
+    if f.source == SCENARIO_BREAK or f.path in protected:
+        return "tester"
+    return "tester" if f.source == "owner" and not code_changed else "corrector"
+
+
+def next_taker(
+    findings: Sequence[FindingRow], protected: Collection[str], code_changed: bool
+) -> tuple[Taker, list[FindingRow]]:
+    """The agent of the next round and its findings. The test agent goes first, because a
+    correction needs a correct test."""
+    of_tester = [f for f in findings if taker(f, protected, code_changed) == "tester"]
+    return ("tester", of_tester) if of_tester else ("corrector", list(findings))
+
+
+def tester_problems(
+    report: Mapping[str, object],
+    changed: Sequence[str],
+    text_of: Mapping[str, str | None],
+    proof: Sequence[str],
+) -> list[str]:
+    """What is wrong with the work of the test agent, one line each. `changed`: the files of the
+    commits of its session; `text_of`: the text at the head of the file of each break."""
+    problems = []
+    if product := [p for p in changed if product_code(p)]:
+        problems.append(
+            f"Your commits change product code: {', '.join(product)}. Change only the tests and"
+            " the files that they need. Undo these changes in a new commit."
+        )
+    entries = report.get("breaks")
+    breaks = [b for b in entries if isinstance(b, Mapping)] if isinstance(entries, list) else []
+    count = Counter(str(b.get("scenario")) for b in breaks)
+    for scenario in proof:
+        if count[scenario] == 0:
+            problems.append(f"`breaks` has no break for the scenario {scenario}.")
+        elif count[scenario] > 1:
+            problems.append(
+                f"`breaks` has {count[scenario]} breaks for the scenario {scenario}. Give one."
+            )
+    for b in breaks:
+        scenario, path, old, new = (str(b.get(k) or "") for k in ("scenario", "path", "old", "new"))
+        of = f"The break of {scenario}:"
+        if scenario not in proof:
+            problems.append(f"{of} {scenario} is not a scenario of this work order.")
+        elif not product_code(path):
+            problems.append(f"{of} {path} is not product code.")
+        elif (text := text_of.get(path)) is None:
+            problems.append(f"{of} {path} is not a file of the last commit.")
+        elif not old:
+            problems.append(f"{of} `old` is empty.")
+        elif (times := text.count(old)) != 1:
+            problems.append(f"{of} `old` is {times} times in {path}. It must be there one time.")
+        elif new == old:
+            problems.append(f"{of} `new` is equal to `old`, so nothing changes.")
+    return problems
+
+
+def protected_problems(before: Mapping[str, str], after: Mapping[str, str]) -> list[str]:
+    """What the correction agent did to the protected files, one line each. `before` and `after`
+    give the blob id of each file at the start and at the end of its session."""
+    return [
+        f"You {'changed' if path in after else 'deleted or moved'} the protected file {path}."
+        " Put it back as it was."
+        for path, blob in before.items()
+        if after.get(path) != blob
+    ]
