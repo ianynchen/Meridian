@@ -191,8 +191,9 @@ LoopOutcome.state: Literal["pr_open", "failed", "stopped"]; LoopOutcome.gap: dic
   corrector; no session yet, or round 3 and later: a new one with the brief.
 - `other_agent` sets `detail["taker"]` and `detail["handed_over"]`; the finding stays open. A second hand-over of one finding is a problem
   that goes back to the agent. A round with only hand-overs or disputes does not count, as today.
-- After the corrector, `protected_problems` compares with the start of the round. Still different after the last attempt: `ws.reset` to that
-  head and the run fails with "The correction agent changed the protected file <path>".
+- After the corrector, `protected_problems` compares with the start of the round. Still different after the last attempt: the clone goes
+  back to that head and the run fails with "The correction agent changed the protected file <path>". `Workspaces.reset` does not fit: it
+  reads the branch from the remote, which has none before the pull request. Add `put_back(run, sha)` for the clone only.
 - A disputed `gate:scenario-test` ends the loop as `stopped`. `_raise_gap` raises a blocking question on the TDD, with the scenario, what the
   test expects, what the code does, and the evidence. On "Start again" these findings close; a test that is red again gives a new finding with
   the owner's answer and `detail["refused"]`, which the existing check does not let an agent dispute.
