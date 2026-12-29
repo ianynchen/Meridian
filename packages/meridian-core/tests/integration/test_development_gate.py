@@ -186,9 +186,13 @@ async def test_the_check_runs_under_srt_with_the_agents_profile(
     assert "TW_SECRET" not in env
     assert not env.keys() & set(telemetry)
     assert all(
-        k in folder.env or any(fnmatchcase(k, p) for p in ENV_ALLOW) for k in env.keys() - shell
+        k in folder.env or any(fnmatchcase(k, p) for p in ENV_ALLOW)
+        for k in env.keys() - shell - {"CLAUDE_CODE_TMPDIR"}
     )
     assert {k: env[k] for k in folder.env} == folder.env
+    # a temp folder for the command, and one for `srt` itself, where no command can write
+    assert Path(env["CLAUDE_CODE_TMPDIR"]).parent == Path("/tmp/claude")
+    assert env["TMPDIR"] == str(Path(argv[2]).parent)
 
 
 async def test_the_swift_permission_does_not_name_a_gate_file_or_a_socket(

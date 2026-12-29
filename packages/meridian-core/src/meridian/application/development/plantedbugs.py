@@ -8,7 +8,6 @@ import contextlib
 import logging
 import os
 import stat
-import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -29,6 +28,7 @@ from meridian.application.development.plantedfindings import (
 from meridian.application.development.ports import DevRunRow, FindingRow, NewFinding
 from meridian.application.development.redproof import ProofTest
 from meridian.application.development.report import clean, in_clone
+from meridian.application.development.sandbox import own_folder
 from meridian.application.development.settings import PlantedBugsSettings
 from meridian.application.development.workspace import RunFolder, Workspaces, hide_of
 
@@ -411,15 +411,12 @@ async def planted_bugs(
 
 @contextlib.asynccontextmanager
 async def _out(folder: RunFolder) -> AsyncIterator[Path]:
-    # a new name each time, that the agent cannot prepare; a file that a tool leaves read-only
-    # never fails the gate
-    with tempfile.TemporaryDirectory(
-        prefix="planted-bugs-", dir=folder.root, ignore_cleanup_errors=True
-    ) as out:
+    # a new name each time, that the agent cannot prepare
+    async with own_folder(folder.root, "planted-bugs-") as out:
         try:
-            yield Path(out)
+            yield out
         finally:
-            ending = asyncio.create_task(_end_processes(out))
+            ending = asyncio.create_task(_end_processes(str(out)))
             try:
                 await asyncio.shield(ending)
             except asyncio.CancelledError:

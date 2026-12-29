@@ -2,11 +2,12 @@
 and the commands of a reviewer. Also the parts that the gate's other tools share with it."""
 
 import asyncio
+import contextlib
 import os
 import re
 import shutil
 import tempfile
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -20,6 +21,8 @@ _USERINFO = re.compile(r"://[^/@\s]+@")
 _PROXY_SECRET = re.compile(r"(_PROXY_PASSWORD=|Proxy-Authorization: Basic )\S+")
 #: The deadline of a command when the verb `code` has no time cap.
 NO_CAP = 365 * 86400.0
+#: `srt` lets each command write here. A short path: a Unix socket can have only 104 characters.
+_TEMP = Path("/tmp/claude")
 _LATE = "The gate reached the time limit of the run."
 
 
@@ -95,6 +98,18 @@ async def call(
     return process.returncode or 0, text, errors
 
 
+@contextlib.asynccontextmanager
+async def own_folder(parent: Path, prefix: str) -> AsyncIterator[Path]:
+    """A new folder that a sandboxed command can write, deleted after. Not `TemporaryDirectory`:
+    when a delete is refused, it repairs the mode by path, and a hostile command can lead that path
+    out of the folder. A folder that a command leaves read-only stays."""
+    path = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    try:
+        yield path
+    finally:
+        await asyncio.to_thread(shutil.rmtree, path, True)
+
+
 async def shell(
     command: str,
     *,
@@ -108,11 +123,16 @@ async def shell(
     """The exit code of a command in the sandbox, and the cleaned last lines of its output."""
     env = {k: v for k, v in os.environ.items() if any(fnmatchcase(k, p) for p in ENV_ALLOW)}
     first = folder.env["CLAUDE_ENV_FILE"]  # as the agent's shell does
-    code, out, _ = await call(
-        [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
-        cwd=folder.repo,
-        env=env | folder.env,
-        deadline=deadline,
-        merge=True,
-    )
+    _TEMP.mkdir(exist_ok=True)
+    # else the tools of all runs leave their files in one folder that nobody empties
+    async with own_folder(_TEMP, "mrd-") as own:
+        code, out, _ = await call(
+            [srt, "--settings", str(settings), "sh", "-c", f'. "{first}"; {command}'],
+            cwd=folder.repo,
+            # TMPDIR is for `srt` itself: when the group is killed, its socket stays behind. The
+            # folder of the settings goes too, and no command can write in it.
+            env=env | folder.env | {"CLAUDE_CODE_TMPDIR": str(own), "TMPDIR": str(settings.parent)},
+            deadline=deadline,
+            merge=True,
+        )
     return code, clean_output("\n".join(out.splitlines()[-lines:]), hide)

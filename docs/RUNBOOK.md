@@ -3030,6 +3030,7 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   over HTTPS does not install in a run when its password is in the keychain.
 - Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo, in a C# repo and for the
   commands of StrykerJS and Stryker.NET (see below). A C# repo also gets the certificate service of macOS (see below).
+  Each check command has a temporary folder of its own below `/tmp/claude`, which Meridian deletes after it.
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
   Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0`, `CLAUDE_ENV_FILE`,
   `GOFLAGS=-modcacherw`, the settings of .NET (`DOTNET_*`, `UseSharedCompilation=false`), `SSL_CERT_FILE` (that of `meridian serve`, else `/etc/ssl/cert.pem` when it
