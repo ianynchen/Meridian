@@ -15,12 +15,12 @@ from meridian.application.assistants.prompts import decisions_code_rule
 from meridian.application.authoring.render import item_lines, render_markdown
 from meridian.application.development.ports import FindingRow
 from meridian.application.development.review import findings_text
+from meridian.application.docmodel.integration import any_work_order_section, system_scenarios_id
 from meridian.application.docmodel.work_orders import (
     TIER_FIELDS,
     named_ids,
     refs,
     usable_checks,
-    work_order_section,
 )
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration, Item
@@ -36,6 +36,27 @@ _RULES = """\
 - A gap that touches another component, a contract or a failure path: do not guess. Commit the finished work, then stop with the status `design_gap`.
 - Add to the run report after each commit. End with your answer: `status`, `summary`, `calls`, `tests` and `gap`.\
 """
+
+_INTEGRATION_RULES = """\
+- Two agents work in this run. The test agent wrote no product code, and it writes the system tests. The correction agent repairs the product code that a test finds wrong.
+- Write one test for each `proof` scenario. It goes through the real entry of the system, and each component in `components` is real.
+- The expected value comes from the scenario, never from what the code does now. A red test is a good result.
+- The test agent changes only files that are for tests. The correction agent changes product code, can add tests, and changes no protected file: the files that the test agent committed.
+- Commit your work in the clone. Do not push, do not open a pull request, do not change the branch.
+- The design does not say what a scenario needs: do not guess. Commit the finished work, then stop with the status `design_gap`.\
+"""
+
+_REVIEW_QUESTIONS = """\
+Answer these questions for each scenario. Raise a finding for each answer that shows a problem.
+
+- Is each component of the scenario real? A stand-in is permitted only for something outside the system, such as a payment provider.
+- Does the expected value come from the scenario? A value that repeats what the code does now proves nothing.
+- Does the break change what the scenario is about, and did the test fail for that reason? A break that does not compile makes each test red and proves nothing.
+- Does a file of the correction agent, for example a new `conftest.py` or a setting of the test runner, change how a protected test runs, or replace a real module?\
+"""
+
+#: The summary of an integration plan.
+_SUMMARY = "integration-summary"
 
 #: The line after the check command: how the base commit of the run came through it.
 _BASE_CHECK = {
@@ -59,17 +80,19 @@ def brief(
     base_check: Literal["passed", "skipped"] | None = None,
     decisions: Sequence[str] | None = None,
     exceptions: Sequence[str] = (),
+    review: bool = False,
 ) -> str:
-    """The brief of the work order `work_order` of the component plan `plan`. `ancestors` holds
-    the low-level TDD (the parent of the plan) and the FRD, by document type. `decisions` are the lines of the
+    """The brief of the work order `work_order` of `plan`. `ancestors` holds the documents above the
+    plan, by document type; for an integration plan also the low-level TDD of each component of the
+    scenarios, as `low-level-tdd-<component>`. `decisions` are the lines of the
     decisions in force (None: no part), and `exceptions` those of their open deferrals. `answers` are the
     question and the answer of each design gap, and `open_findings` the findings still open, on
     a new start. `base_check`: how the base commit came through the check command (None: no
-    step)."""
+    step). `review`: the brief is for a reviewer, who gets questions about an integration run."""
     parts = brief_parts(
         declaration, work_order, plan, ancestors, base_branch=base_branch,
         check_command=check_command, answers=answers, open_findings=open_findings,
-        base_check=base_check, decisions=decisions, exceptions=exceptions,
+        base_check=base_check, decisions=decisions, exceptions=exceptions, review=review,
     )  # fmt: skip
     return render_brief(work_order, parts)
 
@@ -96,20 +119,52 @@ def brief_parts(
     base_check: Literal["passed", "skipped"] | None = None,
     decisions: Sequence[str] | None = None,
     exceptions: Sequence[str] = (),
+    review: bool = False,
 ) -> dict[str, list[str]]:
-    """The parts of the brief by heading (the PR body takes the proof part)."""
+    """The parts of the brief by heading (the PR body takes the part "Proof" or "Scenarios")."""
     plan_type = declaration.document_type(plan.document_type)
-    section = work_order_section(plan_type)
-    assert section is not None and section.item is not None and plan_type.parent is not None
-    design = _items(declaration, ancestors.get(plan_type.parent))
-    requirements = _items(declaration, ancestors.get("frd"))
-    clarifications = _items(declaration, plan)
-
+    section = any_work_order_section(plan_type)
+    assert section is not None and section.item is not None
     own = {  # the fields that hold text, without the tier
         k: v
         for k, v in work_order.items()
         if k not in TIER_FIELDS | _SAVED and v not in (None, "", [], ())
     }
+    integration = system_scenarios_id(plan_type) is not None
+    make = _integration_parts if integration else _component_parts
+    parts = {
+        "Work order": [_fenced(item_lines(section.item, own))],
+        **make(declaration, work_order, plan, ancestors),
+    }
+    parts["Rules of the run"] = [_INTEGRATION_RULES if integration else _RULES]
+    parts["Checks"] = _checks(base_branch, check_command, plan, base_check)
+    if answers:
+        parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
+    if open_findings:
+        parts["The findings still open"] = [_fenced(findings_text(open_findings))]
+    if decisions is not None:  # None: no RunDecisions is wired; []: none applies
+        # the lines sit in a fence (text from a document); the rules stay outside it
+        known = _fenced("\n".join(exceptions)) if exceptions else ""
+        parts["Decisions in force"] = (
+            [_fenced("\n".join(decisions)), decisions_code_rule(known)]
+            if decisions
+            else ["No promoted decision applies."]
+        )
+    if review and integration:
+        parts["Questions for the review"] = [_REVIEW_QUESTIONS]
+    return parts
+
+
+def _component_parts(
+    declaration: Declaration,
+    work_order: Mapping[str, object],
+    plan: StoredContent,
+    ancestors: Mapping[str, StoredContent],
+) -> dict[str, list[str]]:
+    design = _items(declaration, ancestors.get("low-level-tdd"))
+    requirements = _items(declaration, ancestors.get("frd"))
+    clarifications = _items(declaration, plan)
+
     proof = refs(work_order, "proof")
     cited = list(
         dict.fromkeys(r for p in proof if p in design for r in refs(design[p][1], "requirements"))
@@ -131,8 +186,7 @@ def brief_parts(
         i for i in (*refs(work_order, "builds"), *refs(work_order, "follows")) if i not in design
     ]
 
-    parts = {
-        "Work order": [_fenced(item_lines(section.item, own))],
+    return {
         "Proof": [*_shown(proof, design), *_not_found(list(dict.fromkeys(unheld)))],
         "Requirements and criteria": _shown(cited, requirements),
         "Design": [
@@ -142,21 +196,50 @@ def brief_parts(
         ],
         "Clarifications": _shown(refs(work_order, "keeps"), clarifications),
     }
-    parts["Rules of the run"] = [_RULES]
-    parts["Checks"] = _checks(base_branch, check_command, plan, base_check)
-    if answers:
-        parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
-    if open_findings:
-        parts["The findings still open"] = [_fenced(findings_text(open_findings))]
-    if decisions is not None:  # None: no RunDecisions is wired; []: none applies
-        # the lines sit in a fence (text from a document); the rules stay outside it
-        known = _fenced("\n".join(exceptions)) if exceptions else ""
-        parts["Decisions in force"] = (
-            [_fenced("\n".join(decisions)), decisions_code_rule(known)]
-            if decisions
-            else ["No promoted decision applies."]
-        )
-    return parts
+
+
+def _integration_parts(
+    declaration: Declaration,
+    work_order: Mapping[str, object],
+    plan: StoredContent,
+    ancestors: Mapping[str, StoredContent],
+) -> dict[str, list[str]]:
+    """The scenarios are in the plan itself; the flows that they name are in the TDD."""
+    own = _items(declaration, plan)
+    proof = refs(work_order, "proof")
+
+    def named(field: str) -> list[str]:
+        return list(dict.fromkeys(r for p in proof if p in own for r in refs(own[p][1], field)))
+
+    summary = declaration.document_type(plan.document_type).section(_SUMMARY)
+    assert summary.item is not None
+    return {
+        "Scenarios": _shown(proof, own),
+        "Key flows": [
+            *_shown(named("flows"), _items(declaration, ancestors.get("tdd"))),
+            *_record_note(ancestors),
+        ],
+        "Criteria": _shown(named("criteria"), _items(declaration, ancestors.get("frd"))),
+        "Integration Summary": [
+            # the checks have their own part, without the "not given" line
+            _fenced(
+                item_lines(
+                    summary.item, {k: v for k, v in item.items() if k in ("goal", "environment")}
+                )
+            )
+            for item in plan.structured.get(_SUMMARY, ())
+        ],
+    }
+
+
+def plan_checks(plan: StoredContent) -> list[str]:
+    """The commands that the summary of a plan of either type gives."""
+    return [
+        c
+        for section in ("plan-summary", _SUMMARY)
+        for item in plan.structured.get(section, ())
+        for c in usable_checks(item)
+    ]
 
 
 def built_sections(
@@ -218,12 +301,9 @@ def _checks(
             lines.append(_BASE_CHECK[base_check])
     else:
         lines.append("The repository has no check command.")
-    plan_checks = [
-        c for item in plan.structured.get("plan-summary", ()) for c in usable_checks(item)
-    ]
-    if plan_checks:
+    if commands := plan_checks(plan):
         lines.append("The checks of the plan. Run them before you give the status `done`:")
-        lines += [f"- {_code(c)}" for c in plan_checks]
+        lines += [f"- {_code(c)}" for c in commands]
     return ["\n".join(lines)]
 
 

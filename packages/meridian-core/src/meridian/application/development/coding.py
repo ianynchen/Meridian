@@ -33,7 +33,13 @@ from meridian.application.decisions.links import DecisionLinks
 from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.apptests import AppTests
 from meridian.application.development.basecheck import RedBase, base_check
-from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
+from meridian.application.development.brief import (
+    brief_parts,
+    built_sections,
+    plan_checks,
+    record,
+    render_brief,
+)
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import (
@@ -68,14 +74,9 @@ from meridian.application.development.workspace import (
     Workspaces,
     hide_of,
 )
-from meridian.application.docmodel.integration import any_work_order_section
+from meridian.application.docmodel.integration import any_work_order_section, system_scenarios_id
 from meridian.application.docmodel.queue import TIERS, Tier
-from meridian.application.docmodel.work_orders import (
-    refs,
-    usable_checks,
-    with_ids,
-    work_order_section,
-)
+from meridian.application.docmodel.work_orders import refs, with_ids
 from meridian.application.ports import RepoRow
 from meridian.domain.authoring import StoredContent
 from meridian.domain.docmodel import Declaration
@@ -510,10 +511,12 @@ class CodingRun:
         can write), with the work order, its proof part and the plan's checks. `decisions`
         False leaves the part "Decisions in force" out: only the coder reads it, a review
         prompt that holds the brief text does not. The decision check judges the change against
-        the decisions, so a review must not raise the same difference again (MERIDIAN-223)."""
+        the decisions, so a review must not raise the same difference again (MERIDIAN-223). The
+        brief for a review of an integration run has the questions for the reviewer."""
         run, repo = self._run, self._repo
         plan = await self._documents.stored_revision(run.plan_revision_id)
-        section = work_order_section(self._declaration.document_type(plan.document_type))
+        plan_type = self._declaration.document_type(plan.document_type)
+        section = any_work_order_section(plan_type)
         assert section is not None  # a queued plan has work orders
         order = with_ids(plan.structured.get(section.id, ())).get(run.work_order)
         if order is None:
@@ -525,6 +528,14 @@ class CodingRun:
             assert doc.parent_id is not None
             doc = await self._documents.document(doc.parent_id)
             titles[doc_type] = doc.title
+        scenarios = system_scenarios_id(plan_type)
+        if scenarios is not None:
+            held = with_ids(plan.structured.get(scenarios, ()))
+            components = {
+                c for s in refs(order, "proof") for c in refs(held.get(s, {}), "components")
+            }
+            for name, title, low in await self._low_level(components):
+                ancestors[name], titles[name] = low, title
         in_force = await self._in_force() if decisions else None
         with session_prompts() as files:
             parts = brief_parts(
@@ -534,13 +545,26 @@ class CodingRun:
                 base_check=self.base_check
                 or _checked_before(await self._store.dev_events(run.id)),
                 decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
+                review=not decisions,
             )  # fmt: skip
-        checks = [c for i in plan.structured.get("plan-summary", ()) for c in usable_checks(i)]
+        proof = parts["Proof" if scenarios is None else "Scenarios"]
         return Brief(
-            order, render_brief(order, parts), "\n\n".join(parts["Proof"]), checks,
+            order, render_brief(order, parts), "\n\n".join(proof), plan_checks(plan),
             record(self._declaration, titles, ancestors),
             built_sections(self._declaration, order, ancestors), files,
         )  # fmt: skip
+
+    async def _low_level(self, components: set[str]) -> list[tuple[str, str, StoredContent]]:
+        """The name in the record, the title and the latest ratified content of the low-level TDD of
+        each of `components`."""
+        found = []
+        for doc in await self._documents.children_of(self._run.tdd_id):
+            if doc.doc_type != "low-level-tdd" or doc.component not in components:
+                continue
+            if (ratified := await self._documents.latest_ratification(doc.id)) is not None:
+                content = await self._documents.stored_revision(ratified.revision_id)
+                found.append((f"{doc.doc_type}-{doc.component}", doc.title, content))
+        return found
 
     async def _in_force(self) -> tuple[list[str], list[str]] | None:
         """The lines of the decisions in force for this work order, and those of their open

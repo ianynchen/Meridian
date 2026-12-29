@@ -29,7 +29,7 @@ from test_integration_plan_checks import (  # noqa: F401
     design,
     reviewed_all,
 )
-from test_low_level_state import C1, service  # noqa: F401
+from test_low_level_state import C1, C2, service  # noqa: F401
 from test_tdd_ratify import add, ratify
 from test_ticket_service import Hub, drop, hub, press, queued, shop, systems, tickets  # noqa: F401
 from test_work_queue_service import W1, W2, W3
@@ -1485,7 +1485,7 @@ async def one_repo(store: MeridianStore) -> RepoRow:
 async def test_the_integration_order_of_a_system_with_one_repo_runs_as_the_others(
     make: Make, queued: Integration, tickets: TicketService, hub: Hub,  # noqa: F811
     systems: SystemsService, remotes: Path, meridian_store: MeridianStore,  # noqa: F811
-    service: AuthoringService,  # noqa: F811
+    service: AuthoringService, tmp_path: Path,  # noqa: F811
 ) -> None:  # fmt: skip
     api = await one_repo(meridian_store)
     await press(tickets, queued.tdd)
@@ -1500,6 +1500,22 @@ async def test_the_integration_order_of_a_system_with_one_repo_runs_as_the_other
     assert (run.component, run.repo_id, run.branch) == (
         "integration", api.id, f"meridian/{IWO.lower()}",
     )  # fmt: skip
+    root = folder_of(tmp_path, run)
+    brief = (root / "brief.md").read_text()
+    assert "## Scenarios" in brief and "Store asks Api for the orders." in brief
+    assert "- `make e2e`" in brief
+    assert "Not found" not in brief and "Questions for the review" not in brief
+    assert {f.name for f in (root / "record").iterdir()} == {
+        "tdd.md", "frd.md", "prd.md", f"low-level-tdd-{C1}.md", f"low-level-tdd-{C2}.md",
+    }  # fmt: skip
+    low = (root / "record" / f"low-level-tdd-{C2}.md").read_text()
+    header = (await latest(meridian_store, queued.low[C2])).document_header
+    assert header in low
+    assert dev._job is not None
+    coder = CodingRun(meridian_store, service, load_declaration(), run, api, dev._job)
+    made = await coder.read_brief(decisions=False)
+    assert "Questions for the review" in made.text and made.checks == ["make e2e"]
+    assert SYS in made.proof
 
     await dev.poll_once()
     assert (await run_of(meridian_store, queued.tdd, IWO)).stop_reason != LEFT
