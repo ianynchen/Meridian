@@ -247,7 +247,8 @@ only when no run works. Only on macOS."
   Docker does not answer, the line says to start Docker. The status is for each coding run, not only for an integration run.
 - **Clean-up.** Each run has its own Compose project name (`COMPOSE_PROJECT_NAME`), so two runs do not share containers. When a run stops
   to work, for each reason, and at the start of Meridian for runs that were cut, Meridian removes the containers, networks and volumes of
-  that project. Testcontainers removes its own. Images stay, because the next run uses them.
+  that project, and the images that Compose built for it: else the old code can run in the image of the new code. Testcontainers removes
+  its own. Pulled images stay, because the next run uses them.
 
 Tradewind needs one new option for this: `BuiltinTools.allow_unix_sockets`, a list of socket paths that a sandboxed command can use. It
 knows nothing about Docker. This is a separate, small pull request, and then a new Tradewind version.

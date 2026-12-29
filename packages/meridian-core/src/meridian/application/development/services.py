@@ -29,6 +29,8 @@ _KEEP = 30.0
 _CLEAN = 60.0
 _CONFIG = ("cache", "docker")
 _PLUGINS = "cli-plugins"
+#: buildx: else Compose uses the old builder, whose images do not have the name of the project.
+_LINKED = ("compose", "buildx")
 
 
 def project_name(run_id: UUID) -> str:
@@ -63,7 +65,7 @@ class DockerFailed(Exception):
 @dataclass(frozen=True)
 class _Docker:
     socket: Path
-    compose: Path | None
+    plugins: Mapping[str, Path]  # those of `_LINKED` that the owner has
 
 
 def _until(seconds: float) -> float:
@@ -105,15 +107,15 @@ async def _look() -> _Docker | None:
         if errors := info.get("ServerErrors"):  # an older program ends with 0
             raise DockerFailed(str(errors[0]))
         plugins = info["ClientInfo"].get("Plugins") or []
-        compose = next((Path(p["Path"]) for p in plugins if p["Name"] == "compose"), None)
         # a sandbox compares the real path, and `~/.docker` is closed to it
-        return _Docker(Path(path).resolve(), compose.resolve() if compose else None)
+        linked = {p["Name"]: Path(p["Path"]).resolve() for p in plugins if p["Name"] in _LINKED}
+        return _Docker(Path(path).resolve(), linked)
     except (DockerFailed, OSError, ValueError, KeyError) as error:
         logger.info("The runs get no Docker: %s", error)
         return None
 
 
-def _write_config(root: Path, compose: Path | None) -> None:
+def _write_config(root: Path, plugins: Mapping[str, Path]) -> None:
     """The Docker configuration of a run, without the owner's sign-in data. An OSError when the
     agent put a link in its place: no write follows one."""
     parts = (*_CONFIG, _PLUGINS)
@@ -124,12 +126,11 @@ def _write_config(root: Path, compose: Path | None) -> None:
         file = os.open("config.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
         with open(file, "w") as config:
             config.write("{}")
-    if compose is None:
-        return
     with folder_below(root, parts) as folder:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink("docker-compose", dir_fd=folder)
-        os.symlink(compose, "docker-compose", dir_fd=folder)
+        for name, program in plugins.items():
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(f"docker-{name}", dir_fd=folder)
+            os.symlink(program, f"docker-{name}", dir_fd=folder)
 
 
 class LocalServices:
@@ -158,7 +159,7 @@ class LocalServices:
             self._given.add((run_id, docker.socket))
             root = self._workspaces.folder(run_id).root
             try:
-                _write_config(root, docker.compose)
+                _write_config(root, docker.plugins)
             except OSError as error:
                 logger.warning("The run %s has no Docker configuration: %s", run_id, error)
         env = {
@@ -176,9 +177,9 @@ class LocalServices:
         return self._found[1]
 
     async def clean(self, run_id: UUID) -> None:
-        """Remove the containers, networks and volumes of the run's Compose project, also with the
-        switch off; no image. Nothing to do for a run that never got Docker. Never raises: after
-        a failure the next call, or `clean_left`, tries again."""
+        """Remove the containers, networks, volumes and built images of the run's Compose project,
+        also with the switch off; a pulled image stays. Nothing to do for a run that never got
+        Docker. Never raises: after a failure the next call, or `clean_left`, tries again."""
         for given in [x for x in self._given if x[0] == run_id]:
             if await self._down(*given):
                 self._given.discard(given)
@@ -205,7 +206,7 @@ class LocalServices:
         name = project_name(run_id)
         try:
             await _docker(
-                "compose", "-p", name, "down", "--volumes", "--remove-orphans",
+                "compose", "-p", name, "down", "--volumes", "--remove-orphans", "--rmi", "local",
                 deadline=_until(_CLEAN), socket=socket,
             )  # fmt: skip
         except Exception:

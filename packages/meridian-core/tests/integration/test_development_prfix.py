@@ -383,8 +383,9 @@ async def test_round_3_uses_a_fresh_session_one_tier_above_the_pr_tier(
     [f] = await world.findings("ci")
     folder = world.job.workspaces.folder(run.id)
     assert world.engine.sessions[n].prompts[0] == code_fresh_prompt(
-        3, 3, 5, str(folder.brief), str(folder.report), run.base_sha or "", findings_text([f]), ""
-    )
+        3, 3, 5, str(folder.brief), str(folder.report), run.base_sha or "", findings_text([f]), "",
+        "Docker: no. Local services: no.",
+    )  # fmt: skip
     [re_review] = [a for a in world.engine.asks if a.kind == "re_review"]
     assert re_review.profile == "opus"  # the reviewer: one tier above the coder, Opus stays
 
@@ -719,6 +720,27 @@ async def test_the_gate_of_a_round_has_docker_and_starts_with_nothing_of_the_ses
     assert commands and all(
         network.get("allowUnixSockets") == [str(docker.socket)] for network, _ in commands
     )
+
+
+@pytest.mark.parametrize("rounds", [0, 2])  # the round resumes the session, or it is a fresh one
+async def test_a_round_of_an_old_pr_reads_if_it_has_docker_now(
+    world: World,
+    docker: LocalDocker,  # noqa: F811
+    rounds: int,
+) -> None:
+    line = "Docker: no. Local services: no."
+    brief = world.clone.parent / "brief.md"
+    old = brief.read_text()
+    assert line in old
+    brief.write_text(old.replace(line, ""))  # an earlier release wrote no line
+    local = LocalServices(world.job.workspaces)
+    local.on = True
+    world.job = replace(world.job, services=local)
+    n = len(world.engine.sessions)
+    after = await world.drive(await world.due(RED, rounds_post=rounds))
+    assert after.state == "pr_open"
+    prompt = " ".join(world.engine.sessions[n].prompts[0].split())
+    assert "Docker: yes. Local services: yes. This replaces the line in the brief" in prompt
 
 
 @pytest.mark.parametrize("ends", ["rejected", "failed"])

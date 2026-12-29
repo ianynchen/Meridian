@@ -27,8 +27,11 @@ class Docker:
         self.compose.touch()
         plugin = folder / "docker-compose"
         plugin.symlink_to(self.compose)
+        self.buildx = folder / "Buildx program"
+        self.buildx.touch()
         self.host(f"unix://{self.link}")
-        self.info({"ClientInfo": {"Plugins": [{"Name": "compose", "Path": str(plugin)}]}})
+        plugins = [("scan", folder), ("compose", plugin), ("buildx", self.buildx)]
+        self.info({"ClientInfo": {"Plugins": [{"Name": n, "Path": str(p)} for n, p in plugins]}})
         self.set("projects", "[]")
         path = folder / "docker"
         path.write_text(
@@ -113,7 +116,10 @@ async def test_a_run_gets_the_ports_the_real_socket_and_a_docker_configuration_o
         "COMPOSE_PROJECT_NAME": f"meridian-run-{run_id}",
     }
     assert json.loads((config / "config.json").read_text()) == {}  # no sign-in data of the owner
-    assert (config / "cli-plugins" / "docker-compose").readlink() == docker.compose
+    # without buildx, Compose builds an image with no project name in it, and nobody removes it
+    assert {p.name: p.readlink() for p in (config / "cli-plugins").iterdir()} == {
+        "docker-compose": docker.compose, "docker-buildx": docker.buildx,
+    }  # fmt: skip
 
 
 async def test_the_next_look_at_docker_comes_after_30_seconds(
@@ -166,8 +172,8 @@ async def test_without_a_docker_that_answers_on_a_socket_a_run_gets_only_the_por
     assert list(root.iterdir()) == []
 
 
-@pytest.mark.parametrize("plugins", [None, [], [{"Name": "buildx", "Path": "/x"}]])
-async def test_docker_without_compose_gives_no_link(
+@pytest.mark.parametrize("plugins", [None, [], [{"Name": "scan", "Path": "/x"}]])
+async def test_docker_without_its_plugins_gives_no_link(
     local: LocalServices, ws: Workspaces, docker: Docker, plugins: object
 ) -> None:
     docker.info({"ClientInfo": {"Plugins": plugins}})
@@ -214,7 +220,7 @@ async def test_a_run_that_goes_gets_nothing_after_the_switch_goes_off_and_is_cle
     local.on = False
     assert await local.access(run_id) == Access()
     await local.clean(run_id)
-    down = f"compose -p {project_name(run_id)} down --volumes --remove-orphans"
+    down = f"compose -p {project_name(run_id)} down --volumes --remove-orphans --rmi local"
     assert docker.downs == [down]
     env = (docker.folder / "env").read_text()
     # the agent can write its folder; the owner's variable would name another Compose file
@@ -275,7 +281,9 @@ async def test_the_start_cleans_only_the_projects_of_its_own_runs_that_do_not_wo
     names = [project_name(left), project_name(unknown), project_name(works), "shop"]
     docker.set("projects", json.dumps([{"Name": n, "Status": "running(1)"} for n in names]))
     await local.clean_left([left, gone, works])
-    assert docker.downs == [f"compose -p {project_name(left)} down --volumes --remove-orphans"]
+    assert docker.downs == [
+        f"compose -p {project_name(left)} down --volumes --remove-orphans --rmi local"
+    ]
     assert "compose ls -a --format json" in docker.calls
 
 

@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the pr-review verb, shared by all lenses and their dispute answers. It gives the instruction hierarchy, the tools, the scope, the severities, the proof rules, what not to flag, and the finding fields.
-version: 5
+version: 6
 updated: 2026-12-29
-hash: 800ecd1eee3d
+hash: 360dcd784a4c
 ---
 ## Your role
 
@@ -58,11 +58,11 @@ Commands run in a sandbox. Give `swift build`, `swift test` and `swift run` the 
 or Microsoft.Testing.Platform with `dotnet run --project <test project>`, not `dotnet test`: the
 sandbox refuses its socket.
 
-The part "Checks" of the brief says if the run has Docker and local services. When it has them:
+Never use a database or a service that already runs on this machine: it can hold the data of the
+owner. The part "Checks" of the brief says if the run has Docker and local services. When it has Docker:
 
-- Never use a database or a service that already runs on this machine: it can hold the data of the
-  owner. Start your own with Compose or Testcontainers, on a free port that Docker chooses. Do not
-  use plain `docker run`.
+- Start a service with Compose or Testcontainers, on a free port that Docker chooses. Do not use
+  plain `docker run`.
 - Mount only folders of the clone into a container. Example: `./db:/seed`, not `~/data:/seed`.
 - Use no `-p` and no `--project-name`: Meridian finds the containers of the run by the project name.
 - Stop what you start, in the same command. Example: `docker compose down --volumes`.

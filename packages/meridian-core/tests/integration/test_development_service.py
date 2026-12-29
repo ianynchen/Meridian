@@ -1875,7 +1875,7 @@ async def test_fix_round_3_bumps_from_the_base_tier(
     assert bumps == [{"from": "small", "to": "complex", "round": 3}]
     assert engine.sessions[n].prompts[0] == code_fresh_prompt(
         3, 3, 5, str(coding._folder.brief), str(coding._folder.report), run.head_sha,
-        findings_text([f]), "",
+        findings_text([f]), "", "Docker: no. Local services: no.",
     )  # fmt: skip
 
 
@@ -1927,7 +1927,7 @@ async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
     assert "Fix round 2" in s1.prompts[0] and "Fix round 2" not in s2.prompts[0]
     assert s2.prompts[0] == code_fresh_prompt(
         2, 2, 5, str(coding._folder.brief), str(coding._folder.report), run.base_sha or "",
-        findings_text([f]), "",
+        findings_text([f]), "", "Docker: no. Local services: no.",
     )  # fmt: skip
     assert s2.prompts[1].startswith("Meridian checked your answer")  # the repair turn
 
@@ -3481,7 +3481,7 @@ class LocalDocker:
 
     def downs(self, run_id: UUID) -> int:
         return self.calls.count(
-            f"compose -p {project_name(run_id)} down --volumes --remove-orphans"
+            f"compose -p {project_name(run_id)} down --volumes --remove-orphans --rmi local"
         )
 
     def order(self, run_id: UUID) -> list[str]:
@@ -3590,6 +3590,22 @@ async def test_a_service_is_missing_with_docker_only_when_docker_stopped_in_the_
     expected = "Docker does not answer" if stops else "the run has Docker and local services"
     assert expected in run.error
     assert len(engine.of(W1)[0].prompts) == (1 if stops else LIMITS["code"].max_attempts)
+
+
+async def test_a_fix_round_reads_if_it_has_docker_now_and_not_the_old_brief(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker, tmp_path: Path,
+    meridian_store: MeridianStore, host: Host, systems: SystemsService,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await with_ci(systems)
+    dev.use_engine(engine, with_services(tmp_path, True), LIMITS, secret_files=())  # type: ignore[arg-type]
+    run = await red_round(dev, host, meridian_store, ready.tdd)
+    assert (run.state, run.rounds_post) == ("pr_open", 1)
+    assert "Docker: no. Local services: no." in brief_of(tmp_path, run)
+    [fix] = [s for s in engine.of(W1) if s.schema is FIX_SCHEMA]
+    assert fix.workspace.sockets == (docker.socket,)
+    prompt = " ".join(fix.prompts[0].split())
+    assert "Docker: yes. Local services: yes. This replaces the line in the brief" in prompt
 
 
 async def test_the_poll_of_a_pr_does_not_ask_docker(

@@ -287,7 +287,7 @@ def test_each_prompt_with_a_proven_finding_says_what_proven_by_is() -> None:
         verifier, coder, verify_prompt("s", "b", "i", "p", "[]"),
         re_review_prompt("s", "b", "i", "[]", "fp", "r"),
         dispute_answer_prompt("", "s", "i", "{}", "d"),
-        code_fix_prompt(1, 3, "[]", ""), code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", ""),
+        code_fix_prompt(1, 3, "[]", "", "Docker: no."), code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", "", "Docker: no."),
     ):  # fmt: skip
         assert "`proven_by`" in text
     assert "`wrong_expected`" in verifier and "`not_real_use`" in verifier
@@ -317,8 +317,8 @@ def test_findings_text_gives_the_decision_and_the_refused_exception() -> None:
 def test_both_fix_prompts_give_the_rule_of_a_decision_and_the_known_exceptions() -> None:
     def prompts(exceptions: str) -> list[str]:
         return [
-            code_fix_prompt(1, 3, "[]", exceptions),
-            code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", exceptions),
+            code_fix_prompt(1, 3, "[]", exceptions, "Docker: no."),
+            code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", exceptions, "Docker: no."),
         ]
 
     for text in prompts("- a.py:1, decision d1: no retry (reason: once)"):
@@ -354,8 +354,8 @@ def test_each_prompt_function_fills_every_name() -> None:
         dispute_red_proof_prompt("s", "b", "i", "p", "{}", "d"),
         dispute_planted_bug_prompt("s", "b", "i", "p", "{}", "d"),
         dispute_decision_prompt("s", "b", "i", "{}", "d"),
-        code_fix_prompt(1, 3, "[]", ""),
-        code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", ""),
+        code_fix_prompt(1, 3, "[]", "", "Docker: no."),
+        code_fresh_prompt(1, 1, 3, "b.md", "r.json", "main", "[]", "", "Docker: no."),
     ]
     assert all("$" not in t.replace("$HOME", "") for t in texts), [t for t in texts if "$" in t]
 

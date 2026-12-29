@@ -147,7 +147,7 @@ def test_a_missing_service_is_for_a_scenario_of_the_proof() -> None:
 
 def test_no_service_is_missing_when_the_run_has_docker_and_local_services() -> None:
     [problem] = problems(NEEDS, access=Access(True, Path("/run/docker.sock")))
-    assert "the run has Docker and local services" in problem
+    assert "the run has Docker and local services" in problem and "stand-in" in problem
 
 
 ROOT = "/work/runs/r1"

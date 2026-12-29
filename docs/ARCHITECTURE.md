@@ -784,7 +784,7 @@ The parts of a run. Each part has one input and one output:
    keys.
 3. **The brief and the record** (`brief.py`). `brief.md` holds the work order, its proof, the
    design that it names, the requirements that the proof cites, the rules of the run, the checks (with a
-   line that says if the run has Docker and local services)
+   line that says if the run has Docker and local services; each fix prompt gives this line again, as it is then)
    and the answers of closed design gaps. Each item is in a code block. The code block has a
    fence that is longer than any run of backticks in the item. So the text of an item cannot
    end the block. The folder `record/` has the full low-level TDD, TDD, FRD and PRD. The brief
@@ -876,14 +876,14 @@ The parts of a run. Each part has one input and one output:
    `app_tests_outside_sandbox` acts at once. A save can switch it on only when no run works (`DevelopmentService.refusal`),
    so an agent that reaches the settings API cannot open the way out of its own sandbox while its run works. At its start the service deletes the simulators that a crash left.
    **Docker and local services** (MERIDIAN-158, `services.py`). With the owner's switch `local_services` on, only on macOS, each
-   session and command of a run gets the local ports and the Unix socket of Docker. `LocalServices` finds the socket and the Compose
-   program outside the sandbox, and gives both with the variables `DOCKER_HOST`, `DOCKER_CONFIG` (a folder of the run, without the
+   session and command of a run gets the local ports and the Unix socket of Docker. `LocalServices` finds the socket, Compose
+   and buildx outside the sandbox, and gives them with the variables `DOCKER_HOST`, `DOCKER_CONFIG` (a folder of the run, without the
    owner's sign-in data) and `COMPOSE_PROJECT_NAME` as an `Access`; `Workspaces.permissions` adds it to the permissions of the repo.
    When Docker does not answer in 5 seconds, a run gets only the ports. Each command of the gate, of a reviewer and
    of the base check reads the switch when it starts, so off acts on the next one. A coding session reads it when it opens, and keeps its access until
    it ends. The switch goes on only when no run works (`DevelopmentService.refusal`). At the end of each pass of a run, also after a cancel, and at the start of
-   Meridian for the runs that a hard stop left, Meridian removes the containers, networks and volumes of the Compose project
-   `meridian-run-<run id>`, and nothing else. The next pass of a run waits for this. The gate does the same before its checks, and before each command of the red
+   Meridian for the runs that a hard stop left, Meridian removes the containers, networks, volumes and built images of the Compose project
+   `meridian-run-<run id>`, and nothing else: a pulled image stays. The next pass of a run waits for this. The gate does the same before its checks, and before each command of the red
    proof on the new and on the old code: a proof starts with nothing that an earlier command left. It gets this as one callable (`fresh`) and knows no Docker.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the

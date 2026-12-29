@@ -1,8 +1,8 @@
 ---
 description: The prompt of fix rounds 1 and 2 in the resumed coding session. It gives the open findings to fix or dispute.
-version: 4
-updated: 2026-12-23
-hash: a8e96e6c0d40
+version: 5
+updated: 2026-12-29
+hash: 0e7b24045925
 ---
 # Fix round $round of $cap
 
@@ -37,6 +37,11 @@ The places that the owner permits not to obey a decision. Leave this code as it 
 for that one place only.
 
 $exceptions
+
+# Docker and local services
+
+$services This replaces the line in the brief, which can be from an earlier session. The rules are in
+the part "Services" of the system prompt.
 
 # What to do
 

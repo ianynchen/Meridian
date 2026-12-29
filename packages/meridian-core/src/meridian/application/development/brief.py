@@ -35,7 +35,7 @@ _RULES = """\
 - Commit your work in the clone. Do not push, do not open a pull request, do not change the branch.
 - A gap inside the component (a private name, an internal data shape, a helper): decide, and write the call in `calls`.
 - A gap that touches another component, a contract or a failure path: do not guess. Commit the finished work, then stop with the status `design_gap`.
-- A `proof` scenario that has no real test without a service that the run does not have: commit the finished work, then stop with the status `needs_services`.
+- A `proof` scenario that has no real test without a service that Compose or Testcontainers can start here, and the run does not have it: first finish and commit all that does not need it, then stop with the status `needs_services`.
 - Add to the run report after each commit. End with your answer: `status`, `summary`, `calls`, `tests`, `gap` and `needs`.\
 """
 
@@ -216,7 +216,7 @@ def _checks(
     base_check: Literal["passed", "skipped"] | None,
     access: Access,
 ) -> list[str]:
-    lines = [f"The base branch: {_code(base_branch)}", _services(access)]
+    lines = [f"The base branch: {_code(base_branch)}", services_line(access)]
     if check_command and check_command.strip():
         lines.append(f"The check command of the repository: {_code(check_command)}")
         if base_check is not None:
@@ -232,7 +232,8 @@ def _checks(
     return ["\n".join(lines)]
 
 
-def _services(access: Access) -> str:
+def services_line(access: Access) -> str:
+    """If a session has Docker and the local ports now."""
     if access.docker:
         return "Docker: yes. Local services: yes."
     if access.local_ports:

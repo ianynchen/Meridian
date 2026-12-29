@@ -33,7 +33,13 @@ from meridian.application.decisions.links import DecisionLinks
 from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.apptests import AppTests
 from meridian.application.development.basecheck import RedBase, base_check
-from meridian.application.development.brief import brief_parts, built_sections, record, render_brief
+from meridian.application.development.brief import (
+    brief_parts,
+    built_sections,
+    record,
+    render_brief,
+    services_line,
+)
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import (
@@ -403,16 +409,18 @@ class CodingRun:
         async def fresh() -> FirstPrompt:
             """The first prompt of a session with no history: it tells the agent to read the brief."""
             in_brief = _brief_prompts(await self._store.dev_events(run.id))
+            services = services_line(await self._job.access(run.id))
             with session_prompts(in_brief) as files:
                 fresh_text = code_fresh_prompt(
                     round, round, cap, str(folder.brief), str(folder.report), first_base, text,
-                    exceptions,
+                    exceptions, services,
                 )  # fmt: skip
             return FirstPrompt(fresh_text, files)
 
         if round <= RESUMED:
+            services = services_line(await self._job.access(run.id))
             with session_prompts() as files:
-                prompt = FirstPrompt(code_fix_prompt(round, cap, text, exceptions), files)
+                prompt = FirstPrompt(code_fix_prompt(round, cap, text, exceptions, services), files)
         else:
             prompt = await fresh()
             sid = str(uuid4())  # written with the session's `started` event

@@ -2152,7 +2152,7 @@ and delete each file, also Meridian's keys. With local ports, it can reach each 
 forbid the use of a service that already runs on this machine and a folder outside the clone in a container. A prompt is a rule,
 not a barrier: the sandbox does not stop it. Turn the switch on only when you trust all repos that Meridian builds.
 
-**Set-up.** Install Docker with the Compose program, and start it. Meridian finds it with `docker context inspect`; only a Docker
+**Set-up.** Install Docker with its programs Compose and buildx, and start it. Meridian finds it with `docker context inspect`; only a Docker
 on a Unix socket works. A run does not get your Docker sign-in data, so it cannot pull a private image. `~/.docker` stays closed.
 When Docker is not there or does not answer in 5 seconds, a run gets only the local ports, and `meridian serve` logs "The runs get
 no Docker". Meridian keeps this answer for 30 seconds.
@@ -2162,12 +2162,17 @@ only when no run works. Pause development of each TDD, wait for the runs, then s
 next command of a check, a gate or a reviewer, and each next session, then runs without it. A coding session that is open keeps its
 access until it ends.
 
-**Containers of a run.** Each run has its own Compose project, `meridian-run-<run id>`. Meridian removes the containers, networks
-and volumes of that project before the checks of a gate, before each command of the red proof, before the planted bugs, when the run
-stops to work for any reason, and when `meridian serve` starts (for runs that a hard stop left). It removes no image and no other
-project. Testcontainers removes its own containers. A container that an agent starts with plain `docker run` can stay: look with
+**Containers of a run.** Each run has its own Compose project, `meridian-run-<run id>`. Meridian removes the containers, networks,
+volumes and built images of that project before the checks of a gate, before each command of the red proof, before the planted bugs, when the run
+stops to work for any reason, and when `meridian serve` starts (for runs that a hard stop left). It does not touch another
+project. An image that Compose built for the project (`build:` in the Compose file) goes too, so that old code never runs in
+the image of new code. A pulled image stays, because the next run uses it. The build cache of Docker also stays. To find
+the built images, Meridian needs the Docker program `buildx`, which Docker Desktop and OrbStack have: without it, one can stay
+(`docker images 'meridian-run-*'`). Testcontainers removes its own containers: its helper `testcontainers/ryuk` does it some
+seconds after the test ends, also after a crash. The image of the helper stays. When an agent stops
+its services without `--volumes`, a volume with no name can stay: `docker volume ls --filter dangling=true`. A container that an agent starts with plain `docker run` can stay: look with
 `docker ps -a`. When the log says "The containers of the project ... are not removed", start Docker and run
-`docker compose -p meridian-run-<run id> down --volumes --remove-orphans`.
+`docker compose -p meridian-run-<run id> down --volumes --remove-orphans --rmi local`.
 
 **When a run says that it needs a service.** A run that has no real test of a proof scenario without a service ends as failed:
 

@@ -1,8 +1,8 @@
 """A command of a run starts PostgreSQL with Compose and uses it through a local port, and nothing of
 it is left after the run (MERIDIAN-158). Real `srt`, Docker and Compose; no model.
 
-The containers, networks and volumes have the project name `meridian-run-<id>` of a new run id. The
-image stays. Opt-in with `MERIDIAN_RUN_SANDBOX_LIVE=1`; never in CI."""
+The containers, networks, volumes and the built image have the project name `meridian-run-<id>` of a
+new run id. The pulled image stays. Opt-in with `MERIDIAN_RUN_SANDBOX_LIVE=1`; never in CI."""
 
 import asyncio
 import os
@@ -51,17 +51,30 @@ with psycopg.connect(where) as db:
     db.execute("INSERT INTO seen VALUES (%s)", (name,))
     print("rows:", *(row[0] for row in db.execute("SELECT name FROM seen")))
 """
+_IMAGE = "pgvector/pgvector:pg18"
+_BUILDS = f"""\
+services:
+  app:
+    build: {{context: ., dockerfile: Dockerfile}}
+    command: ["sleep", "300"]
+    init: true
+  db: {{image: "{_IMAGE}", command: ["sleep", "300"], init: true}}
+"""
 _CONNECT = "import socket, sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 5)"
 
 
 def left(run: DevRunRow) -> list[str]:
-    """The containers, networks and volumes of the run's Compose project."""
+    """The containers, networks, volumes and built images of the run's Compose project."""
     mark = f"label=com.docker.compose.project={project_name(run.id)}"
     found: list[str] = []
-    for kind in (["ps", "-a"], ["network", "ls"], ["volume", "ls"]):
+    for kind in (["ps", "-a"], ["network", "ls"], ["volume", "ls"], ["image", "ls"]):
         out = subprocess.check_output(["docker", *kind, "-q", "--filter", mark], text=True)
         found += out.split()
     return found
+
+
+def has_image(name: str) -> bool:
+    return bool(subprocess.check_output(["docker", "image", "ls", "-q", name], text=True).strip())
 
 
 class Sandbox:
@@ -116,6 +129,27 @@ async def test_two_runs_use_their_own_postgresql_and_leave_nothing(sandbox: Sand
     sandbox.local.on = False
     await sandbox.local.clean(one.id)
     assert left(one) == [] and len(left(two)) == 3
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_the_image_that_a_run_built_is_gone_and_the_pulled_one_stays(
+    sandbox: Sandbox, stopped: bool
+) -> None:
+    run = sandbox.new_run()
+    repo = sandbox.ws.folder(run.id).repo
+    (repo / "compose.yaml").write_text(_BUILDS)
+    (repo / "Dockerfile").write_text(f"FROM {_IMAGE}\nRUN echo built > /built\n")
+    built = f"{project_name(run.id)}-app"
+    command = "docker compose up -d 2>&1 && docker compose exec -T app cat /built"
+    if stopped:  # the agent stopped its services: only the image is left
+        command += " && docker compose down --volumes 2>&1"
+    code, out = await sandbox.command(run, command)
+    assert code == 0 and "built" in out, out
+    assert has_image(built)
+    await sandbox.local.clean(run.id)
+    assert left(run) == []
+    assert not has_image(built)
+    assert has_image(_IMAGE)
 
 
 async def test_the_start_of_meridian_removes_what_a_hard_stop_left(sandbox: Sandbox) -> None:

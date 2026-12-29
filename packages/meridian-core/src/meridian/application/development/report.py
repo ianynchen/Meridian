@@ -197,7 +197,8 @@ def _needs_problems(
     if access.docker and access.local_ports:
         problems.append(
             "The status `needs_services` is not right: the run has Docker and local services."
-            " Start the service with Compose or Testcontainers."
+            " Start the service with Compose or Testcontainers. When you cannot get it, use a"
+            " stand-in, and say so in `summary`."
         )
     return problems
 
