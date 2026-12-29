@@ -1591,6 +1591,10 @@ class DevelopmentService:
                 detail |= {"base_check": "failed", "output": outcome.red_base.output}
             event = NewEvent("meridian", "failed", detail=detail)
             fields["error"] = outcome.reason
+        if outcome.integration is not None:
+            fields["integration"] = outcome.integration
+        if state != "coded" and run.integration is not None:
+            del fields["report"]  # the accepted one stays: "Start again" can go on with it
         await self._write(run, "coding", state, event, fields)
         return state
 

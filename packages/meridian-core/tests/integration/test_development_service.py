@@ -64,7 +64,7 @@ from meridian.application.development.ports import (
     PullText,
 )
 from meridian.application.development.readiness import NOT_SET_UP
-from meridian.application.development.report import FIX_SCHEMA, SCHEMA, FixOutcome
+from meridian.application.development.report import FIX_SCHEMA, SCHEMA, TESTER_SCHEMA, FixOutcome
 from meridian.application.development.review import (
     BRIEF_SCHEMA,
     LENS_SCHEMA,
@@ -220,6 +220,13 @@ async def good(t: Turn) -> EngineTurn:
     if t.session.schema is FIX_SCHEMA:
         return fix_answer(t)
     commit(t.cwd)
+    if t.session.schema is TESTER_SCHEMA:
+        tests = [e | {"services": "none"} for e in entries(t.proof)]
+        breaks = [
+            {"scenario": p, "path": "README.md", "old": "# ", "new": "", "why": "w"}
+            for p in t.proof
+        ]
+        return answer([], tests=tests, breaks=breaks)
     return answer(t.proof)
 
 

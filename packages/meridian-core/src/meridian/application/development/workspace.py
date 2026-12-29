@@ -613,11 +613,13 @@ class Workspaces:
     async def diff0(self, run: DevRunRow, since: str, head: str) -> str:
         return await self._diff(run, since, head, "-U0")
 
-    async def changed_files(self, run: DevRunRow, since: str, head: str) -> list[str]:
-        """The files added or changed (a rename counts as its new name); the deleted are left out."""
-        out = await self._diff(
-            run, since, head, "--name-only", "-z", "--no-renames", "--diff-filter=d"
-        )
+    async def changed_files(
+        self, run: DevRunRow, since: str, head: str, *, deleted: bool = False
+    ) -> list[str]:
+        """The files added or changed (a rename counts as its new name). With `deleted` also the
+        deleted ones, so a rename gives both names."""
+        only = () if deleted else ("--diff-filter=d",)
+        out = await self._diff(run, since, head, "--name-only", "-z", "--no-renames", *only)
         return [x for x in out.split("\0") if x]
 
     async def numstat(self, run: DevRunRow, since: str, head: str) -> dict[str, tuple[int, int]]:

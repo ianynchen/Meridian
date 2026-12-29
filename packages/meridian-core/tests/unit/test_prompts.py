@@ -884,6 +884,24 @@ def test_the_code_system_prompt_has_the_rules_for_services() -> None:
     assert "`needs_services`" in services
 
 
+def test_the_test_agent_has_the_same_rules_for_services_as_the_coder() -> None:
+    def rules(text: str) -> dict[str, str]:
+        part = text.split("## Services")[1].split("\n## ")[0]
+        return {" ".join(r.split()[:3]): " ".join(r.split()) for r in part.split("\n- ")[1:]}
+
+    coder, tester = rules(prompts.code_system()), rules(prompts.integration_test_system())
+    for start in (
+        "Use a free", "Never use a", "Mount only folders", "Do not change", "Stop what the",
+    ):  # fmt: skip
+        assert tester[start] == coder[start]
+    services = " ".join(tester.values())
+    assert "Keep the Compose file and its data in the test folder" in services
+    assert "that Compose or Testcontainers can start on this machine" in services
+    # the code refuses `needs_services` when the run has Docker
+    assert "a private image" in services and "say so in `summary`" in services
+    assert "Never use a stand-in for a component of the scenario" in services
+
+
 def test_the_compose_file_of_the_example_is_there_for_the_red_proof() -> None:
     from meridian.application.assistants.prompts import code_system
     from meridian.application.development.languages import is_test
@@ -909,8 +927,8 @@ def test_a_reviewer_never_uses_a_service_of_the_machine_also_without_docker(name
 
 @pytest.mark.parametrize(
     "name",
-    ["code-system.md", "code-review-system.md", "decision-check-system.md", "pr-review-system.md",
-     "verify-system.md"],
+    ["code-system.md", "integration-test-system.md", "code-review-system.md",
+     "decision-check-system.md", "pr-review-system.md", "verify-system.md"],
 )  # fmt: skip
 def test_a_session_with_docker_knows_what_it_must_not_touch(name: str) -> None:
     text = " ".join(prompts._text(name).split())

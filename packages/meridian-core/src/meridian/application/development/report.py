@@ -12,62 +12,86 @@ from meridian.application.development.workspace import Access, CloneState
 from meridian.application.systems.model import strip_userinfo
 
 _TEXT: dict[str, object] = {"type": "string"}
-_TEST: dict[str, object] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["scenario", "path", "name", "command"],
-    "properties": {
+
+
+def _object(fields: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": list(fields),
+        "properties": dict(fields),
+    }
+
+
+_TEST_FIELDS: dict[str, object] = {
+    "scenario": _TEXT,
+    "path": {
+        "type": "string",
+        "description": "The test file, relative to the root of the clone.",
+    },
+    "name": _TEXT,
+    "command": {
+        "type": "string",
+        "description": "The shell command that runs only this test, from the root of the clone.",
+    },
+}
+_TEST = _object(_TEST_FIELDS)
+_FIELDS: dict[str, object] = {
+    "status": {"enum": ["done", "design_gap", "needs_services"]},
+    "summary": _TEXT,
+    "calls": {"type": "array", "items": _TEXT},
+    "tests": {"type": "array", "items": _TEST},
+    "gap": {
+        "anyOf": [
+            _object({"missing": _TEXT, "touches": _TEXT, "question": _TEXT}),
+            {"type": "null"},
+        ]
+    },
+    "needs": {
+        "anyOf": [
+            _object(
+                {
+                    "scenario": _TEXT,
+                    "service": {
+                        "type": "string",
+                        "description": "Only the name of the service, such as PostgreSQL.",
+                    },
+                }
+            ),
+            {"type": "null"},
+        ]
+    },
+}
+SCHEMA = _object(_FIELDS)
+_SYSTEM_TEST = _object(
+    {
+        **_TEST_FIELDS,
+        "services": {
+            "enum": ["none", "local", "docker"],
+            "description": "What the test needs: `local` is a port of this machine.",
+        },
+    }
+)
+_BREAK = _object(
+    {
         "scenario": _TEXT,
         "path": {
             "type": "string",
-            "description": "The test file, relative to the root of the clone.",
+            "description": "A file of the product, relative to the root of the clone.",
         },
-        "name": _TEXT,
-        "command": {
-            "type": "string",
-            "description": "The shell command that runs only this test, from the root of the clone.",
-        },
-    },
-}
-SCHEMA: dict[str, object] = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["status", "summary", "calls", "tests", "gap", "needs"],
-    "properties": {
-        "status": {"enum": ["done", "design_gap", "needs_services"]},
-        "summary": _TEXT,
-        "calls": {"type": "array", "items": _TEXT},
-        "tests": {"type": "array", "items": _TEST},
-        "gap": {
-            "anyOf": [
-                {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": ["missing", "touches", "question"],
-                    "properties": {"missing": _TEXT, "touches": _TEXT, "question": _TEXT},
-                },
-                {"type": "null"},
-            ]
-        },
-        "needs": {
-            "anyOf": [
-                {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": ["scenario", "service"],
-                    "properties": {
-                        "scenario": _TEXT,
-                        "service": {
-                            "type": "string",
-                            "description": "Only the name of the service, such as PostgreSQL.",
-                        },
-                    },
-                },
-                {"type": "null"},
-            ]
-        },
-    },
-}
+        "old": {"type": "string", "description": "The text to change, one time in the file."},
+        "new": _TEXT,
+        "why": _TEXT,
+    }
+)
+#: The report of the test agent of an integration run.
+TESTER_SCHEMA = _object(
+    {
+        **_FIELDS,
+        "tests": {"type": "array", "items": _SYSTEM_TEST},
+        "breaks": {"type": "array", "items": _BREAK},
+    }
+)
 FIX_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
@@ -319,6 +343,10 @@ def in_clone(path: str, clone: Sequence[str]) -> str | None:
 
 def test_paths(report: Mapping[str, object]) -> set[str]:
     return {str(t.get("path", "")) for t in _list(report.get("tests")) if isinstance(t, Mapping)}
+
+
+def break_paths(report: Mapping[str, object]) -> set[str]:
+    return {str(b.get("path", "")) for b in _list(report.get("breaks")) if isinstance(b, Mapping)}
 
 
 def _list(value: object) -> list[object]:

@@ -23,6 +23,8 @@ from meridian.application.assistants.prompts import (
     code_fresh_prompt,
     code_prompt,
     code_system,
+    integration_test_prompt,
+    integration_test_system,
     session_prompts,
 )
 from meridian.application.assistants.run_scope import run_step
@@ -42,6 +44,13 @@ from meridian.application.development.brief import (
     review_questions,
     services_line,
 )
+from meridian.application.development.integration import (
+    is_integration,
+    next_taker,
+    product_changed,
+    protected_of,
+    tester_problems,
+)
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
 from meridian.application.development.ports import (
@@ -53,13 +62,16 @@ from meridian.application.development.ports import (
     DevEventRow,
     DevRunRow,
     FindingRow,
+    IntegrationRecord,
     NewEvent,
     RunState,
 )
 from meridian.application.development.report import (
     FIX_SCHEMA,
     SCHEMA,
+    TESTER_SCHEMA,
     FixOutcome,
+    break_paths,
     clean,
     fix_problems,
     gap_of,
@@ -132,13 +144,15 @@ class Job:
 class Outcome:
     """`coded`, `stopped` (a design gap: `gap` holds its three texts) or `failed` (`reason`,
     one clean line). `report` is the agent's last report. `red_base`: the check command failed on
-    the base commit, so no session opened."""
+    the base commit, so no session opened. `integration`: what an integration run keeps from now
+    on; None changes nothing."""
 
     state: Literal["coded", "stopped", "failed"]
     reason: str | None
     report: dict[str, object] | None
     gap: dict[str, str] | None = None
     red_base: RedBase | None = None
+    integration: IntegrationRecord | None = None
 
 
 @dataclass(frozen=True)
@@ -218,8 +232,20 @@ class CodingRun:
         base = await self._job.workspaces.prepare(self._run, self._repo)
         first_start = self._run.base_sha is None  # no session of the run opened yet
         self._run = replace(self._run, base_sha=base)
+        if await self._goes_on():
+            assert isinstance(self._run.report, Mapping)  # written with the record
+            return Outcome("coded", None, dict(self._run.report))
         async with self._app_tests():  # for the check on the base commit and the session
             return await self._code(first_start)
+
+    async def _goes_on(self) -> bool:
+        """If an integration run has its tests and the test agent has no work: no open finding of
+        its own, and no answer of the owner after its last accepted report."""
+        if self._run.integration is None or await self._left():
+            return False
+        events = await self._store.dev_events(self._run.id)
+        last = max((n for n, e in enumerate(events) if e.kind == "coded"), default=-1)
+        return not await self._answers(events[last + 1 :])
 
     def _app_tests(self) -> AbstractAsyncContextManager[None]:
         return app_tests_open(self._job.app_tests, self._job.workspaces, self._store, self._run)
@@ -242,23 +268,41 @@ class CodingRun:
                 return Outcome("failed", red.reason, None, red_base=red)
             self.base_check = "passed"
         proof, in_brief, first = await self._files()
+        ws, run = self._job.workspaces, self._run
+        # with no record each commit of the branch is of the test agent, also of a session that
+        # failed; later the correction agent has commits there too
+        since = run.base_sha if run.integration is None else await ws.head(run)
+        assert since is not None  # `drive` set it
 
         async def opening() -> None:  # the first prompt stands
             await self._open_code(first.files, in_brief)
 
         self._shas = {e.sha for e in events if e.kind == "commit" and e.sha}
         reason = await self._guarded(
-            first.text, opening, lambda r, st: self._problems(r, st, proof)
+            first.text, opening, lambda r, st: self._problems(r, st, proof, since)
         )
         if reason is not None:
             return self._failed(reason)
         assert self.report is not None
-        if self.report.get("status") == "needs_services":
+        status = self.report.get("status")
+        record = await self._protect(since, done=status == "done")
+        if status == "needs_services":
             needs = needs_of(self.report)
             assert needs is not None  # `_problems` accepted it
-            return self._failed(services_reason(needs, self._access))
-        gap = gap_of(self.report) if self.report.get("status") == "design_gap" else None
-        return Outcome("stopped" if gap else "coded", None, self.report, gap)
+            failed = self._failed(services_reason(needs, self._access))
+            return replace(failed, integration=record)
+        gap = gap_of(self.report) if status == "design_gap" else None
+        return Outcome("stopped" if gap else "coded", None, self.report, gap, integration=record)
+
+    async def _protect(self, since: str, *, done: bool) -> IntegrationRecord | None:
+        """The record of an integration run with the files that the test agent committed after
+        `since`. The first record comes with a `done` report."""
+        ws, run = self._job.workspaces, self._run
+        old = run.integration or (IntegrationRecord(()) if done and is_integration(run) else None)
+        if old is None:
+            return None
+        files = protected_of(await ws.changed_files(run, since, await ws.head(run)))
+        return replace(old, protected=tuple(dict.fromkeys((*old.protected, *files))))
 
     async def _guarded(self, first: str, opening: Opening, check: Check) -> str | None:
         """The turns of the session under the limits of the verb `code`: None when the agent
@@ -335,13 +379,16 @@ class CodingRun:
         if self.base_check is not None:
             detail["base_check"] = self.base_check
         started = NewEvent("meridian", "started", sha=run.base_sha, detail=detail)
+        tester = is_integration(run)
         await self._open(
-            session_id, SCHEMA, files, started, base_sha=run.base_sha, session_id=session_id
-        )
+            session_id, integration_test_system if tester else code_system,
+            TESTER_SCHEMA if tester else SCHEMA, files, started,
+            base_sha=run.base_sha, session_id=session_id,
+        )  # fmt: skip
 
     async def _open(
-        self, sid: str, schema: dict[str, object], files: Mapping[str, str], event: NewEvent,
-        **fields: object,
+        self, sid: str, system: Callable[[], str], schema: dict[str, object],
+        files: Mapping[str, str], event: NewEvent, **fields: object,
     ) -> None:  # fmt: skip
         """`files`: the prompt files of the session's first prompt."""
         run, folder, ws = self._run, self._folder, self._job.workspaces
@@ -367,7 +414,7 @@ class CodingRun:
         with session_prompts(files):  # `repair_prompt` is no file: nothing comes later
             self._session = await self._job.engine.open_session(
                 session_id=sid,
-                system_prompt=code_system(),
+                system_prompt=system(),
                 output_schema=schema,
                 verb=VERB,
                 workspace=workspace,
@@ -459,7 +506,7 @@ class CodingRun:
             }
             event = NewEvent("meridian", "started", detail=detail)
             await self._open(
-                current, FIX_SCHEMA, first.files, event,
+                current, code_system, FIX_SCHEMA, first.files, event,
                 **({"session_id": current} if new_sid else {}),
             )  # fmt: skip
             return first.text if again else None
@@ -488,15 +535,29 @@ class CodingRun:
         return FixOutcome(answers, None, tuple(self.report["proof"]))
 
     async def _problems(
-        self, report: Mapping[str, object], state: CloneState, proof: Sequence[str]
+        self, report: Mapping[str, object], state: CloneState, proof: Sequence[str], since: str
     ) -> list[str]:
+        """`since`: the head before the work that an integration run's test agent answers for."""
         found, clone = await self._found(report)
         if self._access.docker and report.get("status") == "needs_services":
             # Docker can stop, and the owner can switch it off, while the session works
             self._access = await self._job.access(self._run.id)
-        return report_problems(
+        problems = report_problems(
             report, state, self._run.branch, proof, found, clone, access=self._access
         )
+        if is_integration(self._run):
+            problems += await self._tester_problems(report, state.head, proof, since)
+        return problems
+
+    async def _tester_problems(
+        self, report: Mapping[str, object], head: str, proof: Sequence[str], since: str
+    ) -> list[str]:
+        ws, run = self._job.workspaces, self._run
+        changed = await ws.changed_files(run, since, head, deleted=True)
+        if report.get("status") != "done":  # a stop needs no break
+            return tester_problems({}, changed, {}, ())
+        text_of = {p: await ws.text_at(run, head, p) for p in break_paths(report)}
+        return tester_problems(report, changed, text_of, proof)
 
     async def _found(self, report: Mapping[str, object]) -> tuple[set[str], tuple[str, str]]:
         """The test paths of `report` that are files at the head, and the forms of the clone."""
@@ -576,7 +637,8 @@ class CodingRun:
             parts = brief_parts(
                 self._declaration, order, plan, ancestors,
                 base_branch=run.base_ref, check_command=repo.check_command,
-                answers=await self._answers(), open_findings=open_findings,
+                answers=await self._answers(await self._store.dev_events(run.id)),
+                open_findings=open_findings,
                 base_check=self.base_check
                 or _checked_before(await self._store.dev_events(run.id)),
                 decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
@@ -613,27 +675,38 @@ class CodingRun:
         open_ = await job.deferrals.of_repo(run.repo_id, {d.decision_id for d in found})
         return [decision_line(d) for d in found], [deferral_line(d) for d in open_]
 
+    async def _left(self) -> list[FindingRow]:
+        """The findings still open that the agent of this session takes."""
+        run, ws = self._run, self._job.workspaces
+        left = [
+            f for f in await self._store.findings(run.id) if f.state in ("open", "dispute_rejected")
+        ]
+        if not is_integration(run):
+            return left
+        assert run.base_sha is not None  # `drive` set it
+        changed = await ws.changed_files(run, run.base_sha, await ws.head(run), deleted=True)
+        protected = run.integration.protected if run.integration else ()
+        agent, own = next_taker(left, protected, product_changed(changed))
+        return own if agent == "tester" else []
+
     async def _files(self) -> tuple[list[str], dict[str, str], FirstPrompt]:
         """`brief.md` (with the findings still open, on Start again after a review) and
         `record/` (again at each start) and an empty `report.md` (only when there is none); the
         proof ids, the prompt files in `brief.md` and the first prompt."""
         run, repo, folder = self._run, self._repo, self._folder
-        left = [
-            f for f in await self._store.findings(run.id) if f.state in ("open", "dispute_rejected")
-        ]
-        made = await self.read_brief(left)
+        made = await self.read_brief(await self._left())
         await asyncio.to_thread(_write, folder, made.text, made.files)
         with session_prompts(made.prompts) as files:
-            prompt = code_prompt(
+            prompt = (integration_test_prompt if is_integration(run) else code_prompt)(
                 repo.name, run.branch, run.base_ref, str(folder.brief), str(folder.report)
             )
         return refs(made.order, "proof"), dict(made.prompts), FirstPrompt(prompt, files)
 
-    async def _answers(self) -> list[tuple[str, str]]:
-        """The question and the owner's answer of each design gap of the run whose item is
-        closed, from its `stopped` events."""
+    async def _answers(self, events: Sequence[DevEventRow]) -> list[tuple[str, str]]:
+        """The question and the owner's answer of each design gap whose item is closed, from the
+        `stopped` events of `events`."""
         found = []
-        for event in await self._store.dev_events(self._run.id):
+        for event in events:
             thread_id = event.detail.get("thread_id")
             if event.kind != "stopped" or not isinstance(thread_id, str):
                 continue

@@ -1,11 +1,13 @@
 """The check of a coding agent's report, and the cleaning of the texts that the page shows."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from meridian.application.development.report import (
     SCHEMA,
+    TESTER_SCHEMA,
     clean,
     fix_problems,
     in_clone,
@@ -56,6 +58,21 @@ def problems(
     access: Access = NO_ACCESS,
 ) -> list[str]:
     return report_problems(report, state, BRANCH, proof, found, CLONE, access=access)
+
+
+def test_the_test_agent_also_gives_the_services_and_the_breaks() -> None:
+    of_tester: Any = TESTER_SCHEMA
+    fields = dict(of_tester["properties"])
+    breaks, tests = fields.pop("breaks")["items"], fields.pop("tests")["items"]
+    of_coder = dict(SCHEMA["properties"])  # type: ignore[call-overload]
+    test = of_coder.pop("tests")["items"]
+    assert fields == of_coder
+    services = tests["properties"]["services"]
+    assert services["enum"] == ["none", "local", "docker"]
+    assert tests["properties"] == test["properties"] | {"services": services}
+    assert tests["required"] == [*test["required"], "services"]
+    assert breaks["required"] == ["scenario", "path", "old", "new", "why"]
+    assert of_tester["required"] == [*SCHEMA["required"], "breaks"]  # type: ignore[misc]
 
 
 def test_a_good_report_has_no_problem() -> None:
