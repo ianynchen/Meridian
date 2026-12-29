@@ -20,6 +20,7 @@ from meridian.adapters.api.schemas import (
     MergeIn,
     NoteIn,
     StartIn,
+    WarnedOut,
     WorkOrderOut,
 )
 from meridian.application.development.service import DevelopmentService
@@ -50,7 +51,8 @@ def development_router(
         out = DevelopmentOut.model_validate(found, from_attributes=True)
         if projects is not None and found.start.on:  # they are for the question of "Start wave"
             try:
-                out.needs = await projects.overview.warnings(document_id)
+                found_needs = await projects.overview.warnings(document_id)
+                out.needs = [WarnedOut.model_validate(n, from_attributes=True) for n in found_needs]
             except Exception:  # a press that worked must not answer with an error
                 logger.exception("the needs of %s were not read", document_id)
         return out

@@ -53,33 +53,42 @@ async function needBox(project: ProjectProgress): Promise<Found<Box>> {
   };
 }
 
-function SystemValue({
-  project: { system },
+/** The system of the project, and who gave it. */
+export function SystemValue({
+  system,
   tddId,
 }: {
-  project: ProjectProgress;
+  system: ProjectProgress["system"];
   tddId?: string;
 }) {
-  if (!system.id) return <span>Not known yet</span>;
+  const tdd = tddId ? (
+    <Link href={`/documents/${tddId}`}>the TDD</Link>
+  ) : (
+    "the TDD"
+  );
+  const missing = system.missing && (
+    <>
+      ; {tdd} names {system.missing}, which is not in Systems
+    </>
+  );
+  if (!system.id) return <p>Not known yet{missing}</p>;
   return (
     <p>
       <Link href={`/systems/${system.id}`}>{system.name}</Link>
-      {system.source === "chosen" ? (
-        " chosen by you; the TDD confirms it"
+      {system.source === "tdd" ? (
+        <>; {tdd} names this system</>
       ) : (
-        <>
-          {"; "}
-          {tddId ? (
-            <Link href={`/documents/${tddId}`}>the TDD</Link>
-          ) : (
-            "the TDD"
-          )}{" "}
-          names this system
-        </>
+        <> chosen by you{missing || "; the TDD confirms it"}</>
       )}
     </p>
   );
 }
+
+/** The note after "Open again". */
+export const reopened = (paused: boolean) =>
+  paused
+    ? "The project is open again. Its development stays paused until you press “Resume development” on the Plans page."
+    : "The project is open again.";
 
 /** What a person decides about a project: its state, its system and the projects it needs; and the
  * projects that need it. Each act has its button at the right; its box opens under the rows. */
@@ -122,19 +131,13 @@ export function ProjectFacts({
             open(button, async () => ({ box: { kind: "mark", mark } }))
           }
           onReopen={(button) =>
-            act(
-              () => reopenProject(id),
-              button,
-              project.orders > 0
-                ? "The project is open again. Its development stays paused until you press “Resume development” on the Plans page."
-                : "The project is open again.",
-            )
+            act(() => reopenProject(id), button, reopened(project.paused))
           }
         />
         <div>
           <dt>System</dt>
           <dd>
-            <SystemValue project={project} tddId={tddId} />
+            <SystemValue system={system} tddId={tddId} />
           </dd>
           <dd>
             {system.source !== "tdd" && (
@@ -208,11 +211,14 @@ export function ProjectFacts({
               label: "System",
               value: box.value,
               options: box.choices,
-              hint: "The TDD confirms the system later.",
+              hint: system.missing
+                ? `The TDD names ${system.missing}. When Systems has it, it counts.`
+                : "The TDD confirms the system later.",
             },
           ]}
           submit="Save"
           onSubmit={(v) => act(() => chooseSystem(id, v.system))}
+          cancelOff={busy}
           {...common}
         />
       )}
@@ -230,6 +236,7 @@ export function ProjectFacts({
           ]}
           submit="Add"
           onSubmit={(v) => act(() => addNeed(id, v.needs))}
+          cancelOff={busy}
           {...common}
         />
       )}

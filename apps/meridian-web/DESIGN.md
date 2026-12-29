@@ -303,11 +303,11 @@ All projects, in a group for each system (`.group`: the system's name as a subti
 
 The rows State, System, Depends on and Needed by of a project page (`dl.standing`; approved mock-up, owner, 2026-12-28): the name (600, 0.875rem, ink), the value (0.875rem; links, then muted text), and its default buttons at the right. A `line-strong` rule at the top, a `line` rule under each row.
 - **Box:** one at a time, under the rows: the question before "Mark as done" and "Stop the project", or a form with one select. While it is open, each button of the rows is off. Escape and Cancel close it, and the focus goes back to the button. A refusal shows in the box, and the box stays.
-- **Marked project:** only "Open again", with who marked it and when. Nothing on the page says that it waits on the owner.
+- **Marked project:** only "Open again", with who marked it and when. Nothing on the project page or the Plans page says that it waits on the owner.
 
 ### Warning line
 
-`.warnline`: amber text on the amber tint (600, 0.875rem, 6px corner), in the "Start wave" question above its buttons, one line for each needed project that is not complete. It stops nothing. The work of the other project is in work, so amber keeps its one meaning.
+`.warnline`: amber text on the amber tint (600, 0.875rem, 6px corner), in the "Start wave" question above its buttons, one line for each needed project that is not complete; the name of the project is a link in the same colour. It stops nothing. The work of the other project is in work, so amber keeps its one meaning.
 
 ### Tags
 

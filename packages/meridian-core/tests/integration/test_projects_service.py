@@ -90,10 +90,10 @@ async def test_the_ratified_tdd_wins_over_the_chosen_system(
 ) -> None:
     prd_id, tdd_id = await ratified_project(authoring, meridian_store, "Shop")
     chosen = await meridian_store.create_system("Orders", None)
-    assert await systems.of(prd_id) == ProjectSystem(None, None, "none")
+    assert await systems.of(prd_id) == ProjectSystem(None, None, "none", "Shop")
     # "Shop" is not in Systems yet: the chosen system counts
     await projects.choose_system(prd_id, chosen.id, ME)
-    assert await systems.of(prd_id) == ProjectSystem(chosen.id, "Orders", "chosen")
+    assert await systems.of(prd_id) == ProjectSystem(chosen.id, "Orders", "chosen", "Shop")
     shop = await meridian_store.create_system("Shop", None)
     assert await systems.of(prd_id) == ProjectSystem(shop.id, "Shop", "tdd")
     assert await systems.name_for_document(tdd_id) == "Shop"

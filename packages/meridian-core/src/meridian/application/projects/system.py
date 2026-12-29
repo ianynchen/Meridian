@@ -20,9 +20,12 @@ class SystemNames(Protocol):
 
 @dataclass(frozen=True)
 class ProjectSystem:
+    """`missing`: the system that the ratified TDD names, when Systems does not have it."""
+
     id: UUID | None
     name: str | None
     source: Literal["tdd", "chosen", "none"]
+    missing: str | None = None
 
 
 async def project_documents(reads: DocumentReads, project_id: UUID) -> list[DocumentRow]:
@@ -45,12 +48,14 @@ def system_of(
     named: Iterable[str | None], chosen: UUID | None, systems: Sequence[SystemRow]
 ) -> ProjectSystem:
     """`named`: the system name of each ratified TDD of the project."""
+    missing = None
     for name in named:
         if found := next((s for s in systems if s.name == name), None):
             return ProjectSystem(found.id, found.name, "tdd")
+        missing = missing or name
     if found := next((s for s in systems if s.id == chosen), None):
-        return ProjectSystem(found.id, found.name, "chosen")
-    return ProjectSystem(None, None, "none")
+        return ProjectSystem(found.id, found.name, "chosen", missing)
+    return ProjectSystem(None, None, "none", missing)
 
 
 class ProjectSystems:

@@ -2,74 +2,21 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type ReactNode, useCallback } from "react";
+import type { ReactNode } from "react";
 import {
-  hrefOf,
-  nextStep,
   ordersOf,
   type ProjectProgress,
   plansHref,
-  waitsOnDocument,
   waitsText,
 } from "@/lib/progress";
-import {
-  componentsOf,
-  type Project,
-  planOf,
-  projectOf,
-  type Summary,
-} from "@/lib/projects";
-import { readDocuments, readProject } from "@/lib/projectsApi";
-import type { Read } from "@/lib/promptsApi";
+import { componentsOf, planOf, type Summary } from "@/lib/projects";
 import { typeName } from "@/lib/readable";
-import { useWatched } from "../../useWatched";
-import { To } from "../ProjectRow";
-import { StateTag, Tag, useDetails, waitingIn } from "../parts";
+import { StateTag, Tag, useDetails } from "../parts";
 import { ProjectFacts } from "./ProjectFacts";
+import { ProjectHead } from "./ProjectHead";
+import { useProjectRead } from "./useProjectRead";
 
 type Stage = ProjectProgress["stages"][number];
-type Found = { progress: ProjectProgress; project: Project };
-
-/** The progress and the documents of one project, read together so that they agree. */
-async function readBoth(id: string): Promise<Read<Found>> {
-  const [progress, documents] = await Promise.all([
-    readProject(id),
-    readDocuments(),
-  ]);
-  const project = documents.data && projectOf(documents.data, id);
-  if (progress.data && project)
-    return { data: { progress: progress.data, project }, error: "" };
-  return {
-    error: progress.error || documents.error || "No project has this id.",
-  };
-}
-
-const always = () => true;
-
-/** What waits on the owner, or the next step, at the right of the title. */
-function Next({ project }: { project: ProjectProgress }) {
-  if (project.error) return <span>Progress not read</span>;
-  const [first] = project.waits;
-  const text = waitsText(project);
-  if (first)
-    return (
-      <Link href={hrefOf(project.id, first) ?? "#components"} className="you">
-        {text}. Open the first: {first.text}
-      </Link>
-    );
-  const step = nextStep(project);
-  return (
-    <span>
-      Nothing waits on you
-      {step && (
-        <>
-          . <To href={step.href}>{step.text}</To>
-        </>
-      )}
-    </span>
-  );
-}
-
 /** One stage of the chain that has its own documents: each with its state, or where it starts. */
 function Node({
   stage,
@@ -173,9 +120,13 @@ function PlanCell({
  */
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
-  const read = useCallback(() => readBoth(id), [id]);
-  const { data, error, refresh } = useWatched(read, always);
-  const { details, failed } = useDetails(data?.project.documents ?? []);
+  const { data, error, refresh } = useProjectRead(id);
+  const documents = data?.project.documents ?? [];
+  // the TDD gives each component its low-level TDD: a new document reads it again
+  const { details, failed } = useDetails(
+    documents.filter((d) => d.doc_type === "prd" || d.doc_type === "tdd"),
+    documents.map((d) => d.id).join(" "),
+  );
 
   if (!data)
     return <main>{error ? <p role="alert">{error}</p> : <p>Loading…</p>}</main>;
@@ -184,7 +135,7 @@ export default function ProjectPage() {
   const of = (type: string) =>
     project.documents.filter((d) => d.doc_type === type);
   const waits = (doc: string) => {
-    const text = waitsOnDocument(progress, doc, waitingIn(details, doc));
+    const text = waitsText(progress.waits.filter((w) => w.document_id === doc));
     return text && <Tag kind="you">{text}</Tag>;
   };
   const stage = (label: string) =>
@@ -205,7 +156,6 @@ export default function ProjectPage() {
       : [],
   );
   const lowLevel = of("low-level-tdd");
-  const ratified = lowLevel.filter((d) => d.state === "ratified").length;
   const integration = progress.by_component.some((c) => c.id === "integration");
 
   return (
@@ -213,14 +163,7 @@ export default function ProjectPage() {
       <p className="crumb">
         <Link href="/projects">Projects</Link>
       </p>
-      <div className="head">
-        <h1>{project.title}</h1>
-        <Next project={progress} />
-      </div>
-      <p role="status" className="sys-meta stale">
-        {error &&
-          "The last read failed, so this page can be old. Meridian tries again every 10 seconds."}
-      </p>
+      <ProjectHead title={project.title} project={progress} error={error} />
 
       {progress.error ? (
         <>
@@ -309,17 +252,13 @@ export default function ProjectPage() {
           <p>The components come from the TDD. This project has no TDD yet.</p>
         ) : tdds.some((t) => !details[t.id] && !failed.has(t.id)) ? (
           <p>Reading the components…</p>
-        ) : tdds.some((t) => failed.has(t.id)) ? (
+        ) : tdds.some((t) => !details[t.id]) ? (
           <p role="alert">The TDD could not be read. Open its page.</p>
         ) : components.length === 0 ? (
           <p>The TDD has no components yet.</p>
         ) : (
           <>
-            <p>
-              {lowLevel.length} of {components.length} components have a
-              low-level TDD. {ratified} {ratified === 1 ? "is" : "are"}{" "}
-              ratified.
-            </p>
+            {low && <p>Low-level TDDs: {low.text}.</p>}
             <table>
               <thead>
                 <tr>

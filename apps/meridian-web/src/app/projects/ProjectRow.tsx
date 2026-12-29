@@ -107,7 +107,9 @@ export function ProjectRow({ project }: { project: ProjectProgress }) {
         <Link href={`/projects/${project.id}`}>{project.title}</Link>
         <Tag kind={state.kind}>{state.text}</Tag>
         <span className="acts">
-          {project.waiting > 0 && <Tag kind="you">{waitsText(project)}</Tag>}
+          {project.waiting > 0 && (
+            <Tag kind="you">{waitsText(project.waits)}</Tag>
+          )}
           {project.agent_working && <Tag kind="work">agent working</Tag>}
           {next && <To href={next.href}>{next.text}</To>}
         </span>

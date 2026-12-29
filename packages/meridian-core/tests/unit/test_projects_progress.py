@@ -101,8 +101,8 @@ DRAFT = {"state": "draft"}
 ALL = documents()
 
 
-def place(text, key=None, tdd=True, wo=None):
-    return Place(text, uid(key) if key else None, uid("tdd") if tdd else None, wo)
+def place(text, key=None, tdd=True, wo=None, count=0):
+    return Place(text, uid(key) if key else None, uid("tdd") if tdd else None, wo, count)
 
 
 # id: (facts, expected fields of the progress)
@@ -184,11 +184,12 @@ CASES = {
             place("WO-2 passes", wo="WO-2"),
             place("WO-3 coding, repo api", wo="WO-3"),
         ), "more": 2, "waiting": 2, "agent_working": True, "ready": None,
-         "waits": (place("WO-2 passes", wo="WO-2"), place("WO-4 failed, repo api", wo="WO-4"))},
+         "waits": (place("WO-2 passes", wo="WO-2", count=1),
+                   place("WO-4 failed, repo api", wo="WO-4", count=1))},
     ),
     "open-items-wait": (
         facts(documents(tdd={"state": "draft", "waiting": 2, "title": "Refunds"}), None),
-        {"waiting": 2, "waits": (place("Refunds (TDD)", "tdd", tdd=False),), "ready": None},
+        {"waiting": 2, "waits": (place("Refunds (TDD)", "tdd", tdd=False, count=2),), "ready": None},
     ),
     # ready
     "ratify-first-draft-before-missing": (
@@ -373,6 +374,22 @@ def test_stages(given, expected):
         "Brief", "PRD", "FRD", "TDD", "Low-level TDDs", "Plans", "Work orders"
     ]  # fmt: skip
     assert stage_texts(given) == expected
+
+
+def test_each_place_that_waits_has_its_count():
+    you = Tag("you", "passes")
+    got = progress(facts(documents(tdd={"waiting": 2}), standing(1, order(2, tag=you))))
+    assert [(p.document_id, p.work_order, p.count) for p in got.waits] == [
+        (uid("tdd"), None, 2), (None, "WO-2", 1),
+    ]  # fmt: skip
+    assert got.waiting == 3
+    assert {p.count for p in got.where} == {0}
+
+
+def test_paused_is_that_of_the_queue():
+    assert progress(facts(queue=standing(1, order(2), paused=True), mark="stopped")).paused
+    assert not progress(facts(queue=standing(1, order(2)))).paused
+    assert not progress(only_prd()).paused
 
 
 def test_the_orders_of_each_component():

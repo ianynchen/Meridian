@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { ProjectsAnswer } from "@/lib/progress";
+import { type ProjectsAnswer, waitsText } from "@/lib/progress";
 import { readProjects } from "@/lib/projectsApi";
-import { Tag, waitsText } from "./projects/parts";
+import { Tag } from "./projects/parts";
 
 /**
  * The landing page: the four parts of the product. A client component on purpose
@@ -19,7 +19,7 @@ export default function HomePage() {
   }, []);
 
   const count = answer?.projects.length;
-  const waiting = answer?.projects.reduce((n, p) => n + p.waiting, 0) ?? 0;
+  const waits = waitsText(answer?.projects.flatMap((p) => p.waits) ?? []);
 
   return (
     <main>
@@ -31,7 +31,7 @@ export default function HomePage() {
           {count !== undefined && (
             <span>
               {count} {count === 1 ? "project" : "projects"}
-              {waiting > 0 && <Tag kind="you">{waitsText(waiting)}</Tag>}
+              {waits && <Tag kind="you">{waits}</Tag>}
             </span>
           )}
         </li>

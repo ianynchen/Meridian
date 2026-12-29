@@ -4,6 +4,7 @@ import { workOrderHref } from "./workOrder";
 export type ProjectsAnswer = components["schemas"]["ProjectsOut"];
 export type ProjectProgress = components["schemas"]["ProjectOut"];
 export type Place = components["schemas"]["PlaceOut"];
+type ComponentsOut = components["schemas"]["ComponentsOut"];
 type Counts = ProjectsAnswer["counts"];
 type State = ProjectProgress["state"];
 
@@ -126,18 +127,16 @@ export function where(p: ProjectProgress): {
   };
 }
 
-/** "1 item waits on you" or "3 items wait on you". */
-export const itemsWait = (count: number) =>
-  `${count} ${count === 1 ? "item waits" : "items wait"} on you`;
-
-/** "2 items wait on you", or the pull requests when only they wait. */
-export function waitsText(p: ProjectProgress): string {
-  const n = p.waiting;
-  if (p.waits.every((w) => w.work_order && orderText(w).tag === "passes"))
+/** What waits on the owner at `places`: "2 items wait on you", or the pull requests when only they
+ * wait; "" when nothing waits. */
+export function waitsText(places: Place[]): string {
+  const n = places.reduce((sum, w) => sum + w.count, 0);
+  if (n === 0) return "";
+  if (places.every((w) => w.work_order && orderText(w).tag === "passes"))
     return n === 1
       ? "1 pull request is ready to merge"
       : `${n} pull requests are ready to merge`;
-  return itemsWait(n);
+  return `${n} ${n === 1 ? "item waits" : "items wait"} on you`;
 }
 
 /** The steps that the owner can take, as `ready.py`, `readiness.py` and `planned.py` write them. The API also gives
@@ -201,13 +200,20 @@ export function ordersOf(
   };
 }
 
-/** What waits on the owner in a document, or null. The project decides if something waits, so a
- * marked one has nothing; `count` is of the last read of the document, which can be older. */
-export function waitsOnDocument(
-  project: ProjectProgress,
-  documentId: string,
-  count: number | null,
-): string | null {
-  if (!project.waits.some((w) => w.document_id === documentId)) return null;
-  return count ? itemsWait(count) : "waits on you";
+/** `data` with the numbers of what waits from `waits` of the project, so that the map agrees with the
+ * head of the page, and a marked project has none. */
+export function withWaits(data: ComponentsOut, waits: Place[]): ComponentsOut {
+  const at = (...ids: (string | null)[]) =>
+    waits
+      .filter((w) => w.document_id && ids.includes(w.document_id))
+      .reduce((sum, w) => sum + w.count, 0);
+  const plan = data.integration_plan;
+  return {
+    ...data,
+    components: data.components.map((c) => ({
+      ...c,
+      waiting: at(c.low_level_id, c.plan_id),
+    })),
+    integration_plan: plan && { ...plan, waiting_items: at(plan.id) },
+  };
 }

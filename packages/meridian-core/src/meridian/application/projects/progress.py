@@ -3,7 +3,7 @@ facts."""
 
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID
 
@@ -49,8 +49,8 @@ class ComponentOrders:
 
 @dataclass(frozen=True)
 class Progress:
-    """`more`: the orders that `where` leaves out; `not_complete`: the reason that a dependent
-    project gets, None when done."""
+    """`more`: the orders that `where` leaves out; `paused`: the development began and is paused;
+    `not_complete`: the reason that a dependent project gets, None when done."""
 
     state: State
     stages: tuple[Stage, ...]
@@ -60,6 +60,7 @@ class Progress:
     waiting: int
     ready: Place | None
     agent_working: bool
+    paused: bool
     orders_done: int
     orders: int
     by_component: tuple[ComponentOrders, ...]  # in the order of the queue
@@ -87,6 +88,7 @@ def progress(facts: Facts) -> Progress:
         waiting=waiting,
         ready=step,
         agent_working=working,
+        paused=facts.standing is not None and facts.standing.paused,
         orders_done=done,
         orders=len(orders),
         by_component=_by_component(orders),
@@ -197,9 +199,11 @@ def _waits(facts: Facts) -> tuple[tuple[Place, ...], int]:
     the items and those orders."""
     docs = [d for d in facts.documents if d.waiting]
     orders = [o for o in (facts.standing.orders if facts.standing else ()) if o.tag.kind == "you"]
-    places = [Place(f"{d.title} ({WORDS[d.doc_type]})", document_id=d.id) for d in docs]
-    places += [_order_place(tdd_id(facts), o) for o in orders]
-    return tuple(places), sum(d.waiting for d in docs) + len(orders)
+    places = [
+        Place(f"{d.title} ({WORDS[d.doc_type]})", document_id=d.id, count=d.waiting) for d in docs
+    ]
+    places += [replace(_order_place(tdd_id(facts), o), count=1) for o in orders]
+    return tuple(places), sum(p.count for p in places)
 
 
 def _why_not(facts: Facts, state: State, open_: list[Open], done: int, orders: int) -> str:

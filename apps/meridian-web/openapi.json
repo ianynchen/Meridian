@@ -1515,7 +1515,7 @@
           "needs": {
             "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/WarnedOut"
             },
             "title": "Needs",
             "type": "array"
@@ -4306,6 +4306,10 @@
       "PlaceOut": {
         "description": "A text of a project, and what it links to.",
         "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
           "document_id": {
             "anyOf": [
               {
@@ -4350,7 +4354,8 @@
           "text",
           "document_id",
           "tdd_id",
-          "work_order"
+          "work_order",
+          "count"
         ],
         "title": "PlaceOut",
         "type": "object"
@@ -4700,6 +4705,10 @@
             "title": "Orders Done",
             "type": "integer"
           },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
           "ready": {
             "anyOf": [
               {
@@ -4765,6 +4774,7 @@
           "waiting",
           "ready",
           "agent_working",
+          "paused",
           "orders_done",
           "orders",
           "by_component",
@@ -4809,6 +4819,17 @@
             ],
             "title": "Id"
           },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          },
           "name": {
             "anyOf": [
               {
@@ -4833,7 +4854,8 @@
         "required": [
           "id",
           "name",
-          "source"
+          "source",
+          "missing"
         ],
         "title": "ProjectSystemOut",
         "type": "object"
@@ -8991,6 +9013,31 @@
           "href"
         ],
         "title": "WalkLinkOut",
+        "type": "object"
+      },
+      "WarnedOut": {
+        "description": "The line is the title, then the text: \"Payment API\" + \"is not complete: ...\".",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text"
+        ],
+        "title": "WarnedOut",
         "type": "object"
       },
       "WaveOut": {

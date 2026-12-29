@@ -2499,7 +2499,7 @@ export interface components {
              * Needs
              * @default []
              */
-            needs: string[];
+            needs: components["schemas"]["WarnedOut"][];
             /** Parallel */
             parallel: number;
             /** Paused */
@@ -3432,6 +3432,8 @@ export interface components {
          * @description A text of a project, and what it links to.
          */
         PlaceOut: {
+            /** Count */
+            count: number;
             /** Document Id */
             document_id: string | null;
             /** Tdd Id */
@@ -3559,6 +3561,8 @@ export interface components {
             orders: number;
             /** Orders Done */
             orders_done: number;
+            /** Paused */
+            paused: boolean;
             ready: components["schemas"]["PlaceOut"] | null;
             /** Stages */
             stages: components["schemas"]["StageOut"][];
@@ -3591,6 +3595,8 @@ export interface components {
         ProjectSystemOut: {
             /** Id */
             id: string | null;
+            /** Missing */
+            missing: string | null;
             /** Name */
             name: string | null;
             /**
@@ -5105,6 +5111,21 @@ export interface components {
             removed: number;
             /** Sentence */
             sentence: string;
+        };
+        /**
+         * WarnedOut
+         * @description The line is the title, then the text: "Payment API" + "is not complete: ...".
+         */
+        WarnedOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
         };
         /** WaveOut */
         WaveOut: {

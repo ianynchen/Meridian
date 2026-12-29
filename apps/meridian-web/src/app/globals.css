@@ -1055,6 +1055,10 @@ a.button:hover {
   overflow-wrap: anywhere;
 }
 
+.warnline a {
+  color: inherit;
+}
+
 /* The title of a document, with the system of a PRD beside it. */
 .titled {
   display: flex;

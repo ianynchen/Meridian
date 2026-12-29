@@ -13,9 +13,9 @@ import {
   type ProjectProgress,
   refusalText,
   shown,
-  waitsOnDocument,
   waitsText,
   where,
+  withWaits,
 } from "./progress";
 
 const place = (text: string, to: Partial<Place> = {}): Place => ({
@@ -23,13 +23,14 @@ const place = (text: string, to: Partial<Place> = {}): Place => ({
   document_id: null,
   tdd_id: null,
   work_order: null,
+  count: 0,
   ...to,
 });
 const project = (over: Partial<ProjectProgress> = {}): ProjectProgress => ({
   id: "p1",
   title: "Refund page",
   state: "in_progress",
-  system: { id: "s1", name: "Shop", source: "chosen" },
+  system: { id: "s1", name: "Shop", source: "chosen", missing: null },
   stages: [],
   where: [],
   more: 0,
@@ -37,6 +38,7 @@ const project = (over: Partial<ProjectProgress> = {}): ProjectProgress => ({
   waiting: 0,
   ready: null,
   agent_working: false,
+  paused: false,
   orders_done: 0,
   orders: 0,
   by_component: [],
@@ -54,14 +56,17 @@ const counts = {
   waits: 0,
   ready: 0,
 };
-const none = { id: null, name: null, source: "none" as const };
+const none = { id: null, name: null, source: "none" as const, missing: null };
 
 describe("groups", () => {
   it("keeps the API's order, one group for each system, and names the group with none", () => {
     const list = [
       project({ id: "a" }),
       project({ id: "b" }),
-      project({ id: "c", system: { id: "s2", name: "Tax", source: "tdd" } }),
+      project({
+        id: "c",
+        system: { id: "s2", name: "Tax", source: "tdd", missing: null },
+      }),
       project({ id: "d", system: none }),
     ];
     expect(
@@ -168,27 +173,24 @@ describe("where", () => {
 
 describe("what waits, and the next step", () => {
   const order = (tag: string) =>
-    place(`WO-1 ${tag}, repo api`, { tdd_id: "t", work_order: "WO-1" });
+    place(`WO-1 ${tag}, repo api`, {
+      tdd_id: "t",
+      work_order: "WO-1",
+      count: 1,
+    });
   it("names the pull requests when nothing else waits", () => {
-    expect(waitsText(project({ waiting: 1, waits: [order("passes")] }))).toBe(
+    expect(waitsText([order("passes")])).toBe(
       "1 pull request is ready to merge",
     );
-    expect(
-      waitsText(
-        project({ waiting: 2, waits: [order("passes"), order("passes")] }),
-      ),
-    ).toBe("2 pull requests are ready to merge");
-    expect(
-      waitsText(
-        project({
-          waiting: 3,
-          waits: [order("passes"), place("T (TDD)", { document_id: "d" })],
-        }),
-      ),
-    ).toBe("3 items wait on you");
-    expect(waitsText(project({ waiting: 1, waits: [order("failed")] }))).toBe(
-      "1 item waits on you",
+    expect(waitsText([order("passes"), order("passes")])).toBe(
+      "2 pull requests are ready to merge",
     );
+  });
+  it("adds the counts of the places, and has no text for no place", () => {
+    const tdd = place("T (TDD)", { document_id: "d", count: 2 });
+    expect(waitsText([order("passes"), tdd])).toBe("3 items wait on you");
+    expect(waitsText([order("failed")])).toBe("1 item waits on you");
+    expect(waitsText([])).toBe("");
   });
   it("goes to the page where the owner can start the step", () => {
     const next = (p: Place) => nextStep(project({ ready: p }));
@@ -337,18 +339,32 @@ describe("ordersOf", () => {
   });
 });
 
-describe("waitsOnDocument", () => {
-  const p = project({
-    waiting: 2,
-    waits: [place("x (TDD)", { document_id: "d" })],
+describe("withWaits", () => {
+  const data = {
+    components: [
+      { id: "C1", low_level_id: "l1", plan_id: "p1", waiting: 9 },
+      { id: "C2", low_level_id: null, plan_id: null, waiting: 9 },
+    ],
+    integration_plan: { id: "i", waiting_items: 9 },
+  } as unknown as Parameters<typeof withWaits>[0];
+  const counts = (waits: Place[]) => {
+    const found = withWaits(data, waits);
+    return [
+      ...found.components.map((c) => c.waiting),
+      found.integration_plan?.waiting_items,
+    ];
+  };
+  it("takes the counts of the components and of the integration plan from the project", () => {
+    expect(
+      counts([
+        place("l", { document_id: "l1", count: 2 }),
+        place("p", { document_id: "p1", count: 1 }),
+        place("i", { document_id: "i", count: 4 }),
+        place("prd", { document_id: "x", count: 5 }),
+      ]),
+    ).toEqual([3, 0, 4]);
   });
-  it("follows the project: the count when it is read, and nothing for another document", () => {
-    expect(waitsOnDocument(p, "d", 2)).toBe("2 items wait on you");
-    expect(waitsOnDocument(p, "d", null)).toBe("waits on you");
-    expect(waitsOnDocument(p, "d", 0)).toBe("waits on you");
-    expect(waitsOnDocument(p, "e", 3)).toBeNull();
-  });
-  it("is never there for a marked project, which waits for nobody", () => {
-    expect(waitsOnDocument(project(), "d", 2)).toBeNull();
+  it("has none for a marked project, which waits for nobody", () => {
+    expect(counts([])).toEqual([0, 0, 0]);
   });
 });

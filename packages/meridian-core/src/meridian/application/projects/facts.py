@@ -46,12 +46,14 @@ class Facts:
 
 @dataclass(frozen=True)
 class Place:
-    """A text of the page and what it links to."""
+    """A text of the page and what it links to. `count`, only of a place that waits for the
+    owner: the open items of the document, or 1 for a work order."""
 
     text: str
     document_id: UUID | None = None
     tdd_id: UUID | None = None
     work_order: str | None = None
+    count: int = 0
 
 
 @dataclass(frozen=True)

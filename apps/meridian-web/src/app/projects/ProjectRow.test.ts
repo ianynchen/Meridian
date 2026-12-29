@@ -7,7 +7,7 @@ const project: ProjectProgress = {
   id: "p1",
   title: "Late-order alerts",
   state: "in_progress",
-  system: { id: "s1", name: "Order Tracker", source: "chosen" },
+  system: { id: "s1", name: "Order Tracker", source: "chosen", missing: null },
   stages: [{ label: "Brief", state: "ok", text: "done" }],
   where: [
     {
@@ -15,12 +15,14 @@ const project: ProjectProgress = {
       document_id: null,
       tdd_id: "t",
       work_order: null,
+      count: 0,
     },
     {
       text: "WO-PAY-05 review, repo order-api",
       document_id: null,
       tdd_id: "t",
       work_order: "WO-PAY-05",
+      count: 0,
     },
   ],
   more: 2,
@@ -28,6 +30,7 @@ const project: ProjectProgress = {
   waiting: 0,
   ready: null,
   agent_working: true,
+  paused: false,
   orders_done: 4,
   orders: 7,
   by_component: [],

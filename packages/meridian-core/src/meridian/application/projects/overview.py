@@ -52,6 +52,15 @@ class Need:
 
 
 @dataclass(frozen=True)
+class Warned:
+    """A needed project that is not complete. The line is its title, then `text`."""
+
+    id: UUID
+    title: str
+    text: str
+
+
+@dataclass(frozen=True)
 class ProjectLink:
     id: UUID
     title: str
@@ -144,8 +153,8 @@ class ProjectsOverview:
         read = await self._read(await self._store.dependencies())
         return await self._views(read, [i for i in read.rows if _system(read, i).id == system_id])
 
-    async def warnings(self, document_id: UUID) -> list[str]:
-        """What the owner must know before coding starts: a line for each project that the
+    async def warnings(self, document_id: UUID) -> list[Warned]:
+        """What the owner must know before coding starts: one for each project that the
         document's project needs and that is not complete."""
         root = await root_of(self._reads, document_id)
         pairs = await self._store.dependencies()
@@ -154,9 +163,13 @@ class ProjectsOverview:
         read = await self._read(pairs)
         needed = [n for project, n in pairs if project == root.id and n in read.rows]
         return [
-            f"{n.title} was {n.not_complete}."
-            if n.state == "stopped"
-            else f"{n.title} is not complete: {n.not_complete}."
+            Warned(
+                n.id,
+                n.title,
+                f"was {n.not_complete}."
+                if n.state == "stopped"
+                else f"is not complete: {n.not_complete}.",
+            )
             for n in _needs(read, root.id, await self._progress(read, needed))
             if n.not_complete is not None
         ]
@@ -217,7 +230,7 @@ def _system(read: _Read, project_id: UUID) -> ProjectSystem:
 def _not_read(mark: Mark | None) -> Progress:
     return Progress(
         state=mark or "in_progress", stages=(), where=(), more=0, waits=(), waiting=0, ready=None,
-        agent_working=False, orders_done=0, orders=0, by_component=(),
+        agent_working=False, paused=False, orders_done=0, orders=0, by_component=(),
         not_complete=None if mark == "done" else "stopped" if mark else "its progress was not read",
     )  # fmt: skip
 

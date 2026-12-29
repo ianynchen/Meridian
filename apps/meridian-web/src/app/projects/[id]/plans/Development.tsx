@@ -150,9 +150,9 @@ export function StartConfirm({
         {title}
       </h3>
       <p>{lead}</p>
-      {view.needs.map((line) => (
-        <p key={line} className="warnline">
-          {line}
+      {view.needs.map((n) => (
+        <p key={n.id} className="warnline">
+          <Link href={`/projects/${n.id}`}>{n.title}</Link> {n.text}
         </p>
       ))}
       <p>An agent writes code in its own clone and commits. It cannot push.</p>

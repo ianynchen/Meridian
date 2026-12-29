@@ -34,7 +34,7 @@ from meridian.application.authoring.reads import DocumentReads
 from meridian.application.development.standing import OrderStanding, Standing, StartButton
 from meridian.application.identity import agent, operator
 from meridian.application.ports import NewDocument, NewThread, NewThreadMessage, TicketLinkRow
-from meridian.application.projects.overview import ProjectView, counts
+from meridian.application.projects.overview import ProjectView, Warned, counts
 from meridian.application.projects.ports import Mark
 from meridian.application.projects.service import ProjectsService
 from meridian.application.projects.system import ProjectSystems
@@ -196,6 +196,23 @@ async def test_only_a_root_prd_is_a_project(
             await view_of(projects, other)
 
 
+async def test_a_system_of_the_tdd_that_is_not_in_systems(
+    service: AuthoringService,  # noqa: F811
+    meridian_store: MeridianStore,
+    projects: ProjectsService,
+) -> None:
+    project, _ = await ratified_project(service, meridian_store, "Shop")
+    system = (await view_of(projects, project)).system
+    assert (system.name, system.source, system.missing) == (None, "none", "Shop")
+    depot = await meridian_store.create_system("Depot", None)
+    await projects.choose_system(project, depot.id, ME)
+    system = (await view_of(projects, project)).system
+    assert (system.name, system.source, system.missing) == ("Depot", "chosen", "Shop")
+    await meridian_store.create_system("Shop", None)
+    system = (await view_of(projects, project)).system
+    assert (system.name, system.source, system.missing) == ("Shop", "tdd", None)
+
+
 # -- the dependencies
 
 
@@ -215,11 +232,11 @@ async def test_the_needs_and_their_warnings(
         (page, "Refund page")
     ]
     assert await projects.overview.warnings(page_tdd) == [
-        "Payment API is not complete: 4 of 7 work orders are done."
+        Warned(payment, "Payment API", "is not complete: 4 of 7 work orders are done.")
     ]
     await projects.mark(payment, "stopped", ME)
     assert await projects.overview.warnings(page_tdd) == [
-        "Payment API was stopped at 4 of 7 work orders."
+        Warned(payment, "Payment API", "was stopped at 4 of 7 work orders.")
     ]
     await projects.mark(payment, "done", ME)
     assert await projects.overview.warnings(page_tdd) == []

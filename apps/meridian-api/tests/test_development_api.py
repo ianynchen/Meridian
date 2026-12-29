@@ -713,7 +713,13 @@ async def test_a_system_lists_its_projects_and_a_wave_warns(
     await dev_deps.coordinator.wait_idle()
     needs = {"project_id": payment.json()["document_id"]}
     assert (await client.post(f"/projects/{project['id']}/needs", json=needs)).status_code == 204
-    warning = ["Payment API is not complete: the PRD is not ratified."]
+    warning = [
+        {
+            "id": payment.json()["document_id"],
+            "title": "Payment API",
+            "text": "is not complete: the PRD is not ratified.",
+        }
+    ]
     assert (await client.get(development)).json()["needs"] == warning
     assert dev_deps.projects is not None
     asked = 0
