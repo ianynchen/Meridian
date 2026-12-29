@@ -333,9 +333,14 @@ class MeridianStore:
 
     # -- documents ---------------------------------------------------------
 
-    async def create_document(self, row: NewDocument) -> DocumentRow:
+    async def create_document(
+        self, row: NewDocument, also: Callable[[Conn], Awaitable[None]] | None = None
+    ) -> DocumentRow:
+        """`also` writes more rows in the same transaction."""
         async with self._tx() as conn:
             await self._insert_document(conn, row)
+            if also is not None:
+                await also(conn)
             doc = await self._document(conn, row.id)
         assert doc is not None
         return doc

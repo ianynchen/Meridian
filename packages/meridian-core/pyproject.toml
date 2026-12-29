@@ -111,6 +111,7 @@ type = "layers"
 containers = ["meridian.application"]
 layers = [
   "improvement",
+  "projects",
   "development",
   "tickets | assistants | placement",
   "decisions",
