@@ -74,4 +74,5 @@ class ProjectSystems:
         try:
             return (await self.of(doc.id)).name
         except LookupError:  # the top document is no root PRD
+            logger.warning("the system of %s was not found", document_id, exc_info=True)
             return None

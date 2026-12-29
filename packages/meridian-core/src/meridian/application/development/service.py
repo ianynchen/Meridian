@@ -302,6 +302,8 @@ class WorkOrderView:
     changed: int | None  # the plan's latest ratified revision, when the work order differs there
 
 
+#: The tickets that one reader reads at the same time: a large queue keeps the tracker's rate limit.
+TICKET_READS = 5
 _RANK = {"important": 0, "nit": 1, "pre_existing": 2}
 
 
@@ -475,13 +477,12 @@ class DevelopmentService:
         queue = await self._store.dev_queue(tdd_id)
         paused = queue is not None and queue.paused
         why = self._why(read, read.lowest)
+        orders = []
+        for order in [*read.orders, *read.waiting]:
+            shown, _, _ = await self._tag(read, order, paused)
+            orders.append(order_standing(order, shown))
         return Standing(
-            orders=tuple(
-                [
-                    order_standing(o, (await self._row(read, o, paused)).tag)
-                    for o in [*read.orders, *read.waiting]
-                ]
-            ),
+            orders=tuple(orders),
             out_of_date=bool(read.queue.queue.notices),
             paused=paused,
             start=StartButton(read.lowest, why is None, why),
@@ -604,8 +605,10 @@ class DevelopmentService:
             for r in await self._store.dev_runs(tdd_id)
         )
 
-    async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
-        """The row of a wave work order with its newest run, or of a run outside the queue."""
+    async def _tag(
+        self, read: _Read, of: Order | DevRunRow, paused: bool
+    ) -> tuple[Tag, datetime | None, int]:
+        """The tag of a row, the start of its run's session, and the commits of its run."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
         commits, profile, started_at, skips = 0, None, None, False
         gate_only = run is not None and self._gate_only(run)
@@ -640,6 +643,12 @@ class DevelopmentService:
         gap = None if run is None else run.gap_thread_id
         if gap is not None and not await self._open(gap):
             shown = replace(shown, why=GAP_CLOSED)
+        return shown, started_at, commits
+
+    async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
+        """The row of a wave work order with its newest run, or of a run outside the queue."""
+        order, run = (of, of.run) if isinstance(of, Order) else (None, of)
+        shown, started_at, commits = await self._tag(read, of, paused)
         again = None
         if run is not None and run.state in _AGAIN:
             why = await self._again_reason(read, run, paused)
@@ -649,7 +658,7 @@ class DevelopmentService:
             component=of.component,
             work_order=of.work_order,
             title=of.title,
-            wave=wave,
+            wave=None if order is None else order.wave,
             run_id=None if run is None else run.id,
             state=None if run is None else run.state,
             tag=shown,
@@ -1234,7 +1243,13 @@ class DevelopmentService:
     async def _read_tickets(self, read: QueueRead, orders: Sequence[Order], max_age: float) -> None:
         """The status of the made ticket of each of `orders` that is not complete."""
         links = [made_ticket(read, o.plan_id, o.work_order) for o in orders if not complete(o)]
-        await asyncio.gather(*(self._read_ticket(k, max_age) for k in links if k is not None))
+        slots = asyncio.Semaphore(TICKET_READS)  # not shared: a press waits for no other reader
+
+        async def read_one(link: TicketLinkRow) -> None:
+            async with slots:
+                await self._read_ticket(link, max_age)
+
+        await asyncio.gather(*(read_one(k) for k in links if k is not None))
 
     async def _read_ticket(self, link: TicketLinkRow, max_age: float) -> None:
         url = link.url or ""
@@ -1242,10 +1257,17 @@ class DevelopmentService:
         now = time.monotonic()
         if known is not None and (known[0] or now - known[1] < max_age):
             return
-        self._statuses[url] = (False, now)  # before the read: a second reader does not read it too
+        claim = self._statuses[url] = (False, now)  # a second reader does not read it too
         try:
             if await self._tickets.read_status(link) == "done":
                 self._statuses[url] = (True, now)
+        except asyncio.CancelledError:  # it was not read: the next reader reads it
+            if self._statuses.get(url) is claim:
+                if known is None:
+                    del self._statuses[url]
+                else:
+                    self._statuses[url] = known
+            raise
         except Exception as error:  # noqa: BLE001 - not done; the page and the poll go on
             logger.warning("the ticket %s cannot be read: %s", link.number, first_line(error))
 

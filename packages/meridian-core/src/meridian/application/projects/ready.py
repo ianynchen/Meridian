@@ -36,6 +36,9 @@ def ready(standing: Standing | None, open_: list[Open], tdd_id: UUID | None) -> 
         return None
     wave = [o for o in standing.orders if o.wave == start.wave and not o.complete]
     for order in wave:
+        if order.closed:  # it is not started again: the wave waits for its ticket
+            text = f"Close the ticket of {order.work_order}"
+            return Place(text, tdd_id=tdd_id, work_order=order.work_order)
         if order.component == INTEGRATION:
             text = f"Build {order.work_order} by hand"
             return Place(text, tdd_id=tdd_id, work_order=order.work_order)

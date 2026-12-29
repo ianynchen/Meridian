@@ -220,8 +220,9 @@ async def test_an_unreadable_tdd_gives_the_chosen_system(
 
 
 async def test_a_document_in_no_project_has_no_system_name(
-    meridian_store: MeridianStore, systems: ProjectSystems
+    meridian_store: MeridianStore, systems: ProjectSystems, caplog: pytest.LogCaptureFixture
 ) -> None:
     row = NewDocument(uuid4(), "tdd", "design", "ACME", "alone", "human:t")
     doc = await meridian_store.create_document(row)
     assert await systems.name_for_document(doc.id) is None
+    assert str(doc.id) in caplog.text

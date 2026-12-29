@@ -27,7 +27,7 @@ class StartButton:
 class OrderStanding:
     """`wave` None: it waits, and is in no wave; `active`: an agent works on it now. `moving`:
     its run goes on without the owner (an agent, CI, or a wait for a free slot); `unstarted`:
-    it has no run."""
+    it has no run; `closed`: its PR was closed without a merge."""
 
     plan_id: UUID
     component: str
@@ -40,6 +40,7 @@ class OrderStanding:
     active: bool
     moving: bool = False
     unstarted: bool = False
+    closed: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,7 @@ def order_standing(order: Order, tag: Tag) -> OrderStanding:
         active=order.run is not None and order.run.state in ACTIVE,
         moving=order.run is not None and (order.run.state == "waiting" or tag.kind == "work"),
         unstarted=order.run is None,
+        closed=order.run is not None and order.run.state == "closed",
     )
 
 

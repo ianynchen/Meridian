@@ -270,7 +270,18 @@ CASES = {
         )),
         {"ready": None},
     ),
-    "closed-run": (waved(order(1), why=RUNS), {"ready": None}),
+    "closed-run": (
+        waved(order(1, closed=True), why=RUNS),
+        {"ready": place("Close the ticket of WO-1", wo="WO-1")},
+    ),
+    "closed-run-while-another-goes": (
+        waved(order(1, closed=True), order(2, moving=True), why=RUNS),
+        {"ready": None},
+    ),
+    "closed-run-with-a-done-ticket": (
+        waved(order(1, closed=True, complete=True), order(2), why=RUNS),
+        {"ready": None},
+    ),
     # the words for one
     "one-order": (
         facts(queue=standing(0, order(1))),

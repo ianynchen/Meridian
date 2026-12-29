@@ -111,4 +111,4 @@ def test_an_order_that_goes_on_without_the_owner(
     [order] = queue_orders(read(entry(C1, "WO-1", 1)), [], lambda _: False)
     given = replace(order, run=None if state is None else run(state))
     got = order_standing(given, Tag(kind, "x"))  # type: ignore[arg-type]
-    assert (got.moving, got.unstarted) == (moving, state is None)
+    assert (got.moving, got.unstarted, got.closed) == (moving, state is None, state == "closed")

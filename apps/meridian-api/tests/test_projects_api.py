@@ -1,10 +1,13 @@
 """The project routes and the system of a new project (MERIDIAN-277)."""
 
+import asyncio
 from dataclasses import replace
 from uuid import uuid4
 
 import httpx
 import pytest
+from conftest import FakeEngine
+from test_component_dependencies_api import a_tdd
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
@@ -93,3 +96,30 @@ async def test_with_no_projects_service_a_system_is_refused(
         assert (await client.post(f"/projects/{uuid4()}/reopen")).status_code == 503
         await create(client)  # a PRD with no system needs no projects
         await deps.coordinator.wait_idle()
+
+
+async def test_the_system_that_the_tdd_names_is_a_409(
+    client: httpx.AsyncClient, engine: FakeEngine, meridian_store: MeridianStore, deps: AppDeps
+) -> None:
+    await a_tdd(client, engine, deps)  # ratified, it names "Shop"
+    await meridian_store.create_system("Shop", None)
+    [row] = await ProjectTable(meridian_store).projects()
+    refused = await client.put(f"/projects/{row.id}/system", json={"system_id": None})
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "The TDD names the system. Change it there.",
+    )
+
+
+async def test_a_mark_while_an_agent_works_is_a_409(
+    client: httpx.AsyncClient, engine: FakeEngine, meridian_store: MeridianStore
+) -> None:
+    engine.gate = asyncio.Event()  # the draft does not end
+    project = await create(client)
+    refused = await client.post(f"/projects/{project}/mark", json={"mark": "done"})
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "An agent works on this project",
+    )
+    [row] = await ProjectTable(meridian_store).projects()
+    assert row.mark is None

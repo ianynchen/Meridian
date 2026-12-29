@@ -31,6 +31,7 @@ from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.projects import ProjectTable
 from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
+from meridian.application.development import service as development_service
 from meridian.application.development.ports import ACTIVE
 from meridian.application.development.service import DevelopmentRefused, DevelopmentService
 from meridian.application.development.standing import Standing
@@ -194,6 +195,63 @@ async def test_an_error_keeps_the_last_state_and_stops_no_other(
     await refreshed(dev, prd, ready.tdd)
     assert complete_in(await standing_of(dev, ready.tdd)) == sorted([W1, W2, IWO])
     assert str(prd) in caplog.text
+
+
+async def test_a_large_queue_reads_few_tickets_at_the_same_time(
+    make: Make, ready: Integration, tickets: TicketService,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    now, most, read = 0, 0, 0
+
+    async def slow(link):  # type: ignore[no-untyped-def]
+        nonlocal now, most, read
+        now, read = now + 1, read + 1
+        most = max(most, now)
+        await asyncio.sleep(0.01)
+        now -= 1
+        return "not_started"
+
+    monkeypatch.setattr(tickets, "read_status", slow)
+    monkeypatch.setattr(development_service, "TICKET_READS", 2)
+    await refreshed(make(), ready.tdd)
+    assert (read, most) == (len(ALL), 2)
+
+
+async def test_a_cancelled_read_is_read_again(
+    make: Make, ready: Integration, tickets: TicketService, reads: list[str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    dev, counted, asked = make(), tickets.read_status, asyncio.Event()
+
+    async def never(link):  # type: ignore[no-untyped-def]
+        asked.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(tickets, "read_status", never)
+    page = asyncio.create_task(dev.view(ready.tdd))
+    await asyncio.wait_for(asked.wait(), 10)
+    page.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await page
+    monkeypatch.setattr(tickets, "read_status", counted)
+    await refreshed(dev, ready.tdd)
+    assert sorted(reads) == ALL
+
+
+async def test_the_standing_does_not_ask_for_the_again_button(
+    make: Make, ready: Integration, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    dev = make(engine=FakeEngine(fail=RuntimeError("down")), parallel=3)
+    await dev.start_wave(ready.tdd, 1, ME)
+    await dev.wait_idle()
+    tags = [r.tag for r in (await view_of(dev, ready.tdd)).runs]
+
+    async def refused(*_: object) -> None:
+        raise AssertionError("not for a tag")
+
+    monkeypatch.setattr(dev, "_again_reason", refused)
+    monkeypatch.setattr(dev, "_red_base", refused)
+    assert [o.tag for o in (await standing_of(dev, ready.tdd)).orders] == tags
 
 
 # -- the halt
