@@ -2,7 +2,9 @@
 
 from typing import Any, Literal
 
-from meridian.application.development.brief import brief, built_sections
+import pytest
+
+from meridian.application.development.brief import brief, built_sections, review_questions
 from meridian.application.docmodel import load_declaration
 from meridian.domain.authoring import StoredContent
 
@@ -580,16 +582,26 @@ def test_an_id_that_a_system_scenario_names_and_no_document_holds_is_not_found()
     assert "Not found: AC-LIB3-001.1" in part(text, "Criteria")
 
 
-def test_only_the_review_of_an_integration_run_gets_the_questions() -> None:
-    questions = " ".join(part(integration(review=True), "Questions for the review").split())
-    for asked in (
+def test_only_an_integration_plan_has_questions_for_the_review() -> None:
+    [asked] = review_questions(D, INTEGRATION_PLAN)["Questions for the review"]
+    questions = " ".join(asked.split())
+    for question in (
         "Is each component of the scenario real?",
         "Does the expected value come from the scenario?",
         "Does the break change what the scenario is about",
         "change how a protected test runs",
     ):
-        assert asked in questions
+        assert question in questions
     assert "Questions for the review" not in integration()
-    component = brief(D, ORDER, plan([]), ANCESTORS, base_branch="main", check_command=None,
-                      review=True)  # fmt: skip
-    assert "Questions for the review" not in component
+    assert review_questions(D, plan([])) == {}
+
+
+@pytest.mark.parametrize("base_check", ["passed", "skipped"])
+def test_the_checks_of_an_integration_run_permit_a_red_system_test(
+    base_check: Literal["passed", "skipped"],
+) -> None:
+    checks = " ".join(part(integration(base_check=base_check), "Checks").split())
+    assert "`make test` " + {"passed": "It passed", "skipped": "The owner"}[base_check] in checks
+    assert "A system test that shows a defect can make it red" in checks
+    assert "It must be green at the end of your work" not in checks
+    assert "A failure now comes from your change" not in checks

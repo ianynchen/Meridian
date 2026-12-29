@@ -65,6 +65,13 @@ _BASE_CHECK = {
     "skipped": "The owner started this work order without a green check on the base commit. It must"
     " be green at the end of your work.",
 }
+#: The same for an integration run: a system test that is right can be red.
+_BASE_CHECK_INTEGRATION = {
+    "passed": "It passed on the base commit before the run started. A system test that shows a defect"
+    " can make it red. Each other failure comes from the changes of this run: correct it.",
+    "skipped": "The owner started this work order without a green check on the base commit. A system"
+    " test that shows a defect can make it red. Correct each other failure that your files cause.",
+}
 
 
 def brief(
@@ -80,7 +87,6 @@ def brief(
     base_check: Literal["passed", "skipped"] | None = None,
     decisions: Sequence[str] | None = None,
     exceptions: Sequence[str] = (),
-    review: bool = False,
 ) -> str:
     """The brief of the work order `work_order` of `plan`. `ancestors` holds the documents above the
     plan, by document type; for an integration plan also the low-level TDD of each component of the
@@ -88,11 +94,11 @@ def brief(
     decisions in force (None: no part), and `exceptions` those of their open deferrals. `answers` are the
     question and the answer of each design gap, and `open_findings` the findings still open, on
     a new start. `base_check`: how the base commit came through the check command (None: no
-    step). `review`: the brief is for a reviewer, who gets questions about an integration run."""
+    step)."""
     parts = brief_parts(
         declaration, work_order, plan, ancestors, base_branch=base_branch,
         check_command=check_command, answers=answers, open_findings=open_findings,
-        base_check=base_check, decisions=decisions, exceptions=exceptions, review=review,
+        base_check=base_check, decisions=decisions, exceptions=exceptions,
     )  # fmt: skip
     return render_brief(work_order, parts)
 
@@ -119,7 +125,6 @@ def brief_parts(
     base_check: Literal["passed", "skipped"] | None = None,
     decisions: Sequence[str] | None = None,
     exceptions: Sequence[str] = (),
-    review: bool = False,
 ) -> dict[str, list[str]]:
     """The parts of the brief by heading (the PR body takes the part "Proof" or "Scenarios")."""
     plan_type = declaration.document_type(plan.document_type)
@@ -137,7 +142,13 @@ def brief_parts(
         **make(declaration, work_order, plan, ancestors),
     }
     parts["Rules of the run"] = [_INTEGRATION_RULES if integration else _RULES]
-    parts["Checks"] = _checks(base_branch, check_command, plan, base_check)
+    parts["Checks"] = _checks(
+        base_branch,
+        check_command,
+        plan,
+        _BASE_CHECK_INTEGRATION if integration else _BASE_CHECK,
+        base_check,
+    )
     if answers:
         parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
     if open_findings:
@@ -150,9 +161,14 @@ def brief_parts(
             if decisions
             else ["No promoted decision applies."]
         )
-    if review and integration:
-        parts["Questions for the review"] = [_REVIEW_QUESTIONS]
     return parts
+
+
+def review_questions(declaration: Declaration, plan: StoredContent) -> dict[str, list[str]]:
+    """The part that only the code reviewer gets, by heading; none for a component plan."""
+    if system_scenarios_id(declaration.document_type(plan.document_type)) is None:
+        return {}
+    return {"Questions for the review": [_REVIEW_QUESTIONS]}
 
 
 def _component_parts(
@@ -292,13 +308,14 @@ def _checks(
     base_branch: str,
     check_command: str | None,
     plan: StoredContent,
+    said: Mapping[str, str],
     base_check: Literal["passed", "skipped"] | None,
 ) -> list[str]:
     lines = [f"The base branch: {_code(base_branch)}"]
     if check_command and check_command.strip():
         lines.append(f"The check command of the repository: {_code(check_command)}")
         if base_check is not None:
-            lines.append(_BASE_CHECK[base_check])
+            lines.append(said[base_check])
     else:
         lines.append("The repository has no check command.")
     if commands := plan_checks(plan):

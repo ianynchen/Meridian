@@ -233,7 +233,7 @@ class PrFixLoop:
 
         async def answer(f: FindingRow, text: str) -> tuple[bool, str, str]:
             reviewer, actor = make_reviewer(
-                self._job, self._repo, run, head, brief=brief.text, instructions=instructions
+                self._job, self._repo, run, head, brief=brief.for_review, instructions=instructions
             )
             package = ""
             if f.source in JUDGED_BY_CHANGE:
@@ -305,7 +305,7 @@ class PrFixLoop:
         ]  # fmt: skip
         instructions = await self._ws.instructions(run)
         reviewer, actor = make_reviewer(
-            self._job, self._repo, run, head, brief=brief.text, instructions=instructions
+            self._job, self._repo, run, head, brief=brief.for_review, instructions=instructions
         )
         since = fork if merged else self._pr_head
         package = await self._ws.package(run, since, head, limit=self._prompt_chars)

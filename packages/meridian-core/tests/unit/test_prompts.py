@@ -1020,3 +1020,63 @@ def test_the_correction_agent_changes_no_protected_file_and_can_dispute_a_test()
     assert "Do not change, move or delete a protected file" in text
     assert "`gate:scenario-test`" in text and "Meridian asks the owner" in text
     assert "What the test expects" in text and "what the code does" in text
+
+
+def test_the_test_agent_has_the_same_rules_for_git_and_the_sandbox_as_the_coding_agent() -> None:
+    code, mine = prompts.code_system(), prompts.integration_test_system()
+
+    def sandbox(text: str) -> str:
+        return text.split("## The sandbox\n")[1].split("\n## ")[0]
+
+    [commands] = [p for p in code.split("\n\n") if p.startswith("You may run `git status`")]
+    assert commands in mine and sandbox(code) == sandbox(mine)
+    rules = [
+        " ".join(r.split())
+        for r in code.split(commands)[1].split("\n## ")[0].strip().removeprefix("- ").split("\n- ")
+    ]
+    assert len(rules) == 5
+    said = " ".join(mine.split())
+    # not the rule of a commit with a red test: the test agent commits it
+    assert [r for r in rules if r not in said] == [r for r in rules if "each complete step" in r]
+
+
+def test_the_test_agent_runs_the_checks_and_corrects_only_what_its_files_cause() -> None:
+    text = " ".join(prompts.integration_test_system().split())
+    assert "Run the check command and the checks of the plan" in text
+    assert "Correct each failure that your files cause" in text
+    assert "A red system test that shows a defect stays red" in text
+
+
+def test_the_test_agent_checks_a_scenario_test_that_it_gets_from_the_other_agent() -> None:
+    text = " ".join(integration_prompts()["fix"].split())
+    [entry] = [e for e in text.split(" - ") if e.startswith("`gate:scenario-test`")]
+    assert "says that the test has a fault. Check this first" in entry
+    assert "do not change it" in entry and "dispute the finding" in entry
+
+
+def test_both_agents_of_an_integration_run_know_a_conflict_in_a_protected_file() -> None:
+    texts = integration_prompts()
+
+    def entry(name: str) -> str:
+        [found] = [e for e in texts[name].split("\n- ") if e.startswith("`conflict`")]
+        return " ".join(found.split())
+
+    assert "Before you resolve anything" in entry("correct")
+    assert "`other_agent`" in entry("correct") and "make no commit" in entry("correct")
+    for step in ("`git diff HEAD...MERGE_HEAD -- <path>`", "`git commit --no-edit`", "the product"):
+        assert step in entry("fix")
+    assert "You finish that merge" in " ".join(texts["system"].split())
+
+
+def test_both_agents_dispute_an_unstable_test_and_may_run_the_command_of_a_scenario() -> None:
+    for name in ("fix", "correct"):
+        text = " ".join(integration_prompts()[name].split())
+        [entry] = [e for e in text.split(" - ") if e.startswith("The test is green in one run")]
+        assert "dispute the finding" in entry and "the output of both runs" in entry
+        assert "There are two exceptions" in text
+        assert "the `command` in the `detail` of a `gate:scenario-test` finding" in text
+
+
+def test_the_test_agent_keeps_the_project_name_of_compose() -> None:
+    text = " ".join(prompts.integration_test_system().split())
+    assert "`--project-name`" in text and "`name:`" in text

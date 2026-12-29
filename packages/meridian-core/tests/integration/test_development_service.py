@@ -1482,15 +1482,17 @@ async def one_repo(store: MeridianStore) -> RepoRow:
     return api
 
 
+@pytest.mark.unreviewed
 async def test_the_integration_order_of_a_system_with_one_repo_runs_as_the_others(
     make: Make, queued: Integration, tickets: TicketService, hub: Hub,  # noqa: F811
     systems: SystemsService, remotes: Path, meridian_store: MeridianStore,  # noqa: F811
-    service: AuthoringService, tmp_path: Path,  # noqa: F811
+    service: AuthoringService, tmp_path: Path, engine: FakeEngine,  # noqa: F811
 ) -> None:  # fmt: skip
     api = await one_repo(meridian_store)
     await press(tickets, queued.tdd)
     await systems.confirm_check(api.id, "make check", False)
-    dev = make()
+    decided = _Decided([SimpleNamespace(decision_id="d1", outcome="Use X", scenario="s")])
+    dev = make(**decided.parts)
     view = await view_of(dev, queued.tdd)
     assert states(view)[IWO] == (None, Tag("none", "not started", "waits for wave 1"))
     await tickets_done(tickets, hub, queued.tdd, W1, W1B, W2, W3)
@@ -1514,7 +1516,9 @@ async def test_the_integration_order_of_a_system_with_one_repo_runs_as_the_other
     assert dev._job is not None
     coder = CodingRun(meridian_store, service, load_declaration(), run, api, dev._job)
     made = await coder.read_brief(decisions=False)
-    assert "Questions for the review" in made.text and made.checks == ["make e2e"]
+    assert "Questions for the review" not in made.text and made.checks == ["make e2e"]
+    asks = {(a.kind, "Questions for the review" in a.prompt) for a in engine.asks if a.wo == IWO}
+    assert asks == {("review", True), ("lens", True), ("check", False)}  # not the decision check
     assert SYS in made.proof
 
     await dev.poll_once()

@@ -279,7 +279,7 @@ class PrReview(PrStep):
 
         def reviewer() -> tuple[Reviewer, str]:
             return make_reviewer(
-                self._job, repo, run, head, brief=brief.text, instructions=instructions
+                self._job, repo, run, head, brief=brief.for_review, instructions=instructions
             )
 
         async def lens(name: str) -> LensReview:

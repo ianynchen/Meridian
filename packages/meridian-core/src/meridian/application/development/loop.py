@@ -434,7 +434,7 @@ class ReviewLoop:
         session is closed now."""
         run = self._run
         reviewer, self._reviewer_actor = make_reviewer(
-            self._job, self._repo, run, await self._ws.head(run), brief=self._brief.text,
+            self._job, self._repo, run, await self._ws.head(run), brief=self._brief.for_review,
             instructions=self._instructions,
         )  # fmt: skip
         return reviewer

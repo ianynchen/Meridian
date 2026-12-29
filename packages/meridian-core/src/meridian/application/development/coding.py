@@ -39,6 +39,7 @@ from meridian.application.development.brief import (
     plan_checks,
     record,
     render_brief,
+    review_questions,
 )
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
@@ -126,10 +127,12 @@ class Outcome:
 
 @dataclass(frozen=True)
 class Brief:
-    """The brief of a run; `proof` is its proof part and `checks` the plan's checks."""
+    """The brief of a run; `for_review` is its text for the code reviewer, `proof` its proof part
+    and `checks` the plan's checks."""
 
     order: Mapping[str, object]
     text: str
+    for_review: str
     proof: str
     checks: list[str]
     files: dict[str, str]
@@ -511,8 +514,7 @@ class CodingRun:
         can write), with the work order, its proof part and the plan's checks. `decisions`
         False leaves the part "Decisions in force" out: only the coder reads it, a review
         prompt that holds the brief text does not. The decision check judges the change against
-        the decisions, so a review must not raise the same difference again (MERIDIAN-223). The
-        brief for a review of an integration run has the questions for the reviewer."""
+        the decisions, so a review must not raise the same difference again (MERIDIAN-223)."""
         run, repo = self._run, self._repo
         plan = await self._documents.stored_revision(run.plan_revision_id)
         plan_type = self._declaration.document_type(plan.document_type)
@@ -545,11 +547,12 @@ class CodingRun:
                 base_check=self.base_check
                 or _checked_before(await self._store.dev_events(run.id)),
                 decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
-                review=not decisions,
             )  # fmt: skip
         proof = parts["Proof" if scenarios is None else "Scenarios"]
         return Brief(
-            order, render_brief(order, parts), "\n\n".join(proof), plan_checks(plan),
+            order, render_brief(order, parts),
+            render_brief(order, parts | review_questions(self._declaration, plan)),
+            "\n\n".join(proof), plan_checks(plan),
             record(self._declaration, titles, ancestors),
             built_sections(self._declaration, order, ancestors), files,
         )  # fmt: skip

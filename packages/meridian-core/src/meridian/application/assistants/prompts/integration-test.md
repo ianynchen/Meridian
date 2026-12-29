@@ -1,8 +1,8 @@
 ---
 description: The first prompt of the test agent of an integration run, also on a new start. It gives the repository, the branch, the base, and the paths of the brief and the run report.
-version: 1
+version: 2
 updated: 2026-12-29
-hash: a54fbb7d923c
+hash: 924f3e51c1cb
 ---
 # The run
 
@@ -27,7 +27,8 @@ The brief and the run report are outside the clone. Do not copy them into it.
 5. Write one test for each scenario of `proof`. Run it. A red test is a good result: read why it is
    red, and keep it when the product is wrong.
 6. Choose one break for each scenario, and try it when the test is green.
-7. Commit, and add to the run report after each commit.
+7. Commit, and add to the run report after each commit. Then run the check command and the checks of the
+   plan, and correct each failure that your files cause.
 8. Give your answer:
    - `status`: `done`, also with red tests; `design_gap`; or `needs_services`.
    - `summary`: two to four sentences: what the tests show, and which tests are red.
