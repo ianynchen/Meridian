@@ -872,6 +872,14 @@ The parts of a run. Each part has one input and one output:
    folder. They share the lock for Mac tests, and a save sets `on` in all, because the owner's switch
    `app_tests_outside_sandbox` acts at once. A save can switch it on only when no run works (`DevelopmentService.refusal`),
    so an agent that reaches the settings API cannot open the way out of its own sandbox while its run works. At its start the service deletes the simulators that a crash left.
+   **Docker and local services** (MERIDIAN-158, `services.py`). With the owner's switch `local_services` on, only on macOS, each
+   session and command of a run gets the local ports and the Unix socket of Docker. `LocalServices` finds the socket and the Compose
+   program outside the sandbox, and gives both with the variables `DOCKER_HOST`, `DOCKER_CONFIG` (a folder of the run, without the
+   owner's sign-in data) and `COMPOSE_PROJECT_NAME` as an `Access`; `Workspaces.permissions` adds it to the permissions of the repo.
+   When Docker does not answer in 5 seconds, a run gets only the ports. The switch is read for each session and each command, so off acts at once; it goes
+   on only when no run works (`DevelopmentService.refusal`). At the end of each pass of a run, also after a cancel, and at the start of
+   Meridian for the runs that a hard stop left, Meridian removes the containers, networks and volumes of the Compose project
+   `meridian-run-<run id>`, and nothing else. The next pass of a run waits for this.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's
@@ -910,7 +918,7 @@ The parts of a run. Each part has one input and one output:
    adapter there. A tool with no result raises `NotDone`: a note and no finding, never a failed gate. The
    clone is lent by `Workspaces.lent`, with the marker file of the red proof. Only a command that asks for
    local ports gets them (StrykerJS, Stryker.NET, and a build with Gradle), and only one that gives a folder for Unix sockets gets it (PIT), each from a
-   settings file of its own; in a Gradle or C# repo each command has the local ports. The step also returns the known
+   settings file of its own; in a Gradle or C# repo, and with the switch for local services, each command has the local ports. The step also returns the known
    findings that it did not try (`untried`): `sync_findings` keeps those open, because no test showed
    that they are fixed. `planted_metrics.py` counts the bugs and the steps, with no file name and no code.
    `strykernet.py` has two rules, because Stryker.NET ties code that runs once to one test only. With VSTest, a second run tries each

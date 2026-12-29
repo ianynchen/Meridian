@@ -32,8 +32,9 @@ from meridian.application.development.plantedbugs import (
 from meridian.application.development.plantedfindings import Bug
 from meridian.application.development.ports import DevRunRow, FindingRow
 from meridian.application.development.redproof import ProofTest, proof_tests, red_proof
+from meridian.application.development.services import no_access
 from meridian.application.development.settings import DevelopmentSettings, PlantedBugsSettings
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Access, Workspaces
 from meridian.application.ports import RepoRow
 
 
@@ -131,7 +132,7 @@ async def gate(
     head: str | None = None, seconds: float = 300, base: str | None = None,
     tests: tuple[ProofTest, ...] = (), adapters: tuple[Adapter, ...] = (),
     known: tuple[FindingRow, ...] = (), planted: PlantedBugsSettings | None = None,
-    swift_temp: bool = True,
+    swift_temp: bool = True, access: Callable[[], Awaitable[Access]] = no_access,
 ) -> GateResult:  # fmt: skip
     settings = DevelopmentSettings(
         work_dir=ws._work_dir, coder={}, allowed_domains=("pypi.org", "github.com"),
@@ -141,7 +142,7 @@ async def gate(
         run=run, folder=ws.folder(run.id), workspaces=ws, settings=settings,
         check_command=check, plan_checks=plan_checks, head=head or await ws.head(run),
         deadline=asyncio.get_running_loop().time() + seconds, base=base,
-        tests=tests, adapters=adapters, known=known,
+        tests=tests, adapters=adapters, known=known, access=access,
     )  # fmt: skip
 
 
@@ -930,6 +931,36 @@ async def test_the_planted_bugs_of_a_csharp_repo_get_both_permissions(
     plain, ports = seen
     assert plain == ports and ports["enableWeakerNetworkIsolation"] is True
     assert ports["network"]["allowLocalBinding"] is True  # type: ignore[index]
+
+
+async def test_each_command_of_the_gate_reads_the_switch_for_local_services(
+    ws: Workspaces, changed: DevRunRow, tmp_path: Path
+) -> None:
+    """The switch goes off at once: the next command has no Docker."""
+    seen: list[tuple[dict[str, object], bool]] = []
+    folder, docker = tmp_path / "sockets", tmp_path / "docker.sock"
+    now = Access(True, docker, {"DOCKER_HOST": f"unix://{docker}", "GOCACHE": "/x"})
+
+    async def access() -> Access:
+        return now
+
+    async def asks(bench: Bench) -> Tried:
+        nonlocal now
+        for sockets in (None, folder, None):
+            await bench.shell("true", bench.deadline, sockets=sockets)
+            network = json.loads((tmp_path / "srt.log.settings").read_text())["network"]
+            env = (tmp_path / "srt.log.env").read_text().splitlines()
+            seen.append((network, {f"DOCKER_HOST=unix://{docker}", "GOCACHE=/x"} <= set(env)))
+            if sockets:
+                now = Access()
+        return Tried(())
+
+    await gate(ws, changed, adapters=(FakeTool(asks),), access=access)
+    (first, _), (second, _), (last, _) = seen
+    assert [env for _, env in seen] == [True, True, False]
+    assert first == {**last, "allowLocalBinding": True, "allowUnixSockets": [str(docker)]}
+    assert second["allowUnixSockets"] == [str(folder), str(docker)]
+    assert last.keys() == {"allowedDomains", "deniedDomains"}
 
 
 @pytest.mark.parametrize("gradle", [False, True])

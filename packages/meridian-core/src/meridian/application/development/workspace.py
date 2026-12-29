@@ -15,8 +15,8 @@ import os
 import re
 import shutil
 import sys
-from collections.abc import AsyncIterator, Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Literal
 from uuid import UUID
@@ -79,6 +79,20 @@ class RunFolder:
 
 
 @dataclass(frozen=True)
+class Access:
+    """What the owner's switch for Docker and local services gives a session or a command now."""
+
+    local_ports: bool = False
+    #: The Unix socket of Docker, with no link in its path. It gives a command all rights of Docker.
+    docker: Path | None = None
+    #: DOCKER_HOST, DOCKER_CONFIG and COMPOSE_PROJECT_NAME; empty without Docker.
+    env: Mapping[str, str] = field(default_factory=dict)
+
+
+NO_ACCESS = Access()
+
+
+@dataclass(frozen=True)
 class Permissions:
     """What the sandbox of a run permits besides its folder and its hosts."""
 
@@ -91,6 +105,17 @@ class Permissions:
     #: are there. Swift outside the sandbox also starts programs from `TemporaryDirectory.*`
     #: (MERIDIAN-282).
     swift_temp: tuple[str, ...] = ()
+    #: The Unix socket of Docker, and the variables that a command needs to use it.
+    docker: Path | None = None
+    env: Mapping[str, str] = field(default_factory=dict)
+
+    def with_access(self, access: Access) -> "Permissions":
+        return replace(
+            self,
+            local_ports=self.local_ports or access.local_ports,
+            docker=access.docker,
+            env=access.env,
+        )
 
 
 def user_temp() -> Path | None:
@@ -522,14 +547,17 @@ class Workspaces:
             await self._git(clone, "fetch", "--quiet", "--no-tags", "--", str(bare), base)
         return (await self._git(clone, "merge-base", base, "HEAD")).strip()
 
-    async def permissions(self, run: DevRunRow, *, swift_temp: bool) -> Permissions:
+    async def permissions(
+        self, run: DevRunRow, *, swift_temp: bool, access: Access = NO_ACCESS
+    ) -> Permissions:
         """Gradle needs local ports for its file locks, `dotnet test` for its test process, and
         .NET needs the certificate service for NuGet. On macOS Swift saves each file through a few
         names of the account's temp folder, whatever TMPDIR says; `swift_temp` is the owner's switch
         for it, and an Xcode project also gets the names of Xcode. Only a repo with Gradle at the
         root, or a C# project, a Swift package or an Xcode project in any folder, of its base commit
         gets them (owner rulings, MERIDIAN-168, MERIDIAN-274, MERIDIAN-278 and MERIDIAN-280): they
-        also open the machine to the agent, so a file the agent commits never counts."""
+        also open the machine to the agent, so a file the agent commits never counts. `access`: what
+        the switch for Docker and local services adds for each repo."""
         paths = await self._base_paths(run)
         csharp = any(p.endswith(".csproj") for p in paths)
         temp: tuple[str, ...] = ()
@@ -541,7 +569,7 @@ class Workspaces:
             local_ports=csharp or not _GRADLE.isdisjoint(paths),
             certificates=csharp,
             swift_temp=temp,
-        )
+        ).with_access(access)
 
     async def xcode_project(self, run: DevRunRow) -> bool:
         """True when the base commit has an Xcode project in any folder; one that the agent commits
@@ -664,8 +692,8 @@ class Workspaces:
         network: dict[str, object] = {"allowedDomains": list(allowed_domains), "deniedDomains": []}
         if permissions.local_ports:
             network["allowLocalBinding"] = True
-        if sockets:
-            network["allowUnixSockets"] = [str(sockets)]
+        if unix := [str(p) for p in (sockets, permissions.docker) if p]:
+            network["allowUnixSockets"] = unix
         settings: dict[str, object] = {
             "filesystem": {
                 "denyRead": [str(p) for p in self.deny_read(run.id)],

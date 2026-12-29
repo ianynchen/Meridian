@@ -384,10 +384,13 @@ class TradewindEngine:
                 env=dict(workspace.env),
                 allow_local_binding=workspace.local_binding,
                 allow_certificate_service=workspace.certificate_service,
+                allow_unix_sockets=workspace.sockets,
             ),
             policy_rules=git_rules(workspace.base_branch),
         )
-        session = await self._tw.ensure(session_id, options)
+        await self._tw.ensure(session_id, options)
+        # `ensure` keeps the first options of a session that is there; a fix round has its own
+        session = await self._tw.resume(session_id, options)
         # ENV_ALLOW does not keep CLAUDE_CONFIG_DIR
         transcripts = (
             _transcripts(workspace.cwd, None) if self._settings.delete_transcripts else None

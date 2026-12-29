@@ -42,6 +42,7 @@ def make_judge[T](
         runs=lambda: Runs(
             job.workspaces, run, head, allowed_domains=job.settings.allowed_domains,
             swift_temp=job.settings.swift_temp_folder, hide=hide_of(folder), budget=reads.budget,
+            access=lambda: job.access(run.id),
         ),
     )  # fmt: skip
     return made, f"agent:{profile}"

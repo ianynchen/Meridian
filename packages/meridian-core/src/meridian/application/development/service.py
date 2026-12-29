@@ -37,6 +37,7 @@ from meridian.application.decisions.for_run import RunDecisions
 from meridian.application.decisions.links import DecisionLinks
 from meridian.application.decisions.ports import NewDeferral
 from meridian.application.decisions.promoted import PromotedDecisions
+from meridian.application.development import services
 from meridian.application.development.actions import (
     AGENT_FIRST,
     MOVED,
@@ -109,6 +110,7 @@ from meridian.application.development.readiness import (
     to_start,
 )
 from meridian.application.development.report import clean
+from meridian.application.development.services import LocalServices
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.standing import (
     Standing,
@@ -148,6 +150,11 @@ APP_TESTS_WAIT = (
     "App tests can go on only when no run works."
     " Pause development of each TDD, wait for the runs, then save again."
 )
+LOCAL_SERVICES_WAIT = (
+    "Docker and local services can go on only when no run works."
+    " Pause development of each TDD, wait for the runs, then save again."
+)
+ONLY_MACOS = "Docker and local services in runs work only on macOS."
 #: The states that "Start again" continues.
 _AGAIN: frozenset[RunState] = frozenset({"stopped", "failed", "interrupted"})
 _ENDED: frozenset[RunState] = frozenset({"merged", "closed"})
@@ -362,6 +369,7 @@ class DevelopmentService:
         self._secret_files: tuple[Path, ...] = ()
         #: By work folder: a run that goes stays in its folder after a save of another one.
         self._app_tests: dict[Path, AppTests] = {}
+        self._services: dict[Path, LocalServices] = {}  # the same
         self._mac_tests = asyncio.Lock()  # one Mac app test at a time, in all folders
         self._decisions, self._links, self._deferrals = decisions, links, deferrals
         self._section = DecisionSection(links, promoted)
@@ -371,6 +379,7 @@ class DevelopmentService:
         self._tasks: set[asyncio.Task[None]] = set()
         self._refreshing: asyncio.Task[None] | None = None
         self._working = 0  # the runs that hold a slot now
+        self._passes: dict[UUID, asyncio.Lock] = {}  # one pass of a run at a time
         self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
         self._poll: asyncio.Task[None] | None = None
         self._closed = asyncio.Event()
@@ -394,8 +403,11 @@ class DevelopmentService:
         if settings is not None and settings.work_dir not in self._app_tests:
             results = Workspaces(settings.work_dir).app_results
             self._app_tests[settings.work_dir] = AppTests(results, self._mac_tests)
+            self._services[settings.work_dir] = LocalServices(Workspaces(settings.work_dir))
         for apps in self._app_tests.values():  # at once, also for the runs that go
             apps.on = settings is not None and settings.app_tests_outside_sandbox
+        for local in self._services.values():
+            local.on = settings is not None and settings.local_services and services.MACOS
         if settings is None:
             self._job = None
             return
@@ -404,7 +416,7 @@ class DevelopmentService:
         workspaces.secret_files = self._secret_files
         self._job = Job(
             engine, settings, workspaces, limits, self._decisions, self._links, self._deferrals,
-            app_tests=self._app_tests[settings.work_dir],
+            app_tests=self._app_tests[settings.work_dir], services=self._services[settings.work_dir],
         )  # fmt: skip
 
     def use_engine(
@@ -416,7 +428,7 @@ class DevelopmentService:
         secret_files: Sequence[Path],
     ) -> None:
         """A settings save: the next run takes them; a run that goes keeps its own,
-        but the switch of the app tests acts at once."""
+        but the switches of the app tests and of the local services act at once."""
         self._set(engine, settings, limits, secret_files)
         self._fill_soon()
 
@@ -430,12 +442,20 @@ class DevelopmentService:
 
     def refusal(self, settings: DevelopmentSettings | None) -> str | None:
         """Why a save of these settings is refused now; None when it is not. An agent with local
-        ports (Gradle, C#) reaches the settings API while its run works, so the app tests go on
-        only when no run works: else it could open the way out of its own sandbox."""
-        opens = settings is not None and settings.app_tests_outside_sandbox
-        if not opens or not self._working or any(a.on for a in self._app_tests.values()):
+        ports (Gradle, C#, or the switch for local services) reaches the settings API while its run
+        works, so the app tests and the local services go on only when no run works: else it could
+        open the way out of its own sandbox."""
+        if settings is None:
             return None
-        return APP_TESTS_WAIT
+        if settings.local_services and not services.MACOS:
+            return ONLY_MACOS
+        if not self._working:
+            return None
+        if settings.app_tests_outside_sandbox and not any(a.on for a in self._app_tests.values()):
+            return APP_TESTS_WAIT
+        if settings.local_services and not any(s.on for s in self._services.values()):
+            return LOCAL_SERVICES_WAIT
+        return None
 
     # -- the page
 
@@ -1016,8 +1036,14 @@ class DevelopmentService:
                 logger.exception("the clones that a hard stop left were not repaired")
             # with the lock: no other Meridian has a run here. A task: simctl can be slow
             self._spawn(self._app_tests[self._job.settings.work_dir].remove_left_simulators())
+            self._spawn(self._clean_left(self._services[self._job.settings.work_dir]))
         self._fill_soon()
         self._poll = asyncio.create_task(self._polling())
+
+    async def _clean_left(self, local: LocalServices) -> None:
+        queues = await self._store.started_queues()
+        runs = [r.id for q in queues for r in await self._store.dev_runs(q.tdd_id)]
+        await local.clean_left(runs)
 
     async def wait_idle(self) -> None:
         """Wait until no run task of this instance goes (tests, shutdown)."""
@@ -1389,16 +1415,23 @@ class DevelopmentService:
         """By the state that `take_waiting` gave: `review` goes through the review loop,
         `fixing` with a PR through one fix round, `pr_review`, `pr_decisions` and
         `pr_brief` through their step on the open PR, `coding` through the coding session. Each
-        end frees the slot."""
+        end removes the containers of the run and frees the slot."""
         self._working += 1
         try:
-            async with run_scope(
-                self._documents, "development", run.id, run.tdd_id,
-                f"run: {run.state} {run.work_order}", {"meridian.work_order": run.work_order},
-                step=run.state,
-            ) as span:  # fmt: skip
-                if (state := await self._pass(run, job)) is not None:
-                    span.ended(state)
+            # the store gives the run to its next pass before the clean-up of this one ends: that
+            # one would lose its new containers, which are in the same Compose project
+            async with self._passes.setdefault(run.id, asyncio.Lock()):
+                try:
+                    async with run_scope(
+                        self._documents, "development", run.id, run.tdd_id,
+                        f"run: {run.state} {run.work_order}",
+                        {"meridian.work_order": run.work_order}, step=run.state,
+                    ) as span:  # fmt: skip
+                        if (state := await self._pass(run, job)) is not None:
+                            span.ended(state)
+                finally:
+                    if job.services is not None:
+                        await _whole(job.services.clean(run.id))
         finally:
             self._working -= 1
             # outside the scope, and with no request: no press started the next run

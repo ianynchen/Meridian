@@ -7,7 +7,7 @@ import os
 import re
 import shutil
 import tempfile
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -119,8 +119,10 @@ async def shell(
     hide: Sequence[str],
     deadline: float,
     lines: int,
+    more_env: Mapping[str, str] = {},
 ) -> tuple[int, str]:
-    """The exit code of a command in the sandbox, and the cleaned last lines of its output."""
+    """The exit code of a command in the sandbox, and the cleaned last lines of its output.
+    `more_env`: the variables of its permissions."""
     env = {k: v for k, v in os.environ.items() if any(fnmatchcase(k, p) for p in ENV_ALLOW)}
     first = folder.env["CLAUDE_ENV_FILE"]  # as the agent's shell does
     _TEMP.mkdir(exist_ok=True)
@@ -131,7 +133,10 @@ async def shell(
             cwd=folder.repo,
             # TMPDIR is for `srt` itself: when the group is killed, its socket stays behind. The
             # folder of the settings goes too, and no command can write in it.
-            env=env | folder.env | {"CLAUDE_CODE_TMPDIR": str(own), "TMPDIR": str(settings.parent)},
+            env=env
+            | folder.env
+            | dict(more_env)
+            | {"CLAUDE_CODE_TMPDIR": str(own), "TMPDIR": str(settings.parent)},
             deadline=deadline,
             merge=True,
         )

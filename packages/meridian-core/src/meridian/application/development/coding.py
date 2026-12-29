@@ -61,8 +61,11 @@ from meridian.application.development.report import (
 )
 from meridian.application.development.review import findings_text
 from meridian.application.development.sandbox import GateUnavailable, duration
+from meridian.application.development.services import LocalServices
 from meridian.application.development.settings import DevelopmentSettings, next_tier
 from meridian.application.development.workspace import (
+    NO_ACCESS,
+    Access,
     CloneState,
     RunFolder,
     Workspaces,
@@ -107,6 +110,12 @@ class Job:
     adapters: Sequence[Adapter] = ADAPTERS
     #: One for all runs, not a copy: a save of its switch acts at once. None: no app test runs.
     app_tests: AppTests | None = None
+    #: Also one for all runs. None: no command gets Docker or a local service.
+    services: LocalServices | None = None
+
+    async def access(self, run_id: UUID) -> Access:
+        """What the switch for local services gives the next session or command of the run."""
+        return NO_ACCESS if self.services is None else await self.services.access(run_id)
 
 
 @dataclass(frozen=True)
@@ -212,6 +221,7 @@ class CodingRun:
                 red = await base_check(
                     self._run, command, self._job.workspaces, self._job.settings,
                     hide=self._hide, cap=limits_for(self._job.limits, VERB).time_cap_seconds,
+                    access=await self._job.access(self._run.id),
                 )  # fmt: skip
             except GateUnavailable as error:
                 return self._failed(first_line(error))
@@ -320,7 +330,10 @@ class CodingRun:
         run, folder, ws = self._run, self._folder, self._job.workspaces
         if not await self._store.change_run(run.id, self._state, self._state, event, **fields):
             raise RunGone
-        permissions = await ws.permissions(run, swift_temp=self._job.settings.swift_temp_folder)
+        permissions = await ws.permissions(
+            run, swift_temp=self._job.settings.swift_temp_folder,
+            access=await self._job.access(run.id),
+        )  # fmt: skip
         workspace = Workspace(
             cwd=folder.repo,
             profile=self._profile,
@@ -328,10 +341,11 @@ class CodingRun:
             sandbox_writable=permissions.swift_temp,
             deny_read=ws.deny_read(run.id),
             allowed_domains=self._job.settings.allowed_domains,
-            env=folder.env,
+            env={**folder.env, **permissions.env},
             base_branch=run.base_ref,
             local_binding=permissions.local_ports,
             certificate_service=permissions.certificates,
+            sockets=(permissions.docker,) if permissions.docker else (),
         )
         with session_prompts(files):  # `repair_prompt` is no file: nothing comes later
             self._session = await self._job.engine.open_session(

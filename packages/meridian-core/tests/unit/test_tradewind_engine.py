@@ -105,6 +105,9 @@ class _FakeTradewind:
             raise self.fail
         return _FakeSession(self.outcome)
 
+    async def resume(self, session_id: str, options: SessionOptions) -> _FakeSession:
+        return _FakeSession(self.outcome)
+
     async def history(self, session_id: str) -> list[Any]:
         return self.stored
 
@@ -723,6 +726,35 @@ async def test_a_gradle_workspace_gets_local_binding(tmp_path: Path) -> None:
     (_, options) = fake.ensured[0]
     assert options.builtin.allow_local_binding is True
     assert options.builtin.allow_certificate_service is False
+
+
+async def test_a_session_that_opens_again_has_the_permissions_of_now(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fix round opens the coding session again: the owner can have changed the switch for
+    Docker and local services since."""
+    seen: list[BuiltinTools | None] = []
+
+    async def run(self: ClaudeBackend, ctx: TurnContext) -> AsyncIterator[Event]:
+        seen.append(ctx.builtin)
+        yield TurnStarted(ctx.turn_id)
+        result = _result("completed", "end_turn", {"a": 1})
+        yield TurnCompleted(dataclasses.replace(result, turn_id=ctx.turn_id))
+
+    monkeypatch.setattr(ClaudeBackend, "run", run)
+    engine = TradewindEngine(_coding_settings(tmp_path))
+    plain = _workspace(tmp_path)
+    sockets, env = (Path("/x/docker.sock"),), {"DOCKER_HOST": "unix:///x/docker.sock"}
+    docker = dataclasses.replace(plain, local_binding=True, sockets=sockets, env=env)
+    for workspace in (docker, plain, docker):
+        session = await _coding_session(engine, workspace)
+        assert (await session.turn("go")).ok
+        await session.close()
+    await engine.aclose()
+    on = (True, sockets, env)
+    assert [b and (b.allow_local_binding, b.allow_unix_sockets, dict(b.env)) for b in seen] == [
+        on, (False, (), {"GIT_TERMINAL_PROMPT": "0"}), on,
+    ]  # fmt: skip
 
 
 async def test_a_csharp_workspace_gets_the_certificate_service(tmp_path: Path) -> None:
