@@ -34,22 +34,24 @@ class ScenarioTest(ProofTest):
 
 
 @dataclass(frozen=True)
-class Scenarios:
-    """What the step works on. `missing`: why the run does not have now what a test needs, or
-    None."""
-
-    tests: Sequence[ScenarioTest]
-    breaks: Sequence[Break]
-    missing: Callable[[ScenarioTest], str | None]
-
-
-@dataclass(frozen=True)
 class ScenarioResult:
     """`outputs`: for each scenario, the end of the output of its test with its break."""
 
     findings: list[NewFinding]
     note: str
     outputs: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class Scenarios:
+    """What the step works on. `missing`: why the run does not have now what a test needs, or
+    None. `green`: the result of the step at this head when it had no finding: it does not run
+    again."""
+
+    tests: Sequence[ScenarioTest]
+    breaks: Sequence[Break]
+    missing: Callable[[ScenarioTest], str | None]
+    green: ScenarioResult | None = None
 
 
 class ServicesMissing(Exception):

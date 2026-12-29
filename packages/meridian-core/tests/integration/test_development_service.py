@@ -221,7 +221,9 @@ async def good(t: Turn) -> EngineTurn:
         return fix_answer(t)
     commit(t.cwd)
     if t.session.schema is TESTER_SCHEMA:
-        tests = [e | {"services": "none"} for e in entries(t.proof)]
+        # red with the break, and there is no old code in the scenario step
+        green = entries(t.proof, command='grep -q "# " README.md')
+        tests = [e | {"services": "none"} for e in green]
         breaks = [
             {"scenario": p, "path": "README.md", "old": "# ", "new": "", "why": "w"}
             for p in t.proof

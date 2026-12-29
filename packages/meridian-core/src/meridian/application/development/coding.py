@@ -32,6 +32,13 @@ from meridian.application.assistants.sessions import add_usage, attempt_numbers
 from meridian.application.decisions.deferrals import Deferrals, deferral_line
 from meridian.application.decisions.for_run import RunDecisions, decision_line
 from meridian.application.decisions.links import DecisionLinks
+from meridian.application.development.agentround import (
+    AgentRound,
+    ProtectedChanged,
+    next_turn,
+    session_fields,
+    with_tests,
+)
 from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.apptests import AppTests
 from meridian.application.development.basecheck import RedBase, base_check
@@ -45,10 +52,9 @@ from meridian.application.development.brief import (
     services_line,
 )
 from meridian.application.development.integration import (
+    Break,
+    Taker,
     is_integration,
-    next_taker,
-    product_changed,
-    protected_of,
     tester_problems,
 )
 from meridian.application.development.plantedbugs import Adapter
@@ -57,6 +63,8 @@ from meridian.application.development.ports import (
     CAP,
     PROOF_COMMAND,
     RED_PROOF,
+    SCENARIO_BREAK,
+    SCENARIO_TEST,
     DevelopmentDocuments,
     DevelopmentStore,
     DevEventRow,
@@ -68,6 +76,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.development.report import (
     FIX_SCHEMA,
+    INTEGRATION_FIX_SCHEMA,
     SCHEMA,
     TESTER_SCHEMA,
     FixOutcome,
@@ -102,8 +111,9 @@ from meridian.domain.docmodel import Declaration
 logger = logging.getLogger(__name__)
 
 VERB = "code"
-_NO_ANSWER = "The low-level TDD has the answer."
 RESUMED = 2
+#: The findings of a test entry of the report: a new entry can be the fix.
+_OF_A_TEST = (RED_PROOF, PROOF_COMMAND, SCENARIO_TEST, SCENARIO_BREAK)
 
 
 class RunGone(Exception):
@@ -232,11 +242,24 @@ class CodingRun:
         base = await self._job.workspaces.prepare(self._run, self._repo)
         first_start = self._run.base_sha is None  # no session of the run opened yet
         self._run = replace(self._run, base_sha=base)
+        if self._run.integration is not None:  # nobody checked what came after it
+            await self._put_back(self._run.integration.head)
         if await self._goes_on():
             assert isinstance(self._run.report, Mapping)  # written with the record
             return Outcome("coded", None, dict(self._run.report))
         async with self._app_tests():  # for the check on the base commit and the session
             return await self._code(first_start)
+
+    async def _put_back(self, head: str) -> None:
+        """The clone and the run at `head`, without the commits that came after it."""
+        run = self._run
+        await self._job.workspaces.put_back(run, head)
+        if run.pr_number is None:  # after the PR `head_sha` is the pushed head
+            if not await self._store.change_run(
+                run.id, self._state, self._state, None, head_sha=head
+            ):
+                raise RunGone
+            self._run = replace(run, head_sha=head)
 
     async def _goes_on(self) -> bool:
         """If an integration run has its tests and the test agent has no work: the plan is the one
@@ -273,7 +296,6 @@ class CodingRun:
             self.base_check = "passed"
         proof, in_brief, first = await self._files()
         run = self._run
-        # so that the test agent also answers for the commits of a session that failed
         since = run.integration.head if run.integration else run.base_sha
         assert since is not None  # `drive` set it
 
@@ -304,14 +326,10 @@ class CodingRun:
         if not is_integration(run) or not (done or run.integration):
             return None
         head = await ws.head(run)
-        files = protected_of(await ws.changed_files(run, since, head))
-        old = run.integration or IntegrationRecord((), run.plan_revision_id, head)
-        return replace(
-            old,
-            protected=tuple(dict.fromkeys((*old.protected, *files))),
-            plan_revision_id=run.plan_revision_id if done else old.plan_revision_id,
-            head=head,
-        )
+        record = run.integration or IntegrationRecord((), run.plan_revision_id, head)
+        if done:
+            record = replace(record, plan_revision_id=run.plan_revision_id)
+        return await with_tests(ws, run, record, since, head)
 
     async def _guarded(self, first: str, opening: Opening, check: Check) -> str | None:
         """The turns of the session under the limits of the verb `code`: None when the agent
@@ -432,13 +450,15 @@ class CodingRun:
 
     async def fix(
         self, round: int, findings: Sequence[FindingRow], *, base_tier: Tier | None = None,
-        base: str | None = None, proof: Sequence[str] = (),
+        base: str | None = None, proof: Sequence[str] = (), taker: Taker | None = None,
     ) -> FixOutcome:  # fmt: skip
         """One fix round: rounds 1 and 2 resume the coding session; later rounds start a fresh
         session one tier above `base_tier` (default `tier_start`; `complex` stays; never below
         `tier_now`). The tier changes once, with its `tier_bump`. `base`: the base commit in the
-        fresh prompt (default the run's). `proof`: the scenarios of the work order. The run is
-        `fixing`."""
+        fresh prompt (default the run's). `proof`: the scenarios of the work order. `taker`: the
+        agent of the round in an integration run; each agent has its own session, and its first
+        round is a new one. Raises `ProtectedChanged` when the correction agent leaves a protected
+        file changed; the clone is then at the start of the round. The run is `fixing`."""
         run, folder = self._run, self._folder
         before = await self._job.workspaces.state(run)
         start = before.head
@@ -449,16 +469,21 @@ class CodingRun:
         } | {c for c, _ in before.commits}
         self.report = None
         text = findings_text(findings)
-        refused = {str(f.id) for f in findings if f.detail.get("refused")}
+        agent = await AgentRound.of(self._job.workspaces, run, taker, start) if taker else None
+        settled = [f for f in findings if f.detail.get("refused")]
+        answered = {str(f.id) for f in settled if f.source == SCENARIO_TEST}
+        refused = {str(f.id) for f in settled} - answered
+        handed = {str(f.id) for f in findings if "handed_over" in f.detail}
         in_force = await self._in_force()
         exceptions = "\n".join(in_force[1]) if in_force else ""
-        scenarios = {  # the test scenario of a finding of the red proof step
-            str(f.id): s if f.source in (RED_PROOF, PROOF_COMMAND) and isinstance(
+        scenarios = {  # the scenario of a finding of a test
+            str(f.id): s if f.source in _OF_A_TEST and isinstance(
                 s := f.detail.get("scenario"), str
             ) else None
             for f in findings
         }  # fmt: skip
-        sid = run.session_id
+        sid = agent.session(run) if agent else run.session_id
+        new_session = round > RESUMED or sid is None
         cap = max(CAP, round)  # an asked round past the cap is its own limit
         first_base = base or run.base_sha or ""
 
@@ -467,21 +492,29 @@ class CodingRun:
             in_brief = _brief_prompts(await self._store.dev_events(run.id))
             services = services_line(await self._job.access(run.id))
             with session_prompts(in_brief) as files:
-                fresh_text = code_fresh_prompt(
-                    round, round, cap, str(folder.brief), str(folder.report), first_base, text,
-                    exceptions, services,
+                fresh_text = (
+                    agent.prompt(run, folder, round, cap, text, exceptions, services) if agent
+                    else code_fresh_prompt(
+                        round, round, cap, str(folder.brief), str(folder.report), first_base, text,
+                        exceptions, services,
+                    )
                 )  # fmt: skip
             return FirstPrompt(fresh_text, files)
 
-        if round <= RESUMED:
+        if not new_session:
             services = services_line(await self._job.access(run.id))
             with session_prompts() as files:
-                prompt = FirstPrompt(code_fix_prompt(round, cap, text, exceptions, services), files)
+                fix_text = (
+                    agent.prompt(run, folder, round, cap, text, exceptions, services) if agent
+                    else code_fix_prompt(round, cap, text, exceptions, services)
+                )  # fmt: skip
+                prompt = FirstPrompt(fix_text, files)
         else:
             prompt = await fresh()
             sid = str(uuid4())  # written with the session's `started` event
-            old = run.tier_now
-            new = max(next_tier(base_tier or run.tier_start), old, key=TIERS.index)
+            old = new = run.tier_now
+            if round > RESUMED:
+                new = max(next_tier(base_tier or run.tier_start), old, key=TIERS.index)
             if new != old:
                 event = NewEvent(
                     "meridian", "tier_bump", detail={"from": old, "to": new, "round": round}
@@ -492,7 +525,7 @@ class CodingRun:
                     raise RunGone
                 self._profile = self._job.settings.coder[new]
                 self._actor = f"agent:{self._profile}"
-            self._run = run = replace(run, tier_now=new, session_id=sid)
+            self._run = run = replace(run, tier_now=new, **session_fields(run, taker, sid))
         assert sid is not None
         current: str = sid
         opened = False
@@ -502,11 +535,11 @@ class CodingRun:
             each later one follows a lost session, so it is a new session with no history."""
             nonlocal current, opened
             again, opened = opened, True
-            new_sid = again or round > RESUMED
+            new_sid = again or new_session
             first = await fresh() if again else prompt
             if again:
                 current = str(uuid4())
-                self._run = replace(self._run, session_id=current)
+                self._run = replace(self._run, **session_fields(self._run, taker, current))
             detail = {
                 "session": current,
                 "tier": run.tier_now,
@@ -515,8 +548,9 @@ class CodingRun:
             }
             event = NewEvent("meridian", "started", detail=detail)
             await self._open(
-                current, code_system, FIX_SCHEMA, first.files, event,
-                **({"session_id": current} if new_sid else {}),
+                current, agent.system if agent else code_system,
+                INTEGRATION_FIX_SCHEMA if agent else FIX_SCHEMA, first.files, event,
+                **(session_fields(self._run, taker, current) if new_sid else {}),
             )  # fmt: skip
             return first.text if again else None
 
@@ -526,22 +560,35 @@ class CodingRun:
             known = {x for c in new_shas for x in (c, *(c[:n] for n in range(7, len(c))))}
             entries = {"tests": answer.get("proof")}
             found, clone = await self._found(entries)
-            return fix_problems(
-                answer, scenarios, known, state, proof, found, clone, refused=refused
-            )
+            problems = fix_problems(
+                answer, scenarios, known, state, proof, found, clone, refused=refused,
+                answered=answered, handed=handed,
+            )  # fmt: skip
+            if agent:
+                problems += await agent.problems(self._run, answer, state.head, proof)
+            return problems
 
         with run_step(f"fix {round}"):
             async with self._app_tests():
                 reason = await self._guarded(prompt.text, reopen, check)
         if reason is not None or self.report is None:
+            if agent:
+                try:
+                    await agent.check_protected(self._run, await self._job.workspaces.head(run))
+                except ProtectedChanged:
+                    await self._put_back(start)
+                    raise
             return FixOutcome({}, clean(reason or "The session gave no report.", self._hide))
-        answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]] = {}
-        for e in self.report["answers"]:
-            fixed = e["action"] == "fixed"
-            answers[UUID(e["id"])] = (
-                ("fixed", e["commit"]) if fixed else ("disputed", e["evidence"])
-            )
-        return FixOutcome(answers, None, tuple(self.report["proof"]))
+        answers = {
+            UUID(e["id"]): (e["action"], e["commit" if e["action"] == "fixed" else "evidence"])
+            for e in self.report["answers"]
+        }
+        outcome = FixOutcome(answers, None, tuple(self.report["proof"]))
+        if agent is None:
+            return outcome
+        record = await agent.record(self._run, await self._job.workspaces.head(run))
+        breaks = tuple(Break(**b) for b in self.report["breaks"])
+        return replace(outcome, breaks=breaks, integration=record)
 
     async def _problems(
         self, report: Mapping[str, object], state: CloneState, proof: Sequence[str], since: str
@@ -686,17 +733,12 @@ class CodingRun:
 
     async def _left(self) -> list[FindingRow]:
         """The findings still open that the agent of this session takes."""
-        run, ws = self._run, self._job.workspaces
         left = [
-            f for f in await self._store.findings(run.id) if f.state in ("open", "dispute_rejected")
-        ]
-        if not is_integration(run):
-            return left
-        assert run.base_sha is not None  # `drive` set it
-        changed = await ws.changed_files(run, run.base_sha, await ws.head(run), deleted=True)
-        protected = run.integration.protected if run.integration else ()
-        agent, own = next_taker(left, protected, product_changed(changed))
-        return own if agent == "tester" else []
+            f for f in await self._store.findings(self._run.id)
+            if f.state in ("open", "dispute_rejected")
+        ]  # fmt: skip
+        taker, own = await next_turn(self._job.workspaces, self._run, left)
+        return [] if taker == "corrector" else own
 
     async def _files(self) -> tuple[list[str], dict[str, str], FirstPrompt]:
         """`brief.md` (with the findings still open, on Start again after a review) and
@@ -719,23 +761,30 @@ class CodingRun:
             thread_id = event.detail.get("thread_id")
             if event.kind != "stopped" or not isinstance(thread_id, str):
                 continue
-            try:
-                thread = await self._documents.thread(UUID(thread_id))
-            except LookupError:
-                continue
-            if thread.state == "open":
-                continue
-            messages = [
-                m
-                for m in await self._documents.thread_messages(thread.document_id)
-                if m.thread_id == thread.id
-            ]
-            owner = [m.body for m in messages[1:] if m.author.startswith("human:")]
-            if thread.state_reason and thread.state in ("rejected", "deferred", "overruled"):
-                owner.append(thread.state_reason)
-            question = str(event.detail.get("question", ""))
-            found.append((question, "\n".join(owner) or _NO_ANSWER))
+            answer = await owner_answer(self._documents, self._run, UUID(thread_id))
+            if answer is not None:
+                found.append((str(event.detail.get("question", "")), answer))
         return found
+
+
+async def owner_answer(
+    documents: DevelopmentDocuments, run: DevRunRow, thread_id: UUID
+) -> str | None:
+    """What the owner answered to a question of `run`; None while it is open, or when it is gone."""
+    try:
+        thread = await documents.thread(thread_id)
+    except LookupError:
+        return None
+    if thread.state == "open":
+        return None
+    messages = [
+        m for m in await documents.thread_messages(thread.document_id) if m.thread_id == thread.id
+    ]
+    owner = [m.body for m in messages[1:] if m.author.startswith("human:")]
+    if thread.state_reason and thread.state in ("rejected", "deferred", "overruled"):
+        owner.append(thread.state_reason)
+    document = "TDD" if is_integration(run) else "low-level TDD"
+    return "\n".join(owner) or f"The {document} has the answer."
 
 
 def skips_check(events: Sequence[DevEventRow]) -> bool:

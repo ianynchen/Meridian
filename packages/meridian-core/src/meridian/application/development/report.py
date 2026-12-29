@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.development.ports import IntegrationRecord
+from meridian.application.development.integration import Break, IntegrationRecord
 from meridian.application.development.workspace import Access, CloneState
 from meridian.application.systems.model import strip_userinfo
 
@@ -143,7 +143,7 @@ class FixOutcome:
     answers: dict[UUID, tuple[Literal["fixed", "disputed", "other_agent"], str]]
     failed: str | None
     proof: tuple[dict[str, object], ...] = ()  # the test entries that the round changed
-    breaks: tuple[dict[str, object], ...] = ()  # the breaks that the round changed
+    breaks: tuple[Break, ...] = ()  # the breaks that the round changed
     integration: IntegrationRecord | None = None
 
 

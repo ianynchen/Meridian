@@ -13,6 +13,7 @@ from typing import Literal
 
 from meridian.application.assistants.prompts import decisions_code_rule
 from meridian.application.authoring.render import item_lines, render_markdown
+from meridian.application.development.integration import Break
 from meridian.application.development.ports import FindingRow
 from meridian.application.development.review import findings_text
 from meridian.application.development.workspace import NO_ACCESS, Access
@@ -174,6 +175,18 @@ def review_questions(declaration: Declaration, plan: StoredContent) -> dict[str,
     if system_scenarios_id(declaration.document_type(plan.document_type)) is None:
         return {}
     return {"Questions for the review": [_REVIEW_QUESTIONS]}
+
+
+def tried_breaks(breaks: Sequence[Break], outputs: Mapping[str, str]) -> str:
+    """The part of the reviewers' brief with each break that Meridian tried and the end of its
+    output, by scenario; "" when none ran."""
+    parts = [
+        f"{b.scenario}, in {_code(b.path)}. Why: {b.why}\n\nThis text:\n\n{_fenced(b.old)}\n\nbecame:"
+        f"\n\n{_fenced(b.new)}\n\nThe end of the output of the test:\n\n{_fenced(outputs[b.scenario])}"
+        for b in breaks
+        if b.scenario in outputs
+    ]
+    return "\n\n".join(["\n## The breaks that Meridian tried", *parts]) + "\n" if parts else ""
 
 
 def _component_parts(

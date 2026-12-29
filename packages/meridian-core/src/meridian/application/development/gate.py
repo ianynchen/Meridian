@@ -276,7 +276,7 @@ async def run_gate(
     run's base commit). `tests`: the tests of the proof scenarios, for the red proof. `known`:
     the run's findings of planted bugs and of breaks; `adapters`: the tools that plant bugs.
     `app_tests`: open for the checks and the red proof, not for the planted bugs. `scenarios`: the
-    scenario step runs in place of the red proof. `access`: what the switch for local services
+    scenario step runs in place of the red proof, or its last green result stands. `access`: what the switch for local services
     gives, read for each command. `fresh`: removes what the earlier commands of the run left
     running. It is called before the checks and before the planted bugs, not between two checks:
     one can start the services of the next. A missing tool raises `GateUnavailable`, and a missing
@@ -293,7 +293,7 @@ async def run_gate(
         tools |= {n: exe(n) for n in ("uv", "pip-audit")}
     if "package-lock.json" in locks:
         tools["npm"] = exe("npm")
-    if scenarios:
+    if scenarios and not scenarios.green:
         check_services(scenarios.tests, scenarios.missing)
     gate = _Gate(run, folder, workspaces, tools, deadline)
     sandboxed = await run_sandbox(run, workspaces, settings, deadline, access=access)
@@ -307,7 +307,7 @@ async def run_gate(
             if finding := await gate.check(command, sandboxed):
                 findings.append(finding)
         if scenarios:
-            result = await scenario_step(
+            result = scenarios.green or await scenario_step(
                 run, workspaces, scenarios.tests, scenarios.breaks, head=head,
                 missing=lambda _: None, call=sandboxed, deadline=deadline, fresh=fresh,
             )  # fmt: skip

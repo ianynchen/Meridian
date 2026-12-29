@@ -5,7 +5,10 @@ gate, publish). The service writes the last state change.
 
 The state of the run says which step goes: `review` (the review, a re-review and the findings
 of code), `fixing` (a fix round of the coding agent) and `gate`. A step's own events are the
-trail; a state change between two steps writes no event of its own."""
+trail; a state change between two steps writes no event of its own.
+
+In an integration run the system tests run first, and after each round. The reviewer comes when
+they are green, and each round belongs to one of the two agents."""
 
 import asyncio
 import json
@@ -20,6 +23,7 @@ from uuid import UUID
 
 from meridian.application.assistants.actions.table import limits_for
 from meridian.application.assistants.budget import DEFAULT_PROMPT_CHARS, size_for
+from meridian.application.development.agentround import ProtectedChanged, next_turn
 from meridian.application.development.appserve import app_tests_open
 from meridian.application.development.coding import (
     CodingRun,
@@ -40,6 +44,7 @@ from meridian.application.development.findings import (
     weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
+from meridian.application.development.integration import Taker, is_integration
 from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.ports import (
     CAP,
@@ -47,6 +52,7 @@ from meridian.application.development.ports import (
     JUDGED_BY_CHANGE,
     PLANTED_BUG,
     SCENARIO_BREAK,
+    SCENARIO_TEST,
     CodeHost,
     DevelopmentDocuments,
     DevelopmentStore,
@@ -70,6 +76,9 @@ from meridian.application.development.review import (
 from meridian.application.development.reviewers import make_reviewer
 from meridian.application.development.reviewsession import ReviewFailed
 from meridian.application.development.sandbox import NO_CAP
+from meridian.application.development.scenariodisputes import dispute_gap, with_answers
+from meridian.application.development.scenariostep import ServicesMissing, untried_breaks
+from meridian.application.development.systemtests import SystemTests
 from meridian.application.development.workspace import hide_of
 from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs
@@ -84,17 +93,27 @@ class _Stop(Exception):
     """The run fails with this line."""
 
 
+class _Disputed(Exception):
+    """An agent disputes a red system test: the owner decides."""
+
+    def __init__(self, gap: dict[str, str]) -> None:
+        super().__init__(gap["question"])
+        self.gap = gap
+
+
 @dataclass(frozen=True)
 class LoopOutcome:
-    """`pr_open` with its `pull`, or `failed` with one clean line. `expect`: the state that the
-    run is in now, which the last write expects."""
+    """`pr_open` with its `pull`, `failed` with one clean line, or `stopped` with the question for
+    the owner in `gap`. `expect`: the state that the run is in now, which the last write
+    expects."""
 
-    state: Literal["pr_open", "failed"]
+    state: Literal["pr_open", "failed", "stopped"]
     reason: str | None
     expect: RunState
     pull: PullRequest | None = None
     opened: NewEvent | None = None  # the `pr_opened` event, written with `pr_open`
     tier: Tier | None = None  # of `pr_open`: the run's tier then, after a round's bump
+    gap: dict[str, str] | None = None
 
 
 class ReviewLoop:
@@ -132,6 +151,7 @@ class ReviewLoop:
         #: their check runs again.
         self._waiting: set[UUID] = set()
         self._reviewer_actor = "agent:reviewer"
+        self._system: SystemTests | None = None  # of an integration run
         self._prompt_chars = (
             size_for(job.limits, "code-review", "prompt_chars", DEFAULT_PROMPT_CHARS)
             or DEFAULT_PROMPT_CHARS
@@ -146,9 +166,11 @@ class ReviewLoop:
             raise
         except _Stop as stop:
             return self._failed(str(stop))
+        except _Disputed as disputed:
+            return LoopOutcome("stopped", None, self._state, gap=disputed.gap)
         except ReviewFailed as error:
             return self._failed(f"The reviewer gave no answer: {first_line(error)}")
-        except (GateUnavailable, TimeoutError) as error:
+        except (GateUnavailable, ProtectedChanged, ServicesMissing, TimeoutError) as error:
             return self._failed(first_line(error))
         except Exception as error:
             logger.exception("review loop of run %s stopped on an error", self._run.id)
@@ -172,6 +194,12 @@ class ReviewLoop:
             head = await self._ws.head(self._run)
             for finding_id in gone:
                 await self._store.set_finding(finding_id, "fixed", closed_sha=head)
+        if is_integration(self._run):
+            self._system = SystemTests(self._job, refs(self._brief.order, "proof"))
+            async with self._app_tests():
+                await self._scenarios()
+            if self._run.reviewed_sha is None:  # a reviewer reads tests that are right first
+                await self._fix_rounds()
         async with self._app_tests():
             await self._review()
         while True:
@@ -181,10 +209,26 @@ class ReviewLoop:
             pushed = await self._publish()
             if not isinstance(pushed, NewFinding):
                 return LoopOutcome("pr_open", None, self._state, *pushed, tier=self._run.tier_now)
-            if not await self._due():
+            if not (await self._due())[1]:
                 raise _Stop(f"The push was refused: {pushed.scenario}")
 
     # -- the steps
+
+    async def _scenarios(self) -> None:
+        """The scenario step of an integration run at the head. A dispute about a red test stops
+        the run first: the owner decides before a test runs again."""
+        if self._system is None:
+            return
+        run = await self._fresh()
+        rows = await self._store.findings(run.id)
+        if gap := dispute_gap(rows):
+            raise _Disputed(gap)
+        head = await self._ws.head(run)
+        result = await self._system.step(run, head)
+        await self._sync(
+            with_answers(result.findings, rows), lambda s: s in (SCENARIO_TEST, SCENARIO_BREAK),
+            head, keep=untried_breaks(result.findings, rows),
+        )  # fmt: skip
 
     async def _review(self) -> None:
         """Step 1: the findings of code, then the full review and at the same time the full check
@@ -243,8 +287,9 @@ class ReviewLoop:
 
     async def _fix_rounds(self) -> None:
         """Step 2: a fix round while an Important finding is open, up to the cap. A round with
-        no fix (each answer a dispute) is not a round."""
-        while todo := await self._due():
+        no fix (each answer a dispute, or for the other agent) is not a round."""
+        while (due := await self._due())[1]:
+            taker, todo = due
             n = self._rounds + 1
             await self._move("fixing", rounds_pre=n)
             self._rounds = n
@@ -252,31 +297,42 @@ class ReviewLoop:
                 self._store, self._documents, self._declaration, await self._fresh(),
                 self._repo, self._job, state="fixing",
             )  # fmt: skip
-            outcome = await coding.fix(n, todo, proof=refs(self._brief.order, "proof"))
+            outcome = await coding.fix(n, todo, proof=refs(self._brief.order, "proof"), taker=taker)
             if outcome.failed is not None:
                 raise _Stop(f"The fix round {n} gave no answer: {outcome.failed}")
             async with self._app_tests():
-                await self._after_round(coding, outcome, todo)
+                await self._after_round(coding, outcome, todo, taker)
 
     async def _after_round(
-        self, coding: CodingRun, outcome: FixOutcome, todo: Sequence[FindingRow]
-    ) -> None:
+        self, coding: CodingRun, outcome: FixOutcome, todo: Sequence[FindingRow],
+        taker: Taker | None,
+    ) -> None:  # fmt: skip
         """The answers of the round `self._rounds`, and the reviews of its commits."""
         n = self._rounds
         run = await self._fresh()  # the tier and the session of the round
         head = await self._ws.head(run)
-        fixed = await self._answers(outcome, todo, head)
-        # the round's `proof` entries replace those of their scenarios in the report
+        # the entries of the round replace those of their scenarios in the report
         stored: dict[str, object] = {}
-        if outcome.proof:
+        if outcome.proof or outcome.breaks:
             old = run.report if isinstance(run.report, Mapping) else {}
-            stored["report"] = merge_proof(old, outcome.proof)
+            report = merge_proof(old, outcome.proof)
+            if outcome.breaks:
+                report = merge_proof(report, [asdict(b) for b in outcome.breaks], "breaks")
+            stored["report"] = report
+        if outcome.integration is not None:
+            # before the reviewer answers: a start after a stop goes back to the head in it
+            await self._move("fixing", integration=outcome.integration, **stored)
+            stored = {}
+            run = await self._fresh()
+        fixed = await self._answers(outcome, todo, head, taker)
         if not fixed:
             self._rounds = n - 1
             await self._move("review", rounds_pre=n - 1, **stored)
         else:
             await self._move("review", **stored)
-        assert run.reviewed_sha is not None  # step 1 set it
+        await self._scenarios()
+        if run.reviewed_sha is None:  # an integration run whose tests are not right yet
+            return
         # also a round of disputes only: a dispute can come with a commit (a test)
         await self._re_review(
             [f for f in todo if f.id in fixed and f.source == "reviewer"],
@@ -295,21 +351,20 @@ class ReviewLoop:
         run = await self._fresh()  # a fix round can have changed the report's tests
         head = await self._ws.head(run)
         cap = limits_for(self._job.limits, "code").time_cap_seconds
+        rows = await self._store.findings(run.id)
         result = await run_gate(
             run=run, folder=self._folder, workspaces=self._ws, settings=self._job.settings,
             check_command=self._repo.check_command or "", plan_checks=self._brief.checks,
             head=head, deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
             tests=proof_tests(run.report, refs(self._brief.order, "proof")),
-            known=[
-                f for f in await self._store.findings(run.id)
-                if f.source in (PLANTED_BUG, SCENARIO_BREAK)
-            ],
+            known=[f for f in rows if f.source in (PLANTED_BUG, SCENARIO_BREAK)],
+            scenarios=await self._system.scenarios(run, head) if self._system else None,
             adapters=self._job.adapters, app_tests=self._app_tests(),
             access=lambda: self._job.access(run.id), fresh=lambda: self._job.clean(run.id),
         )  # fmt: skip
         new = await self._sync(
-            result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head,
-            keep=result.untried,
+            with_answers(result.findings, rows),
+            lambda s: s.startswith("gate:") and s != "gate:push", head, keep=result.untried,
         )  # fmt: skip
         self._notes = result.notes
         detail = {"round": self._rounds, "findings": len(new), "notes": result.notes}
@@ -317,7 +372,7 @@ class ReviewLoop:
             detail["planted"] = [asdict(s) for s in result.planted]
         await self._store.add_event(run.id, NewEvent("meridian", "gate", head, detail))
         planted_ended(result.planted)
-        return bool(await self._due())
+        return bool((await self._due())[1])
 
     async def _publish(self) -> tuple[PullRequest, NewEvent] | NewFinding:
         """Step 4: push and the PR. A refused push is a `gate:push` finding."""
@@ -380,7 +435,7 @@ class ReviewLoop:
         )  # fmt: skip
 
     async def _answers(
-        self, outcome: FixOutcome, todo: Sequence[FindingRow], head: str
+        self, outcome: FixOutcome, todo: Sequence[FindingRow], head: str, taker: Taker | None
     ) -> set[UUID]:
         """The events of the fix answers, and the reviewer's one answer to each dispute of its
         own finding, of one in `JUDGED_BY_CHANGE` or of a decision finding; a dispute of another
@@ -397,6 +452,7 @@ class ReviewLoop:
             self._store, self._run.id, outcome, todo, head,
             actor=f"agent:{self._job.settings.coder[self._run.tier_now]}", round=self._rounds,
             clean=self._clean, answer=answer,
+            other="corrector" if taker == "tester" else "tester",
         )  # fmt: skip
         self._waiting |= {f.id for f in todo if f.id in fixed and f.source != "reviewer"}
         return fixed
@@ -435,20 +491,22 @@ class ReviewLoop:
         session is closed now."""
         run = self._run
         reviewer, self._reviewer_actor = make_reviewer(
-            self._job, self._repo, run, await self._ws.head(run), brief=self._brief.for_review,
+            self._job, self._repo, run, await self._ws.head(run),
+            brief=self._brief.for_review + (self._system.tried if self._system else ""),
             instructions=self._instructions,
         )  # fmt: skip
         return reviewer
 
-    async def _due(self) -> list[FindingRow]:
-        """The open Important findings that a round can take, when one can still start."""
+    async def _due(self) -> tuple[Taker | None, list[FindingRow]]:
+        """The open Important findings that the next round takes, when one can still start, and
+        its agent in an integration run."""
         if self._rounds >= CAP:
-            return []
-        rows = await self._store.findings(self._run.id)
-        return [
-            f for f in rows
+            return None, []
+        rows = [
+            f for f in await self._store.findings(self._run.id)
             if f.state == "open" and f.severity == "important" and f.id not in self._waiting
         ]  # fmt: skip
+        return await next_turn(self._ws, self._run, rows)
 
     async def _spec(self, findings: Sequence[FindingRow]) -> list[SpecEntry]:
         """The spec entries of the last full review (also of an earlier drive of the run). An
