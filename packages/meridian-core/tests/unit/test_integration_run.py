@@ -209,6 +209,8 @@ def test_a_protected_file_stays_as_it_was(after: dict[str, str], said: list[str]
         "web/jest.setup.js",
         "global-setup.ts",
         "web/global-teardown.ts",
+        "globalSetup.ts",
+        "web/globalTeardown.js",
         "src/mocks/handlers.ts",
         "__mocks__/fs.ts",
         "src/paymentMock.ts",

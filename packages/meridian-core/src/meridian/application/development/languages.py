@@ -67,6 +67,8 @@ _JAVASCRIPT = Language(
         "jest.setup.*",
         "global-setup.*[jt]s",
         "global-teardown.*[jt]s",
+        "globalSetup.*[jt]s",
+        "globalTeardown.*[jt]s",
     ),
     test_file=r"\.(test|spec)\.[mc]?[jt]sx?$",
     test_dirs=frozenset({"__tests__", "__snapshots__"}),
