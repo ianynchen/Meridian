@@ -189,7 +189,7 @@ def build_queue(
     # a move back in its computed wave is no longer a move
     back = {r: "the plans put it there" for r, w in kept.items() if computed.get(r) == w}
     notes = [
-        f"{ref[1]} waits now: {_words(w, names, status)}"
+        f"{ref[1]} waits now: {waiting_text(w, names, status)}"
         for ref in items
         if ref in kept and (w := waiting[ref]) is not None
     ]
@@ -373,8 +373,8 @@ def not_queued_text(waiting: Waiting, names: Mapping[str, str], status: Mapping[
     )
 
 
-def _words(waiting: Waiting, names: Mapping[str, str], status: Mapping[str, Status]) -> str:
-    """The reason of `waiting` in words, for a note."""
+def waiting_text(waiting: Waiting, names: Mapping[str, str], status: Mapping[str, str]) -> str:
+    """The reason of `waiting` in words."""
     name = names.get(waiting.subject, waiting.subject)
     if waiting.kind == "wait-not-queued":
         return f"it waits for {not_queued_text(waiting, names, status)}"

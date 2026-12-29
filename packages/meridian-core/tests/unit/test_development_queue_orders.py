@@ -79,6 +79,28 @@ def test_each_entry_of_the_queue_is_there() -> None:
     assert [o.repo for o in orders] == [API, API, None, API]
 
 
+@pytest.mark.parametrize(
+    ("waiting", "words"),
+    [
+        (
+            Waiting("wait-not-queued", "WO-9", C1),
+            (
+                "it waits for WO-9 of the Api, which is not in the queue"
+                " (the plan has no such work order now)"
+            ),
+        ),
+        (Waiting("gap", "no flow builds CON-1.refund", C1), "no flow builds CON-1.refund in Api"),
+        (Waiting("waits-on", f"{C1}/WO-9"), None),  # the other one has the cause
+        (None, None),
+    ],
+)
+def test_the_cause_of_an_order_in_no_wave(waiting: Waiting | None, words: str | None) -> None:
+    given = read(replace(entry(INTEGRATION, "IWO-1", None), waiting=waiting))
+    queue = replace(given.queue, names={C1: "Api"}, status={C1: "queued"})
+    [order] = queue_orders(replace(given, queue=queue), [], lambda _: False)
+    assert order_standing(order, Tag("none", "x")).waits == words
+
+
 def test_the_standing_of_an_order() -> None:
     [order] = queue_orders(read(entry(C1, "WO-1", 1)), [], lambda _: False)
     work = Tag("work", "review")

@@ -2,6 +2,8 @@
 a build reads the integration plan's latest ratified revision, its work orders come after
 their waits, and the stored sources and the out-of-date notices cover it."""
 
+from uuid import UUID
+
 import pytest
 from test_frd import accept_all, latest
 from test_integration_plan_checks import IWO, W1B, Integration, design, reviewed_all  # noqa: F401
@@ -56,6 +58,21 @@ async def test_the_integration_work_order_comes_after_its_waits(
     assert await queue.view(design.tdd) == view
 
 
+async def without_w1b(service: AuthoringService, store: MeridianStore, plan: UUID) -> None:  # noqa: F811
+    """The Api plan is ratified again without W1B."""
+    gone = (await latest(store, plan)).structured["work-orders"][1]
+    base = await store.latest_revision(plan)
+    assert base is not None and gone["id"] == W1B
+    run = await service.start_run(plan, "revise", base.id)
+    drop = {"section": "work-orders", "action": "delete", "block_id": gone["block_id"]}
+    await service.submit_suggestions(
+        plan, [("Set-up is in W1.", [drop])], [], agent(), run_id=run.id, attempts=1,
+        usage=None,
+    )  # fmt: skip
+    await accept_all(service, plan)
+    await ratify(service, store, plan)
+
+
 async def test_a_wait_gone_from_a_ratified_plan_is_not_in_the_queue(
     queue: WorkQueueService,
     service: AuthoringService,  # noqa: F811
@@ -67,17 +84,7 @@ async def test_a_wait_gone_from_a_ratified_plan_is_not_in_the_queue(
     await reviewed_all(service, design.plan)
     await ratify(service, meridian_store, design.plan)
     await queue.build(design.tdd, operator())
-    gone = (await latest(meridian_store, design.api_plan)).structured["work-orders"][1]
-    base = await meridian_store.latest_revision(design.api_plan)
-    assert base is not None and gone["id"] == W1B
-    run = await service.start_run(design.api_plan, "revise", base.id)
-    drop = {"section": "work-orders", "action": "delete", "block_id": gone["block_id"]}
-    await service.submit_suggestions(
-        design.api_plan, [("Set-up is in W1.", [drop])], [], agent(), run_id=run.id, attempts=1,
-        usage=None,
-    )  # fmt: skip
-    await accept_all(service, design.api_plan)
-    await ratify(service, meridian_store, design.api_plan)
+    await without_w1b(service, meridian_store, design.api_plan)
 
     rebuilt = await queue.build(design.tdd, operator())
     [entry] = [e for e in rebuilt.entries if e.ref[0] == I]

@@ -85,6 +85,7 @@ def left_component():
 
 CI = Tag("work", "checking", "CI is running")
 EMPTY = {"state": "draft", "has_text": False}
+GONE = "it waits for WO-9 of the Api, which is not in the queue"
 RUNS = "Each work order of wave 1 has a run"
 
 
@@ -284,10 +285,27 @@ CASES = {
     # a why-text that names no step
     "each-wave-complete-order-in-no-wave": (
         facts(queue=standing(
-            1, order(2, wave=None, unstarted=True),
+            1, order(2, wave=None, unstarted=True), order(3, wave=None, waits=GONE),
+            start=StartButton(None, False, "Each wave is complete"),
+        )),  # WO-2 only waits for a waiting one: the cause is what the owner removes
+        {"ready": place(f"WO-3 waits: {GONE}", wo="WO-3", kind="reason")},
+    ),
+    "in-no-wave-with-no-cause": (  # what it needs was done outside Meridian
+        facts(queue=standing(
+            1, order(2, wave=None), start=StartButton(None, False, "Each wave is complete"),
+        )),
+        {"ready": place("WO-2 waits", wo="WO-2", kind="reason")},
+    ),
+    "in-no-wave-and-done": (
+        facts(queue=standing(
+            1, order(2, wave=None, complete=True, waits=GONE),
             start=StartButton(None, False, "Each wave is complete"),
         )),
         {"ready": None},
+    ),
+    "in-no-wave-while-a-wave-can-start": (
+        facts(queue=standing(0, order(1, unstarted=True), order(2, wave=None, waits=GONE))),
+        {"ready": step("Start wave 1")},
     ),
     "closed-run": (
         waved(order(1, closed=True), why=RUNS),

@@ -1690,7 +1690,8 @@ all projects in groups by system, and reads them again each 10 seconds while its
 - **"Waits on you"** counts the open items of the documents that hold Ratify, the open questions, and the work orders
   that need you, for example a pull request that is ready to merge. **"Ready to start"** is a project where nothing waits on you, no
   agent works, and you can start the next step. The row names it, for example "Next: start wave 1", or it gives the
-  reason why the wave cannot start. The two counts at the top are filters: press one, and press it again to see all.
+  reason why the wave cannot start. When each wave is complete and a work order is in no wave, the row says what that one waits for, for
+  example "IWO-PRI-01 waits: it waits for WO-PRI4-02 of the Api, which is not in the queue (the plan has no such work order now)". The two counts at the top are filters: press one, and press it again to see all.
 - **Dependencies.** On the project page, "Depends on" has **Add** and **Remove**. A circle is refused with the
   titles: "This makes a circle: Refund page → Payment API → Refund page". A dependency never blocks. The question of "Start wave"
   shows one line for each needed project that is not done, with a link: "Payment API is not complete: 4 of 7 work orders are

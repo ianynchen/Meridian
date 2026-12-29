@@ -17,23 +17,26 @@ from test_development_service import (  # noqa: F401
     ready,
     remotes,
     reviewed_prs,
+    tickets_done,
     tools,
 )
 from test_frd import accept_all, extract, prd
-from test_integration_plan_checks import W1B, Integration, design  # noqa: F401
+from test_integration_plan_checks import IWO, W1B, Integration, design  # noqa: F401
+from test_integration_plan_queue import without_w1b
 from test_low_level_state import service  # noqa: F401
 from test_projects_service import ratified_project
 from test_tdd_ratify import chain
-from test_ticket_service import hub, queued, shop, systems, tickets  # noqa: F401
-from test_work_queue_service import W1
+from test_ticket_service import Hub, hub, press, queued, shop, systems, tickets  # noqa: F401
+from test_work_queue_service import W1, W2, W3
 
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.projects import ProjectTable
-from meridian.application.authoring import AuthoringService
+from meridian.application.authoring import AuthoringService, WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
 from meridian.application.development.standing import OrderStanding, Standing, StartButton
 from meridian.application.identity import agent, operator
 from meridian.application.ports import NewDocument, NewThread, NewThreadMessage, TicketLinkRow
+from meridian.application.projects.facts import Place
 from meridian.application.projects.overview import ProjectView, Warned, counts
 from meridian.application.projects.ports import Mark
 from meridian.application.projects.service import ProjectsService
@@ -395,4 +398,25 @@ async def test_a_real_queue_and_a_tracker_that_does_not_answer(
     async with asyncio.timeout(10):  # the refresh goes on in the background
         while not {W1, W1B} <= asked:
             await asyncio.sleep(0.01)
+    await dev.aclose()
+
+
+async def test_an_order_whose_wait_left_its_plan_says_so_when_the_rest_is_done(
+    make: Make, ready: Integration, meridian_store: MeridianStore,  # noqa: F811
+    service: AuthoringService, queue: WorkQueueService, tickets: TicketService, hub: Hub,  # noqa: F811
+) -> None:  # fmt: skip
+    """MERIDIAN-297: the project named no next step, and the owner did not see why it stood."""
+    dev = make()
+    await press(tickets, ready.tdd)
+    await without_w1b(service, meridian_store, ready.api_plan)
+    await queue.build(ready.tdd, operator())
+    await tickets_done(tickets, hub, ready.tdd, W1, W2, W3)
+    await dev.view(ready.tdd)  # it reads the tickets
+    [view] = await service_of(meridian_store, dev).overview.all()
+    assert (view.progress.orders_done, view.progress.orders) == (3, 4)
+    assert view.progress.ready == Place(
+        f"{IWO} waits: it waits for {W1B} of the Api, which is not in the queue"
+        " (the plan has no such work order now)",
+        tdd_id=ready.tdd, work_order=IWO, kind="reason",
+    )  # fmt: skip
     await dev.aclose()
