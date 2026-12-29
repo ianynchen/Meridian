@@ -745,7 +745,10 @@ export function WorkQueue({
                 ref={startButton}
                 disabled={busy || boxOpen || !startAt.on}
                 aria-describedby={startAt.why ? startWhy : undefined}
-                onClick={() => setAskStart(true)}
+                onClick={() => {
+                  setAskStart(true);
+                  dev.read(); // the needed projects can be complete now
+                }}
               >
                 Start wave {startAt.wave}
               </button>

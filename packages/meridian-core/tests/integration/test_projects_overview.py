@@ -348,6 +348,33 @@ async def test_four_standings_at_the_same_time_and_only_with_a_queue(
     assert len(views) == 8
 
 
+async def test_the_page_of_one_project_reads_its_tickets_and_those_of_its_needs(
+    meridian_store: MeridianStore, projects: ProjectsService, queues: Queues
+) -> None:
+    page, page_tdd = await with_queue(meridian_store, "Refund page")
+    payment, payment_tdd = await with_queue(meridian_store, "Payment API")
+    tax, _ = await with_queue(meridian_store, "Tax")
+    await with_queue(meridian_store, "Not needed")
+    for needed in (payment, tax):
+        await projects.depend(page, needed, ME)
+    await projects.mark(tax, "stopped", ME)
+    await projects.overview.one(page)
+    assert [sorted(ids) for ids in queues.refreshed] == [sorted([page_tdd, payment_tdd])]
+
+
+async def test_the_warning_of_start_wave_reads_the_tickets_of_the_needs(
+    meridian_store: MeridianStore, projects: ProjectsService, queues: Queues
+) -> None:
+    page, page_tdd = await with_queue(meridian_store, "Refund page")
+    payment, payment_tdd = await with_queue(meridian_store, "Payment API")
+    tax, _ = await with_queue(meridian_store, "Tax")
+    for needed in (payment, tax):
+        await projects.depend(page, needed, ME)
+    await projects.mark(tax, "stopped", ME)
+    await projects.overview.warnings(page_tdd)
+    assert queues.refreshed == [(payment_tdd,)]
+
+
 async def test_a_real_queue_and_a_tracker_that_does_not_answer(
     make: Make, ready: Integration, meridian_store: MeridianStore,  # noqa: F811
     tickets: TicketService, monkeypatch: pytest.MonkeyPatch,  # noqa: F811

@@ -133,13 +133,9 @@ class ProjectsOverview:
         self._slots = asyncio.Semaphore(_STANDINGS)
 
     async def all(self) -> list[ProjectView]:
-        """Every project, in the order of the page. It waits for no tracker: the tickets are read
-        again in the background, for the next read."""
+        """Every project, in the order of the page."""
         read = await self._read(await self._store.dependencies())
-        views = await self._views(read, list(read.rows))
-        open_ = [d for i, row in read.rows.items() if not row.mark for d in read.documents[i]]
-        self._development.refresh_tickets_soon([d.id for d in open_ if d.queued])
-        return views
+        return await self._views(read, list(read.rows))
 
     async def one(self, project_id: UUID) -> ProjectView:
         """Raises `LookupError` for a document that is no root PRD."""
@@ -197,7 +193,12 @@ class ProjectsOverview:
         return sorted((_view(read, i, found) for i in ids), key=_place)
 
     async def _progress(self, read: _Read, ids: Sequence[UUID]) -> dict[UUID, _Reading]:
-        return dict(zip(ids, await asyncio.gather(*(self._one(read, i) for i in ids)), strict=True))
+        """It waits for no tracker: the tickets of `ids` are read again in the background, for the
+        next read."""
+        found = await asyncio.gather(*(self._one(read, i) for i in ids))
+        open_ = [d for i in ids if not read.rows[i].mark for d in read.documents[i]]
+        self._development.refresh_tickets_soon([d.id for d in open_ if d.queued])
+        return dict(zip(ids, found, strict=True))
 
     async def _one(self, read: _Read, project_id: UUID) -> _Reading:
         mark = read.rows[project_id].mark
