@@ -150,3 +150,39 @@ async def test_only_a_person_acts(meridian_store: MeridianStore, projects: Proje
     ):
         with pytest.raises(ValueError, match="only a human"):
             await act
+
+
+async def test_the_name_of_a_document_of_a_project(
+    authoring: AuthoringService, meridian_store: MeridianStore, systems: ProjectSystems
+) -> None:
+    _, tdd_id = await ratified_project(authoring, meridian_store, "Shop")
+    await meridian_store.create_system("Shop", None)
+    assert await systems.name_for_document(tdd_id) == "Shop"
+
+
+async def test_an_unreadable_tdd_gives_the_chosen_system(
+    authoring: AuthoringService,
+    meridian_store: MeridianStore,
+    systems: ProjectSystems,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    prd_id, tdd_id = await ratified_project(authoring, meridian_store, "Shop")
+    await meridian_store.create_system("Shop", None)
+    chosen = await meridian_store.create_system("Depot", None)
+    await ProjectTable(meridian_store).set_system(prd_id, chosen.id)
+
+    async def broken(self: DocumentReads, document_id: UUID) -> None:
+        raise ValueError("this content does not parse")
+
+    monkeypatch.setattr(DocumentReads, "ratified_design", broken)
+    assert await systems.name_for_document(tdd_id) == "Depot"
+    assert str(tdd_id) in caplog.text
+
+
+async def test_a_document_in_no_project_has_no_system_name(
+    meridian_store: MeridianStore, systems: ProjectSystems
+) -> None:
+    row = NewDocument(uuid4(), "tdd", "design", "ACME", "alone", "human:t")
+    doc = await meridian_store.create_document(row)
+    assert await systems.name_for_document(doc.id) is None

@@ -52,6 +52,7 @@ from meridian.application.assistants.sessions import (
 )
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import check_evidence
+from meridian.application.assistants.system_part import ProjectSystemName, project_system
 from meridian.application.authoring import (
     ChecksFailed,
     render_markdown,
@@ -276,7 +277,8 @@ class _ReviseRuns:
     `sweep` reads the decisions of Binnacle (None: none); `settings` gives the limits of each
     verb, the prompt budget (`prompt_chars`; None: no limit) and `explain_pass` (the questions of
     a round get explanations); `systems_text` gives the Systems list that a run on a type that
-    names its system gets (None: no list). Concurrency: it keeps no state of a run.
+    names its system gets (None: no list); `project_system` gives the system of the project of a
+    TDD (None: no part). Concurrency: it keeps no state of a run.
     """
 
     def __init__(
@@ -289,7 +291,9 @@ class _ReviseRuns:
         settings: RunnerSettings,
         systems_text: Callable[[], Awaitable[str]] | None = None,
         decisions: RunDecisions | None = None,
+        project_system: ProjectSystemName | None = None,
     ) -> None:
+        self._project_system = project_system
         self._systems_text = systems_text
         self._decisions = decisions
         self._service = service
@@ -372,6 +376,10 @@ class _ReviseRuns:
                 tail.append("\n\n" + sources.part(review=False))
             if self._systems_text is not None and has_placement(doc_type):
                 tail.append("\n\n" + systems_part(await self._systems_text()))
+            if view.document.doc_type == "tdd" and (
+                part := await project_system(self._project_system, view.document)
+            ):
+                tail.append("\n\n" + part)
             if part := await decisions_in_force(self._decisions, run.document_id):
                 tail.append("\n\n" + part)
             shared: list[str] = []

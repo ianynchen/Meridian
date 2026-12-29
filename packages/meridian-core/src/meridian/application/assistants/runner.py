@@ -98,6 +98,7 @@ from meridian.application.assistants.sources import (
     SourceReads,
     remote_commit,
 )
+from meridian.application.assistants.system_part import ProjectSystemName
 from meridian.application.assistants.system_review import _SystemReviewRuns
 from meridian.application.assistants.verbs import (
     _ShortRuns,
@@ -270,7 +271,9 @@ def consistency_due(
 class DraftRunner:
     """Runs the PRD draft, revise, review, extract, detail, describe and options verbs through an
     `AgentEngine`; `sources` are the configured source repositories a describe run reads;
-    `systems_text` gives the Systems list that each revise run on a TDD gets (MERIDIAN-144).
+    `systems_text` gives the Systems list that each revise run on a TDD gets (MERIDIAN-144);
+    `project_system` gives the system name that the research, the research check, the PRD draft
+    and each revise run on a TDD get (MERIDIAN-277).
 
     Concurrency: one instance serves the whole process. The store's run lock, not this
     class, keeps one run per document; `start_prd_draft` schedules the work on the running
@@ -291,6 +294,7 @@ class DraftRunner:
         decisions: RunDecisions | None = None,
         appraisals: AppraisalStore | None = None,
         on_judged: Callable[[Group, Sequence[AppraisalRow]], Awaitable[None]] | None = None,
+        project_system: ProjectSystemName | None = None,
     ) -> None:
         self._settings = settings = RunnerSettings() if settings is None else settings
         self._sweep = sweep
@@ -321,16 +325,24 @@ class DraftRunner:
             settings,
             systems_text,
             decisions,
+            project_system,
         )
         self._consistency_runs = _ConsistencyRuns(service, declaration, self._sessions)
         self._short_runs = _ShortRuns(
-            service, declaration, self._sessions, sweep, scopes, awaiting, decisions
+            service, declaration, self._sessions, sweep, scopes, awaiting, decisions, project_system
         )
         self._research_runs = _ResearchRuns(
-            service, declaration, engine, self._sessions, sweep, decisions, settings
+            service,
+            declaration,
+            engine,
+            self._sessions,
+            sweep,
+            decisions,
+            settings,
+            project_system,
         )
         self._research_checks = _ResearchChecks(
-            service, declaration, engine, self._sessions, settings
+            service, declaration, engine, self._sessions, settings, project_system
         )
         self._system_review_runs = _SystemReviewRuns(
             service, declaration, self._sessions, settings, decisions

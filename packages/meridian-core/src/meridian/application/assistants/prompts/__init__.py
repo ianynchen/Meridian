@@ -659,6 +659,14 @@ def systems_part(systems: str) -> str:
     return Template(_text("systems.md")).substitute(systems=systems)
 
 
+def project_system_part(name: str, *, tdd: bool = False) -> str:
+    """The part that gives the system of the project (MERIDIAN-277). `name` is text that a
+    person typed, so it goes in as one JSON string. `tdd` adds the rule of a TDD."""
+    part, _, rule = _text("project-system.md").partition("\n## TDD\n")
+    shown = Template(part).substitute(name=json.dumps(name, ensure_ascii=False)).strip()
+    return f"{shown}\n\n{rule.strip()}" if tdd else shown
+
+
 def decisions_apply_part(lines: str) -> str:
     """The part that a run adds to its first prompt (and the brief of a coding run adds): the
     promoted decisions in force, one line each (`lines`; empty: none applies), and the rule to

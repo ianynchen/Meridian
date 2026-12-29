@@ -48,6 +48,7 @@ from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.review_score import measured_reviews
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
+from meridian.application.assistants.system_part import ProjectSystemName
 from meridian.application.assistants.tradewind_engine import TradewindEngine
 from meridian.application.authoring.queue import WorkQueueService
 from meridian.application.authoring.reads import DocumentReads
@@ -184,10 +185,12 @@ def build_runner(
     awaiting: AwaitingDesign | None = None,
     pin_pass: PinPass | None = None,
     decisions: RunDecisions | None = None,
+    project_system: ProjectSystemName | None = None,
 ) -> tuple[DraftRunner, Close]:
     """The engine and the runner for `config`, and the engine's close. The start and each
     settings save use this one code, so a saved value takes effect as a start would. The
-    runs on a TDD get the Systems list of `systems`."""
+    runs on a TDD get the Systems list of `systems`; `project_system` gives the system
+    name of a project."""
     engine = _engine(config, make_engine, store, declaration)
     if systems is not None:
         systems.set_proposer(CheckProposer(engine))
@@ -206,6 +209,7 @@ def build_runner(
         decisions=decisions,
         appraisals=store,
         on_judged=measured_reviews(store),
+        project_system=project_system,
     )
     return runner, engine.aclose
 
@@ -273,6 +277,8 @@ async def prepare(
     links = DecisionLinks(binnacle)
     unpinned = UnpinnedDecisions(binnacle, store, domains, catalog)
     pin_pass = PinPass(unpinned, None, store, domains, catalog)
+    project_table, reads = ProjectTable(store), DocumentReads(store)
+    project_systems = ProjectSystems(project_table, reads, store)
     runner, close = build_runner(
         config,
         service,
@@ -285,6 +291,7 @@ async def prepare(
         awaiting,
         pin_pass,
         decisions,
+        project_systems.name_for_document,
     )
     coordinator = RunCoordinator(runner, close)
     # LIFO: runs finish first, then the engines close, then the store.
@@ -329,6 +336,7 @@ async def prepare(
                 awaiting,
                 pin_pass,
                 decisions,
+                project_systems.name_for_document,
             )
         )
         use_development(new)
@@ -337,10 +345,7 @@ async def prepare(
         systems.set_sextant(new.sextant)
         await systems.refresh_version()
 
-    project_table, reads = ProjectTable(store), DocumentReads(store)
-    projects = ProjectsService(
-        project_table, reads, store, ProjectSystems(project_table, reads, store)
-    )
+    projects = ProjectsService(project_table, reads, store, project_systems)
     return AppDeps(
         projects=projects,
         service=service,

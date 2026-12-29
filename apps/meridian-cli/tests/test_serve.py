@@ -42,6 +42,7 @@ from meridian.application.assistants.prompts import (
     use_version,
 )
 from meridian.application.assistants.recorded_engine import RecordedEngine
+from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
 from meridian.application.development.ports import NewRun
@@ -63,6 +64,7 @@ from meridian.application.improvement.score import SessionsInMemory
 from meridian.application.improvement.stored_first import StoredFirst
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import AppraisalRow
+from meridian.application.projects.system import ProjectSystems
 from meridian.application.sweep import Draft, SweepItem
 from meridian.application.systems.model import SextantSettings
 from meridian.application.tickets.service import TicketService
@@ -173,6 +175,7 @@ async def test_a_restart_builds_systems_and_fails_interrupted_scans(
         assert deps.placement._designs is deps.service and deps.placement._planner is deps.systems
         # each revise run on a TDD gets the Systems list
         assert deps.coordinator.runner._revise_runs._systems_text == deps.systems.systems_text
+        _keeps_project_system(deps.coordinator.runner)
         detail = await deps.systems.repos_view()
         assert detail.sextant_version == "9.9.9"
         last = detail.repos[0].last
@@ -455,6 +458,18 @@ async def _save_through_the_api(
     return deps, made
 
 
+def _keeps_project_system(runner: DraftRunner) -> None:
+    """Each run that gets the project's system has the function (MERIDIAN-277)."""
+    for part in (
+        runner._revise_runs,
+        runner._short_runs,
+        runner._research_runs,
+        runner._research_checks,
+    ):
+        assert part._project_system is not None
+        assert part._project_system.__func__ is ProjectSystems.name_for_document  # type: ignore[attr-defined]
+
+
 async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
     test_dsn: str, scratch_schema: str, binnacle_schema: str, tmp_path: Path
 ) -> None:
@@ -467,6 +482,7 @@ async def test_a_settings_save_swaps_in_a_runner_with_the_new_values(
             assert _recorded(runner._engine) is made[2]
             assert deps.systems is not None  # the new runner keeps the Systems list
             assert runner._revise_runs._systems_text == deps.systems.systems_text
+            _keeps_project_system(runner)
         assert len(made) == 4  # the runner's engine and development's, at the start and the save
         assert made[2].settings.verbs["draft"] == "opus"
         assert made[0].settings.verbs.get("draft") is None
