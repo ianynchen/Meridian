@@ -23,8 +23,8 @@ GOING = frozenset({"waiting", "coding"})
 class Order:
     """A work order of a wave of the queue. `repo` is its component's repo, or why it has
     none (None for an integration work order); `needs_ticket`: it has a ticket target and no
-    ticket there yet; `done`: its ticket reads done; `run`: its newest run; `waits`: why it is in no wave, None
-    when it is in one or only waits for another waiting work order."""
+    ticket there yet; `done`: its ticket reads done; `run`: its newest run; `waits`: why it is
+    in no wave (None: it is in one)."""
 
     plan_id: UUID
     component: str

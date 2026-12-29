@@ -90,7 +90,13 @@ def test_each_entry_of_the_queue_is_there() -> None:
             ),
         ),
         (Waiting("gap", "no flow builds CON-1.refund", C1), "no flow builds CON-1.refund in Api"),
-        (Waiting("waits-on", f"{C1}/WO-9"), None),  # the other one has the cause
+        (
+            Waiting("wait-not-queued", "WO-9", "COMP-8"),
+            (
+                "it waits for WO-9 of the COMP-8, which is not in the queue"
+                " (the TDD has no such component now)"
+            ),
+        ),
         (None, None),
     ],
 )
@@ -99,6 +105,24 @@ def test_the_cause_of_an_order_in_no_wave(waiting: Waiting | None, words: str | 
     queue = replace(given.queue, names={C1: "Api"}, status={C1: "queued"})
     [order] = queue_orders(replace(given, queue=queue), [], lambda _: False)
     assert order_standing(order, Tag("none", "x")).waits == words
+
+
+def test_an_order_that_needs_a_waiting_one_has_the_cause_of_that_one() -> None:
+    """Also when that one was merged before its plan got the gap (MERIDIAN-297)."""
+
+    def waits(component: str, wo: str, waiting: Waiting) -> Entry:
+        return replace(entry(component, wo, None), waiting=waiting)
+
+    given = read(
+        waits(C1, "WO-1", Waiting("gap", "no flow builds CON-1.refund", C1)),
+        waits(C1, "WO-2", Waiting("waits-on", f"{C1}/WO-1")),
+        waits(INTEGRATION, "IWO-1", Waiting("waits-on", f"{C1}/WO-2")),
+    )
+    queue = replace(given.queue, names={C1: "Api"}, status={C1: "queued"})
+    merged = of(run("merged"), C1, "WO-1")
+    orders = queue_orders(replace(given, queue=queue), [merged], lambda _: False)
+    cause = "no flow builds CON-1.refund in Api"
+    assert [o.waits for o in orders] == [cause, *[f"it needs WO-1, which waits: {cause}"] * 2]
 
 
 def test_the_standing_of_an_order() -> None:

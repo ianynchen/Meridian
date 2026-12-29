@@ -362,9 +362,12 @@ def _settled(entries: Sequence[Entry]) -> list[Entry]:
 def not_queued_text(waiting: Waiting, names: Mapping[str, str], status: Mapping[str, str]) -> str:
     """The wait of a `wait-not-queued` in words: "<WO> of the <component>, which is not in the
     queue (<why>)"."""
+    kind = status.get(waiting.component)
     why = (
-        "the plan has no such work order now"
-        if status.get(waiting.component) == "queued"
+        "the TDD has no such component now"
+        if kind is None
+        else "the plan has no such work order now"
+        if kind == "queued"
         else "the plan is not ratified"
     )
     return (

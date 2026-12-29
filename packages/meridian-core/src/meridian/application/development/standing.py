@@ -6,9 +6,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from meridian.application.authoring.queue import QueueView
 from meridian.application.development.ports import ACTIVE, DevRunRow
 from meridian.application.development.readiness import Order, complete, component_repo
-from meridian.application.docmodel.queue import INTEGRATION, waiting_text
+from meridian.application.docmodel.queue import INTEGRATION, Entry, waiting_text
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.systems.service import Tag
 from meridian.application.tickets.service import QueueRead
@@ -91,11 +92,23 @@ def queue_orders(
                 else component_repo(component, read.place, repos),
                 needs_ticket=link is None and not isinstance(targets.get(key, ""), str),
                 done=done(link), run=newest.get(key),
-                waits=None if entry.waiting is None or entry.waiting.kind == "waits-on"
-                else waiting_text(entry.waiting, read.queue.names, read.queue.status),
+                waits=_cause(entry, read.queue),
             )
         )  # fmt: skip
     return orders
+
+
+def _cause(entry: Entry, queue: QueueView) -> str | None:
+    """Why `entry` is in no wave: its own reason, or that of the waiting work order that it needs,
+    through others too."""
+    by_ref = {"/".join(e.ref): e for e in queue.entries}
+    root = entry
+    while root.waiting is not None and root.waiting.kind == "waits-on":
+        root = by_ref[root.waiting.subject]
+    if root.waiting is None:
+        return None
+    text = waiting_text(root.waiting, queue.names, queue.status)
+    return text if root is entry else f"it needs {root.ref[1]}, which waits: {text}"
 
 
 def made_ticket(read: QueueRead, plan_id: UUID, work_order: str) -> TicketLinkRow | None:
