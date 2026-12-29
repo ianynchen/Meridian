@@ -40,7 +40,7 @@ __all__ = [
 
 #: A part of a name that says that a folder or a file is for tests.
 _FOR_TESTS = frozenset(
-    {"test", "tests", "testing", "testutil", "testutils", "e2e", "fixture", "fixtures"}
+    "test tests testing testutil testutils e2e fixture fixtures mock mocks".split()
 )
 #: Between the parts of a name: `-`, `_`, `.` and a change of case.
 _PARTS = re.compile(r"[-_.]|(?<=[a-z])(?=[A-Z])|(?<=[A-Z0-9])(?=[A-Z][a-z])")

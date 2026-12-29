@@ -26,7 +26,7 @@ class Language:
     config_dir: str = ""
     # names of the package manifests, lock files and tool set-up files, also those that are code
     manifests: tuple[str, ...] = ()
-    runners: tuple[str, ...] = ()  # names of the configuration files of its test runners
+    runners: tuple[str, ...] = ()  # names of the config and set-up files of its test runners
     sections: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # only these have rules
     config_lines: Mapping[str, str] = field(default_factory=dict)  # only these lines have rules
 
@@ -63,6 +63,10 @@ _JAVASCRIPT = Language(
         "cypress.*config.*",
         "karma.conf.*",
         ".mocharc*",
+        "vitest.setup.*",
+        "jest.setup.*",
+        "global-setup.*[jt]s",
+        "global-teardown.*[jt]s",
     ),
     test_file=r"\.(test|spec)\.[mc]?[jt]sx?$",
     test_dirs=frozenset({"__tests__", "__snapshots__"}),

@@ -200,3 +200,27 @@ def test_a_protected_file_stays_as_it_was(after: dict[str, str], said: list[str]
     assert len(found) == len(said)
     for problem, word in zip(found, said, strict=True):
         assert "tests/test_shop.py" in problem and word in problem
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "vitest.setup.ts",
+        "web/jest.setup.js",
+        "global-setup.ts",
+        "web/global-teardown.ts",
+        "src/mocks/handlers.ts",
+        "__mocks__/fs.ts",
+        "src/paymentMock.ts",
+    ],
+)
+def test_a_support_file_of_the_tests_is_for_tests_and_protected(path: str) -> None:
+    assert for_tests(path) and protected_of([path]) == (path,)
+
+
+@pytest.mark.parametrize(
+    ("path", "tests_may"),
+    [("src/setup.ts", False), ("scripts/setup-db.ts", False), ("setup.py", True)],
+)
+def test_a_set_up_file_of_the_product_is_as_before(path: str, tests_may: bool) -> None:
+    assert for_tests(path) is tests_may and protected_of([path]) == (() if tests_may else (path,))

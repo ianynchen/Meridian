@@ -143,14 +143,14 @@ Code checks the report before Meridian accepts it. A problem goes back to the ag
 
 - each scenario has a test, and its file is in the last commit;
 - the commits of this session change only files that are for tests. A file is for tests when it is a test (`is_test`), when a folder or
-  a file name says so (the words test, tests, testing, testutil, e2e or fixtures as a part of the name, or `conftest.py`), or when it is
-  a Compose file, a configuration file (`is_config`, or of a test runner), a package manifest or a lock file. Each other file is part of
-  the product, in each format: SQL, a schema, a template, `application.yml`;
+  a file name says so (the words test, tests, testing, testutil, testutils, e2e, fixture, fixtures, mock or mocks as a part of the name,
+  or `conftest.py`), or when it is a Compose file, a configuration file (`is_config`), a configuration or set-up file of a test
+  runner, a package manifest or a lock file. Each other file is part of the product, in each format: SQL, a schema, a template, `application.yml`;
 - each scenario has one break. Its `path` is a file of the product, in any format (not a file that is for tests),
   `old` is in that file exactly once, and `new` is different.
 
 The files that the test agent committed are the **protected files** of the run: the tests, their data, the Compose file and the
-configuration files of test runners, because a changed retry count or ignore list can hide a red test. Package manifests, lock files and
+configuration and set-up files of test runners, because a changed retry count or ignore list can hide a red test. Package manifests, lock files and
 other configuration files (`is_config`) are not protected, because a correction or a merge of the base branch can need them. The existing
 "weakened check" findings watch the configuration files.
 
