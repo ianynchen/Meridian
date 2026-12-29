@@ -1,6 +1,6 @@
 # Agents build the integration work orders: design (MERIDIAN-158)
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner, 2026-12-29.
 
 ## Why
 
