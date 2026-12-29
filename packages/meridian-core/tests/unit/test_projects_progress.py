@@ -109,6 +109,27 @@ CASES = {
         {"state": "in_progress", "not_complete": "the integration plan is not ratified",
          "ready": place("Ratify the integration plan", "integration", tdd=False)},
     ),
+    **{
+        f"{key}-back-to-draft": (
+            facts(documents(**{key: DRAFT}), DONE),
+            {"state": "in_progress", "not_complete": f"the {word} is not ratified",
+             "where": (place(f"{word}: draft", key, tdd=False), place("Work orders: 7 of 7 done")),
+             "ready": place(f"Ratify the {word}", key, tdd=False)},
+        )
+        for key, word in (("prd", "PRD"), ("frd", "FRD"), ("tdd", "TDD"))
+    },
+    "integration-draft-where": (
+        facts(documents(integration=DRAFT), DONE),
+        {"where": (
+            place("Plans: 2 of 2, 2 ratified; integration plan draft", "integration"),
+            place("Work orders: 7 of 7 done"),
+        )},
+    ),
+    "draft-parent-with-open-orders": (
+        facts(documents(tdd=DRAFT), FOUR_OF_SEVEN),
+        {"state": "in_progress", "not_complete": "4 of 7 work orders are done",
+         "where": (place("Work orders: 4 of 7 done"),)},
+    ),
     # where and the orders
     "no-wave-order-counts": (
         facts(queue=FOUR_OF_SEVEN),

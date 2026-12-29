@@ -19,12 +19,13 @@ _WORDS = {
     "plan": "plan",
     "integration-plan": "integration plan",
 }
-_STAGE_TYPES = {
-    "PRD": "prd",
-    "FRD": "frd",
-    "TDD": "tdd",
-    "Low-level TDDs": "low-level-tdd",
-    "Plans": "plan",
+_STAGE_OF = {
+    "prd": "PRD",
+    "frd": "FRD",
+    "tdd": "TDD",
+    "low-level-tdd": "Low-level TDDs",
+    "plan": "Plans",
+    "integration-plan": "Plans",
 }
 _SHOWN = 3
 
@@ -101,8 +102,7 @@ class _Open:
 
 
 def progress(facts: Facts) -> Progress:
-    chain = _chain(facts)
-    open_ = [o for o in chain if o.doc is None or o.doc.state != "ratified"]
+    open_ = [o for o in _chain(facts) if o.doc is None or o.doc.state != "ratified"]
     orders = facts.standing.orders if facts.standing else ()
     done = sum(o.complete for o in orders)
     working = any(d.running for d in facts.documents) or any(o.active for o in orders)
@@ -112,7 +112,7 @@ def progress(facts: Facts) -> Progress:
     ready = None
     if state in ("in_progress", "not_started") and not waiting and not working:
         ready = _ready(facts, open_)
-    where, more = _where(facts, chain, stages)
+    where, more = _where(facts, state, open_, stages)
     return Progress(
         state=state,
         stages=stages,
@@ -159,8 +159,7 @@ def _state(facts: Facts, open_: list[_Open], done: int, orders: int) -> State:
         and facts.standing is not None
         and not facts.standing.out_of_date
         and done == orders
-        # A draft PRD, FRD or TDD does not take "done" away: the rule names the plans' side only.
-        and all(o.words in ("PRD", "FRD", "TDD") for o in open_)
+        and not open_
     )
     return "done" if complete else "in_progress"
 
@@ -171,8 +170,8 @@ def _stages(facts: Facts, done: int, orders: int) -> tuple[Stage, ...]:
     def ratified(docs: list[DocFact]) -> int:
         return sum(d.state == "ratified" for d in docs)
 
-    def one(label: str) -> Stage:
-        docs = of[_STAGE_TYPES[label]]
+    def one(doc_type: str) -> Stage:
+        label, docs = _STAGE_OF[doc_type], of[doc_type]
         if not docs:
             return Stage(label, "none", "not started")
         state: StageState = "ok" if ratified(docs) == len(docs) else "work"
@@ -199,7 +198,7 @@ def _stages(facts: Facts, done: int, orders: int) -> tuple[Stage, ...]:
     if orders:
         state: StageState = "ok" if done == orders else "work" if done else "none"
         work = Stage(work.label, state, f"{done} of {orders} done")
-    return (Stage("Brief", "ok", "done"), one("PRD"), one("FRD"), one("TDD"), low, plan, work)
+    return (Stage("Brief", "ok", "done"), one("prd"), one("frd"), one("tdd"), low, plan, work)
 
 
 def _tdd_id(facts: Facts) -> UUID | None:
@@ -213,29 +212,31 @@ def _order_place(tdd_id: UUID | None, order: OrderStanding) -> Place:
     )
 
 
+def _stage_place(stage: Stage, tdd_id: UUID | None, draft: DocFact | None) -> Place:
+    return Place(
+        f"{stage.label}: {stage.text}",
+        document_id=draft.id if draft and _STAGE_OF[draft.doc_type] == stage.label else None,
+        tdd_id=tdd_id if stage.label in ("Plans", "Work orders") else None,
+    )
+
+
 def _where(
-    facts: Facts, chain: list[_Open], stages: tuple[Stage, ...]
+    facts: Facts, state: State, open_: list[_Open], stages: tuple[Stage, ...]
 ) -> tuple[tuple[Place, ...], int]:
     tdd_id = _tdd_id(facts)
-    if facts.standing:
-        work = stages[-1]
-        busy = [o for o in facts.standing.orders if o.active or o.tag.kind == "you"]
-        head = Place(f"{work.label}: {work.text}", tdd_id=tdd_id)
-        shown = [_order_place(tdd_id, o) for o in busy[:_SHOWN]]
-        return (head, *shown), len(busy) - len(shown)
-    stage = next(s for s in stages[1:] if s.state != "ok")  # no queue: the last one is "none"
-    doc_type = _STAGE_TYPES.get(stage.label)
-    draft = next(
-        (o.doc for o in chain if o.doc and o.doc.doc_type == doc_type and o.doc.state == "draft"),
-        None,
-    )
-    return (
-        Place(
-            f"{stage.label}: {stage.text}",
-            document_id=draft.id if draft else None,
-            tdd_id=tdd_id if stage.label in ("Plans", "Work orders") else None,
-        ),
-    ), 0
+    draft = next((o.doc for o in open_ if o.doc), None)
+    if not facts.standing:
+        stage = next(s for s in stages[1:] if s.state != "ok")  # no queue: the last one is "none"
+        return (_stage_place(stage, tdd_id, draft),), 0
+    orders = facts.standing.orders
+    head = [_stage_place(stages[-1], tdd_id, None)]
+    # With each order complete, the draft is what holds the project.
+    if state == "in_progress" and draft and all(o.complete for o in orders):
+        stage = next(s for s in stages if s.label == _STAGE_OF[draft.doc_type])
+        head.insert(0, _stage_place(stage, tdd_id, draft))
+    busy = [o for o in orders if o.active or o.tag.kind == "you"]
+    shown = [_order_place(tdd_id, o) for o in busy[:_SHOWN]]
+    return (*head, *shown), len(busy) - len(shown)
 
 
 def _waits(facts: Facts) -> tuple[tuple[Place, ...], int]:
