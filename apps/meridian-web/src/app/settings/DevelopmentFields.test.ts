@@ -31,14 +31,24 @@ describe.each([
     index: 1,
     risk: "read, change and delete each file of this account, also Meridian&#x27;s keys, start programs and use the network",
   },
+  {
+    key: "local_services",
+    index: 2,
+    risk: "With Docker, an agent can read, change and delete each file of this account, also Meridian&#x27;s keys",
+  },
 ] as const)("$key", ({ key, index, risk }) => {
-  const off = { swift_temp_folder: false, app_tests_outside_sandbox: false };
+  const off = {
+    swift_temp_folder: false,
+    app_tests_outside_sandbox: false,
+    local_services: false,
+  };
 
   it("the check box shows its own value", () => {
     const html = boxes(fields({ ...off, [key]: true }));
     expect(html.map((b) => b.includes("checked"))).toEqual([
       index === 0,
       index === 1,
+      index === 2,
     ]);
   });
   // The owner decides on a permission: the risk must be read out with the check box.
@@ -52,6 +62,7 @@ describe.each([
     const before = {
       swift_temp_folder: !to,
       app_tests_outside_sandbox: !to,
+      local_services: !to,
     };
     const tree = DevelopmentFields({
       values: before,
@@ -77,6 +88,20 @@ it("the help says that the app tests need the Swift switch", () =>
   ));
 it("an answer without the app test switch shows it off", () =>
   expect(boxes(fields({ swift_temp_folder: true }))[1]).not.toContain(
+    "checked",
+  ));
+it("the services switch and its hint have the owner's words", () => {
+  const html = fields({ swift_temp_folder: true });
+  expect(html).toContain("Docker and local services in runs</label>");
+  const hint = html
+    .split('id="local_services-help" class="hint">')[1]
+    .split("</p>")[0];
+  expect(hint).toBe(
+    "Runs can then use Docker and each program that listens on this machine, for example a database. With Docker, an agent can read, change and delete each file of this account, also Meridian&#x27;s keys. Use it only for repos you trust. The switch goes on only when no run works. When you switch it off, each next command and session runs without it. Only on macOS.",
+  );
+});
+it("an answer without the services switch shows it off", () =>
+  expect(boxes(fields({ swift_temp_folder: true }))[2]).not.toContain(
     "checked",
   ));
 it("with no development in meridian.toml there is no section", () =>

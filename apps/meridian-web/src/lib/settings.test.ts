@@ -104,6 +104,7 @@ it("toRequest sends the switches of development", () => {
   const development = {
     swift_temp_folder: false,
     app_tests_outside_sandbox: true,
+    local_services: true,
   };
   expect(toRequest({ ...sample, development }).development).toEqual(
     development,
@@ -112,7 +113,7 @@ it("toRequest sends the switches of development", () => {
 
 it("the texts", () => {
   expect(SAVED).toBe(
-    "Saved. New runs use these settings; runs in progress keep the settings they started with. The switch for app tests acts at once.",
+    "Saved. New runs use these settings; runs in progress keep the settings they started with. The switches for app tests and for local services also act on runs in progress.",
   );
   expect(READ_ONLY_NOTE).toBe(
     "Change these in meridian.toml, then restart meridian serve.",

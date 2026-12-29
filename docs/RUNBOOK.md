@@ -2042,6 +2042,7 @@ work_dir = "~/meridian-work"     # an absolute folder, outside every Git reposit
 parallel = 2                     # runs at the same time (default 2)
 swift_temp_folder = true         # Swift and Xcode repos on macOS; also on the Settings page (default true)
 app_tests_outside_sandbox = false  # tests of iPhone and Mac apps; also on the Settings page (default false)
+local_services = false           # Docker and local ports, macOS; also on the Settings page (default false)
 allowed_domains = ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org",
                    "repo.maven.apache.org", "services.gradle.org", "plugins.gradle.org",
                    "plugins-artifacts.gradle.org", "github.com",
@@ -2105,14 +2106,15 @@ max_findings_per_file = 7
 - Set `git config --global user.name` and `user.email` once. The commits of the agent use your
   name and email, and `commit.gpgsign=false` in the clone. Without them the run fails. The page
   shows "The run stopped on an error: Set git user.name and user.email".
-- Edit `[development]` in `meridian.toml`, then restart `meridian serve`. Only `swift_temp_folder` and
-  `app_tests_outside_sandbox` are on the Settings page (section "Development"), and a save there needs no restart. The page keeps the other keys when it saves.
+- Edit `[development]` in `meridian.toml`, then restart `meridian serve`. Only `swift_temp_folder`,
+  `app_tests_outside_sandbox` and `local_services` are on the Settings page (section "Development"), and a save there needs no restart. The page keeps the other keys when it saves.
 - Each step of a work order (the coding session, the review with its gate, a step on the pull request) reads the
   `[development]` settings when it starts, and keeps them until it ends. Example: you switch `swift_temp_folder` off while the
   agent codes. The agent can build until its end, and then the gate cannot. `app_tests_outside_sandbox` is different: a save
   acts at once, also in a step that goes. A test that already started goes on to its end after you switch it off.
   You can switch it off at any time, but on only when no run works. Otherwise the save is refused (400) with "App tests can go on only
-  when no run works. Pause development of each TDD, wait for the runs, then save again."
+  when no run works. Pause development of each TDD, wait for the runs, then save again." For `local_services` see "Docker and
+  local services in runs".
 - The tier of a work order is fixed once it has a run that is not merged or closed: the tier
   control is off, and the API answers 409 "The run has started".
 
@@ -2137,6 +2139,40 @@ max_findings_per_file = 7
   `api.nuget.org`. A Swift package needs macOS, the Swift of the check command, and `github.com` and
   `release-assets.githubusercontent.com`. For Rust, the first gate of a run builds the
   tool: this takes about 1 minute of the time of the step, and more on a busy computer. The next gates use it again.
+
+### Docker and local services in runs (MERIDIAN-158)
+
+A test can need a real service, for example a database. By default the commands of a run have no Docker and no local ports. The
+switch "Docker and local services in runs" on the Settings page, or `local_services = true`, gives both to each coding session,
+reviewer, check and gate of each run. It works only on macOS: on another system a save with the switch on is refused.
+
+**What the switch opens.** With Docker, an agent can start a container that has each folder of your account. So it can read, change
+and delete each file, also Meridian's keys. With local ports, it can reach each program that listens on this machine, also
+`meridian serve` and Meridian's own database. The rules of "What the agent cannot do" do not hold for these two ways. The prompts
+forbid it, the sandbox does not. Turn the switch on only when you trust all repos that Meridian builds.
+
+**Set-up.** Install Docker with the Compose program, and start it. Meridian finds it with `docker context inspect`; only a Docker
+on a Unix socket works. A run does not get your Docker sign-in data, so it cannot pull a private image. `~/.docker` stays closed.
+When Docker is not there or does not answer in 5 seconds, a run gets only the local ports, and `meridian serve` logs "The runs get
+no Docker". Meridian keeps this answer for 30 seconds.
+
+**When it acts.** The switch goes on only when no run works, else the save is refused with "Docker and local services can go on
+only when no run works. Pause development of each TDD, wait for the runs, then save again." You can switch it off at any time. Each
+next command of a check, a gate or a reviewer, and each next session, then runs without it. A coding session that is open keeps its
+access until it ends.
+
+**Containers of a run.** Each run has its own Compose project, `meridian-run-<run id>`. Meridian removes the containers, networks
+and volumes of that project before the checks of a gate, before each command of the red proof, before the planted bugs, when the run
+stops to work for any reason, and when `meridian serve` starts (for runs that a hard stop left). It removes no image and no other
+project. Testcontainers removes its own containers. A container that an agent starts with plain `docker run` can stay: look with
+`docker ps -a`. When the log says "The containers of the project ... are not removed", start Docker and run
+`docker compose -p meridian-run-<run id> down --volumes --remove-orphans`.
+
+**When a run says that it needs a service.** A run that has no real test of a proof scenario without a service ends as failed:
+
+- "SYS-… needs PostgreSQL. Switch on 'Docker and local services in runs' on the Settings page, then press Start again." Pause
+  development of each TDD, wait for the runs, switch it on, then press "Start again".
+- "SYS-… needs PostgreSQL, and Docker does not answer. Start Docker, then press Start again." Do that.
 
 ### The tests of iPhone and Mac apps (MERIDIAN-280)
 
@@ -2177,7 +2213,8 @@ For a Mac app use `-destination platform=macOS` and `--platform mac`.
 **What the switch opens.** A test is code that the agent writes. Outside the sandbox it has the rights of your account: it can read,
 change and delete each file, also Meridian's keys, start programs, and use the network. The rules of "What the agent cannot do" do not
 hold for it. Turn the switch on only when you trust all repos with an Xcode project. The switch goes on only when no run works,
-because an agent in a Gradle or a C# repo can connect to `meridian serve` (see "Local ports") and could otherwise switch it on. One way
+because an agent in a Gradle or a C# repo, or each agent with `local_services` on, can connect to `meridian serve` (see "Local
+ports") and could otherwise switch it on. One way
 stays (low, it needs a hostile agent): a program that a coding session starts in the background (`&`) can live on after its run (live
 check, 2026-12-28) and ask then. The tests of a Mac app also use the settings and
 data of a copy of the app on this Mac.
@@ -2245,7 +2282,7 @@ What you do with a red `main`:
 **Known limits.**
 
 - A flaky check can stop a run. "Start again" runs it again.
-- A check that needs something that the sandbox does not have is red here, for example Docker. It is also
+- A check that needs something that the sandbox does not have is red here, for example Docker with `local_services` off. It is also
   red in the gate.
 - Each work order starts later by the time of one check. When `main` is red, each work order of the wave
   that takes a slot fails with the same line.
@@ -2309,7 +2346,7 @@ head again and the files are gone. The design is in
   next command and the gate see that change. The check commands of the gate do the same.
 - After a hard stop, a file of the reviewer that git ignores stays in the clone (low). Example: a script
   in `build/`.
-- A test that needs a service that the sandbox does not reach, for example a database. The finding has no
+- A test that needs a service that the sandbox does not reach, for example a database with `local_services` off. The finding has no
   proof.
 - A command, also a check command of the gate, ends when its shell ends. Meridian then stops its
   background children. A child that made its own session can live on (low). Example: a test that starts a
@@ -2387,8 +2424,9 @@ code. The agent gives the `command` of each test in its report. The design is in
   - A host on the web: add it to `allowed_domains` in `[development]` and restart `meridian serve`. This
     helps a run that starts later or that you start again. It does not help a PR that is open in a repo
     with CI, because no gate runs there.
-  - A service on this machine (`localhost`, for example a database): not allowed, also not with an entry
-    in `allowed_domains`. Only a Gradle repo, a C# repo and the commands of StrykerJS and Stryker.NET get local ports (see "What the agent cannot do").
+  - A service on this machine (`localhost`, for example a database), or Docker: an entry in `allowed_domains` does not help. Turn
+    on `local_services` (see "Docker and local services in runs"). Without it, only a Gradle repo, a C# repo and the commands of
+    StrykerJS and Stryker.NET get local ports.
   - Else overrule the finding at the merge.
 - One command for several tests (low). Example: the command runs a whole file. One red test counts for
   all of its tests. Read the tests in the PR review.
@@ -2433,10 +2471,11 @@ The design is in `docs/superpowers/specs/2026-12-26-test-strength-design.md`.
   repo does not test). Accepted: closed. Rejected: it waits for you at the merge.
 - **The settings** are in `[development.planted_bugs]` (see "Set-up"). `severity = "off"` turns the step off.
 - **Local ports.** While StrykerJS or Stryker.NET runs, the tests that the agent wrote can reach the programs that listen on
-  the same computer, for example a local database or `meridian serve`. `severity = "off"` stops it.
+  the same computer, for example a local database or `meridian serve`. `severity = "off"` stops it. With `local_services` on, each
+  command of a run can do this, also with the step off.
 - **A folder for sockets.** PIT talks to its own process over a Unix socket. So the command of PIT gets one new, empty
   folder `/tmp/pit...` for sockets, and Meridian removes it after the command. The tests cannot reach a socket in
-  another folder, for example that of Docker (live check, 2026-12-27).
+  another folder, for example that of Docker (live check, 2026-12-27). With `local_services` on, they can reach the socket of Docker.
 - **The step never fails the gate.** When it has no result, there is no finding, and a note says why:
 
 | "Planted bugs: not done (...)" | What it means | What you do |
@@ -3057,6 +3096,9 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
 
 ### What the agent cannot do
 
+With `local_services` on, the rules for files and for the network do not hold for Docker and for the programs on this machine: see
+"Docker and local services in runs".
+
 - Commands: `git push`, `merge`, `rebase`, `commit --amend`, `reset --hard`, `branch -d` or
   `-D`, `checkout` or `switch` to the base branch, `git config`, and `gh`. The agent reads the
   reason in the refusal. Each refusal of a Meridian rule, and each read that a deny rule
@@ -3074,8 +3116,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   file that it leads to is refused too. A file that a `token_command` reads is not in this list: keep it in one of the
   folders above, or use `token_file`. A new file is refused from the next session or check. A dependency from a private git host
   over HTTPS does not install in a run when its password is in the keychain.
-- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo, in a C# repo and for the
-  commands of StrykerJS and Stryker.NET (see below). A C# repo also gets the certificate service of macOS (see below).
+- Network: only the hosts of `allowed_domains`, and local ports in a Gradle repo, in a C# repo, for the
+  commands of StrykerJS and Stryker.NET and, with `local_services` on, in each repo (see below). A C# repo also gets the certificate service of macOS (see below).
   Each check command has a temporary folder of its own below `/tmp/claude`, which Meridian deletes after it.
   Its environment holds `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TZ` and `TMPDIR` of
   Meridian, the cache folders of the run, `GIT_TERMINAL_PROMPT=0`, `CLAUDE_ENV_FILE`,
@@ -3099,8 +3141,8 @@ SSH, so the key of the machine must have write access to the test repo. The PR g
   on a local port. A C# repo gets the same, because `dotnet test` talks to its test process over a local port. On macOS this also lets the agent connect to every local port of the machine
   (live check, 2026-12-10), for example `meridian serve` or a browser's debug port. In every
   other repo only one command gets local ports: that of StrykerJS in the gate, because its processes talk to
-  each other over one (see "The planted bugs"). Each other command gets none: a test that starts its own
-  local server fails there.
+  each other over one (see "The planted bugs"). Each other command gets none while `local_services` is off: a test that
+  starts its own local server fails there.
 - The certificate service (MERIDIAN-274): on macOS, .NET checks a certificate through the service `com.apple.trustd.agent`. The
   sandbox refuses it, and then NuGet stops with NU1301. So when the base commit of a repo has a `*.csproj` in any
   folder, the sandbox permits the service (`enableWeakerNetworkIsolation`). A program can send data out through this

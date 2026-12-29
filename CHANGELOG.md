@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- A switch "Docker and local services in runs" on the Settings page (`local_services` in `[development]`, off by default, macOS
+  only; MERIDIAN-158). With it, the commands of each run can use Docker and each program that listens on this machine. With Docker,
+  an agent can read, change and delete each file of the account: turn it on only for repos that you trust. It goes on only when no
+  run works. Meridian removes the containers, networks and volumes of a run's Compose project. A run that needs a service says which
+  one and what to do. RUNBOOK, "Docker and local services in runs".
+
 ### Changed
 - The landing page counts what waits on you as the Projects page does (MERIDIAN-276): with the pull requests that are ready to merge,
   and without the projects that are done or stopped. Web 0.25.0.

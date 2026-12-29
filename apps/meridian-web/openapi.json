@@ -1509,6 +1509,17 @@
             ],
             "title": "App Tests Outside Sandbox"
           },
+          "local_services": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Services"
+          },
           "swift_temp_folder": {
             "title": "Swift Temp Folder",
             "type": "boolean"

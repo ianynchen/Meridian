@@ -42,7 +42,9 @@ OUT = SettingsOut(
     verbs={"default": LayerBody()},
     sources=[],
     scratch_dir="~/meridian-scratch",
-    development=DevelopmentBody(swift_temp_folder=False, app_tests_outside_sandbox=False),
+    development=DevelopmentBody(
+        swift_temp_folder=False, app_tests_outside_sandbox=False, local_services=False
+    ),
     operator="owner",
     portal_origin=PORTAL,
     in_effect={},
@@ -112,6 +114,28 @@ async def test_put_with_only_the_swift_switch_does_not_name_the_app_tests() -> N
     assert response.status_code == 200
     assert port.got[0].development is not None
     assert port.got[0].development.app_tests_outside_sandbox is None
+
+
+async def test_put_sends_the_services_switch_and_without_it_names_nothing() -> None:
+    port = FakePort()
+    async with client(port) as c:
+        body = edits()
+        body["development"] = {"swift_temp_folder": True, "local_services": True}
+        assert (await c.put("/settings", json=body)).status_code == 200
+        body["development"] = {"swift_temp_folder": True}
+        assert (await c.put("/settings", json=body)).status_code == 200
+    assert [e.development.local_services for e in port.got if e.development] == [True, None]
+
+
+@pytest.mark.parametrize("value", ["yes", "true", 1])
+async def test_put_takes_only_true_or_false_for_the_services(value: object) -> None:
+    port = FakePort()
+    body = edits()
+    body["development"] = {"swift_temp_folder": True, "local_services": value}
+    async with client(port) as c:
+        response = await c.put("/settings", json=body)
+    assert response.status_code == 422
+    assert port.got == []
 
 
 @pytest.mark.parametrize("value", ["yes", "true", 1])

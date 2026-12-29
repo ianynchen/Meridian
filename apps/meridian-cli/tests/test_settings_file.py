@@ -503,8 +503,10 @@ def with_development(path: Path, tmp_path: Path) -> Path:
     return path
 
 
-def body(*, swift: bool = True, app_tests: bool = False) -> DevelopmentBody:
-    return DevelopmentBody(swift_temp_folder=swift, app_tests_outside_sandbox=app_tests)
+def body(*, swift: bool = True, app_tests: bool = False, services: bool = False) -> DevelopmentBody:
+    return DevelopmentBody(
+        swift_temp_folder=swift, app_tests_outside_sandbox=app_tests, local_services=services
+    )
 
 
 async def test_the_swift_switch_is_on_when_the_file_does_not_name_it(
@@ -593,6 +595,36 @@ async def test_the_app_test_switch_on_is_one_new_line_in_the_file(with_developme
     lines.remove("app_tests_outside_sandbox = true")
     assert lines == [line for line in before.splitlines() if line]
     assert [c.development.app_tests_outside_sandbox for c in applied if c.development] == [True]
+
+
+# Intent (MERIDIAN-158): the owner turns Docker and local services on, on the page.
+async def test_the_services_switch_on_is_one_new_line_in_the_file(with_development: Path) -> None:
+    before = with_development.read_text(encoding="utf-8")
+    applied = Applied()
+    e = await edits(with_development)
+    assert e.development == body(services=False)
+    e.development = body(services=True)
+    out = await SettingsFile(with_development, applied).save(e)
+    assert out.development == body(services=True)
+    lines = [x for x in with_development.read_text(encoding="utf-8").splitlines() if x]
+    lines.remove("local_services = true")
+    assert lines == [line for line in before.splitlines() if line]
+    assert [c.development.local_services for c in applied if c.development] == [True]
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_save_with_no_services_value_keeps_the_switch_and_its_comment(
+    with_development: Path, on: bool
+) -> None:
+    text = with_development.read_text(encoding="utf-8")
+    line = f"local_services = {str(on).lower()}   # mine\n"
+    text = text.replace("parallel = 3\n", line)
+    with_development.write_text(text, encoding="utf-8")
+    e = await edits(with_development)
+    e.development = DevelopmentBody(swift_temp_folder=False)
+    out = await SettingsFile(with_development, ignore).save(e)
+    assert out.development == body(swift=False, services=on)
+    assert line in with_development.read_text(encoding="utf-8")
 
 
 # A client from before the switch sends only the Swift value.
