@@ -2495,6 +2495,8 @@ export interface components {
         DevelopmentBody: {
             /** App Tests Outside Sandbox */
             app_tests_outside_sandbox?: boolean | null;
+            /** Local Services */
+            local_services?: boolean | null;
             /** Swift Temp Folder */
             swift_temp_folder: boolean;
         };

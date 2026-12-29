@@ -15,6 +15,7 @@ from meridian.application.assistants.prompts import decisions_code_rule
 from meridian.application.authoring.render import item_lines, render_markdown
 from meridian.application.development.ports import FindingRow
 from meridian.application.development.review import findings_text
+from meridian.application.development.workspace import NO_ACCESS, Access
 from meridian.application.docmodel.integration import any_work_order_section, system_scenarios_id
 from meridian.application.docmodel.work_orders import (
     TIER_FIELDS,
@@ -34,7 +35,8 @@ _RULES = """\
 - Commit your work in the clone. Do not push, do not open a pull request, do not change the branch.
 - A gap inside the component (a private name, an internal data shape, a helper): decide, and write the call in `calls`.
 - A gap that touches another component, a contract or a failure path: do not guess. Commit the finished work, then stop with the status `design_gap`.
-- Add to the run report after each commit. End with your answer: `status`, `summary`, `calls`, `tests` and `gap`.\
+- A `proof` scenario that has no real test without a service that Compose or Testcontainers can start here, and the run does not have it: first finish and commit all that does not need it, then stop with the status `needs_services`.
+- Add to the run report after each commit. End with your answer: `status`, `summary`, `calls`, `tests`, `gap` and `needs`.\
 """
 
 _INTEGRATION_RULES = """\
@@ -87,6 +89,7 @@ def brief(
     base_check: Literal["passed", "skipped"] | None = None,
     decisions: Sequence[str] | None = None,
     exceptions: Sequence[str] = (),
+    access: Access = NO_ACCESS,
 ) -> str:
     """The brief of the work order `work_order` of `plan`. `ancestors` holds the documents above the
     plan, by document type; for an integration plan also the low-level TDD of each component of the
@@ -94,11 +97,11 @@ def brief(
     decisions in force (None: no part), and `exceptions` those of their open deferrals. `answers` are the
     question and the answer of each design gap, and `open_findings` the findings still open, on
     a new start. `base_check`: how the base commit came through the check command (None: no
-    step)."""
+    step). `access`: what the switch for local services gives the run."""
     parts = brief_parts(
         declaration, work_order, plan, ancestors, base_branch=base_branch,
         check_command=check_command, answers=answers, open_findings=open_findings,
-        base_check=base_check, decisions=decisions, exceptions=exceptions,
+        base_check=base_check, decisions=decisions, exceptions=exceptions, access=access,
     )  # fmt: skip
     return render_brief(work_order, parts)
 
@@ -125,6 +128,7 @@ def brief_parts(
     base_check: Literal["passed", "skipped"] | None = None,
     decisions: Sequence[str] | None = None,
     exceptions: Sequence[str] = (),
+    access: Access = NO_ACCESS,
 ) -> dict[str, list[str]]:
     """The parts of the brief by heading (the PR body takes the part "Proof" or "Scenarios")."""
     plan_type = declaration.document_type(plan.document_type)
@@ -148,6 +152,7 @@ def brief_parts(
         plan,
         _BASE_CHECK_INTEGRATION if integration else _BASE_CHECK,
         base_check,
+        access,
     )
     if answers:
         parts["Answers"] = [_fenced(f"Question: {q}\nAnswer: {a}") for q, a in answers]
@@ -310,8 +315,9 @@ def _checks(
     plan: StoredContent,
     said: Mapping[str, str],
     base_check: Literal["passed", "skipped"] | None,
+    access: Access,
 ) -> list[str]:
-    lines = [f"The base branch: {_code(base_branch)}"]
+    lines = [f"The base branch: {_code(base_branch)}", services_line(access)]
     if check_command and check_command.strip():
         lines.append(f"The check command of the repository: {_code(check_command)}")
         if base_check is not None:
@@ -322,6 +328,15 @@ def _checks(
         lines.append("The checks of the plan. Run them before you give the status `done`:")
         lines += [f"- {_code(c)}" for c in commands]
     return ["\n".join(lines)]
+
+
+def services_line(access: Access) -> str:
+    """If a session has Docker and the local ports now."""
+    if access.docker:
+        return "Docker: yes. Local services: yes."
+    if access.local_ports:
+        return "Docker: does not answer. Local services: yes."
+    return "Docker: no. Local services: no."
 
 
 def _longest_run(text: str) -> int:

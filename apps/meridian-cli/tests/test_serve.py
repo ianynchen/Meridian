@@ -45,6 +45,7 @@ from meridian.application.assistants.recorded_engine import RecordedEngine
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring.service import AuthoringService
+from meridian.application.development import services
 from meridian.application.development.ports import NewRun
 from meridian.application.development.service import (
     LOCKED,
@@ -630,6 +631,47 @@ async def test_a_saved_swift_switch_is_for_the_next_run_and_the_app_tests_change
                 SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields)))
             )
         assert not going.app_tests.on
+
+
+# The page shows the refusal of the save: an agent with local ports must not open its own sandbox.
+async def test_a_saved_services_switch_goes_on_only_when_no_run_works(
+    test_dsn: str,
+    scratch_schema: str,
+    binnacle_schema: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(services, "MACOS", True)
+    path = tmp_path / "meridian.toml"
+    path.write_text(
+        _config_text(test_dsn, tmp_path) + f'\n[development]\nwork_dir = "{tmp_path / "work"}"\n'
+        '[development.coder]\nsmall = "sonnet"\nstandard = "sonnet"\ncomplex = "opus"\n',
+        encoding="utf-8",
+    )
+    async with AsyncExitStack() as stack:
+        deps = await prepare(
+            load_config(path),
+            stack,
+            schema_name=scratch_schema,
+            binnacle_schema=binnacle_schema,
+            config_path=path,
+            make_engine=lambda settings: RecordingEngine(settings, []),  # type: ignore[arg-type,return-value]
+        )
+        assert deps.development is not None and deps.settings is not None
+        going = deps.development._job
+        assert going is not None and going.services is not None and not going.services.on
+        out = await deps.settings.read()
+        body = SettingsIn(**out.model_dump(include=set(SettingsIn.model_fields)))
+        assert body.development is not None
+        body.development.local_services = True
+        before = path.read_bytes()
+        deps.development._working = 1
+        with pytest.raises(SettingsRefused, match="^Docker and local services can go on only"):
+            await deps.settings.save(body)
+        assert path.read_bytes() == before and not going.services.on
+        deps.development._working = 0
+        await deps.settings.save(body)
+        assert going.services.on
 
 
 async def test_a_settings_save_gives_systems_the_new_sextant(

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from meridian.application.development.workspace import CloneState
+from meridian.application.development.workspace import Access, CloneState
 from meridian.application.systems.model import strip_userinfo
 
 _TEXT: dict[str, object] = {"type": "string"}
@@ -32,9 +32,9 @@ _TEST: dict[str, object] = {
 SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["status", "summary", "calls", "tests", "gap"],
+    "required": ["status", "summary", "calls", "tests", "gap", "needs"],
     "properties": {
-        "status": {"enum": ["done", "design_gap"]},
+        "status": {"enum": ["done", "design_gap", "needs_services"]},
         "summary": _TEXT,
         "calls": {"type": "array", "items": _TEXT},
         "tests": {"type": "array", "items": _TEST},
@@ -45,6 +45,23 @@ SCHEMA: dict[str, object] = {
                     "additionalProperties": False,
                     "required": ["missing", "touches", "question"],
                     "properties": {"missing": _TEXT, "touches": _TEXT, "question": _TEXT},
+                },
+                {"type": "null"},
+            ]
+        },
+        "needs": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["scenario", "service"],
+                    "properties": {
+                        "scenario": _TEXT,
+                        "service": {
+                            "type": "string",
+                            "description": "Only the name of the service, such as PostgreSQL.",
+                        },
+                    },
                 },
                 {"type": "null"},
             ]
@@ -86,6 +103,7 @@ FIX_SCHEMA: dict[str, object] = {
     },
 }
 _GAP_FIELDS = ("missing", "touches", "question")
+_NEEDS_FIELDS = ("scenario", "service")
 _SHOWN = 3  # the uncommitted files that a problem names
 
 
@@ -101,10 +119,18 @@ class FixOutcome:
 
 def gap_of(report: Mapping[str, object]) -> dict[str, str] | None:
     """The three texts of a design gap, or None when one is missing or blank."""
-    gap = report.get("gap")
-    if not isinstance(gap, Mapping):
+    return _texts(report.get("gap"), _GAP_FIELDS)
+
+
+def needs_of(report: Mapping[str, object]) -> dict[str, str] | None:
+    """The scenario and the service that the run does not have, or None when one is missing."""
+    return _texts(report.get("needs"), _NEEDS_FIELDS)
+
+
+def _texts(value: object, fields: Sequence[str]) -> dict[str, str] | None:
+    if not isinstance(value, Mapping):
         return None
-    texts = {k: gap.get(k) for k in _GAP_FIELDS}
+    texts = {k: value.get(k) for k in fields}
     if not all(isinstance(t, str) and t.strip() for t in texts.values()):
         return None
     return {k: str(t).strip() for k, t in texts.items()}
@@ -117,10 +143,13 @@ def report_problems(
     proof: Sequence[str],
     found: Collection[str],
     clone: Sequence[str],
+    *,
+    access: Access,
 ) -> list[str]:
     """What is wrong with `report` and the clone, one line each; [] when nothing is. `proof`:
     the scenarios of the work order; `found`: the test paths that are files at the head;
-    `clone`: the forms of the clone's root."""
+    `clone`: the forms of the clone's root; `access`: what the switch for local services gives
+    the session."""
     problems = []
     if state.branch != branch:
         problems.append(
@@ -128,7 +157,8 @@ def report_problems(
             f" {branch} with your commits."
         )
     gap = report.get("status") == "design_gap"
-    if not gap and not state.commits:
+    needs = report.get("status") == "needs_services"
+    if not (gap or needs) and not state.commits:
         problems.append("The branch has no commit since the base. Commit your work.")
     if state.dirty:
         shown = ", ".join(state.dirty[:_SHOWN])
@@ -141,6 +171,8 @@ def report_problems(
         if gap_of(report) is None:
             problems.append("A design gap needs `gap` with `missing`, `touches` and `question`.")
         return problems
+    if needs:
+        return problems + _needs_problems(report, proof, access)
     tests = [t for t in _list(report.get("tests")) if isinstance(t, Mapping)]
     for scenario in proof:
         entries = [t for t in tests if t.get("scenario") == scenario]
@@ -148,6 +180,26 @@ def report_problems(
             problems.append(f"`tests` has no entry for the scenario {scenario}.")
         for entry in entries:
             problems += _entry_problems(entry, scenario, found, clone)
+    return problems
+
+
+def _needs_problems(
+    report: Mapping[str, object], proof: Sequence[str], access: Access
+) -> list[str]:
+    needs = needs_of(report)
+    if needs is None:
+        return ["The status `needs_services` needs `needs` with `scenario` and `service`."]
+    problems = []
+    if needs["scenario"] not in proof:
+        problems.append(
+            f"`needs` names {needs['scenario']}, which is not a `proof` scenario of the work order."
+        )
+    if access.docker and access.local_ports:
+        problems.append(
+            "The status `needs_services` is not right: the run has Docker and local services."
+            " Start the service with Compose or Testcontainers. When you cannot get it, use a"
+            " stand-in, and say so in `summary`."
+        )
     return problems
 
 

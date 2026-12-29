@@ -1,8 +1,8 @@
 ---
 description: The prompt of a fix round from round 3. A fresh coding session, one tier up, takes over the work order from the run report and fixes or disputes the open findings.
-version: 4
-updated: 2026-12-23
-hash: 66ef6a621854
+version: 5
+updated: 2026-12-29
+hash: 6d22117994d1
 ---
 # You own this work order now
 
@@ -43,6 +43,11 @@ The places that the owner permits not to obey a decision. Leave this code as it 
 for that one place only.
 
 $exceptions
+
+# Docker and local services
+
+$services This replaces the line in the brief, which can be from an earlier session. The rules are in
+the part "Services" of the system prompt.
 
 # What to do
 

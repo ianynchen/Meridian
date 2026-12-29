@@ -31,7 +31,7 @@ from meridian.application.development.gate import GateResult, run_gate, run_sand
 from meridian.application.development.integration import Break
 from meridian.application.development.plantedbugs import Bench, Tried
 from meridian.application.development.ports import DevRunRow, FindingRow, FindingState
-from meridian.application.development.redproof import Call
+from meridian.application.development.redproof import Call, Fresh
 from meridian.application.development.scenariostep import (
     ScenarioResult,
     Scenarios,
@@ -39,6 +39,7 @@ from meridian.application.development.scenariostep import (
     ServicesMissing,
     scenario_step,
 )
+from meridian.application.development.services import nothing
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.workspace import Permissions, Workspaces
 
@@ -82,14 +83,14 @@ def settings_of(ws: Workspaces) -> DevelopmentSettings:
 async def step(
     ws: Workspaces, run: DevRunRow, tests: list[ScenarioTest], breaks: list[Break],
     *, seconds: float = 120, missing: Callable[[ScenarioTest], str | None] = lambda _: None,
-    call: Call | None = None,
+    call: Call | None = None, fresh: Fresh = nothing,
 ) -> ScenarioResult:  # fmt: skip
     deadline = asyncio.get_running_loop().time() + seconds
-    async with run_sandbox(run, ws, settings_of(ws), deadline) as real:
-        return await scenario_step(
-            run, ws, tests, breaks, head=await ws.head(run), missing=missing,
-            call=call or real, deadline=deadline,
-        )  # fmt: skip
+    real = await run_sandbox(run, ws, settings_of(ws), deadline)
+    return await scenario_step(
+        run, ws, tests, breaks, head=await ws.head(run), missing=missing,
+        call=call or real, deadline=deadline, fresh=fresh,
+    )  # fmt: skip
 
 
 def runs(ws: Workspaces, run: DevRunRow) -> list[str]:
@@ -281,6 +282,20 @@ async def test_one_command_of_two_scenarios_runs_once_and_once_for_each_break(
     tests = [scenario(), scenario("SYS-2", command=RUN_TOTAL)]
     result = await step(ws, shop, tests, [FEE_BREAK, CART_BREAK])
     assert result.findings == [] and runs(ws, shop) == [TOTAL] * 3
+
+
+async def test_each_command_starts_without_the_services_of_an_earlier_one(
+    ws: Workspaces,
+    shop: DevRunRow,
+) -> None:
+    # a container that has the broken code answers the next test, and the reverse
+    async def fresh() -> None:
+        with (ws.folder(shop.id).root / "log").open("a") as log:
+            log.write("fresh\n")
+
+    tests = [scenario(), scenario("SYS-2", FREE)]
+    await step(ws, shop, tests, [FEE_BREAK, CART_BREAK], fresh=fresh)
+    assert runs(ws, shop) == ["fresh", TOTAL, "fresh", FREE, "fresh", TOTAL, "fresh", FREE]
 
 
 async def test_no_code_runs_on_the_compiled_code_of_another_state(

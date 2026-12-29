@@ -262,6 +262,7 @@ class PrFixLoop:
                 if f.source in (PLANTED_BUG, SCENARIO_BREAK)
             ],
             adapters=self._job.adapters, app_tests=self._app_tests(),
+            access=lambda: self._job.access(run.id), fresh=lambda: self._job.clean(run.id),
         )  # fmt: skip
         new, _ = await sync_findings(
             self._store, run.id, result.findings,

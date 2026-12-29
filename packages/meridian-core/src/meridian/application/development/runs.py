@@ -4,7 +4,7 @@ reviewer saw."""
 
 import asyncio
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,7 +13,8 @@ from meridian.application.assistants.engine import EngineTool
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.report import clean
 from meridian.application.development.sandbox import exe, shell
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.services import no_access
+from meridian.application.development.workspace import Access, Workspaces
 
 COMMAND_SECONDS = 600.0
 #: All commands of one session and their waits. It keeps a tool call below the 30 minutes after
@@ -62,10 +63,12 @@ class Runs:
         swift_temp: bool,
         hide: Sequence[str],
         budget: ReadBudget,
+        access: Callable[[], Awaitable[Access]] = no_access,
     ) -> None:
+        """`access`: what the switch for local services gives, read for each command."""
         self._ws, self._run, self._head = workspaces, run, head
         self._domains, self._hide, self._budget = allowed_domains, hide, budget
-        self._swift_temp = swift_temp
+        self._swift_temp, self._access = swift_temp, access
         self._time = asyncio.get_running_loop().time
         self._end = self._time() + SESSION_SECONDS
         self._done: dict[int, _Done] = {}
@@ -120,13 +123,14 @@ class Runs:
             # the settings are outside every folder that srt lets the command write
             with tempfile.TemporaryDirectory() as tmp:
                 async with self._ws.scratch(self._run, self._head, new, wait=self._end):
+                    permissions = await self._ws.permissions(
+                        self._run, swift_temp=self._swift_temp, access=await self._access()
+                    )
                     settings = self._ws.srt_settings(
                         self._run,
                         Path(tmp),
                         allowed_domains=self._domains,
-                        permissions=await self._ws.permissions(
-                            self._run, swift_temp=self._swift_temp
-                        ),
+                        permissions=permissions,
                         git_read_only=True,
                     )
                     if used := self._used():  # the wait for another session
@@ -143,6 +147,7 @@ class Runs:
                             hide=self._hide,
                             deadline=now + limit,
                             lines=OUTPUT_LINES,
+                            more_env=permissions.env,
                         )
                         result = f"exit {code}\n{out[-OUTPUT_CHARS:]}"
                     except TimeoutError:

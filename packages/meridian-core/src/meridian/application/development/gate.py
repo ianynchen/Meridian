@@ -7,11 +7,11 @@ semgrep result that is also at the base is `pre_existing`."""
 import json
 import os
 import tempfile
-from collections.abc import AsyncIterator, Mapping, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from meridian.application.development.plantedbugs import Adapter, Stats, planted_bugs
@@ -34,8 +34,14 @@ from meridian.application.development.scenariostep import (
     scenario_step,
     untried_breaks,
 )
+from meridian.application.development.services import no_access, nothing
 from meridian.application.development.settings import DevelopmentSettings
-from meridian.application.development.workspace import Permissions, RunFolder, Workspaces, hide_of
+from meridian.application.development.workspace import (
+    Access,
+    RunFolder,
+    Workspaces,
+    hide_of,
+)
 
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
@@ -213,29 +219,37 @@ class _Gate:
         return found
 
 
-@asynccontextmanager
+class Sandboxed(Protocol):
+    async def __call__(
+        self, command: str, until: float, local_ports: bool = False, sockets: Path | None = None
+    ) -> tuple[int, str]: ...
+
+
 async def run_sandbox(
     run: DevRunRow, workspaces: Workspaces, settings: DevelopmentSettings, deadline: float,
-    *, permissions: Permissions | None = None, sockets: Path | None = None,
-) -> AsyncIterator[Call]:  # fmt: skip
-    """Runs commands in the clone with the sandbox profile of the agent, none past `deadline`.
-    `permissions`: those of the repo when None. `sockets`: see `srt_settings`."""
+    *, access: Callable[[], Awaitable[Access]] = no_access,
+) -> Sandboxed:  # fmt: skip
+    """Runs a command in the clone with the sandbox profile of the agent, none past `deadline`. A
+    settings file for each command: only one that asks for ports or sockets gets them, and the
+    switch for local services (`access`) acts at once."""
     folder = workspaces.folder(run.id)
-    if permissions is None:
-        permissions = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
-    with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
-        path = workspaces.srt_settings(
-            run, Path(tmp), allowed_domains=settings.allowed_domains,
-            permissions=permissions, sockets=sockets,
-        )  # fmt: skip
+    own = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
 
-        async def sandboxed(command: str, until: float) -> tuple[int, str]:
+    async def sandboxed(
+        command: str, until: float, local_ports: bool = False, sockets: Path | None = None
+    ) -> tuple[int, str]:
+        permissions = own.with_access(await access())
+        with tempfile.TemporaryDirectory() as tmp:  # outside every folder that a check can write
+            path = workspaces.srt_settings(
+                run, Path(tmp), allowed_domains=settings.allowed_domains, sockets=sockets,
+                permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),
+            )  # fmt: skip
             return await shell(
                 command, srt=exe("srt"), settings=path, folder=folder, hide=hide_of(folder),
-                deadline=min(until, deadline), lines=40,
+                deadline=min(until, deadline), lines=40, more_env=permissions.env,
             )  # fmt: skip
 
-        yield sandboxed
+    return sandboxed
 
 
 async def run_gate(
@@ -254,14 +268,19 @@ async def run_gate(
     adapters: Sequence[Adapter] = (),
     app_tests: AbstractAsyncContextManager[None] | None = None,
     scenarios: Scenarios | None = None,
+    access: Callable[[], Awaitable[Access]] = no_access,
+    fresh: Callable[[], Awaitable[None]] = nothing,
 ) -> GateResult:
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
     time cap of the verb `code`. `base` starts the range of the run's own change (default: the
     run's base commit). `tests`: the tests of the proof scenarios, for the red proof. `known`:
     the run's findings of planted bugs and of breaks; `adapters`: the tools that plant bugs.
     `app_tests`: open for the checks and the red proof, not for the planted bugs. `scenarios`: the
-    scenario step runs in place of the red proof. A missing tool raises `GateUnavailable`, and
-    a missing service of a scenario raises `ServicesMissing`, before any step runs."""
+    scenario step runs in place of the red proof. `access`: what the switch for local services
+    gives, read for each command. `fresh`: removes what the earlier commands of the run left
+    running. It is called before the checks and before the planted bugs, not between two checks:
+    one can start the services of the next. A missing tool raises `GateUnavailable`, and a missing
+    service of a scenario raises `ServicesMissing`, before any step runs."""
     base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")
@@ -277,44 +296,35 @@ async def run_gate(
     if scenarios:
         check_services(scenarios.tests, scenarios.missing)
     gate = _Gate(run, folder, workspaces, tools, deadline)
+    sandboxed = await run_sandbox(run, workspaces, settings, deadline, access=access)
 
     findings: list[NewFinding] = []
     note: str | None
-    permissions = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
-    async with (
-        run_sandbox(run, workspaces, settings, deadline, permissions=permissions) as sandboxed,
-        app_tests or nullcontext(),
-    ):
+    async with app_tests or nullcontext():
+        if commands:
+            await fresh()
         for command in commands:
             if finding := await gate.check(command, sandboxed):
                 findings.append(finding)
         if scenarios:
             result = await scenario_step(
                 run, workspaces, scenarios.tests, scenarios.breaks, head=head,
-                missing=lambda _: None, call=sandboxed, deadline=deadline,
+                missing=lambda _: None, call=sandboxed, deadline=deadline, fresh=fresh,
             )  # fmt: skip
             proof, note = result.findings, result.note
         else:
             proof, note = await red_proof(
-                run, workspaces, tests, base=base, head=head, deadline=deadline, call=sandboxed
-            )
+                run, workspaces, tests, base=base, head=head, deadline=deadline,
+                call=sandboxed, fresh=fresh,
+            )  # fmt: skip
     findings += proof
-
-    async def plant(
-        command: str, until: float, local_ports: bool, sockets: Path | None
-    ) -> tuple[int, str]:
-        # a sandbox of its own: only a command that asks for ports or sockets gets them
-        ports = replace(permissions, local_ports=permissions.local_ports or local_ports)
-        async with run_sandbox(
-            run, workspaces, settings, deadline, permissions=ports, sockets=sockets
-        ) as own:
-            return await own(command, until)
-
+    if planting:  # the last proof left the services of other code
+        await fresh()
     planted = await planted_bugs(
         run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,
         known=[f for f in known if f.source != SCENARIO_BREAK],
         checks_pass=not any(f.source in (_CHECK, PROOF_COMMAND, SCENARIO_TEST) for f in findings),
-        shell=plant, deadline=deadline,
+        shell=sandboxed, deadline=deadline,
     )  # fmt: skip
     findings += planted.findings
 

@@ -932,6 +932,20 @@ def test_the_app_test_switch_is_off_until_the_file_says_on(
     assert found.swift_temp_folder is True
 
 
+# Intent (MERIDIAN-158, owner 2026-12-29): one switch for Docker and local services, off by default.
+@pytest.mark.parametrize(
+    ("line", "on"),
+    [("", False), ("local_services = true", True), ("local_services = false", False)],
+)
+def test_the_services_switch_is_off_until_the_file_says_on(
+    tmp_path: Path, line: str, on: bool
+) -> None:
+    found = load(tmp_path, development(f'work_dir = "{tmp_path}/w"\n{line}')).development
+    assert found is not None
+    assert found.local_services is on
+    assert found.app_tests_outside_sandbox is False
+
+
 @pytest.mark.parametrize(
     ("text", "match"),
     [
@@ -953,6 +967,14 @@ def test_the_app_test_switch_is_off_until_the_file_says_on(
         (
             development('work_dir = "{tmp}/w"\napp_tests_outside_sandbox = 1'),
             r"\[development\] app_tests_outside_sandbox: true or false is required",
+        ),
+        (
+            development('work_dir = "{tmp}/w"\nlocal_services = "yes"'),
+            r"\[development\] local_services: true or false is required",
+        ),
+        (
+            development('work_dir = "{tmp}/w"\nlocal_services = 1'),
+            r"\[development\] local_services: true or false is required",
         ),
         (
             development('work_dir = "{tmp}/w"\nswift_temp_folder = 0'),

@@ -865,6 +865,62 @@ def test_the_code_system_prompt_asks_for_the_text_of_the_rule_in_a_design_gap() 
     assert "`question` names the decision by its id, gives the text of its rule" in gaps
 
 
+def test_the_code_system_prompt_has_the_rules_for_services() -> None:
+    from meridian.application.assistants.prompts import code_system
+
+    services = " ".join(code_system().split("## Services")[1].split("\n## ")[0].split())
+    assert "start it with Compose or with Testcontainers" in services
+    assert "Do not use plain `docker run`" in services
+    assert "a free port that Docker chooses" in services
+    assert "Never use a database or a service that already runs on this machine" in services
+    assert "Use no `-p` and no `--project-name`" in services
+    assert "Stop what the test starts" in services
+    assert "no `container_name:`" in services
+    # else the agent stops for a cloud API, which the owner's switch does not give
+    assert "that Compose or Testcontainers can start on this machine" in services
+    assert "For a service outside the system" in services and "a stand-in" in services
+    assert "a private image" in services and "say so in `summary`" in services
+    assert "First build, test and commit all that does not need the service" in services
+    assert "`needs_services`" in services
+
+
+def test_the_compose_file_of_the_example_is_there_for_the_red_proof() -> None:
+    from meridian.application.assistants.prompts import code_system
+    from meridian.application.development.languages import is_test
+
+    services = code_system().split("## Services")[1].split("\n## ")[0]
+    files = re.findall(r"docker compose -f (\S+)", services)
+    # on the old code Meridian keeps only the files that are for tests
+    assert files and all(is_test(f) for f in files), files
+    assert "Keep the Compose file and its data in the test folder" in " ".join(services.split())
+
+
+# Each of these sessions gets Docker and the local ports with the owner's switch.
+@pytest.mark.parametrize(
+    "name",
+    ["code-review-system.md", "decision-check-system.md", "pr-review-system.md",
+     "verify-system.md"],
+)  # fmt: skip
+def test_a_reviewer_never_uses_a_service_of_the_machine_also_without_docker(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    never = text.index("Never use a database or a service that already runs on this machine")
+    assert never < text.index("When it has Docker:")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["code-system.md", "code-review-system.md", "decision-check-system.md", "pr-review-system.md",
+     "verify-system.md"],
+)  # fmt: skip
+def test_a_session_with_docker_knows_what_it_must_not_touch(name: str) -> None:
+    text = " ".join(prompts._text(name).split())
+    assert "ever use a database or a service that already runs on this machine" in text
+    assert "Mount only folders of the clone into a container" in text
+    assert "no `-p` and no `--project-name`" in text
+    assert "Do not use plain `docker run`" in text
+    assert re.search(r"`docker compose (-f tests/compose.yml )?down --volumes`", text)
+
+
 def test_the_brief_of_a_coding_run_asks_for_the_text_of_the_rule_in_a_design_gap() -> None:
     from meridian.application.assistants.prompts import decisions_code_rule
 

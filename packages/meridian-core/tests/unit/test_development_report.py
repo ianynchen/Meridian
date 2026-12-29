@@ -1,5 +1,7 @@
 """The check of a coding agent's report, and the cleaning of the texts that the page shows."""
 
+from pathlib import Path
+
 import pytest
 
 from meridian.application.development.report import (
@@ -10,7 +12,7 @@ from meridian.application.development.report import (
     merge_proof,
     report_problems,
 )
-from meridian.application.development.workspace import CloneState
+from meridian.application.development.workspace import NO_ACCESS, Access, CloneState
 
 BRANCH = "meridian/wo-1"
 CLONE = ("/work/runs/r1/repo", "/private/work/runs/r1/repo")
@@ -28,6 +30,7 @@ DONE: dict[str, object] = {
         }
     ],
     "gap": None,
+    "needs": None,
 }
 GAP: dict[str, object] = {
     **DONE,
@@ -37,13 +40,22 @@ GAP: dict[str, object] = {
 }
 
 
+NEEDS: dict[str, object] = {
+    **DONE,
+    "status": "needs_services",
+    "tests": [],
+    "needs": {"scenario": "IS-1", "service": "PostgreSQL"},
+}
+
+
 def problems(
     report: dict[str, object],
     state: CloneState = GOOD,
     proof: tuple[str, ...] = ("IS-1",),
     found: frozenset[str] = frozenset({"tests/test_a.py"}),
+    access: Access = NO_ACCESS,
 ) -> list[str]:
-    return report_problems(report, state, BRANCH, proof, found, CLONE)
+    return report_problems(report, state, BRANCH, proof, found, CLONE, access=access)
 
 
 def test_a_good_report_has_no_problem() -> None:
@@ -107,6 +119,35 @@ def test_a_design_gap_needs_its_three_fields_and_a_clean_clone() -> None:
     assert problems(GAP, dirty) == [
         "These files are not committed: a.py. Commit the finished work or undo it."
     ]
+
+
+@pytest.mark.parametrize("access", [NO_ACCESS, Access(local_ports=True)])
+def test_a_missing_service_needs_no_test_and_no_commit_but_a_clean_clone(access: Access) -> None:
+    assert problems(NEEDS, CloneState(BRANCH, "c0", (), ()), access=access) == []
+    dirty = CloneState(BRANCH, "c0", (), ("a.py",))
+    assert problems(NEEDS, dirty, access=access) == [
+        "These files are not committed: a.py. Commit the finished work or undo it."
+    ]
+
+
+@pytest.mark.parametrize(
+    "needs", [None, {"scenario": "IS-1", "service": " "}, {"scenario": "", "service": "Redis"}]
+)
+def test_the_status_needs_services_names_a_scenario_and_a_service(needs: object) -> None:
+    assert problems({**NEEDS, "needs": needs}) == [
+        "The status `needs_services` needs `needs` with `scenario` and `service`."
+    ]
+
+
+def test_a_missing_service_is_for_a_scenario_of_the_proof() -> None:
+    assert problems(NEEDS, proof=("IS-2",)) == [
+        "`needs` names IS-1, which is not a `proof` scenario of the work order."
+    ]
+
+
+def test_no_service_is_missing_when_the_run_has_docker_and_local_services() -> None:
+    [problem] = problems(NEEDS, access=Access(True, Path("/run/docker.sock")))
+    assert "the run has Docker and local services" in problem and "stand-in" in problem
 
 
 ROOT = "/work/runs/r1"

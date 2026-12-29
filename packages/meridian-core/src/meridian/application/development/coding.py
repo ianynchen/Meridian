@@ -40,6 +40,7 @@ from meridian.application.development.brief import (
     record,
     render_brief,
     review_questions,
+    services_line,
 )
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.planters import ADAPTERS
@@ -63,13 +64,17 @@ from meridian.application.development.report import (
     fix_problems,
     gap_of,
     in_clone,
+    needs_of,
     report_problems,
     test_paths,
 )
 from meridian.application.development.review import findings_text
 from meridian.application.development.sandbox import GateUnavailable, duration
+from meridian.application.development.services import LocalServices, services_reason
 from meridian.application.development.settings import DevelopmentSettings, next_tier
 from meridian.application.development.workspace import (
+    NO_ACCESS,
+    Access,
     CloneState,
     RunFolder,
     Workspaces,
@@ -110,6 +115,17 @@ class Job:
     adapters: Sequence[Adapter] = ADAPTERS
     #: One for all runs, not a copy: a save of its switch acts at once. None: no app test runs.
     app_tests: AppTests | None = None
+    #: Also one for all runs. None: no command gets Docker or a local service.
+    services: LocalServices | None = None
+
+    async def access(self, run_id: UUID) -> Access:
+        """What the switch for local services gives the next session or command of the run."""
+        return NO_ACCESS if self.services is None else await self.services.access(run_id)
+
+    async def clean(self, run_id: UUID) -> None:
+        """Remove the containers that the run left. Never raises."""
+        if self.services is not None:
+            await self.services.clean(run_id)
 
 
 @dataclass(frozen=True)
@@ -188,6 +204,7 @@ class CodingRun:
         self._actor = f"agent:{self._profile}"
         self._state: RunState = state  # the state that `change_run` expects
         self._session: AgentSession | None = None
+        self._access = NO_ACCESS  # of the session
         self._shas: set[str] = set()  # the commits that have an event
         self._refused = 0  # the refusals of the session that have an event
         #: None when a session opened before this start, or the repo has no check command.
@@ -217,6 +234,7 @@ class CodingRun:
                 red = await base_check(
                     self._run, command, self._job.workspaces, self._job.settings,
                     hide=self._hide, cap=limits_for(self._job.limits, VERB).time_cap_seconds,
+                    access=await self._job.access(self._run.id),
                 )  # fmt: skip
             except GateUnavailable as error:
                 return self._failed(first_line(error))
@@ -235,6 +253,10 @@ class CodingRun:
         if reason is not None:
             return self._failed(reason)
         assert self.report is not None
+        if self.report.get("status") == "needs_services":
+            needs = needs_of(self.report)
+            assert needs is not None  # `_problems` accepted it
+            return self._failed(services_reason(needs, self._access))
         gap = gap_of(self.report) if self.report.get("status") == "design_gap" else None
         return Outcome("stopped" if gap else "coded", None, self.report, gap)
 
@@ -325,7 +347,10 @@ class CodingRun:
         run, folder, ws = self._run, self._folder, self._job.workspaces
         if not await self._store.change_run(run.id, self._state, self._state, event, **fields):
             raise RunGone
-        permissions = await ws.permissions(run, swift_temp=self._job.settings.swift_temp_folder)
+        self._access = await self._job.access(run.id)
+        permissions = await ws.permissions(
+            run, swift_temp=self._job.settings.swift_temp_folder, access=self._access
+        )
         workspace = Workspace(
             cwd=folder.repo,
             profile=self._profile,
@@ -333,10 +358,11 @@ class CodingRun:
             sandbox_writable=permissions.swift_temp,
             deny_read=ws.deny_read(run.id),
             allowed_domains=self._job.settings.allowed_domains,
-            env=folder.env,
+            env={**folder.env, **permissions.env},
             base_branch=run.base_ref,
             local_binding=permissions.local_ports,
             certificate_service=permissions.certificates,
+            sockets=(permissions.docker,) if permissions.docker else (),
         )
         with session_prompts(files):  # `repair_prompt` is no file: nothing comes later
             self._session = await self._job.engine.open_session(
@@ -383,16 +409,18 @@ class CodingRun:
         async def fresh() -> FirstPrompt:
             """The first prompt of a session with no history: it tells the agent to read the brief."""
             in_brief = _brief_prompts(await self._store.dev_events(run.id))
+            services = services_line(await self._job.access(run.id))
             with session_prompts(in_brief) as files:
                 fresh_text = code_fresh_prompt(
                     round, round, cap, str(folder.brief), str(folder.report), first_base, text,
-                    exceptions,
+                    exceptions, services,
                 )  # fmt: skip
             return FirstPrompt(fresh_text, files)
 
         if round <= RESUMED:
+            services = services_line(await self._job.access(run.id))
             with session_prompts() as files:
-                prompt = FirstPrompt(code_fix_prompt(round, cap, text, exceptions), files)
+                prompt = FirstPrompt(code_fix_prompt(round, cap, text, exceptions, services), files)
         else:
             prompt = await fresh()
             sid = str(uuid4())  # written with the session's `started` event
@@ -463,7 +491,12 @@ class CodingRun:
         self, report: Mapping[str, object], state: CloneState, proof: Sequence[str]
     ) -> list[str]:
         found, clone = await self._found(report)
-        return report_problems(report, state, self._run.branch, proof, found, clone)
+        if self._access.docker and report.get("status") == "needs_services":
+            # Docker can stop, and the owner can switch it off, while the session works
+            self._access = await self._job.access(self._run.id)
+        return report_problems(
+            report, state, self._run.branch, proof, found, clone, access=self._access
+        )
 
     async def _found(self, report: Mapping[str, object]) -> tuple[set[str], tuple[str, str]]:
         """The test paths of `report` that are files at the head, and the forms of the clone."""
@@ -547,6 +580,7 @@ class CodingRun:
                 base_check=self.base_check
                 or _checked_before(await self._store.dev_events(run.id)),
                 decisions=in_force and in_force[0], exceptions=in_force[1] if in_force else (),
+                access=await self._job.access(run.id),
             )  # fmt: skip
         proof = parts["Proof" if scenarios is None else "Scenarios"]
         return Brief(

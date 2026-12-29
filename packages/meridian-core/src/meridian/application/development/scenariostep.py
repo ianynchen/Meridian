@@ -19,9 +19,10 @@ from meridian.application.development.ports import (
     FindingRow,
     NewFinding,
 )
-from meridian.application.development.redproof import Call, ProofTest, on_head, on_other_code
+from meridian.application.development.redproof import Call, Fresh, ProofTest, on_head, on_other_code
 from meridian.application.development.report import clean, in_clone
 from meridian.application.development.sandbox import clean_output, duration
+from meridian.application.development.services import nothing
 from meridian.application.development.workspace import Workspaces, hide_of
 
 
@@ -98,10 +99,11 @@ async def scenario_step(
     missing: Callable[[ScenarioTest], str | None],
     call: Call,
     deadline: float,
+    fresh: Fresh = nothing,
 ) -> ScenarioResult:
     """The tests at `head`, then, when all are green, each break with the tests of its scenario. A
     missing service raises `ServicesMissing` before a command runs, and a `TimeoutError` at
-    `deadline` goes up. The clone is at `head` after the step."""
+    `deadline` goes up. `fresh`: see `red_proof`. The clone is at `head` after the step."""
     check_services(tests, missing)
     folder = workspaces.folder(run.id)
     hide = hide_of(folder)
@@ -110,7 +112,7 @@ async def scenario_step(
 
     async with workspaces.lent(run, head):
         failed, limits = await on_head(
-            list(dict.fromkeys(t.command for t in tests)), call, deadline
+            list(dict.fromkeys(t.command for t in tests)), call, deadline, fresh
         )
     findings = []
     for t in tests:
@@ -143,7 +145,7 @@ async def scenario_step(
             else:
                 found = False
                 for command in dict.fromkeys(t.command for t in own):
-                    result = await on_other_code(command, limits[command], call, deadline)
+                    result = await on_other_code(command, limits[command], call, deadline, fresh)
                     found = result is None or result[0] != 0
                     outputs[b.scenario] = (
                         f"The test did not end in {duration(round(limits[command]))}."

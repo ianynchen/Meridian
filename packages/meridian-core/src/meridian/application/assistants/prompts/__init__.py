@@ -1104,22 +1104,24 @@ def review_brief_prompt(
     )  # fmt: skip
 
 
-def code_fix_prompt(round: int, cap: int, findings: str, exceptions: str) -> str:
-    """The prompt of a fix turn in the coding session. `exceptions`: the open deferrals."""
+def code_fix_prompt(round: int, cap: int, findings: str, exceptions: str, services: str) -> str:
+    """The prompt of a fix turn in the coding session. `exceptions`: the open deferrals; `services`:
+    the line that says if the session has Docker."""
     return Template(_text("code-fix.md")).substitute(
-        round=round, cap=cap, findings=findings, exceptions=exceptions or "None."
-    )
+        round=round, cap=cap, findings=findings, exceptions=exceptions or "None.",
+        services=services,
+    )  # fmt: skip
 
 
 def code_fresh_prompt(
     attempts: int, round: int, cap: int, brief_path: str, report_path: str, base: str,
-    findings: str, exceptions: str,
+    findings: str, exceptions: str, services: str,
 ) -> str:  # fmt: skip
     """The first prompt of a fresh coding session that fixes the findings. `exceptions`: the open
-    deferrals."""
+    deferrals; `services`: the line that says if the session has Docker."""
     return Template(_text("code-fresh.md")).substitute(
         attempts=attempts, round=round, cap=cap, brief_path=brief_path, report_path=report_path,
-        base=base, findings=findings, exceptions=exceptions or "None.",
+        base=base, findings=findings, exceptions=exceptions or "None.", services=services,
     )  # fmt: skip
 
 
