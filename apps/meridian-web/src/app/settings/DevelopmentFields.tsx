@@ -65,6 +65,31 @@ export function DevelopmentFields({
             </p>
           </div>
         </div>
+        <div>
+          <span className="row-label">Services</span>
+          <div>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={values.local_services ?? false}
+                aria-describedby="local_services-help"
+                onChange={(e) =>
+                  onChange({ ...values, local_services: e.target.checked })
+                }
+              />
+              Docker and local services in runs
+            </label>
+            <p id="local_services-help" className="hint">
+              Runs can then use Docker and each program that listens on this
+              machine, for example a database. With Docker, an agent can read,
+              change and delete each file of this account, also Meridian&apos;s
+              keys. Use it only for repos you trust. The switch goes on only
+              when no run works. When you switch it off, each next check and
+              session runs without it; a coding session that is open keeps it
+              until it ends. Only on macOS.
+            </p>
+          </div>
+        </div>
       </div>
     </section>
   );

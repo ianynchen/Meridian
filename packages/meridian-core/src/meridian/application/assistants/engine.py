@@ -63,6 +63,9 @@ class Workspace:
     sandbox_writable: tuple[str, ...] = ()
     #: A command may use the certificate service of macOS. A program can send data out through it.
     certificate_service: bool = False
+    #: The Unix sockets that a command can connect to. The socket of a service gives a command all
+    #: rights of that service.
+    sockets: tuple[Path, ...] = ()
 
 
 #: The value of an `open` scope that can search and can read no page.

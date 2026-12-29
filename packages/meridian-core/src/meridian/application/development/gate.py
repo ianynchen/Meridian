@@ -7,7 +7,7 @@ semgrep result that is also at the base is `pre_existing`."""
 import json
 import os
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -26,8 +26,15 @@ from meridian.application.development.sandbox import (
     GateUnavailable as GateUnavailable,  # noqa: PLC0414 (the callers of the gate import it here)
 )
 from meridian.application.development.sandbox import call, clean_output, exe, shell
+from meridian.application.development.services import no_access, nothing
 from meridian.application.development.settings import DevelopmentSettings
-from meridian.application.development.workspace import Permissions, RunFolder, Workspaces, hide_of
+from meridian.application.development.workspace import (
+    Access,
+    Permissions,
+    RunFolder,
+    Workspaces,
+    hide_of,
+)
 
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
@@ -73,28 +80,44 @@ class _Gate:
         workspaces: Workspaces,
         tools: dict[str, str],
         deadline: float,
+        permissions: Permissions,
+        allowed_domains: Sequence[str],
+        access: Callable[[], Awaitable[Access]],
     ) -> None:
         self.run, self.folder, self.ws, self.tools = run, folder, workspaces, tools
         self.deadline = deadline
+        self.permissions, self.allowed_domains = permissions, allowed_domains
+        self.access = access
         self.hide = hide_of(folder)
         self.env = {k: os.environ[k] for k in _OUTSIDE_ENV if k in os.environ}
 
     async def call(self, argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
         return await call(argv, cwd=cwd, env=self.env, deadline=self.deadline)
 
-    async def shell(self, command: str, settings: Path, deadline: float) -> tuple[int, str]:
-        return await shell(
-            command,
-            srt=self.tools["srt"],
-            settings=settings,
-            folder=self.folder,
-            hide=self.hide,
-            deadline=deadline,
-            lines=40,
-        )
+    async def shell(
+        self, command: str, until: float, local_ports: bool = False, sockets: Path | None = None
+    ) -> tuple[int, str]:
+        """A settings file for each command: only one that asks for ports or sockets gets them, and
+        the switch for local services acts at once."""
+        permissions = self.permissions.with_access(await self.access())
+        with tempfile.TemporaryDirectory() as own:  # outside every folder that a check can write
+            settings = self.ws.srt_settings(
+                self.run, Path(own), allowed_domains=self.allowed_domains, sockets=sockets,
+                permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),
+            )  # fmt: skip
+            return await shell(
+                command,
+                srt=self.tools["srt"],
+                settings=settings,
+                folder=self.folder,
+                hide=self.hide,
+                deadline=until,
+                lines=40,
+                more_env=permissions.env,
+            )
 
-    async def check(self, command: str, settings: Path) -> NewFinding | None:
-        code, tail = await self.shell(command, settings, self.deadline)
+    async def check(self, command: str) -> NewFinding | None:
+        code, tail = await self.shell(command, self.deadline)
         if not code:
             return None
         failed = clean_output(f"`{command}` failed (exit {code}):", self.hide)
@@ -231,13 +254,18 @@ async def run_gate(
     known: Sequence[FindingRow] = (),
     adapters: Sequence[Adapter] = (),
     app_tests: AbstractAsyncContextManager[None] | None = None,
+    access: Callable[[], Awaitable[Access]] = no_access,
+    fresh: Callable[[], Awaitable[None]] = nothing,
 ) -> GateResult:
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
     time cap of the verb `code`. `base` starts the range of the run's own change (default: the
     run's base commit). `tests`: the tests of the proof scenarios, for the red proof. `known`:
     the run's findings of planted bugs; `adapters`: the tools that plant them.
-    `app_tests`: open for the checks and the red proof, not for the planted bugs. A missing tool
-    raises `GateUnavailable` before any step runs."""
+    `app_tests`: open for the checks and the red proof, not for the planted bugs. `access`:
+    what the switch for local services gives, read for each command. `fresh`:
+    removes what the earlier commands of the run left running. It is called before the checks and
+    before the planted bugs, not between two checks: one can start the services of the next.
+    A missing tool raises `GateUnavailable` before any step runs."""
     base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")
@@ -250,47 +278,41 @@ async def run_gate(
         tools |= {n: exe(n) for n in ("uv", "pip-audit")}
     if "package-lock.json" in locks:
         tools["npm"] = exe("npm")
-    gate = _Gate(run, folder, workspaces, tools, deadline)
-
-    findings: list[NewFinding] = []
     permissions = (
         await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
         if sandbox
         else Permissions()
     )
-    with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
-        path = workspaces.srt_settings(
-            run, Path(tmp), allowed_domains=settings.allowed_domains, permissions=permissions
+    gate = _Gate(
+        run, folder, workspaces, tools, deadline, permissions, settings.allowed_domains, access
+    )
+    findings: list[NewFinding] = []
+    async with app_tests or nullcontext():
+        if commands:
+            await fresh()
+        for command in commands:
+            if finding := await gate.check(command):
+                findings.append(finding)
+        proof, note = await red_proof(
+            run,
+            workspaces,
+            tests,
+            base=base,
+            head=head,
+            deadline=deadline,
+            call=gate.shell,
+            fresh=fresh,
         )
-        async with app_tests or nullcontext():
-            for command in commands:
-                if finding := await gate.check(command, path):
-                    findings.append(finding)
-            proof, note = await red_proof(
-                run, workspaces, tests, base=base, head=head, deadline=deadline,
-                call=lambda command, until: gate.shell(command, path, until),
-            )  # fmt: skip
-        findings += proof
-
-        async def plant(
-            command: str, until: float, local_ports: bool, sockets: Path | None
-        ) -> tuple[int, str]:
-            # a settings file of its own: only a command that asks for ports or sockets gets them
-            with tempfile.TemporaryDirectory() as own:
-                profile = workspaces.srt_settings(
-                    run, Path(own), allowed_domains=settings.allowed_domains,
-                    permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),
-                    sockets=sockets,
-                )  # fmt: skip
-                return await gate.shell(command, profile, until)
-
-        planted = await planted_bugs(
-            run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,
-            known=known,
-            checks_pass=not any(f.source in (_CHECK, PROOF_COMMAND) for f in findings),
-            shell=plant, deadline=deadline,
-        )  # fmt: skip
-        findings += planted.findings
+    findings += proof
+    if planting:  # the last proof left the services of the old code
+        await fresh()
+    planted = await planted_bugs(
+        run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,
+        known=known,
+        checks_pass=not any(f.source in (_CHECK, PROOF_COMMAND) for f in findings),
+        shell=gate.shell, deadline=deadline,
+    )  # fmt: skip
+    findings += planted.findings
 
     # after the checks: this checks the clone's git settings again before gitleaks reads it
     changed = await workspaces.changed_files(run, base, head)

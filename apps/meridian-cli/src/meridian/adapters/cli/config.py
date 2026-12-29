@@ -429,6 +429,9 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
         raise ConfigError(f"{where} swift_temp_folder: true or false is required")
     if not isinstance(app_tests, bool):
         raise ConfigError(f"{where} app_tests_outside_sandbox: true or false is required")
+    local_services = raw.get("local_services", False)
+    if not isinstance(local_services, bool):
+        raise ConfigError(f"{where} local_services: true or false is required")
     coder, at = raw.get("coder"), "[development.coder]"
     if not isinstance(coder, dict):
         raise ConfigError(f"{at}: a table of tier = profile name is required")
@@ -450,6 +453,7 @@ def _development(raw: object, profiles: dict[str, AgentProfile]) -> DevelopmentS
         _planted_bugs(raw.get("planted_bugs", {})),
         swift_temp_folder,
         app_tests,
+        local_services,
     )
 
 

@@ -356,6 +356,7 @@ def _settings(raw: dict[str, Any], cfg: MeridianConfig, version: str) -> Setting
             DevelopmentBody(
                 swift_temp_folder=cfg.development.swift_temp_folder,
                 app_tests_outside_sandbox=cfg.development.app_tests_outside_sandbox,
+                local_services=cfg.development.local_services,
             )
             if cfg.development
             else None

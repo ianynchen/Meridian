@@ -72,6 +72,7 @@ from meridian.application.development.service import (
     DevelopmentView,
     _ticket,
 )
+from meridian.application.development.services import project_name
 from meridian.application.development.settings import (
     DEFAULT_DOMAINS,
     DevelopmentSettings,
@@ -143,7 +144,8 @@ def answer(
     proof: list[str], path: str = "tests/test_it.py", command: str = PROVES, **over: object
 ) -> EngineTurn:
     tests = entries(proof, path, command)
-    report = {"status": "done", "summary": "Built.", "calls": [], "tests": tests, "gap": None}
+    report = {"status": "done", "summary": "Built.", "calls": [], "tests": tests, "gap": None,
+              "needs": None}  # fmt: skip
     return EngineTurn(True, report | over, None, {"input_tokens": 10})
 
 
@@ -583,6 +585,7 @@ async def make(
         severity: Literal["important", "nit"] = "important",
         swift_temp: bool = True,
         app_tests: bool = False,
+        local_services: bool = False,
     ) -> DevelopmentService:
         monkeypatch.setattr(development_service, "Job", partial(Job, adapters=adapters))
         sets = replace(
@@ -590,6 +593,7 @@ async def make(
             planted_bugs=PlantedBugsSettings(severity=severity),
             swift_temp_folder=swift_temp,
             app_tests_outside_sandbox=app_tests,
+            local_services=local_services,
         )
         dev = DevelopmentService(
             store, service, tickets,  # type: ignore[arg-type]
@@ -1871,7 +1875,7 @@ async def test_fix_round_3_bumps_from_the_base_tier(
     assert bumps == [{"from": "small", "to": "complex", "round": 3}]
     assert engine.sessions[n].prompts[0] == code_fresh_prompt(
         3, 3, 5, str(coding._folder.brief), str(coding._folder.report), run.head_sha,
-        findings_text([f]), "",
+        findings_text([f]), "", "Docker: no. Local services: no.",
     )  # fmt: skip
 
 
@@ -1923,7 +1927,7 @@ async def test_round_two_resumes_and_a_lost_session_starts_a_new_one(
     assert "Fix round 2" in s1.prompts[0] and "Fix round 2" not in s2.prompts[0]
     assert s2.prompts[0] == code_fresh_prompt(
         2, 2, 5, str(coding._folder.brief), str(coding._folder.report), run.base_sha or "",
-        findings_text([f]), "",
+        findings_text([f]), "", "Docker: no. Local services: no.",
     )  # fmt: skip
     assert s2.prompts[1].startswith("Meridian checked your answer")  # the repair turn
 
@@ -3440,3 +3444,344 @@ async def test_brief_due_is_the_store_rule(
 
 async def test_an_unknown_work_order_is_none(make: Make, ready: Integration) -> None:
     assert await make().work_order(ready.tdd, "WO-NONE") is None
+
+
+# -- Docker and local services (MERIDIAN-158)
+
+
+class LocalDocker:
+    """A fake `docker` that answers, and a fake `srt` that keeps the settings and the variables of
+    each command."""
+
+    def __init__(self, bin_dir: Path, folder: Path) -> None:
+        self.folder, self.log = folder, folder / "calls"
+        self.socket = folder / "docker.sock"
+        self.set("info", json.dumps({"ClientInfo": {"Plugins": []}}))
+        self.set("projects", "[]")
+        tool(
+            bin_dir, "docker",
+            f'cd "{folder}"\necho "$*" >> calls\ncase "$1 $2" in\n'
+            f'"context inspect") echo "unix://{self.socket}";;\n"info --format") cat info;;\n'
+            '"compose ls") cat projects;;\n'
+            '"compose -p") [ ! -f slow ] || sleep 1; echo "end $3" >> calls;'
+            ' echo "clean $3" >> order;;\nesac\n',
+        )  # fmt: skip
+        tool(
+            bin_dir, "srt",
+            f'cp "$2" "{folder}/$$.json"\nenv > "{folder}/$$.env"\n'
+            f'echo "$COMPOSE_PROJECT_NAME: ${{5##*; }}" >> "{folder}/order"\n{RUNS_PROOF}exit 0\n',
+        )  # fmt: skip
+
+    def set(self, name: str, text: str = "") -> None:
+        (self.folder / name).write_text(text)
+
+    @property
+    def calls(self) -> list[str]:
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def downs(self, run_id: UUID) -> int:
+        return self.calls.count(
+            f"compose -p {project_name(run_id)} down --volumes --remove-orphans --rmi local"
+        )
+
+    def order(self, run_id: UUID) -> list[str]:
+        """`clean` and the commands of a run, in their order."""
+        name = project_name(run_id)
+        lines = (self.folder / "order").read_text().splitlines()
+        return [
+            "clean" if x == f"clean {name}" else x.removeprefix(f"{name}: ")
+            for x in lines if name in x
+        ]  # fmt: skip
+
+    def commands(self, root: Path) -> list[tuple[dict[str, Any], str]]:
+        """The network part and the variables of each command of a run, the oldest first."""
+        found = []
+        for path in sorted(self.folder.glob("*.json"), key=lambda p: p.stat().st_mtime_ns):
+            settings = json.loads(path.read_text())
+            if settings["filesystem"]["allowWrite"][0] == str(root):
+                found.append((settings["network"], path.with_suffix(".env").read_text()))
+        return found
+
+
+@pytest.fixture
+def docker(tools: Tools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalDocker:
+    monkeypatch.setattr("meridian.application.development.services.MACOS", True)
+    monkeypatch.setattr("meridian.application.development.services._LOOK", 60.0)
+    folder = tmp_path.resolve() / "docker"
+    folder.mkdir()
+    return LocalDocker(tools(), folder)
+
+
+async def needs_postgres(t: Turn) -> EngineTurn:
+    needs = {"scenario": t.proof[0], "service": "PostgreSQL"}
+    return answer([], status="needs_services", needs=needs)
+
+
+def brief_of(tmp_path: Path, run: DevRunRow) -> str:
+    return (folder_of(tmp_path, run) / "brief.md").read_text()
+
+
+async def test_a_run_that_needs_a_service_names_the_switch_and_starts_again_with_it(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker, tmp_path: Path,
+    meridian_store: MeridianStore,
+) -> None:  # fmt: skip
+    engine.scripts[W1] = needs_postgres
+    dev = await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    scenario = Turn(engine, engine.of(W1)[0], "", 1).proof[0]
+    assert (run.state, run.error) == (
+        "failed",
+        f"{scenario} needs PostgreSQL."
+        + " Switch on 'Docker and local services in runs' on the Settings page, then press Start again.",
+    )
+    assert len(engine.of(W1)[0].prompts) == 1  # a good report: no repair turn
+    assert "Docker: no. Local services: no." in brief_of(tmp_path, run)
+
+    del engine.scripts[W1]
+    dev.use_engine(engine, with_services(tmp_path, True), LIMITS, secret_files=())  # type: ignore[arg-type]
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert (run.state, run.error) == ("pr_open", None)
+    assert "Docker: yes. Local services: yes." in brief_of(tmp_path, run)
+
+
+async def test_a_run_that_needs_a_service_says_when_docker_does_not_answer(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker, tmp_path: Path,
+    meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    monkeypatch.setattr("meridian.application.development.services._KEEP", 0.0)
+    answers = (docker.folder / "info").read_text()
+    docker.set("info", json.dumps({"ServerErrors": ["is the daemon running?"]}))
+    engine.scripts[W1] = needs_postgres
+    dev = await run_wave(make, ready, local_services=True)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    scenario = Turn(engine, engine.of(W1)[0], "", 1).proof[0]
+    assert (run.state, run.error) == (
+        "failed",
+        f"{scenario} needs PostgreSQL, and Docker does not answer."
+        + " Start Docker, then press Start again.",
+    )
+    assert "Docker: does not answer. Local services: yes." in brief_of(tmp_path, run)
+
+    del engine.scripts[W1]
+    docker.set("info", answers)
+    await dev.start_again(run.id, operator())
+    await dev.wait_idle()
+    assert (await run_of(meridian_store, ready.tdd, W1)).state == "pr_open"
+
+
+@pytest.mark.parametrize("stops", [True, False])
+async def test_a_service_is_missing_with_docker_only_when_docker_stopped_in_the_session(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker,
+    meridian_store: MeridianStore, monkeypatch: pytest.MonkeyPatch, stops: bool,
+) -> None:  # fmt: skip
+    monkeypatch.setattr("meridian.application.development.services._KEEP", 0.0)
+
+    async def asks(t: Turn) -> EngineTurn:
+        if stops:
+            docker.set("info", json.dumps({"ServerErrors": ["is the daemon running?"]}))
+        return await needs_postgres(t)
+
+    engine.scripts[W1] = asks
+    await run_wave(make, ready, local_services=True)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "failed" and run.error is not None
+    expected = "Docker does not answer" if stops else "the run has Docker and local services"
+    assert expected in run.error
+    assert len(engine.of(W1)[0].prompts) == (1 if stops else LIMITS["code"].max_attempts)
+
+
+async def test_a_fix_round_reads_if_it_has_docker_now_and_not_the_old_brief(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker, tmp_path: Path,
+    meridian_store: MeridianStore, host: Host, systems: SystemsService,  # noqa: F811
+) -> None:  # fmt: skip
+    dev = await run_wave(make, ready)
+    await with_ci(systems)
+    dev.use_engine(engine, with_services(tmp_path, True), LIMITS, secret_files=())  # type: ignore[arg-type]
+    run = await red_round(dev, host, meridian_store, ready.tdd)
+    assert (run.state, run.rounds_post) == ("pr_open", 1)
+    assert "Docker: no. Local services: no." in brief_of(tmp_path, run)
+    [fix] = [s for s in engine.of(W1) if s.schema is FIX_SCHEMA]
+    assert fix.workspace.sockets == (docker.socket,)
+    prompt = " ".join(fix.prompts[0].split())
+    assert "Docker: yes. Local services: yes. This replaces the line in the brief" in prompt
+
+
+async def test_the_poll_of_a_pr_does_not_ask_docker(
+    make: Make, ready: Integration, docker: LocalDocker, meridian_store: MeridianStore,
+    monkeypatch: pytest.MonkeyPatch, host: Host,
+) -> None:  # fmt: skip
+    monkeypatch.setattr("meridian.application.development.services._KEEP", 0.0)
+    dev = await run_wave(make, ready, local_services=True)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.pr_number is not None
+    host.states[run.pr_number] = green(run)
+    before = docker.calls
+    await dev.poll_once()
+    assert (await run_of(meridian_store, ready.tdd, W1)).verdict == "passes"
+    assert docker.calls == before
+
+
+async def reviewer_command(ask: Ask) -> dict[str, object] | None:
+    assert ask.run is not None
+    await ask.run(command="echo reviewer", files=[])
+    return None
+
+
+def with_services(tmp_path: Path, on: bool) -> DevelopmentSettings:
+    return replace(settings(tmp_path), local_services=on)
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_each_session_and_command_of_a_run_gets_docker_only_with_the_switch_on(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker, tmp_path: Path,
+    meridian_store: MeridianStore, on: bool,
+) -> None:  # fmt: skip
+    engine.reviews[W1] = reviewer_command
+    await run_wave(make, ready, local_services=on)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == "pr_open"
+    folder = Workspaces(tmp_path / "work").folder(run.id)
+    env = {
+        "DOCKER_HOST": f"unix://{docker.socket}",
+        "DOCKER_CONFIG": str(folder.root / "cache" / "docker"),
+        "COMPOSE_PROJECT_NAME": project_name(run.id),
+    }
+    [opened] = [o for s, o in zip(engine.sessions, engine.opened, strict=True) if s.wo == W1]
+    workspace = opened["workspace"]
+    assert isinstance(workspace, Workspace)
+    assert (workspace.local_binding, workspace.sockets) == (on, (docker.socket,) if on else ())
+    assert workspace.env == folder.env | (env if on else {})
+    commands = docker.commands(folder.root)
+    assert len(commands) >= 3  # the check on the base commit, the reviewer, the gate
+    plain: dict[str, object] = {"allowedDomains": list(DEFAULT_DOMAINS), "deniedDomains": []}
+    more = {"allowLocalBinding": True, "allowUnixSockets": [str(docker.socket)]}
+    for network, variables in commands:
+        assert network == plain | (more if on else {})
+        assert all((f"{k}={v}\n" in variables) is on for k, v in env.items())
+    if on:
+        # the end of the coding, then the review: its gate starts with nothing of a reviewer
+        assert docker.order(run.id) == [
+            "make check", "clean",
+            "echo reviewer", "clean", "make check", "scripts/check.sh", "clean", PROVES, "clean", PROVES, "clean",
+        ]  # fmt: skip
+    else:
+        assert docker.calls == []
+
+
+async def test_a_run_that_goes_loses_docker_when_the_switch_goes_off_and_is_cleaned(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker, tmp_path: Path,
+    meridian_store: MeridianStore,
+) -> None:  # fmt: skip
+    dev = make(parallel=1, local_services=True)
+
+    async def script(t: Turn) -> EngineTurn:
+        dev.use_engine(engine, with_services(tmp_path, False), LIMITS, secret_files=())  # type: ignore[arg-type]
+        return await good(t)
+
+    engine.scripts[W1], engine.reviews[W1] = script, reviewer_command
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    base, *later = docker.commands(tmp_path / "work" / "runs" / str(run.id))
+    assert "allowUnixSockets" in base[0] and later
+    assert not any(
+        network.keys() & {"allowUnixSockets", "allowLocalBinding"} for network, _ in later
+    )
+    assert docker.downs(run.id) == 1
+
+
+@pytest.mark.parametrize("end", ["failed", "interrupted"])
+async def test_the_containers_go_when_a_run_fails_or_is_cancelled(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker,
+    meridian_store: MeridianStore, end: str,
+) -> None:  # fmt: skip
+    async def fails(t: Turn) -> EngineTurn:
+        raise RuntimeError("the engine is gone")
+
+    if end == "failed":
+        engine.scripts[W1] = fails
+    else:
+        engine.hold(W1)
+    dev = make(local_services=True)
+    await dev.start_wave(ready.tdd, 1, operator())
+    if end == "failed":
+        await dev.wait_idle()
+    else:
+        await engine.started(W1)
+        await dev.aclose()
+    run = await run_of(meridian_store, ready.tdd, W1)
+    assert run.state == end
+    assert docker.downs(run.id) == 1
+    assert docker.calls.count(f"end {project_name(run.id)}") == 1
+
+
+async def test_the_next_pass_of_a_run_waits_until_its_containers_are_gone(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker, tmp_path: Path,
+    meridian_store: MeridianStore,
+) -> None:  # fmt: skip
+    """Both passes have one Compose project: a late clean-up would stop the new containers."""
+    docker.set("slow")
+    ends: list[int] = []
+
+    async def review(ask: Ask) -> dict[str, object] | None:
+        run = await run_of(meridian_store, ready.tdd, W1)
+        ends.append(docker.calls.count(f"end {project_name(run.id)}"))
+        return None
+
+    engine.reviews[W1] = review
+    dev = make(parallel=4, local_services=True)
+    await dev.start_wave(ready.tdd, 1, operator())
+    run = await run_of(meridian_store, ready.tdd, W1)
+    async with asyncio.timeout(30):
+        while not docker.downs(run.id):
+            await asyncio.sleep(0.02)
+    # a free slot is filled now: the store gives it the review of this run
+    sets = replace(with_services(tmp_path, True), parallel=4)
+    dev.use_engine(engine, sets, LIMITS, secret_files=())  # type: ignore[arg-type]
+    await dev.wait_idle()
+    assert ends and ends[0] == 1
+
+
+async def test_local_services_go_on_only_when_no_run_works_and_only_on_a_mac(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """An agent with local ports reaches the settings API, but only while its run works."""
+    dev = make()
+    off, on = with_services(tmp_path, False), with_services(tmp_path, True)
+    seen: list[object] = []
+
+    async def script(t: Turn) -> EngineTurn:
+        seen.extend([dev.refusal(on), dev.refusal(off), dev.refusal(None)])
+        dev.use_engine(engine, on, LIMITS, secret_files=())  # type: ignore[arg-type]
+        seen.append(dev.refusal(on))  # already on: another setting can be saved
+        # one open switch does not open the other
+        seen.append(dev.refusal(replace(on, app_tests_outside_sandbox=True)))
+        return await good(t)
+
+    engine.scripts[W1] = script
+    assert dev.refusal(on) is None
+    await dev.start_wave(ready.tdd, 1, operator())
+    await dev.wait_idle()
+    assert str(seen[0]).startswith("Docker and local services can go on only when no run works")
+    assert seen[1:4] == [None, None, None]
+    assert str(seen[4]).startswith("App tests can go on only when no run works")
+    monkeypatch.setattr("meridian.application.development.services.MACOS", False)
+    assert str(dev.refusal(on)).startswith("Docker and local services in runs work only on macOS")
+    assert dev.refusal(off) is None
+
+
+async def test_the_start_of_meridian_cleans_the_runs_that_a_hard_stop_left(
+    make: Make, ready: Integration, engine: FakeEngine, docker: LocalDocker,
+    meridian_store: MeridianStore,
+) -> None:  # fmt: skip
+    await run_wave(make, ready)
+    run = await run_of(meridian_store, ready.tdd, W1)
+    other = uuid4()  # of another Meridian on this Mac
+    docker.set("projects", json.dumps([{"Name": project_name(x)} for x in (run.id, other)]))
+    dev = make()
+    await dev.start()
+    await dev.wait_idle()
+    assert (docker.downs(run.id), docker.downs(other)) == (1, 0)

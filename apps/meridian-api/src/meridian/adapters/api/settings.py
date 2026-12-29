@@ -64,6 +64,7 @@ class DevelopmentBody(BaseModel):
     swift_temp_folder: bool
     #: An answer always has it. None in a save (a client from before the key): change nothing.
     app_tests_outside_sandbox: StrictBool | None = None
+    local_services: StrictBool | None = None  # None as above
 
 
 class SettingsBody(BaseModel):

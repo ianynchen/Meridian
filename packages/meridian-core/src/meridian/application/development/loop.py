@@ -301,6 +301,7 @@ class ReviewLoop:
             tests=proof_tests(run.report, refs(self._brief.order, "proof")),
             known=[f for f in await self._store.findings(run.id) if f.source == PLANTED_BUG],
             adapters=self._job.adapters, app_tests=self._app_tests(),
+            access=lambda: self._job.access(run.id), fresh=lambda: self._job.clean(run.id),
         )  # fmt: skip
         new = await self._sync(
             result.findings, lambda s: s.startswith("gate:") and s != "gate:push", head,

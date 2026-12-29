@@ -47,7 +47,9 @@ class DevelopmentSettings:
     `allowed_domains` are the hosts that a command of the agent can reach; with `swift_temp_folder`
     a Swift repo's commands can write the few names that Swift uses in the account's temp folder
     (macOS); with `app_tests_outside_sandbox` the finished tests of an iPhone or a Mac app run
-    outside the sandbox (`AppTests`), and a save changes that also for a run that goes."""
+    outside the sandbox (`AppTests`), and a save changes that also for a run that goes; with
+    `local_services` the commands of a run can use Docker and each local port of this machine
+    (`LocalServices`, macOS), and a save changes that also for a run that goes."""
 
     work_dir: Path
     coder: Mapping[Tier, str]
@@ -56,6 +58,7 @@ class DevelopmentSettings:
     planted_bugs: PlantedBugsSettings = PlantedBugsSettings()
     swift_temp_folder: bool = True
     app_tests_outside_sandbox: bool = False
+    local_services: bool = False
 
 
 def next_tier(tier: Tier) -> Tier:

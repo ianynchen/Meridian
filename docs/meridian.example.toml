@@ -32,8 +32,8 @@ profile = "sonnet"                        # optional; a claude profile, or a lan
                                           # with an Anthropic model; with none, no AI descriptions
 
 # The coding runs of the Plans page (the development stage). Optional: with no table, Meridian
-# starts no coding agent. The settings page changes only `swift_temp_folder` and
-# `app_tests_outside_sandbox` in these tables.
+# starts no coding agent. The settings page changes only `swift_temp_folder`,
+# `app_tests_outside_sandbox` and `local_services` in these tables.
 [development]
 work_dir = "~/meridian-work"              # the clones; an absolute path, outside each Git repository
 parallel = 2                              # the runs at the same time; the default is 2
@@ -42,6 +42,9 @@ swift_temp_folder = true                  # macOS: a Swift or an Xcode repo can 
 app_tests_outside_sandbox = false         # macOS: the tests of iPhone and Mac apps run outside the sandbox. They
                                           # can then read, change and delete each file of this account, start
                                           # programs and use the network; the default is false
+local_services = false                    # macOS: the commands of a run can use Docker and each program that
+                                          # listens on this machine. With Docker, an agent can read, change and
+                                          # delete each file of this account; the default is false
 allowed_domains = [                       # the hosts that a command of the agent can reach;
     "pypi.org",                           # this list is the default
     "files.pythonhosted.org",
