@@ -97,7 +97,7 @@ it("the services switch and its hint have the owner's words", () => {
     .split('id="local_services-help" class="hint">')[1]
     .split("</p>")[0];
   expect(hint).toBe(
-    "Runs can then use Docker and each program that listens on this machine, for example a database. With Docker, an agent can read, change and delete each file of this account, also Meridian&#x27;s keys. Use it only for repos you trust. The switch goes on only when no run works. When you switch it off, each next command and session runs without it. Only on macOS.",
+    "Runs can then use Docker and each program that listens on this machine, for example a database. With Docker, an agent can read, change and delete each file of this account, also Meridian&#x27;s keys. Use it only for repos you trust. The switch goes on only when no run works. When you switch it off, each next check and session runs without it; a coding session that is open keeps it until it ends. Only on macOS.",
   );
 });
 it("an answer without the services switch shows it off", () =>

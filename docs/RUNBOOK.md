@@ -2149,7 +2149,8 @@ reviewer, check and gate of each run. It works only on macOS: on another system 
 **What the switch opens.** With Docker, an agent can start a container that has each folder of your account. So it can read, change
 and delete each file, also Meridian's keys. With local ports, it can reach each program that listens on this machine, also
 `meridian serve` and Meridian's own database. The rules of "What the agent cannot do" do not hold for these two ways. The prompts
-forbid it, the sandbox does not. Turn the switch on only when you trust all repos that Meridian builds.
+forbid the use of a service that already runs on this machine and a folder outside the clone in a container. A prompt is a rule,
+not a barrier: the sandbox does not stop it. Turn the switch on only when you trust all repos that Meridian builds.
 
 **Set-up.** Install Docker with the Compose program, and start it. Meridian finds it with `docker context inspect`; only a Docker
 on a Unix socket works. A run does not get your Docker sign-in data, so it cannot pull a private image. `~/.docker` stays closed.
@@ -2171,7 +2172,8 @@ project. Testcontainers removes its own containers. A container that an agent st
 **When a run says that it needs a service.** A run that has no real test of a proof scenario without a service ends as failed:
 
 - "SYS-… needs PostgreSQL. Switch on 'Docker and local services in runs' on the Settings page, then press Start again." Pause
-  development of each TDD, wait for the runs, switch it on, then press "Start again".
+  development of each TDD, wait for the runs, switch it on, press "Resume development" on the Plans page, then press "Start
+  again".
 - "SYS-… needs PostgreSQL, and Docker does not answer. Start Docker, then press Start again." Do that.
 
 ### The tests of iPhone and Mac apps (MERIDIAN-280)
