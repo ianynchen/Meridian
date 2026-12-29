@@ -559,6 +559,113 @@ class NewDocumentIn(BaseModel):
     sources: list[str] = []  # the sources that the research reads (research.md §4.7)
     # the owner's reason to skip the research; with it the draft starts at once
     skip_research: str | None = None
+    # the system of the new project: an existing one, a new one, or neither
+    system_id: UUID | None = None
+    new_system: str | None = None
+
+
+class SystemChoiceIn(BaseModel):
+    system_id: UUID | None  # None: not known yet
+
+
+class NeedIn(BaseModel):
+    project_id: UUID
+
+
+class MarkIn(BaseModel):
+    mark: Literal["done", "stopped"]
+
+
+class PlaceOut(BaseModel):
+    """A text of a project, and what it links to."""
+
+    text: str
+    document_id: UUID | None
+    tdd_id: UUID | None  # the Plans page of this TDD
+    work_order: str | None
+    count: int  # in `waits`: the open items of the document, or 1 for a work order; else 0
+    # of `ready`: a step that the owner takes, or why nothing can start; of `where`: the line of
+    # the work orders done
+    kind: Literal["step", "reason", "count"] | None
+    tag: str | None  # the state of a work order
+    repo: str | None  # the repo of a work order
+
+
+class StageOut(BaseModel):
+    label: str
+    state: Literal["ok", "work", "none"]
+    text: str
+
+
+class ProjectSystemOut(BaseModel):
+    id: UUID | None
+    name: str | None
+    source: Literal["tdd", "chosen", "none"]
+    missing: str | None  # the system that the ratified TDD names, when Systems does not have it
+
+
+ProjectState = Literal["done", "stopped", "in_progress", "not_started"]
+
+
+class NeededOut(BaseModel):
+    id: UUID
+    title: str
+    state: ProjectState
+    not_complete: str | None  # why it is not complete: "4 of 7 work orders are done"
+
+
+class ProjectRefOut(BaseModel):
+    id: UUID
+    title: str
+
+
+class MarkOut(BaseModel):
+    kind: Literal["done", "stopped"]
+    by: str
+    at: datetime
+
+
+class ComponentOrdersOut(BaseModel):
+    id: str  # of the TDD's component, or "integration"
+    state: Literal["ok", "work", "none"]
+    done: int
+    orders: int
+
+
+class ProjectOut(BaseModel):
+    id: UUID
+    title: str
+    state: ProjectState
+    system: ProjectSystemOut
+    stages: list[StageOut]
+    where: list[PlaceOut]
+    more: int  # the work orders that `where` leaves out
+    waits: list[PlaceOut]  # each document and work order that waits on the owner
+    waiting: int  # the open items of these documents, and these work orders
+    ready: PlaceOut | None  # the next step, which only the owner can start
+    agent_working: bool
+    paused: bool  # the development began and is paused
+    orders_done: int
+    orders: int
+    by_component: list[ComponentOrdersOut]
+    needs: list[NeededOut]
+    needed_by: list[ProjectRefOut]
+    mark: MarkOut | None
+    error: str | None  # the progress could not be read: only the state of a mark is true
+
+
+class ProjectCountsOut(BaseModel):
+    done: int
+    in_progress: int
+    not_started: int
+    stopped: int
+    waits: int
+    ready: int
+
+
+class ProjectsOut(BaseModel):
+    counts: ProjectCountsOut
+    projects: list[ProjectOut]  # in the order of the page
 
 
 class Created(BaseModel):
@@ -1065,11 +1172,18 @@ class SystemOverviewOut(BaseModel):
     planned_modules: list[str] = []
 
 
+class SystemProjectOut(BaseModel):
+    id: UUID
+    title: str
+    state: ProjectState
+
+
 class SystemDetailOut(BaseModel):
     system: SystemOut
     members: list[MemberOut]
     addable: list[AddableOut]
     add_why: str | None  # why no module can be added; None when one can
+    projects: list[SystemProjectOut]
 
 
 class ModulesIn(BaseModel):
@@ -1198,6 +1312,14 @@ class DevelopmentRunOut(BaseModel):
     skip_check: bool  # "Start without the check" shows; `again` says on or off
 
 
+class WarnedOut(BaseModel):
+    """The line is the title, then the text: "Payment API" + "is not complete: ..."."""
+
+    id: UUID
+    title: str
+    text: str
+
+
 class DevelopmentOut(BaseModel):
     start: StartButtonOut
     started_from: int | None  # the wave of the first start; None: not started
@@ -1206,6 +1328,8 @@ class DevelopmentOut(BaseModel):
     waiting: int
     parallel: int
     runs: list[DevelopmentRunOut]
+    # while `start` is on: each project that this one needs and that is not complete
+    needs: list[WarnedOut] = []
 
 
 class StartIn(BaseModel):

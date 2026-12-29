@@ -36,6 +36,7 @@ from meridian.application.assistants.sessions import (
 )
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.assistants.sources import SourceReads
+from meridian.application.assistants.system_part import ProjectSystemName, project_system
 from meridian.application.authoring import (
     RESEARCH_SKIP_VERB,
     AuthoringService,
@@ -111,7 +112,9 @@ class _ResearchChecks:
         engine: AgentEngine,
         sessions: _Sessions,
         settings: RunnerSettings,
+        project_system: ProjectSystemName | None = None,
     ) -> None:
+        self._project_system = project_system
         self._service = service
         self._declaration = declaration
         self._engine = engine
@@ -146,6 +149,8 @@ class _ResearchChecks:
                 document += "\n\n" + research_brief_part(
                     doc.brief_problem or "", doc.brief_proposal or ""
                 )
+            if part := await project_system(self._project_system, doc):
+                document += "\n\n" + part
             _, parents = await self._sessions.fit_first(
                 doc, stored, [document], f"run {run.id}", verb=RESEARCH_SKIP_VERB, with_items=False
             )

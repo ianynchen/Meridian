@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
 import {
   countsLine,
@@ -11,9 +10,8 @@ import {
   sectionState,
   startRule,
 } from "@/lib/integrationPlan";
+import type { PlansOut } from "@/lib/progress";
 import { Tag } from "../../parts";
-
-type ComponentsOut = components["schemas"]["ComponentsOut"];
 
 /** The confirmation before the run, in the page (not a modal), as the work queue's is. */
 function Confirm({
@@ -63,7 +61,7 @@ export function IntegrationPlan({
   onChange,
 }: {
   tddId: string;
-  data: ComponentsOut;
+  data: PlansOut;
   onChange: () => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -118,7 +116,7 @@ export function IntegrationPlan({
           <Tag kind={plan.state === "ratified" ? "ok" : "work"}>
             {plan.state}
           </Tag>
-          <span>{countsLine(plan)}</span>
+          <span>{countsLine(plan, data.waits)}</span>
         </p>
       )}
       {state === "blocked" && (

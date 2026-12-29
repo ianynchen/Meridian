@@ -100,7 +100,6 @@ from meridian.application.development.readiness import (
     NOT_SET_UP,
     Order,
     complete,
-    component_repo,
     lowest_wave,
     no_code_host,
     repo_path,
@@ -111,6 +110,13 @@ from meridian.application.development.readiness import (
 )
 from meridian.application.development.report import clean
 from meridian.application.development.settings import DevelopmentSettings
+from meridian.application.development.standing import (
+    Standing,
+    StartButton,
+    made_ticket,
+    order_standing,
+    queue_orders,
+)
 from meridian.application.development.verdict import counted
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces, hide_of
@@ -131,6 +137,7 @@ STOPPED = "Meridian stopped"
 LEFT = "The work order left the plan"
 PAUSED = "Development is paused"
 NOT_STARTED = "Development has not started"
+WORKING = "An agent works on a work order now"
 GAP_CLOSED = "The item on the low-level TDD is closed"
 LOCKED = "Another meridian serve uses this database: development does not start here."
 NOT_ON_CHECK = "The run did not stop on the check command"
@@ -154,15 +161,6 @@ class DevelopmentRefused(Exception):
 
 class DevelopmentLocked(Exception):
     """Another process holds the development lock of the store."""
-
-
-@dataclass(frozen=True)
-class StartButton:
-    """ "Start wave N": `wave` is the lowest wave that is not complete (None: each is)."""
-
-    wave: int | None
-    on: bool
-    why: str | None
 
 
 @dataclass(frozen=True)
@@ -304,13 +302,16 @@ class WorkOrderView:
     changed: int | None  # the plan's latest ratified revision, when the work order differs there
 
 
+#: The tickets that one reader reads at the same time: a large queue keeps the tracker's rate limit.
+TICKET_READS = 5
 _RANK = {"important": 0, "nit": 1, "pre_existing": 2}
 
 
 @dataclass(frozen=True)
 class _Read:
     queue: QueueRead
-    orders: list[Order]
+    orders: list[Order]  # of the waves
+    waiting: list[Order]  # in no wave
     runs: list[DevRunRow]
     lowest: int | None
 
@@ -368,6 +369,7 @@ class DevelopmentService:
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
         self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
         self._tasks: set[asyncio.Task[None]] = set()
+        self._refreshing: asyncio.Task[None] | None = None
         self._working = 0  # the runs that hold a slot now
         self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
         self._poll: asyncio.Task[None] | None = None
@@ -378,6 +380,7 @@ class DevelopmentService:
         # `_left`; never over an agent session
         self._prs = asyncio.Lock()
         self._release: Callable[[], Awaitable[None]] | None = None  # of the development lock
+        self._hold: Callable[[UUID], Awaitable[str | None]] | None = None
 
     def _set(
         self,
@@ -416,6 +419,14 @@ class DevelopmentService:
         but the switch of the app tests acts at once."""
         self._set(engine, settings, limits, secret_files)
         self._fill_soon()
+
+    def use_hold(self, hold: Callable[[UUID], Awaitable[str | None]]) -> None:
+        """`hold`: why no run of a TDD must start now, or None."""
+        self._hold = hold
+
+    async def _check_hold(self, tdd_id: UUID) -> None:
+        if self._hold is not None and (why := await self._hold(tdd_id)) is not None:
+            raise DevelopmentRefused(why)
 
     def refusal(self, settings: DevelopmentSettings | None) -> str | None:
         """Why a save of these settings is refused now; None when it is not. An agent with local
@@ -456,6 +467,26 @@ class DevelopmentService:
             waiting=sum(r.state == "waiting" for r in read.runs),
             parallel=0 if self._job is None else self._job.settings.parallel,
             runs=tuple(rows),
+        )
+
+    async def standing(self, tdd_id: UUID) -> Standing | None:
+        """Each work order of the queue with the tag that the Plans page shows; None before the
+        queue is built. It never calls a tracker. Raises `ValueError` ("not a TDD")."""
+        read = await self._read(tdd_id, None)
+        if read is None:
+            return None
+        queue = await self._store.dev_queue(tdd_id)
+        paused = queue is not None and queue.paused
+        why = self._why(read, read.lowest)
+        orders = []
+        for order in [*read.orders, *read.waiting]:
+            shown, _, _ = await self._tag(read, order, paused)
+            orders.append(order_standing(order, shown))
+        return Standing(
+            orders=tuple(orders),
+            out_of_date=bool(read.queue.queue.notices),
+            paused=paused,
+            start=StartButton(read.lowest, why is None, why),
         )
 
     async def work_order(self, tdd_id: UUID, work_order: str) -> WorkOrderView | None:
@@ -575,8 +606,10 @@ class DevelopmentService:
             for r in await self._store.dev_runs(tdd_id)
         )
 
-    async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
-        """The row of a wave work order with its newest run, or of a run outside the queue."""
+    async def _tag(
+        self, read: _Read, of: Order | DevRunRow, paused: bool
+    ) -> tuple[Tag, datetime | None, int]:
+        """The tag of a row, the start of its run's session, and the commits of its run."""
         order, run = (of, of.run) if isinstance(of, Order) else (None, of)
         commits, profile, started_at, skips = 0, None, None, False
         gate_only = run is not None and self._gate_only(run)
@@ -604,13 +637,19 @@ class DevelopmentService:
             waits=read.lowest if later else None,
             profile=profile,
             paused=paused,
-            queued=order is not None,
+            queued=wave is not None,
             gate_only=gate_only,
             skips_check=skips,
         )
         gap = None if run is None else run.gap_thread_id
         if gap is not None and not await self._open(gap):
             shown = replace(shown, why=GAP_CLOSED)
+        return shown, started_at, commits
+
+    async def _row(self, read: _Read, of: Order | DevRunRow, paused: bool) -> OrderView:
+        """The row of a wave work order with its newest run, or of a run outside the queue."""
+        order, run = (of, of.run) if isinstance(of, Order) else (None, of)
+        shown, started_at, commits = await self._tag(read, of, paused)
         again = None
         if run is not None and run.state in _AGAIN:
             why = await self._again_reason(read, run, paused)
@@ -620,7 +659,7 @@ class DevelopmentService:
             component=of.component,
             work_order=of.work_order,
             title=of.title,
-            wave=wave,
+            wave=None if order is None else order.wave,
             run_id=None if run is None else run.id,
             state=None if run is None else run.state,
             tag=shown,
@@ -646,12 +685,15 @@ class DevelopmentService:
     async def start_wave(self, tdd_id: UUID, wave: int, actor: Actor) -> None:
         """A `waiting` run for each work order of `wave` that can start, then the free slots
         are filled. `DevelopmentRefused` with the reason when the press is off."""
+        await self._check_hold(tdd_id)
         read = await self._read(tdd_id, 0.0)  # the tickets fresh
         if read is None:
             raise DevelopmentRefused(NO_QUEUE)
         if (why := self._why(read, wave)) is not None:
             raise DevelopmentRefused(why)
-        started = await self._start(read, wave, actor.as_str())
+        async with self._pausing:
+            await self._check_hold(tdd_id)  # again: the trackers can take long
+            started = await self._start(read, wave, actor.as_str())
         mark_current_span(
             {"meridian.run.ids": [str(r.id) for r in started if r.state == "waiting"]}
         )
@@ -664,9 +706,18 @@ class DevelopmentService:
             await self._store.set_paused(tdd_id, True)
         logger.info("development of %s paused by %s", tdd_id, actor.as_str())
 
+    async def halt(self, tdd_id: UUID) -> None:
+        """`DevelopmentRefused` while a run of the TDD is active; else its queue is paused, when it
+        is started."""
+        async with self._pausing:
+            if not await self._store.halt_development(tdd_id):
+                raise DevelopmentRefused(WORKING)
+
     async def resume(self, tdd_id: UUID, actor: Actor) -> None:
         await self._started(tdd_id)
-        await self._store.set_paused(tdd_id, False)
+        async with self._pausing:
+            await self._check_hold(tdd_id)
+            await self._store.set_paused(tdd_id, False)
         logger.info("development of %s resumed by %s", tdd_id, actor.as_str())
         self._fill_soon()
 
@@ -678,6 +729,7 @@ class DevelopmentService:
         run = await self._store.dev_run(run_id)
         if run is None:
             raise LookupError(f"no run {run_id}")
+        await self._check_hold(run.tdd_id)
         if run.state not in _AGAIN:
             raise DevelopmentRefused(f"The run is {run.state}")
         if skip_check and not await self._red_base(run):
@@ -1049,7 +1101,9 @@ class DevelopmentService:
             return
         async with self._pausing:
             now = await self._store.dev_queue(tdd_id)
-            if now is not None and not now.paused:
+            if now is None or now.paused:
+                return
+            if self._hold is None or await self._hold(tdd_id) is None:
                 await self._start(read, read.lowest, "meridian")
 
     async def _left(self, tdd_id: UUID) -> None:
@@ -1154,53 +1208,49 @@ class DevelopmentService:
 
     # -- reads
 
-    async def _read(self, tdd_id: UUID, max_age: float) -> _Read | None:
-        """The wave work orders with their runs and repos, and the ticket status of the lowest
+    async def _read(self, tdd_id: UUID, max_age: float | None) -> _Read | None:
+        """The work orders with their runs and repos, and the ticket status of the lowest
         wave that is not complete (and of each lower one, while each is complete). A status
-        read less than `max_age` seconds ago is not read again; a `done` one never."""
+        read less than `max_age` seconds ago is not read again; a `done` one never. `max_age`
+        None: no ticket is read, each has its last known state."""
         queue = await self._tickets.read(tdd_id)
         if queue is None:
             return None
         runs = await self._store.dev_runs(tdd_id)
-        newest = {(r.plan_id, r.work_order): r for r in runs}
-        links = {(row.plan_id, row.work_order, row.target): row for row in queue.links}
-        repos = queue.found[1] if queue.found else ()
-        orders, made = [], {}
-        for item in queue.orders:
-            (component, wo), key = item.entry.ref, (item.plan_id, item.entry.ref[1])
-            link = None
-            if not isinstance(item.target, str):
-                link = links.get((item.plan_id, wo, item.target.target))
-                if link is not None and link.state == "made":
-                    made[key] = link
-            orders.append(
-                Order(
-                    plan_id=item.plan_id, component=component, work_order=wo,
-                    title=item.entry.title, wave=item.entry.wave, tier=item.entry.tier,
-                    repo=None if component == INTEGRATION
-                    else component_repo(component, queue.place, repos),
-                    needs_ticket=not isinstance(item.target, str) and key not in made,
-                    done=False, run=newest.get(key),
-                )
-            )  # fmt: skip
+        found = queue_orders(queue, runs, self._done)
+        orders = [o for o in found if o.wave is not None]
+        if max_age is not None:
+            orders = await self._fresh(queue, orders, max_age)
+        waiting = [o for o in found if o.wave is None]
+        return _Read(queue, orders, waiting, runs, lowest_wave(orders))
+
+    async def _fresh(self, read: QueueRead, orders: list[Order], max_age: float) -> list[Order]:
+        """`orders` with the tickets read, wave by wave up to the first that is not complete."""
         for wave in sorted({o.wave for o in orders if o.wave is not None}):
-            await asyncio.gather(
-                *(
-                    self._read_ticket(made[k], max_age)
-                    for o in orders
-                    if o.wave == wave and not complete(o)
-                    and (k := (o.plan_id, o.work_order)) in made
-                )
-            )  # fmt: skip
+            await self._read_tickets(read, [o for o in orders if o.wave == wave], max_age)
             orders = [
-                replace(o, done=self._done(made.get((o.plan_id, o.work_order)))) for o in orders
+                replace(o, done=self._done(made_ticket(read, o.plan_id, o.work_order)))
+                for o in orders
             ]
             if not all(complete(o) for o in orders if o.wave == wave):
                 break
-        return _Read(queue, orders, runs, lowest_wave(orders))
+        return orders
 
     def _done(self, link: TicketLinkRow | None) -> bool:
-        return link is not None and self._statuses.get(link.url or "", (False, 0.0))[0]
+        if link is None:
+            return False
+        return link.done_at is not None or self._statuses.get(link.url or "", (False, 0.0))[0]
+
+    async def _read_tickets(self, read: QueueRead, orders: Sequence[Order], max_age: float) -> None:
+        """The status of the made ticket of each of `orders` that is not complete."""
+        links = [made_ticket(read, o.plan_id, o.work_order) for o in orders if not complete(o)]
+        slots = asyncio.Semaphore(TICKET_READS)  # not shared: a press waits for no other reader
+
+        async def read_one(link: TicketLinkRow) -> None:
+            async with slots:
+                await self._read_ticket(link, max_age)
+
+        await asyncio.gather(*(read_one(k) for k in links if k is not None))
 
     async def _read_ticket(self, link: TicketLinkRow, max_age: float) -> None:
         url = link.url or ""
@@ -1208,12 +1258,37 @@ class DevelopmentService:
         now = time.monotonic()
         if known is not None and (known[0] or now - known[1] < max_age):
             return
+        claim = self._statuses[url] = (False, now)  # a second reader does not read it too
         try:
-            done = await self._tickets.read_status(link) == "done"
+            if await self._tickets.read_status(link) == "done":
+                self._statuses[url] = (True, now)
+        except asyncio.CancelledError:  # it was not read: the next reader reads it
+            if self._statuses.get(url) is claim:
+                if known is None:
+                    del self._statuses[url]
+                else:
+                    self._statuses[url] = known
+            raise
         except Exception as error:  # noqa: BLE001 - not done; the page and the poll go on
             logger.warning("the ticket %s cannot be read: %s", link.number, first_line(error))
-            done = False
-        self._statuses[url] = (done, now)
+
+    def refresh_tickets_soon(self, tdd_ids: Sequence[UUID]) -> None:
+        """Read the tickets of these TDDs in the background, in each wave and in none; one that is
+        done, or was read less than `poll_seconds` ago, is not read again. While an earlier refresh
+        goes, this does nothing: with a slow tracker the reads must not add up."""
+        going = self._refreshing is not None and not self._refreshing.done()
+        if not going and not self._closed.is_set():
+            # with no request: its cache and its trace end before the reads do
+            self._refreshing = self._spawn(self._refresh(tuple(tdd_ids)), Context())
+
+    async def _refresh(self, tdd_ids: Sequence[UUID]) -> None:
+        for tdd_id in tdd_ids:
+            try:
+                read = await self._read(tdd_id, None)
+                if read is not None:
+                    await self._read_tickets(read.queue, [*read.orders, *read.waiting], self._every)
+            except Exception:
+                logger.exception("the tickets of %s cannot be read again", tdd_id)
 
     def _why(self, read: _Read, wave: int | None) -> str | None:
         return start_reason(
@@ -1282,11 +1357,14 @@ class DevelopmentService:
         logger.info("development of %s: wave %d started by %s", tdd_id, wave, actor)
         return started
 
-    def _spawn(self, step: Coroutine[Any, Any, None], context: Context | None = None) -> None:
+    def _spawn(
+        self, step: Coroutine[Any, Any, None], context: Context | None = None
+    ) -> asyncio.Task[None]:
         """`context`: None gives the task that of the caller."""
         task = asyncio.create_task(step, context=context)
         self._tasks.add(task)
         task.add_done_callback(self._ended)
+        return task
 
     def _ended(self, task: "asyncio.Task[None]") -> None:
         self._tasks.discard(task)
@@ -1578,12 +1656,4 @@ def _repo_of(read: QueueRead | None, run: DevRunRow) -> RepoRow:
 
 
 def _ticket(read: QueueRead, run: DevRunRow) -> TicketLinkRow | None:
-    """The made ticket of the run's work order at its present target, or None (no ticket target);
-    the newest made one when the work order is not in the queue now."""
-    key = (run.plan_id, run.work_order)
-    made = [r for r in read.links if (r.plan_id, r.work_order, r.state) == (*key, "made")]
-    for item in read.orders:
-        if (item.plan_id, item.entry.ref[1]) == key:
-            target = None if isinstance(item.target, str) else item.target.target
-            return next((r for r in made if r.target == target), None)
-    return max(made, key=lambda r: r.made_at.timestamp() if r.made_at else 0.0, default=None)
+    return made_ticket(read, run.plan_id, run.work_order)

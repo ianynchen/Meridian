@@ -257,7 +257,7 @@ Lists of rows (the four parts, the projects) have a `line-strong` rule at the to
 The system does not have spacing custom properties. The spacing tokens in the front matter are the literal values that the stylesheet uses again and again.
 
 Responsive changes:
-- Below 48rem: the stage line turns. The stages go down the page and the line is at their left. A row of the landing page becomes one column. A table scrolls sideways, with columns of at least 9rem. The table in the panel does not scroll: it hides the two columns that are not built and shows one line of text for them.
+- Below 48rem: the stage line turns. The stages go down the page and the line is at their left. A row of the landing page becomes one column. A table scrolls sideways, with columns of at least 9rem. A table in a panel does not scroll: each row goes down as a block, each value after its label. A fact of a project goes down as its name, its value, then its buttons.
 - Below 40rem: the fields of a block become one column, the name above the text.
 - From 48rem: the last column of a table is at least 11rem wide.
 
@@ -275,7 +275,7 @@ The system is flat. No surface has a shadow for depth. A panel is white on the p
 
 Corners are small and of four kinds: controls and code blocks (6px), panels (8px), tags (a full pill, 999px), and the focus outline (2px). A dot on the stage line is a circle. Rules and borders are 1px; the stage line itself is 2px. The focus sign is a 2px `accent` outline with a 2px offset; in the shell bar the outline is `shell-ink`.
 
-The hatch (see The Hatch Rule) is the one texture. It fills a tag, and a table cell of a column that is not built.
+The hatch (see The Hatch Rule) is the one texture. It fills a tag.
 
 ## Components
 
@@ -287,9 +287,27 @@ A line of state dots: one dot for each stage of a project, in order, on one 2px 
 - **In work:** a 4px `work` ring with an open centre.
 - **Not started:** an empty ring (2px, `line-strong`).
 - **Waits on the owner (large size only):** a `you` ring round the dot, with a gap in the ground colour. It adds to the state of the dot; it does not replace it.
-- **Large (the chain of a project page):** the seven stages of the list in seven equal columns (owner, 2026-12-03); 1rem dots; under each dot the stage name (600, 1rem). Up to the TDD: each document as a link on its own line with its tags in a row under it. After the TDD (low-level TDDs, plans): the count as one tag and a link down to the component table. Work orders: the hatched dot and "not built yet".
-- **Small (a row of the projects list):** seven stages in seven equal columns; 0.85rem dots; under each dot the stage name (600, 0.85rem) and the state in words, in the state colour.
+- **Large (the chain of a project page):** the seven stages of the list in seven equal columns (owner, 2026-12-03); 1rem dots; under each dot the stage name (600, 1rem). Up to the TDD: each document as a link on its own line with its tags in a row under it. After the TDD (low-level TDDs, plans, work orders): the count as one tag, then a link to the component table, the map or the work queue.
+- **Small (a row of the projects list, only for a project in progress; owner, 2026-12-28):** seven stages in seven equal columns; 0.85rem dots; under each dot the stage name (600, 0.85rem) and the state in words, in the state colour.
 - **Narrow window:** the line turns to the vertical (see Layout).
+
+### Projects list
+
+All projects, in a group for each system (`.group`: the system's name as a subtitle link in ink, then the rows). "System not known yet" is the last group.
+- **Totals line:** the counts in words, muted, at the left; at the right the two filters ("2 wait on you", "2 are ready to start"). A filter is a default button with `aria-pressed`; pressed, it has the `shell` ground. It stays in its place when its count is 0, and a line then says that no project matches.
+- **Row:** the title as a link, the state tag beside it; at the right what waits on the owner (`you`), "agent working" (`work`) or the next step as a link ("Next: start wave 1"). On a phone these go under the title. Then where the project is, in bold ink, with its work orders after it, and one muted line each for "Depends on" and "Needed by".
+- **Quiet row:** a project that is done, stopped or not started has one muted line and no stage line. A project whose progress was not read says so in `danger`.
+- **A read that fails:** the last answer stays, with one muted status line above it.
+
+### Facts of a project
+
+The rows State, System, Depends on and Needed by of a project page (`dl.standing`; approved mock-up, owner, 2026-12-28): the name (600, 0.875rem, ink), the value (0.875rem; links, then muted text), and its default buttons at the right. A `line-strong` rule at the top, a `line` rule under each row.
+- **Box:** one at a time, under the rows: the question before "Mark as done" and "Stop the project", or a form with one select. While it is open, each button of the rows is off. Escape and Cancel close it, and the focus goes back to the button. A refusal shows in the box, and the box stays.
+- **Marked project:** only "Open again", with who marked it and when. Nothing on the project page or the Plans page says that it waits on the owner.
+
+### Warning line
+
+`.warnline`: amber text on the amber tint (600, 0.875rem, 6px corner), in the "Start wave" question above its buttons, one line for each needed project that is not complete; the name of the project is a link in the same colour. It stops nothing. The work of the other project is in work, so amber keeps its one meaning.
 
 ### Tags
 
@@ -337,7 +355,7 @@ The work orders of a TDD's ratified plans in waves (the Plans page, after "Befor
 - **One box at a time:** while the rebuild question, the tickets question or the start question is open, every opener is off. A question opens in the place of its opener.
 - **The tickets question:** the in-page confirmation. "Make 5 tickets?", one line on what happens ("Each work order in a wave gets one ticket, with "blocked by" links that follow its needs."), a list with the count at each target ("3 in GitHub acme/orders"), then "1 work order is skipped:" and a list, each the name, the id (small, muted, monospace), then the reason; a muted note "Waiting work orders get their tickets when they enter a wave."; "Make tickets" and "Cancel". When no work order needs a new ticket (all made, none failed), the question is "Update the tickets?" with the line "No new ticket: the run adds missing blocked-by links and writes the comments for moved, changed or removed work orders." and no target list. After "Make tickets" the focus goes to the status line; after a refusal it goes back to "Make tickets".
 - **The start question:** the in-page confirmation in the place of "Start wave N": "Start wave 2?", the count of each tier ("3 work orders start: 2 small, 1 complex."), the line "An agent writes code in its own clone and commits. It cannot push.", then "Start wave 2" and "Cancel". Escape cancels; Cancel and Escape give the focus back to "Start wave N". After a start the focus goes to the development status line; a refusal (409) shows its text in the alert line and the focus goes back to the button.
-- **Development status line:** a second `role="status"` line, in the style of the status line, after the first start: "2 of 2 running, 1 waiting for a slot. A slot is free again when a run ends." ("Development is paused." first while paused). The slots are those of all TDDs. The page reads the development view again every 3 seconds while a run codes or waits for a slot, and stops when none does.
+- **Development status line:** a second `role="status"` line, in the style of the status line, after the first start: "2 of 2 running, 1 waiting for a slot. A slot is free again when a run ends." ("Development is paused." first while paused). The slots are those of all TDDs. The page reads the development view again every 3 seconds while a run codes or waits for a slot, and stops when none does. It also reads it when the start question opens, so that the warning lines are of now.
 - **Development cell:** a column "Development" after Ticket, when a run exists. The state tag with words (`ok` "merged" and "done outside Meridian"; `work` "coding" and "coded"; `you` "stopped", "failed", "interrupted"; `none` "not started" and "waiting for a slot"; `nb` "not built yet" for an integration work order), then the line under it, muted, 0.8125rem, with no full stop added: for a coding run the tier, the profile of its session, its minutes (at the time of the read) and its commits ("complex · opus · 12 min · 2 commits"); else the API's line ("waits for the review", "waits for wave 2"). A design gap's line ("Waiting on the low-level TDD: <question>") is a link to its item on the low-level TDD page (`#item-<id>`): that page shows the item in its Items list, also when it is closed, scrolls to it once and gives it the landing mark. A stopped, failed or interrupted run has "Start again" under it (`button.small`, on its own line, its work order id in hidden text); off, its reason is muted under it and is its accessible description, said once when it is the line above. After a start again the focus goes to the development status line.
 - **Status line:** the `role="status"` line under the openers, muted, 0.875rem, at most 52ch. "Making tickets… 5 of 12" while a run goes (the page reads the tickets again every 3 seconds); after the run, "4 tickets made, 1 failed: Bill an order `WO-BIL-01` (Plane refused the token). Press again to try the failed one.", the name before the id, the id in the monospace face. The line leaves out an error's final HTTP status ("(401)"); the Ticket cell keeps it.
 - **Ticket cell:** a column "Ticket" after Needs, only when at least one work order has a ticket or a failure. A ticket is its number as a link in the id size and face (`#41`, `BILL-7`), with the target as its accessible name (`aria-label` "acme/orders#41", "Plane BILL-7"). A failure is the `you` tag "failed" with the reason under it, muted, 0.8125rem. A work order that moved, whose old ticket stayed open because work had started on it, has the link "old ticket still open" under its new ticket, in the same muted size. No ticket: the cell is empty.
@@ -348,7 +366,7 @@ The work orders of a TDD's ratified plans in waves (the Plans page, after "Befor
 A section of the Plans page, after "Before the work can start" and before "Work queue". It has three states.
 - **Blocked:** one lead line, then "It can start when every component has a ratified plan. 5 of 8 have one. Not yet:" and a list of each component with its reason. The button "Write the integration plan" is disabled; "Off until all 8 plans are ratified." is its accessible description and is also shown next to it. With no component listed, the API's start rule gives the reason (for example "Start the integration plan needs the TDD's latest revision ratified.").
 - **Ready:** the lead line and the button. A press opens the in-page confirmation ("Write the integration plan now?", "Write it", "Cancel"), in the place of the button. After "Write it" a status line says the run started.
-- **Exists:** a row with the link "Integration plan", a state tag and the counts ("9 system scenarios · 4 work orders · 2 items wait on you"). With no work order yet, the counts give way to what the plan waits for: "The agent is writing it" while its run works, "A suggestion waits on you" while the run's suggestion waits; the button does not show. A plan with no work order and neither of these shows the ready or blocked state again.
+- **Exists:** a row with the link "Integration plan", a state tag and the counts ("9 system scenarios · 4 work orders · 2 items wait on you"). With no work order yet, the counts give way to what the plan waits for: "The agent is writing it" while its run works, "A suggestion waits on you" while the run's suggestion waits; the button does not show. A marked project waits for nobody, so its counts show and end with "nothing waits on you"; when the progress was not read, the counts have no part on what waits. A plan with no work order and neither of these shows the ready or blocked state again.
 - **Waits for:** on an integration work order, a field after "Depends on". It is a list with the component's name first and its work order ids as links to the block on that plan (a run of ids is short, "WO-PRI4-01 to 04", and the link's accessible name gives the full id). Under the list, muted: "and what these need, as the work queue shows". A criterion that came from `proven_elsewhere` shows "· proven elsewhere by <component>" after its id.
 
 ### Systems
@@ -386,7 +404,7 @@ A question before a costly or one-way act (the build of the work queue, a scan, 
 
 ### Tables
 
-Full column width. Each row has a `line` rule under it; the head has a `line-strong` rule and small muted text. Cells align to the top and to the left, with no ground and no vertical rules. A cell of a column that is not built is hatched and holds text for a screen reader only.
+Full column width. Each row has a `line` rule under it; the head has a `line-strong` rule and small muted text. Cells align to the top and to the left, with no ground and no vertical rules.
 
 ### Navigation
 

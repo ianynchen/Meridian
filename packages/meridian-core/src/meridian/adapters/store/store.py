@@ -250,6 +250,23 @@ _RUN_FIELDS = frozenset(
 )  # fmt: skip
 
 
+async def insert_system(
+    store: "MeridianStore", conn: Conn, name: str, issues_url: str | None
+) -> SystemRow:
+    """`create_system` in the caller's transaction."""
+    try:
+        cur = await conn.execute(
+            store.query(
+                "INSERT INTO {s}.system (id, name, issues_url) VALUES (%s, %s, %s)"
+                " RETURNING " + _SYSTEM_COLS
+            ),
+            (uuid4(), name, issues_url),
+        )
+    except psycopg.errors.UniqueViolation as exc:
+        raise NameTaken(name) from exc
+    return SystemRow(**await _one(cur))
+
+
 class MeridianStore:
     """Implements `DocumentStore`. Each write is one transaction on one pooled connection; each
     read is a cached read with no transaction."""
@@ -333,9 +350,14 @@ class MeridianStore:
 
     # -- documents ---------------------------------------------------------
 
-    async def create_document(self, row: NewDocument) -> DocumentRow:
+    async def create_document(
+        self, row: NewDocument, also: Callable[[Conn], Awaitable[None]] | None = None
+    ) -> DocumentRow:
+        """`also` writes more rows in the same transaction."""
         async with self._tx() as conn:
             await self._insert_document(conn, row)
+            if also is not None:
+                await also(conn)
             doc = await self._document(conn, row.id)
         assert doc is not None
         return doc
@@ -1732,14 +1754,31 @@ class MeridianStore:
             if cur.rowcount == 0:
                 raise LookupError(f"no deferral {deferral_id}")
 
+    async def halt_development(self, tdd_id: UUID) -> bool:
+        async with self._tx() as conn:
+            await self._lock_takers(conn)
+            cur = await conn.execute(
+                self._q("SELECT 1 FROM {s}.dev_run WHERE tdd_id = %s AND state = ANY(%s) LIMIT 1"),
+                (tdd_id, list(ACTIVE)),
+            )
+            if await cur.fetchone() is not None:
+                return False
+            await conn.execute(
+                self._q("UPDATE {s}.dev_queue SET paused = true WHERE tdd_id = %s"), (tdd_id,)
+            )
+        return True
+
+    async def _lock_takers(self, conn: Conn) -> None:
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
+        )
+
     async def take_waiting(self, parallel: int) -> DevRunRow | None:
         # a round (or a gate-only pass) is taken only when no review, check or brief is due first
         other = f"NOT {_due_review('d')} AND NOT {_due_check('d')} AND NOT {_due_brief('d')}"
         async with self._tx() as conn:
             # The limit is a count over rows, which a row lock cannot hold: one lock for all takers.
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"dev_run:{self.schema_name}",)
-            )
+            await self._lock_takers(conn)
             # A PR review, a decision check, a due PR run, a brief, a coded run, then a waiting
             # one: the nearer a run is to done, the sooner it frees its slot. The PR run's round
             # counts in this same UPDATE;
@@ -2076,17 +2115,7 @@ class MeridianStore:
 
     async def create_system(self, name: str, issues_url: str | None) -> SystemRow:
         async with self._tx() as conn:
-            try:
-                cur = await conn.execute(
-                    self._q(
-                        "INSERT INTO {s}.system (id, name, issues_url) VALUES (%s, %s, %s)"
-                        " RETURNING " + _SYSTEM_COLS
-                    ),
-                    (uuid4(), name, issues_url),
-                )
-            except psycopg.errors.UniqueViolation as exc:
-                raise NameTaken(name) from exc
-            return SystemRow(**await _one(cur))
+            return await insert_system(self, conn, name, issues_url)
 
     async def update_system(self, system_id: UUID, name: str, issues_url: str | None) -> SystemRow:
         async with self._tx() as conn:
@@ -2799,13 +2828,17 @@ class MeridianStore:
     ) -> None:
         await self._set_ticket(
             dedupe_key,
-            "state = 'made', error = NULL, left_open = false, made_at = now(), external_id = %s,"
+            "state = 'made', error = NULL, left_open = false, made_at = now(), done_at = NULL,"
+            " external_id = %s,"
             " number = %s, url = %s, plan_revision_id = %s",
             (external_id, number, url, plan_revision_id),
         )
 
     async def ticket_failed(self, dedupe_key: str, error: str) -> None:
         await self._set_ticket(dedupe_key, "state = 'failed', error = %s", (error,))
+
+    async def ticket_done(self, dedupe_key: str) -> None:
+        await self._set_ticket(dedupe_key, "done_at = COALESCE(done_at, now())", ())
 
     async def ticket_blocked(self, dedupe_key: str, need: str) -> None:
         await self._set_ticket(
@@ -3121,7 +3154,8 @@ _SESSION_COLS = ", ".join(_SESSION_FIELDS)
 
 _TICKET_COLS = (
     "tdd_id, plan_id, work_order, target, dedupe_key, tracker_host, external_id, number, url,"
-    " state, error, plan_revision_id, made_at, removed_noted_at, blocked_by_done, left_open"
+    " state, error, plan_revision_id, made_at, removed_noted_at, blocked_by_done, left_open,"
+    " done_at"
 )
 _SYSTEM_FIELDS = ("id", "name", "issues_url", "created_at", "state", "planned_by")
 _SYSTEM_COLS = ", ".join(_SYSTEM_FIELDS)

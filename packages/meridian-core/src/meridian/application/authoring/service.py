@@ -26,6 +26,7 @@ from meridian.application.authoring.content import (
     ancestor_component_names,
     checks,
     current,
+    gating_ratings,
     item_anchor,
     item_ids,
     item_threads,
@@ -396,10 +397,12 @@ class AuthoringService(DocumentReads, RunRecords):
         brief_problem: str,
         brief_proposal: str,
         actor: Actor,
+        write: Callable[[NewDocument], Awaitable[DocumentRow]] | None = None,
     ) -> DocumentRow:
-        """A document with no revisions. Raises `ValueError` for a type not created from a
-        brief (PRD-only until piece 6), a prefix the checks would refuse (every draft would
-        fail forever), a title that is blank, not one line or carries a block marker, a
+        """A document with no revisions. `write` stores it in place of the store, so that a
+        caller can write more in the same transaction. Raises `ValueError` for a type not
+        created from a brief (PRD-only until piece 6), a prefix the checks would refuse (every
+        draft would fail forever), a title that is blank, not one line or carries a block marker, a
         blank brief box, a control character, or an agent actor (spec §7)."""
         require_human(actor, "create a document")
         if self._declaration.document_type(doc_type).created_from != "brief":
@@ -421,18 +424,17 @@ class AuthoringService(DocumentReads, RunRecords):
             raise ValueError("both brief boxes (problem and proposal) need text")
         require_plain(brief_problem, "the problem brief")
         require_plain(brief_proposal, "the proposal brief")
-        return await self._store.create_document(
-            NewDocument(
-                id=uuid4(),
-                doc_type=doc_type,
-                stream=stream,
-                prefix=prefix,
-                title=title,
-                created_by=actor.as_str(),
-                brief_problem=brief_problem,
-                brief_proposal=brief_proposal,
-            )
+        row = NewDocument(
+            id=uuid4(),
+            doc_type=doc_type,
+            stream=stream,
+            prefix=prefix,
+            title=title,
+            created_by=actor.as_str(),
+            brief_problem=brief_problem,
+            brief_proposal=brief_proposal,
         )
+        return await (self._store.create_document(row) if write is None else write(row))
 
     async def submit_draft(
         self,
@@ -1885,7 +1887,7 @@ class AuthoringService(DocumentReads, RunRecords):
             reasons.append("Review needed")
         # Only a routed item whose rating gates holds the child: an advisory one does not
         # (owner ruling 2026-11-27; advisory never refuses Ratify, design-evidence §2a).
-        gating = {r.id for r in (decl or self._declaration).ratings if r.ratification != "none"}
+        gating = gating_ratings(decl or self._declaration)
         routed = [t for t in await self.raised_elsewhere(document_id) if t.severity in gating]
         doc = await self.document(document_id)
         # An integration plan names the component of each home (the review of all plans).
@@ -1900,7 +1902,7 @@ class AuthoringService(DocumentReads, RunRecords):
         if latest is not None and decl is not None:
             # `decl` is the rules the revision was written under (piece 2 §3). Which ratings gate is the declaration's fact. "acknowledge" gates like "refuse":
             # the acknowledgement was removed by owner ruling (2026-11-15).
-            gates = [r.id for r in decl.ratings if r.ratification != "none"]
+            gates = gating_ratings(decl)
             threads = await self._store.threads(document_id)
             n = sum(t.state == "open" and t.severity in gates for t in threads)
             if n:

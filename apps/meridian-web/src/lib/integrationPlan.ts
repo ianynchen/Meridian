@@ -1,5 +1,6 @@
 import type { components } from "./generated/api";
 import { workOrderParts } from "./needs";
+import type { PlansOut } from "./progress";
 import { typeName } from "./readable";
 import { REVIEW_WORDS, reviewedAt } from "./systemReview";
 
@@ -50,20 +51,29 @@ export function offReason(data: ComponentsOut): string | null {
 }
 
 /** "9 system scenarios · 4 work orders · 2 items wait on you". With no work order yet: what
- * the plan waits for, the run or its suggestion. */
-export function countsLine(plan: Plan): string {
+ * the plan waits for, the run or its suggestion. `waits`: of the project; nothing is said to wait on
+ * the owner of a marked one, and a part that was not read is left out. */
+export function countsLine(plan: Plan, waits: PlansOut["waits"]): string {
   if (plan.work_order_count === 0 && plan.running)
     return "The agent is writing it";
-  if (plan.work_order_count === 0 && plan.waiting_suggestions > 0)
+  if (
+    plan.work_order_count === 0 &&
+    plan.waiting_suggestions > 0 &&
+    waits !== "nobody"
+  )
     return "A suggestion waits on you";
   const items = plan.waiting_items;
-  return [
+  const counts = [
     plural(plan.scenario_count, "system scenario", "system scenarios"),
     plural(plan.work_order_count, "work order", "work orders"),
-    items === 0
-      ? "nothing waits on you"
-      : `${plural(items, "item waits", "items wait")} on you`,
-  ].join(" · ");
+  ];
+  if (waits !== "not read")
+    counts.push(
+      items === 0
+        ? "nothing waits on you"
+        : `${plural(items, "item waits", "items wait")} on you`,
+    );
+  return counts.join(" · ");
 }
 
 /** The waits of an integration work order under each component's name, each id a link to

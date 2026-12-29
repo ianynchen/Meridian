@@ -65,6 +65,7 @@ import {
 import { OwnerBrief } from "./OwnerBrief";
 import { PlacementLine } from "./PlacementLine";
 import { PlanNeeds, WorkOrderNeeds } from "./PlanNeeds";
+import { PrdSystem } from "./PrdSystem";
 import { claimShown } from "./ResearchClaim";
 import { ResearchDialog } from "./ResearchDialog";
 
@@ -963,7 +964,10 @@ export default function DocumentPage() {
         project={project}
         type={typeName(detail.document.doc_type)}
       />
-      <h1>{detail.document.title}</h1>
+      <div className="titled">
+        <h1>{detail.document.title}</h1>
+        {detail.document.doc_type === "prd" && <PrdSystem prdId={id} />}
+      </div>
       <p>State: {detail.state}</p>
       {detail.state === "ratified" && <PlacementLine documentId={id} />}
       {detail.revision && (

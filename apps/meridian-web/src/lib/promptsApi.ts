@@ -3,7 +3,7 @@ import { createApi, errorDetail } from "./generated/client";
 /** What a read gives: `data`, or what failed. */
 export type Read<T> = { data?: T; error: string };
 
-async function read<T>(
+export async function read<T>(
   call: Promise<{ data?: T; error?: unknown }>,
 ): Promise<Read<T>> {
   try {
@@ -24,7 +24,10 @@ export const readReadiness = (fetchImpl?: typeof fetch) =>
 export const readPrompt = (fetchImpl?: typeof fetch) =>
   read(createApi(fetchImpl).GET("/prompts/review"));
 
-async function send(call: Promise<{ error?: unknown }>): Promise<string> {
+/** What failed of an act; "" when it is done. */
+export async function send(
+  call: Promise<{ error?: unknown }>,
+): Promise<string> {
   try {
     const { error } = await call;
     return error === undefined ? "" : errorDetail(error);

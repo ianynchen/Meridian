@@ -68,6 +68,7 @@ from meridian.application.assistants.sessions import (
     _suggestions,
     _Verb,
 )
+from meridian.application.assistants.system_part import ProjectSystemName, project_system
 from meridian.application.authoring import (
     RESEARCH_SECTION,
     ChecksFailed,
@@ -243,7 +244,9 @@ class _ShortRuns:
         scopes: DocumentScopes | None = None,
         awaiting: AwaitingDesign | None = None,
         decisions: RunDecisions | None = None,
+        project_system: ProjectSystemName | None = None,
     ) -> None:
+        self._project_system = project_system
         self._run_decisions = decisions
         self._service = service
         self._declaration = declaration
@@ -373,6 +376,8 @@ class _ShortRuns:
             view = await self._service.document_view(run.document_id)
             doc = view.document
             prompt = prd_draft_prompt(doc.title, doc.brief_problem or "", doc.brief_proposal or "")
+            if part := await project_system(self._project_system, doc):
+                prompt += "\n\n" + part
             if part := await decisions_in_force(self._run_decisions, doc.id):
                 prompt += "\n\n" + part
             # the research before the draft (research.md §4.7): the claims of revision 1

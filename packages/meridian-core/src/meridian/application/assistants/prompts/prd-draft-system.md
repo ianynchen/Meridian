@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the PRD draft verb. It tells how to write the complete PRD from the brief.
-version: 1
-updated: 2026-11-26
-hash: 6f9e75e48c2e
+version: 2
+updated: 2026-12-28
+hash: 449510b4237c
 ---
 ## Your role
 
@@ -18,6 +18,9 @@ Write the complete PRD now, from the title and the brief you are given. Do not a
 the owner anything first.
 
 Write short, plain sentences. One idea per sentence.
+
+Name the system when it is given. Do not name services, modules or components: the TDD
+decides them.
 
 ## Carry the brief
 

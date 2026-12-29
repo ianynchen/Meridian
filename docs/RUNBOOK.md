@@ -862,7 +862,7 @@ Meridian writes the end at the next read of the state, or sets the row to `stopp
 Open a document page. Each block has its own actions.
 
 - **Draft.** The draft starts when you submit the New project form (Projects, then **New
-  project**). The project page opens; open its PRD. The first draft arrives as
+  project**; for the field System, see "Projects"). The project page opens; open its PRD. The first draft arrives as
   one suggestion. **Accept** saves it as revision 1; or write a reason and reject it. After
   a reject or a failed run, the button is **Draft again** (or **Retry** after a failure).
 - **Edit.** Change the text of one block and save. Each save makes a new revision and
@@ -1505,7 +1505,8 @@ is one pull request. The design is `docs/components/plan.md`.
     document page's "Write the plan" refuses the same way. The run stores the plan as a
     suggestion: while the run works the section says "The agent is writing it", and while
     its suggestion waits it says "A suggestion waits on you" and a start refuses ("The
-    integration plan has a suggestion that waits on you: accept or reject it first"). When a
+    integration plan has a suggestion that waits on you: accept or reject it first"). For a project that is done or stopped the
+    section shows the counts, and nothing waits on you. When a
     run wrote no work order and nothing waits, the button shows again.
   - **What the run writes.** An Integration Summary (goal, environment, checks), the System
     Scenarios (`SYS-<prefix>-NN`: flows, criteria, components, given, steps, expected) and the
@@ -1640,8 +1641,7 @@ page, above "Saved revision".
   first blocking question is open; a question shows its proposed call and where the answer
   is kept, then the reply, then its explanation (folded).
 - **The project map.** The stage line and the table of components show the plan of each
-  component with its state. "Work orders" stays "not built yet": that is the build of the
-  work orders, which Meridian does not do yet.
+  component with its state, and the work orders that are done (see "Projects").
 - **Export as Markdown.** Each document page with a saved revision has the button **Export as
   Markdown** under its state. It saves the latest revision as a `.md` file named by the
   type and the title, for example `low-level-tdd-converter-adapter.md`. An item of a
@@ -1663,6 +1663,51 @@ page, above "Saved revision".
   view shows "kept by human:trial-driver" and "answered by human:trial-driver", and the owner
   sees which decisions nobody real checked. One config gives one operator for each API
   process: your own actions on that instance also show as the driver.
+
+## Projects
+
+The design is in `docs/superpowers/specs/2026-12-28-projects-dashboard-design.md` (MERIDIAN-277,
+MERIDIAN-276). A project is a root PRD and the documents below it. The Projects page (`/projects`) shows
+all projects in groups by system, and reads them again each 10 seconds while its tab is visible.
+
+- **The system.** "New project" asks for it: a system of the list, "New system…" with a name, or "Not known
+  yet". A name that exists, or a blank one, is refused at the field, and nothing is made. The project page changes the
+  choice later. When the TDD is ratified and Systems has the name that it gives, the TDD decides, and the page has no button to
+  change it. When Systems does not have that name, your choice stays and the page says so. The research, the PRD draft and the runs on the TDD
+  get the name of the system in their prompt.
+- **The states.**
+
+  | State | When |
+  |---|---|
+  | done | You marked it as done. Or each document is ratified (also the plan of each component and the integration plan), the work queue is up to date, and each work order is merged or its ticket is done |
+  | not started | The PRD has no text, and no run works on the project |
+  | stopped | You stopped it |
+  | in progress | Each other case. A PRD, FRD or TDD that is a draft again keeps the project here, also when all work orders are done |
+
+- **Where it is.** Before the work queue exists: the first stage that is not complete, for example "TDD: draft". With a
+  queue: "4 of 7 work orders done", then three work orders at most that an agent works on or that wait on you. Work orders that
+  are in no wave count too.
+- **"Waits on you"** counts the open items of the documents that hold Ratify, the open questions, and the work orders
+  that need you, for example a pull request that is ready to merge. **"Ready to start"** is a project where nothing waits on you, no
+  agent works, and you can start the next step. The row names it, for example "Next: start wave 1", or it gives the
+  reason why the wave cannot start. The two counts at the top are filters: press one, and press it again to see all.
+- **Dependencies.** On the project page, "Depends on" has **Add** and **Remove**. A circle is refused with the
+  titles: "This makes a circle: Refund page → Payment API → Refund page". A dependency never blocks. The question of "Start wave"
+  shows one line for each needed project that is not done, with a link: "Payment API is not complete: 4 of 7 work orders are
+  done." or "Payment API was stopped at 4 of 7 work orders." You can start all the same. "Start again" does not warn.
+- **"Mark as done" and "Stop the project"** ask first. Use "Mark as done" when Meridian cannot see that the work is done, for example
+  integration work orders with no ticket. Use "Stop the project" when you do not want to finish it. Both pause the development, and the
+  project no longer waits on you. A project that depends on it gets a warning only when it is stopped. While an agent works, both are refused: "An
+  agent works on this project". A start on the Plans page is then refused: "Open the project again first."
+- **"Open again"** takes the mark away. The development stays paused until you press **Resume development** on the Plans page.
+- **Tickets that stay done.** Meridian stores that a ticket is done (`ticket_link.done_at`), so a restart does not lose it, and it does not read
+  that ticket again. If you open the ticket again in the tracker, Meridian still counts it as done. The page never waits for a tracker: it
+  shows the stored states and reads the other tickets in the background, each one time in 60 seconds at most. The next read of the page shows the result. A
+  ticket that cannot be read keeps its last state.
+- **"Progress not read"** on one project: its documents or its queue could not be read. The other projects are complete. The log has
+  `the progress of project <id> was not read` with the cause.
+- **The API.** `GET /projects`, `GET /projects/{id}`, `PUT /projects/{id}/system`, `POST /projects/{id}/needs`, `DELETE
+  /projects/{id}/needs/{needs_id}`, `POST /projects/{id}/mark` and `/reopen`. A refusal is a 409 with the reason.
 
 ## The Settings page
 
@@ -1759,7 +1804,7 @@ profile = "sonnet"   # the agent profile that Sextant's `enrich` uses
 
 - **Systems** (`/systems`): each system with its state tags and its repos. "Add a system"
   takes a name and an optional issues link (`https://` only).
-- **A system** (`/systems/<id>`): the repos with their name, branch, the commit of main now
+- **A system** (`/systems/<id>`): its projects with their state, and the repos with their name, branch, the commit of main now
   (`git ls-remote`, at most 10 s, each time the page is read), the commit and Sextant
   version of the last scan, and the state: "current", "needs a scan" (with the reason),
   "never scanned", "queued", "scanning", "failed" or "cannot read main". A repo uses the

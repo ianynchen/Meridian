@@ -1394,6 +1394,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All projects with their progress, in the order of the page */
+        get: operations["list_projects_projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A project with its progress */
+        get: operations["get_project_projects__project_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a project as done or stopped */
+        post: operations["mark_projects__project_id__mark_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/needs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a project that this one needs */
+        post: operations["depend_projects__project_id__needs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/needs/{needs_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a dependency */
+        delete: operations["release_projects__project_id__needs__needs_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take the mark away */
+        post: operations["reopen_projects__project_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose the system of a project, or none */
+        put: operations["choose_system_projects__project_id__system_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/prompts/review": {
         parameters: {
             query?: never;
@@ -2047,6 +2166,20 @@ export interface components {
             /** Body */
             body: string;
         };
+        /** ComponentOrdersOut */
+        ComponentOrdersOut: {
+            /** Done */
+            done: number;
+            /** Id */
+            id: string;
+            /** Orders */
+            orders: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "work" | "none";
+        };
         /** ComponentOut */
         ComponentOut: {
             /** Id */
@@ -2367,6 +2500,11 @@ export interface components {
         };
         /** DevelopmentOut */
         DevelopmentOut: {
+            /**
+             * Needs
+             * @default []
+             */
+            needs: components["schemas"]["WarnedOut"][];
             /** Parallel */
             parallel: number;
             /** Paused */
@@ -2962,6 +3100,29 @@ export interface components {
             /** Tool Calls */
             tool_calls?: number | "none" | null;
         };
+        /** MarkIn */
+        MarkIn: {
+            /**
+             * Mark
+             * @enum {string}
+             */
+            mark: "done" | "stopped";
+        };
+        /** MarkOut */
+        MarkOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** By */
+            by: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "done" | "stopped";
+        };
         /** MemberOut */
         MemberOut: {
             /** Also In */
@@ -3100,6 +3261,14 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** NeedIn */
+        NeedIn: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
         /**
          * NeedOut
          * @description What work orders need from one other component (`Need`): its work orders that build the
@@ -3121,12 +3290,31 @@ export interface components {
             /** Work Orders */
             work_orders: string[];
         };
+        /** NeededOut */
+        NeededOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Not Complete */
+            not_complete: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "done" | "stopped" | "in_progress" | "not_started";
+            /** Title */
+            title: string;
+        };
         /** NewDocumentIn */
         NewDocumentIn: {
             /** Brief Problem */
             brief_problem: string;
             /** Brief Proposal */
             brief_proposal: string;
+            /** New System */
+            new_system?: string | null;
             /** Prefix */
             prefix: string;
             /** Skip Research */
@@ -3136,6 +3324,8 @@ export interface components {
              * @default []
              */
             sources: string[];
+            /** System Id */
+            system_id?: string | null;
             /** Title */
             title: string;
         };
@@ -3242,6 +3432,28 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * PlaceOut
+         * @description A text of a project, and what it links to.
+         */
+        PlaceOut: {
+            /** Count */
+            count: number;
+            /** Document Id */
+            document_id: string | null;
+            /** Kind */
+            kind: ("step" | "reason" | "count") | null;
+            /** Repo */
+            repo: string | null;
+            /** Tag */
+            tag: string | null;
+            /** Tdd Id */
+            tdd_id: string | null;
+            /** Text */
+            text: string;
+            /** Work Order */
+            work_order: string | null;
+        };
         /** PlacementOut */
         PlacementOut: {
             /** Entries */
@@ -3320,6 +3532,95 @@ export interface components {
             model: string;
             /** Name */
             name: string;
+        };
+        /** ProjectCountsOut */
+        ProjectCountsOut: {
+            /** Done */
+            done: number;
+            /** In Progress */
+            in_progress: number;
+            /** Not Started */
+            not_started: number;
+            /** Ready */
+            ready: number;
+            /** Stopped */
+            stopped: number;
+            /** Waits */
+            waits: number;
+        };
+        /** ProjectOut */
+        ProjectOut: {
+            /** Agent Working */
+            agent_working: boolean;
+            /** By Component */
+            by_component: components["schemas"]["ComponentOrdersOut"][];
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            mark: components["schemas"]["MarkOut"] | null;
+            /** More */
+            more: number;
+            /** Needed By */
+            needed_by: components["schemas"]["ProjectRefOut"][];
+            /** Needs */
+            needs: components["schemas"]["NeededOut"][];
+            /** Orders */
+            orders: number;
+            /** Orders Done */
+            orders_done: number;
+            /** Paused */
+            paused: boolean;
+            ready: components["schemas"]["PlaceOut"] | null;
+            /** Stages */
+            stages: components["schemas"]["StageOut"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "done" | "stopped" | "in_progress" | "not_started";
+            system: components["schemas"]["ProjectSystemOut"];
+            /** Title */
+            title: string;
+            /** Waiting */
+            waiting: number;
+            /** Waits */
+            waits: components["schemas"]["PlaceOut"][];
+            /** Where */
+            where: components["schemas"]["PlaceOut"][];
+        };
+        /** ProjectRefOut */
+        ProjectRefOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /** ProjectSystemOut */
+        ProjectSystemOut: {
+            /** Id */
+            id: string | null;
+            /** Missing */
+            missing: string | null;
+            /** Name */
+            name: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "tdd" | "chosen" | "none";
+        };
+        /** ProjectsOut */
+        ProjectsOut: {
+            counts: components["schemas"]["ProjectCountsOut"];
+            /** Projects */
+            projects: components["schemas"]["ProjectOut"][];
         };
         /** PromotedOut */
         PromotedOut: {
@@ -4351,6 +4652,18 @@ export interface components {
              */
             ref: string;
         };
+        /** StageOut */
+        StageOut: {
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "work" | "none";
+            /** Text */
+            text: string;
+        };
         /** StartButtonOut */
         StartButtonOut: {
             /** On */
@@ -4431,6 +4744,11 @@ export interface components {
             /** Web Lookups */
             web_lookups: boolean;
         };
+        /** SystemChoiceIn */
+        SystemChoiceIn: {
+            /** System Id */
+            system_id: string | null;
+        };
         /** SystemDetailOut */
         SystemDetailOut: {
             /** Add Why */
@@ -4439,6 +4757,8 @@ export interface components {
             addable: components["schemas"]["AddableOut"][];
             /** Members */
             members: components["schemas"]["MemberOut"][];
+            /** Projects */
+            projects: components["schemas"]["SystemProjectOut"][];
             system: components["schemas"]["SystemOut"];
         };
         /** SystemDocumentInfoOut */
@@ -4518,6 +4838,21 @@ export interface components {
             system: components["schemas"]["SystemOut"];
             /** Tags */
             tags: components["schemas"]["TagOut"][];
+        };
+        /** SystemProjectOut */
+        SystemProjectOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "done" | "stopped" | "in_progress" | "not_started";
+            /** Title */
+            title: string;
         };
         /** SystemRefOut */
         SystemRefOut: {
@@ -4787,6 +5122,21 @@ export interface components {
             removed: number;
             /** Sentence */
             sentence: string;
+        };
+        /**
+         * WarnedOut
+         * @description The line is the title, then the text: "Payment API" + "is not complete: ...".
+         */
+        WarnedOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
         };
         /** WaveOut */
         WaveOut: {
@@ -10195,6 +10545,404 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    list_projects_projects_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectsOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    get_project_projects__project_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_projects__project_id__mark_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    depend_projects__project_id__needs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NeedIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_projects__project_id__needs__needs_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                needs_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_projects__project_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_system_projects__project_id__system_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SystemChoiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

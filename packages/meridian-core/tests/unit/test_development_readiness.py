@@ -17,7 +17,7 @@ from meridian.application.development.readiness import (
     tag,
     to_start,
 )
-from meridian.application.docmodel.placement import Component, Placement
+from meridian.application.docmodel.placement import Component, Placement, Step
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import Tag
 
@@ -81,6 +81,20 @@ def test_each_reason_in_its_order() -> None:
     plane = replace(API, url="ssh://git@app.plane.so/acme/api.git")
     assert reason([order(repo=plane)]) == "No token for pull requests on app.plane.so"
     assert reason([order(needs_ticket=True)]) == "Make the tickets first: WO-1 has no ticket"
+
+
+def test_a_reason_that_the_owner_can_act_on_is_a_step() -> None:
+    unconfirmed = replace(API, check_confirmed_at=None)
+    https = replace(API, url="https://github.com/acme/api.git")
+    for made in (order(repo=unconfirmed), order(repo=https), order(needs_ticket=True)):
+        assert isinstance(reason([made]), Step)
+    assert isinstance(reason([order(repo=Step("Give the repo"))]), Step)
+    for why in (
+        reason([order(repo="Build server names no repo")]),
+        reason([order(repo=replace(API, url="git@gitlab.com:acme/api.git"))]),
+        reason([order(run=run("coding"))]),
+    ):
+        assert why is not None and not isinstance(why, Step)
 
 
 def test_the_first_work_order_with_a_reason_wins() -> None:

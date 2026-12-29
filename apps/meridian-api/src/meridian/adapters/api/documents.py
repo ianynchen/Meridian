@@ -115,6 +115,7 @@ from meridian.application.authoring import (
     only_research,
     render_markdown,
 )
+from meridian.application.authoring.content import gating_ratings, open_items
 from meridian.application.decisions.catalog import ScopeCatalog
 from meridian.application.decisions.deferrals import Deferrals
 from meridian.application.decisions.discard import Discarder
@@ -169,6 +170,7 @@ from meridian.application.ports import (
     SuggestionOutOfDate,
     ThreadRow,
 )
+from meridian.application.projects.service import ProjectsService
 from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep, DomainOpen, NoOpenRequest
 from meridian.application.systems.service import SystemsService
@@ -214,6 +216,7 @@ class AppDeps:
     review_quality: ReviewQuality | None = None
     improvements: Improvements | None = None
     prompt_versions: PromptVersions | None = None
+    projects: ProjectsService | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -589,6 +592,11 @@ def documents_router(deps: AppDeps) -> APIRouter:
             raise ValueError("Give sources for the research or a skip, not both")
         if unknown := sorted(set(body.sources) - set(deps.coordinator.runner.source_names)):
             raise ValueError(f"unknown source {unknown[0]!r}")
+        write = None
+        if deps.projects is not None:
+            write = deps.projects.creation(body.system_id, body.new_system)
+        elif body.system_id is not None or body.new_system is not None:
+            raise HTTPException(503, "Projects are not set up")
         doc = await service.create_document(
             doc_type="prd",
             title=body.title,
@@ -596,6 +604,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             brief_problem=body.brief_problem,
             brief_proposal=body.brief_proposal,
             actor=deps.operator,
+            write=write,
         )
         if body.skip_research is not None:  # the owner's skip: each first draft carries it
             await service.research.skip_research(doc.id, body.skip_research, deps.operator)
@@ -622,10 +631,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
     async def waiting(document_id: UUID) -> int:
         """The open items that wait on the owner: the ones that gate, then open questions."""
         latest, open_threads = await service.latest_and_open_threads(document_id)
-        # the detail view's rule: the declaration of the latest revision decides what gates
-        rules = deps.declaration if latest is None else load_declaration(latest.declaration_version)
-        gating = {r.id for r in rules.ratings if r.ratification != "none"}
-        return sum(t.severity in gating or t.kind == "question" for t in open_threads)
+        version = None if latest is None else latest.declaration_version
+        return open_items(version, [(t.severity, t.kind) for t in open_threads])
 
     def need_out(view: _ComponentView, need: Need) -> NeedOut:
         plan = view.rows.get(need.component, (None, None))[1]
@@ -1163,7 +1170,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
         # The gate's own rule (`_gate`): under the latest revision's declaration, every rating
         # whose effect is not "none" gates ("acknowledge" gates like "refuse").
         rules = deps.declaration if rev is None else load_declaration(rev.declaration_version)
-        gating = frozenset(r.id for r in rules.ratings if r.ratification != "none")
+        gating = gating_ratings(rules)
         rank = {r.id: n for n, r in enumerate(deps.declaration.ratings)}
         child_type = deps.service.child_type(doc.doc_type)
         # the children of `child_type` only: a TDD's components table leaves out its

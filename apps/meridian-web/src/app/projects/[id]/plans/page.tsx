@@ -12,12 +12,14 @@ import {
   leadText,
 } from "@/lib/depmap";
 import type { components } from "@/lib/generated/api";
-import { createApi, errorDetail } from "@/lib/generated/client";
+import { createApi } from "@/lib/generated/client";
 import { problemHref } from "@/lib/integrationPlan";
-import { type Project, projectOf, type Summary } from "@/lib/projects";
-import { typeName } from "@/lib/readable";
+import { type PlansOut, withWaits } from "@/lib/progress";
+import type { Summary } from "@/lib/projects";
 import { reviewProblem } from "@/lib/systemReview";
-import { notReadText, Tag, tally, useDetails, waitsText } from "../../parts";
+import { Tag } from "../../parts";
+import { ProjectHead } from "../ProjectHead";
+import { useProjectRead } from "../useProjectRead";
 import { IntegrationPlan } from "./IntegrationPlan";
 import { SystemReview } from "./SystemReview";
 import { WorkQueue } from "./WorkQueue";
@@ -206,7 +208,7 @@ function TddPlans({
   onChange,
 }: {
   tdd: Summary;
-  data: ComponentsOut | "failed" | undefined;
+  data: PlansOut | "failed" | undefined;
   titled: boolean;
   onChange: () => void;
 }) {
@@ -242,7 +244,7 @@ function TddMap({
   onChange,
 }: {
   tdd: Summary;
-  data: ComponentsOut;
+  data: PlansOut;
   onChange: () => void;
 }) {
   const name = (id: string) =>
@@ -340,34 +342,18 @@ function TddMap({
 /**
  * The plans of a project (spec "The Plans page"): a dependency map in build steps for each
  * TDD, what must be done before the work can start, and the list of plans. Computed by the
- * API when read; nothing here changes data. A client component on purpose (DEC-0009).
+ * API when read; what waits comes from the progress of the project. A client component on purpose (DEC-0009).
  */
 export default function PlansPage() {
   const { id } = useParams<{ id: string }>();
-  const [project, setProject] = useState<Project | null>(null);
-  const [error, setError] = useState("");
+  const { data: found, error } = useProjectRead(id);
   const [maps, setMaps] = useState<Record<string, ComponentsOut | "failed">>(
     {},
   );
 
-  useEffect(() => {
-    let live = true;
-    createApi()
-      .GET("/documents")
-      .then(({ data, error: apiError }) => {
-        if (!live) return;
-        if (!data) return setError(errorDetail(apiError));
-        const found = projectOf(data, id);
-        if (found) setProject(found);
-        else setError("No project has this id.");
-      })
-      .catch((e: unknown) => live && setError(String(e)));
-    return () => {
-      live = false;
-    };
-  }, [id]);
-
-  const tdds = (project?.documents ?? []).filter((d) => d.doc_type === "tdd");
+  const tdds = (found?.project.documents ?? []).filter(
+    (d) => d.doc_type === "tdd",
+  );
   const tddIds = tdds.map((t) => t.id).join(" ");
   useEffect(() => {
     let live = true;
@@ -385,26 +371,12 @@ export default function PlansPage() {
     };
   }, [tddIds]);
 
-  const { details, failed } = useDetails(project?.documents ?? []);
+  if (!found)
+    return <main>{error ? <p role="alert">{error}</p> : <p>Loading…</p>}</main>;
 
-  if (error)
-    return (
-      <main>
-        <p role="alert">{error}</p>
-      </main>
-    );
-  if (!project)
-    return (
-      <main>
-        <p>Loading…</p>
-      </main>
-    );
-
-  const { waiting, first, reading, notRead } = tally(
-    project.documents,
-    details,
-    failed,
-  );
+  const { project, progress } = found;
+  const waitsOf = (map: ComponentsOut | "failed" | undefined) =>
+    typeof map === "object" ? withWaits(map, progress) : map;
 
   return (
     <main className="plans-page">
@@ -412,20 +384,7 @@ export default function PlansPage() {
         <Link href="/projects">Projects</Link> /{" "}
         <Link href={`/projects/${project.id}`}>{project.title}</Link>
       </p>
-      <div className="head">
-        <h1>Plans</h1>
-        {reading ? (
-          <span>Reading the documents…</span>
-        ) : first ? (
-          <Link href={`/documents/${first.id}`} className="you">
-            {waitsText(waiting)}
-            {notReadText(notRead)}. Open the first: {first.title} (
-            {typeName(first.doc_type)})
-          </Link>
-        ) : (
-          <span>Nothing waits on you{notReadText(notRead)}</span>
-        )}
-      </div>
+      <ProjectHead title="Plans" project={progress} error={error} />
       {tdds.length === 0 ? (
         <p className="lead">
           The plans start from the TDD. This project has no TDD yet.
@@ -435,7 +394,7 @@ export default function PlansPage() {
           <TddPlans
             key={t.id}
             tdd={t}
-            data={maps[t.id]}
+            data={waitsOf(maps[t.id])}
             titled={tdds.length > 1}
             onChange={() =>
               // read again after the integration plan starts; on a failure the page keeps what it has

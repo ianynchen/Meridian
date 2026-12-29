@@ -22,12 +22,13 @@ export type Field = {
 /** A form in the page, in the Settings form rows: a system's name and issues link, a
  * repo's URL, name, branch and issues link, its check command, or a module's fields. The fields go back as
  * text, as typed; an empty field with a proposed value goes back as that value. `children`
- * are read-only rows after the fields. */
+ * are read-only rows after the fields. `cancelOff`: Cancel is off too, while a request runs. */
 export function SystemForm({
   title,
   fields,
   submit,
   busy,
+  cancelOff,
   error,
   onSubmit,
   onCancel,
@@ -37,6 +38,7 @@ export function SystemForm({
   fields: Field[];
   submit: string;
   busy: boolean;
+  cancelOff?: boolean;
   error: string;
   onSubmit: (values: Record<string, string>) => void;
   onCancel: () => void;
@@ -149,7 +151,7 @@ export function SystemForm({
         <button type="submit" disabled={busy}>
           {submit}
         </button>
-        <button type="button" onClick={onCancel}>
+        <button type="button" disabled={cancelOff} onClick={onCancel}>
           Cancel
         </button>
       </div>

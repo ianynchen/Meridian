@@ -72,6 +72,26 @@ async def test_state_changes(meridian_store: MeridianStore, tdd_id: UUID) -> Non
     assert (got.state, got.left_open) == ("made", False)
 
 
+async def test_a_done_ticket_stays_done_until_a_new_ticket_is_made(
+    meridian_store: MeridianStore, tdd_id: UUID
+) -> None:
+    row = await meridian_store.begin_ticket(tdd_id, uuid4(), "WO-1", TARGET, "github.com")
+    key, rev = row.dedupe_key, uuid4()
+    await meridian_store.ticket_made(key, "991", "#12", "https://x/12", rev)
+    [got] = await meridian_store.ticket_links(tdd_id)
+    assert got.done_at is None
+    await meridian_store.ticket_done(key)
+    [first] = await meridian_store.ticket_links(tdd_id)
+    assert first.done_at is not None
+    await meridian_store.ticket_done(key)
+    assert await meridian_store.ticket_links(tdd_id) == [first]
+    # the work order moved away and back: a done ticket is not used again
+    await meridian_store.ticket_moved(key, False)
+    await meridian_store.ticket_made(key, "992", "#13", "https://x/13", rev)
+    [got] = await meridian_store.ticket_links(tdd_id)
+    assert (got.url, got.done_at) == ("https://x/13", None)
+
+
 async def test_one_run_per_tdd_and_restart_clears(
     meridian_store: MeridianStore, tdd_id: UUID
 ) -> None:

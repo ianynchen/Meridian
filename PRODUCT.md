@@ -72,8 +72,8 @@ comes before speed and cost (owner, 2026-11).
 ## Capabilities and Constraints
 
 - Web surface today (apps/meridian-web, Next.js and React): the landing page (Projects, Systems,
-  Decisions, Entities), the projects list, the project page (a project is a root PRD and the
-  documents under it, until Meridian has a project record), the new-project form, the
+  Decisions, Entities), the Projects page (all projects by system, with their progress), the project page (a project is a
+  root PRD and the documents under it, with its system, its dependencies and its mark), the new-project form, the
   document page (sections and blocks, the owner brief, "What needs you", items
   with reply and accept, suggestions with a diff, runs, ratify), the Plans page (the dependency
   map, the work queue, the tickets, the coding runs), the work order page (the review brief, the

@@ -42,6 +42,7 @@ const view = (runs: Row[], v: Partial<View> = {}): View => ({
   running: 0,
   waiting: 0,
   parallel: 2,
+  needs: [],
   runs,
   ...v,
 });
