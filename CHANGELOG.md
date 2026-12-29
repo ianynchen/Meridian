@@ -12,6 +12,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- The gate sees a silenced test, a deleted test and the changed code in a file with a letter that is not ASCII in its
+  name, for example `test_größe.py` (MERIDIAN-279). Before, it did not find the file. Core 0.36.0.
+- When a tool that plants bugs ends or reaches its time limit, Meridian also ends the processes that the tool left behind,
+  in each language (MERIDIAN-279). Before, a test that never ends could continue to run and use one processor core. Core 0.36.0.
 - A run no longer reads the passwords in the macOS keychain, or Meridian's own secret files, wherever they are: the
   configuration file, each `token_file` and each `api_key_file` (MERIDIAN-283). Before, only known places in the home folder were
   refused, so a command could read `/etc/meridian/meridian.toml` or a password with the program `security`. Core 0.34.0, CLI 0.15.1.
@@ -66,6 +70,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
 - Web 0.13.0: the Entities page.
 
 ### Added
+- The gate plants bugs in Swift packages too, with xcmutate (MERIDIAN-279), for XCTest and Swift Testing. Each changed package has its
+  own run. It works only on macOS. The code of an app gets no bugs yet (MERIDIAN-288), and a package only for iOS gets none. An
+  `xcmutate.yml` of the repo has no effect on it. A run of a Swift or an Xcode repo can now also write `xcmutate-*.log` in the temp folder
+  of your account. New weakened-check findings: a deleted or silenced Swift test (`XCTSkip`, `XCTExpectFailure`, `withKnownIssue`,
+  `@Test(.disabled("..."))`, `skipped = "YES"` in an Xcode scheme), `swiftlint:disable`, `swift-format-ignore`, `// xcmutate:disable`, and
+  a change to `.swiftlint.yml`, `.swift-format`, an `*.xctestplan` or a config file of xcmutate. Core 0.36.0.
 - Runs build and test iPhone and Mac apps (MERIDIAN-280). The build is in the sandbox. With the new switch "App tests" on the
   Settings page (`app_tests_outside_sandbox` in `[development]`, off by default), the command `meridian-app-test` lets Meridian run
   the unit tests outside the sandbox, in a new simulator or on this Mac. Such a test has the rights of your account: turn the switch

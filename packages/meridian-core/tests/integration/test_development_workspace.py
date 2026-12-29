@@ -17,6 +17,7 @@ import anyio
 import pytest
 
 from meridian.application.development import workspace
+from meridian.application.development.findings import parse_diff, weakened_checks
 from meridian.application.development.ports import DevRunRow
 from meridian.application.development.workspace import (
     HOME_DENY,
@@ -38,7 +39,7 @@ SWIFT_GLOBS = tuple(
     for n in (
         "swbuild.tmp.*", "swbuild.tmp.*/**/*", "TemporaryDirectory.*",
         "TemporaryDirectory.*/**/*", "dsymutil-*", "dsymutil-*/**/*",
-        "swift-generated-sources", "TemporaryItems",
+        "swift-generated-sources", "TemporaryItems", "xcmutate-*.log",
     )
 )  # fmt: skip
 SWIFT = Permissions(swift_temp=SWIFT_GLOBS)
@@ -502,6 +503,8 @@ def test_the_swift_temp_patterns_match_only_swifts_own_names(
         "dsymutil-1a2b",
         "swift-generated-sources",
         "TemporaryItems",
+        "xcmutate-1A2B.log",
+        "xcmutate-xcrun-1A2B.log",
     ):
         assert matched(name), name
     # a socket or control file of a program outside the sandbox, or a name next to Swift's own:
@@ -514,6 +517,7 @@ def test_the_swift_temp_patterns_match_only_swifts_own_names(
         "srt-settings.json",
         "gitleaks.json",
         "swift-generated-sources.x",
+        "xcmutate-1A2B",
     ):
         assert not matched(name), name
 
@@ -1353,6 +1357,16 @@ async def test_the_package_has_the_commits_the_stat_and_the_diff(
     assert "agent change" in text and " a.txt | " in text and "@@" in text
     assert await ws.changed_files(run, base, head) == ["a.txt"]
     assert "@@ -1,0 +2 @@" in await ws.diff0(run, base, head)
+
+
+async def test_the_gate_sees_a_file_with_a_letter_that_is_not_ascii(
+    ws: Workspaces, origin: Path
+) -> None:
+    name = "test_größe 价格.py"
+    run, base = await _agent_commit(ws, origin, {name: "import pytest\npytest.skip()\n"})
+    diff = await ws.diff0(run, base, await ws.head(run))
+    assert [path for path, _, _ in parse_diff(diff)] == [name]
+    assert [f.path for f in weakened_checks(diff, {})] == [name]
 
 
 async def test_numstat_counts_lines_and_leaves_deleted_files_out(

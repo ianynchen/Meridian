@@ -4,16 +4,18 @@ part has the choice of the lines, the limits and the result of each tool; an `Ad
 its tool and reads its report, and `plantedfindings.py` makes the findings."""
 
 import asyncio
+import contextlib
 import logging
 import os
 import stat
 import tempfile
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Literal, Protocol
 from uuid import UUID
 
+from meridian.application.development import processes
 from meridian.application.development.findings import parse_diff
 from meridian.application.development.languages import is_test
 from meridian.application.development.plantedfindings import (
@@ -38,10 +40,11 @@ type Reason = Literal["checks", "baseline", "no_tests", "tool", "report", "time"
 type Shell = Callable[[str, float, bool, Path | None], Awaitable[tuple[int, str]]]
 
 _REPORT_BYTES = 50 * 1024 * 1024
+_PS_SECONDS = 10.0
 _LIMITS = "the time limit or the limit of bugs"
 _CUT = "The time limit or the limit of bugs stopped it."
 #: The code files that the note names when no adapter takes them.
-_CODE = frozenset({".scala", ".rb", ".php", ".swift", ".c", ".cc", ".cpp"})
+_CODE = frozenset({".scala", ".rb", ".php", ".c", ".cc", ".cpp"})
 
 
 # -- what an adapter gets and gives
@@ -347,9 +350,9 @@ async def planted_bugs(
     left_out = dict[tuple[str, int], str]()
     for adapter, mine in groups:
         began = time()
-        with _out(folder) as out:
+        async with _out(folder) as out:
             bench = _Bench(
-                folder.repo, Path(out), base, *_proof(tests, folder),
+                folder.repo, out, base, *_proof(tests, folder),
                 [path for path, deleted, _ in files if is_test(path) and not deleted],
                 settings.max_bugs, until, shell,
             )  # fmt: skip
@@ -406,12 +409,36 @@ async def planted_bugs(
     return Planted(kept.findings, notes, untried, stats)
 
 
-def _out(folder: RunFolder) -> tempfile.TemporaryDirectory[str]:
+@contextlib.asynccontextmanager
+async def _out(folder: RunFolder) -> AsyncIterator[Path]:
     # a new name each time, that the agent cannot prepare; a file that a tool leaves read-only
     # never fails the gate
-    return tempfile.TemporaryDirectory(
+    with tempfile.TemporaryDirectory(
         prefix="planted-bugs-", dir=folder.root, ignore_cleanup_errors=True
-    )
+    ) as out:
+        try:
+            yield Path(out)
+        finally:
+            ending = asyncio.create_task(_end_processes(out))
+            try:
+                await asyncio.shield(ending)
+            except asyncio.CancelledError:
+                await asyncio.wait({ending})
+                raise
+
+
+async def _end_processes(out: str) -> None:
+    """A test can start in a process group of its own (`swift test` does that): with a bug that
+    never ends it would run after the step, for ever. Its command line has the new name of `out`."""
+    # some programs of macOS write /private/tmp as /tmp
+    names = (out, os.path.realpath(out).removeprefix("/private"))
+    try:
+        await processes.kill_processes(
+            lambda command: any(name in command for name in names),
+            asyncio.get_running_loop().time() + _PS_SECONDS,
+        )
+    except (OSError, TimeoutError) as error:  # a system with no `ps`
+        logger.warning("planted bugs: no process was ended: %s", type(error).__name__)
 
 
 def _proof(tests: Sequence[ProofTest], folder: RunFolder) -> tuple[list[str], list[str]]:

@@ -897,7 +897,7 @@ The parts of a run. Each part has one input and one output:
    `strykerjs.py` (with `jspackages.py`), `strykernet.py` (with `dotnetprojects.py`, which finds the project of a file and its
    solution; `mutationreport.py` reads the reports of both Stryker tools), `gremlins.py`, `cargomutants.py` (with `cargobuild.py`, which
    asks the compiler if the code of a bug is in the build, and `cargofeatures.py`, which takes the features from the proof
-   commands) and `pit.py` (with `pitreport.py`, which reads its report, `jvmbuild.py`, which gets the classes, the class path and the test settings of each module from Maven or
+   commands), `xcmutate.py` (Swift packages) and `pit.py` (with `pitreport.py`, which reads its report, `jvmbuild.py`, which gets the classes, the class path and the test settings of each module from Maven or
    Gradle, and `javasource.py` and `kotlinsource.py`, which read the package and the types of a file and say which bugs are only in code that the compiler makes). `planters.py` has the list of adapters: a new language is one new
    adapter there. A tool with no result raises `NotDone`: a note and no finding, never a failed gate. The
    clone is lent by `Workspaces.lent`, with the marker file of the red proof. Only a command that asks for
@@ -908,6 +908,11 @@ The parts of a run. Each part has one input and one output:
    `strykernet.py` has two rules, because Stryker.NET ties code that runs once to one test only. With VSTest, a second run tries each
    bug that no test caught with all tests; with no second result the project is `NotDone`. With Microsoft.Testing.Platform, whose one
    process stays for all bugs, the coverage is `perTestInIsolation`, and a bug that the report marks `static` makes the project `NotDone`.
+   `xcmutate.py` runs the tool once for each package, in a copy that the tool makes of the repo. It downloads the tool for each run and
+   checks its checksum, because the tests of the package before could change it. It gives the tool a config of its own, because a file
+   of the repo could turn the bugs off. The tool writes its logs in the account's temp folder, so `swift_temp` has the name `xcmutate-*.log`.
+   After each tool the step ends every process whose command line has the folder of that tool (`processes.py`): a planted bug can make a
+   test that never ends, and `swift test` starts it in a process group of its own.
 7. **The PR and its verdict** (MERIDIAN-155). Two modules. `verdict.py` (pure code): the CI
    result of the Actions runs and the commit statuses (`running`, `green`, `red`), the verdict
    (`checking`, `passes`, `has_issues`) and its reasons, the text of the commit status and the

@@ -9,6 +9,7 @@ from meridian.application.development.pit import Pit
 from meridian.application.development.plantedbugs import Adapter
 from meridian.application.development.strykerjs import StrykerJs
 from meridian.application.development.strykernet import StrykerNet
+from meridian.application.development.xcmutate import Xcmutate
 
 ADAPTERS: tuple[Adapter, ...] = (
     CosmicRay(),
@@ -18,4 +19,5 @@ ADAPTERS: tuple[Adapter, ...] = (
     Pit(JavaSource()),
     Pit(KotlinSource()),
     StrykerNet(),
+    Xcmutate(),
 )
