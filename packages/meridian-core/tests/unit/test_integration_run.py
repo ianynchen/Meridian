@@ -8,8 +8,10 @@ from uuid import uuid4
 import pytest
 
 from meridian.application.development.integration import (
+    for_tests,
     is_integration,
     next_taker,
+    product_changed,
     product_code,
     protected_of,
     protected_problems,
@@ -66,7 +68,9 @@ def test_the_test_agent_goes_first_and_takes_only_its_own() -> None:
         ("shop/billing.py", True, True),
         ("Sources/Shop/Billing.swift", True, True),
         ("Package.swift", False, False),
-        ("vitest.config.ts", False, False),
+        ("vitest.config.ts", False, True),
+        ("vite.config.ts", False, False),
+        ("eslint.config.js", False, False),
         ("web/package.json", False, False),
         ("pyproject.toml", False, False),
         ("uv.lock", False, False),
@@ -78,6 +82,56 @@ def test_the_test_agent_goes_first_and_takes_only_its_own() -> None:
 def test_product_code_and_protected_files(path: str, product: bool, protected: bool) -> None:
     assert product_code(path) is product
     assert protected_of([path, path]) == ((path,) if protected else ())
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/data/orders.json",
+        "e2e/helpers.ts",
+        "e2e/shop.e2e.ts",
+        "test-utils/db.ts",
+        "internal/testutil/db.go",
+        "IntegrationTestSupport/Host.cs",
+        "Shop.E2ETests/Host.cs",
+        "conftest.py",
+        "testing/fake_clock.py",
+        "src/orderFixtures.ts",
+        "compose.yaml",
+        "compose.e2e.yml",
+        "deploy/docker-compose.ci.yaml",
+        "vitest.integration.config.ts",
+        "jest.e2e.config.js",
+        "playwright.config.ts",
+        "pytest.ini",
+        "pyproject.toml",
+        "go.sum",
+    ],
+)
+def test_the_test_agent_may_change_what_is_for_tests(path: str) -> None:
+    assert for_tests(path) and not product_code(path) and not product_changed([path])
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "db/migrations/001.sql",
+        "src/schema.prisma",
+        "src/App.vue",
+        "proto/shop.proto",
+        "templates/invoice.html",
+        "src/main/resources/application.yml",
+        "src/main/scala/X.scala",
+        "shop/latest.py",
+        "shop/contest.py",
+        "shop/attestation.py",
+        "src/latestOrder.ts",
+    ],
+)
+def test_each_other_file_is_not_for_tests(path: str) -> None:
+    assert not for_tests(path) and product_changed(["tests/test_shop.py", path])
+    [problem] = problems(GOOD, changed=(path, "tests/test_shop.py"))
+    assert "not for tests" in problem and path in problem and "test_shop" not in problem
 
 
 def test_only_the_integration_component_is_an_integration_run() -> None:
@@ -124,11 +178,6 @@ def test_a_good_report_has_no_problem() -> None:
 def test_a_bad_break_is_a_problem(breaks: list[dict[str, str]], said: str) -> None:
     [problem] = problems(*breaks)
     assert said in problem
-
-
-def test_a_change_of_product_code_is_a_problem() -> None:
-    [problem] = problems(GOOD, changed=("shop/billing.py", "tests/test_shop.py"))
-    assert "shop/billing.py" in problem and "tests/test_shop.py" not in problem
 
 
 @pytest.mark.parametrize(

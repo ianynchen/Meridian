@@ -6,12 +6,14 @@ import re
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from typing import Literal
 
 from meridian.application.development.languages import (
     LANGUAGES,
     is_config,
     is_manifest,
+    is_runner_config,
     is_test,
 )
 from meridian.application.development.ports import (
@@ -27,14 +29,24 @@ __all__ = [
     "Break",
     "IntegrationRecord",
     "Taker",
+    "for_tests",
     "is_integration",
     "next_taker",
+    "product_changed",
     "product_code",
     "protected_of",
     "protected_problems",
     "taker",
     "tester_problems",
 ]
+
+#: A part of a name that says that a folder or a file is for tests.
+_FOR_TESTS = frozenset(
+    {"test", "tests", "testing", "testutil", "testutils", "e2e", "fixture", "fixtures"}
+)
+#: Between the parts of a name: `-`, `_`, `.` and a change of case.
+_PARTS = re.compile(r"[-_.]|(?<=[a-z])(?=[A-Z])|(?<=[A-Z0-9])(?=[A-Z][a-z])")
+_COMPOSE = ("compose*.yml", "compose*.yaml", "docker-compose*.yml", "docker-compose*.yaml")
 
 #: The agent that takes a finding.
 Taker = Literal["tester", "corrector"]
@@ -56,19 +68,35 @@ def is_integration(run: DevRunRow) -> bool:
     return run.component == INTEGRATION
 
 
-def product_code(path: str) -> bool:
-    """A file of a known language that is not a test, a configuration or a package manifest."""
+def for_tests(path: str) -> bool:
+    """A file that the test agent may change: a test or a file whose path says that it is for
+    tests, a Compose file, a configuration file, a package manifest or a lock file. Each other
+    file is part of the product, in each format."""
+    *folders, name = path.split("/")
     return (
-        any(re.search(x.code, path) for x in LANGUAGES)
-        and not is_test(path)
-        and not is_config(path)
-        and not is_manifest(path)
+        is_test(path)
+        or is_config(path)
+        or is_manifest(path)
+        or is_runner_config(path)
+        or name == "conftest.py"
+        or any(fnmatch(name, p) for p in _COMPOSE)
+        or any(x.lower() in _FOR_TESTS for part in (*folders, name) for x in _PARTS.split(part))
     )
+
+
+def product_changed(paths: Sequence[str]) -> bool:
+    return not all(for_tests(p) for p in paths)
+
+
+def product_code(path: str) -> bool:
+    """A file of a known language that is not for tests: a break can change it."""
+    return any(re.search(x.code, path) for x in LANGUAGES) and not for_tests(path)
 
 
 def protected_of(paths: Sequence[str]) -> tuple[str, ...]:
     """The protected files among the files that the test agent committed, each one time. A
-    correction or a merge of the base branch can need a manifest, a lock or a configuration file."""
+    correction or a merge of the base branch can need a manifest, a lock or a configuration file.
+    The configuration of a test runner is protected: it can hide a red test."""
     return tuple(dict.fromkeys(p for p in paths if not is_config(p) and not is_manifest(p)))
 
 
@@ -102,10 +130,10 @@ def tester_problems(
     """What is wrong with the work of the test agent, one line each. `changed`: the files of the
     commits of its session; `text_of`: the text at the head of the file of each break."""
     problems = []
-    if product := [p for p in changed if product_code(p)]:
+    if product := [p for p in changed if not for_tests(p)]:
         problems.append(
-            f"Your commits change product code: {', '.join(product)}. Change only the tests and"
-            " the files that they need. Undo these changes in a new commit."
+            f"Your commits change files that are not for tests: {', '.join(product)}. Change only"
+            " the tests and the files that they need. Undo these changes in a new commit."
         )
     entries = report.get("breaks")
     breaks = [b for b in entries if isinstance(b, Mapping)] if isinstance(entries, list) else []

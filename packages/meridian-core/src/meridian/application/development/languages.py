@@ -26,6 +26,7 @@ class Language:
     config_dir: str = ""
     # names of the package manifests, lock files and tool set-up files, also those that are code
     manifests: tuple[str, ...] = ()
+    runners: tuple[str, ...] = ()  # names of the configuration files of its test runners
     sections: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # only these have rules
     config_lines: Mapping[str, str] = field(default_factory=dict)  # only these lines have rules
 
@@ -33,6 +34,7 @@ class Language:
 _PYTHON = Language(
     code=r"\.py$",
     manifests=("pyproject.toml", "setup.py", "requirements*.txt", "uv.lock", "poetry.lock"),
+    runners=("pytest.ini",),
     test_file=r"(^|/)(test_[^/]*|[^/]*_test)\.py$",
     tests=(r"^\s*(?:async\s+)?def (?P<name>test_\w+)",),
     silences=r"@pytest\.mark\.(skip|xfail)|pytest\.(skip|xfail)\(|#\s*noqa|#\s*type:\s*ignore"
@@ -52,10 +54,15 @@ _JAVASCRIPT = Language(
         "pnpm-workspace.yaml",
         "yarn.lock",
         "vite.config.*",
-        "vitest.config.*",
+    ),
+    runners=(
+        "vitest.*config.*",
         "vitest.workspace.*",
-        "jest.config.*",
-        "playwright.config.*",
+        "jest.*config.*",
+        "playwright.*config.*",
+        "cypress.*config.*",
+        "karma.conf.*",
+        ".mocharc*",
     ),
     test_file=r"\.(test|spec)\.[mc]?[jt]sx?$",
     test_dirs=frozenset({"__tests__", "__snapshots__"}),
@@ -239,6 +246,11 @@ def is_config(path: str) -> bool:
 def is_manifest(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
     return any(fnmatch(name, p) for x in LANGUAGES for p in x.manifests)
+
+
+def is_runner_config(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return any(fnmatch(name, p) for x in LANGUAGES for p in x.runners)
 
 
 def check_sections(path: str) -> tuple[str, ...]:
