@@ -949,12 +949,22 @@ async def test_the_checks_and_each_proof_start_with_nothing_that_a_command_left(
         return f'echo "{name} $(cat src/a.txt)" >> ../log; grep -q new src/a.txt'
 
     tests = tuple(proof_of(says(x), scenario=x) for x in ("one", "two"))
-    result = await gate(ws, changed, says("up"), (says("check"),), tests=tests, fresh=fresh)
+
+    async def plants(bench: Bench) -> Tried:
+        for name in ("bug one", "bug two"):
+            await bench.shell(says(name), bench.deadline)
+        return Tried(())
+
+    result = await gate(
+        ws, changed, says("up"), (says("check"),), tests=tests, fresh=fresh,
+        adapters=(FakeTool(plants),),
+    )  # fmt: skip
     assert result.findings == []
     assert log.read_text().splitlines() == [
         "fresh", "up new", "check new",
         "fresh", "one new", "fresh", "two new",
         "fresh", "one old", "fresh", "two old",
+        "fresh", "bug one new", "bug two new",
     ]  # fmt: skip
 
 

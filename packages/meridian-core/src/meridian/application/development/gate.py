@@ -263,9 +263,9 @@ async def run_gate(
     the run's findings of planted bugs; `adapters`: the tools that plant them.
     `app_tests`: open for the checks and the red proof, not for the planted bugs. `access`:
     what the switch for local services gives, read for each command. `fresh`:
-    removes what the earlier commands of the run left running. It is called before the checks, and
-    not between two of them: one can start the services of the next. A missing tool raises
-    `GateUnavailable` before any step runs."""
+    removes what the earlier commands of the run left running. It is called before the checks and
+    before the planted bugs, not between two checks: one can start the services of the next.
+    A missing tool raises `GateUnavailable` before any step runs."""
     base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")
@@ -304,6 +304,8 @@ async def run_gate(
             fresh=fresh,
         )
     findings += proof
+    if planting:  # the last proof left the services of the old code
+        await fresh()
     planted = await planted_bugs(
         run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,
         known=known,
