@@ -354,10 +354,15 @@ STAGES = {
         + [("ok", "2 of 2, 2 ratified")] * 2 + [("ok", "7 of 7 done")],
     ),
     "partial": (
-        facts(documents("low2", "plan2", "integration"), standing(0, order(1))),
+        facts(documents("low2", "plan2", "integration"), standing(0, order(1, unstarted=True))),
         [("ok", "done")] + [("ok", "ratified")] * 3
         + [("work", "1 of 2, 1 ratified"), ("work", "1 of 1, 1 ratified"),
            ("none", "0 of 1 done")],
+    ),
+    "wave-1-runs": (
+        facts(queue=standing(0, order(1, active=True), order(2, unstarted=True))),
+        [("ok", "done")] + [("ok", "ratified")] * 3
+        + [("ok", "2 of 2, 2 ratified")] * 2 + [("work", "0 of 2 done")],
     ),
     "no-integration-plan": (
         facts(documents("integration"), FOUR_OF_SEVEN),

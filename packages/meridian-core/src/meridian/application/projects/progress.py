@@ -154,8 +154,9 @@ def _stages(facts: Facts, done: int, orders: int) -> tuple[Stage, ...]:
             text += f"; integration plan {integration[0].state if integration else 'not written'}"
         plan = Stage(plan.label, "ok" if all_plans else "work", text)
     work = Stage("Work orders", "none", "not started")
-    if orders:
-        state: StageState = "ok" if done == orders else "work" if done else "none"
+    if facts.standing and orders:
+        begun = done or any(not o.unstarted for o in facts.standing.orders)
+        state: StageState = "ok" if done == orders else "work" if begun else "none"
         work = Stage(work.label, state, f"{done} of {orders} done")
     return (Stage("Brief", "ok", "done"), one("prd"), one("frd"), one("tdd"), low, plan, work)
 
