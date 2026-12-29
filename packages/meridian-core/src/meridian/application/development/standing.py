@@ -6,9 +6,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from meridian.application.authoring.queue import QueueView
 from meridian.application.development.ports import ACTIVE, DevRunRow
 from meridian.application.development.readiness import Order, complete, component_repo
-from meridian.application.docmodel.queue import INTEGRATION
+from meridian.application.docmodel.queue import INTEGRATION, Entry, waiting_text
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.systems.service import Tag
 from meridian.application.tickets.service import QueueRead
@@ -27,7 +28,7 @@ class StartButton:
 class OrderStanding:
     """`wave` None: it waits, and is in no wave; `active`: an agent works on it now. `moving`:
     its run goes on without the owner (an agent, CI, or a wait for a free slot); `unstarted`:
-    it has no run; `closed`: its PR was closed without a merge."""
+    it has no run; `closed`: its PR was closed without a merge; `waits`: that of `Order`."""
 
     plan_id: UUID
     component: str
@@ -41,6 +42,7 @@ class OrderStanding:
     moving: bool = False
     unstarted: bool = False
     closed: bool = False
+    waits: str | None = None
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ def order_standing(order: Order, tag: Tag) -> OrderStanding:
         moving=order.run is not None and (order.run.state == "waiting" or tag.kind == "work"),
         unstarted=order.run is None,
         closed=order.run is not None and order.run.state == "closed",
+        waits=order.waits,
     )
 
 
@@ -89,9 +92,23 @@ def queue_orders(
                 else component_repo(component, read.place, repos),
                 needs_ticket=link is None and not isinstance(targets.get(key, ""), str),
                 done=done(link), run=newest.get(key),
+                waits=_cause(entry, read.queue),
             )
         )  # fmt: skip
     return orders
+
+
+def _cause(entry: Entry, queue: QueueView) -> str | None:
+    """Why `entry` is in no wave: its own reason, or that of the waiting work order that it needs,
+    through others too."""
+    by_ref = {"/".join(e.ref): e for e in queue.entries}
+    root = entry
+    while root.waiting is not None and root.waiting.kind == "waits-on":
+        root = by_ref[root.waiting.subject]
+    if root.waiting is None:
+        return None
+    text = waiting_text(root.waiting, queue.names, queue.status)
+    return text if root is entry else f"it needs {root.ref[1]}, which waits: {text}"
 
 
 def made_ticket(read: QueueRead, plan_id: UUID, work_order: str) -> TicketLinkRow | None:

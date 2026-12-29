@@ -37,8 +37,12 @@ def ready(standing: Standing | None, open_: list[Open], tdd_id: UUID | None) -> 
     start = standing.start
     if start.on:
         return _step(f"Start wave {start.wave}", tdd_id=tdd_id)
-    if start.wave is None:  # nothing to start, and no wave to say why of
-        return None
+    if start.wave is None:  # nothing to start: an order in no wave holds the project
+        stuck = next((o for o in standing.orders if not o.complete), None)
+        if stuck is None:
+            return None
+        text = f"{stuck.work_order} waits: {stuck.waits}"
+        return Place(text, tdd_id=tdd_id, work_order=stuck.work_order, kind="reason")
     wave = [o for o in standing.orders if o.wave == start.wave and not o.complete]
     for order in wave:
         if order.closed:  # it is not started again: the wave waits for its ticket

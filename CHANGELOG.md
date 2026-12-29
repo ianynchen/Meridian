@@ -15,6 +15,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/); versioning: [SemVer](ht
   and links to Decisions, "Waits on you".
 
 ### Fixed
+- The Projects page says why a project stands still when each wave is complete and a work order is in no wave (MERIDIAN-297), for example an
+  integration work order that waits for a work order that its plan has no more. Before, it named no next step. Core 0.37.1.
+- An integration work order that waits for a component that the TDD has no more says so (MERIDIAN-297). Before, the Plans page said that the plan is
+  not ratified. Core 0.37.1.
 - A ticket that Meridian saw as done stays done after a restart (MERIDIAN-276): `ticket_link.done_at`, migration 0058. Before, the state was
   only in memory. Core 0.37.0.
 - A command in the sandbox leaves no temporary files on the computer (MERIDIAN-290). Before, all commands shared `/tmp/claude`, which nobody

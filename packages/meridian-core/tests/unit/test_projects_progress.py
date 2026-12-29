@@ -85,6 +85,7 @@ def left_component():
 
 CI = Tag("work", "checking", "CI is running")
 EMPTY = {"state": "draft", "has_text": False}
+GONE = "it waits for WO-9 of the Api, which is not in the queue"
 RUNS = "Each work order of wave 1 has a run"
 
 
@@ -284,10 +285,21 @@ CASES = {
     # a why-text that names no step
     "each-wave-complete-order-in-no-wave": (
         facts(queue=standing(
-            1, order(2, wave=None, unstarted=True),
+            1, order(2, wave=None, unstarted=True, waits=GONE),
+            start=StartButton(None, False, "Each wave is complete"),
+        )),
+        {"ready": place(f"WO-2 waits: {GONE}", wo="WO-2", kind="reason")},
+    ),
+    "in-no-wave-and-done": (
+        facts(queue=standing(
+            1, order(2, wave=None, complete=True, waits=GONE),
             start=StartButton(None, False, "Each wave is complete"),
         )),
         {"ready": None},
+    ),
+    "in-no-wave-while-a-wave-can-start": (
+        facts(queue=standing(0, order(1, unstarted=True), order(2, wave=None, waits=GONE))),
+        {"ready": step("Start wave 1")},
     ),
     "closed-run": (
         waved(order(1, closed=True), why=RUNS),
