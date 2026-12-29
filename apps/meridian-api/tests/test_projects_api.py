@@ -1,11 +1,12 @@
 """The project routes and the system of a new project (MERIDIAN-277)."""
 
+from dataclasses import replace
 from uuid import uuid4
 
 import httpx
 import pytest
 
-from meridian.adapters.api import AppDeps
+from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.projects import ProjectTable
 
@@ -76,3 +77,19 @@ async def test_the_acts(
     assert (await client.delete(f"/projects/{refund}/needs/{payment}")).status_code == 204
     missing = await client.post(f"/projects/{uuid4()}/mark", json={"mark": "done"})
     assert missing.status_code == 404
+    unknown = await client.delete(f"/projects/{uuid4()}/needs/{payment}")
+    assert unknown.status_code == 404
+
+
+async def test_with_no_projects_service_a_system_is_refused(
+    meridian_store: MeridianStore, deps: AppDeps
+) -> None:
+    transport = httpx.ASGITransport(app=make_app(replace(deps, projects=None)))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        for system in ({"new_system": "Pay"}, {"system_id": str(uuid4())}):
+            response = await client.post("/documents", json={**NEW, **SKIP, **system})
+            assert response.status_code == 503, response.text
+        assert await meridian_store.list_documents() == []
+        assert (await client.post(f"/projects/{uuid4()}/reopen")).status_code == 503
+        await create(client)  # a PRD with no system needs no projects
+        await deps.coordinator.wait_idle()

@@ -150,6 +150,8 @@ async def test_add_again_and_remove(table: ProjectTable) -> None:
     assert await table.dependencies() == [(a, b)]
     await table.remove_dependency(a, b)
     await table.remove_dependency(a, b)
+    with pytest.raises(LookupError):
+        await table.remove_dependency(uuid4(), b)
     assert await table.dependencies() == []
 
 

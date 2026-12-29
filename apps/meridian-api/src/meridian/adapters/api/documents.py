@@ -594,6 +594,8 @@ def documents_router(deps: AppDeps) -> APIRouter:
         write = None
         if deps.projects is not None:
             write = deps.projects.creation(body.system_id, body.new_system)
+        elif body.system_id is not None or body.new_system is not None:
+            raise HTTPException(503, "Projects are not set up")
         doc = await service.create_document(
             doc_type="prd",
             title=body.title,

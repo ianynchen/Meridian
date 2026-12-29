@@ -158,7 +158,7 @@ def make_app(deps: AppDeps | None = None, allowed_hosts: Sequence[str] = ("*",))
         app.include_router(review_quality_router(deps.review_quality, deps.operator))
         app.include_router(prompts_router(deps.improvements, deps.prompt_versions, deps.operator))
         app.include_router(telemetry_router(deps.portal_telemetry))
-        app.include_router(projects_router(deps.projects, deps.operator))  # type: ignore[arg-type]
+        app.include_router(projects_router(deps.projects, deps.operator))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     # Added last, so it is the outermost: an error closes the cache too.

@@ -399,9 +399,9 @@ class AuthoringService(DocumentReads, RunRecords):
         write: Callable[[NewDocument], Awaitable[DocumentRow]] | None = None,
     ) -> DocumentRow:
         """A document with no revisions. `write` stores it in place of the store, so that a
-        caller can write more in the same transaction. Raises `ValueError` for a type not created from a
-        brief (PRD-only until piece 6), a prefix the checks would refuse (every draft would
-        fail forever), a title that is blank, not one line or carries a block marker, a
+        caller can write more in the same transaction. Raises `ValueError` for a type not
+        created from a brief (PRD-only until piece 6), a prefix the checks would refuse (every
+        draft would fail forever), a title that is blank, not one line or carries a block marker, a
         blank brief box, a control character, or an agent actor (spec §7)."""
         require_human(actor, "create a document")
         if self._declaration.document_type(doc_type).created_from != "brief":

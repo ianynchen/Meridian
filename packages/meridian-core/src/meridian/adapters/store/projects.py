@@ -66,6 +66,7 @@ class ProjectTable:
 
     async def remove_dependency(self, project_id: UUID, needs: UUID) -> None:
         async with self._store.transaction() as conn:
+            await self._require(conn, project_id)
             await conn.execute(
                 self._store.query(
                     "DELETE FROM {s}.project_dependency WHERE project_id = %s AND needs_id = %s"
