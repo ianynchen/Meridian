@@ -19,6 +19,7 @@ from test_development_service import (  # noqa: F401
     Ask,
     FakeEngine,
     FewerBugs,
+    LocalDocker,
     Make,
     PlantedBugs,
     Script,
@@ -26,6 +27,7 @@ from test_development_service import (  # noqa: F401
     _Decided,
     all_fixed,
     commit,
+    docker,
     engine,
     entries,
     fix_answer,
@@ -65,6 +67,7 @@ from meridian.application.development.ports import (
 )
 from meridian.application.development.prfix import PrFixLoop
 from meridian.application.development.review import findings_text
+from meridian.application.development.services import LocalServices
 from meridian.application.development.verdict import decide
 from meridian.application.development.workspace import Workspaces
 from meridian.application.docmodel import load_declaration
@@ -697,6 +700,25 @@ async def test_a_green_gate_closes_its_disputed_finding(world: World) -> None:
     assert (after.state, after.head_sha) == ("pr_open", run.head_sha)  # nothing to push
     [f] = await world.findings("gate:check")
     assert (f.state, f.closed_sha, f.dispute) == ("fixed", run.head_sha, "src/a.py:1 holds it")
+
+
+async def test_the_gate_of_a_round_has_docker_and_starts_with_nothing_of_the_session(
+    world: World,
+    docker: LocalDocker,  # noqa: F811
+) -> None:
+    run = await world.due(GATE)
+    local = LocalServices(world.job.workspaces)
+    local.on = True
+    world.job = replace(world.job, services=local)
+    await world.drive(run, replace(world.repo, has_ci=False))
+    assert await world.events("gate")
+    assert docker.order(run.id) == [
+        "clean", "make check", "scripts/check.sh", "clean", PROVES, "clean", PROVES,
+    ]  # fmt: skip
+    commands = docker.commands(world.clone.parent)
+    assert commands and all(
+        network.get("allowUnixSockets") == [str(docker.socket)] for network, _ in commands
+    )
 
 
 @pytest.mark.parametrize("ends", ["rejected", "failed"])

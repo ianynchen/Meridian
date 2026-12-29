@@ -26,7 +26,7 @@ from meridian.application.development.sandbox import (
     GateUnavailable as GateUnavailable,  # noqa: PLC0414 (the callers of the gate import it here)
 )
 from meridian.application.development.sandbox import call, clean_output, exe, shell
-from meridian.application.development.services import no_access
+from meridian.application.development.services import no_access, nothing
 from meridian.application.development.settings import DevelopmentSettings
 from meridian.application.development.workspace import (
     Access,
@@ -255,13 +255,16 @@ async def run_gate(
     adapters: Sequence[Adapter] = (),
     app_tests: AbstractAsyncContextManager[None] | None = None,
     access: Callable[[], Awaitable[Access]] = no_access,
+    fresh: Callable[[], Awaitable[None]] = nothing,
 ) -> GateResult:
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
     time cap of the verb `code`. `base` starts the range of the run's own change (default: the
     run's base commit). `tests`: the tests of the proof scenarios, for the red proof. `known`:
     the run's findings of planted bugs; `adapters`: the tools that plant them.
     `app_tests`: open for the checks and the red proof, not for the planted bugs. `access`:
-    what the switch for local services gives, read for each command. A missing tool raises
+    what the switch for local services gives, read for each command. `fresh`:
+    removes what the earlier commands of the run left running. It is called before the checks, and
+    not between two of them: one can start the services of the next. A missing tool raises
     `GateUnavailable` before any step runs."""
     base = base or run.base_sha
     if base is None:
@@ -285,11 +288,20 @@ async def run_gate(
     )
     findings: list[NewFinding] = []
     async with app_tests or nullcontext():
+        if commands:
+            await fresh()
         for command in commands:
             if finding := await gate.check(command):
                 findings.append(finding)
         proof, note = await red_proof(
-            run, workspaces, tests, base=base, head=head, deadline=deadline, call=gate.shell
+            run,
+            workspaces,
+            tests,
+            base=base,
+            head=head,
+            deadline=deadline,
+            call=gate.shell,
+            fresh=fresh,
         )
     findings += proof
     planted = await planted_bugs(

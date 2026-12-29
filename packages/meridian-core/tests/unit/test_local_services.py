@@ -4,7 +4,6 @@ removed after it."""
 import asyncio
 import json
 import os
-import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -36,9 +35,9 @@ class Docker:
             f'#!/bin/sh\ncd "{folder}"\necho "$*" >> calls\n'
             'case "$1 $2" in\n'
             '"context inspect") cat host;;\n'
-            '"info --format") [ -f hangs ] && sleep 60; cat info; [ ! -f stopped ];;\n'
+            '"info --format") [ -f hangs ] && sleep 3600; cat info; [ ! -f stopped ];;\n'
             '"compose ls") cat projects;;\n'
-            '"compose -p") env > env; [ ! -f stopped ];;\n'
+            '"compose -p") env > env; echo "$DOCKER_HOST" >> hosts; [ ! -f stopped ];;\n'
             "esac\n"
         )
         path.chmod(0o755)
@@ -67,6 +66,7 @@ def docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Docker:
     folder = tmp_path.resolve() / "docker"
     folder.mkdir()
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(services, "_LOOK", 60.0)  # a busy computer changes no answer
     return Docker(folder)
 
 
@@ -119,6 +119,8 @@ async def test_a_run_gets_the_ports_the_real_socket_and_a_docker_configuration_o
 async def test_the_next_look_at_docker_comes_after_30_seconds(
     local: LocalServices, ws: Workspaces, docker: Docker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    assert services._KEEP == 30.0
+    monkeypatch.setattr(services, "_KEEP", 3600.0)
     run_id, _ = new_run(ws)
     await asyncio.gather(*(local.access(run_id) for _ in range(3)))
     assert len(docker.calls) == 2
@@ -128,15 +130,21 @@ async def test_the_next_look_at_docker_comes_after_30_seconds(
     assert await local.access(run_id) == Access(local_ports=True)
 
 
-async def test_docker_that_hangs_costs_at_most_5_seconds(
-    local: LocalServices, ws: Workspaces, docker: Docker
+def test_a_look_at_docker_takes_at_most_5_seconds() -> None:
+    assert services._LOOK == 5.0
+
+
+async def test_docker_that_hangs_is_stopped_at_the_limit_of_the_look(
+    local: LocalServices, ws: Workspaces, docker: Docker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    docker.set("hangs")
-    begin = time.monotonic()
+    monkeypatch.setattr(services, "_LOOK", 0.5)
+    monkeypatch.setattr(services, "_KEEP", 3600.0)
+    docker.set("hangs")  # an hour
+    async with asyncio.timeout(600):
+        assert await local.access(new_run(ws)[0]) == Access(local_ports=True)
+    calls = docker.calls
     assert await local.access(new_run(ws)[0]) == Access(local_ports=True)
-    assert time.monotonic() - begin < 6
-    assert await local.access(new_run(ws)[0]) == Access(local_ports=True)  # no second wait
-    assert time.monotonic() - begin < 6
+    assert docker.calls == calls  # no second wait
 
 
 @pytest.mark.parametrize("case", ["stopped", "old stopped", "tcp", "no answer", "not installed"])
@@ -216,15 +224,33 @@ async def test_a_run_that_goes_gets_nothing_after_the_switch_goes_off_and_is_cle
 
 
 async def test_the_switch_that_goes_off_during_the_look_gives_nothing(
-    local: LocalServices, ws: Workspaces, docker: Docker
+    local: LocalServices, ws: Workspaces, docker: Docker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    docker.set("hangs")
-    task = asyncio.create_task(local.access(new_run(ws)[0]))
-    async with asyncio.timeout(4):
-        while not docker.calls:
-            await asyncio.sleep(0.01)
-    local.on = False
-    assert await task == Access()
+    look = services._look
+
+    async def saved_meanwhile() -> services._Docker | None:
+        found = await look()
+        local.on = False
+        return found
+
+    monkeypatch.setattr(services, "_look", saved_meanwhile)
+    assert await local.access(new_run(ws)[0]) == Access()
+
+
+async def test_the_clean_up_goes_to_each_docker_that_the_run_used(
+    local: LocalServices, ws: Workspaces, docker: Docker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner can change from one Docker program to another while a run works."""
+    monkeypatch.setenv("DOCKER_CONTEXT", "of-the-owner")  # it is stronger than DOCKER_HOST
+    monkeypatch.setattr(services, "_KEEP", 0.0)
+    run_id, _ = new_run(ws)
+    await local.access(run_id)
+    docker.host("unix:///other/docker.sock")
+    await local.access(run_id)
+    await local.clean(run_id)
+    hosts = (docker.folder / "hosts").read_text().splitlines()
+    assert sorted(hosts) == ["unix:///other/docker.sock", f"unix://{docker.socket}"]
+    assert "DOCKER_CONTEXT" not in (docker.folder / "env").read_text()
 
 
 async def test_a_clean_up_that_fails_raises_nothing_and_the_next_one_tries_again(

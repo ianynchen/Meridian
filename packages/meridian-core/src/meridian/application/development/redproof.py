@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from meridian.application.development.languages import is_test
 from meridian.application.development.ports import PROOF_COMMAND, RED_PROOF, DevRunRow, NewFinding
 from meridian.application.development.report import clean, in_clone
+from meridian.application.development.services import nothing
 from meridian.application.development.workspace import Workspaces, hide_of
 
 #: The limit of a command on the old code: 3 times its time on the new code, plus these seconds.
@@ -46,10 +47,13 @@ async def red_proof(
     head: str,
     call: Callable[[str, float], Awaitable[tuple[int, str]]],
     deadline: float,
+    fresh: Callable[[], Awaitable[None]] = nothing,
 ) -> tuple[list[NewFinding], str | None]:
     """The findings and the note. `call` runs a command in the clone until a `loop.time()` value
     and gives its exit code and the cleaned end of its output; a `TimeoutError` at `deadline` goes
-    up. The clone is at `head` after the step."""
+    up. `fresh` is called before each command, on the new and on the old code: a service that an
+    earlier command left can answer for the old code with the new code. The clone is at
+    `head` after the step."""
     if not tests:
         return [], None
     commands = list(dict.fromkeys(t.command for t in tests if t.command.strip()))
@@ -62,6 +66,7 @@ async def red_proof(
     failed: dict[str, str] = {}  # on the new code: the exit code and the output
     limits: dict[str, float] = {}  # of those that passed, in seconds
     for command in commands:
+        await fresh()
         began = time()
         code, tail = await call(command, deadline)
         if code:
@@ -75,6 +80,7 @@ async def red_proof(
         named = set(paths.values())
         async with workspaces.old_code(run, base, head, lambda p: is_test(p) or p in named):
             for command, limit in limits.items():
+                await fresh()
                 own = time() + limit
                 # a `.pyc` of the old code can look valid for a head file of the same size
                 quiet = f"export PYTHONDONTWRITEBYTECODE=1; {command}"

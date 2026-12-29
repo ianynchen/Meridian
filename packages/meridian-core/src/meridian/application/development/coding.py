@@ -117,6 +117,11 @@ class Job:
         """What the switch for local services gives the next session or command of the run."""
         return NO_ACCESS if self.services is None else await self.services.access(run_id)
 
+    async def clean(self, run_id: UUID) -> None:
+        """Remove the containers that the run left. Never raises."""
+        if self.services is not None:
+            await self.services.clean(run_id)
+
 
 @dataclass(frozen=True)
 class Outcome:

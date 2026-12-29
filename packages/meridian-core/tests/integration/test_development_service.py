@@ -3462,11 +3462,13 @@ class LocalDocker:
             f'cd "{folder}"\necho "$*" >> calls\ncase "$1 $2" in\n'
             f'"context inspect") echo "unix://{self.socket}";;\n"info --format") cat info;;\n'
             '"compose ls") cat projects;;\n'
-            '"compose -p") [ ! -f slow ] || sleep 1; echo "end $3" >> calls;;\nesac\n',
+            '"compose -p") [ ! -f slow ] || sleep 1; echo "end $3" >> calls;'
+            ' echo "clean $3" >> order;;\nesac\n',
         )  # fmt: skip
         tool(
             bin_dir, "srt",
-            f'cp "$2" "{folder}/$$.json"\nenv > "{folder}/$$.env"\n{RUNS_PROOF}exit 0\n',
+            f'cp "$2" "{folder}/$$.json"\nenv > "{folder}/$$.env"\n'
+            f'echo "$COMPOSE_PROJECT_NAME: ${{5##*; }}" >> "{folder}/order"\n{RUNS_PROOF}exit 0\n',
         )  # fmt: skip
 
     def set(self, name: str, text: str = "") -> None:
@@ -3481,6 +3483,15 @@ class LocalDocker:
             f"compose -p {project_name(run_id)} down --volumes --remove-orphans"
         )
 
+    def order(self, run_id: UUID) -> list[str]:
+        """`clean` and the commands of a run, in their order."""
+        name = project_name(run_id)
+        lines = (self.folder / "order").read_text().splitlines()
+        return [
+            "clean" if x == f"clean {name}" else x.removeprefix(f"{name}: ")
+            for x in lines if name in x
+        ]  # fmt: skip
+
     def commands(self, root: Path) -> list[tuple[dict[str, Any], str]]:
         """The network part and the variables of each command of a run, the oldest first."""
         found = []
@@ -3494,6 +3505,7 @@ class LocalDocker:
 @pytest.fixture
 def docker(tools: Tools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalDocker:
     monkeypatch.setattr("meridian.application.development.services.MACOS", True)
+    monkeypatch.setattr("meridian.application.development.services._LOOK", 60.0)
     folder = tmp_path.resolve() / "docker"
     folder.mkdir()
     return LocalDocker(tools(), folder)
@@ -3537,7 +3549,11 @@ async def test_each_session_and_command_of_a_run_gets_docker_only_with_the_switc
         assert network == plain | (more if on else {})
         assert all((f"{k}={v}\n" in variables) is on for k, v in env.items())
     if on:
-        assert docker.downs(run.id) == 2  # the coding and the review
+        # the end of the coding, then the review: its gate starts with nothing of a reviewer
+        assert docker.order(run.id) == [
+            "make check", "clean",
+            "echo reviewer", "clean", "make check", "scripts/check.sh", "clean", PROVES, "clean", PROVES, "clean",
+        ]  # fmt: skip
     else:
         assert docker.calls == []
 

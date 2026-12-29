@@ -41,6 +41,10 @@ async def no_access() -> Access:
     return NO_ACCESS
 
 
+async def nothing() -> None:
+    """The clean-up of a gate when nobody gives one."""
+
+
 class DockerFailed(Exception):
     """A Docker command did not do its work. The message is its last line."""
 
@@ -55,13 +59,17 @@ def _until(seconds: float) -> float:
     return asyncio.get_running_loop().time() + seconds
 
 
-async def _docker(*args: str, deadline: float) -> str:
-    """The output of a Docker command, outside each sandbox."""
+async def _docker(*args: str, deadline: float, socket: Path | None = None) -> str:
+    """The output of a Docker command, outside each sandbox. `socket`: the Docker to use; None for
+    the one that the owner uses now."""
     program = shutil.which("docker")
     if program is None:
         raise DockerFailed("docker is not installed")
     # COMPOSE_FILE and the others of the owner name another project
     env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
+    if socket:
+        env.pop("DOCKER_CONTEXT", None)  # it is stronger than DOCKER_HOST
+        env["DOCKER_HOST"] = f"unix://{socket}"
     try:
         # in `/` Compose finds no file, so it takes the project from the labels
         code, out, err = await call([program, *args], cwd=Path("/"), env=env, deadline=deadline)
@@ -120,7 +128,8 @@ class LocalServices:
         self.on = False  # the owner's switch, read for each session and each command
         self._workspaces = workspaces
         self._found: tuple[float, _Docker | None] | None = None  # and when
-        self._given: set[UUID] = set()  # the runs that can have containers
+        #: The runs that can have containers, each with the socket of the Docker that has them.
+        self._given: set[tuple[UUID, Path]] = set()
         #: One look at a time, and no run gets Docker while `clean_left` removes its containers.
         self._busy = asyncio.Lock()
 
@@ -135,7 +144,7 @@ class LocalServices:
                 return NO_ACCESS
             if docker is None:
                 return Access(local_ports=True)
-            self._given.add(run_id)
+            self._given.add((run_id, docker.socket))
             root = self._workspaces.folder(run_id).root
             try:
                 _write_config(root, docker.compose)
@@ -159,8 +168,9 @@ class LocalServices:
         """Remove the containers, networks and volumes of the run's Compose project, also with the
         switch off; no image. Nothing to do for a run that never got Docker. Never raises: after
         a failure the next call, or `clean_left`, tries again."""
-        if run_id in self._given:
-            await self._down(run_id)
+        for given in [x for x in self._given if x[0] == run_id]:
+            if await self._down(*given):
+                self._given.discard(given)
 
     async def clean_left(self, run_ids: Collection[UUID]) -> None:
         """For the start of Meridian: `clean` for the given runs that a hard stop left. A project of
@@ -176,17 +186,18 @@ class LocalServices:
         for run_id in run_ids:
             if project_name(run_id) in names:
                 async with self._busy:
-                    if run_id not in self._given:  # it works again: its own end cleans
+                    # a run that works again is cleaned at its own end
+                    if all(run_id != x for x, _ in self._given):
                         await self._down(run_id)
 
-    async def _down(self, run_id: UUID) -> None:
+    async def _down(self, run_id: UUID, socket: Path | None = None) -> bool:
         name = project_name(run_id)
         try:
             await _docker(
                 "compose", "-p", name, "down", "--volumes", "--remove-orphans",
-                deadline=_until(_CLEAN),
+                deadline=_until(_CLEAN), socket=socket,
             )  # fmt: skip
         except Exception:
             logger.exception("The containers of the project %s are not removed", name)
-        else:
-            self._given.discard(run_id)
+            return False
+        return True

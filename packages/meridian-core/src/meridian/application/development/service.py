@@ -1430,8 +1430,7 @@ class DevelopmentService:
                         if (state := await self._pass(run, job)) is not None:
                             span.ended(state)
                 finally:
-                    if job.services is not None:
-                        await _whole(job.services.clean(run.id))
+                    await _whole(job.clean(run.id))
         finally:
             self._working -= 1
             # outside the scope, and with no request: no press started the next run

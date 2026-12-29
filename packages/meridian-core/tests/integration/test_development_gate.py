@@ -32,7 +32,7 @@ from meridian.application.development.plantedbugs import (
 from meridian.application.development.plantedfindings import Bug
 from meridian.application.development.ports import DevRunRow, FindingRow
 from meridian.application.development.redproof import ProofTest, proof_tests, red_proof
-from meridian.application.development.services import no_access
+from meridian.application.development.services import no_access, nothing
 from meridian.application.development.settings import DevelopmentSettings, PlantedBugsSettings
 from meridian.application.development.workspace import Access, Workspaces
 from meridian.application.ports import RepoRow
@@ -133,6 +133,7 @@ async def gate(
     tests: tuple[ProofTest, ...] = (), adapters: tuple[Adapter, ...] = (),
     known: tuple[FindingRow, ...] = (), planted: PlantedBugsSettings | None = None,
     swift_temp: bool = True, access: Callable[[], Awaitable[Access]] = no_access,
+    fresh: Callable[[], Awaitable[None]] = nothing,
 ) -> GateResult:  # fmt: skip
     settings = DevelopmentSettings(
         work_dir=ws._work_dir, coder={}, allowed_domains=("pypi.org", "github.com"),
@@ -142,7 +143,7 @@ async def gate(
         run=run, folder=ws.folder(run.id), workspaces=ws, settings=settings,
         check_command=check, plan_checks=plan_checks, head=head or await ws.head(run),
         deadline=asyncio.get_running_loop().time() + seconds, base=base,
-        tests=tests, adapters=adapters, known=known, access=access,
+        tests=tests, adapters=adapters, known=known, access=access, fresh=fresh,
     )  # fmt: skip
 
 
@@ -931,6 +932,30 @@ async def test_the_planted_bugs_of_a_csharp_repo_get_both_permissions(
     plain, ports = seen
     assert plain == ports and ports["enableWeakerNetworkIsolation"] is True
     assert ports["network"]["allowLocalBinding"] is True  # type: ignore[index]
+
+
+async def test_the_checks_and_each_proof_start_with_nothing_that_a_command_left(
+    ws: Workspaces, changed: DevRunRow
+) -> None:
+    """A left container can make a check green, or answer for the old code with the new code. A
+    check can start the services of the next check."""
+    log = ws.folder(changed.id).root / "log"
+
+    async def fresh() -> None:
+        with log.open("a") as file:
+            file.write("fresh\n")
+
+    def says(name: str) -> str:
+        return f'echo "{name} $(cat src/a.txt)" >> ../log; grep -q new src/a.txt'
+
+    tests = tuple(proof_of(says(x), scenario=x) for x in ("one", "two"))
+    result = await gate(ws, changed, says("up"), (says("check"),), tests=tests, fresh=fresh)
+    assert result.findings == []
+    assert log.read_text().splitlines() == [
+        "fresh", "up new", "check new",
+        "fresh", "one new", "fresh", "two new",
+        "fresh", "one old", "fresh", "two old",
+    ]  # fmt: skip
 
 
 async def test_each_command_of_the_gate_reads_the_switch_for_local_services(

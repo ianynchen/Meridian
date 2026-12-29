@@ -876,10 +876,12 @@ The parts of a run. Each part has one input and one output:
    session and command of a run gets the local ports and the Unix socket of Docker. `LocalServices` finds the socket and the Compose
    program outside the sandbox, and gives both with the variables `DOCKER_HOST`, `DOCKER_CONFIG` (a folder of the run, without the
    owner's sign-in data) and `COMPOSE_PROJECT_NAME` as an `Access`; `Workspaces.permissions` adds it to the permissions of the repo.
-   When Docker does not answer in 5 seconds, a run gets only the ports. The switch is read for each session and each command, so off acts at once; it goes
-   on only when no run works (`DevelopmentService.refusal`). At the end of each pass of a run, also after a cancel, and at the start of
+   When Docker does not answer in 5 seconds, a run gets only the ports. Each command of the gate, of a reviewer and
+   of the base check reads the switch when it starts, so off acts on the next one. A coding session reads it when it opens, and keeps its access until
+   it ends. The switch goes on only when no run works (`DevelopmentService.refusal`). At the end of each pass of a run, also after a cancel, and at the start of
    Meridian for the runs that a hard stop left, Meridian removes the containers, networks and volumes of the Compose project
-   `meridian-run-<run id>`, and nothing else. The next pass of a run waits for this.
+   `meridian-run-<run id>`, and nothing else. The next pass of a run waits for this. The gate does the same before its checks, and before each command of the red
+   proof on the new and on the old code: a proof starts with nothing that an earlier command left. It gets this as one callable (`fresh`) and knows no Docker.
    **The red proof** (MERIDIAN-169, `redproof.py`, `red_proof`) is a step of `run_gate`, after the
    check commands and before the scans. Its input is the clone at the head, the base commit and the
    test entries of the proof scenarios (`proof_tests`: each has the `command` of the agent's
