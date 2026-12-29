@@ -7,8 +7,10 @@ import asyncio
 import time
 from collections.abc import Callable
 from pathlib import Path
+from uuid import UUID
 
 import pytest
+from test_development_findings_sync import is_gate, rows, run_id  # noqa: F401 (fixtures)
 from test_development_gate import (  # noqa: F401 (fixtures)
     NO_LOCK,
     FakeTool,
@@ -22,12 +24,13 @@ from test_development_gate import (  # noqa: F401 (fixtures)
     ws,
 )
 
+from meridian.adapters.store import MeridianStore
 from meridian.application.development import redproof
-from meridian.application.development.findings import keyed
+from meridian.application.development.findings import keyed, sync_findings
 from meridian.application.development.gate import GateResult, run_gate, run_sandbox
 from meridian.application.development.integration import Break
 from meridian.application.development.plantedbugs import Bench, Tried
-from meridian.application.development.ports import DevRunRow
+from meridian.application.development.ports import DevRunRow, FindingRow, FindingState
 from meridian.application.development.redproof import Call
 from meridian.application.development.scenariostep import (
     ScenarioResult,
@@ -37,7 +40,7 @@ from meridian.application.development.scenariostep import (
     scenario_step,
 )
 from meridian.application.development.settings import DevelopmentSettings
-from meridian.application.development.workspace import Workspaces
+from meridian.application.development.workspace import Permissions, Workspaces
 
 CART = "from shop.fee import fee\n\n\ndef total(price):\n    return price + fee()\n"
 FEE = "def fee():\n    return 2\n"
@@ -197,6 +200,16 @@ async def test_a_break_that_is_not_valid_any_more_is_a_finding(
     assert at_head(ws, shop)
 
 
+async def test_a_break_finding_shows_the_indentation(ws: Workspaces, shop: DevRunRow) -> None:
+    clone = ws.folder(shop.id).repo
+    old, new = "    n = 1\n    return n", "    n = 1\n        return n"
+    commit(clone, {"shop/n.py": f"def n():\n{old}\n"})
+    one = Break("SYS-1", "shop/n.py", old, new + f"  # {clone}", "w")
+    [f] = (await step(ws, shop, [scenario()], [one])).findings
+    assert (f.detail["old"], f.detail["new"]) == (old, f"{new} # ./repo")
+    assert f"\n{old}\nbecomes:\n{new} # ./repo\n" in f.scenario
+
+
 async def test_a_break_that_makes_the_test_wait_is_found(
     ws: Workspaces,
     shop: DevRunRow,
@@ -336,11 +349,13 @@ async def test_the_findings_of_two_scenarios_have_two_keys_that_stay_on_a_later_
 
 
 async def gate(
-    ws: Workspaces, run: DevRunRow, *tools: FakeTool, scenarios: Scenarios | None = None
+    ws: Workspaces, run: DevRunRow, *tools: FakeTool, scenarios: Scenarios | None = None,
+    check: str = "", known: list[FindingRow] | None = None,
 ) -> GateResult:  # fmt: skip
     return await run_gate(
         run=run, folder=ws.folder(run.id), workspaces=ws, settings=settings_of(ws),
-        check_command="", plan_checks=(), head=await ws.head(run), adapters=tools,
+        check_command=check, plan_checks=(), head=await ws.head(run), adapters=tools,
+        known=known or (),
         deadline=asyncio.get_running_loop().time() + 120, scenarios=scenarios,
         tests=[scenario(command="echo proof >> ../log; true")],
     )  # fmt: skip
@@ -375,3 +390,70 @@ async def test_the_gate_plants_no_bugs_when_a_scenario_is_red(
         scenarios = Scenarios([scenario(command=command)], [], lambda _: None)
         await gate(ws, shop, FakeTool(plants), scenarios=scenarios)
         assert planted == expected
+
+
+@pytest.mark.parametrize("state", ["open", "disputed", "dispute_rejected", "dispute_accepted"])
+async def test_a_break_finding_is_not_closed_by_a_gate_that_tried_no_break(
+    ws: Workspaces, shop: DevRunRow, meridian_store: MeridianStore, run_id: UUID,
+    state: FindingState,
+) -> None:  # fmt: skip
+    async def sync(tests: str, fault: Break) -> FindingRow:
+        scenarios = Scenarios([scenario(command=tests)], [fault], lambda _: None)
+        known = await rows(meridian_store, run_id)
+        result = await gate(ws, shop, scenarios=scenarios, known=known)
+        await sync_findings(
+            meridian_store, run_id, result.findings, is_gate, head="h", round=0, stage="pre_pr",
+            settled=True, keep=result.untried,
+        )  # fmt: skip
+        [row] = [f for f in await rows(meridian_store, run_id) if f.source == "gate:scenario-break"]
+        return row
+
+    weak = Break("SYS-1", "shop/fee.py", "return 2", "return  2", "w")
+    first = await sync(RUN_TOTAL, weak)
+    await meridian_store.set_finding(first.id, state)
+    kept = await sync("exit 1", FEE_BREAK)
+    assert kept.state == state
+    if state != "dispute_accepted":  # the answer already ended that one
+        assert kept.scenario.endswith("\nNot tried again: a system test is red")
+        assert (await sync(RUN_TOTAL, FEE_BREAK)).state == "fixed"
+
+
+async def test_the_gate_asks_for_the_services_before_the_check_command(
+    ws: Workspaces, shop: DevRunRow
+) -> None:
+    asked: list[str] = []
+
+    def missing(t: ScenarioTest) -> str | None:
+        asked.append(t.scenario)
+        return "SYS-1 needs Docker." if t.services == "docker" else None
+
+    check = "echo check >> ../log"
+    docker = Scenarios([scenario(services="docker")], [FEE_BREAK], missing)
+    with pytest.raises(ServicesMissing, match="SYS-1 needs Docker"):
+        await gate(ws, shop, scenarios=docker, check=check)
+    assert runs(ws, shop) == []
+    asked.clear()
+    await gate(ws, shop, scenarios=Scenarios([scenario()], [FEE_BREAK], missing), check=check)
+    assert asked == ["SYS-1"] and runs(ws, shop) == ["check", TOTAL, TOTAL]
+
+
+async def test_the_gate_reads_the_permissions_once(
+    ws: Workspaces, shop: DevRunRow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = ws.permissions
+    times: list[str] = []
+
+    async def permissions(run: DevRunRow, *, swift_temp: bool) -> Permissions:
+        times.append("read")
+        return await read(run, swift_temp=swift_temp)
+
+    async def plants(bench: Bench) -> Tried:
+        for _ in range(3):
+            assert await bench.shell("echo planted >> ../log", bench.deadline) == (0, "")
+        return Tried(())
+
+    monkeypatch.setattr(ws, "permissions", permissions)
+    commit(ws.folder(shop.id).repo, {"notes.txt": "a line\n"})
+    scenarios = Scenarios([scenario()], [], lambda _: None)
+    await gate(ws, shop, FakeTool(plants), scenarios=scenarios)
+    assert runs(ws, shop).count("planted") == 3 and times == ["read"]

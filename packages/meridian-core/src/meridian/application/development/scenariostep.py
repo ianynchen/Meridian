@@ -8,12 +8,15 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
+from uuid import UUID
 
 from meridian.application.development.integration import Break
+from meridian.application.development.plantedfindings import UNSETTLED
 from meridian.application.development.ports import (
     SCENARIO_BREAK,
     SCENARIO_TEST,
     DevRunRow,
+    FindingRow,
     NewFinding,
 )
 from meridian.application.development.redproof import Call, ProofTest, on_head, on_other_code
@@ -52,6 +55,32 @@ class ServicesMissing(Exception):
     """The run does not have what a test needs. The text is for the owner."""
 
 
+def check_services(
+    tests: Sequence[ScenarioTest], missing: Callable[[ScenarioTest], str | None]
+) -> None:
+    for t in tests:
+        if why := missing(t):
+            raise ServicesMissing(why)
+
+
+def untried_breaks(found: Sequence[NewFinding], known: Sequence[FindingRow]) -> dict[UUID, str]:
+    """The known findings of breaks that the step with the findings `found` did not try, with the
+    reason, for `sync_findings`: only a break that ran can close them."""
+    if not any(f.source == SCENARIO_TEST for f in found):
+        return {}
+    return {
+        f.id: "a system test is red"
+        for f in known
+        if f.source == SCENARIO_BREAK and f.state in UNSETTLED
+    }
+
+
+def _code(text: str, hide: Sequence[str]) -> str:
+    """`text` cleaned, with the indentation of each line: a break can change only that."""
+    lines = ((x, x.lstrip()) for x in text.splitlines())
+    return "\n".join(x[: len(x) - len(rest)] + clean_output(rest, hide) for x, rest in lines)
+
+
 async def _next_second() -> None:
     """Python, make and other tools take compiled code as valid when the time of the source file is
     the same, some in whole seconds. So the broken file is one second newer than the code compiled
@@ -73,9 +102,7 @@ async def scenario_step(
     """The tests at `head`, then, when all are green, each break with the tests of its scenario. A
     missing service raises `ServicesMissing` before a command runs, and a `TimeoutError` at
     `deadline` goes up. The clone is at `head` after the step."""
-    for t in tests:
-        if why := missing(t):
-            raise ServicesMissing(why)
+    check_services(tests, missing)
     folder = workspaces.folder(run.id)
     hide = hide_of(folder)
     clone = (str(folder.repo), os.path.realpath(folder.repo))
@@ -103,7 +130,7 @@ async def scenario_step(
     for b in breaks:
         own = [t for t in tests if t.scenario == b.scenario]
         path = clean(b.path, hide, limit=None)
-        old, new = clean_output(b.old, hide), clean_output(b.new, hide)
+        old, new = _code(b.old, hide), _code(b.new, hide)
         async with workspaces.lent(run, head):
             await _next_second()
             try:

@@ -39,6 +39,7 @@ from meridian.application.development.ports import (
     DECISION,
     JUDGED_BY_CHANGE,
     PLANTED_BUG,
+    SCENARIO_BREAK,
     DevelopmentDocuments,
     DevelopmentStore,
     DevRunRow,
@@ -256,7 +257,10 @@ class PrFixLoop:
             plan_checks=brief.checks, head=head,
             deadline=asyncio.get_running_loop().time() + (cap or NO_CAP),
             base=fork, tests=proof_tests(run.report, refs(brief.order, "proof")),
-            known=[f for f in await self._store.findings(run.id) if f.source == PLANTED_BUG],
+            known=[
+                f for f in await self._store.findings(run.id)
+                if f.source in (PLANTED_BUG, SCENARIO_BREAK)
+            ],
             adapters=self._job.adapters, app_tests=self._app_tests(),
         )  # fmt: skip
         new, _ = await sync_findings(

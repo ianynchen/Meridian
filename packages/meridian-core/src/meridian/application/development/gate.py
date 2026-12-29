@@ -17,6 +17,7 @@ from uuid import UUID
 from meridian.application.development.plantedbugs import Adapter, Stats, planted_bugs
 from meridian.application.development.ports import (
     PROOF_COMMAND,
+    SCENARIO_BREAK,
     SCENARIO_TEST,
     DevRunRow,
     FindingRow,
@@ -27,9 +28,14 @@ from meridian.application.development.sandbox import (
     GateUnavailable as GateUnavailable,  # noqa: PLC0414 (the callers of the gate import it here)
 )
 from meridian.application.development.sandbox import call, clean_output, exe, shell
-from meridian.application.development.scenariostep import Scenarios, scenario_step
+from meridian.application.development.scenariostep import (
+    Scenarios,
+    check_services,
+    scenario_step,
+    untried_breaks,
+)
 from meridian.application.development.settings import DevelopmentSettings
-from meridian.application.development.workspace import RunFolder, Workspaces, hide_of
+from meridian.application.development.workspace import Permissions, RunFolder, Workspaces, hide_of
 
 #: The environment of the tools outside the sandbox: no credential of the owner.
 _OUTSIDE_ENV = ("PATH", "HOME", "LANG", "TMPDIR")
@@ -42,8 +48,8 @@ type Keyed = list[tuple[object, NewFinding]]  # a key that is the same at the ba
 
 @dataclass(frozen=True)
 class GateResult:
-    """`untried`: the known planted bugs that this gate did not test, with the reason; `planted`:
-    the numbers of that step, for each language."""
+    """`untried`: the known planted bugs and breaks that this gate did not test, with the reason;
+    `planted`: the numbers of the planted bugs step, for each language."""
 
     findings: list[NewFinding]
     notes: list[str]
@@ -210,17 +216,17 @@ class _Gate:
 @asynccontextmanager
 async def run_sandbox(
     run: DevRunRow, workspaces: Workspaces, settings: DevelopmentSettings, deadline: float,
-    *, local_ports: bool = False, sockets: Path | None = None,
+    *, permissions: Permissions | None = None, sockets: Path | None = None,
 ) -> AsyncIterator[Call]:  # fmt: skip
     """Runs commands in the clone with the sandbox profile of the agent, none past `deadline`.
-    `local_ports` and `sockets` (see `srt_settings`) are for a command that asks for them."""
+    `permissions`: those of the repo when None. `sockets`: see `srt_settings`."""
     folder = workspaces.folder(run.id)
-    permissions = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
+    if permissions is None:
+        permissions = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
     with tempfile.TemporaryDirectory() as tmp:  # outside every folder that srt lets a check write
         path = workspaces.srt_settings(
             run, Path(tmp), allowed_domains=settings.allowed_domains,
-            permissions=replace(permissions, local_ports=permissions.local_ports or local_ports),
-            sockets=sockets,
+            permissions=permissions, sockets=sockets,
         )  # fmt: skip
 
         async def sandboxed(command: str, until: float) -> tuple[int, str]:
@@ -252,10 +258,10 @@ async def run_gate(
     """The gate's findings and notes. `deadline` is a `loop.time()` value: the gate shares the
     time cap of the verb `code`. `base` starts the range of the run's own change (default: the
     run's base commit). `tests`: the tests of the proof scenarios, for the red proof. `known`:
-    the run's findings of planted bugs; `adapters`: the tools that plant them.
+    the run's findings of planted bugs and of breaks; `adapters`: the tools that plant bugs.
     `app_tests`: open for the checks and the red proof, not for the planted bugs. `scenarios`: the
-    scenario step runs in place of the red proof. A missing tool raises `GateUnavailable` before any
-    step runs."""
+    scenario step runs in place of the red proof. A missing tool raises `GateUnavailable`, and
+    a missing service of a scenario raises `ServicesMissing`, before any step runs."""
     base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")
@@ -268,12 +274,15 @@ async def run_gate(
         tools |= {n: exe(n) for n in ("uv", "pip-audit")}
     if "package-lock.json" in locks:
         tools["npm"] = exe("npm")
+    if scenarios:
+        check_services(scenarios.tests, scenarios.missing)
     gate = _Gate(run, folder, workspaces, tools, deadline)
 
     findings: list[NewFinding] = []
     note: str | None
+    permissions = await workspaces.permissions(run, swift_temp=settings.swift_temp_folder)
     async with (
-        run_sandbox(run, workspaces, settings, deadline) as sandboxed,
+        run_sandbox(run, workspaces, settings, deadline, permissions=permissions) as sandboxed,
         app_tests or nullcontext(),
     ):
         for command in commands:
@@ -282,7 +291,7 @@ async def run_gate(
         if scenarios:
             result = await scenario_step(
                 run, workspaces, scenarios.tests, scenarios.breaks, head=head,
-                missing=scenarios.missing, call=sandboxed, deadline=deadline,
+                missing=lambda _: None, call=sandboxed, deadline=deadline,
             )  # fmt: skip
             proof, note = result.findings, result.note
         else:
@@ -295,14 +304,15 @@ async def run_gate(
         command: str, until: float, local_ports: bool, sockets: Path | None
     ) -> tuple[int, str]:
         # a sandbox of its own: only a command that asks for ports or sockets gets them
+        ports = replace(permissions, local_ports=permissions.local_ports or local_ports)
         async with run_sandbox(
-            run, workspaces, settings, deadline, local_ports=local_ports, sockets=sockets
+            run, workspaces, settings, deadline, permissions=ports, sockets=sockets
         ) as own:
             return await own(command, until)
 
     planted = await planted_bugs(
         run, workspaces, adapters, settings.planted_bugs, base=base, head=head, tests=tests,
-        known=known,
+        known=[f for f in known if f.source != SCENARIO_BREAK],
         checks_pass=not any(f.source in (_CHECK, PROOF_COMMAND, SCENARIO_TEST) for f in findings),
         shell=plant, deadline=deadline,
     )  # fmt: skip
@@ -318,4 +328,5 @@ async def run_gate(
             old = {key for key, _ in await gate.scans(tree, changed, base)}
         findings += [replace(f, severity="pre_existing") if k in old else f for k, f in new.items()]
     notes = [x for x in (note, *planted.notes, None if locks else _NO_LOCK) if x]
-    return GateResult(findings, notes, planted.untried, planted.stats)
+    untried = {**planted.untried, **untried_breaks(proof, known)}
+    return GateResult(findings, notes, untried, planted.stats)
