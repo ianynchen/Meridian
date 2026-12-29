@@ -5,7 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { createApi, errorDetail } from "@/lib/generated/client";
+import { STATE } from "@/lib/progress";
 import { linkText } from "@/lib/systems";
+import { Tag } from "../../projects/parts";
 import { Ask } from "../Ask";
 import { SystemForm } from "../SystemForm";
 import { type Member, Members } from "./Members";
@@ -18,7 +20,7 @@ type Box =
   | { kind: "remove"; member: Member };
 
 /** One system: its name, issues link, Edit and Delete, the form that adds confirmed
- * modules, and its modules. The API gives the modules that can be added. */
+ * modules, its projects and its modules. The API gives the modules that can be added. */
 export default function SystemPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -124,7 +126,7 @@ export default function SystemPage() {
       </main>
     );
 
-  const { system, members, addable, add_why } = detail;
+  const { system, members, projects, addable, add_why } = detail;
   const off = busy || box !== null;
 
   return (
@@ -301,6 +303,24 @@ export default function SystemPage() {
         />
       )}
       {readError && <p role="alert">{readError}</p>}
+
+      <section aria-labelledby="projects-h">
+        <h2 id="projects-h">Projects</h2>
+        {projects.length === 0 ? (
+          <p className="lead">No project is for this system yet.</p>
+        ) : (
+          <ul className="projects">
+            {projects.map((p) => (
+              <li key={p.id} className="quiet">
+                <div className="top">
+                  <Link href={`/projects/${p.id}`}>{p.title}</Link>
+                  <Tag kind={STATE[p.state].kind}>{STATE[p.state].text}</Tag>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section aria-labelledby="modules-h">
         <h2 id="modules-h">Modules</h2>

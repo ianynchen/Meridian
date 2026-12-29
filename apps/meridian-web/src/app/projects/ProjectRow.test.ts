@@ -30,6 +30,7 @@ const project: ProjectProgress = {
   agent_working: true,
   orders_done: 4,
   orders: 7,
+  by_component: [],
   needs: [
     {
       id: "p2",

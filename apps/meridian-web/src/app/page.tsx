@@ -2,30 +2,24 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { createApi } from "@/lib/generated/client";
-import { projects, type Summary } from "@/lib/projects";
-import { Tag, tally, useDetails, waitsText } from "./projects/parts";
+import type { ProjectsAnswer } from "@/lib/progress";
+import { readProjects } from "@/lib/projectsApi";
+import { Tag, waitsText } from "./projects/parts";
 
 /**
  * The landing page: the four parts of the product. A client component on purpose
  * (DEC-0009): the browser calls the API, the Node tier holds no data access.
  */
 export default function HomePage() {
-  // Every document; null until the answer comes, and when it does not come.
-  const [documents, setDocuments] = useState<Summary[] | null>(null);
+  // Undefined until the answer comes, and when it does not come: the Projects page shows the error.
+  const [answer, setAnswer] = useState<ProjectsAnswer>();
 
   useEffect(() => {
-    createApi()
-      .GET("/documents")
-      .then(({ data }) => data && setDocuments(data))
-      .catch(() => {
-        // The Projects page shows the error; here the entry only has no count.
-      });
+    readProjects().then(({ data }) => setAnswer(data));
   }, []);
 
-  const { details, failed } = useDetails(documents ?? []);
-  const count = documents && projects(documents).length;
-  const { waiting, reading } = tally(documents ?? [], details, failed);
+  const count = answer?.projects.length;
+  const waiting = answer?.projects.reduce((n, p) => n + p.waiting, 0) ?? 0;
 
   return (
     <main>
@@ -34,12 +28,10 @@ export default function HomePage() {
         <li>
           <Link href="/projects">Projects</Link>
           <span>Each project goes from a product brief to work orders.</span>
-          {count !== null && (
+          {count !== undefined && (
             <span>
               {count} {count === 1 ? "project" : "projects"}
-              {!reading && waiting > 0 && (
-                <Tag kind="you">{waitsText(waiting)}</Tag>
-              )}
+              {waiting > 0 && <Tag kind="you">{waitsText(waiting)}</Tag>}
             </span>
           )}
         </li>

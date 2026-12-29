@@ -257,7 +257,7 @@ Lists of rows (the four parts, the projects) have a `line-strong` rule at the to
 The system does not have spacing custom properties. The spacing tokens in the front matter are the literal values that the stylesheet uses again and again.
 
 Responsive changes:
-- Below 48rem: the stage line turns. The stages go down the page and the line is at their left. A row of the landing page becomes one column. A table scrolls sideways, with columns of at least 9rem. The table in the panel does not scroll: it hides the two columns that are not built and shows one line of text for them.
+- Below 48rem: the stage line turns. The stages go down the page and the line is at their left. A row of the landing page becomes one column. A table scrolls sideways, with columns of at least 9rem. A table in a panel does not scroll: each row goes down as a block, each value after its label. A fact of a project goes down as its name, its value, then its buttons.
 - Below 40rem: the fields of a block become one column, the name above the text.
 - From 48rem: the last column of a table is at least 11rem wide.
 
@@ -275,7 +275,7 @@ The system is flat. No surface has a shadow for depth. A panel is white on the p
 
 Corners are small and of four kinds: controls and code blocks (6px), panels (8px), tags (a full pill, 999px), and the focus outline (2px). A dot on the stage line is a circle. Rules and borders are 1px; the stage line itself is 2px. The focus sign is a 2px `accent` outline with a 2px offset; in the shell bar the outline is `shell-ink`.
 
-The hatch (see The Hatch Rule) is the one texture. It fills a tag, and a table cell of a column that is not built.
+The hatch (see The Hatch Rule) is the one texture. It fills a tag.
 
 ## Components
 
@@ -287,7 +287,7 @@ A line of state dots: one dot for each stage of a project, in order, on one 2px 
 - **In work:** a 4px `work` ring with an open centre.
 - **Not started:** an empty ring (2px, `line-strong`).
 - **Waits on the owner (large size only):** a `you` ring round the dot, with a gap in the ground colour. It adds to the state of the dot; it does not replace it.
-- **Large (the chain of a project page):** the seven stages of the list in seven equal columns (owner, 2026-12-03); 1rem dots; under each dot the stage name (600, 1rem). Up to the TDD: each document as a link on its own line with its tags in a row under it. After the TDD (low-level TDDs, plans): the count as one tag and a link down to the component table. Work orders: the hatched dot and "not built yet".
+- **Large (the chain of a project page):** the seven stages of the list in seven equal columns (owner, 2026-12-03); 1rem dots; under each dot the stage name (600, 1rem). Up to the TDD: each document as a link on its own line with its tags in a row under it. After the TDD (low-level TDDs, plans, work orders): the count as one tag, then a link to the component table, the map or the work queue.
 - **Small (a row of the projects list, only for a project in progress; owner, 2026-12-28):** seven stages in seven equal columns; 0.85rem dots; under each dot the stage name (600, 0.85rem) and the state in words, in the state colour.
 - **Narrow window:** the line turns to the vertical (see Layout).
 
@@ -298,6 +298,16 @@ All projects, in a group for each system (`.group`: the system's name as a subti
 - **Row:** the title as a link, the state tag beside it; at the right what waits on the owner (`you`), "agent working" (`work`) or the next step as a link ("Next: start wave 1"). On a phone these go under the title. Then where the project is, in bold ink, with its work orders after it, and one muted line each for "Depends on" and "Needed by".
 - **Quiet row:** a project that is done, stopped or not started has one muted line and no stage line. A project whose progress was not read says so in `danger`.
 - **A read that fails:** the last answer stays, with one muted status line above it.
+
+### Facts of a project
+
+The rows State, System, Depends on and Needed by of a project page (`dl.standing`; approved mock-up, owner, 2026-12-28): the name (600, 0.875rem, ink), the value (0.875rem; links, then muted text), and its default buttons at the right. A `line-strong` rule at the top, a `line` rule under each row.
+- **Box:** one at a time, under the rows: the question before "Mark as done" and "Stop the project", or a form with one select. While it is open, each button of the rows is off. Escape and Cancel close it, and the focus goes back to the button. A refusal shows in the box, and the box stays.
+- **Marked project:** only "Open again", with who marked it and when. Nothing on the page says that it waits on the owner.
+
+### Warning line
+
+`.warnline`: amber text on the amber tint (600, 0.875rem, 6px corner), in the "Start wave" question above its buttons, one line for each needed project that is not complete. It stops nothing. The work of the other project is in work, so amber keeps its one meaning.
 
 ### Tags
 
@@ -394,7 +404,7 @@ A question before a costly or one-way act (the build of the work queue, a scan, 
 
 ### Tables
 
-Full column width. Each row has a `line` rule under it; the head has a `line-strong` rule and small muted text. Cells align to the top and to the left, with no ground and no vertical rules. A cell of a column that is not built is hatched and holds text for a screen reader only.
+Full column width. Each row has a `line` rule under it; the head has a `line-strong` rule and small muted text. Cells align to the top and to the left, with no ground and no vertical rules.
 
 ### Navigation
 

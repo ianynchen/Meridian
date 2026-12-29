@@ -27,6 +27,7 @@ const answer: ProjectsAnswer = {
       agent_working: false,
       orders_done: 0,
       orders: 0,
+      by_component: [],
       needs: [],
       needed_by: [],
       mark: null,

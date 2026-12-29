@@ -2,55 +2,97 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
-import { createApi, errorDetail } from "@/lib/generated/client";
+import { type ReactNode, useCallback } from "react";
 import {
-  componentCount,
+  hrefOf,
+  nextStep,
+  ordersOf,
+  type ProjectProgress,
+  plansHref,
+  waitsOnDocument,
+  waitsText,
+} from "@/lib/progress";
+import {
   componentsOf,
-  laterStages,
   type Project,
   planOf,
   projectOf,
   type Summary,
 } from "@/lib/projects";
+import { readDocuments, readProject } from "@/lib/projectsApi";
+import type { Read } from "@/lib/promptsApi";
 import { typeName } from "@/lib/readable";
-import {
-  type Detail,
-  notReadText,
-  StateTag,
-  Tag,
-  tally,
-  useDetails,
-  waitingIn,
-  waitsText,
-} from "../parts";
+import { useWatched } from "../../useWatched";
+import { To } from "../ProjectRow";
+import { StateTag, Tag, useDetails, waitingIn } from "../parts";
+import { ProjectFacts } from "./ProjectFacts";
 
-/** One stage of the chain: its documents with their states, or where it starts. */
+type Stage = ProjectProgress["stages"][number];
+type Found = { progress: ProjectProgress; project: Project };
+
+/** The progress and the documents of one project, read together so that they agree. */
+async function readBoth(id: string): Promise<Read<Found>> {
+  const [progress, documents] = await Promise.all([
+    readProject(id),
+    readDocuments(),
+  ]);
+  const project = documents.data && projectOf(documents.data, id);
+  if (progress.data && project)
+    return { data: { progress: progress.data, project }, error: "" };
+  return {
+    error: progress.error || documents.error || "No project has this id.",
+  };
+}
+
+const always = () => true;
+
+/** What waits on the owner, or the next step, at the right of the title. */
+function Next({ project }: { project: ProjectProgress }) {
+  if (project.error) return <span>Progress not read</span>;
+  const [first] = project.waits;
+  const text = waitsText(project);
+  if (first)
+    return (
+      <Link href={hrefOf(project.id, first) ?? "#components"} className="you">
+        {text}. Open the first: {first.text}
+      </Link>
+    );
+  const step = nextStep(project);
+  return (
+    <span>
+      Nothing waits on you
+      {step && (
+        <>
+          . <To href={step.href}>{step.text}</To>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** One stage of the chain that has its own documents: each with its state, or where it starts. */
 function Node({
-  label,
+  stage,
   docs,
   before,
-  details,
+  waits,
 }: {
-  label: string;
+  stage: Stage;
   docs: Summary[];
   // The documents of the stage before: a stage with no document starts on that page.
   before: Summary[];
-  details: Record<string, Detail>;
+  waits: (id: string) => ReactNode;
 }) {
-  const waits = docs.some((d) => waitingIn(details, d.id));
-  const state =
-    docs.length === 0
-      ? "none"
-      : docs.every((d) => d.state === "ratified")
-        ? "ok"
-        : "work";
   return (
-    <li className={waits ? `${state} waits` : state}>
-      <h2>{label}</h2>
+    <li
+      className={
+        docs.some((d) => waits(d.id)) ? `${stage.state} waits` : stage.state
+      }
+    >
+      <h2>{stage.label}</h2>
       {docs.length === 0 && (
         <p>
-          <Tag kind="none">not started</Tag>{" "}
+          <Tag kind="none">{stage.text}</Tag>{" "}
           {before.length > 0 && (
             <Link href={`/documents/${before[0].id}`}>
               Start it on the {typeName(before[0].doc_type)} page
@@ -58,16 +100,35 @@ function Node({
           )}
         </p>
       )}
-      {docs.map((d) => {
-        const waiting = waitingIn(details, d.id);
-        return (
-          <p key={d.id}>
-            <Link href={`/documents/${d.id}`}>{d.title}</Link>
-            <StateTag doc={d} />
-            {waiting ? <Tag kind="you">{waitsText(waiting)}</Tag> : null}
-          </p>
-        );
-      })}
+      {docs.map((d) => (
+        <p key={d.id}>
+          <Link href={`/documents/${d.id}`}>{d.title}</Link>
+          <StateTag doc={d} />
+          {waits(d.id)}
+        </p>
+      ))}
+    </li>
+  );
+}
+
+/** One stage after the TDD: how far it is, and where its parts are. */
+function LaterNode({
+  stage,
+  waits,
+  children,
+}: {
+  stage: Stage;
+  waits: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <li className={waits ? `${stage.state} waits` : stage.state}>
+      <h2>{stage.label}</h2>
+      <p>
+        <Tag kind={stage.state}>{stage.text}</Tag>
+        {waits && <Tag kind="you">waits on you</Tag>}
+      </p>
+      {children && <p>{children}</p>}
     </li>
   );
 }
@@ -77,11 +138,11 @@ function Node({
 function PlanCell({
   plan,
   lowLevel,
-  details,
+  waits,
 }: {
   plan: Summary | undefined;
   lowLevel: Summary | undefined;
-  details: Record<string, Detail>;
+  waits: (id: string) => ReactNode;
 }) {
   if (!lowLevel) return null;
   if (!plan)
@@ -95,63 +156,48 @@ function PlanCell({
         )}
       </div>
     );
-  const waits = waitingIn(details, plan.id);
   return (
     <div className="with-tags">
       <Link href={`/documents/${plan.id}`}>Plan</Link>
       <StateTag doc={plan} />
-      {waits ? <Tag kind="you">{waitsText(waits)}</Tag> : null}
+      {waits(plan.id)}
     </div>
   );
 }
 
 /**
  * One project as a map (owner decision 2026-11-30; all seven steps 2026-12-03): the chain
- * from the product brief to the work orders, then one line of work for each component of
- * the TDD. A project is a root PRD
- * and the documents under it. A client component on purpose (DEC-0009).
+ * from the product brief to the work orders, what a person decided about it, then one line of
+ * work for each component of the TDD. The server calculates the progress. A client component on
+ * purpose (DEC-0009).
  */
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
-  const [project, setProject] = useState<Project | null>(null);
-  const [error, setError] = useState("");
+  const read = useCallback(() => readBoth(id), [id]);
+  const { data, error, refresh } = useWatched(read, always);
+  const { details, failed } = useDetails(data?.project.documents ?? []);
 
-  useEffect(() => {
-    let live = true;
-    createApi()
-      .GET("/documents")
-      .then(({ data, error: apiError }) => {
-        if (!live) return;
-        if (!data) return setError(errorDetail(apiError));
-        const found = projectOf(data, id);
-        if (found) setProject(found);
-        else setError("No project has this id.");
-      })
-      .catch((e: unknown) => live && setError(String(e)));
-    return () => {
-      live = false;
-    };
-  }, [id]);
+  if (!data)
+    return <main>{error ? <p role="alert">{error}</p> : <p>Loading…</p>}</main>;
 
-  const { details, failed } = useDetails(project?.documents ?? []);
-
-  if (error)
-    return (
-      <main>
-        <p role="alert">{error}</p>
-      </main>
-    );
-  if (!project)
-    return (
-      <main>
-        <p>Loading…</p>
-      </main>
-    );
-
+  const { project, progress } = data;
   const of = (type: string) =>
     project.documents.filter((d) => d.doc_type === type);
-  const [prd] = of("prd");
-  const brief = details[prd.id]?.document;
+  const waits = (doc: string) => {
+    const text = waitsOnDocument(progress, doc, waitingIn(details, doc));
+    return text && <Tag kind="you">{text}</Tag>;
+  };
+  const stage = (label: string) =>
+    progress.stages.find((s) => s.label === label);
+  const [prd, frd, tdd, low, plans, orders] = [
+    "PRD",
+    "FRD",
+    "TDD",
+    "Low-level TDDs",
+    "Plans",
+    "Work orders",
+  ].map(stage);
+  const brief = details[project.id]?.document;
   const tdds = of("tdd");
   const components = tdds.flatMap((t) =>
     details[t.id]
@@ -160,11 +206,7 @@ export default function ProjectPage() {
   );
   const lowLevel = of("low-level-tdd");
   const ratified = lowLevel.filter((d) => d.state === "ratified").length;
-  const { waiting, first, reading, notRead } = tally(
-    project.documents,
-    details,
-    failed,
-  );
+  const integration = progress.by_component.some((c) => c.id === "integration");
 
   return (
     <main>
@@ -173,81 +215,93 @@ export default function ProjectPage() {
       </p>
       <div className="head">
         <h1>{project.title}</h1>
-        {reading ? (
-          <span>Reading the documents…</span>
-        ) : first ? (
-          <Link href={`/documents/${first.id}`} className="you">
-            {waitsText(waiting)}
-            {notReadText(notRead)}. Open the first: {first.title} (
-            {typeName(first.doc_type)})
-          </Link>
-        ) : (
-          <span>Nothing waits on you{notReadText(notRead)}</span>
-        )}
+        <Next project={progress} />
       </div>
+      <p role="status" className="sys-meta stale">
+        {error &&
+          "The last read failed, so this page can be old. Meridian tries again every 10 seconds."}
+      </p>
 
-      <ol className="chain" aria-label="From the brief to the work orders">
-        <li className="ok">
-          <h2>Product brief</h2>
-          <p>
-            <a href="#brief">The problem and what we want to do</a>
+      {progress.error ? (
+        <>
+          <p role="alert">
+            The progress of this project could not be read. Meridian tries again
+            every 10 seconds. Its documents:
           </p>
-        </li>
-        <Node label="PRD" docs={of("prd")} before={[]} details={details} />
-        <Node
-          label="FRD"
-          docs={of("frd")}
-          before={of("prd")}
-          details={details}
-        />
-        <Node label="TDD" docs={tdds} before={of("frd")} details={details} />
-        {laterStages(project, componentCount(tdds, details)).map((st) => {
-          const waits = st.docs.reduce(
-            (n, d) => n + (waitingIn(details, d.id) ?? 0),
-            0,
-          );
-          return (
-            <li
-              key={st.label}
-              className={waits ? `${st.state} waits` : st.state}
+          <ul>
+            {project.documents.map((d) => (
+              <li key={d.id}>
+                <Link href={`/documents/${d.id}`}>{d.title}</Link> (
+                {typeName(d.doc_type)}) <StateTag doc={d} />
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <ol className="chain" aria-label="From the brief to the work orders">
+          <li className="ok">
+            <h2>Product brief</h2>
+            <p>
+              <a href="#brief">The problem and what we want to do</a>
+            </p>
+          </li>
+          {prd && (
+            <Node stage={prd} docs={of("prd")} before={[]} waits={waits} />
+          )}
+          {frd && (
+            <Node
+              stage={frd}
+              docs={of("frd")}
+              before={of("prd")}
+              waits={waits}
+            />
+          )}
+          {tdd && (
+            <Node stage={tdd} docs={tdds} before={of("frd")} waits={waits} />
+          )}
+          {low && (
+            <LaterNode stage={low} waits={lowLevel.some((d) => waits(d.id))}>
+              {components.length > 0 && (
+                <a
+                  href="#components"
+                  aria-label="Low-level TDDs: see the table of components"
+                >
+                  See the table
+                </a>
+              )}
+            </LaterNode>
+          )}
+          {plans && (
+            <LaterNode
+              stage={plans}
+              waits={[...of("plan"), ...of("integration-plan")].some((d) =>
+                waits(d.id),
+              )}
             >
-              <h2>{st.label}</h2>
-              <p>
-                <Tag kind={st.state}>
-                  {st.state === "nb" ? "not built yet" : st.text}
-                </Tag>
-                {waits ? (
-                  <>
-                    {" "}
-                    <Tag kind="you">{waitsText(waits)}</Tag>
-                  </>
-                ) : null}
-              </p>
-              {st.state !== "nb" &&
-                components.length > 0 &&
-                (st.label === "Plans" ? (
-                  <p>
-                    <Link
-                      href={`/projects/${project.id}/plans`}
-                      aria-label="Plans: see the map of the plans"
-                    >
-                      See the map
-                    </Link>
-                  </p>
-                ) : (
-                  <p>
-                    <a
-                      href="#components"
-                      aria-label={`${st.label}: see the table of components`}
-                    >
-                      See the table
-                    </a>
-                  </p>
-                ))}
-            </li>
-          );
-        })}
-      </ol>
+              {components.length > 0 && (
+                <Link
+                  href={plansHref(id)}
+                  aria-label="Plans: see the map of the plans"
+                >
+                  See the map
+                </Link>
+              )}
+            </LaterNode>
+          )}
+          {orders && (
+            <LaterNode
+              stage={orders}
+              waits={progress.waits.some((w) => w.work_order)}
+            >
+              {progress.orders > 0 && (
+                <Link href={plansHref(id)}>See the work queue</Link>
+              )}
+            </LaterNode>
+          )}
+        </ol>
+      )}
+
+      <ProjectFacts project={progress} tddId={tdds[0]?.id} refresh={refresh} />
 
       <section className="panel" id="components">
         <h2>From the TDD, one line of work for each component</h2>
@@ -272,23 +326,21 @@ export default function ProjectPage() {
                   <th scope="col">Component</th>
                   <th scope="col">Low-level TDD</th>
                   <th scope="col">
-                    <Link href={`/projects/${project.id}/plans`}>Plan</Link>
+                    <Link href={plansHref(id)}>Plan</Link>
                   </th>
-                  <th scope="col">
-                    Work orders <Tag kind="nb">not built yet</Tag>
-                  </th>
+                  <th scope="col">Work orders</th>
                 </tr>
               </thead>
               <tbody>
                 {components.map((c) => {
                   const doc = lowLevel.find((d) => d.id === c.child?.id);
-                  const waits = doc ? waitingIn(details, doc.id) : null;
+                  const built = ordersOf(progress, c.id);
                   return (
                     <tr key={`${c.tdd.id}-${c.id}`}>
                       <th scope="row">
                         {c.name} <span className="id">{c.id}</span>
                       </th>
-                      <td>
+                      <td data-label="Low-level TDD">
                         <div className="with-tags">
                           {doc ? (
                             <>
@@ -296,9 +348,7 @@ export default function ProjectPage() {
                                 {doc.title}
                               </Link>
                               <StateTag doc={doc} />
-                              {waits ? (
-                                <Tag kind="you">{waitsText(waits)}</Tag>
-                              ) : null}
+                              {waits(doc.id)}
                             </>
                           ) : (
                             <>
@@ -312,22 +362,27 @@ export default function ProjectPage() {
                           )}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Plan">
                         <PlanCell
                           plan={doc ? planOf(project, doc.id) : undefined}
                           lowLevel={doc}
-                          details={details}
+                          waits={waits}
                         />
                       </td>
-                      <td className="nb">
-                        <span className="sr-only">not built yet</span>
+                      <td data-label="Work orders">
+                        <Tag kind={built.kind}>{built.text}</Tag>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-            <p className="narrow-only">Work orders: not built yet.</p>
+            {integration && (
+              <p>
+                Integration work orders:{" "}
+                {ordersOf(progress, "integration").text}.
+              </p>
+            )}
           </>
         )}
       </section>

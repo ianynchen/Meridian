@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import type { components } from "@/lib/generated/api";
 import { getDocument } from "@/lib/generated/client";
-import type { Stage, Summary } from "@/lib/projects";
+import type { Summary } from "@/lib/projects";
 import { waitingOnYou } from "@/lib/whatNeedsYou";
+
+export { itemsWait as waitsText } from "@/lib/progress";
 
 export type Detail = components["schemas"]["DocumentDetail"];
 
@@ -70,18 +72,13 @@ export function waitingIn(
   return detail ? waitingOnYou(detail.items).length : null;
 }
 
-/** "1 item waits on you" or "3 items wait on you". */
-export function waitsText(count: number): string {
-  return `${count} ${count === 1 ? "item waits" : "items wait"} on you`;
-}
-
 /** A state in its colour: `ok` done, `work` in work, `you` waits on the owner, `none` not
- * started, `nb` not built in Meridian yet. */
+ * started. */
 export function Tag({
   kind,
   children,
 }: {
-  kind: Stage["state"] | "you";
+  kind: "ok" | "work" | "none" | "you";
   children: React.ReactNode;
 }) {
   return <span className={`tag ${kind}`}>{children}</span>;

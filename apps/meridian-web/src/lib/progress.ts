@@ -126,6 +126,10 @@ export function where(p: ProjectProgress): {
   };
 }
 
+/** "1 item waits on you" or "3 items wait on you". */
+export const itemsWait = (count: number) =>
+  `${count} ${count === 1 ? "item waits" : "items wait"} on you`;
+
 /** "2 items wait on you", or the pull requests when only they wait. */
 export function waitsText(p: ProjectProgress): string {
   const n = p.waiting;
@@ -133,7 +137,7 @@ export function waitsText(p: ProjectProgress): string {
     return n === 1
       ? "1 pull request is ready to merge"
       : `${n} pull requests are ready to merge`;
-  return `${n} ${n === 1 ? "item waits" : "items wait"} on you`;
+  return itemsWait(n);
 }
 
 /** The steps that the owner can take, as `ready.py`, `readiness.py` and `planned.py` write them. The API also gives
@@ -168,4 +172,42 @@ export function closedText(p: ProjectProgress): string {
   const what = p.mark.kind === "done" ? "Marked as done" : "Stopped";
   const at = p.orders > 0 ? `, at ${ordersDone(p).replace(/ done$/, "")}` : "";
   return `${what} by ${by} on ${on}${at}`;
+}
+
+/** The projects that `project` can get as a new dependency, as the choices of a select. */
+export const needChoices = (all: ProjectProgress[], project: ProjectProgress) =>
+  all
+    .filter(
+      (p) => p.id !== project.id && !project.needs.some((n) => n.id === p.id),
+    )
+    .map((p) => ({ value: p.id, label: p.title }));
+
+/** The server's refusal. It gives a circle as the titles only: "A → B → A". */
+export const refusalText = (detail: string) =>
+  detail.includes(" → ") ? `This makes a circle: ${detail}` : detail;
+
+/** The work orders done of a component (or of "integration"), as a tag. */
+export function ordersOf(
+  project: ProjectProgress,
+  component: string,
+): { kind: "ok" | "work" | "none"; text: string } {
+  if (project.error) return { kind: "none", text: "not read" };
+  const found = project.by_component.find((c) => c.id === component);
+  if (!found) return { kind: "none", text: "not started" };
+  const { done, orders } = found;
+  return {
+    kind: done === orders ? "ok" : done > 0 ? "work" : "none",
+    text: `${done} of ${orders} done`,
+  };
+}
+
+/** What waits on the owner in a document, or null. The project decides if something waits, so a
+ * marked one has nothing; `count` is of the last read of the document, which can be older. */
+export function waitsOnDocument(
+  project: ProjectProgress,
+  documentId: string,
+  count: number | null,
+): string | null {
+  if (!project.waits.some((w) => w.document_id === documentId)) return null;
+  return count ? itemsWait(count) : "waits on you";
 }

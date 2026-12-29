@@ -120,7 +120,8 @@ p {
 
 /* The line above the title (the document type) and the state under it. */
 main > p:first-child:not([role]),
-h1 + p:not(:has(a)) {
+h1 + p:not(:has(a)),
+.titled + p {
   color: var(--muted);
   font-size: var(--step--1);
 }
@@ -833,10 +834,6 @@ a.you:hover {
   white-space: nowrap;
 }
 
-.narrow-only {
-  display: none;
-}
-
 a.button {
   padding: 0.45rem 0.9rem;
   border-radius: 6px;
@@ -994,6 +991,78 @@ a.button:hover {
   flex-basis: 100%;
 }
 
+/* What a person decided about the project: the fact, its value, its buttons at the right. */
+.standing {
+  margin: 2rem 0 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.standing > div {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.25rem 1.5rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.standing dt {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.standing dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.5rem;
+  max-width: none;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+/* The values of one fact go down in the second column, each with its buttons in the third. */
+.standing dd:nth-of-type(odd) {
+  grid-column: 2;
+}
+
+.standing dd > p {
+  max-width: none;
+  margin: 0;
+}
+
+.standing b {
+  font-weight: 400;
+}
+
+.standing button {
+  margin: 0;
+}
+
+/* What the owner must know before the act: it is no error, and it stops nothing. */
+.warnline {
+  max-width: none;
+  padding: 0.55rem 0.75rem;
+  border-radius: 6px;
+  background: var(--work-bg);
+  color: var(--work);
+  font-size: var(--step--1);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The title of a document, with the system of a PRD beside it. */
+.titled {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1.25rem;
+}
+
 /* The line of work for each component: a panel on the ground. */
 .panel {
   margin-top: 2rem;
@@ -1017,25 +1086,12 @@ a.button:hover {
   font-weight: 400;
 }
 
-.panel thead .tag {
-  margin-left: 0.25rem;
-}
-
 /* The link and its tags in one cell: one gap between them, also when they wrap. */
 .with-tags {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.3rem 0.4rem;
-}
-
-/* A cell of a column that Meridian does not fill yet: hatched, as the tag is. */
-.panel td.nb {
-  background: repeating-linear-gradient(
-    135deg,
-    transparent 0 4px,
-    var(--line) 4px 5px
-  );
 }
 
 .panel th:nth-child(n + 3),
@@ -1283,7 +1339,7 @@ p.cycle-row > a {
   }
 
   .plans-list td::before,
-  .panel.needs td::before {
+  .panel td::before {
     content: attr(data-label) ": ";
     color: var(--muted);
     font-size: var(--step--1);
@@ -1747,6 +1803,7 @@ td.ticket > a {
 }
 
 .projects-page > [role="alert"],
+.stale + [role="alert"],
 .stale:not(:empty) {
   margin-top: 0.75rem;
 }
@@ -1883,13 +1940,6 @@ td.ticket > a {
     inset 0 0 0 4px var(--work);
 }
 
-/* Not built in Meridian yet: a dashed ring, so it cannot be read as "not started". */
-.chain > li.nb::before,
-.strip > li.nb::before {
-  border: 1.5px dashed var(--line-strong);
-  box-shadow: 0 0 0 3px var(--bg);
-}
-
 /* Seven steps share the column: a long tag wraps in its step. */
 .chain li .tag {
   white-space: normal;
@@ -1917,23 +1967,16 @@ td.ticket > a {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* The two columns that are not built yet give their room to the two that are. */
-  .panel table {
-    display: table;
+  .standing > div {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .panel th,
-  .panel td {
-    min-width: 0;
+  .standing dd:nth-of-type(odd) {
+    grid-column: auto;
   }
 
-  .panel th:nth-child(n + 3),
-  .panel td:nth-child(n + 3) {
+  .standing dd:empty {
     display: none;
-  }
-
-  .narrow-only {
-    display: block;
   }
 
   /* The stage line turns: the stages go down the page, the line at their left. */
@@ -1972,37 +2015,36 @@ td.ticket > a {
     margin-left: 0;
   }
 
-  /* What a plan needs keeps all its columns: each row goes down as a block, the
-     operations and the plan state under the component, each value after its label (as
-     the list of plans). */
-  .panel.needs thead {
+  /* A table in a panel keeps all its columns: each row goes down as a block, each value
+     under the component and after its label (as the list of plans). */
+  .panel thead {
     display: none;
   }
 
-  .panel.needs tbody,
-  .panel.needs tr,
-  .panel.needs th,
-  .panel.needs td {
+  .panel tbody,
+  .panel tr,
+  .panel th,
+  .panel td {
     display: block;
     width: auto;
     padding: 0;
     border: 0;
   }
 
-  .panel.needs tr {
+  .panel tr {
     padding: 0.75rem 0;
     border-bottom: 1px solid var(--line);
   }
 
-  .panel.needs tr:last-child {
+  .panel tr:last-child {
     border-bottom: 0;
   }
 
-  .panel.needs td {
+  .panel td {
     margin-top: 0.25rem;
   }
 
-  .panel.needs td:empty {
+  .panel td:empty {
     display: none;
   }
 }

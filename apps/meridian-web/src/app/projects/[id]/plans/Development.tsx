@@ -118,7 +118,8 @@ export function useDevelopment(
   };
 }
 
-/** The "Start wave N" question, in the page: the count of each tier, what an agent can do,
+/** The "Start wave N" question, in the page: the count of each tier, a warning for each project
+ * that this one needs and that is not complete, what an agent can do,
  * then the act and Cancel. Escape cancels. */
 export function StartConfirm({
   view,
@@ -149,6 +150,11 @@ export function StartConfirm({
         {title}
       </h3>
       <p>{lead}</p>
+      {view.needs.map((line) => (
+        <p key={line} className="warnline">
+          {line}
+        </p>
+      ))}
       <p>An agent writes code in its own clone and commits. It cannot push.</p>
       <button type="button" disabled={busy} onClick={onStart}>
         Start wave {view.start.wave}

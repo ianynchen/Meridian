@@ -25,7 +25,7 @@ function Strip({ stages }: { stages: ProjectProgress["stages"] }) {
   );
 }
 
-const To = ({
+export const To = ({
   href,
   children,
 }: {
@@ -33,7 +33,8 @@ const To = ({
   children: ReactNode;
 }) => (href ? <Link href={href}>{children}</Link> : children);
 
-function Where({ project }: { project: ProjectProgress }) {
+/** Where a project in progress is, with a link for each document and work order. */
+export function Where({ project }: { project: ProjectProgress }) {
   const { stages, orders } = where(project);
   return (
     <p>

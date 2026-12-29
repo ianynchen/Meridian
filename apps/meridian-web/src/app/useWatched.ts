@@ -38,12 +38,13 @@ export function watcher<T>(
 
 /** What `read` gives: at first, for each new `key`, when the window gets the focus, after
  * `improvementChanged`, and each 10 seconds by the rules of `watcher`. `data` is of the last read
- * that was good; `error` is of the last one. Give functions that stay the same. */
+ * that was good; `error` is of the last one. `refresh` reads now, for the
+ * page's own acts. Give functions that stay the same. */
 export function useWatched<T>(
   read: () => Promise<Read<T>>,
   changes: (data: T) => boolean,
   key = "",
-): { data?: T; error: string } {
+): { data?: T; error: string; refresh: () => Promise<void> } {
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");
   const { refresh, tick } = useMemo(
@@ -76,5 +77,5 @@ export function useWatched<T>(
     };
   }, [refresh, tick]);
 
-  return { data, error };
+  return { data, error, refresh };
 }

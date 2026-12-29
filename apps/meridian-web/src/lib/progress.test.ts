@@ -6,10 +6,14 @@ import {
   groups,
   hrefOf,
   lead,
+  needChoices,
   nextStep,
+  ordersOf,
   type Place,
   type ProjectProgress,
+  refusalText,
   shown,
+  waitsOnDocument,
   waitsText,
   where,
 } from "./progress";
@@ -35,6 +39,7 @@ const project = (over: Partial<ProjectProgress> = {}): ProjectProgress => ({
   agent_working: false,
   orders_done: 0,
   orders: 0,
+  by_component: [],
   needs: [],
   needed_by: [],
   mark: null,
@@ -271,5 +276,79 @@ describe("closedText", () => {
     expect(closedText(project({ state: "not_started" }))).toBe(
       "The PRD has no text yet",
     );
+  });
+});
+
+describe("needChoices", () => {
+  it("offers each project that is not this one and not there already", () => {
+    const need = {
+      id: "b",
+      title: "Tax",
+      state: "done" as const,
+      not_complete: null,
+    };
+    const self = project({ id: "a", needs: [need] });
+    const all = [
+      self,
+      project({ id: "b" }),
+      project({ id: "c", title: "Pay" }),
+    ];
+    expect(needChoices(all, self)).toEqual([{ value: "c", label: "Pay" }]);
+    expect(needChoices([self], self)).toEqual([]);
+  });
+});
+
+describe("refusalText", () => {
+  it("says what a circle is, and leaves each other refusal as it is", () => {
+    expect(refusalText("Refund page → Payment API → Refund page")).toBe(
+      "This makes a circle: Refund page → Payment API → Refund page",
+    );
+    expect(refusalText("An agent works on this project")).toBe(
+      "An agent works on this project",
+    );
+  });
+});
+
+describe("ordersOf", () => {
+  const p = project({
+    by_component: [
+      { id: "COMP-1", done: 2, orders: 2 },
+      { id: "COMP-2", done: 1, orders: 3 },
+      { id: "COMP-3", done: 0, orders: 1 },
+    ],
+  });
+  it("gives the work orders done of one component, with its state", () => {
+    expect(ordersOf(p, "COMP-1")).toEqual({ kind: "ok", text: "2 of 2 done" });
+    expect(ordersOf(p, "COMP-2")).toEqual({
+      kind: "work",
+      text: "1 of 3 done",
+    });
+    expect(ordersOf(p, "COMP-3")).toEqual({
+      kind: "none",
+      text: "0 of 1 done",
+    });
+    expect(ordersOf(p, "COMP-9")).toEqual({
+      kind: "none",
+      text: "not started",
+    });
+    expect(ordersOf(project({ error: "progress not read" }), "COMP-1")).toEqual(
+      { kind: "none", text: "not read" },
+    );
+  });
+});
+
+describe("waitsOnDocument", () => {
+  const p = project({
+    waiting: 2,
+    waits: [place("x (TDD)", { document_id: "d" })],
+  });
+  it("follows the project: the count when it is read, and nothing for another document", () => {
+    expect(waitsOnDocument(p, "d", 2)).toBe("2 items wait on you");
+    expect(waitsOnDocument(p, "d", null)).toBe("waits on you");
+    expect(waitsOnDocument(p, "d", 0)).toBe("waits on you");
+    expect(waitsOnDocument(p, "e", 3)).toBeNull();
+  });
+  it("is never there for a marked project, which waits for nobody", () => {
+    expect(waitsOnDocument(project(), "d", 2)).toBeNull();
   });
 });

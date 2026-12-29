@@ -24,7 +24,10 @@ export const readReadiness = (fetchImpl?: typeof fetch) =>
 export const readPrompt = (fetchImpl?: typeof fetch) =>
   read(createApi(fetchImpl).GET("/prompts/review"));
 
-async function send(call: Promise<{ error?: unknown }>): Promise<string> {
+/** What failed of an act; "" when it is done. */
+export async function send(
+  call: Promise<{ error?: unknown }>,
+): Promise<string> {
   try {
     const { error } = await call;
     return error === undefined ? "" : errorDetail(error);
