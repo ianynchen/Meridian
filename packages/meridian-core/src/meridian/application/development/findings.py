@@ -24,6 +24,8 @@ from meridian.application.development.ports import (
     JUDGED_BY_CHANGE,
     PROOF_COMMAND,
     RED_PROOF,
+    SCENARIO_BREAK,
+    SCENARIO_TEST,
     DevelopmentStore,
     DevRunRow,
     FindingRow,
@@ -225,8 +227,9 @@ async def add_reviewer_findings(
 
 def finding_key(f: NewFinding | FindingRow) -> tuple[object, ...]:
     """A finding of code on a later head: its line moves, its quote (or first line) stays.
-    One of the red proof step is the test's: its command and its exit code can change."""
-    if f.source in (RED_PROOF, PROOF_COMMAND):
+    One of the red proof step or of a system test is the test's: its command and its exit code can
+    change. One of a break is the scenario's, which can get another break."""
+    if f.source in (RED_PROOF, PROOF_COMMAND, SCENARIO_TEST, SCENARIO_BREAK):
         return (f.source, f.path, f.detail.get("scenario"), f.detail.get("name"))
     return (f.source, f.path, f.quote or f.scenario.split("\n", 1)[0])
 

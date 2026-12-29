@@ -773,10 +773,25 @@ class Workspaces:
         finally:
             lock.release()
 
+    def change(self, run: DevRunRow, path: str, old: str, new: str) -> None:
+        """In a lent clone: `old`, which is in the file `path` one time, becomes `new`. A ValueError
+        says why not, and then nothing changes."""
+        target = self._inside(self.folder(run.id).repo, path)
+        if target.is_symlink() or not target.is_file():
+            raise ValueError(f"{path} is not a file")
+        data, mode = target.read_bytes(), target.stat().st_mode & 0o777
+        if (times := data.count(old.encode())) != 1:
+            raise ValueError(f"`old` is {times} times in {path}")
+        data = data.replace(old.encode(), new.encode())
+        target.unlink()  # a new file: the old one can have a second name outside the clone
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+
     @staticmethod
-    def _new_path(repo: Path, path: str) -> Path:
-        """The place of a new file in the clone, or a ValueError that says why not. `.git` at any
-        level is outside: a file there is a hook or a setting, never a test."""
+    def _inside(repo: Path, path: str) -> Path:
+        """The place of `path` in the clone, or a ValueError that says why not. `.git` at any
+        level is outside: a file there is a hook or a setting, never code or a test."""
         parts = PurePosixPath(path).parts
         if (
             not parts
@@ -790,11 +805,16 @@ class Workspaces:
             here /= part
             if here.is_symlink():
                 raise ValueError(f"{path} goes through a link")
-            if here.exists() and not here.is_dir():
-                raise ValueError(f"{path} exists: give the path of a new file")
-        if os.path.lexists(here / parts[-1]):
-            raise ValueError(f"{path} exists: give the path of a new file")
         return here / parts[-1]
+
+    @classmethod
+    def _new_path(cls, repo: Path, path: str) -> Path:
+        """The place of a new file in the clone, or a ValueError that says why not."""
+        target = cls._inside(repo, path)
+        folders = [repo / p for p in target.relative_to(repo).parents]
+        if os.path.lexists(target) or any(p.exists() and not p.is_dir() for p in folders):
+            raise ValueError(f"{path} exists: give the path of a new file")
+        return target
 
     @contextlib.asynccontextmanager
     async def _lent(self, folder: RunFolder, head: str, own: list[Path]) -> AsyncIterator[None]:
