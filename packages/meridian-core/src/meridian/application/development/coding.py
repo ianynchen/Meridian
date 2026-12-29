@@ -68,6 +68,7 @@ from meridian.application.development.workspace import (
     Workspaces,
     hide_of,
 )
+from meridian.application.docmodel.integration import any_work_order_section
 from meridian.application.docmodel.queue import TIERS, Tier
 from meridian.application.docmodel.work_orders import (
     refs,
@@ -640,5 +641,5 @@ def _write(folder: RunFolder, text: str, files: Mapping[str, str]) -> None:
 
 def work_orders(declaration: Declaration, content: StoredContent) -> set[str]:
     """The ids of the work orders of a plan's content."""
-    section = work_order_section(declaration.document_type(content.document_type))
+    section = any_work_order_section(declaration.document_type(content.document_type))
     return set() if section is None else set(with_ids(content.structured.get(section.id, ())))

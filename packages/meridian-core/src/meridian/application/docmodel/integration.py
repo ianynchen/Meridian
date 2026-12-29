@@ -66,6 +66,11 @@ def integration_work_order_section(doc_type: DocumentType) -> Section | None:
     return None
 
 
+def any_work_order_section(doc_type: DocumentType) -> Section | None:
+    """The work orders of a plan of either type: of a component or of the integration."""
+    return work_order_section(doc_type) or integration_work_order_section(doc_type)
+
+
 def system_scenarios_id(doc_type: DocumentType) -> str | None:
     """The id of the section whose items the integration work orders prove, or None."""
     section = integration_work_order_section(doc_type)

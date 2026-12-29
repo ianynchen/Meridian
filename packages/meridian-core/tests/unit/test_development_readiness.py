@@ -11,6 +11,7 @@ from meridian.application.development.readiness import (
     NOT_SET_UP,
     Order,
     component_repo,
+    integration_repo,
     lowest_wave,
     ssh_host,
     start_reason,
@@ -48,13 +49,20 @@ def order(wo: str = "WO-1", wave: int | None = 1, **fields: object) -> Order:
     return replace(made, **fields)  # type: ignore[arg-type]
 
 
+HAND = "the system has more than one repo"
+
+
+def iwo(wo: str = "IWO-1", wave: int | None = 1, **fields: object) -> Order:
+    return order(wo, wave, component="integration", tier=None, **fields)
+
+
 def reason(orders: list[Order], wave: int | None = 1, **kw: object) -> str | None:
     args: dict[str, object] = {"set_up": True, "out_of_date": False, "hosts": {"github.com"}}
     return start_reason(orders, wave, **(args | kw))  # type: ignore[arg-type]
 
 
 def test_a_ready_wave_has_no_reason() -> None:
-    assert reason([order(), order("WO-2"), order("IWO-1", 2, component="integration")]) is None
+    assert reason([order(), order("WO-2"), iwo(wave=2, repo=HAND)]) is None
 
 
 def test_each_reason_in_its_order() -> None:
@@ -69,7 +77,7 @@ def test_each_reason_in_its_order() -> None:
     assert reason([order(run=run("waiting")), order("WO-2")]) == "A run of wave 1 is going"
     assert reason([order(run=run("coding"))]) == "A run of wave 1 is going"
     assert reason([order(run=run("coded"))]) == "Each work order of wave 1 has a run"
-    only = [order("IWO-1", component="integration")]
+    only = [iwo(repo=HAND)]
     assert reason(only) == "Wave 1 has no work order that an agent can build"
     assert reason([order(repo="The TDD names no system")]) == "The TDD names no system"
     unconfirmed = replace(API, check_confirmed_at=None)
@@ -141,6 +149,47 @@ def test_component_repo() -> None:
     )
 
 
+def test_an_integration_order_of_one_repo_starts_as_the_others() -> None:
+    assert [o.work_order for o in to_start([iwo()], 1)] == ["IWO-1"]
+    assert reason([iwo()]) is None
+    assert reason([iwo(needs_ticket=True)]) == "Make the tickets first: IWO-1 has no ticket"
+    unconfirmed = replace(API, check_confirmed_at=None)
+    assert reason([iwo(repo=unconfirmed)]) == "Confirm the check command of api"
+    assert reason([iwo(run=run("failed"))]) == "Each work order of wave 1 has a run"
+
+
+def test_an_integration_order_built_by_hand_never_blocks_its_wave() -> None:
+    orders = [order(), iwo(repo=HAND, needs_ticket=True)]
+    assert [o.work_order for o in to_start(orders, 1)] == ["WO-1"]
+    assert reason(orders) is None
+    assert (
+        reason([order(run=run("failed")), iwo(repo=HAND)]) == "Each work order of wave 1 has a run"
+    )
+
+
+SHOP = RepoRow(uuid4(), "shop", "git@github.com:acme/shop.git", "main", None)
+
+
+def placed(*repos: str | None) -> Placement:
+    parts = [Component(f"C{n}", f"Part{n}", None, None, r, None) for n, r in enumerate(repos, 1)]
+    return Placement("Shop", None, parts, False)
+
+
+@pytest.mark.parametrize(
+    ("place", "repos", "found"),
+    [
+        (placed("api", "api"), [API], API),
+        (placed("api", "shop"), [API, SHOP], "the system has more than one repo"),
+        (placed("api"), [API, SHOP], "the system has more than one repo"),
+        (placed("api", "new"), [API], "The repo new of Part2 is not in Systems"),
+        (placed("api", None), [API], "Part2 names no repo"),
+        (placed(), [], "the system has no repo"),
+    ],
+)
+def test_integration_repo(place: Placement, repos: list[RepoRow], found: RepoRow | str) -> None:
+    assert integration_repo(place, repos) == found
+
+
 def test_component_repo_gives_why_first() -> None:
     why = "Give the repo of the module Checkout in Systems"
     place = Placement("Shop", "new", [Component("C1", "Cart", "Checkout", "new", "shop", "new", why)], True)  # fmt: skip
@@ -165,9 +214,7 @@ def test_ssh_host(url: str, host: str | None) -> None:
 def test_tags() -> None:
     assert tag(None) == Tag("none", "not started")
     assert tag(None, waits=2) == Tag("none", "not started", "waits for wave 2")
-    assert tag(None, integration=True) == Tag(
-        "none", "not built yet", "integration work orders are built by hand"
-    )
+    assert tag(None, by_hand=HAND) == Tag("none", "not built yet", f"built by hand: {HAND}")
     assert tag(None, done=True) == Tag("ok", "done outside Meridian")
     assert tag(run("failed"), done=True) == Tag("ok", "done outside Meridian")
     assert tag(run("merged")) == Tag("ok", "merged")

@@ -48,7 +48,7 @@ def ready(standing: Standing | None, open_: list[Open], tdd_id: UUID | None) -> 
         if order.closed:  # it is not started again: the wave waits for its ticket
             text = f"Close the ticket of {order.work_order}"
             return _step(text, tdd_id=tdd_id, work_order=order.work_order)
-        if order.component == INTEGRATION:
+        if order.component == INTEGRATION and order.repo is None:
             text = f"Build {order.work_order} by hand"
             return _step(text, tdd_id=tdd_id, work_order=order.work_order)
     # With an order still to start, `why` is what the owner removes first (a check command, a

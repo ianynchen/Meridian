@@ -99,6 +99,7 @@ from meridian.application.development.publish import FOR_OWNER
 from meridian.application.development.readiness import (
     NOT_SET_UP,
     Order,
+    by_hand,
     complete,
     lowest_wave,
     no_code_host,
@@ -120,7 +121,7 @@ from meridian.application.development.standing import (
 from meridian.application.development.verdict import counted
 from meridian.application.development.watch import PrWatch
 from meridian.application.development.workspace import Workspaces, hide_of
-from meridian.application.docmodel.queue import INTEGRATION, Tier
+from meridian.application.docmodel.queue import Tier
 from meridian.application.docmodel.work_orders import refs, with_ids, work_order_section
 from meridian.application.identity import coder
 from meridian.application.ports import RepoRow, TicketLinkRow
@@ -632,7 +633,7 @@ class DevelopmentService:
         later = wave is not None and read.lowest is not None and wave > read.lowest
         shown = tag(
             run,
-            integration=order is not None and order.component == INTEGRATION,
+            by_hand=str(order.repo) if order is not None and by_hand(order) else None,
             done=order is not None and order.done,
             waits=read.lowest if later else None,
             profile=profile,
@@ -1338,7 +1339,7 @@ class DevelopmentService:
         revisions: dict[UUID, UUID] = {}
         new = []
         for order in to_start(read.orders, wave):
-            assert order.repo is not None and not isinstance(order.repo, str)  # `_why` holds
+            assert not isinstance(order.repo, str)  # `_why` holds
             if order.plan_id not in revisions:
                 latest = await self._documents.latest_ratification(order.plan_id)
                 assert latest is not None  # a queue that is not out of date has it

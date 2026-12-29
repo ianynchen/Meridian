@@ -207,13 +207,15 @@ class QueueOrder:
 @dataclass(frozen=True)
 class QueueRead:
     """The queue, its wave entries with their ticket targets, the ticket links, and where the
-    design is built: the TDD's placement and its system with the repos (None: no such system)."""
+    design is built: the TDD's placement and its system with all repos (None: no such system).
+    `system_repos`: the repos of the system's modules."""
 
     queue: QueueView
     orders: list[QueueOrder]  # the wave entries, in queue order
     links: list[TicketLinkRow]
     place: Placement
     found: tuple[SystemRow, Sequence[RepoRow]] | None
+    system_repos: Sequence[RepoRow] = ()
 
 
 class TicketService:
@@ -398,7 +400,9 @@ class TicketService:
             for entry in queue.entries
             if entry.wave is not None
         ]
-        return QueueRead(queue, orders, await self._store.ticket_links(tdd_id), place, found)
+        own = await self._systems.repos_of(found[0].id) if found else ()
+        links = await self._store.ticket_links(tdd_id)
+        return QueueRead(queue, orders, links, place, found, own)
 
     async def _run(self, tdd_id: UUID) -> None:
         try:

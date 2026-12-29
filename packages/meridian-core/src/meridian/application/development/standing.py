@@ -8,7 +8,12 @@ from uuid import UUID
 
 from meridian.application.authoring.queue import QueueView
 from meridian.application.development.ports import ACTIVE, DevRunRow
-from meridian.application.development.readiness import Order, complete, component_repo
+from meridian.application.development.readiness import (
+    Order,
+    complete,
+    component_repo,
+    integration_repo,
+)
 from meridian.application.docmodel.queue import INTEGRATION, Entry, waiting_text
 from meridian.application.ports import RepoRow, TicketLinkRow
 from meridian.application.systems.service import Tag
@@ -79,6 +84,10 @@ def queue_orders(
     newest = {(r.plan_id, r.work_order): r for r in runs}
     targets = {(o.plan_id, o.entry.ref[1]): o.target for o in read.orders}
     repos = read.found[1] if read.found else ()
+    # the system's repos: those of its modules, and those that a component of the TDD is in
+    used = [component_repo(c.id, read.place, repos) for c in read.place.components]
+    own = {r.id: r for r in (*read.system_repos, *used) if isinstance(r, RepoRow)}
+    integration = integration_repo(read.place, list(own.values()))
     orders = []
     for entry in read.queue.entries:
         component, wo = entry.ref
@@ -88,7 +97,7 @@ def queue_orders(
             Order(
                 plan_id=key[0], component=component, work_order=wo, title=entry.title,
                 wave=entry.wave, tier=entry.tier,
-                repo=None if component == INTEGRATION
+                repo=integration if component == INTEGRATION
                 else component_repo(component, read.place, repos),
                 needs_ticket=link is None and not isinstance(targets.get(key, ""), str),
                 done=done(link), run=newest.get(key),
