@@ -209,6 +209,10 @@ class DevelopmentDocuments(Protocol):
         """The document's row, for the parents and the titles."""
         ...
 
+    async def children_of(self, document_id: UUID) -> list[DocumentRow]:
+        """The document's children, in the order they were made."""
+        ...
+
     async def document_view(self, document_id: UUID) -> DocumentView:
         """The document with its latest revision, live proposal and open threads."""
         ...
