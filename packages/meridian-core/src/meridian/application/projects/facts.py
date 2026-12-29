@@ -47,13 +47,18 @@ class Facts:
 @dataclass(frozen=True)
 class Place:
     """A text of the page and what it links to. `count`, only of a place that waits for the
-    owner: the open items of the document, or 1 for a work order."""
+    owner: the open items of the document, or 1 for a work order. `kind`: "step" is what the owner
+    does next, "reason" is why nothing can start, "count" is how many work orders are done; None
+    for each other place. `tag` and `repo`, only of a work order: its state and its repo."""
 
     text: str
     document_id: UUID | None = None
     tdd_id: UUID | None = None
     work_order: str | None = None
     count: int = 0
+    kind: Literal["step", "reason", "count"] | None = None
+    tag: str | None = None
+    repo: str | None = None
 
 
 @dataclass(frozen=True)

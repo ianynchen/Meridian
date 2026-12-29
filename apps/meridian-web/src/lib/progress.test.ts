@@ -24,6 +24,9 @@ const place = (text: string, to: Partial<Place> = {}): Place => ({
   tdd_id: null,
   work_order: null,
   count: 0,
+  kind: null,
+  tag: null,
+  repo: null,
   ...to,
 });
 const project = (over: Partial<ProjectProgress> = {}): ProjectProgress => ({
@@ -125,8 +128,9 @@ describe("the filters", () => {
 });
 
 describe("where", () => {
-  const order = (text: string, id: string) =>
-    place(text, { tdd_id: "t", work_order: id });
+  // the text is not read: the tag and the repo are fields
+  const order = (id: string, tag: string, repo: string | null) =>
+    place("x", { tdd_id: "t", work_order: id, tag, repo });
   it("gives the document of a stage", () => {
     expect(
       where(project({ where: [place("TDD: draft", { document_id: "d" })] })),
@@ -141,10 +145,10 @@ describe("where", () => {
         orders: 7,
         orders_done: 4,
         where: [
-          place("Work orders: 4 of 7 done", { tdd_id: "t" }),
-          order("WO-PAY-05 review, repo order-api", "WO-PAY-05"),
-          order("WO-PAY-06 passes, repo review", "WO-PAY-06"),
-          order("WO-PAY-07 Writing the review brief", "WO-PAY-07"),
+          place("x", { tdd_id: "t", kind: "count" }),
+          order("WO-PAY-05", "review", "order-api"),
+          order("WO-PAY-06", "passes", "review"),
+          order("WO-PAY-07", "Writing the review brief", null),
         ],
       }),
     );
@@ -173,11 +177,7 @@ describe("where", () => {
 
 describe("what waits, and the next step", () => {
   const order = (tag: string) =>
-    place(`WO-1 ${tag}, repo api`, {
-      tdd_id: "t",
-      work_order: "WO-1",
-      count: 1,
-    });
+    place("x", { tdd_id: "t", work_order: "WO-1", count: 1, tag });
   it("names the pull requests when nothing else waits", () => {
     expect(waitsText([order("passes")])).toBe(
       "1 pull request is ready to merge",
@@ -193,7 +193,8 @@ describe("what waits, and the next step", () => {
     expect(waitsText([])).toBe("");
   });
   it("goes to the page where the owner can start the step", () => {
-    const next = (p: Place) => nextStep(project({ ready: p }));
+    const next = (p: Place) =>
+      nextStep(project({ ready: { ...p, kind: "step" } }));
     expect(next(place("Draft the PRD", { document_id: "d" }))).toEqual({
       text: "Next: draft the PRD",
       href: "/documents/d",
@@ -218,37 +219,13 @@ describe("what waits, and the next step", () => {
     });
     expect(nextStep(project())).toBeNull();
   });
-  it("says Next only before an action, and gives a reason as it is", () => {
-    const text = (t: string) =>
-      nextStep(project({ ready: place(t, { tdd_id: "t" }) }));
-    for (const reason of [
-      "Payment API names no repo",
-      "No token for pull requests on github.com",
-      "Build server names no repo", // a component's name can start with a verb
-      "Start page names no repo",
-    ])
-      expect(text(reason)).toEqual({
-        text: reason,
-        href: "/projects/p1/plans",
-      });
-    for (const action of [
-      "Ratify the PRD",
-      "Draft the PRD",
-      "Start the integration plan",
-      "Start wave 2",
-      "Build the work queue",
-      "Build the work queue again",
-      "Build WO-INT-01 by hand",
-      "Resume the development",
-      "Close the ticket of WO-1",
-      "Make the tickets first: WO-1 has no ticket",
-      "Confirm the check command of api",
-      "Use an SSH URL for api",
-      "Give the repo of the module orders in Systems",
-    ])
-      expect(text(action)?.text).toBe(
-        `Next: ${action[0].toLowerCase()}${action.slice(1)}`,
-      );
+  it("says Next only before a step, and gives a reason as it is", () => {
+    // a component's name can start with a verb: only `kind` tells them apart
+    const text = "Build server names no repo";
+    const next = (kind: Place["kind"]) =>
+      nextStep(project({ ready: place(text, { tdd_id: "t", kind }) }));
+    expect(next("reason")).toEqual({ text, href: "/projects/p1/plans" });
+    expect(next("step")?.text).toBe("Next: build server names no repo");
   });
 });
 
@@ -314,16 +291,16 @@ describe("refusalText", () => {
 describe("ordersOf", () => {
   const p = project({
     by_component: [
-      { id: "COMP-1", done: 2, orders: 2 },
-      { id: "COMP-2", done: 1, orders: 3 },
-      { id: "COMP-3", done: 0, orders: 1 },
+      { id: "COMP-1", state: "ok", done: 2, orders: 2 },
+      { id: "COMP-2", state: "work", done: 0, orders: 3 },
+      { id: "COMP-3", state: "none", done: 0, orders: 1 },
     ],
   });
-  it("gives the work orders done of one component, with its state", () => {
+  it("gives the work orders done of one component, with the state that the server gives", () => {
     expect(ordersOf(p, "COMP-1")).toEqual({ kind: "ok", text: "2 of 2 done" });
     expect(ordersOf(p, "COMP-2")).toEqual({
       kind: "work",
-      text: "1 of 3 done",
+      text: "0 of 3 done",
     });
     expect(ordersOf(p, "COMP-3")).toEqual({
       kind: "none",

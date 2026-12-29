@@ -1,7 +1,6 @@
 """How far a project is (projects dashboard design, section 4). Pure: the service collects the
 facts."""
 
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -43,6 +42,7 @@ class Stage:
 @dataclass(frozen=True)
 class ComponentOrders:
     id: str
+    state: StageState
     done: int
     orders: int
 
@@ -96,10 +96,21 @@ def progress(facts: Facts) -> Progress:
     )
 
 
+def _orders_state(orders: Sequence[OrderStanding]) -> StageState:
+    """Of at least one work order: in work from the start of the first run."""
+    if all(o.complete for o in orders):
+        return "ok"
+    return "work" if any(o.complete or not o.unstarted for o in orders) else "none"
+
+
 def _by_component(orders: Sequence[OrderStanding]) -> tuple[ComponentOrders, ...]:
-    all_ = Counter(o.component for o in orders)
-    done = Counter(o.component for o in orders if o.complete)
-    return tuple(ComponentOrders(c, done[c], n) for c, n in all_.items())
+    of: dict[str, list[OrderStanding]] = {}
+    for order in orders:
+        of.setdefault(order.component, []).append(order)
+    return tuple(
+        ComponentOrders(c, _orders_state(found), sum(o.complete for o in found), len(found))
+        for c, found in of.items()
+    )
 
 
 def _state(facts: Facts, open_: list[Open], done: int, orders: int) -> State:
@@ -155,8 +166,7 @@ def _stages(facts: Facts, done: int, orders: int) -> tuple[Stage, ...]:
         plan = Stage(plan.label, "ok" if all_plans else "work", text)
     work = Stage("Work orders", "none", "not started")
     if facts.standing and orders:
-        begun = done or any(not o.unstarted for o in facts.standing.orders)
-        state: StageState = "ok" if done == orders else "work" if begun else "none"
+        state = _orders_state(facts.standing.orders)
         work = Stage(work.label, state, f"{done} of {orders} done")
     return (Stage("Brief", "ok", "done"), one("prd"), one("frd"), one("tdd"), low, plan, work)
 
@@ -164,7 +174,11 @@ def _stages(facts: Facts, done: int, orders: int) -> tuple[Stage, ...]:
 def _order_place(tdd_id: UUID | None, order: OrderStanding) -> Place:
     repo = f", repo {order.repo}" if order.repo else ""
     return Place(
-        f"{order.work_order} {order.tag.text}{repo}", tdd_id=tdd_id, work_order=order.work_order
+        f"{order.work_order} {order.tag.text}{repo}",
+        tdd_id=tdd_id,
+        work_order=order.work_order,
+        tag=order.tag.text,
+        repo=order.repo,
     )
 
 
@@ -185,7 +199,7 @@ def _where(
         stage = next(s for s in stages[1:] if s.state != "ok")  # no queue: the last one is "none"
         return (_stage_place(stage, tdd, draft),), 0
     orders = facts.standing.orders
-    head = [_stage_place(stages[-1], tdd, None)]
+    head = [replace(_stage_place(stages[-1], tdd, None), kind="count" if orders else None)]
     # With each order complete, the open document is what holds the project.
     if state == "in_progress" and open_ and all(o.complete for o in orders):
         stage = next(s for s in stages if s.label == _STAGE_OF[open_[0].doc_type])

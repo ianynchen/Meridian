@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from uuid import UUID
 
-from meridian.application.docmodel.placement import Placement
+from meridian.application.docmodel.placement import Placement, Step
 from meridian.application.ports import (
     ModuleRow,
     PlannedModule,
@@ -86,7 +86,7 @@ class PlannedMixin:
             if m is None:  # the repo of the TDD is not enough: a repo is never matched by name
                 components.append(replace(c, why=f"No module named {c.module} in Systems"))
             elif m.repo_id is None:
-                why = f"Give the repo of the module {m.name} in Systems"
+                why = Step(f"Give the repo of the module {m.name} in Systems")
                 components.append(replace(c, why=why))
             else:
                 components.append(replace(c, repo=names[m.repo_id], repo_op="existing", why=None))

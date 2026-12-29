@@ -584,6 +584,11 @@ class PlaceOut(BaseModel):
     tdd_id: UUID | None  # the Plans page of this TDD
     work_order: str | None
     count: int  # in `waits`: the open items of the document, or 1 for a work order; else 0
+    # of `ready`: a step that the owner takes, or why nothing can start; of `where`: the line of
+    # the work orders done
+    kind: Literal["step", "reason", "count"] | None
+    tag: str | None  # the state of a work order
+    repo: str | None  # the repo of a work order
 
 
 class StageOut(BaseModel):
@@ -622,6 +627,7 @@ class MarkOut(BaseModel):
 
 class ComponentOrdersOut(BaseModel):
     id: str  # of the TDD's component, or "integration"
+    state: Literal["ok", "work", "none"]
     done: int
     orders: int
 

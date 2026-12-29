@@ -2174,6 +2174,11 @@ export interface components {
             id: string;
             /** Orders */
             orders: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "work" | "none";
         };
         /** ComponentOut */
         ComponentOut: {
@@ -3436,6 +3441,12 @@ export interface components {
             count: number;
             /** Document Id */
             document_id: string | null;
+            /** Kind */
+            kind: ("step" | "reason" | "count") | null;
+            /** Repo */
+            repo: string | null;
+            /** Tag */
+            tag: string | null;
             /** Tdd Id */
             tdd_id: string | null;
             /** Text */

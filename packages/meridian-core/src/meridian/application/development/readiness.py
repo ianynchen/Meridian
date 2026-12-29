@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from meridian.application.development.ports import ACTIVE, CAP, DevRunRow
-from meridian.application.docmodel.placement import Placement
+from meridian.application.docmodel.placement import Placement, Step
 from meridian.application.docmodel.queue import INTEGRATION, Tier
 from meridian.application.ports import RepoRow
 from meridian.application.systems.service import Tag
@@ -65,7 +65,8 @@ def start_reason(
     out_of_date: bool,
     hosts: Collection[str],
 ) -> str | None:
-    """Why "Start wave `wave`" is off, or None; the first reason wins. `hosts`: the
+    """Why "Start wave `wave`" is off, or None; the first reason wins (a `Step`: the owner can act on
+    it). `hosts`: the
     hosts with a pull request adapter."""
     if not set_up:
         return NOT_SET_UP
@@ -93,7 +94,7 @@ def start_reason(
         if (why := _repo_reason(order.repo, hosts)) is not None:
             return why
         if order.needs_ticket:
-            return f"Make the tickets first: {order.work_order} has no ticket"
+            return Step(f"Make the tickets first: {order.work_order} has no ticket")
     return None
 
 
@@ -103,10 +104,10 @@ def _repo_reason(repo: RepoRow | str | None, hosts: Collection[str]) -> str | No
     if isinstance(repo, str):
         return repo
     if repo.check_confirmed_at is None:
-        return f"Confirm the check command of {repo.name}"
+        return Step(f"Confirm the check command of {repo.name}")
     host = ssh_host(repo.url)
     if host is None:  # the scan's git has no credential for HTTPS
-        return f"Use an SSH URL for {repo.name}"
+        return Step(f"Use an SSH URL for {repo.name}")
     return None if host in hosts else no_code_host(host)
 
 

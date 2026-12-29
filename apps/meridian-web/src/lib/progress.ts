@@ -91,15 +91,6 @@ const IN_A_SENTENCE: Record<string, string> = {
   "Writing the review brief": "writing the review brief",
 };
 
-/** "WO-PAY-05 review, repo order-api" without its id: the tag "review" and ", repo order-api". */
-function orderText(place: Place): { tag: string; repo: string } {
-  const rest = place.text.slice((place.work_order ?? "").length).trim();
-  const at = rest.indexOf(", repo ");
-  return at < 0
-    ? { tag: rest, repo: "" }
-    : { tag: rest.slice(0, at), repo: rest.slice(at) };
-}
-
 /** Where a project in progress is: the stages, then its work orders at work or for the owner. */
 export function where(p: ProjectProgress): {
   stages: Target[];
@@ -109,18 +100,15 @@ export function where(p: ProjectProgress): {
     stages: p.where
       .filter((w) => !w.work_order)
       .map((w) => ({
-        text:
-          p.orders > 0 && w.text.startsWith("Work orders:")
-            ? ordersDone(p)
-            : w.text,
+        text: w.kind === "count" ? ordersDone(p) : w.text,
         href: hrefOf(p.id, w),
       })),
     orders: p.where.flatMap((w) => {
       if (!w.work_order) return [];
-      const { tag, repo } = orderText(w);
+      const tag = w.tag ?? "";
       return {
         id: w.work_order,
-        text: `${IN_A_SENTENCE[tag] ?? tag}${repo}`,
+        text: `${IN_A_SENTENCE[tag] ?? tag}${w.repo ? `, repo ${w.repo}` : ""}`,
         href: hrefOf(p.id, w),
       };
     }),
@@ -132,29 +120,22 @@ export function where(p: ProjectProgress): {
 export function waitsText(places: Place[]): string {
   const n = places.reduce((sum, w) => sum + w.count, 0);
   if (n === 0) return "";
-  if (places.every((w) => w.work_order && orderText(w).tag === "passes"))
+  if (places.every((w) => w.tag === "passes"))
     return n === 1
       ? "1 pull request is ready to merge"
       : `${n} pull requests are ready to merge`;
   return `${n} ${n === 1 ? "item waits" : "items wait"} on you`;
 }
 
-/** The steps that the owner can take, as `ready.py`, `readiness.py` and `planned.py` write them. The API also gives
- * a reason in that place ("Payment API names no repo"), so more than the first word is compared:
- * a component's name can start with "Build". */
-const STEP =
-  /^(Ratify the|Draft the|Start (the|wave)|Build (the work queue|\S+ by hand$)|Resume the development|Close the ticket|Make the tickets|Confirm the check command|Use an SSH URL|Give the repo)/;
-
 /** "Next: start wave 1", or the reason why the next wave cannot start; with the page where the
  * owner acts. A step on the work queue or on a work order is taken on the Plans page: a work
  * order with no run has no page. */
 export function nextStep(p: ProjectProgress): Target | null {
   if (!p.ready) return null;
-  const { text, tdd_id } = p.ready;
+  const { text, tdd_id, kind } = p.ready;
   return {
-    text: STEP.test(text)
-      ? `Next: ${text[0].toLowerCase()}${text.slice(1)}`
-      : text,
+    text:
+      kind === "step" ? `Next: ${text[0].toLowerCase()}${text.slice(1)}` : text,
     href: tdd_id ? plansHref(p.id) : hrefOf(p.id, p.ready),
   };
 }
@@ -193,11 +174,8 @@ export function ordersOf(
   if (project.error) return { kind: "none", text: "not read" };
   const found = project.by_component.find((c) => c.id === component);
   if (!found) return { kind: "none", text: "not started" };
-  const { done, orders } = found;
-  return {
-    kind: done === orders ? "ok" : done > 0 ? "work" : "none",
-    text: `${done} of ${orders} done`,
-  };
+  const { state, done, orders } = found;
+  return { kind: state, text: `${done} of ${orders} done` };
 }
 
 /** `data` with the numbers of what waits from `waits` of the project, so that the map agrees with the

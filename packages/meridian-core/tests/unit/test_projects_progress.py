@@ -5,6 +5,7 @@ from uuid import NAMESPACE_OID, uuid5
 import pytest
 
 from meridian.application.development.standing import OrderStanding, Standing, StartButton
+from meridian.application.docmodel.placement import Step
 from meridian.application.projects.progress import DocFact, Facts, Place, progress
 from meridian.application.systems.service import Tag
 
@@ -101,8 +102,19 @@ DRAFT = {"state": "draft"}
 ALL = documents()
 
 
-def place(text, key=None, tdd=True, wo=None, count=0):
-    return Place(text, uid(key) if key else None, uid("tdd") if tdd else None, wo, count)
+def place(text, key=None, tdd=True, wo=None, count=0, **more):
+    ids = uid(key) if key else None, uid("tdd") if tdd else None
+    return Place(text, *ids, wo, count, **more)
+
+
+def step(*args, **more):
+    return place(*args, kind="step", **more)
+
+
+def of_order(wo, tag, repo="api", count=0):
+    """The place of a work order: its text, and the parts of the text."""
+    text = f"{wo} {tag}" + (f", repo {repo}" if repo else "")
+    return place(text, wo=wo, count=count, tag=tag, repo=repo)
 
 
 # id: (facts, expected fields of the progress)
@@ -111,7 +123,7 @@ CASES = {
     "complete": (facts(queue=DONE), {"state": "done", "not_complete": None, "ready": None}),
     "only-prd-no-text": (
         only_prd(has_text=False),
-        {"state": "not_started", "ready": place("Draft the PRD", "prd", tdd=False),
+        {"state": "not_started", "ready": step("Draft the PRD", "prd", tdd=False),
          "not_complete": "the PRD is not ratified"},
     ),
     "prd-research-runs": (
@@ -121,7 +133,7 @@ CASES = {
     "only-prd-with-text": (
         only_prd(),
         {"state": "in_progress", "where": (place("PRD: draft", "prd", tdd=False),),
-         "ready": place("Ratify the PRD", "prd", tdd=False), "orders": 0},
+         "ready": step("Ratify the PRD", "prd", tdd=False), "orders": 0},
     ),
     "low-level-back-to-draft": (
         facts(documents(low1=DRAFT), DONE),
@@ -130,24 +142,24 @@ CASES = {
     "one-plan-missing": (
         facts(documents("plan2"), DONE),
         {"state": "in_progress", "not_complete": "the plan of Mobile is not ratified",
-         "ready": place("Start the plan of Mobile", "low2", tdd=False)},
+         "ready": step("Start the plan of Mobile", "low2", tdd=False)},
     ),
     "out-of-date": (
         facts(queue=standing(7, out_of_date=True)),
         {"state": "in_progress", "not_complete": "the work queue is out of date",
-         "ready": place("Build the work queue again")},
+         "ready": step("Build the work queue again")},
     ),
     "integration-draft": (
         facts(documents(integration=DRAFT), DONE),
         {"state": "in_progress", "not_complete": "the integration plan is not ratified",
-         "ready": place("Ratify the integration plan", "integration", tdd=False)},
+         "ready": step("Ratify the integration plan", "integration", tdd=False)},
     ),
     **{
         f"{key}-back-to-draft": (
             facts(documents(**{key: DRAFT}), DONE),
             {"state": "in_progress", "not_complete": f"the {word} is not ratified",
-             "where": (place(f"{word}: draft", key, tdd=False), place("Work orders: 7 of 7 done")),
-             "ready": place(f"Ratify the {word}", key, tdd=False)},
+             "where": (place(f"{word}: draft", key, tdd=False), place("Work orders: 7 of 7 done", kind="count")),
+             "ready": step(f"Ratify the {word}", key, tdd=False)},
         )
         for key, word in (("prd", "PRD"), ("frd", "FRD"), ("tdd", "TDD"))
     },
@@ -155,19 +167,19 @@ CASES = {
         facts(documents(integration=DRAFT), DONE),
         {"where": (
             place("Plans: 2 of 2, 2 ratified; integration plan draft", "integration"),
-            place("Work orders: 7 of 7 done"),
+            place("Work orders: 7 of 7 done", kind="count"),
         )},
     ),
     "draft-parent-with-open-orders": (
         facts(documents(tdd=DRAFT), FOUR_OF_SEVEN),
         {"state": "in_progress", "not_complete": "4 of 7 work orders are done",
-         "where": (place("Work orders: 4 of 7 done"),)},
+         "where": (place("Work orders: 4 of 7 done", kind="count"),)},
     ),
     # where and the orders
     "no-wave-order-counts": (
         facts(queue=FOUR_OF_SEVEN),
         {"orders": 7, "orders_done": 4, "not_complete": "4 of 7 work orders are done",
-         "where": (place("Work orders: 4 of 7 done"),), "more": 0},
+         "where": (place("Work orders: 4 of 7 done", kind="count"),), "more": 0},
     ),
     "three-shown-two-more": (
         facts(queue=standing(
@@ -179,13 +191,13 @@ CASES = {
             order(5, active=True, tag=Tag("work", "gate")),
         )),
         {"where": (
-            place("Work orders: 0 of 5 done"),
-            place("WO-1 review, repo api", wo="WO-1"),
-            place("WO-2 passes", wo="WO-2"),
-            place("WO-3 coding, repo api", wo="WO-3"),
+            place("Work orders: 0 of 5 done", kind="count"),
+            of_order("WO-1", "review"),
+            of_order("WO-2", "passes", repo=None),
+            of_order("WO-3", "coding"),
         ), "more": 2, "waiting": 2, "agent_working": True, "ready": None,
-         "waits": (place("WO-2 passes", wo="WO-2", count=1),
-                   place("WO-4 failed, repo api", wo="WO-4", count=1))},
+         "waits": (of_order("WO-2", "passes", repo=None, count=1),
+                   of_order("WO-4", "failed", count=1))},
     ),
     "open-items-wait": (
         facts(documents(tdd={"state": "draft", "waiting": 2, "title": "Refunds"}), None),
@@ -194,57 +206,63 @@ CASES = {
     # ready
     "ratify-first-draft-before-missing": (
         facts(documents("plan1", low2=DRAFT)),
-        {"ready": place("Ratify the low-level TDD of Mobile", "low2", tdd=False)},
+        {"ready": step("Ratify the low-level TDD of Mobile", "low2", tdd=False)},
     ),
     "start-frd": (
         facts((doc("prd"),), components=None),
-        {"ready": place("Start the FRD", "prd", tdd=False)},
+        {"ready": step("Start the FRD", "prd", tdd=False)},
     ),
     "start-tdd": (
         facts((doc("prd"), doc("frd", parent="prd")), components=None),
-        {"ready": place("Start the TDD", "frd", tdd=False)},
+        {"ready": step("Start the TDD", "frd", tdd=False)},
     ),
     "start-low-level": (
         facts(documents("low2", "plan2")),
-        {"ready": place("Start the low-level TDD of Mobile", "tdd", tdd=False)},
+        {"ready": step("Start the low-level TDD of Mobile", "tdd", tdd=False)},
     ),
     "start-integration": (
         facts(documents("integration")),
-        {"ready": place("Start the integration plan", "tdd")},
+        {"ready": step("Start the integration plan", "tdd")},
     ),
     "build-queue": (
         facts(),
-        {"ready": place("Build the work queue"), "not_complete": "the work queue is not built",
+        {"ready": step("Build the work queue"), "not_complete": "the work queue is not built",
          "where": (place("Work orders: not started"),)},
     ),
     "resume": (
         facts(queue=standing(1, order(2), paused=True)),
-        {"ready": place("Resume the development")},
+        {"ready": step("Resume the development")},
     ),
     "start-wave": (
         facts(queue=standing(1, order(2, wave=2), start=StartButton(2, True, None))),
-        {"ready": place("Start wave 2")},
+        {"ready": step("Start wave 2")},
     ),
     "integration-by-hand": (
         facts(queue=standing(
             6, order("INT-01", component="integration", wave=3, repo=None),
             start=StartButton(3, False, "Wave 3 has no work order that an agent can build"),
         )),
-        {"ready": place("Build WO-INT-01 by hand", wo="WO-INT-01"), "orders": 7,
+        {"ready": step("Build WO-INT-01 by hand", wo="WO-INT-01"), "orders": 7,
          "orders_done": 6},
     ),
     "start-why": (
-        facts(queue=standing(0, order(1, unstarted=True), start=StartButton(1, False, "Confirm the check"))),
-        {"ready": place("Confirm the check")},
+        facts(queue=standing(0, order(1, unstarted=True), start=StartButton(1, False, Step("Confirm the check")))),
+        {"ready": step("Confirm the check")},
+    ),
+    "start-reason": (  # the name of a component can start with a verb
+        facts(queue=standing(
+            0, order(1, unstarted=True), start=StartButton(1, False, "Build server names no repo"),
+        )),
+        {"ready": place("Build server names no repo", kind="reason")},
     ),
     # an empty draft
     "empty-frd": (
         facts((doc("prd"), doc("frd", parent="prd", **EMPTY)), components=None),
-        {"ready": place("Draft the FRD", "frd", tdd=False)},
+        {"ready": step("Draft the FRD", "frd", tdd=False)},
     ),
     "empty-component-plan": (
         facts(documents(plan2=EMPTY)),
-        {"ready": place("Draft the plan of Mobile", "plan2", tdd=False)},
+        {"ready": step("Draft the plan of Mobile", "plan2", tdd=False)},
     ),
     # the work goes on without the owner
     "ci-runs": (
@@ -261,7 +279,7 @@ CASES = {
     ),
     "waiting-run-paused": (
         waved(order(1, moving=True), why=RUNS, paused=True),
-        {"ready": place("Resume the development")},
+        {"ready": step("Resume the development")},
     ),
     # a why-text that names no step
     "each-wave-complete-order-in-no-wave": (
@@ -273,7 +291,7 @@ CASES = {
     ),
     "closed-run": (
         waved(order(1, closed=True), why=RUNS),
-        {"ready": place("Close the ticket of WO-1", wo="WO-1")},
+        {"ready": step("Close the ticket of WO-1", wo="WO-1")},
     ),
     "closed-run-while-another-goes": (
         waved(order(1, closed=True), order(2, moving=True), why=RUNS),
@@ -297,8 +315,8 @@ CASES = {
         extra_component(),
         {"state": "in_progress", "where": (
             place("Low-level TDDs: 2 of 3, 2 ratified", tdd=False),
-            place("Work orders: 7 of 7 done"),
-        ), "ready": place("Start the low-level TDD of Admin", "tdd", tdd=False)},
+            place("Work orders: 7 of 7 done", kind="count"),
+        ), "ready": step("Start the low-level TDD of Admin", "tdd", tdd=False)},
     ),
     # not_complete of a stopped project
     "stopped-with-orders": (
@@ -400,11 +418,14 @@ def test_paused_is_that_of_the_queue():
 def test_the_orders_of_each_component():
     rest = (
         order(1, complete=True, component="COMP-1"),
-        order(2, component="COMP-1", wave=None),
-        order(3, component="COMP-2"),
-        order(4, component="integration"),
+        order(2, component="COMP-1", wave=None, unstarted=True),
+        order(3, active=True, component="COMP-2"),  # its first run started
+        order(4, component="integration", unstarted=True),
+        order(5, complete=True, component="COMP-3"),
     )
-    assert [(c.id, c.done, c.orders) for c in progress(facts(queue=standing(0, *rest))).by_component] == [
-        ("COMP-1", 1, 2), ("COMP-2", 0, 1), ("integration", 0, 1),
+    found = progress(facts(queue=standing(0, *rest))).by_component
+    assert [(c.id, c.state, c.done, c.orders) for c in found] == [
+        ("COMP-1", "work", 1, 2), ("COMP-2", "work", 0, 1), ("integration", "none", 0, 1),
+        ("COMP-3", "ok", 1, 1),
     ]  # fmt: skip
     assert progress(only_prd()).by_component == ()

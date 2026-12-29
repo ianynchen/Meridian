@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from meridian.adapters.store import MeridianStore
-from meridian.application.docmodel.placement import Component, Placement
+from meridian.application.docmodel.placement import Component, Placement, Step
 from meridian.application.ports import ScannedModule
 from meridian.application.systems.service import SystemsService, Tag
 
@@ -69,6 +69,7 @@ async def test_with_repos_gives_the_repo_or_the_act(
     assert (lib_c.repo, lib_c.repo_op, lib_c.why) == ("shop", "existing", None)
     assert checkout.why == "Give the repo of the module Checkout in Systems"
     assert other.why == "No module named Nowhere in Systems"
+    assert (isinstance(checkout.why, Step), isinstance(other.why, Step)) == (True, False)
     [plan] = await meridian_store.plan_rows()
     with pytest.raises(LookupError):
         await service.give_repo(plan.id, uuid4())

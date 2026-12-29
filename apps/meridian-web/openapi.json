@@ -595,10 +595,20 @@
           "orders": {
             "title": "Orders",
             "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "work",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
           }
         },
         "required": [
           "id",
+          "state",
           "done",
           "orders"
         ],
@@ -4322,6 +4332,44 @@
             ],
             "title": "Document Id"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "step",
+                  "reason",
+                  "count"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "repo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
           "tdd_id": {
             "anyOf": [
               {
@@ -4355,7 +4403,10 @@
           "document_id",
           "tdd_id",
           "work_order",
-          "count"
+          "count",
+          "kind",
+          "tag",
+          "repo"
         ],
         "title": "PlaceOut",
         "type": "object"

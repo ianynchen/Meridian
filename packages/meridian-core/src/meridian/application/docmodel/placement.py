@@ -25,6 +25,13 @@ _SYSTEM, _SYSTEM_OP, _MODULE, _MODULE_OP = "system", "system_op", "module", "mod
 _REPO, _REPO_OP, _NAME, _NEW = "repo", "repo_op", "name", "new"
 
 
+class Step(str):
+    """A reason why something cannot start that is also what the owner does about it, for example
+    "Confirm the check command of api"."""
+
+    __slots__ = ()
+
+
 @dataclass(frozen=True)
 class Component:
     id: str
