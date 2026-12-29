@@ -369,6 +369,7 @@ class DevelopmentService:
         self._statuses: dict[str, tuple[bool, float]] = {}  # ticket url -> (done, read at)
         self._proofs: dict[UUID, list[str]] = {}  # the proof ids of each open PR's work order
         self._tasks: set[asyncio.Task[None]] = set()
+        self._refreshing: asyncio.Task[None] | None = None
         self._working = 0  # the runs that hold a slot now
         self._fixes: dict[UUID, PrFixLoop] = {}  # the running rounds after the PR, by run
         self._poll: asyncio.Task[None] | None = None
@@ -1273,10 +1274,12 @@ class DevelopmentService:
 
     def refresh_tickets_soon(self, tdd_ids: Sequence[UUID]) -> None:
         """Read the tickets of these TDDs in the background, in each wave and in none; one that is
-        done, or was read less than `poll_seconds` ago, is not read again."""
-        if not self._closed.is_set():
+        done, or was read less than `poll_seconds` ago, is not read again. While an earlier refresh
+        goes, this does nothing: with a slow tracker the reads must not add up."""
+        going = self._refreshing is not None and not self._refreshing.done()
+        if not going and not self._closed.is_set():
             # with no request: its cache and its trace end before the reads do
-            self._spawn(self._refresh(tuple(tdd_ids)), Context())
+            self._refreshing = self._spawn(self._refresh(tuple(tdd_ids)), Context())
 
     async def _refresh(self, tdd_ids: Sequence[UUID]) -> None:
         for tdd_id in tdd_ids:
@@ -1354,11 +1357,14 @@ class DevelopmentService:
         logger.info("development of %s: wave %d started by %s", tdd_id, wave, actor)
         return started
 
-    def _spawn(self, step: Coroutine[Any, Any, None], context: Context | None = None) -> None:
+    def _spawn(
+        self, step: Coroutine[Any, Any, None], context: Context | None = None
+    ) -> asyncio.Task[None]:
         """`context`: None gives the task that of the caller."""
         task = asyncio.create_task(step, context=context)
         self._tasks.add(task)
         task.add_done_callback(self._ended)
+        return task
 
     def _ended(self, task: "asyncio.Task[None]") -> None:
         self._tasks.discard(task)

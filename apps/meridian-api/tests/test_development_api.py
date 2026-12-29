@@ -698,8 +698,9 @@ async def test_a_press_on_an_unknown_work_order_is_a_404(
 
 
 async def test_a_system_lists_its_projects_and_a_wave_warns(
-    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps
-) -> None:
+    client: httpx.AsyncClient, engine: FakeEngine, dev_deps: AppDeps,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
     tdd, _ = await ready(client, engine, dev_deps)
     [project] = (await client.get("/projects")).json()["projects"]
     [system] = (await client.get("/systems")).json()
@@ -714,5 +715,18 @@ async def test_a_system_lists_its_projects_and_a_wave_warns(
     assert (await client.post(f"/projects/{project['id']}/needs", json=needs)).status_code == 204
     warning = ["Payment API is not complete: the PRD is not ratified."]
     assert (await client.get(development)).json()["needs"] == warning
+    assert dev_deps.projects is not None
+    asked = 0
+
+    async def broken(document_id: UUID) -> list[str]:
+        nonlocal asked
+        asked += 1
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(dev_deps.projects.overview, "warnings", broken)
+    shown = await client.get(development)  # the page does without them
+    assert (shown.status_code, shown.json()["needs"], asked) == (200, [], 1)
+    assert "the needs of" in caplog.text
     started = await client.post(f"{development}/start", json={"wave": 1})  # it does not block
-    assert (started.status_code, started.json()["needs"]) == (200, warning)
+    # with "Start wave" off nothing asks for them
+    assert (started.status_code, started.json()["needs"], asked) == (200, [], 1)

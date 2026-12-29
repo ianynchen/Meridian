@@ -1304,7 +1304,7 @@ class DevelopmentOut(BaseModel):
     waiting: int
     parallel: int
     runs: list[DevelopmentRunOut]
-    # a line for each project that this one needs and that is not complete
+    # while `start` is on: a line for each project that this one needs and that is not complete
     needs: list[str] = []
 
 

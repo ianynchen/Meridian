@@ -217,6 +217,43 @@ async def test_a_large_queue_reads_few_tickets_at_the_same_time(
     assert (read, most) == (len(ALL), 2)
 
 
+async def test_one_refresh_goes_at_a_time(
+    make: Make, ready: Integration, tickets: TicketService,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    dev, asked, answer = make(poll=0.0), 0, asyncio.Event()
+
+    async def slow(link):  # type: ignore[no-untyped-def]
+        nonlocal asked
+        asked += 1
+        await answer.wait()
+        return "not_started"
+
+    monkeypatch.setattr(tickets, "read_status", slow)
+    monkeypatch.setattr(development_service, "TICKET_READS", 2)
+    dev.refresh_tickets_soon([ready.tdd])
+    async with asyncio.timeout(10):
+        while asked < 2:
+            await asyncio.sleep(0.01)
+    dev.refresh_tickets_soon([ready.tdd])  # the next read of the page
+    await asyncio.sleep(0.3)
+    assert asked == 2
+    answer.set()
+    await dev.wait_idle()
+    assert asked == len(ALL)
+
+    real = dev._refresh
+
+    async def broken(tdd_ids: object) -> None:
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(dev, "_refresh", broken)
+    await refreshed(dev, ready.tdd)
+    monkeypatch.setattr(dev, "_refresh", real)
+    await refreshed(dev, ready.tdd)
+    assert asked == 2 * len(ALL)
+
+
 async def test_a_cancelled_read_is_read_again(
     make: Make, ready: Integration, tickets: TicketService, reads: list[str],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,

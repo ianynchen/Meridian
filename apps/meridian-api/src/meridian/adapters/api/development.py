@@ -4,6 +4,7 @@ Transport only: `DevelopmentService` holds every rule and text; its refusals rea
 through the app's handlers (`DevelopmentRefused` → 409; `ValueError` → 400; `LookupError` → 404).
 """
 
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -25,6 +26,8 @@ from meridian.application.development.service import DevelopmentService
 from meridian.application.projects.service import ProjectsService
 from meridian.application.tickets.service import NO_QUEUE
 
+logger = logging.getLogger(__name__)
+
 _ERRORS: dict[int | str, dict[str, Any]] = {
     code: {"model": ErrorOut} for code in (400, 404, 409, 503)
 }
@@ -45,8 +48,11 @@ def development_router(
         if found is None:
             raise LookupError(NO_QUEUE)
         out = DevelopmentOut.model_validate(found, from_attributes=True)
-        if projects is not None:
-            out.needs = await projects.overview.warnings(document_id)
+        if projects is not None and found.start.on:  # they are for the question of "Start wave"
+            try:
+                out.needs = await projects.overview.warnings(document_id)
+            except Exception:  # a press that worked must not answer with an error
+                logger.exception("the needs of %s were not read", document_id)
         return out
 
     async def page(document_id: UUID, work_order: str) -> WorkOrderOut:
