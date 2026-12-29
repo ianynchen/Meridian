@@ -195,7 +195,7 @@ describe("startRule", () => {
 
 describe("countsLine", () => {
   it("counts the scenarios, the work orders and the items (the mockup)", () => {
-    expect(countsLine(plan())).toBe(
+    expect(countsLine(plan(), "known")).toBe(
       "9 system scenarios · 4 work orders · 2 items wait on you",
     );
   });
@@ -203,20 +203,33 @@ describe("countsLine", () => {
     expect(
       countsLine(
         plan({ scenario_count: 1, work_order_count: 1, waiting_items: 1 }),
+        "known",
       ),
     ).toBe("1 system scenario · 1 work order · 1 item waits on you");
-    expect(countsLine(plan({ waiting_items: 0 }))).toBe(
+    expect(countsLine(plan({ waiting_items: 0 }), "known")).toBe(
       "9 system scenarios · 4 work orders · nothing waits on you",
     );
   });
   // Final review 1: with no work order yet, the counts would say "nothing waits on you".
   it("says what the plan waits for while it has no work order", () => {
     const empty = { scenario_count: 0, work_order_count: 0, waiting_items: 0 };
-    expect(countsLine(plan({ ...empty, running: true }))).toBe(
+    expect(countsLine(plan({ ...empty, running: true }), "known")).toBe(
       "The agent is writing it",
     );
-    expect(countsLine(plan({ ...empty, waiting_suggestions: 1 }))).toBe(
-      "A suggestion waits on you",
+    for (const waits of ["known", "not read"] as const)
+      expect(
+        countsLine(plan({ ...empty, waiting_suggestions: 1 }), waits),
+      ).toBe("A suggestion waits on you");
+  });
+  it("hides the suggestion of a marked project, which waits for nobody", () => {
+    const empty = { scenario_count: 0, work_order_count: 0, waiting_items: 0 };
+    expect(
+      countsLine(plan({ ...empty, waiting_suggestions: 1 }), "nobody"),
+    ).toBe("0 system scenarios · 0 work orders · nothing waits on you");
+  });
+  it("does not say what waits when the progress was not read", () => {
+    expect(countsLine(plan({ waiting_items: 0 }), "not read")).toBe(
+      "9 system scenarios · 4 work orders",
     );
   });
 });

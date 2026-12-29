@@ -1505,7 +1505,8 @@ is one pull request. The design is `docs/components/plan.md`.
     document page's "Write the plan" refuses the same way. The run stores the plan as a
     suggestion: while the run works the section says "The agent is writing it", and while
     its suggestion waits it says "A suggestion waits on you" and a start refuses ("The
-    integration plan has a suggestion that waits on you: accept or reject it first"). When a
+    integration plan has a suggestion that waits on you: accept or reject it first"). For a project that is done or stopped the
+    section shows the counts, and nothing waits on you. When a
     run wrote no work order and nothing waits, the button shows again.
   - **What the run writes.** An Integration Summary (goal, environment, checks), the System
     Scenarios (`SYS-<prefix>-NN`: flows, criteria, components, given, steps, expected) and the

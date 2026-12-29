@@ -14,7 +14,7 @@ import {
 import type { components } from "@/lib/generated/api";
 import { createApi } from "@/lib/generated/client";
 import { problemHref } from "@/lib/integrationPlan";
-import { withWaits } from "@/lib/progress";
+import { type PlansOut, withWaits } from "@/lib/progress";
 import type { Summary } from "@/lib/projects";
 import { reviewProblem } from "@/lib/systemReview";
 import { Tag } from "../../parts";
@@ -208,7 +208,7 @@ function TddPlans({
   onChange,
 }: {
   tdd: Summary;
-  data: ComponentsOut | "failed" | undefined;
+  data: PlansOut | "failed" | undefined;
   titled: boolean;
   onChange: () => void;
 }) {
@@ -244,7 +244,7 @@ function TddMap({
   onChange,
 }: {
   tdd: Summary;
-  data: ComponentsOut;
+  data: PlansOut;
   onChange: () => void;
 }) {
   const name = (id: string) =>
@@ -376,7 +376,7 @@ export default function PlansPage() {
 
   const { project, progress } = found;
   const waitsOf = (map: ComponentsOut | "failed" | undefined) =>
-    typeof map === "object" ? withWaits(map, progress.waits) : map;
+    typeof map === "object" ? withWaits(map, progress) : map;
 
   return (
     <main className="plans-page">

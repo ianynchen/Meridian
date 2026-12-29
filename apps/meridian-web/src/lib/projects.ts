@@ -3,7 +3,7 @@ import type { components } from "./generated/api";
 export type Summary = components["schemas"]["DocumentSummary"];
 
 /** A project: a root PRD and every document under it, the PRD first. Owner decision
- * 2026-11-30: one project is one PRD tree, until Meridian has a project record. */
+ * 2026-11-30: one project is one PRD tree. */
 export type Project = { id: string; title: string; documents: Summary[] };
 
 /** The projects of `documents`, in list order: one for each document with no parent. */

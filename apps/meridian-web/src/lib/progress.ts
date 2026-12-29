@@ -178,16 +178,25 @@ export function ordersOf(
   return { kind: state, text: `${done} of ${orders} done` };
 }
 
-/** `data` with the numbers of what waits from `waits` of the project, so that the map agrees with the
- * head of the page, and a marked project has none. */
-export function withWaits(data: ComponentsOut, waits: Place[]): ComponentsOut {
+/** `waits`: whether what waits on the owner is known. A marked project waits for nobody. */
+export type PlansOut = ComponentsOut & {
+  waits: "known" | "nobody" | "not read";
+};
+
+/** `data` with the numbers of what waits from the project, so that the map agrees with the head of
+ * the page, and a marked project has none. */
+export function withWaits(
+  data: ComponentsOut,
+  project: ProjectProgress,
+): PlansOut {
   const at = (...ids: (string | null)[]) =>
-    waits
+    project.waits
       .filter((w) => w.document_id && ids.includes(w.document_id))
       .reduce((sum, w) => sum + w.count, 0);
   const plan = data.integration_plan;
   return {
     ...data,
+    waits: project.mark ? "nobody" : project.error ? "not read" : "known",
     components: data.components.map((c) => ({
       ...c,
       waiting: at(c.low_level_id, c.plan_id),

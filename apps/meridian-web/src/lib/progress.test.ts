@@ -325,7 +325,7 @@ describe("withWaits", () => {
     integration_plan: { id: "i", waiting_items: 9 },
   } as unknown as Parameters<typeof withWaits>[0];
   const counts = (waits: Place[]) => {
-    const found = withWaits(data, waits);
+    const found = withWaits(data, project({ waits }));
     return [
       ...found.components.map((c) => c.waiting),
       found.integration_plan?.waiting_items,
@@ -343,5 +343,15 @@ describe("withWaits", () => {
   });
   it("has none for a marked project, which waits for nobody", () => {
     expect(counts([])).toEqual([0, 0, 0]);
+  });
+  it("says whether what waits is known: a mark comes first", () => {
+    const mark = { kind: "stopped" as const, by: "human:ian", at: "" };
+    const error = "progress not read";
+    const known = (over: Partial<ProjectProgress>) =>
+      withWaits(data, project(over)).waits;
+    expect(known({})).toBe("known");
+    expect(known({ mark })).toBe("nobody");
+    expect(known({ error })).toBe("not read");
+    expect(known({ error, mark })).toBe("nobody");
   });
 });
