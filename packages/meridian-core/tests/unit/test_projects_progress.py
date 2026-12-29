@@ -42,16 +42,49 @@ def documents(*without, **changes):
     )
 
 
-def order(n, *, complete=False, active=False, tag=None, wave=1, component="COMP-1", repo="api"):
+def order(
+    n, *, complete=False, active=False, tag=None, wave=1, component="COMP-1", repo="api", **more
+):
     default = Tag("ok", "merged") if complete else Tag("none", "not started")
     return OrderStanding(
-        uid("plan1"), component, f"WO-{n}", "t", wave, repo, tag or default, complete, active
+        uid("plan1"),
+        component,
+        f"WO-{n}",
+        "t",
+        wave,
+        repo,
+        tag or default,
+        complete,
+        active,
+        **more,
     )
 
 
 def standing(done=0, *rest, out_of_date=False, paused=False, start=None):
     orders = tuple(order(n, complete=True) for n in range(1, done + 1)) + rest
     return Standing(orders, out_of_date, paused, start or StartButton(1, True, None))
+
+
+def waved(*orders, why, wave=1, **more):
+    return facts(queue=standing(0, *orders, start=StartButton(wave, False, why), **more))
+
+
+def extra_component():
+    return facts(queue=DONE, components=(*COMPONENTS, ("COMP-3", "Admin")))
+
+
+def left_component():
+    """A component that is not in the TDD now still has its documents."""
+    old = (
+        doc("low3", "low-level-tdd", component="COMP-9", parent="tdd"),
+        doc("plan3", "plan", parent="low3"),
+    )
+    return facts(documents() + old, DONE)
+
+
+CI = Tag("work", "checking", "CI is running")
+EMPTY = {"state": "draft", "has_text": False}
+RUNS = "Each work order of wave 1 has a run"
 
 
 def facts(docs=None, queue=None, mark=None, components=COMPONENTS):
@@ -200,8 +233,60 @@ CASES = {
          "orders_done": 6},
     ),
     "start-why": (
-        facts(queue=standing(0, order(1), start=StartButton(1, False, "Confirm the check"))),
+        facts(queue=standing(0, order(1, unstarted=True), start=StartButton(1, False, "Confirm the check"))),
         {"ready": place("Confirm the check")},
+    ),
+    # an empty draft
+    "empty-frd": (
+        facts((doc("prd"), doc("frd", parent="prd", **EMPTY)), components=None),
+        {"ready": place("Draft the FRD", "frd", tdd=False)},
+    ),
+    "empty-component-plan": (
+        facts(documents(plan2=EMPTY)),
+        {"ready": place("Draft the plan of Mobile", "plan2", tdd=False)},
+    ),
+    # the work goes on without the owner
+    "ci-runs": (
+        waved(order(1, tag=CI, moving=True), why=RUNS),
+        {"ready": None, "agent_working": False},
+    ),
+    "waits-for-a-slot": (
+        waved(order(1, moving=True), why="A run of wave 1 is going"),
+        {"ready": None},
+    ),
+    "moving-run-and-start-on": (
+        facts(queue=standing(0, order(1, moving=True), order(2, unstarted=True))),
+        {"ready": None},
+    ),
+    "waiting-run-paused": (
+        waved(order(1, moving=True), why=RUNS, paused=True),
+        {"ready": place("Resume the development")},
+    ),
+    # a why-text that names no step
+    "each-wave-complete-order-in-no-wave": (
+        facts(queue=standing(
+            1, order(2, wave=None, unstarted=True),
+            start=StartButton(None, False, "Each wave is complete"),
+        )),
+        {"ready": None},
+    ),
+    "closed-run": (waved(order(1), why=RUNS), {"ready": None}),
+    # the words for one
+    "one-order": (
+        facts(queue=standing(0, order(1))),
+        {"not_complete": "0 of 1 work order is done"},
+    ),
+    "stopped-one-order": (
+        facts(queue=standing(0, order(1)), mark="stopped"),
+        {"not_complete": "stopped at 0 of 1 work order"},
+    ),
+    # components that came and went
+    "component-added-after-done": (
+        extra_component(),
+        {"state": "in_progress", "where": (
+            place("Low-level TDDs: 2 of 3, 2 ratified", tdd=False),
+            place("Work orders: 7 of 7 done"),
+        ), "ready": place("Start the low-level TDD of Admin", "tdd", tdd=False)},
     ),
     # not_complete of a stopped project
     "stopped-with-orders": (
@@ -242,6 +327,11 @@ def stage_texts(given):
 
 
 STAGES = {
+    "component-left": (
+        left_component(),
+        [("ok", "done")] + [("ok", "ratified")] * 3
+        + [("ok", "2 of 2, 2 ratified")] * 2 + [("ok", "7 of 7 done")],
+    ),
     "nothing": (
         only_prd(),
         [("ok", "done"), ("work", "draft")] + [("none", "not started")] * 5,

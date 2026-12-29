@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+import pytest
 from test_development_readiness import API, run
 
 from meridian.application.authoring import QueueView
@@ -82,7 +83,7 @@ def test_the_standing_of_an_order() -> None:
     [order] = queue_orders(read(entry(C1, "WO-1", 1)), [], lambda _: False)
     work = Tag("work", "review")
     assert order_standing(order, work) == OrderStanding(
-        PLANS[C1], C1, "WO-1", "WO-1", 1, "api", work, complete=False, active=False
+        PLANS[C1], C1, "WO-1", "WO-1", 1, "api", work, complete=False, active=False, unstarted=True
     )
     in_review = order_standing(replace(order, run=run("review")), work)
     assert (in_review.complete, in_review.active) == (False, True)
@@ -91,3 +92,23 @@ def test_the_standing_of_an_order() -> None:
     assert order_standing(replace(order, run=run("merged")), work).complete
     assert order_standing(replace(order, done=True), work).complete
     assert order_standing(replace(order, repo="Api names no repo"), work).repo is None
+
+
+@pytest.mark.parametrize(
+    ("state", "kind", "moving"),
+    [
+        (None, "none", False),
+        ("waiting", "none", True),
+        ("coded", "work", True),
+        ("pr_open", "work", True),  # CI runs
+        ("pr_open", "you", False),
+        ("closed", "none", False),
+    ],
+)
+def test_an_order_that_goes_on_without_the_owner(
+    state: str | None, kind: str, moving: bool
+) -> None:
+    [order] = queue_orders(read(entry(C1, "WO-1", 1)), [], lambda _: False)
+    given = replace(order, run=None if state is None else run(state))
+    got = order_standing(given, Tag(kind, "x"))  # type: ignore[arg-type]
+    assert (got.moving, got.unstarted) == (moving, state is None)
