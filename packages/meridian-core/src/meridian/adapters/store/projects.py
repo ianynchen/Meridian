@@ -1,11 +1,11 @@
 """The tables `project` and `project_dependency` (migration 0058)."""
 
 from collections.abc import Sequence
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from psycopg.errors import ForeignKeyViolation, UniqueViolation
+from psycopg.errors import ForeignKeyViolation
 
-from meridian.adapters.store.store import Conn, MeridianStore
+from meridian.adapters.store.store import Conn, MeridianStore, insert_system
 from meridian.application.ports import DocumentRow, NameTaken, NewDocument
 from meridian.application.projects.ports import Circle, Mark, NewProject, ProjectRow
 
@@ -90,15 +90,10 @@ class ProjectTable:
                 raise LookupError(f"no project {project_id}")
 
     async def _new_system(self, conn: Conn, name: str) -> UUID:
-        system_id = uuid4()
         try:
-            await conn.execute(
-                self._store.query("INSERT INTO {s}.system (id, name) VALUES (%s, %s)"),
-                (system_id, name),
-            )
-        except UniqueViolation as exc:
-            raise NameTaken(f"A system named {name} exists") from exc
-        return system_id
+            return (await insert_system(self._store, conn, name, None)).id
+        except NameTaken:
+            raise NameTaken(f"A system named {name} exists") from None
 
     async def _set_system(self, conn: Conn, project_id: UUID, system_id: UUID | None) -> None:
         try:

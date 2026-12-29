@@ -70,6 +70,13 @@ class SystemDetail:
     add_why: str | None  # why `addable` is empty
 
 
+def system_name(name: str) -> str:
+    """The name as it is stored. Raises `ValueError` for a blank one."""
+    if not name.strip():
+        raise ValueError("A system needs a name")
+    return name.strip()
+
+
 class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
     def __init__(
         self,
@@ -91,9 +98,7 @@ class SystemsService(ReposMixin, ModulesMixin, PlannedMixin):
         self._proposing = set()
 
     def _check_system(self, name: str, issues_url: str | None) -> tuple[str, str | None]:
-        if not name.strip():
-            raise ValueError("A system needs a name")
-        return name.strip(), self._issues(issues_url)
+        return system_name(name), self._issues(issues_url)
 
     def set_time_cap(self, seconds: float) -> None:
         """A settings save changed the default time cap; the next scan takes it."""

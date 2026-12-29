@@ -22,6 +22,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 from meridian.adapters.api import AppDeps, make_app
 from meridian.adapters.store import MeridianStore
+from meridian.adapters.store.projects import ProjectTable
 from meridian.application import request_cache
 from meridian.application.assistants.coordinator import RunCoordinator
 from meridian.application.assistants.engine import (
@@ -33,8 +34,11 @@ from meridian.application.assistants.engine import (
 from meridian.application.assistants.runner import DraftRunner
 from meridian.application.assistants.settings import RunnerSettings
 from meridian.application.authoring import AuthoringService, WorkQueueService
+from meridian.application.authoring.reads import DocumentReads
 from meridian.application.docmodel import load_declaration
 from meridian.application.identity import operator
+from meridian.application.projects.service import ProjectsService
+from meridian.application.projects.system import ProjectSystems
 
 PORTAL = "http://localhost:3000"
 
@@ -218,6 +222,8 @@ def engine() -> FakeEngine:
 def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
     declaration = load_declaration()
     service = AuthoringService(meridian_store, declaration)
+    table, reads = ProjectTable(meridian_store), DocumentReads(meridian_store)
+    systems = ProjectSystems(table, reads, meridian_store)
     return AppDeps(
         service=service,
         # web lookups on, as by default (DEC-0024); the fake engine has no web until a test
@@ -229,6 +235,7 @@ def deps(meridian_store: MeridianStore, engine: FakeEngine) -> AppDeps:
         operator=operator(),
         portal_origin=PORTAL,
         queue=WorkQueueService(service, meridian_store, declaration),
+        projects=ProjectsService(table, reads, meridian_store, systems),
     )
 
 

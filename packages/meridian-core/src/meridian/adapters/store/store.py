@@ -250,6 +250,23 @@ _RUN_FIELDS = frozenset(
 )  # fmt: skip
 
 
+async def insert_system(
+    store: "MeridianStore", conn: Conn, name: str, issues_url: str | None
+) -> SystemRow:
+    """`create_system` in the caller's transaction."""
+    try:
+        cur = await conn.execute(
+            store.query(
+                "INSERT INTO {s}.system (id, name, issues_url) VALUES (%s, %s, %s)"
+                " RETURNING " + _SYSTEM_COLS
+            ),
+            (uuid4(), name, issues_url),
+        )
+    except psycopg.errors.UniqueViolation as exc:
+        raise NameTaken(name) from exc
+    return SystemRow(**await _one(cur))
+
+
 class MeridianStore:
     """Implements `DocumentStore`. Each write is one transaction on one pooled connection; each
     read is a cached read with no transaction."""
@@ -2081,17 +2098,7 @@ class MeridianStore:
 
     async def create_system(self, name: str, issues_url: str | None) -> SystemRow:
         async with self._tx() as conn:
-            try:
-                cur = await conn.execute(
-                    self._q(
-                        "INSERT INTO {s}.system (id, name, issues_url) VALUES (%s, %s, %s)"
-                        " RETURNING " + _SYSTEM_COLS
-                    ),
-                    (uuid4(), name, issues_url),
-                )
-            except psycopg.errors.UniqueViolation as exc:
-                raise NameTaken(name) from exc
-            return SystemRow(**await _one(cur))
+            return await insert_system(self, conn, name, issues_url)
 
     async def update_system(self, system_id: UUID, name: str, issues_url: str | None) -> SystemRow:
         async with self._tx() as conn:

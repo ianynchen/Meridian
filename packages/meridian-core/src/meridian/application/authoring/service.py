@@ -396,8 +396,10 @@ class AuthoringService(DocumentReads, RunRecords):
         brief_problem: str,
         brief_proposal: str,
         actor: Actor,
+        write: Callable[[NewDocument], Awaitable[DocumentRow]] | None = None,
     ) -> DocumentRow:
-        """A document with no revisions. Raises `ValueError` for a type not created from a
+        """A document with no revisions. `write` stores it in place of the store, so that a
+        caller can write more in the same transaction. Raises `ValueError` for a type not created from a
         brief (PRD-only until piece 6), a prefix the checks would refuse (every draft would
         fail forever), a title that is blank, not one line or carries a block marker, a
         blank brief box, a control character, or an agent actor (spec §7)."""
@@ -421,18 +423,17 @@ class AuthoringService(DocumentReads, RunRecords):
             raise ValueError("both brief boxes (problem and proposal) need text")
         require_plain(brief_problem, "the problem brief")
         require_plain(brief_proposal, "the proposal brief")
-        return await self._store.create_document(
-            NewDocument(
-                id=uuid4(),
-                doc_type=doc_type,
-                stream=stream,
-                prefix=prefix,
-                title=title,
-                created_by=actor.as_str(),
-                brief_problem=brief_problem,
-                brief_proposal=brief_proposal,
-            )
+        row = NewDocument(
+            id=uuid4(),
+            doc_type=doc_type,
+            stream=stream,
+            prefix=prefix,
+            title=title,
+            created_by=actor.as_str(),
+            brief_problem=brief_problem,
+            brief_proposal=brief_proposal,
         )
+        return await (self._store.create_document(row) if write is None else write(row))
 
     async def submit_draft(
         self,

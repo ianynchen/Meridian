@@ -169,6 +169,7 @@ from meridian.application.ports import (
     SuggestionOutOfDate,
     ThreadRow,
 )
+from meridian.application.projects.service import ProjectsService
 from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep, DomainOpen, NoOpenRequest
 from meridian.application.systems.service import SystemsService
@@ -214,6 +215,7 @@ class AppDeps:
     review_quality: ReviewQuality | None = None
     improvements: Improvements | None = None
     prompt_versions: PromptVersions | None = None
+    projects: ProjectsService | None = None
 
 
 _ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorOut} for code in (400, 404, 409)}
@@ -589,6 +591,9 @@ def documents_router(deps: AppDeps) -> APIRouter:
             raise ValueError("Give sources for the research or a skip, not both")
         if unknown := sorted(set(body.sources) - set(deps.coordinator.runner.source_names)):
             raise ValueError(f"unknown source {unknown[0]!r}")
+        write = None
+        if deps.projects is not None:
+            write = deps.projects.creation(body.system_id, body.new_system)
         doc = await service.create_document(
             doc_type="prd",
             title=body.title,
@@ -596,6 +601,7 @@ def documents_router(deps: AppDeps) -> APIRouter:
             brief_problem=body.brief_problem,
             brief_proposal=body.brief_proposal,
             actor=deps.operator,
+            write=write,
         )
         if body.skip_research is not None:  # the owner's skip: each first draft carries it
             await service.research.skip_research(doc.id, body.skip_research, deps.operator)

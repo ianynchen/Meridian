@@ -35,6 +35,7 @@ from meridian.adapters.integrations.embedding import SentenceTransformerEmbedder
 from meridian.adapters.integrations.ticket_systems import code_hosts, tracker_factory
 from meridian.adapters.store import MeridianStore
 from meridian.adapters.store.improvements import ImprovementTable
+from meridian.adapters.store.projects import ProjectTable
 from meridian.adapters.store.prompt_versions import PromptVersionTable
 from meridian.adapters.store.scratch import ScratchSchemas
 from meridian.application.assistants.budget import Limits
@@ -92,6 +93,8 @@ from meridian.application.improvement.versions import PromptVersions
 from meridian.application.ingestion import DEFAULT_DOMAIN
 from meridian.application.placement.step import PlacementStep
 from meridian.application.ports import AgentSessionStore
+from meridian.application.projects.service import ProjectsService
+from meridian.application.projects.system import ProjectSystems
 from meridian.application.review_quality import ReviewQuality
 from meridian.application.sweep import DecisionSweep
 from meridian.application.systems.service import SystemsService
@@ -334,7 +337,12 @@ async def prepare(
         systems.set_sextant(new.sextant)
         await systems.refresh_version()
 
+    project_table, reads = ProjectTable(store), DocumentReads(store)
+    projects = ProjectsService(
+        project_table, reads, store, ProjectSystems(project_table, reads, store)
+    )
     return AppDeps(
+        projects=projects,
         service=service,
         coordinator=coordinator,
         declaration=declaration,

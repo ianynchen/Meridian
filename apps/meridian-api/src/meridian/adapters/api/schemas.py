@@ -559,6 +559,21 @@ class NewDocumentIn(BaseModel):
     sources: list[str] = []  # the sources that the research reads (research.md §4.7)
     # the owner's reason to skip the research; with it the draft starts at once
     skip_research: str | None = None
+    # the system of the new project: an existing one, a new one, or neither
+    system_id: UUID | None = None
+    new_system: str | None = None
+
+
+class SystemChoiceIn(BaseModel):
+    system_id: UUID | None  # None: not known yet
+
+
+class NeedIn(BaseModel):
+    project_id: UUID
+
+
+class MarkIn(BaseModel):
+    mark: Literal["done", "stopped"]
 
 
 class Created(BaseModel):
