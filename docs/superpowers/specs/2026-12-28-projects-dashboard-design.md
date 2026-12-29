@@ -1,6 +1,6 @@
 # Projects by system, their dependencies and their progress: design (MERIDIAN-277, MERIDIAN-276)
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner, 2026-12-28.
 
 ## Why
 
@@ -171,7 +171,7 @@ of the page shows the result. A ticket that cannot be read keeps its last state.
 - The prompts with a system, and unchanged without one.
 - The two pages in the browser, light and dark, wide and narrow, with an empty list and one project that cannot be read.
 
-## Calls that I made, for the owner to check
+## Calls that I made, approved by the owner
 
 1. One system for each project, because a TDD names one system.
 2. "Mark as done", "Stop the project" and "Open again", with the pause of development.
