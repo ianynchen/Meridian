@@ -62,7 +62,12 @@ the test goes to the owner.
 - `queue_orders` gives an integration work order no repo, and `to_start` leaves it out. An integration entry is already in a wave, with
   its waits computed.
 - The `proof` of a component work order points into the low-level TDD. The `proof` of an integration work order points to scenarios in the
-  same plan. `brief_parts` looks only in the parent document, so today it says "Not found" for each scenario.
+  same plan, and `brief_parts` looks only in the parent document.
+- `work_order_section` finds only a section with `builds`, and an integration work order has none. So `read_brief` stops on an assertion,
+  and `work_orders()` gives an empty set: the poll would mark each waiting or open integration run as "left the plan". The plan's checks
+  are read from `plan-summary`, and here they are in `integration-summary`. All three must know the integration plan.
+- At the cap of 5 rounds a run does not fail. The pull request opens, and its text lists the findings that are still open.
+- After the pull request, the gate of a fix round runs only in a repo without CI. A run with a pull request cannot stop or start again.
 - Fix rounds 1 and 2 resume the coding session. Here that is the session of the test agent, so a correction must not resume it.
 - The red proof runs a test on the code before the change and expects red. Here the code exists before the test, so a good test is green
   there. The red proof cannot be used. The planted bugs only touch changed lines, and an integration run often changes no code.
@@ -131,34 +136,44 @@ Its rules:
 - Services: Compose or Testcontainers, on a free port that Docker chooses, never a fixed port. It uses no database or service that
   already runs on the machine, and it stops what it starts.
 
-It answers with the same report as a coding run (`tests`: scenario, path, name, command), plus one break for each scenario:
-`scenario`, `path`, `old`, `new` and `why`.
+It answers with the same report as a coding run (`tests`: scenario, path, name, command). For each test it also says if the test needs
+Docker or local services. And it gives one break for each scenario: `scenario`, `path`, `old`, `new` and `why`.
 
 Code checks the report before Meridian accepts it. A problem goes back to the agent, as today:
 
 - each scenario has a test, and its file is in the last commit;
-- the commits change no product code. Product code is a file of a language that Meridian knows, and `is_test` does not take it;
+- the commits of this session change no product code. Product code is a file of a language that Meridian knows that is not a test
+  (`is_test`), not a configuration file (`is_config`) and not a package manifest such as `Package.swift`;
 - each scenario has one break. Its `path` is product code, `old` is in that file exactly once, and `new` is different.
 
-The files that the test agent committed are the **protected files** of the run.
+The files that the test agent committed are the **protected files** of the run: the tests, their data and the Compose file. Package
+manifests, lock files and configuration files are not protected, because a correction or a merge of the base branch can need them. The
+existing "weakened check" findings watch the configuration files.
+
+**On "Start again"** the test agent gets a session only when it has work: no accepted report yet, an answer of the owner, or an open
+finding of its own. Its brief lists only its own findings. Else the run goes on with the scenario step.
 
 ### 4. The scenario step
 
 A new part, separate from the agents. It gets the tests, the breaks and the head, and it gives findings. This is the "where the test
 runs" part. It runs in the sandbox of the run.
 
-1. It runs the command of each test. Red gives an Important finding with the scenario and the end of the output. When a test is red, the
+1. When a test needs Docker or local services and the run does not have them now, the run ends as failed with the text of part 8. A
+   missing database must never look like a defect in the code.
+2. It runs the command of each test. Red gives an Important finding with the scenario and the end of the output. When a test is red, the
    breaks wait.
-2. When all are green, it tries each break in a copy of the clone at the head: it changes `old` to `new`, and runs the test of that
-   scenario. The limit is that of the red proof: 3 times the green run, plus 5 minutes. Red, or no end in time, is right. Green gives an
-   Important finding: "The test of SYS-… passes also with this change, so it does not prove the scenario."
-3. A break whose `old` text is not in the file any more, because a correction changed it, is a finding for the test agent: give a new
+3. When all are green, it tries each break: it changes `old` to `new` in the clone, runs the test of that scenario, and puts the clone
+   back (`lent`, as the planted bugs do; a separate copy has no installed dependencies). The limit is that of the red proof: 3 times the
+   green run, plus 5 minutes. Red, or no end in time, is right. Green gives an Important finding: "The test of SYS-… passes also with
+   this change, so it does not prove the scenario."
+4. A break whose `old` text is not in the file any more, because a correction changed it, is a finding for the test agent: give a new
    break.
 
 A break that does not compile makes each test red and proves nothing. Code cannot see the difference in each language, so the reviewer
 gets each break with the end of its output, and judges if the test failed for the reason that the scenario names.
 
-The step runs before the review. It runs again in the gate when the head is another one.
+The step runs before the review. It runs again in the gate when the head is another one, and in each fix round after the pull request
+before the push, also in a repo with CI: CI does not try the breaks.
 
 ### 5. Who takes a finding
 
@@ -166,19 +181,24 @@ The step runs before the review. It runs again in the gate when the head is anot
 |---|---|
 | A scenario test is red | correction agent |
 | A test passes with its break, or a break is not valid any more | test agent |
-| A review or pull request finding, or an owner's note, on a protected file | test agent |
+| Another finding on a protected file | test agent |
 | Any other finding | correction agent |
-| An owner's note with no file | test agent when the run changed no product code, else correction agent |
+| An owner's note (it never names a file) | test agent when the run changed no product code, else correction agent |
+
+Some findings name no file. Example: the type check of the gate fails on a line of the new test. So an agent can also answer
+"this one is for the other agent", one time for each finding. Meridian then gives it to the other agent.
 
 A round is the work of one agent. When both have findings, the test agent goes first, because a correction needs a correct test. The cap
-of 5 rounds and the tier rule stay, and both agents share them. Each agent resumes its own session, never that of the other. The first
-round of the correction agent is a new session, one that gets the brief.
+of 5 rounds is for both agents together. The tier rule stays: rounds 1 and 2 resume a session, and from round 3 each round is a new
+session one tier higher. An agent never resumes the session of the other one. The first round of the correction agent is a new session
+that reads the brief.
 
 **The test agent in a round** can change the protected files and add new ones. The code check on product code is the same.
 
 **The correction agent in a round** can change product code and add new tests. It cannot change, move or delete a protected file. Code
-compares these files after its session. A difference goes back to it as a problem, as other report problems do. If the difference stays,
-the round fails, and nothing is pushed.
+compares these files with the start of its session (after a merge of the base branch). A difference goes back to it as a problem, as
+other report problems do. If the difference stays, the round fails, Meridian puts the clone back to the start of the round, and nothing
+is pushed.
 
 ### 6. A dispute about the test
 
@@ -187,8 +207,12 @@ design gap. The question has the scenario, what the test expects, what the code 
 expects a refund of 20.00. FLOW-SHOP-03 says that the fee of 1.50 is kept. Which one is right?"
 
 The owner answers and presses "Start again". The brief then has the answer. The test agent reads it first: it corrects the test, or it
-leaves the test as it is. Then the flow goes on. When the answer changes the TDD or the plan, the existing rules for a queue that is out
-of date apply.
+leaves the test as it is. Then the scenario step runs. If the test is still red, the finding is open again with the owner's answer in it,
+and the correction agent cannot dispute this scenario a second time. When the answer changes the TDD or the plan, the existing rules for
+a queue that is out of date apply.
+
+After the pull request the run does not stop. The dispute stays on the pull request page, where the owner accepts it or keeps the finding,
+as for other disputes today.
 
 A dispute of another finding goes the way that it goes today.
 
@@ -234,15 +258,16 @@ knows nothing about Docker. This is a separate, small pull request, and then a n
 |---|---|
 | The test agent finds that the design does not say what a scenario needs | `design_gap`, a question on the TDD, as today |
 | A test is green in one run and red in another | A red run is a finding. The correction agent shows with evidence that the test is not stable, which is a dispute: the owner sees it |
-| 5 rounds, and a scenario is still red | As for each other Important finding at the cap: no push, the run fails and says which one |
+| 5 rounds, and a scenario is still red, or a break is still not found | As today at the cap: the pull request opens with the verdict "has issues", and names the scenario |
 | Meridian stops during the scenario step | The existing marker puts the clone back, and "Start again" goes on |
 
 ## Tests
 
 - Unit: which orders start (one repo, two repos, a component in another repo); who takes a finding; the report checks (product code
-  changed, a break that is not there, or there two times); the socket and the texts of the switch.
+  changed, a break that is not there, or there two times); that an integration run is not "left the plan"; the socket and the texts of the switch.
 - Integration, with a scripted agent and a real clone: green at once; red, corrected, green; a break that the test does not find; a
-  correction that changes a protected file; a dispute, an answer, "Start again"; `needs_services` with the switch off.
+  correction that changes a protected file; a finding for the other agent; a dispute, an answer, "Start again", and the test still red;
+  `needs_services` with the switch off; the switch off during a run; a fix round after the pull request in a repo with CI.
 - Live sandbox: with the switch on, a command starts PostgreSQL with Compose, a test uses it, and after the run no container, network or
   volume of the run is left. With the switch off, both are refused.
 - Live session: one integration run on a small repo with two modules and a planted defect between them, from the start to the pull request.
