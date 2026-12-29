@@ -120,7 +120,9 @@ def next_taker(
     findings: Sequence[FindingRow], protected: Collection[str], code_changed: bool
 ) -> tuple[Taker, list[FindingRow]]:
     """The agent of the next round and its findings. The test agent goes first, because a
-    correction needs a correct test."""
+    correction needs a correct test. A break that was not tried is no work: it waits for the
+    correction of a red test."""
+    findings = [f for f in findings if f.source != SCENARIO_BREAK or "not_tried" not in f.detail]
     of_tester = [f for f in findings if taker(f, protected, code_changed) == "tester"]
     return ("tester", of_tester) if of_tester else ("corrector", list(findings))
 

@@ -304,7 +304,7 @@ class Workspaces:
                 await self._bring(run, repo, run.base_ref)
                 ref = f"refs/heads/{run.base_ref}^{{commit}}"
                 sha = (await self._git(self._mirror(repo), "rev-parse", ref, bare=True)).strip()
-            await self.to_base(run, sha)
+            await self.put_back(run, sha)
             return sha
         hide = [repo.url] if repo.url.startswith("/") else []
         name, email = await self._identity()
@@ -360,9 +360,9 @@ class Workspaces:
             raise
         return sha
 
-    async def to_base(self, run: DevRunRow, sha: str) -> None:
-        """The clone of a run with no session on the run's branch at `sha`: the check command can
-        leave another branch checked out, and the reset moves only ours."""
+    async def put_back(self, run: DevRunRow, sha: str) -> None:
+        """The clone of a run with no session on the run's branch at `sha`, without what came after
+        it. A command can leave another branch checked out, and the reset moves only ours."""
         repo = self.folder(run.id).repo
         await self._check_clone(repo)
         await self._git(repo, "symbolic-ref", "HEAD", f"refs/heads/{run.branch}")
@@ -447,6 +447,16 @@ class Workspaces:
             if name == path and meta.split()[:2] in (["100644", "blob"], ["100755", "blob"]):
                 return True
         return False
+
+    async def blobs(self, run: DevRunRow, ref: str, paths: Sequence[str]) -> dict[str, str]:
+        """The id of the content of each of `paths` at a commit; one that is not there is left out."""
+        if not paths:
+            return {}
+        repo = self.folder(run.id).repo
+        await self._check_clone(repo)
+        out = await self._git(repo, "ls-tree", "-z", ref, "--", *paths)
+        entries = (entry.partition("\t") for entry in out.split("\0") if entry)
+        return {path: meta.split()[2] for meta, _, path in entries}
 
     async def _bring(self, run: DevRunRow, repo: RepoRow, branch: str) -> None:
         """Fetch `branch` of the repo's URL into the mirror, then into the clone's

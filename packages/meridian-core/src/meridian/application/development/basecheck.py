@@ -56,7 +56,7 @@ async def base_check(
             except TimeoutError:
                 return RedBase(f"The check command did not end in {duration(cap)} on {place}", "")
     if not code:
-        await workspaces.to_base(run, run.base_sha)
+        await workspaces.put_back(run, run.base_sha)
         return None
     shown = clean(command, hide, limit=None)
     return RedBase(

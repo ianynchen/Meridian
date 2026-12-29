@@ -1038,9 +1038,14 @@ def integration_prompts() -> dict[str, str]:
         "first": prompts.integration_test_prompt(
             "acme/shop", "meridian/iwo-1", "main", "/r/brief.md", "/r/report.md"
         ),
-        "fix": prompts.integration_test_fix_prompt(2, 5, *run, ""),
+        "fix": prompts.integration_test_fix_prompt(2, 5, *run, "", "Docker: no."),
         "correct": prompts.integration_correct_prompt(
-            2, 5, *run, "- a.py:1, decision d1", ["tests/system/test_refund.py", "pytest.ini"]
+            2,
+            5,
+            *run,
+            "- a.py:1, decision d1",
+            "Docker: no.",
+            ["tests/system/test_refund.py", "pytest.ini"],
         ),
     }
 
@@ -1054,6 +1059,7 @@ def test_the_integration_prompts_fill_the_run_facts() -> None:
     assert "acme/shop" in texts["first"] and "`meridian/iwo-1`" in texts["first"]
     for name in ("fix", "correct"):
         assert "ound 2 of 5" in texts[name] and '[{"id": "f1"}]' in texts[name]
+        assert "\nDocker: no. This replaces the line in the brief" in texts[name]
     assert "\nNone.\n" in texts["fix"] and "- a.py:1, decision d1" in texts["correct"]
     assert "\n- `tests/system/test_refund.py`\n- `pytest.ini`\n" in texts["correct"]
 

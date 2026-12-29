@@ -1,8 +1,8 @@
 ---
 description: The prompt of a fix round of the test agent of an integration run, in its own session or in a new one. It gives the findings about the system tests and their breaks.
-version: 2
+version: 3
 updated: 2026-12-29
-hash: cece4df40e0b
+hash: 9285e31eca48
 ---
 # Fix round $round of $cap: the tests
 
@@ -44,6 +44,11 @@ The places that the owner permits not to obey a decision. Leave this code as it 
 that one place only.
 
 $exceptions
+
+# Docker and local services
+
+$services This replaces the line in the brief, which can be from an earlier session. The rules are in
+the part "Services" of the system prompt.
 
 # What to do for each finding
 

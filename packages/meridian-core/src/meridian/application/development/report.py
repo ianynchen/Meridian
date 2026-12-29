@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
+from meridian.application.development.ports import IntegrationRecord
 from meridian.application.development.workspace import Access, CloneState
 from meridian.application.systems.model import strip_userinfo
 
@@ -92,40 +93,42 @@ TESTER_SCHEMA = _object(
         "breaks": {"type": "array", "items": _BREAK},
     }
 )
+
+
+def _answer(*actions: str) -> dict[str, object]:
+    return _object(
+        {
+            "id": _TEXT,
+            "action": {"enum": list(actions)},
+            "commit": {"type": "string", "description": "The short SHA; empty if disputed."},
+            "evidence": {"type": "string", "description": "Empty if fixed."},
+        }
+    )
+
+
+_RUNS: dict[str, object] = {
+    "type": "array",
+    "items": _object({"command": _TEXT, "result": _TEXT}),
+}
 FIX_SCHEMA: dict[str, object] = {
     "type": "object",
     "additionalProperties": False,
     "required": ["answers", "tests", "proof"],
     "properties": {
-        "answers": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["id", "action", "commit", "evidence"],
-                "properties": {
-                    "id": _TEXT,
-                    "action": {"enum": ["fixed", "disputed"]},
-                    "commit": {
-                        "type": "string",
-                        "description": "The short SHA; empty if disputed.",
-                    },
-                    "evidence": {"type": "string", "description": "Empty if fixed."},
-                },
-            },
-        },
-        "tests": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["command", "result"],
-                "properties": {"command": _TEXT, "result": _TEXT},
-            },
-        },
+        "answers": {"type": "array", "items": _answer("fixed", "disputed")},
+        "tests": _RUNS,
         "proof": {"type": "array", "items": _TEST},
     },
 }
+#: The answer of a round of either agent of an integration run.
+INTEGRATION_FIX_SCHEMA = _object(
+    {
+        "answers": {"type": "array", "items": _answer("fixed", "disputed", "other_agent")},
+        "tests": _RUNS,
+        "proof": {"type": "array", "items": _SYSTEM_TEST},
+        "breaks": {"type": "array", "items": _BREAK},
+    }
+)
 _GAP_FIELDS = ("missing", "touches", "question")
 _NEEDS_FIELDS = ("scenario", "service")
 _SHOWN = 3  # the uncommitted files that a problem names
@@ -133,12 +136,15 @@ _SHOWN = 3  # the uncommitted files that a problem names
 
 @dataclass(frozen=True)
 class FixOutcome:
-    """The answer of a fix round: for each finding `fixed` with its commit or `disputed` with
-    its evidence; `failed` is one clean line when the round gave no valid answer."""
+    """The answer of a fix round: for each finding `fixed` with its commit, or `disputed` or
+    `other_agent` with its evidence; `failed` is one clean line when the round gave no valid answer.
+    `integration`: what an integration run keeps from now on."""
 
-    answers: dict[UUID, tuple[Literal["fixed", "disputed"], str]]
+    answers: dict[UUID, tuple[Literal["fixed", "disputed", "other_agent"], str]]
     failed: str | None
     proof: tuple[dict[str, object], ...] = ()  # the test entries that the round changed
+    breaks: tuple[dict[str, object], ...] = ()  # the breaks that the round changed
+    integration: IntegrationRecord | None = None
 
 
 def gap_of(report: Mapping[str, object]) -> dict[str, str] | None:
@@ -250,16 +256,18 @@ def _entry_problems(
 
 
 def merge_proof(
-    report: Mapping[str, object], entries: Sequence[Mapping[str, object]]
+    report: Mapping[str, object],
+    entries: Sequence[Mapping[str, object]],
+    key: Literal["tests", "breaks"] = "tests",
 ) -> dict[str, object]:
-    """`report` with the test entries of each scenario in `entries` replaced by `entries`."""
+    """`report` with the entries of `key` of each scenario in `entries` replaced by `entries`."""
     changed = {e.get("scenario") for e in entries}
     kept = [
         t
-        for t in _list(report.get("tests"))
+        for t in _list(report.get(key))
         if not isinstance(t, Mapping) or t.get("scenario") not in changed
     ]
-    return {**report, "tests": [*kept, *entries]}
+    return {**report, key: [*kept, *entries]}
 
 
 def fix_problems(
@@ -272,12 +280,15 @@ def fix_problems(
     clone: Sequence[str],
     *,
     refused: Collection[str],
+    answered: Collection[str] = (),
+    handed: Collection[str] = (),
 ) -> list[str]:
     """What is wrong with a fix round's `answer`, one line each; [] when nothing is.
     `findings`: the id of each finding of the round and its test scenario (None if it has
     none); `commits`: the short and full SHAs since the round began; `proof`, `found`, `clone`:
     as for `report_problems`, for the entries of `proof`; `refused`: the ids of the findings whose
-    exception the owner refused."""
+    exception the owner refused. In an integration run, `answered`: those of the system tests about
+    which the owner answered a question; `handed`: those that one agent gave to the other one."""
     ids = findings.keys()
     entries_of = [e for e in _list(answer.get("proof")) if isinstance(e, Mapping)]
     problems = []
@@ -289,7 +300,8 @@ def fix_problems(
             problems.append(
                 f"`proof` has an entry for {scenario}, which is not a scenario of the work order."
             )
-    given = {e.get("scenario") for e in entries_of}
+    changed = [e for e in _list(answer.get("breaks")) if isinstance(e, Mapping)]
+    given = {e.get("scenario") for e in (*entries_of, *changed)}
     entries = [e for e in _list(answer.get("answers")) if isinstance(e, Mapping)]
     seen: set[str] = set()
     for entry in entries:
@@ -305,17 +317,27 @@ def fix_problems(
         seen.add(fid)
         if entry.get("action") == "fixed":
             sha = str(entry.get("commit", ""))
-            # a wrong command needs no commit: its new `proof` entry is the fix
+            # a wrong command or break needs no commit: its new entry is the fix
             if sha not in commits and not (not sha and findings[fid] in given - {None}):
                 problems.append(
                     f"The finding {fid} is `fixed` with {sha or 'no commit'}, which is not a commit of this round."
                 )
+        elif entry.get("action") == "other_agent" and fid in handed:
+            problems.append(
+                f"The finding {fid} is `other_agent`, but the other agent gave it to you. Answer it"
+                " yourself."
+            )
+        elif entry.get("action") == "disputed" and fid in answered:
+            problems.append(
+                f"The finding {fid} is `disputed`, but the owner answered the question about this"
+                " system test: read the answer and fix the finding."
+            )
         elif fid in refused:
             problems.append(
                 f"The finding {fid} is `disputed`, but the owner refused the exception: fix the code."
             )
         elif not str(entry.get("evidence", "")).strip():
-            problems.append(f"The finding {fid} is `disputed` without evidence.")
+            problems.append(f"The finding {fid} is `{entry.get('action')}` without evidence.")
     problems += [f"`answers` has no entry for the finding {i}." for i in sorted(set(ids) - seen)]
     if state.dirty:
         shown = ", ".join(state.dirty[:_SHOWN])

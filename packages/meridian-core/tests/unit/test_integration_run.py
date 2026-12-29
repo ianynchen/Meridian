@@ -61,6 +61,14 @@ def test_the_test_agent_goes_first_and_takes_only_its_own() -> None:
     assert next_taker([red], PROTECTED, False) == ("corrector", [red])
 
 
+def test_a_break_that_waits_for_a_red_test_is_no_work() -> None:
+    """The test of the red scenario was accepted, so the correction agent has its turn."""
+    red = finding(SCENARIO_TEST)
+    waits = finding(SCENARIO_BREAK, not_tried="a system test is red")
+    assert next_taker([waits, red], PROTECTED, False) == ("corrector", [red])
+    assert next_taker([waits], PROTECTED, False) == ("corrector", [])
+
+
 @pytest.mark.parametrize(
     ("path", "product", "protected"),
     [

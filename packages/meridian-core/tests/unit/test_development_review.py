@@ -314,6 +314,14 @@ def test_findings_text_gives_the_decision_and_the_refused_exception() -> None:
     assert other.keys() == first.keys() - {"decision"}
 
 
+def test_findings_text_gives_the_hand_over_and_the_refusal_of_each_finding() -> None:
+    handed = {"taker": "tester", "handed_over": "the test has a wrong import"}
+    rows = [_row(detail=handed), _row(source="gate:scenario-test", detail={"refused": True})]
+    reviewer, red = json.loads(findings_text(rows))
+    assert reviewer["handed_over"] == "the test has a wrong import" and "detail" not in reviewer
+    assert red["refused"] is True
+
+
 def test_both_fix_prompts_give_the_rule_of_a_decision_and_the_known_exceptions() -> None:
     def prompts(exceptions: str) -> list[str]:
         return [

@@ -1,8 +1,8 @@
 ---
 description: The prompt of a round of the correction agent of an integration run, in its own session or in a new one. It gives the findings, and the protected files that the agent cannot change.
-version: 2
+version: 3
 updated: 2026-12-29
-hash: 092911f721eb
+hash: 589bd398c08d
 ---
 # Round $round of $cap: correct the product
 
@@ -60,6 +60,11 @@ The places that the owner permits not to obey a decision. Leave this code as it 
 that one place only.
 
 $exceptions
+
+# Docker and local services
+
+$services This replaces the line in the brief, which can be from an earlier session. The rules are in
+the part "Services" of the system prompt.
 
 # What to do for each finding
 

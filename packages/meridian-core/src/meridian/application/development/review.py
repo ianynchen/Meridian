@@ -155,8 +155,10 @@ def findings_text(findings: Sequence[FindingRow]) -> str:
             row["proven_by"] = f.detail["proof"]
         if f.source == DECISION:
             row["decision"] = f.detail["decision"]
-            if f.detail.get("refused"):
-                row["refused"] = True
+        if f.detail.get("refused"):
+            row["refused"] = True
+        if "handed_over" in f.detail:
+            row["handed_over"] = f.detail["handed_over"]
         rows.append(row)
     return json.dumps(rows, indent=2)
 

@@ -1142,25 +1142,26 @@ def integration_test_prompt(
 
 def integration_test_fix_prompt(
     round: int, cap: int, brief_path: str, report_path: str, base: str, findings: str,
-    exceptions: str,
+    exceptions: str, services: str,
 ) -> str:  # fmt: skip
     """The prompt of a fix round of the test agent, in its own session or in a new one.
-    `exceptions`: the open deferrals."""
+    `base`: the base branch; `exceptions`: the open deferrals; `services`: the line that says if the
+    session has Docker."""
     return Template(_text("integration-test-fix.md")).substitute(
         round=round, cap=cap, brief_path=brief_path, report_path=report_path, base=base,
-        findings=findings, exceptions=exceptions or "None.",
+        findings=findings, exceptions=exceptions or "None.", services=services,
     )  # fmt: skip
 
 
 def integration_correct_prompt(
     round: int, cap: int, brief_path: str, report_path: str, base: str, findings: str,
-    exceptions: str, protected: Sequence[str],
+    exceptions: str, services: str, protected: Sequence[str],
 ) -> str:  # fmt: skip
     """The prompt of a round of the correction agent, in its own session or in a new one.
     `protected`: the paths of the files that it cannot change."""
     return Template(_text("integration-correct.md")).substitute(
         round=round, cap=cap, brief_path=brief_path, report_path=report_path, base=base,
-        findings=findings, exceptions=exceptions or "None.",
+        findings=findings, exceptions=exceptions or "None.", services=services,
         protected="\n".join(f"- `{path}`" for path in protected),
     )  # fmt: skip
 
