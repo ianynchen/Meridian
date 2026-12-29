@@ -1,8 +1,8 @@
 ---
 description: The system prompt of the code verb. The agent builds one work order test first in a sandboxed clone, commits only, stops on a design gap or a missing service, and fixes or disputes findings.
-version: 17
+version: 18
 updated: 2026-12-29
-hash: cf71b387a192
+hash: be599dedf6db
 ---
 ## Your role
 
@@ -193,6 +193,8 @@ The part "Checks" of the brief says if the run has Docker and local services.
   and no `--project-name`, and write no `name:` at the top of the Compose file. Example:
   `docker compose -f tests/compose.yml up --wait`, not `docker compose -p shop up --wait`. Write also
   no `container_name:` for a service: two runs of the repository cannot both have that container.
+  Write no `image:` next to `build:`: the build takes that name from an image of the owner. Example:
+  only `build: .`, not `build: .` with `image: shop-app`.
 - Stop what the test starts, also when the test fails. Example:
   `docker compose -f tests/compose.yml down --volumes` at the end of the test session.
 - Use the status `needs_services` only when a `proof` scenario has no real test without a service
