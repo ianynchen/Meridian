@@ -1,6 +1,7 @@
 """The rounds of an integration run after its pull request (MERIDIAN-158): a system test that is not
 stable, a service that is not there, and the findings of the owner past the limit of the rounds."""
 
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,7 @@ from test_integration_runs import (  # noqa: F401
     Script,
     Turn,
     World,
+    answered,
     answers,
     ci,
     ci_at,
@@ -50,6 +52,7 @@ from test_integration_runs import (  # noqa: F401
 )
 
 from meridian.application.assistants.engine import EngineTurn
+from meridian.application.authoring import AuthoringService
 from meridian.application.development.ports import CAP, DECISION, SCENARIO_TEST, DevRunRow
 from meridian.application.identity import operator
 
@@ -122,6 +125,39 @@ async def test_a_red_test_before_the_pull_request_stays_red_at_its_head(
     run = await full.start(turns(starts, gives, repairs))
     assert full.agents == ["first", "corrector", "tester"]
     assert (run.state, await full.sources()) == ("pr_open", {SCENARIO_TEST: ["fixed"]})
+
+
+async def test_an_answered_test_that_is_green_again_does_not_stay_red(
+    full: World,  # noqa: F811
+    service: AuthoringService,  # noqa: F811
+) -> None:
+    """Else no agent has a defect to correct, and each start fails."""
+    red = report(FLAKY, breaks=[RENAMED])
+
+    async def starts(t: Turn) -> EngineTurn:
+        flaky(t)
+        commit(t.cwd, TEST)
+        return red
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return answers(t, "disputed")
+
+    async def red_again(t: Turn) -> EngineTurn:
+        flaky(t)
+        return red
+
+    async def gives(t: Turn) -> EngineTurn:
+        return answers(replace(t, prompt=t.session.prompts[0]), "other_agent")
+
+    async def same(t: Turn) -> EngineTurn:
+        return red
+
+    script = turns(starts, disputes, red_again, gives, same)
+    await full.start(script)
+    await answered(full, service, "The test is right. The machine was busy.")
+    assert (await full.again(script)).state == "failed"
+    run = await full.again(script)
+    assert run.state == "pr_open", run.error
 
 
 def switch(world: World, on: bool) -> None:

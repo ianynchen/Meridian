@@ -100,7 +100,8 @@ class SystemTests:
     ) -> tuple[list[NewFinding], dict[UUID, str]]:
         """One pass at `head`, for `sync_findings`: its findings, with the owner's answers, and those
         of `rows`, the findings of the run, that it did not test. A test that was red at `head` stays
-        red: a green run with the same code and command shows only that it is not stable."""
+        red: a green run with the same code and command shows only that it is not stable. Not
+        one with the owner's answer: no agent could then end the round."""
         result = await self.step(run, head)
         new = [
             replace(f, detail={**f.detail, "head": head}) if f.source == SCENARIO_TEST else f
@@ -114,7 +115,10 @@ class SystemTests:
             for k, f in keyed(
                 [f for f in rows if f.source == SCENARIO_TEST and f.state in UNSETTLED]
             )
-            if k not in now and f.detail.get("head") == head and f.detail["command"] in commands
+            if k not in now
+            and f.detail.get("head") == head
+            and f.detail["command"] in commands
+            and not f.detail.get("refused")
         ]
         note = result.note
         if before:  # as for each red test: no break counts
