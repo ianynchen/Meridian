@@ -371,9 +371,9 @@ def test_a_finding_goes_to_the_other_agent_once_and_with_a_reason() -> None:
     assert ask("other_agent", "a wrong import") == []
     assert ask("other_agent", " ") == ["The finding a is `other_agent` without evidence."]
     [twice] = ask("other_agent", "a wrong import", handed=("a",))
-    assert "the other agent gave it to you" in twice
-    # the owner's answer stops a dispute, not a hand-over: the test can still have a wrong path
-    assert ask("other_agent", "a wrong import", answered=("a",)) == []
+    assert "was given already" in twice
+    [settled] = ask("other_agent", "a wrong import", answered=("a",))
+    assert "the owner decided that the test is right" in settled
     [again] = ask("disputed", "the test is wrong", answered=("a",))
     assert "the owner answered" in again and "exception" not in again
 

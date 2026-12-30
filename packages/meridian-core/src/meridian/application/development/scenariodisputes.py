@@ -12,28 +12,26 @@ from meridian.application.development.ports import (
     NewFinding,
 )
 
-_NAMES = {"tester": "test agent", "corrector": "correction agent"}
-
 
 def _disputed(rows: Sequence[FindingRow]) -> list[FindingRow]:
     return [f for f in rows if f.source == SCENARIO_TEST and f.state == "disputed"]
 
 
 def dispute_gap(rows: Sequence[FindingRow]) -> dict[str, str] | None:
-    """The question for the owner, the scenario that it is about, and what the test gave."""
+    """The question for the owner, the scenarios that it is about, and what the tests gave."""
     if not (disputed := _disputed(rows)):
         return None
     said = []
     for f in disputed:
-        own = "tester" if f.detail.get("taker") == "tester" else "corrector"
-        text = f"{f.detail['scenario']} is red. The {_NAMES[own]} says: {f.dispute}"
-        if handed := f.detail.get("handed_over"):
-            other = "corrector" if own == "tester" else "tester"
-            text += f" The {_NAMES[other]} says: {handed}"
+        given = "taker" in f.detail  # by the correction agent, and it is not repaired
+        agent = "test agent" if given else "correction agent"
+        text = f"{f.detail['scenario']} is red. The {agent} says: {f.dispute}"
+        if given:
+            text += f" The correction agent says: {f.detail['handed_over']}"
         said.append(text)
     return {
         "question": f"Which one is right, the system test or the code? {' '.join(said)}",
-        "scenario": str(disputed[0].detail["scenario"]),
+        "scenarios": ", ".join(dict.fromkeys(str(f.detail["scenario"]) for f in disputed)),
         "output": "\n\n".join(f.scenario for f in disputed),
     }
 

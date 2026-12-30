@@ -208,13 +208,25 @@ async def test_a_finding_for_the_other_agent_stays_open_with_the_reason(
     assert (fixed, row.state, row.dispute) == (set(), "open", None)
     assert row.detail == {"scenario": "S"} | handed
 
-    # its check gives a new text: the finding still belongs to that agent
+    # its check gives a new text before that agent answers
     again = NewFinding("gate:check", "important", "`make check` failed\nB")
     await sync_findings(
         meridian_store, run_id, [again], is_gate, head="h3", round=2, stage="pre_pr"
     )
     [row] = await rows(meridian_store, run_id)
     assert (row.scenario, row.detail) == ("`make check` failed\nB", handed)
+
+    # its answer `fixed` ends the hand-over; what stays says that there was one
+    outcome = FixOutcome({row.id: ("fixed", "abc1234")}, None)
+    await record_answers(
+        meridian_store, run_id, outcome, [row], "h4", actor="agent:sonnet", round=2,
+        clean=str, answer=None, other="corrector",
+    )  # fmt: skip
+    await sync_findings(
+        meridian_store, run_id, [again], is_gate, head="h4", round=2, stage="pre_pr"
+    )
+    [row] = await rows(meridian_store, run_id)
+    assert (row.state, row.detail) == ("open", {"handed_over": handed["handed_over"]})
 
 
 async def test_sync_refresh_gives_a_kept_finding_the_new_detail(

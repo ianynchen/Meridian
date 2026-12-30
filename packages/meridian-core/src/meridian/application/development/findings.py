@@ -280,7 +280,7 @@ async def sync_findings(
             f = replace(f, scenario=_NOT_TRIED.sub("", f.scenario), detail=tried)
             await store.set_finding_detail(f.id, f.scenario, f.detail)
         n = now.get(k)
-        detail = dict(n.detail if n else {}) | {x: f.detail[x] for x in _HANDED if x in f.detail}
+        detail = {x: f.detail[x] for x in _HANDED if x in f.detail} | dict(n.detail if n else {})
         if n is None:
             if f.state == "dispute_accepted" or f.state == "disputed" and not settled:
                 continue
@@ -316,6 +316,14 @@ async def weakened_findings(
     return weakened_checks(diff, text_at)
 
 
+async def end_hand_over(store: DevelopmentStore, f: FindingRow) -> None:
+    """The agent that got the finding says that it is fixed. When the check is red again, the usual
+    rules say who takes it; `handed_over` stays, so no agent gives it away a second time."""
+    if "taker" in f.detail:
+        detail = {k: v for k, v in f.detail.items() if k != "taker"}
+        await store.set_finding_detail(f.id, f.scenario, detail)
+
+
 async def record_answers(
     store: DevelopmentStore, run_id: UUID, outcome: FixOutcome, todo: Sequence[FindingRow],
     head: str, *, actor: str, round: int, clean: Callable[[str], str],
@@ -326,7 +334,7 @@ async def record_answers(
     `JUDGED_BY_CHANGE` or of a decision finding gets `answer` (accepted, reason, the reviewer's
     actor); a dispute of another finding of code or of an owner's note, or any dispute with no
     `answer`, goes to the owner (`disputed`). A finding for the `other` agent of an integration run
-    stays open, with the reason. Returns the fixed ids."""
+    stays open, with the reason, and belongs to that agent until it answers `fixed`. Returns the fixed ids."""
     rows, fixed = {f.id: f for f in todo}, set[UUID]()
     for fid, (action, said) in outcome.answers.items():
         if (f := rows.get(fid)) is None:
@@ -335,6 +343,7 @@ async def record_answers(
         detail: dict[str, object] = {"finding": str(fid), "round": round}
         if action == "fixed":
             fixed.add(fid)
+            await end_hand_over(store, f)
             await store.add_event(run_id, NewEvent(actor, "fix", head, detail | {"commit": text}))
             continue
         if action == "other_agent":

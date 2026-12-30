@@ -135,6 +135,7 @@ async def scenario_step(
         own = [t for t in tests if t.scenario == b.scenario]
         path = clean(b.path, hide, limit=None)
         old, new = _code(b.old, hide), _code(b.new, hide)
+        detail = {"scenario": b.scenario, "path": path, "old": old, "new": new}
         async with workspaces.lent(run, head):
             await _next_second()
             try:
@@ -144,6 +145,7 @@ async def scenario_step(
                 text = (
                     f"The break of {b.scenario} is not valid any more: {reason}. Give a new break."
                 )
+                detail["taker"] = "tester"  # also after a hand-over: only it can give a break
             else:
                 found = False
                 for command in dict.fromkeys(t.command for t in own):
@@ -164,7 +166,6 @@ async def scenario_step(
                     f" the scenario.\nIn {path}:\n{old}\nbecomes:\n{new}\nThe output of that run:\n"
                     f"{outputs.get(b.scenario, '').strip('\n') or '(no output)'}"
                 )
-        detail = {"scenario": b.scenario, "path": path, "old": old, "new": new}
         place = paths[own[0].path] if own else None
         findings.append(NewFinding(SCENARIO_BREAK, "important", text, path=place, detail=detail))
     return ScenarioResult(

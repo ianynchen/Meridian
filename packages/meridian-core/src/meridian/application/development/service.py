@@ -1643,8 +1643,8 @@ class DevelopmentService:
         self, run: DevRunRow, gap: Mapping[str, str], hide: tuple[str, ...]
     ) -> tuple[NewEvent, dict[str, object]]:
         """One blocking question on the parent of the plan, by `agent:coder`: the low-level TDD, or
-        the TDD for an integration run. A dispute about a system test names its `scenario`, and
-        the question is then on a flow of it."""
+        the TDD for an integration run. A dispute about a system test names its `scenarios`,
+        and the question is then on a flow of them."""
         plan = (await self._documents.document_view(run.plan_id)).document
         assert plan.parent_id is not None  # a plan has a parent
         low = await self._documents.document_view(plan.parent_id)
@@ -1660,23 +1660,25 @@ class DevelopmentService:
             else {}
         )
         held = with_ids(stored.structured.get(system_scenarios_id(plan_type) or "", ()))
-        scenario = held.get(gap.get("scenario", ""), {})
+        disputed = [i for i in gap.get("scenarios", "").split(", ") if i in held]
         place = {
             str(e.get("id")): s for s, items in content.structured.items() for e in items
             if isinstance(e, Mapping)
         }  # fmt: skip
-        named = refs(scenario, "flows") if scenario else refs(order, "builds")
+        flows = [f for i in disputed for f in refs(held[i], "flows")]
+        named = flows if disputed else refs(order, "builds")
         built = next((b for b in named if b in place), None)
         gate = next(
             s.id for s in self._declaration.document_type(content.document_type).sections
             if s.role == "gate"
         )  # fmt: skip
         text = {k: clean(v, hide, limit=None, prose=True) for k, v in gap.items()}
-        if "scenario" in gap:
-            about = (
-                f"The scenario: {text['scenario']}\nWhat it expects: {scenario.get('expected', '')}\n"
-                f"What the test gives now:\n{gap['output']}"
-            )
+        if disputed:
+            lines = [
+                f"The scenario: {i}\nWhat it expects: {held[i].get('expected', '')}"
+                for i in disputed
+            ]
+            about = "\n".join([*lines, f"What the test gives now:\n{gap['output']}"])
         else:
             about = f"What is missing: {text['missing']}\nWhat it touches: {text['touches']}"
         note = f"{text['question']}\n\n{about}\nThe work order: {run.work_order} ({run.title})"

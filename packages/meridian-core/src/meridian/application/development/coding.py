@@ -51,6 +51,7 @@ from meridian.application.development.brief import (
     review_questions,
     services_line,
 )
+from meridian.application.development.findings import end_hand_over
 from meridian.application.development.integration import (
     Break,
     Taker,
@@ -251,9 +252,18 @@ class CodingRun:
             return await self._code(first_start)
 
     async def _put_back(self, head: str) -> None:
-        """The clone and the run at `head`, without the commits that came after it."""
-        run = self._run
-        await self._job.workspaces.put_back(run, head)
+        """The clone and the run at `head`, without the commits that came after it. A session of
+        the correction agent that remembers them does not go on."""
+        run, ws = self._run, self._job.workspaces
+        record = run.integration
+        if record is not None and record.corrector_session and await ws.head(run) != head:
+            record = replace(record, corrector_session=None)
+            if not await self._store.change_run(
+                run.id, self._state, self._state, None, integration=record
+            ):
+                raise RunGone
+            self._run = run = replace(run, integration=record)
+        await ws.put_back(run, head)
         if run.pr_number is None:  # after the PR `head_sha` is the pushed head
             if not await self._store.change_run(
                 run.id, self._state, self._state, None, head_sha=head
@@ -311,6 +321,10 @@ class CodingRun:
         assert self.report is not None
         status = self.report.get("status")
         record = await self._protect(since, done=status == "done")
+        if status == "done" and is_integration(run):  # a repair in this session ends a hand-over
+            for f in await self._store.findings(run.id):
+                if f.state == "open" and f.detail.get("taker") == "tester":
+                    await end_hand_over(self._store, f)
         if status == "needs_services":
             needs = needs_of(self.report)
             assert needs is not None  # `_problems` accepted it

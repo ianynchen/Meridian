@@ -288,7 +288,7 @@ def fix_problems(
     none); `commits`: the short and full SHAs since the round began; `proof`, `found`, `clone`:
     as for `report_problems`, for the entries of `proof`; `refused`: the ids of the findings whose
     exception the owner refused. In an integration run, `answered`: those of the system tests about
-    which the owner answered a question; `handed`: those that one agent gave to the other one."""
+    which the owner answered a question; `handed`: those that an agent gave away already."""
     ids = findings.keys()
     entries_of = [e for e in _list(answer.get("proof")) if isinstance(e, Mapping)]
     problems = []
@@ -324,8 +324,13 @@ def fix_problems(
                 )
         elif entry.get("action") == "other_agent" and fid in handed:
             problems.append(
-                f"The finding {fid} is `other_agent`, but the other agent gave it to you. Answer it"
+                f"The finding {fid} is `other_agent`, but it was given already, one time. Answer it"
                 " yourself."
+            )
+        elif entry.get("action") == "other_agent" and fid in answered:
+            problems.append(
+                f"The finding {fid} is `other_agent`, but the owner decided that the test is right:"
+                " correct the product."
             )
         elif entry.get("action") == "disputed" and fid in answered:
             problems.append(
@@ -334,7 +339,8 @@ def fix_problems(
             )
         elif fid in refused:
             problems.append(
-                f"The finding {fid} is `disputed`, but the owner refused the exception: fix the code."
+                f"The finding {fid} is `{entry.get('action')}`, but the owner refused the exception:"
+                " fix the code."
             )
         elif not str(entry.get("evidence", "")).strip():
             problems.append(f"The finding {fid} is `{entry.get('action')}` without evidence.")

@@ -9,12 +9,14 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_development_service import (  # noqa: F401
+    RUNS_PROOF,
     Ask,
     FakeEngine,
     Host,
     LocalDocker,
     Make,
     Script,
+    Tools,
     Turn,
     answer,
     brief_of,
@@ -33,6 +35,7 @@ from test_development_service import (  # noqa: F401
     reviewed_prs,
     run_of,
     tickets_done,
+    tool,
     tools,
 )
 from test_integration_plan_checks import (  # noqa: F401
@@ -40,7 +43,9 @@ from test_integration_plan_checks import (  # noqa: F401
     SYS,
     W1B,
     Integration,
+    add,
     design,
+    latest,
     reviewed_all,
 )
 from test_low_level_state import edit, service  # noqa: F401
@@ -640,7 +645,7 @@ async def test_the_correction_agent_gives_a_finding_to_the_test_agent_one_time(
     assert run.rounds_pre == 1  # a round that only gives a finding away does not count
     [found] = found_in(full.prompts[0])
     assert found["handed_over"] == "other_agent: the fee is kept"
-    assert "the other agent gave it to you" in full.prompts[1]
+    assert "was given already" in full.prompts[1]
     assert await full.sources() == {SCENARIO_TEST: ["fixed"]}
 
 
@@ -664,7 +669,143 @@ async def test_the_test_agent_gives_a_finding_to_the_correction_agent_one_time(
     assert (run.state, full.agents) == ("pr_open", ["first", "tester", "corrector"])
     assert run.rounds_pre == 1
     assert found_in(full.prompts[0])[0]["handed_over"] == "other_agent: the fee is kept"
-    assert "the other agent gave it to you" in full.prompts[1]
+    assert "was given already" in full.prompts[1]
+
+
+#: A test with a fault of its own: it reads a file that is not there.
+LOST = "sh -c 'test -f tests/no.json || { echo no such file; exit 1; }'"
+
+
+async def hands_over(t: Turn) -> EngineTurn:
+    return answers(t, "other_agent")
+
+
+async def repairs(t: Turn) -> EngineTurn:
+    """The test reads the right file now, and wants the right price."""
+    right = report(prices(5)).structured_output
+    assert right is not None
+    return answers(t, proof=right["tests"])
+
+
+async def test_a_repaired_test_that_shows_a_defect_goes_back_to_the_correction_agent(
+    full: World,
+) -> None:
+    async def then(t: Turn) -> EngineTurn:
+        if t.n == 1:  # it was given one time already
+            return answers(t, "other_agent")
+        return await corrects(replace(t, prompt=t.session.prompts[0]))
+
+    wrong = writes(TEST, turn=lambda: report(LOST, breaks=[RENAMED]))
+    run = await full.start(turns(wrong, hands_over, repairs, then))
+    assert full.agents == ["first", "corrector", "tester", "corrector"]
+    assert (run.state, run.rounds_pre, run.reviewed_sha) == ("pr_open", 2, run.head_sha)
+    assert "was given already" in full.prompts[1]
+    assert await full.sources() == {SCENARIO_TEST: ["fixed"]}
+
+
+async def test_a_check_that_shows_another_fault_goes_back_to_the_correction_agent(
+    full: World,
+    tools: Tools,  # noqa: F811
+) -> None:
+    check = (
+        f"[ ! -f {TEST} ] || [ -f tests/clean.py ] || {{ echo a lint fault; exit 1; }}\n"
+        f"[ ! -f {TEST} ] || [ -f src/clean.py ] || {{ echo a type fault; exit 1; }}\n"
+    )
+    tool(tools(), "srt", f'case "$5" in *"make check"*)\n{check};; esac\n{RUNS_PROOF}exit 0\n')
+
+    def adds(path: str) -> Script:
+        async def script(t: Turn) -> EngineTurn:
+            return answers(t, sha=commit(t.cwd, path))
+
+        return script
+
+    script = turns(first(2), hands_over, adds("tests/clean.py"), adds("src/clean.py"))
+    run = await full.start(script)
+    assert full.agents == ["first", "corrector", "tester", "corrector"]
+    assert (run.state, await full.sources()) == ("pr_open", {"gate:check": ["fixed"]})
+
+
+@pytest.mark.parametrize("red", [False, True])
+async def test_a_break_that_is_not_valid_any_more_goes_back_to_the_test_agent(
+    full: World, red: bool
+) -> None:
+    """`red`: the test is red after the hand-over, so the break waits while the product changes."""
+
+    async def gives(t: Turn) -> EngineTurn:
+        stronger = report(prices(5)).structured_output
+        assert stronger is not None
+        return answers(t, "other_agent", proof=stronger["tests"] if red else [])
+
+    async def new_break(t: Turn) -> EngineTurn:
+        assert "is not valid any more" in found_in(t.prompt)[0]["scenario"]
+        return answers(t, breaks=[RENAMED])
+
+    weak = writes(TEST, turn=lambda: report(f"grep -q 'def price' {PRICE}"))
+    run = await full.start(turns(weak, gives, corrects, new_break))
+    assert full.agents == ["first", "tester", "corrector", "tester"]
+    assert run.state == "pr_open", run.error
+
+
+async def test_a_test_repaired_after_a_stop_of_meridian_is_a_repaired_test(
+    full: World,
+    make: Make,  # noqa: F811
+) -> None:
+    waits = asyncio.Event()
+
+    async def hangs(t: Turn) -> EngineTurn:
+        waits.set()
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    wrong = writes(TEST, turn=lambda: report(LOST, breaks=[RENAMED]))
+
+    async def right(t: Turn) -> EngineTurn:
+        return report(prices(5), breaks=[RENAMED])
+
+    script = turns(wrong, hands_over, hangs, right, corrects)
+    full.engine.scripts[IWO] = script
+    await full.dev.start_wave(full.tdd, 3, operator())
+    await asyncio.wait_for(waits.wait(), 30)
+    await full.dev.aclose()
+    full.dev = make()
+    run = await full.again(script)
+    assert full.agents == ["first", "corrector", "tester", "first", "corrector"]
+    assert run.state == "pr_open", run.error
+
+
+async def test_a_question_about_two_tests_gives_what_each_scenario_expects(
+    full: World,
+    queued: Integration,  # noqa: F811
+    queue: WorkQueueService,
+    service: AuthoringService,  # noqa: F811
+) -> None:
+    [old] = (await latest(full.store, queued.plan)).structured["system-scenarios"]
+    more = {k: v for k, v in old.items() if k not in ("id", "block_id")}
+    await add(service, full.store, queued.plan, "system-scenarios",
+              more | {"name": "Read a price", "expected": "The price."})  # fmt: skip
+    ids = [s["id"] for s in (await latest(full.store, queued.plan)).structured["system-scenarios"]]
+    await edit(service, full.store, queued.plan, "integration-work-orders", 0, proof=ids)
+    await reviewed_all(service, queued.plan)
+    await ratify(service, full.store, queued.plan)
+    await queue.build(queued.tdd, operator())
+
+    def both() -> EngineTurn:
+        test = {"path": TEST, "name": "test_it", "command": prices(5), "services": "none"}
+        return report(
+            tests=[test | {"scenario": i, "name": i} for i in ids],
+            breaks=[RENAMED | {"scenario": i} for i in ids],
+        )
+
+    async def disputes(t: Turn) -> EngineTurn:
+        return answers(t, "disputed")
+
+    run = await full.start(turns(writes(TEST, turn=both), disputes))
+    assert run.state == "stopped", run.error
+    [asked] = [
+        m for m in await service.thread_messages(full.tdd) if m.thread_id == run.gap_thread_id
+    ]
+    for scenario, expected in zip(ids, ("The order.", "The price."), strict=True):
+        assert f"The scenario: {scenario}\nWhat it expects: {expected}" in asked.body
 
 
 async def test_the_owner_decides_a_dispute_about_a_system_test_one_time(
@@ -679,8 +820,9 @@ async def test_the_owner_decides_a_dispute_about_a_system_test_one_time(
         return report(prices(5), breaks=[RENAMED])
 
     async def obeys(t: Turn) -> EngineTurn:
-        if t.n == 1:
-            return answers(t, "disputed")
+        if t.n < 3:
+            return answers(replace(t, prompt=t.session.prompts[0]),
+                           "disputed" if t.n == 1 else "other_agent")  # fmt: skip
         return await corrects(replace(t, prompt=t.session.prompts[0]))
 
     script = turns(first(5), disputes, stays, obeys)
@@ -708,6 +850,7 @@ async def test_the_owner_decides_a_dispute_about_a_system_test_one_time(
     assert found["refused"] is True
     assert "The owner answered the dispute: The test is right: 5." in found["scenario"]
     assert "the owner answered the question about this system test" in full.prompts[1]
+    assert "the owner decided that the test is right" in full.prompts[2]
     assert (run.state, await full.sources()) == ("pr_open", {SCENARIO_TEST: ["fixed", "fixed"]})
 
 
@@ -791,3 +934,5 @@ async def test_a_stop_of_meridian_in_a_session_loses_its_commits(
     assert run.state == "pr_open", run.error
     assert "not checked" not in git(full.clone, "log", "--format=%s")
     assert full.agents == ["first", agent, "corrector" if agent == "corrector" else "first"]
+    ids = [kw["session_id"] for kw in full.engine.opened]
+    assert ids[2] not in ids[:2]  # no session goes on that remembers these commits

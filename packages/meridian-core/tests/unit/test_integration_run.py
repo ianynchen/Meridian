@@ -241,8 +241,13 @@ def test_the_question_of_a_dispute_has_the_words_of_both_agents() -> None:
     row = finding(SCENARIO_TEST, scenario="SYS-1", taker="tester", handed_over="The fee is kept.")
     assert dispute_gap([row]) is None
     asked = dispute_gap([replace(row, state="disputed", dispute="The test is right.")])
-    assert asked is not None and asked["scenario"] == "SYS-1"
+    assert asked is not None and asked["scenarios"] == "SYS-1"
     assert asked["question"].endswith(
         "SYS-1 is red. The test agent says: The test is right. The correction agent says: The fee"
         " is kept."
     )
+    # the test agent repaired the test, and the correction agent disputes it now
+    back = finding(SCENARIO_TEST, scenario="SYS-1", handed_over="A wrong path.")
+    asked = dispute_gap([replace(back, state="disputed", dispute="The fee is kept.")])
+    assert asked is not None
+    assert asked["question"].endswith("SYS-1 is red. The correction agent says: The fee is kept.")

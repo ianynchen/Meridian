@@ -1091,7 +1091,8 @@ def test_each_agent_can_give_a_finding_to_the_other_one_time() -> None:
     for name in ("fix", "correct"):
         text = " ".join(texts[name].split())
         assert "`other_agent`" in text and "one time for each finding" in text
-        assert "A `decision` finding" in text and "You may not dispute it" in text
+        assert "A `decision` finding" in text
+        assert "You may not dispute it or give it to the other agent." in text
         assert "`proven_by`" in text
 
 
