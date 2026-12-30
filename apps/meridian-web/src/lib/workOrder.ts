@@ -57,7 +57,7 @@ export function mergeQuestion(
       ? `Merge with ${n} open Important ${n === 1 ? "finding" : "findings"}?`
       : "Merge with these issues?",
     reasons: v.verdict_reasons.map((r) => r.text ?? "").filter(Boolean),
-    body: `Meridian records this as overruled by you, then merges head ${sha7(v.head_sha)} of PR #${v.pr_number} with a squash${ticket}. The next wave starts when this wave is complete.`,
+    body: `Meridian records this as overruled by you, then merges head ${sha7(v.head_sha)} of PR #${v.pr_number} with a squash${ticket}. The next wave starts when the work orders that agents build in this wave are complete.`,
   };
 }
 

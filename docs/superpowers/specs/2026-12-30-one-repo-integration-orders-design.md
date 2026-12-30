@@ -1,6 +1,6 @@
 # Integration work orders in one repo of a larger system
 
-Status: draft for the owner's approval, 2026-12-30. Ticket MERIDIAN-299. It changes section 1 of
+Status: approved by the owner, 2026-12-30. Ticket MERIDIAN-299. It changes section 1 of
 `2026-12-29-integration-work-orders-design.md` (MERIDIAN-158).
 
 ## Why
@@ -57,7 +57,7 @@ later, and section 1 then decides.
 
 - System tests that span repos.
 - A new plan for a TDD that has a ratified integration plan. A mixed order in it stays "built by hand". Its `checks` can hold a
-  command for another repo: the run then fails at the gate and names the command. The owner corrects the plan.
+  command for another repo: that check then fails in the gate, and the finding names the command. The owner corrects the plan.
 
 ## Tests
 

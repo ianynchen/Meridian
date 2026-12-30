@@ -202,7 +202,7 @@ describe("mergeQuestion", () => {
     ).toEqual({
       title: "Merge with 2 open Important findings?",
       reasons: ["2 Important findings are not closed"],
-      body: "Meridian records this as overruled by you, then merges head 9c2e41b of PR #57 with a squash and closes ticket #42. The next wave starts when this wave is complete.",
+      body: "Meridian records this as overruled by you, then merges head 9c2e41b of PR #57 with a squash and closes ticket #42. The next wave starts when the work orders that agents build in this wave are complete.",
     });
     expect(
       mergeQuestion(issues({ findings: [found("important", true)] }))?.title,
@@ -230,7 +230,7 @@ describe("mergeQuestion", () => {
   });
   it("leaves the ticket out when there is none, and gives its number as it is", () => {
     expect(mergeQuestion(issues({ ticket_number: null }))?.body).toBe(
-      "Meridian records this as overruled by you, then merges head 9c2e41b of PR #57 with a squash. The next wave starts when this wave is complete.",
+      "Meridian records this as overruled by you, then merges head 9c2e41b of PR #57 with a squash. The next wave starts when the work orders that agents build in this wave are complete.",
     );
     expect(mergeQuestion(issues({ ticket_number: "BILL-7" }))?.body).toContain(
       "with a squash and closes ticket BILL-7. The next",
