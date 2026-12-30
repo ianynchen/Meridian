@@ -182,18 +182,25 @@ def placed(*repos: str | None) -> Placement:
 
 
 @pytest.mark.parametrize(
-    ("place", "repos", "found"),
+    ("components", "place", "repos", "found"),
     [
-        (placed("api", "api"), [API], API),
-        (placed("api", "shop"), [API, SHOP], "the system has more than one repo"),
-        (placed("api"), [API, SHOP], "the system has more than one repo"),
-        (placed("api", "new"), [API], "The repo new of Part2 is not in Systems"),
-        (placed("api", None), [API], "Part2 names no repo"),
-        (placed(), [], "the system has no repo"),
+        (("C1", "C2"), placed("api", "api", "shop"), [API, SHOP], API),
+        (("C1", "C2"), placed("api", "api", None), [API], API),  # C3 is not needed
+        (
+            ("C1", "C2"),
+            placed("shop", "api"),
+            [API, SHOP],
+            "its components are in more than one repo (api, shop)",
+        ),
+        (("C1", "C2"), placed("api", "new"), [API], "The repo new of Part2 is not in Systems"),
+        (("C1", "C2"), placed("api", None), [API], "Part2 names no repo"),
+        ((), placed("api"), [API], "its scenarios name no component"),
     ],
 )
-def test_integration_repo(place: Placement, repos: list[RepoRow], found: RepoRow | str) -> None:
-    assert integration_repo(place, repos) == found
+def test_integration_repo(
+    components: tuple[str, ...], place: Placement, repos: list[RepoRow], found: RepoRow | str
+) -> None:
+    assert integration_repo(components, place, repos) == found
 
 
 def test_component_repo_gives_why_first() -> None:

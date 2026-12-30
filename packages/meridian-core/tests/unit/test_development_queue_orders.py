@@ -47,6 +47,7 @@ def read(*entries: Entry, links: tuple[TicketLinkRow, ...] = ()) -> QueueRead:
         queue,
         [QueueOrder(e, PLANS[e.ref[0]], TARGET) for e in entries if e.wave is not None],
         list(links), place, (SystemRow(uuid4(), "Shop", None, NOW), [API]),
+        {"IWO-1": (C1,)},
     )  # fmt: skip
 
 
@@ -125,30 +126,21 @@ def test_an_order_that_needs_a_waiting_one_has_the_cause_of_that_one() -> None:
     assert [o.waits for o in orders] == [cause, *[f"it needs WO-1, which waits: {cause}"] * 2]
 
 
-@pytest.mark.parametrize("members", [True, False])
-def test_an_integration_order_of_two_repos_has_no_repo(members: bool) -> None:
-    """The second repo comes from a module of the system, or from a component of the TDD."""
+def test_each_integration_order_has_the_repo_of_its_components() -> None:
     web = replace(API, id=uuid4(), name="web")
-    given = read(entry(INTEGRATION, "IWO-1", 1))
-    system = SystemRow(uuid4(), "Shop", None, NOW)
-    given = replace(given, found=(system, [API, web]))
-    if members:
-        given = replace(given, system_repos=[web])
-    else:
-        other = Component(C2, "Web", None, None, "web", None)
-        given = replace(
-            given, place=replace(given.place, components=[*given.place.components, other])
-        )
-    [order] = queue_orders(given, [], lambda _: False)
-    assert order.repo == "the system has more than one repo"
-
-
-def test_a_repo_of_another_system_does_not_count() -> None:
-    web = replace(API, id=uuid4(), name="web")
-    given = read(entry(INTEGRATION, "IWO-1", 1))
-    given = replace(given, found=(SystemRow(uuid4(), "Shop", None, NOW), [API, web]))
-    [order] = queue_orders(replace(given, system_repos=[API]), [], lambda _: False)
-    assert order.repo == API
+    given = read(*(entry(INTEGRATION, f"IWO-{n}", 1) for n in (1, 2, 3)))
+    other = Component(C2, "Web", None, None, "web", None)
+    given = replace(
+        given,
+        place=replace(given.place, components=[*given.place.components, other]),
+        found=(SystemRow(uuid4(), "Shop", None, NOW), [API, web]),
+        components={"IWO-1": (C1,), "IWO-2": (C1, C2)},  # the plan no longer has IWO-3
+    )
+    assert [o.repo for o in queue_orders(given, [], lambda _: False)] == [
+        API,
+        "its components are in more than one repo (api, web)",
+        "its scenarios name no component",
+    ]
 
 
 def test_the_standing_of_an_order() -> None:

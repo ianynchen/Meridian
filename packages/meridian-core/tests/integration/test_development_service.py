@@ -721,7 +721,11 @@ async def test_a_wave_runs_each_work_order_through_coded_to_an_open_pr(
         W2: (None, Tag("none", "not started", "waits for wave 1")),
         IWO: (
             None,
-            Tag("none", "not built yet", "built by hand: the system has more than one repo"),
+            Tag(
+                "none",
+                "not built yet",
+                "built by hand: its components are in more than one repo (api, store)",
+            ),
         ),
     }
     assert (view.started_from, view.paused, view.running, view.waiting, view.parallel) == (

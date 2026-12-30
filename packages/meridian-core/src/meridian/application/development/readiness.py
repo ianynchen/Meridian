@@ -134,14 +134,23 @@ def component_repo(component: str, place: Placement, repos: Sequence[RepoRow]) -
     return row or f"The repo {repo} of {name} is not in Systems"
 
 
-def integration_repo(place: Placement, repos: Sequence[RepoRow]) -> RepoRow | str:
-    """The one repo of the TDD's system, with each component in it, or why an integration
-    work order has none. `repos`: the repos of the system."""
-    if len(repos) > 1:
-        return "the system has more than one repo"
-    found = [component_repo(c.id, place, repos) for c in place.components]
-    why = next((r for r in found if isinstance(r, str)), None)
-    return why or (repos[0] if repos else "the system has no repo")
+def integration_repo(
+    components: Sequence[str], place: Placement, repos: Sequence[RepoRow]
+) -> RepoRow | str:
+    """The one repo of `components` (those of the order's scenarios), or why an integration
+    work order has none."""
+    if not components:
+        return "its scenarios name no component"
+    found = []
+    for component in components:
+        repo = component_repo(component, place, repos)
+        if isinstance(repo, str):
+            return repo
+        found.append(repo)
+    names = sorted({r.name for r in found})
+    if len(names) > 1:
+        return f"its components are in more than one repo ({', '.join(names)})"
+    return found[0]
 
 
 def ssh_host(url: str) -> str | None:
