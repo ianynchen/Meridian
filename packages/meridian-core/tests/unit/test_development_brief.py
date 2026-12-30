@@ -635,7 +635,7 @@ def test_only_an_integration_plan_has_questions_for_the_review() -> None:
     for question in (
         "Is each component of the scenario real?",
         "Does the expected value come from the scenario?",
-        "Does the break change what the scenario is about",
+        'When this brief has the part "The breaks that Meridian tried": does the break change what',
         "change how a protected test runs",
     ):
         assert question in questions

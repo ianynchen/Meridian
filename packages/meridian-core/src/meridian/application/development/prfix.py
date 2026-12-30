@@ -37,7 +37,7 @@ from meridian.application.development.findings import (
     weakened_findings,
 )
 from meridian.application.development.gate import GateUnavailable, run_gate
-from meridian.application.development.integration import Taker, at_head, is_integration
+from meridian.application.development.integration import Taker, is_integration
 from meridian.application.development.planted_metrics import planted_ended
 from meridian.application.development.ports import (
     CAP,
@@ -304,7 +304,7 @@ class PrFixLoop:
             fields["asked"] = True
         if in_pr:
             # else the report and the protected files would name a test that the PR does not have
-            fields |= stored | at_head(run, head)
+            fields |= stored
             if self._system and run.integration:
                 fields["integration"] = self._system.kept(replace(run.integration, head=head))
             for fid in self._closing:

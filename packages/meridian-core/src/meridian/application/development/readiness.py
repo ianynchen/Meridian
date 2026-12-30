@@ -24,9 +24,9 @@ GOING = frozenset({"waiting", "coding"})
 @dataclass(frozen=True)
 class Order:
     """A work order of a wave of the queue. `repo` is its component's repo, or why it has
-    none (for an integration work order: `integration_repo`); `needs_ticket`: it has a ticket target and no
-    ticket there yet; `done`: its ticket reads done; `run`: its newest run; `waits`: why it is
-    in no wave (None: it is in one)."""
+    none (for an integration work order: `integration_repo`); `needs_ticket`: it has a ticket
+    target and no ticket there yet; `done`: its ticket reads done; `run`: its newest run; `waits`:
+    why it is in no wave (None: it is in one)."""
 
     plan_id: UUID
     component: str

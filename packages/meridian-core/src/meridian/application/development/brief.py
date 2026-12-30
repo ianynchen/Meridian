@@ -54,7 +54,7 @@ Answer these questions for each scenario. Raise a finding for each answer that s
 
 - Is each component of the scenario real? A stand-in is permitted only for something outside the system, such as a payment provider.
 - Does the expected value come from the scenario? A value that repeats what the code does now proves nothing.
-- Does the break change what the scenario is about, and did the test fail for that reason? A break that does not compile makes each test red and proves nothing.
+- When this brief has the part "The breaks that Meridian tried": does the break change what the scenario is about, and did the test fail for that reason? A break that does not compile makes each test red and proves nothing.
 - Does a file of the correction agent, for example a new `conftest.py` or a setting of the test runner, change how a protected test runs, or replace a real module?\
 """
 
