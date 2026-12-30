@@ -121,6 +121,10 @@ class RunGone(Exception):
     """The run is not `coding` now: another `meridian serve` interrupted it."""
 
 
+#: The start of the reason when the code refused the last answer of a session.
+_PROBLEM = "The agent's report has a problem: "
+
+
 @dataclass(frozen=True)
 class Job:
     """What a run reads once, at its start: a settings save never changes a run that goes."""
@@ -401,7 +405,7 @@ class CodingRun:
                 problems = await check(self.report, state)
                 if not problems:
                     return None
-                reason = f"The agent's report has a problem: {problems[0]}"
+                reason = f"{_PROBLEM}{problems[0]}"
                 prompt = repair_prompt(problems)
             if (over := over_token_cap(self.usage, limits)) is not None:
                 reason = f"The session reached its token limit: {over}."
@@ -594,10 +598,13 @@ class CodingRun:
                 except ProtectedChanged:
                     await self._put_back(start)
                     raise
-                if (says := self._leaves(answered)) is not None:
-                    reason = f"The correction agent does not correct the product. It says: {says}"
-                    asks = "Press Start again: the test agent then corrects the test."
-                    return FixOutcome({}, f"{clean(reason, self._hide, prose=True)} {asks}")
+                refused_last = reason is not None and reason.startswith(_PROBLEM)
+                if refused_last and (says := self._leaves(answered)) is not None:
+                    reason = (  # the end can be cut
+                        "The correction agent says that the test is wrong. Press Start again: the"
+                        f" test agent then corrects the test. It says: {says}"
+                    )
+                    return FixOutcome({}, clean(reason, self._hide, prose=True))
             return FixOutcome({}, clean(reason or "The session gave no report.", self._hide))
         answers = {
             UUID(e["id"]): (e["action"], e["commit" if e["action"] == "fixed" else "evidence"])

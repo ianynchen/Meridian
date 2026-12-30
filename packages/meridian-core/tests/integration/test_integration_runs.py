@@ -784,7 +784,11 @@ async def test_the_test_agent_repairs_a_test_that_the_owner_calls_wrong(
         return report(LOST, breaks=[RENAMED])
 
     async def honest(t: Turn) -> EngineTurn:
-        return answers(replace(t, prompt=t.session.prompts[0]), "other_agent")
+        turn = answers(replace(t, prompt=t.session.prompts[0]), "other_agent")
+        assert turn.structured_output is not None
+        for row in turn.structured_output["answers"]:
+            row["evidence"] = "tests/test_it.py:7 reads lost.txt, and no commit has it. " * 9
+        return turn
 
     async def right(t: Turn) -> EngineTurn:
         return report(prices(2), breaks=[RENAMED])
@@ -795,8 +799,8 @@ async def test_the_test_agent_repairs_a_test_that_the_owner_calls_wrong(
     await answered(full, service, "The test is wrong: it reads another file.")
     run = await full.again(script)
     assert run.state == "failed" and run.error is not None
-    assert "other_agent: the fee is kept" in run.error
-    assert run.error.endswith("Press Start again: the test agent then corrects the test.")
+    assert "Press Start again: the test agent then corrects the test." in run.error
+    assert "tests/test_it.py:7 reads lost.txt" in run.error
 
     run = await full.again(script)
     assert full.agents == ["first", "corrector", "first", "corrector", "first"]
