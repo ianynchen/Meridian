@@ -773,6 +773,41 @@ async def test_a_test_repaired_after_a_stop_of_meridian_is_a_repaired_test(
     assert run.state == "pr_open", run.error
 
 
+async def test_the_test_agent_repairs_a_test_that_the_owner_calls_wrong(
+    full: World,
+    service: AuthoringService,  # noqa: F811
+) -> None:
+    async def disputes(t: Turn) -> EngineTurn:
+        return answers(t, "disputed")
+
+    async def leaves(t: Turn) -> EngineTurn:
+        return report(LOST, breaks=[RENAMED])
+
+    async def honest(t: Turn) -> EngineTurn:
+        return answers(replace(t, prompt=t.session.prompts[0]), "other_agent")
+
+    async def right(t: Turn) -> EngineTurn:
+        return report(prices(2), breaks=[RENAMED])
+
+    wrong = writes(TEST, turn=lambda: report(LOST, breaks=[RENAMED]))
+    script = turns(wrong, disputes, leaves, honest, right)
+    await full.start(script)
+    await answered(full, service, "The test is wrong: it reads another file.")
+    run = await full.again(script)
+    assert run.state == "failed" and run.error is not None
+    assert "other_agent: the fee is kept" in run.error
+    assert run.error.endswith("Press Start again: the test agent then corrects the test.")
+
+    run = await full.again(script)
+    assert full.agents == ["first", "corrector", "first", "corrector", "first"]
+    brief = brief_of(full.tmp_path, run)
+    assert (
+        "The owner answered the dispute: The test is wrong" in brief and '"refused": true' in brief
+    )
+    assert run.state == "pr_open", run.error
+    assert git(full.clone, "diff", "--name-only", "origin/main") == TEST
+
+
 async def test_a_question_about_two_tests_gives_what_each_scenario_expects(
     full: World,
     queued: Integration,  # noqa: F811
@@ -850,7 +885,7 @@ async def test_the_owner_decides_a_dispute_about_a_system_test_one_time(
     assert found["refused"] is True
     assert "The owner answered the dispute: The test is right: 5." in found["scenario"]
     assert "the owner answered the question about this system test" in full.prompts[1]
-    assert "the owner decided that the test is right" in full.prompts[2]
+    assert "the owner answered the question about this system test" in full.prompts[2]
     assert (run.state, await full.sources()) == ("pr_open", {SCENARIO_TEST: ["fixed", "fixed"]})
 
 
@@ -898,16 +933,22 @@ async def test_the_switch_goes_off_between_the_session_and_the_scenario_step(
     assert (await full.coded(), await full.sources()) == (1, {})
 
 
-@pytest.mark.parametrize("agent", ["tester", "corrector"])
+@pytest.mark.parametrize(
+    ("agent", "commits"), [("tester", True), ("corrector", True), ("corrector", False)]
+)
 async def test_a_stop_of_meridian_in_a_session_loses_its_commits(
     full: World,
     make: Make,  # noqa: F811
     agent: str,
+    commits: bool,
 ) -> None:
     waits = asyncio.Event()
 
     async def hangs(t: Turn) -> EngineTurn:
-        commit(t.cwd, "tests/late.py", "not checked")
+        if commits:
+            commit(t.cwd, "tests/late.py", "not checked")
+        else:
+            (t.cwd / PRICE).write_text("half")
         waits.set()
         await asyncio.Event().wait()
         raise AssertionError
@@ -921,7 +962,7 @@ async def test_a_stop_of_meridian_in_a_session_loses_its_commits(
     run = await full.run()
     assert run.state == "interrupted" and run.integration is not None
     checked = run.integration.head
-    assert git(full.clone, "rev-parse", "HEAD") != checked
+    assert (git(full.clone, "rev-parse", "HEAD") != checked) == commits
 
     async def goes_on(t: Turn) -> EngineTurn:
         assert git(t.cwd, "rev-parse", "HEAD") == checked

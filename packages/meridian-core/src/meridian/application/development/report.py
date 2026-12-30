@@ -327,15 +327,12 @@ def fix_problems(
                 f"The finding {fid} is `other_agent`, but it was given already, one time. Answer it"
                 " yourself."
             )
-        elif entry.get("action") == "other_agent" and fid in answered:
+        elif fid in answered:
             problems.append(
-                f"The finding {fid} is `other_agent`, but the owner decided that the test is right:"
-                " correct the product."
-            )
-        elif entry.get("action") == "disputed" and fid in answered:
-            problems.append(
-                f"The finding {fid} is `disputed`, but the owner answered the question about this"
-                " system test: read the answer and fix the finding."
+                f"The finding {fid} is `{entry.get('action')}`, but the owner answered the question"
+                " about this system test: read the answer. When it shows that the product is wrong,"
+                " correct the product. When it shows that the test is wrong, give the same answer"
+                " again."
             )
         elif fid in refused:
             problems.append(

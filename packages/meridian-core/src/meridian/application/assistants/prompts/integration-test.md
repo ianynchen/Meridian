@@ -1,8 +1,8 @@
 ---
 description: The first prompt of the test agent of an integration run, also on a new start. It gives the repository, the branch, the base, and the paths of the brief and the run report.
-version: 2
+version: 3
 updated: 2026-12-29
-hash: 924f3e51c1cb
+hash: 5bf4ae139f5f
 ---
 # The run
 
@@ -23,7 +23,8 @@ The brief and the run report are outside the clone. Do not copy them into it.
 3. When the part "Answers" has an answer of the owner about a scenario, read it before the test.
    Correct the test when the answer says something else than the test, or leave the test as it is.
    Example: the owner says "The fee of 1.50 is kept". The test that expects 20.00 now expects 18.50.
-4. When the brief lists open findings, correct them too.
+4. When the brief lists open findings, correct them too. A red system test with `refused` has the owner's
+   answer: correct the test only when the answer shows that the test is wrong.
 5. Write one test for each scenario of `proof`. Run it. A red test is a good result: read why it is
    red, and keep it when the product is wrong.
 6. Choose one break for each scenario, and try it when the test is green.

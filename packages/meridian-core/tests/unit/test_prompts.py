@@ -1101,6 +1101,8 @@ def test_the_correction_agent_changes_no_protected_file_and_can_dispute_a_test()
     assert "Do not change, move or delete a protected file" in text
     assert "`gate:scenario-test`" in text and "Meridian asks the owner" in text
     assert "What the test expects" in text and "what the code does" in text
+    assert "When it shows that the test is wrong, change nothing in the product" in text
+    assert "the test agrees with the answer" not in text
 
 
 def test_the_test_agent_has_the_same_rules_for_git_and_the_sandbox_as_the_coding_agent() -> None:

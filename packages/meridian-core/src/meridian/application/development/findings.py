@@ -334,7 +334,8 @@ async def record_answers(
     `JUDGED_BY_CHANGE` or of a decision finding gets `answer` (accepted, reason, the reviewer's
     actor); a dispute of another finding of code or of an owner's note, or any dispute with no
     `answer`, goes to the owner (`disputed`). A finding for the `other` agent of an integration run
-    stays open, with the reason, and belongs to that agent until it answers `fixed`. Returns the fixed ids."""
+    stays open, with the reason, and belongs to that agent until it answers `fixed`. Returns the
+    fixed ids."""
     rows, fixed = {f.id: f for f in todo}, set[UUID]()
     for fid, (action, said) in outcome.answers.items():
         if (f := rows.get(fid)) is None:

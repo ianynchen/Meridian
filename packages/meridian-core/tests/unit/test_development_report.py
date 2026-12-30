@@ -373,7 +373,7 @@ def test_a_finding_goes_to_the_other_agent_once_and_with_a_reason() -> None:
     [twice] = ask("other_agent", "a wrong import", handed=("a",))
     assert "was given already" in twice
     [settled] = ask("other_agent", "a wrong import", answered=("a",))
-    assert "the owner decided that the test is right" in settled
+    assert "the owner answered" in settled and "is right" not in settled
     [again] = ask("disputed", "the test is wrong", answered=("a",))
     assert "the owner answered" in again and "exception" not in again
 

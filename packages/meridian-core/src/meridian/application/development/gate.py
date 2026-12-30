@@ -278,9 +278,10 @@ async def run_gate(
     `app_tests`: open for the checks and the red proof, not for the planted bugs. `scenarios`: the
     scenario step runs in place of the red proof, or its last green result stands. `access`: what
     the switch for local services gives, read for each command. `fresh`: removes what the earlier
-    commands of the run left running. It is called before the checks and before the planted bugs, not between two checks:
-    one can start the services of the next. A missing tool raises `GateUnavailable`, and a missing
-    service of a scenario raises `ServicesMissing`, before any step runs."""
+    commands of the run left running. It is called before the checks and before the planted bugs,
+    not between two checks: one can start the services of the next. A missing tool raises
+    `GateUnavailable`, and a missing service of a scenario raises `ServicesMissing`, before any
+    step runs."""
     base = base or run.base_sha
     if base is None:
         raise RuntimeError("The run has no base commit.")

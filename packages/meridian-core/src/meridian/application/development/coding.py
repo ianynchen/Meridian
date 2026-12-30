@@ -8,7 +8,7 @@ import contextlib
 import logging
 import os
 import shutil
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -252,17 +252,19 @@ class CodingRun:
             return await self._code(first_start)
 
     async def _put_back(self, head: str) -> None:
-        """The clone and the run at `head`, without the commits that came after it. A session of
-        the correction agent that remembers them does not go on."""
+        """The clone and the run at `head`, without the commits and the edits that came after it. A
+        session of the correction agent that remembers them does not go on."""
         run, ws = self._run, self._job.workspaces
         record = run.integration
-        if record is not None and record.corrector_session and await ws.head(run) != head:
-            record = replace(record, corrector_session=None)
-            if not await self._store.change_run(
-                run.id, self._state, self._state, None, integration=record
-            ):
-                raise RunGone
-            self._run = run = replace(run, integration=record)
+        if record is not None and record.corrector_session:
+            now = await ws.state(run)
+            if now.head != head or now.dirty:
+                record = replace(record, corrector_session=None)
+                if not await self._store.change_run(
+                    run.id, self._state, self._state, None, integration=record
+                ):
+                    raise RunGone
+                self._run = run = replace(run, integration=record)
         await ws.put_back(run, head)
         if run.pr_number is None:  # after the PR `head_sha` is the pushed head
             if not await self._store.change_run(
@@ -273,7 +275,7 @@ class CodingRun:
 
     async def _goes_on(self) -> bool:
         """If an integration run has its tests and the test agent has no work: the plan is the one
-        of its last accepted report, it has no open finding of its own, and the owner gave no
+        of its last accepted report, it has no open finding (`_left`), and the owner gave no
         answer after that report."""
         run = self._run
         if run.integration is None or run.integration.plan_revision_id != run.plan_revision_id:
@@ -592,6 +594,10 @@ class CodingRun:
                 except ProtectedChanged:
                     await self._put_back(start)
                     raise
+                if (says := self._leaves(answered)) is not None:
+                    reason = f"The correction agent does not correct the product. It says: {says}"
+                    asks = "Press Start again: the test agent then corrects the test."
+                    return FixOutcome({}, f"{clean(reason, self._hide, prose=True)} {asks}")
             return FixOutcome({}, clean(reason or "The session gave no report.", self._hide))
         answers = {
             UUID(e["id"]): (e["action"], e["commit" if e["action"] == "fixed" else "evidence"])
@@ -603,6 +609,15 @@ class CodingRun:
         record = await agent.record(self._run, await self._job.workspaces.head(run))
         breaks = tuple(Break(**b) for b in self.report["breaks"])
         return replace(outcome, breaks=breaks, integration=record)
+
+    def _leaves(self, answered: Collection[str]) -> str | None:
+        """What the last answer of the correction agent says against a system test about which the
+        owner answered; None when it says nothing."""
+        answers = (self.report or {}).get("answers")
+        for e in answers if isinstance(answers, list) else ():
+            if e["id"] in answered and e["action"] != "fixed":
+                return str(e["evidence"])
+        return None
 
     async def _problems(
         self, report: Mapping[str, object], state: CloneState, proof: Sequence[str], since: str
@@ -746,13 +761,17 @@ class CodingRun:
         return [decision_line(d) for d in found], [deferral_line(d) for d in open_]
 
     async def _left(self) -> list[FindingRow]:
-        """The findings still open that the agent of this session takes."""
+        """The findings still open that the agent of this session takes. The test agent also gets
+        a red system test about which the owner answered: the answer can say that the test is
+        wrong, and the correction agent cannot change it."""
         left = [
             f for f in await self._store.findings(self._run.id)
             if f.state in ("open", "dispute_rejected")
         ]  # fmt: skip
         taker, own = await next_turn(self._job.workspaces, self._run, left)
-        return [] if taker == "corrector" else own
+        own = [] if taker == "corrector" else own
+        answered = [f for f in left if f.source == SCENARIO_TEST and f.detail.get("refused")]
+        return own + [f for f in answered if f not in own]
 
     async def _files(self) -> tuple[list[str], dict[str, str], FirstPrompt]:
         """`brief.md` (with the findings still open, on Start again after a review) and
